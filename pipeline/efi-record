@@ -1,0 +1,550 @@
+#!/usr/bin/env python3.14
+"""The record of the base EFI trees a release can make: pipeline/stages/build-efi.py's result for each model, as data.
+
+  efi-record make OUT.json --python PY --site DIR --source TAR --opencore ZIP --revision REV
+                  [--reference DIR --hfsplus EFI --virtualsmc ZIP] [--models all|A,B,...] [--work DIR] [--jobs N]
+                  [--targets DIR]
+  efi-record tree RECORD KEY OUT --source TAR --opencore ZIP [--hfsplus EFI] [--virtualsmc ZIP]
+  efi-record compare A B
+  efi-record list RECORD
+
+make runs build-efi.py (OCLP's own OpenCore builder; PY is a CPython 3.12 that imports the packages in --site) once
+when a release is cut, twice per model, and refuses a model whose two results differ (a reviewed target that fails
+stops it; another model that fails is listed under "refused" with the reason). It builds every reviewed target
+(pipeline/targets/*.json) and every other model of OCLP's table (src/host-tools/oclp-hardware/models.json) with the
+settings tools/hao/src/compose.py gives a composed target. With --reference (row qemu_reference_efi) the reviewed
+targets of base qemu_reference are recorded too. Base user (a machine's own OpenCore) has no record: its tree is the
+user's folder.
+
+The record names every file of a tree by where the user's Mac finds the same bytes: a member of the pinned OCLP source
+archive (--source, row oclp_source), of a zip inside it, of the OpenCore release (--opencore), of the VirtualSMC
+release, or the HfsPlus.efi download itself. A file found in none of them was made or changed by the builder (the
+config.plist, the property lists OCLP writes for a model): the record holds its content. No archive's bytes are copied
+into the record, so it carries nothing of Apple's. The hao app (src/installer/hao-tui/work/efi) makes a tree from the
+record and the archives without Python; tree does the same here, for the comparison.
+
+The record is the same bytes for the same inputs: sorted keys, no dates, no paths of this Mac.
+compare lists every difference between two trees (path, kind, mode, sha256) and exits 1 when there is one.
+"""
+import argparse
+import base64
+import concurrent.futures
+import hashlib
+import io
+import json
+import os
+import re
+import runpy
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parents[1]
+BUILDER = TOP/'pipeline/stages/build-efi.py'
+FORMAT = 1
+# The archives a record may name, in the order a file found in several is credited (the OpenCore release first: its
+# binaries replace OCLP's copies).
+ARCHIVES = ('opencore', 'oclp_source', 'virtualsmc_release', 'ocbinarydata_hfsplus')
+KINDS = {'opencore': 'zip', 'oclp_source': 'tar', 'virtualsmc_release': 'zip', 'ocbinarydata_hfsplus': 'file'}
+
+
+class Failed(Exception):
+    pass
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_sha(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def canonical(value):
+    return (json.dumps(value, indent=1, sort_keys=True, ensure_ascii=True) + '\n').encode()
+
+
+# ---- what the archives hold
+
+def zip_members(data):
+    """(member, bytes) of each file in a zip, in the archive's order; a member named twice is refused."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        seen = set()
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            if info.filename in seen:
+                raise Failed('a zip names %s twice' % info.filename)
+            seen.add(info.filename)
+            yield info.filename, z.read(info)
+
+
+def index(archives):
+    """{sha256: [[archive, member] or [archive, member, inner], ...]} for every file the archives hold, in ARCHIVES
+    order, then by name. ARCHIVES is {name: path}."""
+    found = {}
+
+    def add(data, *where):
+        found.setdefault(sha(data), set()).add(where)
+
+    for rank, name in enumerate(ARCHIVES):
+        path = archives.get(name)
+        if path is None:
+            continue
+        kind = KINDS[name]
+        if kind == 'file':
+            add(Path(path).read_bytes(), rank, '')
+        elif kind == 'zip':
+            for member, data in zip_members(Path(path).read_bytes()):
+                add(data, rank, member)
+        else:
+            with tarfile.open(path) as t:
+                for m in t:
+                    if not m.isreg():
+                        continue
+                    data = t.extractfile(m).read()
+                    add(data, rank, m.name)
+                    if m.name.endswith('.zip'):
+                        for inner, inside in zip_members(data):
+                            add(inside, rank, m.name, inner)
+    return {key: [[ARCHIVES[w[0]], *w[1:]] for w in sorted(where)] for key, where in found.items()}
+
+
+def credit(candidates, path):
+    """The one of a file's CANDIDATES a reader expects for the tree's PATH: the member whose name ends as PATH does
+    (the kext's own zip, not another that happens to hold the same bytes), else the first."""
+    want = path.split('/')[::-1]
+
+    def tail(where):
+        have = where[-1].split('/')[::-1]
+        n = 0
+        while n < min(len(want), len(have)) and want[n] == have[n]:
+            n += 1
+        return n
+    return max(candidates, key=lambda where: (tail(where), -candidates.index(where)))
+
+
+# ---- a tree as entries
+
+def entries_of(top):
+    """[[path, mode, sha256 or None]] of every folder (None) and file below TOP, sorted; anything else is refused."""
+    top = Path(top)
+    if top.is_symlink() or not top.is_dir():
+        raise Failed('%s is not a folder' % top)
+    out = []
+    for d, dirs, files in os.walk(top):
+        for n in dirs + files:
+            p = Path(d)/n
+            st = p.lstat()
+            rel = p.relative_to(top).as_posix()
+            if stat.S_ISDIR(st.st_mode):
+                out.append([rel, stat.S_IMODE(st.st_mode), None])
+            elif stat.S_ISREG(st.st_mode):
+                out.append([rel, stat.S_IMODE(st.st_mode), file_sha(p)])
+            else:
+                raise Failed('%s is not a file or a folder' % p)
+    return sorted(out)
+
+
+def compare(a, b):
+    """The differences between trees A and B, one line each."""
+    left, right = ({e[0]: e[1:] for e in entries_of(t)} for t in (a, b))
+    out = []
+    for path in sorted(set(left) | set(right)):
+        l, r = left.get(path), right.get(path)
+        if l is None or r is None:
+            out.append('%s: only in %s' % (path, b if l is None else a))
+        elif (l[1] is None) != (r[1] is None):
+            out.append('%s: a folder in one, a file in the other' % path)
+        else:
+            if l[0] != r[0]:
+                out.append('%s: mode %04o, %04o' % (path, l[0], r[0]))
+            if l[1] != r[1]:
+                out.append('%s: sha256 %s, %s' % (path, l[1], r[1]))
+    return out
+
+
+def group_of(path):
+    """Where PATH's part hangs: each kext and each folder of EFI/OC is a part of its own, shared between models."""
+    parts = path.split('/')
+    depth = 4 if parts[:3] == ['EFI', 'OC', 'Kexts'] else 3
+    return '/'.join(parts[:depth]) if len(parts) > depth else ''
+
+
+def split(entries):
+    """({at: part id}, {part id: [[path below at, mode, sha256 or None]]}) of a tree's ENTRIES."""
+    grouped = {}
+    for path, mode, digest in entries:
+        at = group_of(path)
+        grouped.setdefault(at, []).append([path[len(at):].lstrip('/'), mode, digest])
+    mounts, parts = {}, {}
+    for at, rows in grouped.items():
+        key = sha(canonical(rows))[:16]
+        mounts[at], parts[key] = key, rows
+    return mounts, parts
+
+
+def joined(record, key):
+    """The entries of tree KEY of RECORD, sorted."""
+    tree = record['trees'][key]
+    out = []
+    for at, part in tree['parts'].items():
+        for path, mode, digest in record['parts'][part]:
+            out.append(['/'.join(x for x in (at, path) if x), mode, digest])
+    return sorted(out)
+
+
+# ---- running the builder
+
+def run_builder(python, site, source, opencore, revision, target, out, reference=None):
+    """build-efi.py for TARGET into OUT (new) with the modes a umask of 022 gives; returns its record."""
+    record = Path(str(out) + '.json')
+    command = [str(python), '-I', str(BUILDER), '--source', str(source), '--target', str(target),
+               '--revision', revision, '--opencore', str(opencore), '--out', str(out), '--record', str(record)]
+    if site:
+        command += ['--site', str(site)]
+    if reference:
+        command += ['--reference', str(reference)]
+    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, umask=0o022,
+                          env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LC_ALL': 'C', 'HOME': str(Path(out).parent)})
+    if done.returncode:
+        lines = done.stdout.strip().splitlines()
+        raise Failed(lines[-1] if lines else 'build-efi.py failed (%d)' % done.returncode)
+    return json.loads(record.read_text())
+
+
+def build_twice(job):
+    """One model's tree, built twice: (key, entries, tree's folder, builder record) or (key, None, None, why)."""
+    key, target, work, common, reference = job
+    try:
+        made = []
+        for n in ('1', '2'):
+            out = Path(work)/n/'esp'
+            out.parent.mkdir(parents=True)
+            result = run_builder(*common, target, out, reference)
+            made.append(out)
+        first, second = (entries_of(m) for m in made)
+        if first != second:
+            raise Failed('two runs of the builder differ: ' + '; '.join(compare(*made)[:5]))
+        return key, first, made[0], result
+    except Failed as e:
+        return key, None, None, str(e)
+
+
+def make(args):
+    out = Path(args.out)
+    if out.exists():
+        raise Failed('%s exists' % out)
+    compose = runpy.run_path(str(TOP/'tools/hao/src/compose.py'))
+    base_of = runpy.run_path(str(BUILDER))['base_of']
+    table = compose['table']()
+    archives = {'oclp_source': args.source, 'opencore': args.opencore}
+    if args.reference:
+        if not (args.hfsplus and args.virtualsmc):
+            raise Failed('--reference needs --hfsplus and --virtualsmc: the reference tree holds their files')
+        archives.update(ocbinarydata_hfsplus=args.hfsplus, virtualsmc_release=args.virtualsmc)
+    selected = re.fullmatch(r'OpenCore-([0-9.]+)-(DEBUG|RELEASE)\.zip', Path(args.opencore).name)
+    if not selected:
+        raise Failed('expected a versioned OpenCore release archive')
+    work = Path(tempfile.mkdtemp(prefix='efi-record-', dir=args.work))
+    try:
+        source = work/'oclp'
+        source.mkdir()
+        with tarfile.open(args.source) as t:
+            t.extractall(source, filter='data')
+        common = (args.python, args.site, source, args.opencore, args.revision)
+        jobs, trees = [], {}
+        reviewed = set()
+        for path in sorted(Path(args.targets).glob('*.json')):
+            target = json.loads(path.read_text())
+            base = base_of(target, path.stem)
+            if base == 'user' or (base == 'qemu_reference' and not args.reference):
+                continue
+            key = 'qemu_reference/' + path.stem if base == 'qemu_reference' else 'oclp/' + target['model']
+            trees[key] = dict(base=base, model=target['model'], reviewed=path.stem)
+            if base == 'oclp':
+                trees[key]['settings'] = target['efi_build']['settings']
+                reviewed.add(target['model'])
+            jobs.append((key, path, work/('t%d' % len(jobs)), common, args.reference if base == 'qemu_reference' else None))
+        wanted = sorted(table['models']) if args.models == 'all' else [m for m in args.models.split(',') if m]
+        for model in wanted:
+            if model in reviewed:
+                continue
+            if model not in table['models']:
+                raise Failed('%s is not in OCLP\'s model table' % model)
+            settings = dict(compose['EFI_SETTINGS'])
+            target = work/('target-%d.json' % len(jobs))
+            target.write_text(json.dumps({'model': model, 'efi_build': {'source': compose['EFI_SOURCE'], 'settings': settings}}))
+            key = 'oclp/' + model
+            trees[key] = dict(base='oclp', model=model, settings=settings)
+            jobs.append((key, target, work/('t%d' % len(jobs)), common, None))
+        found = index(archives)
+        blobs, parts, refused = {}, {}, {}
+        versions = set()
+        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+            for key, entries, folder, result in pool.map(build_twice, jobs):
+                if entries is None:
+                    if 'reviewed' in trees[key]:
+                        raise Failed('%s (target %s): %s' % (key, trees[key]['reviewed'], result))
+                    refused[key] = result
+                    del trees[key]
+                    continue
+                if 'oclp_version' in result:
+                    versions.add(result['oclp_version'])
+                for path, mode, digest in entries:
+                    if digest is None or digest in blobs:
+                        continue
+                    data = (folder/path).read_bytes()
+                    if digest in found and data:
+                        blobs[digest] = {'size': len(data), 'from': credit(found[digest], path)}
+                    else:
+                        try:
+                            blobs[digest] = {'size': len(data), 'text': data.decode('utf-8')}
+                            if blobs[digest]['text'].encode('utf-8') != data:
+                                raise UnicodeError
+                        except UnicodeError:
+                            blobs[digest] = {'size': len(data), 'base64': base64.b64encode(data).decode()}
+                trees[key]['parts'], mine = split(entries)
+                trees[key]['files'] = sum(1 for e in entries if e[2])
+                trees[key]['sha256'] = sha(canonical(entries))
+                parts.update(mine)
+        if len(versions) > 1:
+            raise Failed('the builder reported several OCLP versions: %s' % sorted(versions))
+        used = sorted({b['from'][0] for b in blobs.values() if 'from' in b})
+        record = dict(
+            format=FORMAT, operation='base-efi-record',
+            about='pipeline/efi-record make: the base EFI tree of each model as pipeline/stages/build-efi.py makes it. '
+                  'A file is named by archive and member ("from": archive, member, member of that zip), or carried '
+                  '("text", "base64") when the builder made it. Modes are numbers; a folder has no sha256.',
+            builder=dict(script='pipeline/stages/build-efi.py', sha256=file_sha(BUILDER),
+                         oclp_revision=args.revision, oclp_version=''.join(versions),
+                         opencore_version=selected[1], opencore_variant=selected[2]),
+            archives={name: dict(sha256=file_sha(archives[name]), size=Path(archives[name]).stat().st_size,
+                                 kind=KINDS[name]) for name in used},
+            blobs=blobs, parts=parts, trees=trees, refused=refused)
+        out.write_bytes(canonical(record))
+    finally:
+        shutil.rmtree(work)
+    made = sum(1 for b in blobs.values() if 'from' not in b)
+    print('%s: %d trees, %d refused, %d files by archive, %d carried, %d bytes'
+          % (out, len(trees), len(refused), len(blobs) - made, made, out.stat().st_size))
+    for key, why in sorted(refused.items()):
+        print('  refused %s: %s' % (key, why))
+
+
+# ---- a tree from the record (the specification of work/efi)
+
+def tree(args):
+    record = json.loads(Path(args.record).read_text())
+    if record.get('format') != FORMAT:
+        raise Failed('%s: not a format %d record' % (args.record, FORMAT))
+    if args.key not in record['trees']:
+        raise Failed('%s has no tree %s%s' % (args.record, args.key, ': the builder refused it (%s)'
+                                               % record['refused'][args.key] if args.key in record['refused'] else ''))
+    out = Path(args.out)
+    if out.exists():
+        raise Failed('%s exists' % out)
+    given = {'oclp_source': args.source, 'opencore': args.opencore, 'ocbinarydata_hfsplus': args.hfsplus,
+             'virtualsmc_release': args.virtualsmc}
+    entries = joined(record, args.key)
+    need = {record['blobs'][e[2]]['from'][0] for e in entries if e[2] and 'from' in record['blobs'][e[2]]}
+    archives = {}
+    for name in sorted(need):
+        if not given.get(name):
+            raise Failed('tree %s needs the archive %s' % (args.key, name))
+        if file_sha(given[name]) != record['archives'][name]['sha256']:
+            raise Failed('%s is not the %s this record names' % (given[name], name))
+        archives[name] = given[name]
+    bytes_of = {}
+    wanted = {e[2] for e in entries if e[2]}
+
+    def take(data):
+        if sha(data) in wanted:
+            bytes_of[sha(data)] = data
+
+    for name, path in archives.items():
+        if KINDS[name] == 'file':
+            take(Path(path).read_bytes())
+        elif KINDS[name] == 'zip':
+            for _, data in zip_members(Path(path).read_bytes()):
+                take(data)
+        else:
+            with tarfile.open(path) as t:
+                for m in t:
+                    if m.isreg():
+                        data = t.extractfile(m).read()
+                        take(data)
+                        if m.name.endswith('.zip'):
+                            for _, inside in zip_members(data):
+                                take(inside)
+    work = out.with_name(out.name + '.partial')
+    work.mkdir(mode=0o755)
+    for path, mode, digest in entries:
+        p = work/path
+        if digest is None:
+            p.mkdir(mode=0o755)
+            continue
+        blob = record['blobs'][digest]
+        data = (bytes_of.get(digest) if 'from' in blob else
+                blob['text'].encode('utf-8') if 'text' in blob else base64.b64decode(blob['base64']))
+        if data is None or sha(data) != digest or len(data) != blob['size']:
+            raise Failed('%s: the archives do not hold the file the record names (%s)' % (path, digest))
+        p.write_bytes(data)
+        p.chmod(mode)
+    for path, mode, digest in reversed(entries):
+        if digest is None:
+            (work/path).chmod(mode)
+    if entries_of(work) != entries:
+        raise Failed('%s did not come out as the record says' % out)
+    work.rename(out)
+
+
+# ---- a ready tree for golden-run (EFI_TREE)
+
+OPERATIONS = {'oclp': 'oclp-base-efi', 'qemu_reference': 'qemu-reference-base-efi'}
+
+
+def key_of(target):
+    """(key, base, settings or None) of the tree a target file asks for; base user has none."""
+    target = Path(target)
+    recipe = json.loads(target.read_text())
+    base = runpy.run_path(str(BUILDER))['base_of'](recipe, target.stem)
+    if base == 'user':
+        raise Failed('target %s brings its own OpenCore: no record has its tree' % target.stem)
+    if base == 'qemu_reference':
+        return 'qemu_reference/' + target.stem, base, None
+    return 'oclp/' + recipe['model'], base, recipe['efi_build']['settings']
+
+
+def ready(folder, record_path, target, revision, opencore_sha256, dest):
+    """EFI_TREE: FOLDER, a base EFI tree made already (the hao app, work/efi), checked and copied to DEST (new) in
+    place of running build-efi.py. FOLDER is a real folder given by its whole path, this user's, with nothing but
+    files and folders, none of them another user's or writable by another user, and no access control entry on it.
+    The record (row efi_record, checked by the caller) must be made for this assembly's OCLP REVISION and OpenCore
+    archive and hold the tree of TARGET with the target's settings. FOLDER, and then the copy at DEST, must be that
+    tree entry for entry: path, kind, mode, sha256. Returns what build-efi.py's record says of a tree."""
+    lock = runpy.run_path(str(TOP/'pipeline/lock.py'))
+    folder, dest = str(folder), Path(dest)
+
+    def bad(why):
+        raise Failed('EFI_TREE: %s %s' % (folder, why))
+    if not os.path.isabs(folder) or os.path.islink(folder) or not os.path.isdir(folder):
+        bad('is not a folder given by its whole path')
+    try:
+        lock['source_check']('EFI_TREE', 'esp', folder)
+    except SystemExit as e:
+        raise Failed(str(e))
+    top = os.path.realpath(folder)
+    mine = {0, os.geteuid()} | ({int(os.environ['SUDO_UID'])} if os.environ.get('SUDO_UID', '').isdigit() else set())
+    if lock['ignores_owners'](top):
+        mine.add(lock['UNKNOWN_UID'])
+    if lock['_has_acl'](top):
+        bad('has an access control entry')
+    for d, dirs, files in os.walk(top):
+        for e in [d] + [os.path.join(d, n) for n in files + dirs]:
+            st = os.lstat(e)
+            rel = os.path.relpath(e, top)
+            if not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)):
+                bad('holds %s, which is not a file or a folder' % rel)
+            if st.st_uid not in mine:
+                bad('holds %s, which belongs to another user (uid %d)' % (rel, st.st_uid))
+            if st.st_mode & 0o022:
+                bad('holds %s, which others can write' % rel)
+    raw = Path(record_path).read_bytes()
+    record = json.loads(raw)
+    if record.get('format') != FORMAT:
+        raise Failed('EFI_TREE: %s is not a format %d record' % (record_path, FORMAT))
+    key, base, settings = key_of(target)
+    if record['builder']['oclp_revision'] != revision:
+        raise Failed('EFI_TREE: the record is of OCLP %s, this assembly of %s' % (record['builder']['oclp_revision'], revision))
+    if record['archives'].get('opencore', {}).get('sha256') != opencore_sha256:
+        raise Failed('EFI_TREE: the record is not of this assembly\'s OpenCore archive (%s)' % opencore_sha256)
+    if key not in record['trees']:
+        raise Failed('EFI_TREE: the record has no tree %s%s' % (key, ' (%s)' % record['refused'][key]
+                                                              if key in record.get('refused', {}) else ''))
+    if record['trees'][key].get('settings') != settings:
+        raise Failed('EFI_TREE: the record\'s tree %s was made with other settings than the target\'s' % key)
+    want = joined(record, key)
+
+    def same(at):
+        got = {e[0]: e[1:] for e in entries_of(at)}
+        differ = [e[0] for e in want if got.get(e[0]) != e[1:]] + sorted(set(got) - {e[0] for e in want})
+        if differ:
+            raise Failed('EFI_TREE: %s is not the tree %s of the record: %s%s' % (
+                at, key, ', '.join(differ[:5]), ' and %d more' % (len(differ) - 5) if len(differ) > 5 else ''))
+    same(top)
+    if dest.exists():
+        raise Failed('EFI output must be new')
+    shutil.copytree(top, dest)
+    try:
+        same(dest)      # checked as copied: never read by FOLDER again
+    except Failed:
+        shutil.rmtree(dest)
+        raise
+    return dict(schema=1, operation=OPERATIONS[base], base=base, model=record['trees'][key]['model'],
+                made_by='EFI_TREE: a tree made from the record (pipeline/efi-record), checked entry for entry',
+                record_sha256=sha(raw), tree=key, tree_sha256=record['trees'][key]['sha256'],
+                source_revision=record['builder']['oclp_revision'], oclp_version=record['builder']['oclp_version'],
+                builder_sha256=record['builder']['sha256'],
+                opencore_version=record['builder']['opencore_version'],
+                opencore_variant=record['builder']['opencore_variant'], opencore_archive_sha256=opencore_sha256,
+                **({'settings': settings} if settings is not None else {}),
+                target_sha256=file_sha(target), files={e[0]: e[2] for e in want if e[2]},
+                scope='base EFI; image-specific hao additions are applied during image assembly')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest='command', required=True)
+    m = sub.add_parser('make')
+    m.add_argument('out')
+    for name in ('python', 'source', 'opencore', 'revision'):
+        m.add_argument('--' + name, required=True)
+    for name in ('site', 'reference', 'hfsplus', 'virtualsmc', 'work'):
+        m.add_argument('--' + name)
+    m.add_argument('--models', default='all')
+    m.add_argument('--targets', default=str(TOP/'pipeline/targets'), help='the reviewed targets (a test gives its own)')
+    m.add_argument('--jobs', type=int, default=4)
+    t = sub.add_parser('tree')
+    for name in ('record', 'key', 'out'):
+        t.add_argument(name)
+    for name in ('source', 'opencore', 'hfsplus', 'virtualsmc'):
+        t.add_argument('--' + name)
+    c = sub.add_parser('compare')
+    c.add_argument('a')
+    c.add_argument('b')
+    l = sub.add_parser('list')
+    l.add_argument('record')
+    args = parser.parse_args()
+    try:
+        if args.command == 'make':
+            make(args)
+        elif args.command == 'tree':
+            tree(args)
+        elif args.command == 'list':
+            record = json.loads(Path(args.record).read_text())
+            for key, t in sorted(record['trees'].items()):
+                print('%s\t%d files\t%s' % (key, t['files'], t['sha256']))
+            for key, why in sorted(record['refused'].items()):
+                print('%s\trefused\t%s' % (key, why))
+        else:
+            different = compare(args.a, args.b)
+            print('\n'.join(different) if different else 'equal: %d entries' % len(entries_of(args.a)))
+            return 1 if different else 0
+    except Failed as e:
+        print('efi-record: %s' % e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
