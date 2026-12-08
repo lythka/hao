@@ -353,12 +353,13 @@ func pair(l layout, h int, a, b block) (out []string, bx, by int) {
 type tile struct{ label, value, line, mark string }
 
 // factsBand is the facts band: TILES of equal width on the grid, four rows each (a quiet label, a bright value, a line
-// with its mark), three or four to the row; in one column the first two. It is empty when they do not fit whole.
+// with its mark), three or four to the row; in a window without the menu column the first two. It is empty when a value
+// does not fit whole.
 func factsBand(s style.Styles, l layout, tiles []tile) []string {
 	if len(tiles) == 0 {
 		return nil
 	}
-	if l.right == 0 || len(tiles) == 1 {
+	if !l.side || len(tiles) == 1 { // a window without the menu column: the first two
 		tiles = tiles[:min(2, len(tiles))]
 	}
 	n := len(tiles)
@@ -367,7 +368,7 @@ func factsBand(s style.Styles, l layout, tiles []tile) []string {
 		_, w := l.span(i*grid/n, grid/n)
 		ws = append(ws, w)
 	}
-	if l.right == 0 {
+	if !l.side {
 		ws = style.Ratio(l.w, gutter, slicesRepeat(1, n)...)
 	}
 	var row [][]string

@@ -3,15 +3,10 @@
                        │ ✓ Mac  MacBookPro9,2 ──── ✓ Drive  disk4 ──── ▸ Plan ──── ○ Make ──── ○ Done                   
 ▌ Make installer       │                                                                                                
   Images               │                                                                                                
-  NetBoot              │   Download                                        Space                                        
-                       │   44.0 GB                                         needs 72.0 of 812.0 GB                       
-  Configure            │   2 files                                         ✓ free on this Mac                           
-  Update               │                                                                                                
-                       │                                                                                                
-                       │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                                                  
+  NetBoot              │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                                                  
                        │     Free about 60.0 GB, then check again.                                                      
-                       │                                                                                                
-                       │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                   
+  Configure            │                                                                                                
+  Update               │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                   
                        │   Drivers    Graphics, Wi-Fi; none for audio                                                   
                        │   macOS      27.2.1                                                                            
                        │   Drive      disk4  SanDisk Ultra 62.0 GB, erased                                              
@@ -25,7 +20,12 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   Downloads                                                                         44.0 GB    
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT    
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT    
                        │                                                                                                
+                       │   ■ Golden Gate      25.6 GB                                                                   
+                       │   ■ Tahoe            18.4 GB                                                                   
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

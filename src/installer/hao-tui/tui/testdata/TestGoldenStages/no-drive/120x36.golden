@@ -3,9 +3,9 @@
                        │ ✓ Mac  MacBookPro9,2 ──── ▸ Drive ──── ○ Plan ──── ○ Make ──── ○ Done                          
 ▌ Make installer       │                                                                                                
   Images               │                                                                                                
-  NetBoot              │   For                                             Drive                                        
-                       │   MacBookPro9,2                                   at least 60.0 GB                             
-  Configure            │   ! none for audio                                ! it is erased                               
+  NetBoot              │   For                     Drive                   Download               Release               
+                       │   MacBookPro9,2           at least 60.0 GB        44.0 GB                v0.0.1                
+  Configure            │   ! none for audio        ! it is erased                                 ✓ signed              
   Update               │                                                                                                
                        │ Which USB drive?                                                                               
                        │ At least 60 GB. It is erased.                                                                  

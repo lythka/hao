@@ -1,9 +1,9 @@
  hao  Update                                                                                                     v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                
-  Make installer       │   Release                                         Whole                                        
-  Images               │   v0.0.1                                          not checked yet                              
-  NetBoot              │   ✓ signed                                        verify it below                              
+  Make installer       │   Release                         Whole                          Newer release                 
+  Images               │   v0.0.1                          not checked yet                none                          
+  NetBoot              │   ✓ signed                        verify it below                ✓ this is the newest          
                        │                                                                                                
   Configure            │                                                                                                
 ▌ Update               │   This release                                                                                 

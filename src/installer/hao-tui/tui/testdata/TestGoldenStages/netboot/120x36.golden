@@ -1,9 +1,9 @@
  hao  NetBoot                                                                                                    v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                
-  Make installer       │   Cable                                           Installs                                     
-  Images               │   Ethernet                                        the installation files                       
-▌ NetBoot              │   ✓ connected                                     built on the MacBook Pro                     
+  Make installer       │   Cable                           Installs                       For                           
+  Images               │   Ethernet                        the installation files         MacBookPro9,2                 
+▌ NetBoot              │   ✓ connected                     built on the MacBook Pro                                     
                        │                                                                                                
   Configure            │                                                                                                
   Update               │   What it installs                                                                             

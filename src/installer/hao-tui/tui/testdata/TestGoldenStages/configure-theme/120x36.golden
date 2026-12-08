@@ -1,9 +1,9 @@
  hao  Configure                                                                                                  v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                
-  Make installer       │   Mac                                             Files                                        
-  Images               │   none yet                                        ~/Library/Caches/hao                         
-  NetBoot              │   Make installer asks for one                     812.0 GB free                                
+  Make installer       │   Mac                             Files                          Theme                         
+  Images               │   none yet                        ~/Library/Caches/hao           hao                           
+  NetBoot              │                                   812.0 GB free                  hao's own                     
                        │                                                                                                
 ▌ Configure            │                                                                                                
   Update               │   Settings                                                                                     

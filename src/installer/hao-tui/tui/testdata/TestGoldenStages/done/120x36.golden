@@ -3,9 +3,9 @@
                        │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✓ Make ──── ✓ Done                                         
 ▌ Make installer       │                                                                                                
   Images               │                                                                                                
-  NetBoot              │   Installer                                       Drive                                        
-                       │   ready                                                                                        
-  Configure            │   ✓ on                                             0.0 GB                                      
+  NetBoot              │   Installer               Drive                   Took                   Release               
+                       │   ready                                           10 min                 v0.0.1                
+  Configure            │   ✓ on                     0.0 GB                                        ✓ signed              
   Update               │                                                                                                
                        │ ✓ The USB installer is ready                                                           10 min  
                        │                                                                                                

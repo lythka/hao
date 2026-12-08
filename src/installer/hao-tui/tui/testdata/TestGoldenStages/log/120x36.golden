@@ -3,9 +3,9 @@
                        │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✗ Make ──── ○ Done                                         
 ▌ Make installer       │                                                                                                
   Images               │                                                                                                
-  NetBoot              │   Installer                                       Drive                                        
-                       │   failed                                                                                       
-  Configure            │   ✗ what is done is kept                           0.0 GB                                      
+  NetBoot              │   Installer               Drive                   Ran                    Release               
+                       │   failed                                          10 min                 v0.0.1                
+  Configure            │                            0.0 GB                                        ✓ signed              
   Update               │                                                                                                
                        │                                                                                                
                        │   Log                                                                             following    
