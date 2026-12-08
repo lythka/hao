@@ -83,7 +83,10 @@ actual attachments (including mip and slice views) and issues a texture barrier
 before each primitive. Direct and indexed list and strip draws are split in instance
 order; odd strip triangles keep their winding. Wrapper buffers carry the original
 base vertex, base instance and primitive IDs. Client texture, buffer and byte
-bindings are tracked and restored on pipeline changes. Generated views are retained
+bindings are tracked and restored on pipeline changes. Every render encoder goes
+through this, also in passes that use no lowered pipeline, so the tracking is fixed
+slots per encoder with no object per bind; views, resource lists and the command
+buffer's completion handler are made by the first lowered draw. Generated views are retained
 until GPU completion, including with unretained command buffers. Parallel children
 inherit the parent pass. Synchronous and asynchronous pipeline factories are both
 hooked.
