@@ -28,6 +28,13 @@ class CheckedRows(unittest.TestCase):
         self.assertIn("'--opencore',checked_row(opencore_row)",text)
         self.assertIn("'--reference',checked_row(reference_row)",text)
 
+    def test_only_a_kit_is_staged_without_the_psp_image(self):
+        """inputs.sh leaves the PatcherSupportPkg image out when KIT_ONLY is set: golden-run sets it for --stage-kit and
+        clears it for every other build, whatever its own environment holds; the row stays in the build's record."""
+        text=(TOP/'pipeline/golden-run').read_text()
+        self.assertIn("KIT_ONLY='1' if kit_only else '')",text)
+        self.assertIn("used_rows.add('psp_'+psp_line.split('PatcherSupportPkg ',1)[1].split()[0])",text)
+
 
 class GoldenRun(unittest.TestCase):
     def test_capture_reads_stopped_workspace_readonly_and_detaches_on_failure(self):

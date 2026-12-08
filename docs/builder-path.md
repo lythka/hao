@@ -69,7 +69,9 @@ the same kernel. Its first stage boots to a shell in QEMU (`tools/gg-recovery`);
 **The kit.** The assembly reads one staged folder, the kit: Apple's unpacked files, the donor and pack inputs, the
 recipes, and an arm64 and an x86_64 CPython. Paths inside it are relative, so the same kit assembles in the builder
 VM, on an Intel Mac or in the target's Recovery, onto an image file or a whole disk. Sealed cryptex images are kept
-and reused between builds, keyed on their inputs and on the builder's tools.
+and reused between builds, keyed on their inputs and on the builder's tools. A kit staged for a drive or another Mac
+(`golden-run --stage-kit`) does not carry PatcherSupportPkg's `Universal-Binaries.dmg` (854 MB): the assembly installs
+the `oclp_hardware` row made from it and never opens the image; `MANIFEST.txt` and `inputs.json` still name its version.
 
 ## Where it stands (2026-11-19, the v0.0.1 candidate)
 

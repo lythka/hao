@@ -180,6 +180,19 @@ class InputsStage(unittest.TestCase):
         self.assertEqual((share / 'pristine/fl').stat().st_mode & 0o777, 0o755)
         self.assertEqual((share / 'oclp/Universal-Binaries.dmg').read_bytes(), b'psp')
 
+    def test_a_kit_has_no_psp_image_and_a_build_has(self):
+        """KIT_ONLY (golden-run --stage-kit): nothing that assembles from a kit opens the PatcherSupportPkg image, so a
+        kit does not carry it; every other build's share does."""
+        r, kit = self.run_stage('kit', KIT_ONLY='1')
+        self.assertIn('has no row python_site', r.stderr)       # staging went on past the image's place
+        self.assertTrue((kit / 'oclp/opencore_legacy_patcher/constants.py').is_file())
+        self.assertFalse((kit / 'oclp/Universal-Binaries.dmg').exists())
+        self.assertEqual(sorted(p.name for p in kit.rglob('*.dmg')), [])
+        for name, env in (('build', {}), ('build-empty', {'KIT_ONLY': ''})):
+            with self.subTest(name):
+                r, share = self.run_stage(name, **env)
+                self.assertEqual((share / 'oclp/Universal-Binaries.dmg').read_bytes(), b'psp')
+
     def test_a_changed_tool_stops_and_is_not_staged(self):
         (self.files / 'fl').write_bytes(b'evil')
         r, share = self.run_stage()
@@ -221,6 +234,16 @@ class InputsStage(unittest.TestCase):
         r, share = self.run_golden(golden, donor)
         got = sorted(share.glob('hooks/*/inputs/*/payload.bin'))
         self.assertEqual([p.read_bytes() for p in got], [b'hd4000_planes', b'windowserver_filter_shim'], r.stderr)
+
+    def test_a_kit_without_the_psp_image_still_names_its_version(self):
+        golden, donor, rows = self.patch_rows()
+        r, kit = self.run_golden(golden, donor, 'kit', KIT_ONLY='1')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((kit / 'oclp/Universal-Binaries.dmg').exists())
+        self.assertIn('PatcherSupportPkg 9.9.9\n', (kit / 'MANIFEST.txt').read_text())
+        r, share = self.run_golden(golden, donor, 'build')
+        self.assertEqual((share / 'oclp/Universal-Binaries.dmg').read_bytes(), b'psp')
+        self.assertEqual((share / 'MANIFEST.txt').read_text(), (kit / 'MANIFEST.txt').read_text())
 
     def test_a_changed_patch_input_stops_and_is_not_staged(self):
         golden, donor, rows = self.patch_rows()

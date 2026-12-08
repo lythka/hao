@@ -880,7 +880,8 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
     except DISK['Refused'] as x:raise SystemExit('golden-run: %s'%x)
     work.mkdir(parents=True,exist_ok=False);record.mkdir(parents=True,exist_ok=False)
     env=dict(os.environ,VMBIN=os.environ.get('VMBIN',str(store/'vm/bin')),VMCTL=str(pipeline/'vm/vmctl'),
-             GOLDEN_LOCK=str(pipeline/'inputs/golden'/recipe['golden_build']),SKIP_OPTIONAL=' '.join(skip))
+             GOLDEN_LOCK=str(pipeline/'inputs/golden'/recipe['golden_build']),SKIP_OPTIONAL=' '.join(skip),
+             KIT_ONLY='1' if kit_only else '')   # inputs.sh: a kit carries no PatcherSupportPkg image
     state=dict(unit='pipeline',operation='golden-first',recipe=recipe,recipe_sha256=digest(recipe_path),
                recipe_path=str(recipe_path),lane=lane,
                workspace=str(TOP),work=str(work),repository=str(repository) if repository else None,guest_local=local,
