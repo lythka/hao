@@ -96,6 +96,8 @@ class Record(unittest.TestCase):
         self.assertEqual((self.root/'record.json').read_bytes(), (self.root/'again.json').read_bytes())
         self.assertNotIn(str(self.root), (self.root/'record.json').read_text())
         self.assertEqual(list((self.root/'work-record.json').iterdir()), [])        # nothing left of the builds
+        # and nothing written beside the inputs (the builder runs with -B: a row read in place stays as it is)
+        self.assertEqual([p for p in self.root.rglob('__pycache__')], [])
 
     def test_each_file_is_named_by_archive_and_member_or_carried(self):
         r = self.record

@@ -208,7 +208,8 @@ def joined(record, key):
 def run_builder(python, site, source, opencore, revision, target, out, reference=None):
     """build-efi.py for TARGET into OUT (new) with the modes a umask of 022 gives; returns its record."""
     record = Path(str(out) + '.json')
-    command = [str(python), '-I', str(BUILDER), '--source', str(source), '--target', str(target),
+    # -B: --site is an input row read in place; a bytecode file written into it would change the row
+    command = [str(python), '-I', '-B', str(BUILDER), '--source', str(source), '--target', str(target),
                '--revision', revision, '--opencore', str(opencore), '--out', str(out), '--record', str(record)]
     if site:
         command += ['--site', str(site)]
