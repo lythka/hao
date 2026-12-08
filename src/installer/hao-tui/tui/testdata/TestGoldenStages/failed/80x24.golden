@@ -1,0 +1,24 @@
+  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
+                                                                                
+  ✓ Mac    ✓ Drive    ✓ Plan    ✗ Make      Done                                
+                                                                                
+  ✗ Intel drivers, tools, Recovery could not be made                            
+                                                                                
+     Written and checked ································ hao                   
+     Installer and Recovery ····················· Golden Gate                   
+     hao-runtime ██████·································· hao   1 of 2 parts    
+     Shader and Live Text fixes ························· hao                   
+  ✓  macOS 27 system ████████████████████████████ Golden Gate   done            
+     Graphics, Wi-Fi, audio ···························· OCLP                   
+  ✗  Intel drivers ████████████████████████████████████ Tahoe   failed here     
+     Darwin 27 kernel ··························· Golden Gate                   
+  ✓  USB drive ███████████████████████████████████████████████  done            
+                                                                                
+  A file in it is damaged.                                                      
+  Now: the USB drive is erased and holds no installer.                          
+  What to do                                                                    
+  1. Try again: what is done is kept.                                           
+  2. Make a report if it fails again.                                           
+                                                                                
+                                                                                
+  enter try again   l show the log   ctrl+k commands   q quit   tab next page   

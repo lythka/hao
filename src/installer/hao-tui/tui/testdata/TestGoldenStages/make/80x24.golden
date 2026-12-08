@@ -1,0 +1,24 @@
+  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
+                                                                                
+  ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make      Done                                
+                                                                                
+  Making the installer                                                          
+                                                                                
+     Written and checked ································ hao                   
+     Installer and Recovery ····················· Golden Gate                   
+     hao-runtime ········································ hao                   
+     Shader and Live Text fixes ························· hao                   
+  ▸  macOS 27 system ███························· Golden Gate   35%             
+     Graphics, Wi-Fi, audio ···························· OCLP                   
+     Intel drivers ···································· Tahoe                   
+     Darwin 27 kernel ··························· Golden Gate                   
+     USB drive ···············································                  
+                                                                                
+  Downloading Restore.ipsw                                                      
+  9.5 of 25.6 GB, 947 MB/s, 26 to 68 min left                                   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+  l show the log   x stop   ctrl+k commands   q quit   tab next page   ? keys   

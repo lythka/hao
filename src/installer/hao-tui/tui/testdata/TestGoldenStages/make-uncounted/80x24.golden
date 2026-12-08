@@ -1,0 +1,24 @@
+  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
+                                                                                
+  ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make      Done                                
+                                                                                
+  Making the installer                                                          
+                                                                                
+     Written and checked ································ hao                   
+     Installer and Recovery ····················· Golden Gate                   
+     hao-runtime ██████·································· hao   1 of 2 parts    
+     Shader and Live Text fixes ························· hao                   
+  ✓  macOS 27 system ████████████████████████████ Golden Gate   done            
+     Graphics, Wi-Fi, audio ···························· OCLP                   
+  …  Intel drivers ████████████████████████████████████ Tahoe   9 min 37 s      
+     Darwin 27 kernel ··························· Golden Gate                   
+  ✓  USB drive ███████████████████████████████████████████████  done            
+                                                                                
+  Intel drivers, tools, Recovery: unpacking Tahoe                               
+  running for 9 min 37 s, 1 to 3 min left                                       
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+  l show the log   x stop   ctrl+k commands   q quit   tab next page   ? keys   

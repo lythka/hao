@@ -1,0 +1,623 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+)
+
+func TestMakeFlowFromTheFirstQuestionToTheEnd(t *testing.T) {
+	a := start(t, newFake())
+	a.wants("Which Mac is the installer for?", "MacBook Pro (13-inch, Mid 2012)", "tested with hao")
+	a.press("down", "up", "enter")
+	a.until("read", func() bool { return !a.m.make.scanning })
+	a.wants("Which USB drive?", "SanDisk Ultra, 62.0 GB", "Cannot be used", "too small")
+	if a.shows("disk0") || a.shows("APPLE SSD") {
+		t.Fatal("this Mac's own disk is on the screen")
+	}
+	a.press("esc")
+	a.wants("Which Mac is the installer for?")
+	a.toPlan()
+	a.wants("44.0 GB in 2 files", "72.0 GB needed on this Mac", "about 25 minutes", "SanDisk Ultra, 62.0 GB (disk4), everything on it",
+		"Reduced security", "holds nothing you need", "protect.", "Erase disk4 and make the installer")
+	a.press("esc")
+	a.wants("Which USB drive?")
+	a.until("read", func() bool { return !a.m.make.scanning })
+	a.press("enter")
+	a.until("checked", func() bool { return !a.m.make.checking })
+	a.press("r")
+	a.wants("Checking this Mac and the drive")
+	a.until("checked", func() bool { return !a.m.make.checking })
+
+	a.press("enter")
+	a.wants("Erase disk4?")
+	a.press("esc")
+	if a.m.dialog.Top() != nil || a.m.make.stage != stagePlan {
+		t.Fatal("esc leaves the question and stays at the plan")
+	}
+	a.press("enter", "disk", "enter")
+	a.wants("That is not the drive's name")
+	if a.m.run != nil {
+		t.Fatal("a wrong name started the job")
+	}
+	a.press("4", "enter")
+	a.until("made", func() bool { return a.m.run != nil && a.m.run.done })
+	a.wants("The USB installer is ready", "Hold the Option key", "✓ Done")
+	if o := a.m.Outcome(); !o.Ran || o.Err != nil || o.Stopped {
+		t.Fatalf("%+v", o)
+	}
+	a.press("enter")
+	a.wants("Which USB drive?")
+	a.press("q")
+	a.until("the app closes", func() bool { return a.quit })
+}
+
+func TestAnotherMacIsTypedAndDamagedTextIsRefused(t *testing.T) {
+	a := start(t, newFake())
+	a.press("down", "enter", "my mac", "enter")
+	a.wants("Model Identifier", "Type it as System Report shows it")
+	a.m.dialog.Remove("model")
+	a.press("enter", "MacBookAir5,2", "enter")
+	a.until("read", func() bool { return !a.m.make.scanning })
+	if a.m.make.c.Mac.Model != "MacBookAir5,2" || a.m.make.stage != stageDrive {
+		t.Fatalf("%+v at %d", a.m.make.c.Mac, a.m.make.stage)
+	}
+	for id, want := range map[string]bool{"MacBookPro9,2": true, "iMac14,1": true, "MacBookPro": false, "9,2": false, "../x1,1": false, "Mac,1": false, "": false} {
+		if modelID(id) != want {
+			t.Errorf("%q: %v", id, !want)
+		}
+	}
+}
+
+func TestAProblemStopsThePlanAndAWarningDoesNot(t *testing.T) {
+	f := newFake()
+	f.checks = []engine.Check{{Name: "macOS", State: engine.OK, Detail: "macOS 27.2"}, {Name: "disk", State: engine.Fail, Detail: "12 GB free", Fix: "free about 60 GB"}}
+	a := start(t, f)
+	a.toPlan()
+	a.wants("Disk: 12 GB free.", "Free about 60 GB.", "Not ready")
+	if a.shows("macOS 27.2\n") || a.shows("MacOS: ") {
+		t.Error("a check that is fine is on the screen")
+	}
+	a.press("enter")
+	if a.m.dialog.Top() != nil {
+		t.Fatal("the erase question opened although a check failed")
+	}
+	f.checks[1].State = engine.Warn
+	a.press("r")
+	a.until("checked", func() bool { return !a.m.make.checking })
+	a.press("enter")
+	a.wants("Erase disk4?")
+}
+
+func TestWithoutTheSecurityStatementNothingGoesOn(t *testing.T) {
+	f := newFake()
+	f.data.Statement = ""
+	a := start(t, f)
+	a.toPlan()
+	a.press("enter")
+	a.wants("The security statement is missing")
+	if a.m.dialog.Top() != nil {
+		t.Fatal("the erase question opened")
+	}
+}
+
+func TestADriveSwappedBeforeTheNameIsTypedIsRefused(t *testing.T) {
+	f := newFake()
+	a := start(t, f)
+	a.toPlan()
+	a.press("enter")
+	f.swapped = true
+	a.press("disk4", "enter")
+	a.until("refused", func() bool { return a.shows("may not be erased") })
+	a.wants("partitions changed", "Nothing was erased")
+	a.press("esc")
+	a.wants("Which USB drive?")
+	if a.m.run != nil {
+		t.Fatal("a job began")
+	}
+}
+
+func TestADriveSwappedAfterTheConfirmationIsRefused(t *testing.T) {
+	f := newFake()
+	f.gate = make(chan struct{})
+	a := start(t, f)
+	a.toMake() // it waits in the first download
+	f.swapped = true
+	close(f.gate)
+	a.until("refused", func() bool { return a.m.run.done })
+	a.wants("The drive disk4 may not be erased", "Now: nothing was erased.", "✗ Make")
+	if s := a.m.run.board.Step(work.StepErase).State; s != work.Failed {
+		t.Errorf("the erase step: %s", s)
+	}
+	if s := a.m.run.board.Step(work.StepWrite).State; s != work.Waiting {
+		t.Errorf("the writing step: %s", s)
+	}
+}
+
+func TestWrongThenRightPassword(t *testing.T) {
+	f := newFake()
+	f.password = true
+	a := start(t, f)
+	a.toMake()
+	asks := func() bool {
+		d, ok := a.m.dialog.Top().(*dialog.Password)
+		return ok && !d.Checking()
+	}
+	a.until("asked", asks)
+	a.press("enter")
+	a.wants("Type your password first")
+	a.press("hunter2")
+	a.wants("*******")
+	a.press("enter")
+	a.wants("Checking the password")
+	if a.shows("***") {
+		t.Error("the field was not emptied")
+	}
+	a.until("asked again", asks)
+	a.wants("That password was not accepted. Try again.")
+	a.send(tea.PasteMsg{Content: secret}) // a password manager pastes it
+	a.press("enter")
+	a.until("made", func() bool { return a.m.run.done })
+	if a.m.run.err != nil || f.asked != 2 || a.m.dialog.Top() != nil {
+		t.Fatalf("%v, asked %d times, open %v", a.m.run.err, f.asked, a.m.dialog.Top())
+	}
+	a.press("l")
+	if s := a.seen.String(); strings.Contains(s, secret) || strings.Contains(s, "hunter2") {
+		t.Fatal("a password was on the screen")
+	}
+	if s := fmt.Sprintf("%+v", a.m.run.log); strings.Contains(s, secret) || strings.Contains(s, "hunter2") {
+		t.Fatal("a password is in the log")
+	}
+}
+
+func TestClosingThePasswordStopsTheJobInWords(t *testing.T) {
+	f := newFake()
+	f.password = true
+	a := start(t, f)
+	a.toMake()
+	a.until("asked", func() bool { return a.m.dialog.Get(dialog.PasswordID) != nil })
+	a.press("esc")
+	a.until("ended", func() bool { return a.m.run.done })
+	a.wants("The administrator password was not given", "Now: nothing was erased.")
+	a.press("enter") // try again
+	a.until("checked", func() bool { return !a.m.make.checking })
+	a.wants("Erase disk4 and make the installer")
+}
+
+func TestAFailureInAMiddleLayer(t *testing.T) {
+	f := newFake()
+	f.fail = work.MakeStep("oclp_hardware")
+	a := start(t, f)
+	a.toMake()
+	a.until("failed", func() bool { return a.m.run.done })
+	for _, size := range [][2]int{{80, 24}, {156, 41}} {
+		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		a.wants("✗ Older Intel graphics, Wi-Fi, audio could not be made", "A file in it is damaged.", "Now: the USB drive is erased and holds no installer.",
+			"1. Try again: what is done is kept", "2. Make a report if it fails again", "✗  Graphics, Wi-Fi, audio", "✓  USB drive")
+	}
+	if o := a.m.Outcome(); o.Err == nil || o.Stopped {
+		t.Errorf("%+v", o)
+	}
+}
+
+// everywhere opens every screen and dialog a person can be at while the installer is made.
+var everywhere = map[string]func(a *app){
+	"make":          func(*app) {},
+	"log":           func(a *app) { a.press("l") },
+	"images":        func(a *app) { a.press("tab") },
+	"netboot":       func(a *app) { a.press("shift+tab") },
+	"commands":      func(a *app) { a.press("ctrl+k") },
+	"help":          func(a *app) { a.press("?") },
+	"release":       func(a *app) { a.press("ctrl+k", "release d", "enter") },
+	"licences":      func(a *app) { a.m.command("licences") },
+	"theme":         func(a *app) { a.m.command("theme") },
+	"stop question": func(a *app) { a.press("x") },
+	"build name": func(a *app) {
+		a.press("tab")
+		a.until("read", func() bool { return !a.m.images.loading })
+		a.press("n")
+	},
+	"delete name": func(a *app) {
+		a.press("tab")
+		a.until("read", func() bool { return !a.m.images.loading })
+		a.press("d")
+	},
+	"too small": func(a *app) { a.send(tea.WindowSizeMsg{Width: 30, Height: 8}) },
+}
+
+func TestQuittingFromEverywhereStopsTheJobAndWaits(t *testing.T) {
+	ways := map[string]func(a *app){
+		"ctrl+c twice": func(a *app) {
+			if a.press("ctrl+c"); a.m.dialog.Get("leave") == nil || a.m.leaving {
+				a.t.Fatal("ctrl+c did not ask")
+			}
+			a.press("ctrl+c")
+		},
+		"ctrl+c and yes": func(a *app) {
+			a.press("ctrl+c")
+			a.send(tea.WindowSizeMsg{Width: 80, Height: 24})
+			a.wants("Nothing is erased yet")
+			a.press("y")
+		},
+		"closed window": func(a *app) { a.send(HangupMsg{}) },
+	}
+	for at, open := range everywhere {
+		for way, leave := range ways {
+			t.Run(at+"/"+way, func(t *testing.T) {
+				f := newFake()
+				f.gate = make(chan struct{}) // it never finishes by itself
+				a := start(t, f)
+				a.toMake()
+				open(a)
+				leave(a)
+				if a.quit {
+					t.Fatal("it closed before the job had stopped")
+				}
+				a.until("the app closes", func() bool { return a.quit })
+				if !f.cleaned || !a.m.run.done || !a.m.Outcome().Stopped || a.m.Job() != nil {
+					t.Fatalf("cleaned %v, outcome %+v", f.cleaned, a.m.Outcome())
+				}
+			})
+		}
+	}
+}
+
+func TestQuittingWhileTheJobAsks(t *testing.T) {
+	for _, way := range []tea.Msg{tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}, HangupMsg{}} {
+		f := newFake()
+		f.password = true
+		a := start(t, f)
+		a.toMake()
+		a.until("asked", func() bool { return a.m.dialog.Get(dialog.PasswordID) != nil })
+		a.press("q") // a letter of the password
+		if a.m.dialog.Get("leave") != nil {
+			t.Fatal("q in the password field asked to quit")
+		}
+		a.send(way)
+		if a.m.dialog.Get("leave") != nil {
+			a.press("y")
+		}
+		a.until("the app closes", func() bool { return a.quit })
+		if !f.cleaned {
+			t.Error("the job was left behind")
+		}
+	}
+}
+
+func TestQAsksOnEveryPageAndNoKeepsTheJob(t *testing.T) {
+	f := newFake()
+	f.gate = make(chan struct{})
+	a := start(t, f)
+	a.toMake()
+	for range pageNames {
+		for _, no := range []string{"n", "esc", "enter"} { // enter is on "Keep going"
+			a.press("q")
+			a.wants("Stop and quit?")
+			a.press(no)
+			if a.m.dialog.Top() != nil || !a.m.run.running() {
+				t.Fatalf("%s did not keep the job", no)
+			}
+		}
+		a.press("tab")
+	}
+	close(f.gate)
+	a.until("made", func() bool { return a.m.run.done })
+	if a.m.run.err != nil || a.quit {
+		t.Fatal(a.m.run.err)
+	}
+}
+
+func TestStopStaysInTheApp(t *testing.T) {
+	f := newFake()
+	f.gate = make(chan struct{})
+	a := start(t, f)
+	a.toMake()
+	a.press("x", "left", "enter")
+	a.wants("Stopping. hao cleans up first")
+	a.until("stopped", func() bool { return a.m.run.done })
+	a.wants("! Stopped", "Nothing is erased yet")
+	if a.quit || a.m.dialog.Top() != nil {
+		t.Fatal("it closed")
+	}
+}
+
+func TestWhatStoppingLeavesChangesWithTheErase(t *testing.T) {
+	a := start(t, newFake())
+	p := a.f.Make(Choices{}, work.Target{})
+	a.m.Show(p, []work.Event{work.Began{Plan: p.Plan, At: noon}})
+	a.press("q")
+	a.wants("Nothing is erased yet")
+	a.send(eventsMsg{a.m.run.id, []work.Event{work.Start{Step: work.StepErase, At: noon}}})
+	a.wants("The USB drive is erased already")
+}
+
+func TestOneJobAtATime(t *testing.T) {
+	f := newFake()
+	f.gate = make(chan struct{})
+	a := start(t, f)
+	a.toMake()
+	first := a.m.run
+	a.press("tab")
+	a.until("read", func() bool { return !a.m.images.loading })
+	a.press("v")
+	a.wants("Making the installer is still running")
+	a.press("enter")
+	a.press("ctrl+k", "verify the", "enter")
+	if a.m.run != first || !first.running() {
+		t.Fatal("a second job took the first one's place")
+	}
+}
+
+func TestImages(t *testing.T) {
+	a := start(t, newFake())
+	a.press("tab")
+	a.until("read", func() bool { return !a.m.images.loading })
+	a.wants("one", "39.2 GB", "not there")
+	a.press("d", "on", "enter")
+	a.wants("That is not its name")
+	a.press("e", "enter")
+	a.until("deleted", func() bool { return a.m.run != nil && a.m.run.done })
+	a.press("enter", "n")
+	a.wants("standard-2")
+	a.press(" x", "enter")
+	a.wants("Letters, digits")
+	a.press("backspace", "backspace", "enter")
+	a.until("built", func() bool { return a.m.run != nil && a.m.run.done })
+	if got := a.m.run.task.Plan.Title; got != "Building standard-2" {
+		t.Error(got)
+	}
+	a.press("enter")
+	a.until("read", func() bool { return !a.m.images.loading })
+	a.press("down", "enter")
+	a.wants("gone is not there")
+	a.press("up", "enter")
+	if a.m.page != pageMake || a.m.make.c.Image == nil || a.m.make.c.Image.Name != "one" {
+		t.Fatal("the image is not on its way to an installer")
+	}
+	a.toPlan()
+	a.wants("from the image one")
+}
+
+func TestNetBootAsksForTheDigits(t *testing.T) {
+	for _, yes := range []string{"y", "n"} {
+		a := start(t, newFake())
+		a.press("shift+tab")
+		a.until("read", func() bool { return !a.m.netboot.loading })
+		a.press("enter")
+		a.until("asked", func() bool { return a.m.yesno != nil })
+		a.wants("Does the MacBook Pro show 472 913?")
+		a.press(yes)
+		a.until("ended", func() bool { return a.m.run.done })
+		if (yes == "y") != (a.m.run.err == nil) {
+			t.Errorf("%s: %v", yes, a.m.run.err)
+		}
+	}
+	f := newFake()
+	f.noCable = true
+	a := start(t, f)
+	a.press("shift+tab")
+	a.until("read", func() bool { return !a.m.netboot.loading })
+	a.press("enter")
+	a.wants("No cable found")
+	if a.m.run != nil {
+		t.Error("it serves without a cable")
+	}
+}
+
+func TestCommandList(t *testing.T) {
+	a := start(t, newFake())
+	was := a.m.look.theme.ID
+	a.press("ctrl+k", "zzz")
+	a.wants("Nothing is called that")
+	a.press("enter", "esc", "ctrl+k", "theme")
+	a.press("enter", "down")
+	if a.m.look.theme.ID == was {
+		t.Fatal("no preview")
+	}
+	a.press("esc")
+	if a.m.look.theme.ID != was || len(a.f.saved) != 0 {
+		t.Fatal("esc kept the theme")
+	}
+	a.run(a.m.command("theme"))
+	a.press("down", "enter")
+	a.until("kept", func() bool { return len(a.f.saved) == 1 })
+	if p := <-a.f.saved; p.Theme == was {
+		t.Error("the old theme was kept")
+	}
+	a.run(a.m.command("motion"))
+	a.until("kept", func() bool { return len(a.f.saved) == 1 })
+	a.run(a.m.command("report"))
+	a.until("made", func() bool { return a.m.run != nil && a.m.run.done })
+	a.press("enter")
+	if a.m.run != nil {
+		t.Error("the report stays on the screen")
+	}
+}
+
+// Every key the footer and the key list show does something where they show it.
+func TestShownKeysWork(t *testing.T) {
+	f := newFake()
+	f.gate = make(chan struct{})
+	a := start(t, f)
+	a.toMake()
+	a.press("l")
+	for _, want := range []string{"scroll", "follow the newest", "close the log"} {
+		a.wants(want)
+	}
+	a.press("l")
+	a.wants("show the log", "stop")
+	a.press("?")
+	a.wants("previous page", "stop and quit")
+}
+
+func TestResizeInTheMiddle(t *testing.T) {
+	f := newFake()
+	f.gate = make(chan struct{})
+	a := start(t, f, func(o *Options) { o.NoColor = false })
+	a.toMake()
+	sizes := [][2]int{{80, 24}, {99, 24}, {100, 24}, {120, 36}, {123, 70}, {144, 38}, {156, 41}, {214, 47}, {378, 70}, {40, 12}, {20, 6}, {1, 1}, {80, 24}}
+	for _, s := range sizes { // send checks every cell
+		a.send(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
+		if fits := s[0] >= minW && s[1] >= minH; fits != a.shows("Making the installer") {
+			t.Errorf("%v:\n%s", s, a.screen())
+		}
+	}
+	a.press("ctrl+k")
+	for _, s := range sizes {
+		a.send(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
+	}
+	if !a.m.run.running() {
+		t.Fatal("the job did not go on")
+	}
+}
+
+func TestEveryThemeAndScreenFillsTheWindow(t *testing.T) {
+	a := start(t, newFake(), func(o *Options) { o.NoColor = false })
+	for range 18 {
+		a.run(a.m.command("theme"))
+		a.press("down", "enter")
+		for range pageNames {
+			a.press("tab")
+		}
+	}
+}
+
+func TestAnIdleAppSchedulesNoTicks(t *testing.T) {
+	a := start(t, newFake(), func(o *Options) { o.Motion, o.Splash = true, true })
+	idle := func(where string) {
+		t.Helper()
+		a.until("idle: "+where, func() bool { return a.open == 0 }) // nothing is scheduled any more
+		if a.m.frames || a.m.spins {
+			t.Errorf("%s: a clock is marked as running", where)
+		}
+	}
+	idle("the first question")
+	if a.ticks < 10 || a.m.splash != nil {
+		t.Errorf("the splash took %d ticks", a.ticks)
+	}
+	for range pageNames {
+		a.press("tab")
+		idle(pageNames[a.m.page])
+	}
+	a.press("ctrl+k")
+	idle("the command list, with a cursor in it")
+	a.press("esc")
+	a.toPlan()
+	a.press("enter")
+	idle("the erase question")
+	a.press("disk4", "enter")
+	a.until("made", func() bool { return a.m.run != nil && a.m.run.done })
+	idle("done")
+}
+
+func TestAnyKeySkipsTheSplash(t *testing.T) {
+	a := start(t, newFake(), func(o *Options) { o.Motion, o.Splash = true, true })
+	a.m.splash = newSplash()
+	a.press("enter")
+	a.wants("Which Mac is the installer for?")
+	still := start(t, newFake(), func(o *Options) { o.Splash = true })
+	if still.m.splash != nil {
+		t.Error("there is a splash without motion")
+	}
+}
+
+func TestReducedMotionKeepsTheValues(t *testing.T) {
+	a := start(t, newFake())
+	task := a.f.Make(Choices{}, work.Target{})
+	id := work.GetStep("Restore.ipsw")
+	a.m.Show(task, []work.Event{work.Began{Plan: task.Plan, At: noon}, work.Start{Step: id, At: noon}})
+	a.send(eventsMsg{a.m.run.id, []work.Event{work.Progress{Step: id, Done: 1, Total: 2, Fraction: 0.5, At: noon}}})
+	if a.m.run.stack.moving() || a.m.run.stack.fill[work.LayerSystem].pos == 0 {
+		t.Error("the fill is interpolated, or not there")
+	}
+}
+
+func TestTenThousandProgressEvents(t *testing.T) {
+	a := start(t, newFake(), func(o *Options) { o.Motion = true })
+	task := a.f.Make(Choices{}, work.Target{})
+	id := work.GetStep("Restore.ipsw")
+	a.m.Show(task, []work.Event{work.Began{Plan: task.Plan, At: noon}, work.Start{Step: id, At: noon}})
+	began := time.Now()
+	for i := range int64(10_000) {
+		_, cmd := a.m.Update(eventsMsg{a.m.run.id, []work.Event{work.Progress{Step: id, Phase: "downloading", Item: "Restore.ipsw", Done: i + 1, Total: 10_000,
+			Fraction: float64(i+1) / 10_000, At: noon.Add(time.Duration(i) * time.Millisecond)}}})
+		a.run(cmd)
+	}
+	if a.open > 10 {
+		t.Errorf("%d commands wait: the clocks are scheduled once, not once per event", a.open)
+	}
+	if v := a.m.run.board.Step(id); v.Done != 10_000 || v.Fraction != 1 {
+		t.Errorf("the last value is lost: %+v", v)
+	}
+	a.until("settled", func() bool { return !a.m.run.stack.moving() })
+	t.Logf("10,000 events in %s", time.Since(began))
+}
+
+func TestLogFollowsAndIsBounded(t *testing.T) {
+	var g logView
+	for i := range maxLog + 50 {
+		g.add(noon, work.Info, fmt.Sprintf("line %d", i))
+	}
+	l := &look{}
+	last := func() string { return strings.Join(g.view(l, "Job", 60, 12), "\n") }
+	if len(g.lines) != maxLog || !strings.Contains(last(), fmt.Sprintf("line %d", maxLog+49)) {
+		t.Fatal(last())
+	}
+	g.key(tea.KeyPressMsg(named["up"]), 10)
+	before := fmt.Sprintf("line %d", maxLog+48)
+	g.add(noon, work.Info, "newer")
+	if s := last(); !strings.Contains(s, before) || strings.Contains(s, "newer\n") || !strings.Contains(s, "2 newer lines below") {
+		t.Fatalf("what was read moved away:\n%s", s)
+	}
+	g.key(tea.KeyPressMsg(named["end"]), 10)
+	if !strings.Contains(last(), "newer") {
+		t.Fatal("end does not follow again")
+	}
+}
+
+func TestPlainOutput(t *testing.T) {
+	f := newFake()
+	var w strings.Builder
+	o := Plain(t.Context(), &w, f.small("Job"))
+	lines := strings.Split(strings.TrimSpace(w.String()), "\n")
+	if o.Err != nil || !strings.HasSuffix(lines[0], "start  one: working") || !strings.Contains(lines[1], "done   one") || lines[2] != "The USB installer is ready." {
+		t.Errorf("%v\n%s", o.Err, w.String())
+	}
+	if strings.Contains(w.String(), "\x1b") {
+		t.Error("escape codes in a pipe")
+	}
+	f.password = true
+	w.Reset()
+	o = Plain(t.Context(), &w, f.small("Job"))
+	var st *work.Stop
+	if !errors.As(o.Err, &st) || !strings.Contains(w.String(), "cannot ask for it in a pipe") || !strings.Contains(w.String(), "Now: nothing was erased.") {
+		t.Errorf("%v\n%s", o.Err, w.String())
+	}
+	w.Reset()
+	if Doctor(&w, []engine.Check{{Name: "disk", State: engine.Fail, Detail: "full", Fix: "make room"}}) || !strings.Contains(w.String(), "fail  disk") {
+		t.Error(w.String())
+	}
+}
+
+func TestWords(t *testing.T) {
+	for d, want := range map[time.Duration]string{0: "0 s", 45 * time.Second: "45 s", 577 * time.Second: "9 min 37 s", 50 * time.Minute: "50 min", 65 * time.Minute: "1 h 5 min"} {
+		if got := span(d); got != want {
+			t.Errorf("%s: %q", d, got)
+		}
+	}
+	for _, c := range []struct {
+		done, total int64
+		want        string
+	}{{9_500_000_000, 25_600_000_000, "9.5 of 25.6 GB"}, {500_000_000, 25_600_000_000, "0.5 of 25.6 GB"}, {3_000_000, 800_000_000, "3 of 800 MB"}, {10, 5_000_000, "10 bytes of 5 MB"}} {
+		if got := amount(c.done, c.total); got != c.want {
+			t.Errorf("%q, want %q", got, c.want)
+		}
+	}
+}
