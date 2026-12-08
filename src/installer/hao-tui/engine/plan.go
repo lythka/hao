@@ -119,11 +119,22 @@ func Missing(r *Release, cache string) (files int, bytes int64) {
 		files++
 		bytes += a.Size
 	}
-	if needBundle && !here(r.Bundle.SHA256, r.Bundle.Size) {
+	if needBundle && !here(r.Bundle.SHA256, r.Bundle.Size) && !givenBundle(r) {
 		files++
 		bytes += r.Bundle.Size
 	}
 	return files, bytes
+}
+
+// givenBundle reports the release's archive that the install command has downloaded and checked already (HAO_BUNDLE,
+// pipeline/bootstrap.sh): hao takes the release's files out of it, so they are not a download any more.
+func givenBundle(r *Release) bool {
+	p := os.Getenv("HAO_BUNDLE")
+	if p == "" || filepath.Base(p) != r.Bundle.SHA256 { // the bootstrap names it by its sha256
+		return false
+	}
+	st, err := os.Stat(p)
+	return err == nil && st.Size() == r.Bundle.Size
 }
 
 // HumanSize is "1.4 GB", "820 MB" (decimal units, as Finder shows them).
