@@ -1,13 +1,11 @@
-  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
-  ✓ Mac MacBookPro9,2 ━━━━━━ ● Drive ────── ○ Plan ────── ○ Make ────── ○ Done  
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  ✓ Mac  MacBookPro9,2 ━━━ ▌ Drive ─── ○ Plan ─── ○ Make ─── ○ Done             
                                                                                 
   Which USB drive?                                                              
-  It will be erased. The disks inside this Mac are never listed.                
+  At least 60 GB. It is erased.                                                 
                                                                                 
-  Plug in a USB drive of 64 GB or more, then press r.                           
-                                                                                
-                                                                                
+  Plug one in, then press r.                                                    
                                                                                 
                                                                                 
                                                                                 
@@ -21,4 +19,6 @@
                                                                                 
                                                                                 
                                                                                 
-  r look again   esc back   ctrl+k commands   q quit   tab next page   ? keys   
+                                                                                
+                                                                                
+ r look again  •  esc back  •  tab next pane  •  q quit  •  ? keys              

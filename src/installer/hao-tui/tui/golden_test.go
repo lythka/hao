@@ -62,7 +62,7 @@ func TestGoldenStack(t *testing.T) {
 					a := start(t, newFake(), func(o *Options) { o.NoColor = plain })
 					a.m.Show(task, events)
 					r := a.m.run
-					out := r.stack.render(&a.m.look, r.board.Layers(), sizeStack(len(r.board.Layers()), 60, rows*len(r.board.Layers())), "*", much(&r.board, noon))
+					out := r.stack.render(&a.m.look, r.board.Layers(), 60, rows*len(r.board.Layers()), 2, "*", noon)
 					golden.RequireEqual(t, strings.Join(out, "\n"))
 				})
 			}
@@ -77,15 +77,15 @@ func TestUncountedWorkHasNoPercentage(t *testing.T) {
 	a.m.Show(task, moments(task.Plan)["uncounted"])
 	before := a.m.run.board.Fraction()
 	a.m.clock = noon.Add(time.Hour)
-	if much(&a.m.run.board, a.m.clock)(a.m.run.board.Layers()[2]) == "0%" || a.m.run.board.Fraction() != before || !a.m.waiting() {
+	if v := a.m.run.board.Layers()[2]; strings.Contains(value(&a.m.look, v, a.m.clock), "%") || a.m.run.board.Fraction() != before || !a.m.waiting() {
 		t.Error(a.screen())
 	}
-	a.wants("running for 1 h 9 min")
+	a.wants("1 h 9 min")
 }
 
 func both(t *testing.T, a *app) {
 	t.Helper()
-	for _, s := range [][2]int{{80, 24}, {156, 41}} {
+	for _, s := range [][2]int{{80, 24}, {120, 36}, {156, 41}} {
 		t.Run(fmt.Sprintf("%dx%d", s[0], s[1]), func(t *testing.T) {
 			a.send(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
 			golden.RequireEqual(t, a.screen())
@@ -125,6 +125,19 @@ func TestGoldenStages(t *testing.T) {
 			both(t, a)
 		})
 	}
+	t.Run("paused", func(t *testing.T) {
+		a := start(t, newFake())
+		get := work.GetStep("Restore.ipsw")
+		a.m.Show(task, append(moments(task.Plan)["37"], work.Held{Step: get, State: work.Paused, At: noon}))
+		both(t, a)
+	})
+	t.Run("download-failed", func(t *testing.T) {
+		a := start(t, newFake())
+		get := work.GetStep("Restore.ipsw")
+		a.m.Show(task, append(moments(task.Plan)["37"], work.Held{Step: get, State: work.Failed, At: noon,
+			Err: &work.Stop{What: "macOS 27 could not be downloaded", Why: "no server gave the pinned file", Left: "what has arrived is kept", Do: []string{"try it again"}}}))
+		both(t, a)
+	})
 	t.Run("log", func(t *testing.T) {
 		a := start(t, newFake())
 		a.m.Show(task, moments(task.Plan)["failed"])
@@ -133,13 +146,13 @@ func TestGoldenStages(t *testing.T) {
 	})
 	t.Run("images", func(t *testing.T) {
 		a := start(t, newFake())
-		a.press("tab")
+		a.press("2")
 		a.until("read", func() bool { return !a.m.images.loading })
 		both(t, a)
 	})
 	t.Run("netboot", func(t *testing.T) {
 		a := start(t, newFake())
-		a.press("shift+tab")
+		a.press("3")
 		a.until("read", func() bool { return !a.m.netboot.loading && !a.m.images.loading })
 		both(t, a)
 	})

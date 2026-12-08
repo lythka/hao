@@ -59,127 +59,148 @@
    "row": "python_x86_64",
    "name": "cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz",
    "size": 24837706,
-   "sha256": "0d6a4a299908123f00bc844df737603f047ff9eba14fda6cad83f3cf3cb3a2af"
+   "sha256": "0d6a4a299908123f00bc844df737603f047ff9eba14fda6cad83f3cf3cb3a2af",
+   "url": "https://github.com/"
   },
   {
    "row": "kdk",
    "name": "Kernel_Debug_Kit_26.7.3_build_25G342.dmg",
    "size": 1181028172,
-   "sha256": "219f27c7e039b6ab3426496e0d5852d55a31d00b3d3984d855cba04377c5dba0"
+   "sha256": "219f27c7e039b6ab3426496e0d5852d55a31d00b3d3984d855cba04377c5dba0",
+   "url": "https://github.com/"
   },
   {
    "row": "python_arm64",
    "name": "cpython-3.12.14+20260924-aarch64-apple-darwin-install_only.tar.gz",
    "size": 25153879,
-   "sha256": "9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277"
+   "sha256": "9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277",
+   "url": "https://github.com/"
   },
   {
    "row": "opencore_release",
    "name": "OpenCore-1.0.5-RELEASE.zip",
    "size": 10293702,
-   "sha256": "2608743afe81001114a85b6fba6555edbc43813b82538e1f70220aeb0662d8be"
+   "sha256": "2608743afe81001114a85b6fba6555edbc43813b82538e1f70220aeb0662d8be",
+   "url": "https://github.com/"
   },
   {
    "row": "psp_2.0.5",
    "name": "PatcherSupportPkg-2.0.5-Universal-Binaries.dmg",
    "size": 853972480,
-   "sha256": "1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3"
+   "sha256": "1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3",
+   "url": "https://github.com/"
   },
   {
    "row": "ipsw_27_0",
    "name": "UniversalMac_27.2.1_26B131_Restore.ipsw",
    "size": 25595954706,
-   "sha256": "233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f"
+   "sha256": "233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f",
+   "url": "https://updates.cdn-apple.com/"
   },
   {
    "row": "installer",
    "name": "InstallAssistant-25G342.pkg",
    "size": 18388869343,
-   "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3"
+   "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",
+   "url": "https://swcdn.apple.com/"
   },
   {
    "row": "ipsw_tool",
    "name": "ipsw_3.1.737_macOS_universal.tar.gz",
    "size": 58018815,
-   "sha256": "a871dfbd55fef19dd433bb46964460c97fa9eeb4ee7ec8c5c29934209dc79c6e"
+   "sha256": "a871dfbd55fef19dd433bb46964460c97fa9eeb4ee7ec8c5c29934209dc79c6e",
+   "url": "https://github.com/"
   },
   {
    "row": "python_site_certifi",
    "name": "certifi-2026.10.18-py3-none-any.whl",
    "size": 134093,
-   "sha256": "73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62"
+   "sha256": "73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_charset_normalizer",
    "name": "charset_normalizer-3.5.2-cp312-cp312-macosx_10_13_universal2.whl",
    "size": 367780,
-   "sha256": "ed2a239c0ea213acc1908150a3037257083c7c083128f1a4cec2ec4b97dca491"
+   "sha256": "ed2a239c0ea213acc1908150a3037257083c7c083128f1a4cec2ec4b97dca491",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_idna",
    "name": "idna-3.20-py3-none-any.whl",
    "size": 69583,
-   "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c"
+   "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_markdown2",
    "name": "markdown2-2.5.5-py3-none-any.whl",
    "size": 56250,
-   "sha256": "be798587e09d1f52d2e4d96a649c4b82a778c75f9929aad52a2c95747fa26941"
+   "sha256": "be798587e09d1f52d2e4d96a649c4b82a778c75f9929aad52a2c95747fa26941",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_packaging",
    "name": "packaging-26.3-py3-none-any.whl",
    "size": 129956,
-   "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c"
+   "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_py_applescript",
    "name": "py_applescript-1.0.3-py3-none-any.whl",
    "size": 22392,
-   "sha256": "eb21dfc6e845a40be602372a5c3d6317f7ad3c999c2c355a00d1a19bdb1d57c0"
+   "sha256": "eb21dfc6e845a40be602372a5c3d6317f7ad3c999c2c355a00d1a19bdb1d57c0",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_py_sip_xnu",
    "name": "py_sip_xnu-1.0.4-py3-none-any.whl",
    "size": 6389,
-   "sha256": "2db9f1697bf737e1d6b1b2d59e8fce6cecbe3d701133f929cdd06dd33221c904"
+   "sha256": "2db9f1697bf737e1d6b1b2d59e8fce6cecbe3d701133f929cdd06dd33221c904",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_pyobjc_core",
    "name": "pyobjc_core-12.2.2-cp312-cp312-macosx_10_13_universal2.whl",
    "size": 6427637,
-   "sha256": "122e6ad302a2abf5d4d4adb0156db751600ddf2768441696cba17b31323085e7"
+   "sha256": "122e6ad302a2abf5d4d4adb0156db751600ddf2768441696cba17b31323085e7",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_pyobjc_framework_applescriptkit",
    "name": "pyobjc_framework_applescriptkit-12.2.2-py2.py3-none-any.whl",
    "size": 4380,
-   "sha256": "73bf591f02c33d50ee72e876de9afe767c5a35776ac0777e567bb24a0fb08d26"
+   "sha256": "73bf591f02c33d50ee72e876de9afe767c5a35776ac0777e567bb24a0fb08d26",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_pyobjc_framework_applescriptobjc",
    "name": "pyobjc_framework_applescriptobjc-12.2.2-py2.py3-none-any.whl",
    "size": 4479,
-   "sha256": "862e3f31d3c1a955326b8f7556194ce6a7703246eec93aacc73892d5860df59e"
+   "sha256": "862e3f31d3c1a955326b8f7556194ce6a7703246eec93aacc73892d5860df59e",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_pyobjc_framework_cocoa",
    "name": "pyobjc_framework_cocoa-12.2.2-cp312-cp312-macosx_10_13_universal2.whl",
    "size": 388117,
-   "sha256": "e106f395531e67694376b0f1184612cbeea3ec8b9bf56b55ef41d026171d2a2d"
+   "sha256": "e106f395531e67694376b0f1184612cbeea3ec8b9bf56b55ef41d026171d2a2d",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_requests",
    "name": "requests-2.34.2-py3-none-any.whl",
    "size": 73075,
-   "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0"
+   "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+   "url": "https://files.pythonhosted.org/"
   },
   {
    "row": "python_site_urllib3",
    "name": "urllib3-2.8.0-py3-none-any.whl",
    "size": 135717,
-   "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3"
+   "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+   "url": "https://files.pythonhosted.org/"
   }
  ],
  "assets": [
@@ -608,9 +629,149 @@
  "bundle": {
   "file": "hao-v0.0.1-beta.105.tar",
   "size": 1544857600,
-  "sha256": "87d159228e723d515f8bbbb50b2b4072ef1f9e9af408ab060083161d64737883"
+  "sha256": "87d159228e723d515f8bbbb50b2b4072ef1f9e9af408ab060083161d64737883",
+  "url": "https://github.com/"
  },
  "cache_rebuild": {
   "space_bytes": 55000000000
+ },
+ "packs": {
+  "audio-modern": {
+   "phase": "installer",
+   "recipes": [
+    "oclp-audio-modern"
+   ]
+  },
+  "base": {
+   "phase": "installer",
+   "recipes": [
+    "darwin27-kernel",
+    "golden-gate-userspace",
+    "hao-runtime-fold",
+    "hao-runtime-fold-catalog",
+    "hao-runtime",
+    "golden-gate-dyld-internal",
+    "golden-gate-launchd-warm",
+    "golden-gate-windowserver-filter",
+    "golden-gate-corespotlight-compat",
+    "golden-gate-control-center-guards",
+    "golden-gate-shared-cache",
+    "golden-gate-shared-cache-catalog",
+    "golden-gate-guest-region",
+    "golden-gate-shared-cache-install",
+    "golden-gate-native-identities",
+    "hao-opencore",
+    "golden-gate-user-seed",
+    "golden-gate-user-template",
+    "golden-gate-font-registry",
+    "golden-gate-icon-caches",
+    "golden-gate-update-policy",
+    "golden-gate-deep-sleep-off",
+    "golden-gate-unsupported-daemons",
+    "golden-gate-fat-kext-mount",
+    "hao-command"
+   ]
+  },
+  "dev": {
+   "phase": "installer",
+   "recipes": [
+    "dev-access",
+    "dev-capture",
+    "dev-diagnostics",
+    "dev-keepawake",
+    "dev-session",
+    "rec-dev-ssh"
+   ]
+  },
+  "generic": {
+   "phase": "installer",
+   "recipes": [
+    "opencore-generic",
+    "generic-skip-hello"
+   ]
+  },
+  "intel-hd4000": {
+   "phase": "installer",
+   "recipes": [
+    "oclp-intel-hd4000",
+    "golden-gate-av1-encoder-x86",
+    "metalold-selectors",
+    "golden-gate-metal-framebuffer",
+    "golden-gate-metal-argbuf",
+    "golden-gate-hd4000-planes",
+    "golden-gate-shader-caches"
+   ]
+  },
+  "mbp92": {
+   "phase": "installer",
+   "recipes": [
+    "golden-gate-model-gates-mbp92",
+    "opencore-mbp92"
+   ]
+  },
+  "metal-3802": {
+   "phase": "live-capable",
+   "recipes": [
+    "oclp-metal-3802",
+    "golden-gate-metal-libraries",
+    "golden-gate-hello",
+    "metal-compiler-compat",
+    "golden-gate-live-text-shared",
+    "golden-gate-live-text-service"
+   ]
+  },
+  "metal-3802-extras": {
+   "phase": "installer",
+   "recipes": []
+  },
+  "metal27": {
+   "phase": "live-capable",
+   "recipes": [
+    "golden-gate-metal27"
+   ]
+  },
+  "os-extras": {
+   "phase": "installer",
+   "recipes": [
+    "golden-gate-appstore-slices"
+   ]
+  },
+  "recovery": {
+   "phase": "installer",
+   "recipes": [
+    "rec-installer-startup",
+    "rec-language-list",
+    "rec-opencore",
+    "rec-power",
+    "rec-progress-phase",
+    "rec-python",
+    "rec-reinstall",
+    "rec-startup-guard"
+   ]
+  },
+  "recovery-mbp92": {
+   "phase": "installer",
+   "recipes": [
+    "rec-audio",
+    "rec-bluetooth-input",
+    "rec-brightness-keys",
+    "rec-display-ethernet",
+    "rec-wifi",
+    "rec-wifi-autojoin"
+   ]
+  },
+  "user-opencore": {
+   "phase": "installer",
+   "recipes": [
+    "opencore-user"
+   ]
+  },
+  "wifi-broadcom-modern": {
+   "phase": "live-capable",
+   "recipes": [
+    "golden-gate-wifi-compat",
+    "oclp-wireless-modern"
+   ]
+  }
  }
 }

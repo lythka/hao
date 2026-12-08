@@ -103,7 +103,8 @@ func (f *flags) options() (tui.Options, demo, error) {
 		f.theme = prefs.Theme
 	}
 	th, _ := theme.Get(f.theme)
-	o := tui.Options{Installer: d, Images: d, NetBoot: d, Tools: tools{d}, Version: d.release.Version, Note: "demo", Theme: th, Glyphs: style.TierUnicode,
+	o := tui.Options{Installer: d, Images: d, NetBoot: d, Tools: tools{d}, Version: d.release.Version, Channel: d.release.Channel,
+		Mac: engine.ThisMac{MacOS: "27.2", FreeBytes: 812 * engine.GB}.Line(), Note: "demo", Theme: th, Glyphs: style.TierUnicode,
 		NoColor: f.noColor, Motion: !f.noMotion && (prefs.Motion == nil || *prefs.Motion), Splash: !f.noSplash, Now: time.Now}
 	if f.password != "" {
 		o.Note = "demo, password " + f.password

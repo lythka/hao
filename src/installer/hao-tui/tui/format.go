@@ -60,40 +60,13 @@ func amount(done, total int64) string {
 	return have + " of " + whole
 }
 
-// doing says what a running step does, and its file when that is not its name.
-func doing(v work.StepView) string {
-	does := cmp.Or(v.Phase, v.Doing)
-	if v.ID.IsDownload() {
-		return sentence(does) + " " + cmp.Or(v.Item, v.Name)
-	}
-	if v.Item != "" && v.Item != v.Name {
-		does += " (" + v.Item + ")"
-	}
-	if does == "" {
-		return v.Name
-	}
-	return v.Name + ": " + does
-}
-
-// pace says how far a running step is: bytes and speed when they are counted, how long it has run otherwise.
-func pace(v work.StepView, now time.Time) string {
-	if !v.Counted() {
-		return "running for " + span(now.Sub(v.Start))
-	}
-	s := amount(v.Done, v.Total)
-	if v.Rate >= 1e3 {
-		s += ", " + engine.HumanSize(int64(v.Rate)) + "/s"
-	}
-	return s
-}
-
 // line is an event as one line of words, for the log and for plain output. A step has one, when it has ended. OK is false for
 // events that have none.
 func line(b *work.Board, e work.Event) (text string, at time.Time, level work.Level, ok bool) {
 	switch e := e.(type) {
 	case work.End:
 		v := b.Step(e.Step)
-		text = v.Name
+		text = cmp.Or(v.File, v.Name)
 		switch {
 		case e.State == work.Done:
 			text += ", " + span(v.End.Sub(v.Start))
@@ -107,6 +80,16 @@ func line(b *work.Board, e work.Event) (text string, at time.Time, level work.Le
 			text += ", " + e.Note
 		}
 		return text, e.At, work.Info, true
+	case work.Held:
+		v := b.Step(e.Step)
+		text = cmp.Or(v.File, v.Name)
+		switch e.State {
+		case work.Paused:
+			return text + ", paused", e.At, work.Info, true
+		case work.Failed:
+			st := stopOf(e.Err)
+			return text + ": " + cmp.Or(st.Why, st.What), e.At, work.Error, true
+		}
 	case work.Line:
 		return e.Text, e.At, e.Level, true
 	}

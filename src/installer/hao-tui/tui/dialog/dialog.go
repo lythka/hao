@@ -148,8 +148,8 @@ func Keys(s style.Styles, keys []key.Binding, w int) string {
 // hints is the row of KEYS that fits W cells, and how many of them it has.
 func hints(s style.Styles, keys []key.Binding, w int) (string, int) {
 	h := help.New()
-	h.ShortSeparator = "   "
-	h.Styles = help.Styles{ShortKey: s.Key, ShortDesc: s.Hint, ShortSeparator: s.Base, FullKey: s.Key, FullDesc: s.Base, FullSeparator: s.Base}
+	h.ShortSeparator = " " + s.Glyphs.Separator + " "
+	h.Styles = help.Styles{ShortKey: s.Key, ShortDesc: s.Hint, ShortSeparator: s.Separator, FullKey: s.Key, FullDesc: s.Base, FullSeparator: s.Base}
 	for n := len(keys); n > 0; n-- {
 		if row := h.ShortHelpView(keys[:n]); ansi.StringWidth(row) <= w {
 			return row, n
@@ -157,6 +157,15 @@ func hints(s style.Styles, keys []key.Binding, w int) (string, int) {
 	}
 	return "", 0
 }
+
+// Fits reports a row of KEYS that is whole in W cells.
+func Fits(s style.Styles, keys []key.Binding, w int) bool {
+	_, n := hints(s, keys, w)
+	return n == len(keys)
+}
+
+// sepW is the width of what is between two hints.
+const sepW = 5
 
 // KeyIn is the hint at column X of the row Keys draws.
 func KeyIn(s style.Styles, keys []key.Binding, w, x int) (key.Binding, bool) {
@@ -167,7 +176,7 @@ func KeyIn(s style.Styles, keys []key.Binding, w, x int) (key.Binding, bool) {
 		if to := ansi.StringWidth(row); x >= from && x < to {
 			return keys[i], true
 		} else {
-			from = to + 3
+			from = to + sepW
 		}
 	}
 	return key.Binding{}, false

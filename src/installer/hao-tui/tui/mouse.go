@@ -26,7 +26,7 @@ func (m *UI) click(x, y int) tea.Cmd {
 		return nil
 	}
 	if y == m.h-1 {
-		if b, ok := dialog.KeyIn(m.look.s, m.footKeys(), m.lay.inner(), x-m.lay.x-2); ok {
+		if b, ok := dialog.KeyIn(m.look.s, m.footKeys(), m.w-2, x-1); ok {
 			return m.press(b)
 		}
 		return nil
@@ -35,7 +35,14 @@ func (m *UI) click(x, y int) tea.Cmd {
 	i, _ := strconv.Atoi(n)
 	switch what {
 	case "page":
+		m.toMenu(false)
 		return m.open(page(i))
+	case "file":
+		m.toMenu(false)
+		m.run.toFile(files(&m.run.board), i)
+	case "layer":
+		m.toMenu(false)
+		m.run.toLayer(m.run.board.Layers(), i)
 	case "option":
 		return m.make.pick(m, i)
 	case "go":
@@ -51,24 +58,58 @@ func (m *UI) targets() []*lipgloss.Layer {
 	}
 	l := m.lay
 	var out []*lipgloss.Layer
-	x := l.x + 2 + ansi.StringWidth("hao")
+	x := 1 + ansi.StringWidth("hao") + 2
 	for i, n := range pageNames {
 		id := fmt.Sprintf("page:%d", i)
 		if l.side {
-			out = append(out, at(id, l.x+2, l.top+i, menuW-2, 1))
+			out = append(out, at(id, 0, top+1+i, menuW, 1))
 			continue
 		}
-		x += 3
-		out = append(out, at(id, x, 0, 1+len(n), 1))
-		x += 1 + len(n)
+		out = append(out, at(id, x+1, 0, len(n)+2, 1))
+		x += len(n) + 3
 	}
-	if m.page == pageMake && m.run == nil {
-		y := l.top + 2
-		for i, r := range m.make.options(m) {
-			out = append(out, at(fmt.Sprintf("option:%d", i), l.pageX(), y+r, l.left, optionRows))
+	y := top
+	if m.page == pageMake && (m.run == nil || m.run.installer()) {
+		y += 2 // the steps
+	}
+	switch r := m.run; {
+	case r.running() && r.page == m.page && !r.showLog:
+		get, layers, _, z := r.parts(l, l.h-(y-top))
+		y += z.head
+		if rows, each := stackH(len(layers), z.stack); rows > 0 {
+			x, at0 := l.x, y
+			switch {
+			case l.right > 0:
+				x += l.left + gutter
+			case z.files > 0:
+				at0 += z.files + 1 + z.about + 1
+			}
+			for i := range layers {
+				from := (len(layers) - 1 - i) * each / 2
+				out = append(out, at(fmt.Sprintf("layer:%d", i), x, at0+from, l.about(), max(1, each/2)))
+			}
+		}
+		if z.files > 0 {
+			if z.panel {
+				y++
+			}
+			_, of := fileRows(&m.look, get, r.file(get), l.left, z.fileRows(), true, "", m.clock)
+			for row, i := range of {
+				if i >= 0 {
+					out = append(out, at(fmt.Sprintf("file:%d", i), l.x, y+row, l.left, 1))
+				}
+			}
+		}
+	case m.page == pageMake && r == nil:
+		for i, row := range m.make.options() {
+			out = append(out, at(fmt.Sprintf("option:%d", i), l.x, y+row, l.left, 1))
 		}
 		if m.make.stage == stagePlan && m.make.ready() {
-			out = append(out, at("go", l.pageX(), y+2+m.plan.Height()+1, l.left, lipgloss.Height(m.make.action(m))))
+			over := m.plan.Height() + 2 + 1 // the panel and a blank row
+			if m.plan.TotalLineCount() > m.plan.Height() {
+				over++
+			}
+			out = append(out, at("go", l.x, y+over, l.left, lipgloss.Height(m.make.action(m))))
 		}
 	}
 	return out

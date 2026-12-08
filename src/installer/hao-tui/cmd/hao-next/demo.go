@@ -26,6 +26,8 @@ type demo struct {
 	mac     engine.Host
 	run     replay.Options
 	images  *[]engine.Image
+	catalog *engine.Catalog
+	models  []engine.Model
 }
 
 func newDemo(top string, o replay.Options) (demo, error) {
@@ -33,6 +35,7 @@ func newDemo(top string, o replay.Options) (demo, error) {
 	if err := json.Unmarshal(demoRelease, d.release); err != nil {
 		return d, err
 	}
+	d.catalog, d.models = engine.LoadCatalog(top, d.release), engine.LoadModels(top)
 	d.run.Sizes = map[work.StepID]int64{work.GetStep(d.release.Bundle.File): d.release.Bundle.Size}
 	for _, f := range d.release.Downloads {
 		d.run.Sizes[work.GetStep(f.Name)] = f.Size
@@ -45,8 +48,17 @@ func newDemo(top string, o replay.Options) (demo, error) {
 
 const minimum = 60 * engine.GB
 
-func (d demo) Preview() tui.Preview {
-	return tui.PreviewOf(work.InstallerPlan(d.release, d.data, true), func(id work.StepID) int64 { return d.run.Sizes[id] })
+func (d demo) Offer() tui.Offer {
+	return tui.Offer{Minimum: minimum, Sources: engine.OriginBytes(d.release)}
+}
+
+func (d demo) Drivers(model string) []engine.Check {
+	for _, m := range d.models {
+		if m.ID == model {
+			return d.catalog.Support(m)
+		}
+	}
+	return nil
 }
 
 func (d demo) Macs() []engine.Choice { return engine.MacChoices(d.release, d.data, engine.ThisMac{}) }
@@ -101,9 +113,8 @@ func (d demo) Make(c tui.Choices, t work.Target) tui.Task {
 	plan, o := work.InstallerPlan(d.release, d.data, true), d.run
 	o.Before = map[work.StepID]func(context.Context) error{work.StepErase: func(ctx context.Context) error { return d.Recheck(ctx, t) }}
 	return tui.Task{Plan: plan, Work: replay.Work(plan, o), Leaves: tui.InstallerLeaves, Done: tui.Result{Title: "The USB installer is ready",
-		Facts: []engine.Row{{Label: "Drive", Value: fmt.Sprintf("%s, %.1f GB (%s)", c.Drive.Media, float64(c.Drive.Bytes)/1e9, c.Drive.ID)}},
-		Next: []string{"Plug the drive into the MacBook Pro that will run macOS 27.", "Turn it on and hold the Option key until you see disks to choose from.",
-			"Choose EFI Boot. The installer opens by itself."}}}
+		Facts: []engine.Row{{Label: "Drive", Value: c.Drive.Label()}},
+		Next:  []string{"Plug the drive into the other Mac.", "Turn it on and hold Option until disks appear.", "Choose EFI Boot. The installer opens by itself."}}}
 }
 
 // job is a replayed job of STEPS, each its own layer.

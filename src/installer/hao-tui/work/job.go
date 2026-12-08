@@ -38,6 +38,9 @@ type Job struct {
 	lines   []int          // where the undelivered lines are
 	dropped int
 	cleanup []undo
+	queued  *queue
+
+	attended bool
 }
 
 type undo struct {
@@ -49,17 +52,20 @@ type undo struct {
 const maxLines = 1000
 
 // Begin starts FN as a job with PLAN. FN runs the plan's steps through Run.Step and returns when its context ends.
-func Begin(parent context.Context, plan Plan, fn func(*Run) error) *Job {
+func Begin(parent context.Context, plan Plan, fn func(*Run) error, opts ...Option) *Job {
 	t := time.NewTicker(Pace)
-	return begin(parent, plan, fn, t.C, t.Stop, time.Now)
+	return begin(parent, plan, fn, t.C, t.Stop, time.Now, opts...)
 }
 
-func begin(parent context.Context, plan Plan, fn func(*Run) error, tick <-chan time.Time, stopTick func(), now func() time.Time) *Job {
+func begin(parent context.Context, plan Plan, fn func(*Run) error, tick <-chan time.Time, stopTick func(), now func() time.Time, opts ...Option) *Job {
 	ctx, cancel := context.WithCancelCause(parent)
 	j := &Job{plan: plan, steps: map[StepID]bool{}, cancel: cancel, out: make(chan []Event), done: make(chan struct{}),
 		gone: make(chan struct{}), now: now, latest: map[StepID]int{}}
 	for _, s := range plan.Steps {
 		j.steps[s.ID] = false
+	}
+	for _, o := range opts {
+		o(j)
 	}
 	j.put(Began{Plan: plan, At: now()})
 	go j.deliver(tick, stopTick)
@@ -143,6 +149,8 @@ func (j *Job) put(e Event) {
 		}
 		j.latest[e.Step] = len(j.queue)
 	case Start:
+		delete(j.latest, e.Step)
+	case Held:
 		delete(j.latest, e.Step)
 	case End:
 		delete(j.latest, e.Step)
@@ -235,35 +243,47 @@ func (r *Run) Undo(what string, fn func(context.Context) error) {
 	r.job.cleanup = append(r.job.cleanup, undo{what, fn})
 }
 
+// canRun says why ID cannot be run as a step, or nil.
+func (j *Job) canRun(id StepID) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if ended, known := j.steps[id]; !known || ended {
+		return fmt.Errorf("a fault in hao: step %q is not in the plan, or ran already", id)
+	}
+	return nil
+}
+
 // Step runs FN as the planned step ID. It sends the step's Start and, whatever happens, its End. An ID outside the plan
 // is a fault in hao.
 func (r *Run) Step(id StepID, fn func(context.Context, *Report) error) error {
-	r.job.mu.Lock()
-	ended, known := r.job.steps[id]
-	r.job.mu.Unlock()
-	if !known || ended {
-		return fmt.Errorf("a fault in hao: step %q is not in the plan, or ran already", id)
+	if err := r.job.canRun(id); err != nil {
+		return err
 	}
-	rep := &Report{run: r, step: id, phases: 1}
 	r.job.put(Start{Step: id, At: r.job.now()})
-	err := context.Cause(r.ctx)
+	e := r.call(r.ctx, id, fn)
+	r.job.put(e)
+	return e.Err
+}
+
+// call runs FN for the step ID and says how it ended.
+func (r *Run) call(ctx context.Context, id StepID, fn func(context.Context, *Report) error) End {
+	rep := &Report{run: &Run{job: r.job, ctx: ctx}, step: id, phases: 1}
+	err := context.Cause(ctx)
 	if err == nil {
-		err = guard(func() error { return fn(r.ctx, rep) })
+		err = guard(func() error { return fn(ctx, rep) })
 	}
-	end := End{Step: id, State: Done, Err: err, At: r.job.now()}
 	rep.mu.Lock()
-	end.Note = rep.note
+	defer rep.mu.Unlock()
+	end := End{Step: id, State: Done, Err: err, Note: rep.note, At: r.job.now()}
 	switch {
-	case err != nil && r.ctx.Err() != nil:
+	case err != nil && ctx.Err() != nil:
 		end.State = Stopped
 	case err != nil:
 		end.State = Failed
 	case rep.kept:
 		end.State = Kept
 	}
-	rep.mu.Unlock()
-	r.job.put(end)
-	return err
+	return end
 }
 
 // Parallel runs FNS, at most LIMIT at a time. The first error stops the others, and is returned.

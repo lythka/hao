@@ -1,27 +1,26 @@
-░░░░░░░░░░░░░░░░░░░░    Written and checked                 
-░░░░░░░░░░░░░░░░░░░░    Every file is read back
-                    
-░░░░░░░░░░░░░░░░░░░░    Installer and Recovery              
-░░░░░░░░░░░░░░░░░░░░    Starts your Mac and installs
-                    
-███████░░░░░░░░░░░░░    hao-runtime                         
-███████░░░░░░░░░░░░░    Runs Apple silicon programs
-                    
-░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                 
-░░░░░░░░░░░░░░░░░░░░    Fixed for Intel graphics
-                    
-████████████████████  ✓ [1mmacOS 27 system[m                1 min
-████████████████████    Apple's own files, unchanged
-                    
-░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio              
-░░░░░░░░░░░░░░░░░░░░    From OpenCore Legacy Patcher
-                    
-███████████████████░  * [1mIntel drivers[m                 [1m10 min[m
-███████████████████░    From macOS Tahoe
-                    
-░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                    
-░░░░░░░░░░░░░░░░░░░░    Apple's, in its Intel form
-                    
-████████████████████  ✓ [1mUSB drive[m                       30 s
-████████████████████    Erased, then three volumes
-                    
+  ○  Written and checked                         hao        
+     ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+  ○  Installer and Recovery              Golden Gate        
+     ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+  ○  hao-runtime                                 hao        
+     ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+  ○  Metal and Live Text                         hao        
+     ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+  ✓  macOS 27 system                     Golden Gate        
+     ███████████████████████████████████████████████
+
+  ○  Graphics, Wi-Fi, audio                     OCLP        
+     ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+[1m▌[m *  Intel drivers                             Tahoe  10 min
+     █████████████████████████████████████████████░░
+
+  ○  Darwin 27 kernel                    Golden Gate        
+     ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+  ✓  USB drive                                              
+     ███████████████████████████████████████████████

@@ -1,5 +1,5 @@
-  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                                                                                 
                                                                                 
                                                                                 
@@ -7,16 +7,16 @@
      │                                                                    │     
      │  Keys                                                              │     
      │                                                                    │     
-     │  ↑↓    move      ctrl+k    commands                                │     
-     │  enter choose    q         quit                                    │     
-     │                  tab       next page                               │     
-     │                  ?         keys                                    │     
-     │                  shift+tab previous page                           │     
-     │                  ctrl+c    stop and quit                           │     
+     │  ↑↓    move      tab    next pane                                  │     
+     │  enter choose    1 2 3  open a page                                │     
+     │                  ctrl+k commands                                   │     
+     │                  q      quit                                       │     
+     │                  ctrl+c stop and quit                              │     
      │                                                                    │     
      │  esc close                                                         │     
      │                                                                    │     
      ╰────────────────────────────────────────────────────────────────────╯     
+                                                                                
                                                                                 
                                                                                 
                                                                                 

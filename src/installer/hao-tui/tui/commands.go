@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -93,8 +94,21 @@ func (m *UI) command(id string) tea.Cmd {
 // toolPage is where a job from the command list is shown: the page the person is on.
 func (m *UI) toolPage() page { return m.page }
 
-// footKeys are the hints of the last row.
-func (m *UI) footKeys() []key.Binding { return append(m.pageKeys(), m.appKeys()...) }
+// footKeys are the hints of the last row: five that are useful here, and the key that shows them all.
+func (m *UI) footKeys() []key.Binding {
+	keys := m.pageKeys()
+	if m.inMenu {
+		keys = []key.Binding{dialog.Key("↑↓", "open a page", "up", "down"), dialog.Key("enter", "go to it")}
+	}
+	first := min(4, len(keys))
+	keys = slices.Concat(keys[:first], []key.Binding{dialog.Key("tab", "next pane")}, keys[first:], []key.Binding{dialog.Key("q", "quit")})
+	for n := min(5, len(keys)); ; n-- {
+		row := append(keys[:n:n], dialog.Key("?", "keys"))
+		if n == 0 || dialog.Fits(m.look.s, row, m.w-2) {
+			return row
+		}
+	}
+}
 
 // pageKeys are the keys that do something on this page now, the most useful first.
 func (m *UI) pageKeys() []key.Binding {
@@ -112,25 +126,33 @@ func (m *UI) pageKeys() []key.Binding {
 
 func (r *run) keys() []key.Binding {
 	if r.showLog {
-		return []key.Binding{dialog.Key("↑↓", "scroll", "up", "down"), dialog.Key("end", "follow the newest"), dialog.Key("l", "close the log")}
+		return []key.Binding{dialog.Key("↑↓", "scroll", "up", "down"), dialog.Key("end", "newest"), dialog.Key("esc", "close the log")}
 	}
-	log := dialog.Key("l", "show the log")
+	log := dialog.Key("l", "log")
 	switch {
 	case !r.done:
-		return []key.Binding{log, dialog.Key("x", "stop")}
+		out, get := []key.Binding{dialog.Key("↑↓", "choose", "up", "down")}, files(&r.board)
+		if !r.inStack(get) {
+			if v := get[r.file(get)].verb(); v != "" {
+				out = append(out, dialog.Key("space", v))
+			}
+		}
+		if ids, resume := r.all(get); len(ids) > 0 {
+			all := "pause all"
+			if resume {
+				all = "resume all"
+			}
+			out = append(out, dialog.Key("p", all))
+		}
+		return append(out, dialog.Key("x", "stop"), log)
 	case r.installer() && r.err != nil:
-		return []key.Binding{dialog.Key("enter", "try again"), dialog.Key("c", "copy this"), log}
+		return []key.Binding{dialog.Key("enter", "try again"), dialog.Key("c", "copy"), log}
 	case r.installer():
-		return []key.Binding{dialog.Key("enter", "make another one"), log}
+		return []key.Binding{dialog.Key("enter", "make another"), log}
 	}
 	return []key.Binding{dialog.Key("enter", "go back"), log}
 }
 
-// appKeys are the keys every page has.
-func (m *UI) appKeys() []key.Binding {
-	return []key.Binding{dialog.Key("ctrl+k", "commands"), dialog.Key("q", "quit"), dialog.Key("tab", "next page"), dialog.Key("?", "keys")}
-}
-
 func (m *UI) fullKeys() [][]key.Binding {
-	return [][]key.Binding{m.pageKeys(), append(m.appKeys(), dialog.Key("shift+tab", "previous page"), dialog.Key("ctrl+c", "stop and quit"))}
+	return [][]key.Binding{m.pageKeys(), append([]key.Binding{dialog.Key("tab", "next pane")}, dialog.Key("1 2 3", "open a page", "1", "2", "3"), dialog.Key("ctrl+k", "commands"), dialog.Key("q", "quit"), dialog.Key("ctrl+c", "stop and quit"))}
 }

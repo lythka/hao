@@ -44,6 +44,8 @@ func names(evs []Event) string {
 			s = append(s, fmt.Sprintf("%s:%d/%d", e.Step, e.Done, e.Total))
 		case End:
 			s = append(s, fmt.Sprintf("-%s(%s)", e.Step, e.State))
+		case Held:
+			s = append(s, fmt.Sprintf("~%s(%s)", e.Step, e.State))
 		case Line:
 			s = append(s, "line")
 		case Finished:

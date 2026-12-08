@@ -13,11 +13,14 @@ type Board struct {
 	Err      error
 	At       time.Time // the newest event
 	steps    map[StepID]*StepView
+	still    time.Time     // since when everything is paused
+	rested   time.Duration // how long it was before: not a part of the pace
 }
 
 // StepView is one step now.
 type StepView struct {
 	Step
+	Source      Source // its layer's
 	State       State
 	Phase, Item string
 	Done, Total int64
@@ -46,12 +49,28 @@ func (b *Board) Apply(e Event) {
 	switch e := e.(type) {
 	case Began:
 		*b = Board{Plan: e.Plan, Began: e.At, At: e.At, steps: map[StepID]*StepView{}}
+		from := map[LayerID]Source{}
+		for _, l := range e.Plan.Layers {
+			from[l.ID] = l.Source
+		}
 		for _, s := range e.Plan.Steps {
-			b.steps[s.ID] = &StepView{Step: s}
+			b.steps[s.ID] = &StepView{Step: s, Source: from[s.Layer]}
 		}
 	case Start:
 		if v := b.step(e.Step, e.At); v != nil {
-			v.State, v.Start = Running, e.At
+			v.State, v.Err = Running, nil
+			if v.Start.IsZero() {
+				v.Start = e.At
+			}
+		}
+		b.rested += b.resting(e.At)
+		b.still = time.Time{}
+	case Held:
+		if v := b.step(e.Step, e.At); v != nil {
+			v.State, v.Err, v.Rate, v.rateAt = e.State, e.Err, 0, time.Time{}
+		}
+		if b.still.IsZero() && b.Idle() {
+			b.still = e.At
 		}
 	case Progress:
 		v := b.step(e.Step, e.At)
@@ -82,6 +101,26 @@ func (b *Board) Apply(e Event) {
 	case Finished:
 		b.Finished, b.Err, b.At = true, e.Err, e.At
 	}
+}
+
+// Idle reports a job in which nothing runs although it has not ended: it waits for the person.
+func (b *Board) Idle() bool {
+	held := false
+	for _, v := range b.steps {
+		if v.State == Running {
+			return false
+		}
+		held = held || v.State == Paused || v.State == Failed
+	}
+	return held && !b.Finished
+}
+
+// resting is how long everything has been paused by NOW.
+func (b *Board) resting(now time.Time) time.Duration {
+	if b.still.IsZero() {
+		return 0
+	}
+	return now.Sub(b.still)
 }
 
 func (b *Board) step(id StepID, at time.Time) *StepView {
@@ -132,6 +171,8 @@ func (b *Board) Layers() []LayerView {
 				v.State = Stopped
 			case s.State == Running && v.State != Failed && v.State != Stopped:
 				v.State = Running
+			case s.State == Paused && (v.State == Done || v.State == Waiting):
+				v.State = Paused
 			case s.State == Waiting && v.State == Done:
 				v.State = Waiting
 			}
@@ -172,8 +213,8 @@ func (b *Board) Left(now time.Time) (lo, hi time.Duration, ok bool) {
 		all += w
 		have += w * s.Fraction
 	}
-	el := now.Sub(b.Began)
-	if b.Finished || all == 0 || have/all < 0.03 || el < 20*time.Second {
+	el := now.Sub(b.Began) - b.rested - b.resting(now)
+	if b.Finished || b.Idle() || all == 0 || have/all < 0.03 || el < 20*time.Second {
 		return 0, 0, false
 	}
 	f := have / all

@@ -2,6 +2,7 @@ package work
 
 import (
 	"cmp"
+	neturl "net/url"
 	"slices"
 	"strings"
 
@@ -23,15 +24,15 @@ const (
 
 // InstallerLayers are drawn bottom first. What each holds is layerOf and the steps below.
 var InstallerLayers = []Layer{
-	{LayerDrive, "USB drive", Tools, "Erased, then three volumes"},
-	{LayerKernel, "Darwin 27 kernel", GoldenGate, "Apple's, in its Intel form"},
-	{LayerDrivers, "Intel drivers", Tahoe, "From macOS Tahoe"},
-	{LayerGraphics, "Graphics, Wi-Fi, audio", OCLP, "From OpenCore Legacy Patcher"},
-	{LayerSystem, "macOS 27 system", GoldenGate, "Apple's own files, unchanged"},
-	{LayerFixes, "Metal and Live Text", Hao, "Fixed for Intel graphics"},
-	{LayerRuntime, "hao-runtime", Hao, "Runs Apple silicon programs"},
-	{LayerRecovery, "Installer and Recovery", GoldenGate, "Starts your Mac and installs"},
-	{LayerWritten, "Written and checked", Hao, "Every file is read back"},
+	{LayerDrive, "USB drive", Tools, "Everything on it is removed. It gets a volume to start from and one for the installation files."},
+	{LayerKernel, "Darwin 27 kernel", GoldenGate, "The core of macOS 27, and the tool that links it with the Intel drivers."},
+	{LayerDrivers, "Intel drivers", Tahoe, "Drivers and tools from macOS Tahoe. macOS 27 has none for Intel."},
+	{LayerGraphics, "Graphics, Wi-Fi, audio", OCLP, "Drivers for older Macs, from OpenCore Legacy Patcher."},
+	{LayerSystem, "macOS 27 system", GoldenGate, "macOS itself, out of Apple's restore image."},
+	{LayerFixes, "Metal and Live Text", Hao, "Shaders and Live Text, changed for older Intel graphics."},
+	{LayerRuntime, "hao-runtime", Hao, "Runs Apple silicon programs on the Intel processor."},
+	{LayerRecovery, "Installer and Recovery", GoldenGate, "The small system the installer runs in, with drivers for the other Mac."},
+	{LayerWritten, "Written and checked", Hao, "Everything goes to the drive, is read back and compared."},
 }
 
 // The steps that are not one file or one made part.
@@ -69,19 +70,26 @@ func layerOf(rows []string) LayerID {
 	return LayerFixes
 }
 
-// downloadName is a large file in a person's words. The others keep their file's name.
-func downloadName(f engine.Download) string {
+// describe is a download in a person's words: its name, and what it is and what it is for. Files with the same name are one
+// thing to a person, such as Python and its packages.
+func describe(row string) (name, about string) {
 	switch {
-	case strings.HasPrefix(f.Row, "ipsw_2"):
-		return "macOS 27"
-	case f.Row == "installer":
-		return "macOS Tahoe"
-	case f.Row == "kdk":
-		return "Apple's Kernel Debug Kit"
-	case strings.HasPrefix(f.Row, "psp_"):
-		return "OpenCore Legacy Patcher's drivers"
+	case strings.HasPrefix(row, "ipsw_2"):
+		return "macOS 27", "Apple's restore image for Apple silicon Macs. The system and its installer come out of it."
+	case row == "installer":
+		return "macOS Tahoe", "The last macOS for Intel Macs. macOS 27 has no Intel drivers, so they come from here."
+	case row == "kdk":
+		return "Kernel Debug Kit", "Apple's kit for macOS Tahoe. It has the Intel programs of the drivers."
+	case strings.HasPrefix(row, "psp_"):
+		return "OpenCore Legacy Patcher", "Drivers for the graphics, Wi-Fi and audio of older Macs."
+	case strings.HasPrefix(row, "opencore"):
+		return "OpenCore", "Starts macOS 27 on a Mac that Apple does not support."
+	case strings.HasPrefix(row, "python"):
+		return "Python", "Parts of hao are written in it. It runs on this Mac and in the installer."
+	case row == "ipsw_tool":
+		return "ipsw", "The tool that opens Apple's restore image."
 	}
-	return f.Name
+	return "", ""
 }
 
 // downloadLayer puts a download in the layer it becomes: the macOS restore image fills "macOS 27 system" as it arrives.
@@ -111,24 +119,30 @@ const nominalRate = 12.5e6 * 60
 // release's own archive already. Downloads come first: nothing is erased before every file is here.
 func InstallerPlan(r *engine.Release, d engine.Data, archive bool) Plan {
 	p := Plan{Title: "Making the installer", Layers: InstallerLayers}
-	for _, f := range r.Downloads {
-		p.Steps = append(p.Steps, Step{ID: GetStep(f.Name), Layer: downloadLayer(f.Row), Name: downloadName(f), Doing: "downloading and checking",
-			Weight: float64(f.Size) / nominalRate})
+	get := func(name, file, url, about string, layer LayerID, size int64) {
+		st := Step{ID: GetStep(file), Layer: layer, Name: cmp.Or(name, file), Doing: "downloading", About: about, File: file, Size: size, Weight: float64(size) / nominalRate}
+		if u, err := neturl.Parse(url); err == nil {
+			st.From = u.Hostname()
+		}
+		p.Steps = append(p.Steps, st)
 	}
-	if archive && r.Bundle != nil {
-		p.Steps = append(p.Steps, Step{ID: GetStep(r.Bundle.File), Layer: LayerRuntime, Name: "hao's own files",
-			Doing: "downloading and checking", Weight: float64(r.Bundle.Size) / nominalRate})
+	for _, f := range r.Downloads {
+		name, about := describe(f.Row)
+		get(name, f.Name, f.URL, about, downloadLayer(f.Row), f.Size)
+	}
+	if b := r.Bundle; archive && b != nil {
+		get("hao", b.File, b.URL, "hao's fixes, and hao-runtime, which runs Apple silicon programs on the Intel processor.", LayerRuntime, b.Size)
 	}
 	p.Steps = append(p.Steps,
-		Step{StepErase, LayerDrive, "The USB drive", "erasing it and laying it out", 0.5},
-		Step{StepPlace, LayerRuntime, "hao's parts", "putting them in place, each checked", 0.5})
+		Step{ID: StepErase, Layer: LayerDrive, Name: "USB drive", Doing: "erasing", Weight: 0.5},
+		Step{ID: StepPlace, Layer: LayerRuntime, Name: "hao's parts", Doing: "unpacking", Weight: 0.5})
 	p.Steps = append(p.Steps, madeSteps(r.Made(), d)...)
 	p.Steps = append(p.Steps,
-		Step{StepKit, LayerRecovery, "Installation files", "putting the recipes and parts together", max(d.Weights.Kit, 1)},
-		Step{StepRecovery, LayerRecovery, "The installer's Recovery", "adding the drivers and the installer to it", 2},
-		Step{StepBoot, LayerWritten, "Startup files", "writing OpenCore and the Recovery", 1},
-		Step{StepWrite, LayerWritten, "hao and the installation files", "writing them to the drive", max(d.Weights.Write/2, 1)},
-		Step{StepVerify, LayerWritten, "Everything on the drive", "reading it back and checking it", max(d.Weights.Write/2, 1)})
+		Step{ID: StepKit, Layer: LayerRecovery, Name: "Installation files", Doing: "collecting", Weight: max(d.Weights.Kit, 1)},
+		Step{ID: StepRecovery, Layer: LayerRecovery, Name: "Recovery", Doing: "adding drivers", Weight: 2},
+		Step{ID: StepBoot, Layer: LayerWritten, Name: "Startup files", Doing: "writing", Weight: 1},
+		Step{ID: StepWrite, Layer: LayerWritten, Name: "Files on the drive", Doing: "writing", Weight: max(d.Weights.Write/2, 1)},
+		Step{ID: StepVerify, Layer: LayerWritten, Name: "Final check", Doing: "reading back", Weight: max(d.Weights.Write/2, 1)})
 	return p
 }
 
@@ -136,7 +150,7 @@ func InstallerPlan(r *engine.Release, d engine.Data, archive bool) Plan {
 func madeSteps(rows []string, d engine.Data) []Step {
 	var out []Step
 	add := func(st engine.BuildStep, has []string) {
-		out = append(out, Step{MakeStep(has[0]), layerOf(has), st.Label, cmp.Or(st.Doing, "making it"), max(d.Cost(has), 0.05)})
+		out = append(out, Step{ID: MakeStep(has[0]), Layer: layerOf(has), Name: st.Label, Doing: cmp.Or(st.Doing, "making it"), Weight: max(d.Cost(has), 0.05)})
 	}
 	left := slices.Clone(rows)
 	for _, st := range d.Steps {

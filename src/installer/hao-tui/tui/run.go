@@ -18,6 +18,7 @@ type run struct {
 	job     *work.Job
 	board   work.Board
 	stack   stack
+	at      cursor
 	log     logView
 	showLog bool
 	done    bool
@@ -25,20 +26,6 @@ type run struct {
 }
 
 func (r *run) running() bool { return r != nil && !r.done }
-
-// uncounted reports a running layer without a byte count: it gets the spinner and the elapsed time.
-func (r *run) uncounted() bool {
-	for _, l := range r.board.Layers() {
-		counted := false
-		for _, s := range l.Running {
-			counted = counted || s.Counted()
-		}
-		if len(l.Running) > 0 && !counted {
-			return true
-		}
-	}
-	return false
-}
 
 // stopped reports a job that ended because it was asked to.
 func (r *run) stopped() bool { return r.done && errors.Is(r.err, work.ErrStopped) }
@@ -54,7 +41,7 @@ func (m *UI) begin(t Task, p page) tea.Cmd {
 	m.clock = m.o.Now()
 	r.board.Apply(work.Began{Plan: t.Plan, At: m.clock}) // there is a stack to draw before the first delivery
 	r.stack.set(r.board.Layers(), false)
-	r.job = work.Begin(m.ctx, t.Plan, t.Work)
+	r.job = work.Begin(m.ctx, t.Plan, t.Work, work.Attended)
 	m.run = r
 	return tea.Batch(m.open(p), r.next())
 }
@@ -87,10 +74,13 @@ func (m *UI) events(msg eventsMsg) tea.Cmd {
 			continue
 		}
 		r.board.Apply(e)
+		if h, ok := e.(work.Held); ok && h.State == work.Failed {
+			cmds = append(cmds, m.tell(sentence(stopOf(h.Err).What)))
+		}
 		if text, at, level, ok := line(&r.board, e); ok {
 			r.log.add(at, level, text)
 			if end, ok := e.(work.End); ok && end.State.OK() {
-				r.log.ended(r.board.Step(end.Step))
+				r.log.lines[len(r.log.lines)-1].done = true
 			}
 		}
 		if _, ok := e.(work.Accepted); ok {
@@ -191,11 +181,10 @@ func (m *UI) askLeave(quits bool) {
 }
 
 func (m *UI) leaveText() []string {
-	text := []string{m.run.task.Plan.Title + " is not finished."}
 	if f := m.run.task.Leaves; f != nil {
-		text = append(text, f(&m.run.board))
+		return []string{f(&m.run.board)}
 	}
-	return text
+	return []string{m.run.task.Plan.Title + " is not finished."}
 }
 
 // leave is the answer to the question about stopping.
@@ -240,11 +229,15 @@ func (m *UI) runKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "esc":
-		if r.showLog {
+		switch {
+		case r.showLog:
 			r.showLog = false
-			return nil
+		case r.running():
+			r.at = cursor{} // it goes with the work again
+		default:
+			return m.putAway()
 		}
-		fallthrough
+		return nil
 	case "enter":
 		if r.running() || r.showLog {
 			return nil
@@ -253,8 +246,55 @@ func (m *UI) runKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 	if r.showLog {
 		r.log.key(k.String(), m.lay.h-4)
+		return nil
+	}
+	if r.done {
+		return nil
+	}
+	get := files(&r.board)
+	switch k.String() {
+	case "up", "k":
+		r.move(-1)
+	case "down", "j":
+		r.move(1)
+	case "left":
+		r.cross(false)
+	case "right":
+		r.cross(true)
+	case "space":
+		if !r.inStack(get) {
+			e := get[r.file(get)]
+			r.steer(e.state() == work.Paused || e.state() == work.Failed, e.ids())
+			r.toFile(get, r.file(get)) // it stays chosen when the next one takes its place
+		}
+	case "p":
+		ids, resume := r.all(get)
+		r.steer(resume, ids)
 	}
 	return nil
+}
+
+// steer pauses or resumes the downloads IDS.
+func (r *run) steer(resume bool, ids []work.StepID) {
+	switch {
+	case r.job == nil || len(ids) == 0:
+	case resume:
+		r.job.Resume(ids...)
+	default:
+		r.job.Pause(ids...)
+	}
+}
+
+// all are the downloads the p key steers, and whether it lets them go on: when none of them runs or waits.
+func (r *run) all(get []entry) (ids []work.StepID, resume bool) {
+	resume = true
+	for _, e := range get {
+		ids = append(ids, e.ids()...)
+		for _, v := range e.steps {
+			resume = resume && v.State != work.Running && v.State != work.Waiting
+		}
+	}
+	return ids, resume
 }
 
 // putAway goes back to the page the job was started from: the plan when it has to be tried again.

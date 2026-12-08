@@ -5,12 +5,14 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
-// stack is the job as a sandwich of its layers, the first at the bottom: a block of colour for each, its name and what it is
-// beside it. It keeps only how far each block is drawn: what it draws is the board's.
+// stack is the job as a sandwich of its layers, the first at the bottom: a brick for each, in its source's colour, that fills as
+// the layer is made. It keeps only how far each brick is drawn: what it draws is the board's.
 type stack struct{ fill map[work.LayerID]*spring }
 
 // set aims every brick at its layer's fraction.
@@ -43,154 +45,169 @@ func (s *stack) step() {
 	}
 }
 
-// stackSize is how a stack is drawn: blocks BLOCK cells wide and ROWS tall, and LABEL cells for the words beside them.
-type stackSize struct{ block, label, rows int }
-
 const (
-	maxStack = 68
-	between  = 2 // cells between a block and its words
-	markW    = 2 // the state's mark, before the name
+	markW  = 4 // the cursor and the state's mark, before a brick, as in a list
+	valueW = 7 // how far it is, after it
+	brickH = 7 // the most rows of one
 )
 
-// sizeStack fits N layers into W by H cells. A third of the width is the blocks.
-func sizeStack(n, w, h int) stackSize {
-	w = min(w, maxStack)
-	z := stackSize{block: w / 3, rows: min(4, max(1, h/max(1, n)))}
-	z.label = w - z.block - between - markW
-	return z
+// stackH is how many rows N bricks take of H: all the same, to half a row when they are tall enough for nobody to see it.
+func stackH(n, h int) (rows, each int) {
+	if n == 0 || h < n {
+		return 0, 0
+	}
+	each = min(2*h/n, 2*brickH)
+	if each < 6 {
+		each -= each % 2
+	}
+	return (n*each + 1) / 2, each
 }
 
-// render draws LAYERS, the first at the bottom. MUCH is the one thing about a layer that changes: a size, a percentage, a time.
-func (s *stack) render(l *look, layers []work.LayerView, z stackSize, spin string, much func(work.LayerView) string) []string {
-	var out []string
-	for i := len(layers) - 1; i >= 0; i-- {
-		v := layers[i]
-		at := v.Fraction
+// brick is a layer as it is drawn: its words, how many of its cells are filled, and its colours.
+type brick struct {
+	view                       work.LayerView
+	text                       string
+	have                       int
+	fill, onFill, rest, onRest string
+}
+
+// render draws LAYERS in W by H cells, with the cursor at AT (-1: not in the stack). No Charm part draws words on a bar.
+func (s *stack) render(l *look, layers []work.LayerView, w, h, at int, spin string, now time.Time) []string {
+	n := len(layers)
+	h, each := stackH(n, h) // in halves of a row: a brick and, when it has two rows or more, half a row to the next one
+	if h == 0 {
+		return nil
+	}
+	gap := 1
+	if each < 4 {
+		gap = 0
+	}
+	bw := w - markW - valueW
+	out := make([]string, h)
+	for i := range layers {
+		k := n - 1 - i // the last layer is on top
+		v := layers[k]
+		part := v.Fraction
 		if p := s.fill[v.ID]; p != nil {
-			at = p.pos
+			part = p.pos
 		}
-		shade := z.rows == 1 && i > 0 && layers[i-1].Source == v.Source // two of a colour are still two
-		name, value := l.s.Base, l.s.Muted
-		if v.State != work.Waiting {
-			name = l.s.Title
+		b := brick{view: v, have: int(part * float64(bw))}
+		b.fill, b.onFill, b.rest, b.onRest = l.theme.Brick(int(v.Source), gap == 0 && k > 0 && layers[k-1].Source == v.Source) // two of a colour are still two
+		source := v.Source.String()
+		if v.Source == work.Tools {
+			source = ""
 		}
-		switch v.State {
-		case work.Running:
-			value = l.s.Title
-		case work.Failed:
-			value = l.s.Error
-		case work.Stopped:
-			value = l.s.Warning
+		b.text = " " + cell(l.s.Glyphs, v.Name, bw-2-ansi.StringWidth(source), false) + source + " "
+
+		from, to := i*each, (i+1)*each-gap
+		if i == n-1 {
+			to = 2 * h // the lowest one stands on the column's last row
 		}
-		words := []string{layerMark(l, v, spin) + " " + spread(name.Render(l.s.Glyphs.Truncate(v.Name, z.label)), value.Render(much(v)), z.label)}
-		if z.rows > 1 {
-			words = append(words, strings.Repeat(" ", markW)+l.s.Muted.Render(l.s.Glyphs.Truncate(v.Holds, z.label)))
-		}
-		for r, row := range block(l, v, at, z, shade) {
-			if r < len(words) {
-				row += strings.Repeat(" ", between) + words[r]
+		first, last := (from+1)/2, to/2-1 // its whole rows
+		words := (first + last) / 2
+		side := func(y int, row string) {
+			if y != words {
+				out[y] = strings.Repeat(" ", markW) + row
+				return
 			}
-			out = append(out, row)
+			focus := " "
+			if k == at {
+				focus = l.s.Focus.Render(l.s.Glyphs.Focus)
+			}
+			out[y] = focus + " " + stateMark(l, v.State, len(v.Running) == 0 || counted(v.Running), spin) + " " + row + value(l, v, now)
+		}
+		if l.s.NoColor || l.s.Glyphs.Tier < style.TierUnicode { // the words, and a bar under them where there is room
+			words = first
+			side(first, b.text)
+			if last > first {
+				side(first+1, " "+strings.Repeat(l.s.Glyphs.Fill, b.have*(bw-2)/bw)+strings.Repeat(l.s.Glyphs.Empty, bw-2-b.have*(bw-2)/bw))
+			}
+			continue
+		}
+		for y := first; y <= last; y++ {
+			text := strings.Repeat(" ", bw)
+			if y == words {
+				text = b.text
+			}
+			side(y, paint(b, text, bw, k == at || v.State == work.Running))
+		}
+		if from%2 == 1 { // its first half is the lower half of a row
+			side(from/2, half(b, "▄", bw))
+		}
+		if to%2 == 1 {
+			side(to/2, half(b, "▀", bw))
 		}
 	}
 	return out
 }
 
-// layerMark is the layer's state in one cell, readable without colour.
-func layerMark(l *look, v work.LayerView, spin string) string {
-	g := l.s.Glyphs
-	switch v.State {
+// paint is a whole row of B: TEXT, dark on what is there and light on what is not.
+func paint(b brick, text string, w int, bold bool) string {
+	at := func(fg, bg string) lipgloss.Style {
+		return lipgloss.NewStyle().Foreground(lipgloss.Color(fg)).Background(lipgloss.Color(bg)).Bold(bold)
+	}
+	return at(b.onFill, b.fill).Render(ansi.Cut(text, 0, b.have)) + at(b.onRest, b.rest).Render(ansi.Cut(text, b.have, w))
+}
+
+// half is half a row of B.
+func half(b brick, glyph string, w int) string {
+	at := func(fg string, n int) string {
+		return lipgloss.NewStyle().Foreground(lipgloss.Color(fg)).Render(strings.Repeat(glyph, n))
+	}
+	return at(b.fill, b.have) + at(b.rest, w-b.have)
+}
+
+func counted(steps []work.StepView) bool {
+	for _, s := range steps {
+		if s.Counted() {
+			return true
+		}
+	}
+	return false
+}
+
+// stateMark is a state in one cell, the same in every list.
+func stateMark(l *look, st work.State, counted bool, spin string) string {
+	s, g := l.s, l.s.Glyphs
+	switch st {
 	case work.Running:
-		for _, st := range v.Running {
-			if st.Counted() {
-				return l.s.Focus.Render(g.Expand)
-			}
+		if counted {
+			return s.Focus.Render(g.Run)
 		}
 		return spin
+	case work.Paused:
+		return s.Warning.Render(g.Pause)
 	case work.Done, work.Kept:
-		return l.s.Success.Render(g.Check)
+		return s.Success.Render(g.Check)
 	case work.Failed:
-		return l.s.Error.Render(g.Cross)
+		return s.Error.Render(g.Cross)
 	case work.Stopped:
-		return l.s.Warning.Render(g.Warn)
+		return s.Warning.Render(g.Warn)
 	}
-	return " "
+	return s.Muted.Render(g.Pending)
 }
 
-// block is one layer's colour, AT of it filled: a Bubbles progress bar for each of its rows. The lower half of the last one is
-// the gap to the next layer.
-func block(l *look, v work.LayerView, at float64, z stackSize, shade bool) []string {
-	have, _, rest, _ := l.theme.Brick(sourceIndex(v.Source), shade)
-	colour := func(float64) string { return have }
-	full, empty, half := '█', '█', true
+// value is how far a layer is, in VALUEW cells.
+func value(l *look, v work.LayerView, now time.Time) string {
+	text := ""
 	switch {
-	case l.s.Glyphs.Tier < style.TierUnicode:
-		full, empty, half = '#', '-', false
-	case l.s.NoColor:
-		empty, half = '░', false
+	case v.State == work.Running && counted(v.Running):
+		text = percent(v.Fraction)
+	case v.State == work.Running:
+		text = brief(now.Sub(v.Running[0].Start))
+	case v.State == work.Paused:
+		text = percent(v.Fraction)
 	}
-	row := fill(l, z.block, at, full, empty, rest, colour)
-	out := make([]string, z.rows)
-	for r := range out {
-		out[r] = row
-	}
-	if z.rows > 1 {
-		out[z.rows-1] = strings.Repeat(" ", z.block)
-		if half {
-			out[z.rows-1] = fill(l, z.block, at, '▀', '▀', rest, colour)
-		}
-	}
-	return out
-}
-
-func sourceIndex(s work.Source) int {
-	if s > work.Hao {
-		return -1
-	}
-	return int(s) // the theme's origins are in the same order
-}
-
-// much is a layer of a job in one short word: how far it is, or how it went.
-func much(b *work.Board, now time.Time) func(work.LayerView) string {
-	return func(v work.LayerView) string {
-		switch v.State {
-		case work.Running:
-			for _, s := range v.Running {
-				if s.Counted() {
-					return fmt.Sprintf("%d%%", int(v.Fraction*100))
-				}
-			}
-			return brief(now.Sub(v.Running[0].Start))
-		case work.Done:
-			if d := took(b, v.ID); d >= time.Second {
-				return brief(d)
-			}
-			return "done"
-		case work.Kept:
-			return "here"
-		case work.Failed:
-			return "failed"
-		case work.Stopped:
-			return "stopped"
-		}
-		return ""
-	}
+	return l.s.Base.Render(cell(l.s.Glyphs, text, valueW, true))
 }
 
 // brief is a length of time where there is little room: seconds, then only minutes.
 func brief(d time.Duration) string {
-	if d < time.Minute || d >= time.Hour {
+	switch {
+	case d < time.Minute:
 		return span(d)
+	case d >= time.Hour:
+		return fmt.Sprintf("%.1f h", d.Hours())
 	}
 	return fmt.Sprintf("%d min", int(d.Minutes()+0.5))
-}
-
-// took is how long a layer's steps ran, together.
-func took(b *work.Board, id work.LayerID) (d time.Duration) {
-	for _, s := range b.Steps(id) {
-		if s.State == work.Done {
-			d += s.End.Sub(s.Start)
-		}
-	}
-	return d
 }

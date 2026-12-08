@@ -1,13 +1,13 @@
-  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━────────────  
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
   ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✗ Make ────── ○ Done                
                                                                                 
                                                                                 
-    Making the installer                                           following    
+    Log                                                            following    
                                                                                 
-    11:51:00 ✓ macOS 27, 30 s                                                   
-    11:51:30 ✓ macOS Tahoe, 30 s                                                
-    11:52:00 ✓ The USB drive, 30 s                                              
+    11:51:00 ✓ Restore.ipsw, 30 s                                               
+    11:51:30 ✓ InstallAssistant.pkg, 30 s                                       
+    11:52:00 ✓ USB drive, 30 s                                                  
     11:52:30 ✓ hao's parts, 30 s                                                
     11:53:00 ✓ macOS 27 system, 30 s                                            
     12:00:00 ✗ Intel drivers, tools, Recovery: a file in it is damaged          
@@ -21,4 +21,4 @@
                                                                                 
                                                                                 
                                                                                 
-  ↑↓ scroll   end follow the newest   l close the log   ctrl+k commands         
+ ↑↓ scroll  •  end newest  •  esc close the log  •  tab next pane  •  ? keys    

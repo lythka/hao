@@ -1,0 +1,36 @@
+ hao  macOS 27 for Intel Macs                                                  macOS 27.2 · Apple silicon · 812 GB free 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✗ Make ────── ○ Done                                 
+▌ Make installer       │                                                                                                
+  Images               │ ✗ Intel drivers, tools, Recovery could not be made                                     10 min  
+  NetBoot              │                                                                                                
+                       │ A file in it is damaged.                                                                       
+                       │ Now: the USB drive is erased and holds no installer.                                           
+                       │                                                                                                
+                       │ 1. Try again: what is done is kept.                                                            
+                       │ 2. Make a report if it fails again.                                                            
+                       │                                                                                                
+                       │   ○  Written and checked                                                          hao          
+                       │                                                                                                
+                       │   ○  Installer and Recovery                                               Golden Gate          
+                       │                                                                                                
+                       │   ○  hao-runtime                                                                  hao          
+                       │                                                                                                
+                       │   ○  Metal and Live Text                                                          hao          
+                       │                                                                                                
+                       │   ✓  macOS 27 system                                                      Golden Gate          
+                       │                                                                                                
+                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
+                       │                                                                                                
+                       │   ✗  Intel drivers                                                              Tahoe          
+                       │                                                                                                
+                       │   ○  Darwin 27 kernel                                                     Golden Gate          
+                       │                                                                                                
+                       │   ✓  USB drive                                                                                 
+                       │      ████████████████████████████████████████████████████████████████████████████████          
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+ v0.0.1                │                                                                                                
+ stable                │                                                                                                
+ enter try again  •  c copy  •  l log  •  tab next pane  •  q quit  •  ? keys                                           

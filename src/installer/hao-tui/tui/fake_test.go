@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,7 @@ type fake struct {
 	password bool
 	gate     chan struct{} // closed: steps pass; nil: steps pass
 	fail     work.StepID
+	tried    atomic.Bool
 	asked    int
 	cleaned  bool // the job's cleaning up has run
 	images   []engine.Image
@@ -62,8 +64,15 @@ func newFake() *fake {
 	return f
 }
 
-func (f *fake) Preview() Preview {
-	return PreviewOf(work.InstallerPlan(f.release, f.data, false), func(work.StepID) int64 { return 20e9 })
+func (f *fake) Offer() Offer {
+	return Offer{Minimum: 60 * engine.GB, Sources: engine.OriginBytes(f.release)}
+}
+
+func (f *fake) Drivers(model string) []engine.Check {
+	if model != "MacBookPro9,2" {
+		return nil
+	}
+	return []engine.Check{{Name: "Graphics", State: engine.OK, Detail: "Intel Ivy Bridge"}, {Name: "Wi-Fi", State: engine.OK}, {Name: "Audio", State: engine.Fail, Detail: "not supported"}}
 }
 
 func (f *fake) Macs() []engine.Choice {
@@ -113,8 +122,14 @@ func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(co
 			}
 			wrong = "that password was not accepted"
 		}
+		var get []work.Item
+		var rest []work.Item
 		for _, s := range p.Steps {
-			err := r.Step(s.ID, func(ctx context.Context, rep *work.Report) error {
+			fn := func(ctx context.Context, rep *work.Report) error {
+				if s.ID.IsDownload() {
+					rep.Phase("downloading", s.Size)
+					rep.Set(s.Size/4, s.Size)
+				}
 				if f.gate != nil {
 					select {
 					case <-f.gate:
@@ -122,7 +137,7 @@ func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(co
 						return ctx.Err()
 					}
 				}
-				if s.ID == f.fail {
+				if s.ID == f.fail && !(s.ID.IsDownload() && f.tried.Swap(true)) { // a download works the next time
 					return &work.Stop{What: s.Name + " could not be made", Why: "a file in it is damaged", Left: "the USB drive is erased and holds no installer",
 						Do: []string{"try again: what is done is kept", "make a report if it fails again"}, Err: errors.New("sha256 differs")}
 				}
@@ -130,8 +145,18 @@ func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(co
 					return before(ctx, s.ID)
 				}
 				return nil
-			})
-			if err != nil {
+			}
+			if s.ID.IsDownload() {
+				get = append(get, work.Item{ID: s.ID, Fn: fn})
+			} else {
+				rest = append(rest, work.Item{ID: s.ID, Fn: fn})
+			}
+		}
+		if err := r.Queue(work.DownloadsAtOnce, get...); err != nil {
+			return err
+		}
+		for _, x := range rest {
+			if err := r.Step(x.ID, x.Fn); err != nil {
 				return err
 			}
 		}
@@ -190,7 +215,7 @@ type app struct {
 var noon = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
 func options(f *fake) Options {
-	return Options{Installer: f, Images: f, NetBoot: f, Tools: fakeTools{f}, Version: "v0.0.1", Theme: theme.Default(), Glyphs: style.TierUnicode, NoColor: true,
+	return Options{Installer: f, Images: f, NetBoot: f, Tools: fakeTools{f}, Version: "v0.0.1", Channel: "stable", Mac: "macOS 27.2 · Apple silicon · 812 GB free", Theme: theme.Default(), Glyphs: style.TierUnicode, NoColor: true,
 		Save: func(p Prefs) error { f.saved <- p; return nil }, Now: func() time.Time { return noon }}
 }
 
@@ -287,7 +312,7 @@ func (a *app) wants(texts ...string) {
 	}
 }
 
-var named = map[string]tea.Key{"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown}, "left": {Code: tea.KeyLeft},
+var named = map[string]tea.Key{"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown}, "left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight}, "space": {Code: tea.KeySpace, Text: " "},
 	"tab": {Code: tea.KeyTab}, "shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift}, "ctrl+k": {Code: 'k', Mod: tea.ModCtrl}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl},
 	"end": {Code: tea.KeyEnd}, "home": {Code: tea.KeyHome}, "backspace": {Code: tea.KeyBackspace}}
 

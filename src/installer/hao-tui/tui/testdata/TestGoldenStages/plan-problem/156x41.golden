@@ -1,41 +1,41 @@
-  hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
-                                                                                                                                                            
-  ▌ Make installer      ✓ Mac MacBookPro9,2 ━━━━━━ ✓ Drive disk4 ━━━━━━ ● Plan ────── ○ Make ────── ○ Done                                                  
-    Images                                                                                                                                                  
-    NetBoot             Make the installer on SanDisk Ultra, 62.0 GB                       ░░░░░░░░░░░░░░░░░░░░░    Written and checked                     
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Every file is read back                 
-                        ✗ Disk: 12.0 GB free; about 72.0 GB needed.                                                                                         
-                          Free about 60.0 GB, then check again.                            ░░░░░░░░░░░░░░░░░░░░░    Installer and Recovery                  
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Starts your Mac and installs            
-                        For          MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                        
-                        Installs     macOS 27.2.1, from the installation files             ░░░░░░░░░░░░░░░░░░░░░    hao-runtime                             
-                        Erases       SanDisk Ultra, 62.0 GB (disk4), everything on it      ░░░░░░░░░░░░░░░░░░░░░    Runs Apple silicon programs             
-                        Downloads    44.0 GB in 2 files, each checked                                                                                       
-                        Free space   72.0 GB needed on this Mac, 812.0 GB free             ░░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                     
-                        Time         The download, then about 25 minutes. You can leave    ░░░░░░░░░░░░░░░░░░░░░    Fixed for Intel graphics                
-                                     it running with the lid open                                                                                           
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    macOS 27 system                20.0 GB  
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Apple's own files, unchanged            
-                          ! Reduced security                                                                                                                
-                          It is not as secure as macOS on a supported Mac. Secure          ░░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio                  
-                          Boot is off. Install it only on a Mac that holds nothing         ░░░░░░░░░░░░░░░░░░░░░    From OpenCore Legacy Patcher            
-                          you need to protect.                                                                                                              
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Intel drivers                  20.0 GB  
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    From macOS Tahoe                        
-                        ✗ Not ready. Solve the problem above, then press r.                                                                                 
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                        
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Apple's, in its Intel form              
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    USB drive                               
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Erased, then three volumes              
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-  r check again   esc back   ctrl+k commands   q quit   tab next page   ? keys                                                                              
+ hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac  MacBookPro9,2 ━━━━━━ ✓ Drive  disk4 ━━━━━━ ▌ Plan ────── ○ Make ────── ○ Done                                               
+▌ Make installer       │                                                                                                                                    
+  Images               │                                                                                                                                    
+  NetBoot              │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                              Downloads                                    44.0 GB    
+                       │     Free about 60.0 GB, then check again.                                  GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
+                       │                                                                            GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
+                       │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                       
+                       │   Drivers    Graphics, Wi-Fi; none for audio                               ■ Golden Gate      25.6 GB                              
+                       │   macOS      27.2.1                                                        ■ Tahoe            18.4 GB                              
+                       │   Drive      disk4  SanDisk Ultra 62.0 GB, erased                                                                                  
+                       │   Download   44.0 GB, 2 files                                                                                                      
+                       │   Space      Needs 72.0 of 812.0 GB free                                                                                           
+                       │   Time       The download, then about 25 minutes; keep the lid open                                                                
+                       │                                                                                                                                    
+                       │   ! Reduced security                                                                                                               
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot is                                                                  
+                       │   off. Install it only on a Mac that holds nothing you need to                                                                     
+                       │   protect.                                                                                                                         
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │ ✗ Not ready. Solve the problem above, then press r.                                                                                
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+ v0.0.1                │                                                                                                                                    
+ stable                │                                                                                                                                    
+ r check again  •  esc back  •  tab next pane  •  q quit  •  ? keys                                                                                         

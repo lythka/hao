@@ -1,27 +1,26 @@
-████████████████████  ✓ [1mWritten and checked[m            2 min
-████████████████████    Every file is read back
-                    
-████████████████████  ✓ [1mInstaller and Recovery[m         1 min
-████████████████████    Starts your Mac and installs
-                    
-████████████████████  ✓ [1mhao-runtime[m                    1 min
-████████████████████    Runs Apple silicon programs
-                    
-████████████████████  ✓ [1mMetal and Live Text[m             30 s
-████████████████████    Fixed for Intel graphics
-                    
-████████████████████  ✓ [1mmacOS 27 system[m                1 min
-████████████████████    Apple's own files, unchanged
-                    
-████████████████████  ✓ [1mGraphics, Wi-Fi, audio[m          30 s
-████████████████████    From OpenCore Legacy Patcher
-                    
-████████████████████  ✓ [1mIntel drivers[m                  1 min
-████████████████████    From macOS Tahoe
-                    
-████████████████████  ✓ [1mDarwin 27 kernel[m                30 s
-████████████████████    Apple's, in its Intel form
-                    
-████████████████████  ✓ [1mUSB drive[m                       30 s
-████████████████████    Erased, then three volumes
-                    
+  ✓  Written and checked                         hao        
+     ███████████████████████████████████████████████
+
+  ✓  Installer and Recovery              Golden Gate        
+     ███████████████████████████████████████████████
+
+  ✓  hao-runtime                                 hao        
+     ███████████████████████████████████████████████
+
+  ✓  Metal and Live Text                         hao        
+     ███████████████████████████████████████████████
+
+  ✓  macOS 27 system                     Golden Gate        
+     ███████████████████████████████████████████████
+
+  ✓  Graphics, Wi-Fi, audio                     OCLP        
+     ███████████████████████████████████████████████
+
+[1m▌[m ✓  Intel drivers                             Tahoe        
+     ███████████████████████████████████████████████
+
+  ✓  Darwin 27 kernel                    Golden Gate        
+     ███████████████████████████████████████████████
+
+  ✓  USB drive                                              
+     ███████████████████████████████████████████████

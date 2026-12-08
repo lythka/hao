@@ -135,6 +135,9 @@ func Events(plan work.Plan, o Options, from time.Time, fraction float64) []work.
 const kept = "already on this Mac, checked"
 
 func failure(s work.Step) error {
+	if s.ID.IsDownload() {
+		return &work.Stop{What: s.Name + " could not be downloaded", Why: "the connection was lost", Left: "what has arrived is kept", Do: []string{"try it again"}}
+	}
 	return &work.Stop{What: s.Name + " could not be made", Why: "the replay was told to fail here",
 		Left: "the USB drive is erased and holds no installer", Do: []string{"run it again: what is done is kept"}}
 }
@@ -149,21 +152,23 @@ func Work(plan work.Plan, o Options) func(*work.Run) error {
 		if err := ask(r, o.Password); err != nil {
 			return err
 		}
-		var get []func(*work.Run) error
+		var get []work.Item
 		l := &line{speed: o.Speed}
 		for _, s := range downloads(plan, o) {
-			get = append(get, func(r *work.Run) error {
-				return r.Step(s.ID, func(ctx context.Context, p *work.Report) error {
-					if o.Have {
-						p.Keep()
-						p.Note(kept)
-						return nil
-					}
-					return l.get(ctx, p, s, o.Sizes[s.ID], s.ID == o.FailAt)
-				})
-			})
+			var have float64 // what a paused one goes on from
+			fail := s.ID == o.FailAt
+			get = append(get, work.Item{ID: s.ID, Fn: func(ctx context.Context, p *work.Report) error {
+				if o.Have {
+					p.Keep()
+					p.Note(kept)
+					return nil
+				}
+				err := l.get(ctx, p, s, &have, o.Sizes[s.ID], fail)
+				fail = fail && ctx.Err() != nil // it works when it is tried again
+				return err
+			}})
 		}
-		if err := r.Parallel(work.DownloadsAtOnce, get...); err != nil {
+		if err := r.Queue(work.DownloadsAtOnce, get...); err != nil {
 			return err
 		}
 		for _, s := range plan.Steps {
@@ -205,29 +210,31 @@ type line struct {
 	active atomic.Int64
 }
 
-func (l *line) get(ctx context.Context, p *work.Report, s work.Step, size int64, fail bool) error {
+// get adds to HAVE until it is SIZE.
+func (l *line) get(ctx context.Context, p *work.Report, s work.Step, have *float64, size int64, fail bool) error {
 	l.active.Add(1)
 	defer l.active.Add(-1)
 	p.Item(s.Name)
 	p.Phase(s.Doing, size)
+	p.Set(int64(*have), size)
 	t := time.NewTicker(20 * time.Millisecond)
 	defer t.Stop()
-	for done, last := 0.0, time.Now(); ; {
+	for last := time.Now(); ; {
 		select {
 		case now := <-t.C:
-			done += now.Sub(last).Seconds() * l.speed * DownloadRate / float64(l.active.Load())
+			*have += now.Sub(last).Seconds() * l.speed * DownloadRate / float64(l.active.Load())
 			last = now
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		if fail && done >= float64(size)/2 {
+		if fail && *have >= float64(size)/2 {
 			return failure(s)
 		}
-		if done >= float64(size) {
+		if *have >= float64(size) {
 			p.Set(size, size)
 			return nil
 		}
-		p.Set(int64(done), size)
+		p.Set(int64(*have), size)
 	}
 }
 

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"fmt"
 	"io"
 	"strings"
@@ -110,7 +109,7 @@ func (p *imagesPage) key(m *UI, k tea.KeyPressMsg) tea.Cmd {
 	case "d":
 		name := im.Name
 		m.dialog.Push(dialog.NewTyped(dialog.Typed{Name: "delete", Title: "Delete " + name + "?", Danger: true,
-			Text:  []string{"The image (" + engine.HumanSize(im.Bytes) + ") is removed from this Mac. Installers made from it keep working."},
+			Text:  []string{engine.HumanSize(im.Bytes) + ". Installers made from it keep working."},
 			Label: "Type its name to delete it", Verb: "delete the image",
 			Problem: func(v string) string {
 				if strings.TrimSpace(v) != name {
@@ -127,7 +126,6 @@ func (p *imagesPage) key(m *UI, k tea.KeyPressMsg) tea.Cmd {
 func (p *imagesPage) askName(m *UI) {
 	have := p.all
 	m.dialog.Push(dialog.NewTyped(dialog.Typed{Name: "build", Title: "Build an image", Label: "Its name", Verb: "build the image",
-		Text: []string{"An image is a finished macOS 27 system. An installer or NetBoot that carries one installs faster."},
 		Problem: func(v string) string {
 			if why := engine.ImageNameProblem(v); why != "" {
 				return sentence(why)
@@ -142,62 +140,60 @@ func (p *imagesPage) askName(m *UI) {
 }
 
 func (p *imagesPage) keys() []key.Binding {
-	out := []key.Binding{dialog.Key("n", "build an image"), dialog.Key("r", "look again")}
-	if im := p.current(); im != nil {
-		out = []key.Binding{dialog.Key("enter", "use on an installer"), dialog.Key("n", "build"), dialog.Key("v", "verify"), dialog.Key("d", "delete")}
+	if p.current() == nil {
+		return []key.Binding{dialog.Key("n", "new image"), dialog.Key("r", "look again")}
 	}
-	return out
+	return []key.Binding{dialog.Key("↑↓", "choose", "up", "down"), dialog.Key("enter", "put on an installer"), dialog.Key("n", "new"), dialog.Key("v", "verify"), dialog.Key("d", "delete")}
 }
 
 func (p *imagesPage) view(m *UI, h int) []string {
-	s, lay := m.look.s, m.lay
-	out := []string{s.Title.Render("Images")}
-	for _, t := range wrap("Finished macOS 27 systems, ready for an installer or NetBoot.", min(lay.left, prose)) {
-		out = append(out, s.Muted.Render(t))
+	s, lay, on := m.look.s, m.lay, surface(&m.look)
+	w := lay.left
+	panel := func(lines ...string) []string {
+		return s.Panel("Images", "", append([]string{""}, lines...), w, 0)
 	}
-	out = append(out, "")
 	switch {
 	case p.loading && len(p.all) == 0:
-		return append(out, m.spin.View()+s.Base.Render(" Looking for images"))
+		return panel(m.spin.View() + on.s.Base.Render(" Looking for images"))
 	case p.err != nil:
-		out = append(out, s.Error.Render(s.Glyphs.Cross+" The images could not be read"))
-		for _, t := range wrap(sentence(stopOf(p.err).Why), min(lay.left, prose)) {
-			out = append(out, s.Base.Render(t))
+		lines := []string{on.s.Error.Render(s.Glyphs.Cross + " The images could not be read")}
+		for _, t := range wrap(sentence(stopOf(p.err).Why), min(w-4, prose)) {
+			lines = append(lines, on.s.Base.Render(t))
 		}
-		return out
+		return panel(lines...)
 	case len(p.all) == 0:
-		return append(out, s.Base.Render("There are none yet. Press n to build one."), s.Muted.Render("You do not need one to make an installer."))
+		return panel(on.s.Base.Render("None yet. An image is macOS 27 already put together for one Mac."), "", on.s.Action.Render(" n ")+on.s.Title.Render("  Build an image"))
 	}
-	l := p.l
-	l.SetDelegate(imageRow{s})
-	l.SetSize(lay.left, min(len(p.all)*optionRows, max(optionRows, h-len(out)-10)))
-	out = append(out, strings.Split(l.View(), "\n")...)
 	im := p.current()
 	if im == nil {
-		return out
+		return nil
 	}
-	on := s.OnSurface()
-	checked := "not checked yet"
+	checked := "not yet"
 	if v := im.Verified; v != nil && v.OK {
-		checked = "every part was right on " + v.At.Format("2006-01-02")
+		checked = v.At.Format("2006-01-02") + ", every part is right"
 	} else if v != nil {
 		checked = "damaged: " + v.Text
 	}
-	facts := []engine.Row{{Label: "For", Value: im.Model}, {Label: "Where", Value: im.Path}, {Label: "Checked", Value: checked}}
+	facts := []engine.Row{{Label: "For", Value: im.Model}, {Label: "Size", Value: engine.HumanSize(im.Bytes)}, {Label: "Where", Value: im.Path}, {Label: "Checked", Value: checked}}
 	if im.Release != "" {
 		facts = append(facts, engine.Row{Label: "Release", Value: im.Release})
 	}
-	w := cmp.Or(lay.right, min(lay.w, prose))
-	about := s.Panel(im.Name, "", append([]string{""}, rows(on, facts, w-4)...), w, 0)
+	aw := lay.about()
+	about := s.Panel(im.Name, "", append([]string{""}, rows(on.s, facts, aw-4)...), aw, 0)
+	room := max(len(about), min(h, len(p.all)+4)) // both end on the same row
 	if lay.right == 0 {
-		return append(append(out, ""), about...)
+		room = min(h-len(about)-1, len(p.all)+4)
 	}
-	return beside(lay, out, about)
+	l := p.l
+	l.SetDelegate(imageRow{on.s})
+	l.SetSize(w-4, max(1, room-4))
+	list := s.Panel("Images", fmt.Sprint(len(p.all)), append([]string{""}, strings.Split(l.View(), "\n")...), w, room)
+	return beside(lay, list, about, h)
 }
 
 type imageRow struct{ s style.Styles }
 
-func (imageRow) Height() int                         { return optionRows }
+func (imageRow) Height() int                         { return 1 }
 func (imageRow) Spacing() int                        { return 0 }
 func (imageRow) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
 
@@ -207,9 +203,10 @@ func (r imageRow) Render(w io.Writer, l list.Model, i int, it list.Item) {
 	if i == l.Index() {
 		name, mark = s.Title, s.Focus.Render(s.Glyphs.Focus)
 	}
-	note := engine.HumanSize(im.Bytes)
+	note, size := s.Muted, engine.HumanSize(im.Bytes)
 	if !im.Present {
-		note = "Not there: connect the drive it is on"
+		note, size = s.Warning, "not connected"
 	}
-	fmt.Fprint(w, mark+" "+name.Render(s.Glyphs.Truncate(im.Name, l.Width()-2))+"\n  "+s.Muted.Render(s.Glyphs.Truncate(note, l.Width()-2))+"\n")
+	const last = 14
+	fmt.Fprint(w, mark+" "+name.Render(cell(s.Glyphs, im.Name, l.Width()-2-last, false))+note.Render(cell(s.Glyphs, size, last, true)))
 }

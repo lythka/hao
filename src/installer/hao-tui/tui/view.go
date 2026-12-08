@@ -57,82 +57,93 @@ func (m *UI) render() (string, *tea.Cursor) {
 	}
 	l := m.lay
 	body := fit(m.body(), l.w, l.h, s.Glyphs.Ellipsis)
+	rows := []string{m.header(), rule(&m.look, m.w, 1, "▔")}
 	if l.side {
-		body = joinBeside(fit(m.menu(), menuW-1, l.h, ""), body, menuW)
+		line := s.Separator.Render(s.Glyphs.VRule)
+		for i, side := range fit(m.menu(l.h), menuW, l.h, "") {
+			rows = append(rows, side+" "+line+" "+body[i])
+		}
+	} else {
+		for _, r := range body {
+			rows = append(rows, "  "+r)
+		}
 	}
-	foot := ""
-	if m.dialog.Top() == nil {
-		foot = dialog.Keys(s, m.footKeys(), l.inner())
+	foot := s.Info.Render(" " + ansi.Truncate(m.notice, m.w-2, s.Glyphs.Ellipsis))
+	if m.notice == "" {
+		foot = " " + dialog.Keys(s, m.footKeys(), m.w-2)
 	}
-	rows := []string{m.header(), sources(&m.look, l.inner(), m.far())}
-	rows = append(append(rows, make([]string, l.top-len(rows))...), body...)
-	rows = append(rows, s.Info.Render(ansi.Truncate(m.notice, l.inner(), s.Glyphs.Ellipsis)), foot)
-	if m.dialog.Top() != nil && !l.side && s.NoColor { // nothing can be dimmed: the rest would be scraps of words
-		rows = rows[:2]
+	if m.dialog.Top() != nil {
+		foot = ""
+		if !l.side && s.NoColor { // nothing can be dimmed: the rest would be scraps of words
+			rows = rows[:top]
+		}
 	}
-	pad := strings.Repeat(" ", l.x+2)
-	for i := range rows {
-		rows[i] = pad + rows[i]
+	for len(rows) < m.h-1 {
+		rows = append(rows, "")
 	}
+	rows = append(rows, foot)
 	return m.dialog.Draw(s.Ground(strings.Join(rows, "\n"), m.w, m.h, s.Tokens.BG), s, m.w, m.h)
 }
 
-// far is how much of the line under the header is filled: the whole job while it runs, and all of it otherwise.
-func (m *UI) far() float64 {
-	if m.run == nil || m.run.done && m.run.err == nil {
-		return 1
-	}
-	return m.run.board.Fraction()
-}
-
+// header is the app's name and this Mac. While a job runs behind another page it says how far that is.
 func (m *UI) header() string {
 	s := m.look.s
-	name := smallName(&m.look)
-	right := s.Muted.Render(strings.TrimSpace(m.o.Version + "  " + m.o.Note))
-	if m.run.running() {
-		how := span(m.clock.Sub(m.run.board.Began)) + " so far"
-		if t := left(&m.run.board, m.clock); t != "" {
-			how = t
-		}
-		right = s.Title.Render(fmt.Sprintf("%d%%", int(m.run.board.Fraction()*100))) + s.Base.Render("  "+how)
+	name := " " + smallName(&m.look)
+	right := m.o.Mac
+	if m.run.running() && m.run.page != m.page {
+		right = strings.Join([]string{m.run.task.Plan.Title, percent(m.run.board.Fraction()), m.run.time(m)}, "   ")
 	}
 	if m.lay.side {
-		return spread(name+s.Muted.Render("  macOS 27 for Intel Macs"), right, m.lay.inner())
-	}
-	for i, n := range pageNames {
-		st, mark := s.Muted, " "
-		if page(i) == m.page {
-			st, mark = s.Title, s.Focus.Render(s.Glyphs.Focus)
+		name += s.Muted.Render("  macOS 27 for Intel Macs")
+	} else {
+		name += "  "
+		for i, n := range pageNames {
+			name += " " + m.tab(page(i)).Render(" "+n+" ")
 		}
-		name += "   " + mark + st.Render(n) + m.working(page(i))
+		if right == m.o.Mac {
+			right = m.o.Version
+		}
 	}
-	return spread(name, right, m.lay.inner())
+	if m.o.Note != "" {
+		name += s.Muted.Render("  ·  ") + s.Warning.Render(m.o.Note)
+	}
+	return spread(name, s.Muted.Render(right+" "), m.w)
 }
 
-// menu is the three pages. Its marker glides to the one that is open.
-func (m *UI) menu() []string {
+// tab is how a page's name looks in a narrow window's header.
+func (m *UI) tab(p page) lipgloss.Style {
+	switch {
+	case p == m.page && m.inMenu:
+		return m.look.s.Action
+	case p == m.page:
+		return m.look.s.Selected
+	}
+	return m.look.s.Muted
+}
+
+// menu is the three pages, and the release at its foot. Its marker glides to the page that is open, and the page's row is
+// filled while the menu has the keys.
+func (m *UI) menu(h int) []string {
 	s := m.look.s
 	at := int(m.marker.pos + 0.5)
-	var out []string
+	out := []string{""}
 	for i, n := range pageNames {
 		st, mark := s.Muted, " "
 		if page(i) == m.page {
-			st = s.Title
+			if st = s.Title; m.inMenu {
+				st = s.Selected
+			}
 		}
 		if i == at {
 			mark = s.Focus.Render(s.Glyphs.Focus)
 		}
-		out = append(out, mark+st.Render(" "+n)+m.working(page(i)))
+		out = append(out, mark+st.Render(cell(s.Glyphs, " "+n, menuW-1, false)))
 	}
-	return out
-}
-
-// working marks the page whose job runs while another page is shown.
-func (m *UI) working(p page) string {
-	if !m.run.running() || m.run.page != p || m.page == p {
-		return ""
+	foot := []string{s.Base.Render(" " + m.o.Version), s.Muted.Render(" " + m.o.Channel)}
+	for len(out)+len(foot) < h {
+		out = append(out, "")
 	}
-	return " " + m.spin.View()
+	return append(out, foot...)
 }
 
 // body is the open page: its job while there is one.
@@ -142,11 +153,11 @@ func (m *UI) body() []string {
 		r = nil
 	}
 	if m.page == pageMake && (r == nil || r.installer()) {
-		rail, h := m.make.rail(m, m.lay.w), m.lay.h-2
+		head := []string{m.make.rail(m, m.lay.w), ""}
 		if r != nil {
-			return append([]string{rail, ""}, r.view(m, h)...)
+			return append(head, r.view(m, m.lay.h-len(head))...)
 		}
-		return append([]string{rail, ""}, m.make.view(m, h)...)
+		return append(head, m.make.view(m, m.lay.h-len(head))...)
 	}
 	switch {
 	case r != nil:
@@ -154,7 +165,7 @@ func (m *UI) body() []string {
 	case m.page == pageImages:
 		return m.images.view(m, m.lay.h)
 	}
-	return m.netboot.view(m)
+	return m.netboot.view(m, m.lay.h)
 }
 
 // slate is the screen of a window that is too small: what to do, and what ctrl+c does.

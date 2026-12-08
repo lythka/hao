@@ -1,24 +1,24 @@
-  hao   ▌Make installer    Images    NetBoot            17%  26 to 68 min left  
-  ━━━━━━━━━━━━━───────────────────────────────────────────────────────────────  
-  ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ● Make ────── ○ Done                
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ▌ Make ────── ○ Done                
                                                                                 
-  Making the installer                                                          
+  Making the installer                              10 min   26 to 68 min left  
                                                                                 
-  macOS 27                                                                      
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━────────────────────────────────────────────────  
-  Downloading, 9.5 of 25.6 GB, 947 MB/s                                         
+  ████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
                                                                                 
-  ░░░░░░░░░░░░░░░░░░░░░░    Written and checked                                 
-  ░░░░░░░░░░░░░░░░░░░░░░    Installer and Recovery                              
-  ░░░░░░░░░░░░░░░░░░░░░░    hao-runtime                                         
-  ░░░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                                 
-  ████████░░░░░░░░░░░░░░  ▸ macOS 27 system                        35%          
-  ░░░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio                              
-  ░░░░░░░░░░░░░░░░░░░░░░    Intel drivers                                       
-  ░░░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                                    
-  ░░░░░░░░░░░░░░░░░░░░░░    USB drive                                           
+  Downloads                                          9.5 of 44.0 GB   947 MB/s  
+  ▌ ▸ macOS 27               ━━━━━━·········  36%   9.5 of 25.6 GB    947 MB/s  
+    ○ macOS Tahoe                                          18.4 GB              
+                                                                                
+  Apple's restore image for Apple silicon Macs. The system and its installer    
+  come out of it.                                                               
+                                                                                
+  File      Restore.ipsw                                                        
+  Part of   macOS 27 system                                                     
                                                                                 
                                                                                 
                                                                                 
                                                                                 
-  l show the log   x stop   ctrl+k commands   q quit   tab next page   ? keys   
+                                                                                
+                                                                                
+ ↑↓ choose  •  space pause  •  p pause all  •  x stop  •  ? keys                

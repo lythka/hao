@@ -1,41 +1,41 @@
-  hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
-                                                                                                                                                            
-    Make installer      NetBoot                                                                                                                             
-    Images              Install over an Ethernet cable, without a USB drive. Only for        How it goes                                                    
-  ▌ NetBoot             MacBookPro9,2.                                                                                                                      
-                                                                                             1. Connect this Mac and the MacBook Pro with an Ethernet       
-                        Cable      ✓ Ethernet                                                   cable.                                                      
-                        Installs   The installation files: macOS 27 is made on the           2. Start NetBoot here. hao asks for your password.             
-                                   MacBook Pro                                               3. Turn the MacBook Pro on and hold the N key until a globe    
-                                                                                                appears.                                                    
-                         enter   Start NetBoot                                               4. Both Macs show six digits. Compare them and answer here.    
-                                                                                             5. Choose the disk to erase on the MacBook Pro.                
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-  enter start NetBoot   i other image   r look again   ctrl+k commands   q quit   tab next page   ? keys                                                    
+ hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ Install over an Ethernet cable   MacBookPro9,2   not tested on hardware yet                                                        
+  Make installer       │                                                                                                                                    
+  Images               │                                                                                                                                    
+▌ NetBoot              │   Cable                                                             Installs                                                       
+                       │   Ethernet                                                          The installation files                                         
+                       │   ✓ connected                                                       macOS is put together on the MacBook Pro                       
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │   1. Connect the two Macs with an Ethernet cable.                                                                                  
+                       │   2. Press enter here and give your password.                                                                                      
+                       │   3. Restart the MacBook Pro and hold N until a globe appears.                                                                     
+                       │   4. Compare the six digits on both Macs.                                                                                          
+                       │   5. Choose the disk on the MacBook Pro.                                                                                           
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   Start NetBoot                                                                                                             
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+ v0.0.1                │                                                                                                                                    
+ stable                │                                                                                                                                    
+ enter start NetBoot  •  i other image  •  r look again  •  tab next pane  •  q quit  •  ? keys                                                             

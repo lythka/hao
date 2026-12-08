@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,17 +17,17 @@ import (
 
 func TestMakeFlowFromTheFirstQuestionToTheEnd(t *testing.T) {
 	a := start(t, newFake())
-	a.wants("Which Mac is the installer for?", "MacBook Pro (13-inch, Mid 2012)", "tested with hao")
+	a.wants("Which Mac will run macOS 27?", "MacBook Pro (13-inch, Mid 2012)", "tested", "not tested")
 	a.press("down", "up", "enter")
 	a.until("read", func() bool { return !a.m.make.scanning })
-	a.wants("Which USB drive?", "SanDisk Ultra, 62.0 GB", "Cannot be used", "too small")
+	a.wants("Which USB drive?", "SanDisk Ultra 62.0 GB", "At least 60 GB. It is erased.", "Cannot be used", "too small")
 	if a.shows("disk0") || a.shows("APPLE SSD") {
 		t.Fatal("this Mac's own disk is on the screen")
 	}
 	a.press("esc")
-	a.wants("Which Mac is the installer for?")
+	a.wants("Which Mac will run macOS 27?")
 	a.toPlan()
-	a.wants("44.0 GB in 2 files", "72.0 GB needed on this Mac", "about 25 minutes", "SanDisk Ultra, 62.0 GB (disk4), everything on it",
+	a.wants("44.0 GB, 2 files", "Needs 72.0 of 812.0 GB free", "about 25 minutes", "disk4  SanDisk Ultra 62.0 GB, erased", "Graphics, Wi-Fi; none for audio",
 		"Reduced security", "holds nothing you need", "protect.", "Erase disk4 and make the installer")
 	a.press("esc")
 	a.wants("Which USB drive?")
@@ -201,7 +202,7 @@ func TestAFailureInAMiddleLayer(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {156, 41}} {
 		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		a.wants("✗ Older Intel graphics, Wi-Fi, audio could not be made", "A file in it is damaged.", "Now: the USB drive is erased and holds no installer.",
-			"1. Try again: what is done is kept", "2. Make a report if it fails again", "✗ Graphics, Wi-Fi, audio", "✓ USB drive")
+			"1. Try again: what is done is kept", "2. Make a report if it fails again", "✗  Graphics, Wi-Fi, audio", "✓  USB drive")
 	}
 	if o := a.m.Outcome(); o.Err == nil || o.Stopped {
 		t.Errorf("%+v", o)
@@ -212,8 +213,8 @@ func TestAFailureInAMiddleLayer(t *testing.T) {
 var everywhere = map[string]func(a *app){
 	"make":          func(*app) {},
 	"log":           func(a *app) { a.press("l") },
-	"images":        func(a *app) { a.press("tab") },
-	"netboot":       func(a *app) { a.press("shift+tab") },
+	"images":        func(a *app) { a.press("2") },
+	"netboot":       func(a *app) { a.press("3") },
 	"commands":      func(a *app) { a.press("ctrl+k") },
 	"help":          func(a *app) { a.press("?") },
 	"release":       func(a *app) { a.press("ctrl+k", "release d", "enter") },
@@ -221,12 +222,12 @@ var everywhere = map[string]func(a *app){
 	"theme":         func(a *app) { a.m.command("theme") },
 	"stop question": func(a *app) { a.press("x") },
 	"build name": func(a *app) {
-		a.press("tab")
+		a.press("2")
 		a.until("read", func() bool { return !a.m.images.loading })
 		a.press("n")
 	},
 	"delete name": func(a *app) {
-		a.press("tab")
+		a.press("2")
 		a.until("read", func() bool { return !a.m.images.loading })
 		a.press("d")
 	},
@@ -297,7 +298,8 @@ func TestQAsksOnEveryPageAndNoKeepsTheJob(t *testing.T) {
 	f.gate = make(chan struct{})
 	a := start(t, f)
 	a.toMake()
-	for range pageNames {
+	for i := range pageNames {
+		a.press(fmt.Sprint(i + 1))
 		for _, no := range []string{"n", "esc", "enter"} { // enter is on "Keep going"
 			a.press("q")
 			a.wants("Stop and quit?")
@@ -306,7 +308,6 @@ func TestQAsksOnEveryPageAndNoKeepsTheJob(t *testing.T) {
 				t.Fatalf("%s did not keep the job", no)
 			}
 		}
-		a.press("tab")
 	}
 	close(f.gate)
 	a.until("made", func() bool { return a.m.run.done })
@@ -345,7 +346,7 @@ func TestOneJobAtATime(t *testing.T) {
 	a := start(t, f)
 	a.toMake()
 	first := a.m.run
-	a.press("tab")
+	a.press("2")
 	a.until("read", func() bool { return !a.m.images.loading })
 	a.press("v")
 	a.wants("Making the installer is still running")
@@ -358,9 +359,9 @@ func TestOneJobAtATime(t *testing.T) {
 
 func TestImages(t *testing.T) {
 	a := start(t, newFake())
-	a.press("tab")
+	a.press("2")
 	a.until("read", func() bool { return !a.m.images.loading })
-	a.wants("one", "39.2 GB", "Not there")
+	a.wants("one", "39.2 GB", "not connected")
 	a.press("d", "on", "enter")
 	a.wants("That is not its name")
 	a.press("e", "enter")
@@ -383,13 +384,13 @@ func TestImages(t *testing.T) {
 		t.Fatal("the image is not on its way to an installer")
 	}
 	a.toPlan()
-	a.wants("from the image one")
+	a.wants("the image one")
 }
 
 func TestNetBootAsksForTheDigits(t *testing.T) {
 	for _, yes := range []string{"y", "n"} {
 		a := start(t, newFake())
-		a.press("shift+tab")
+		a.press("3")
 		a.until("read", func() bool { return !a.m.netboot.loading })
 		a.press("enter")
 		a.until("asked", func() bool { return a.m.yesno != nil })
@@ -403,7 +404,7 @@ func TestNetBootAsksForTheDigits(t *testing.T) {
 	f := newFake()
 	f.noCable = true
 	a := start(t, f)
-	a.press("shift+tab")
+	a.press("3")
 	a.until("read", func() bool { return !a.m.netboot.loading })
 	a.press("enter")
 	a.wants("None found")
@@ -449,13 +450,11 @@ func TestShownKeysWork(t *testing.T) {
 	a := start(t, f)
 	a.toMake()
 	a.press("l")
-	for _, want := range []string{"scroll", "follow the newest", "close the log"} {
-		a.wants(want)
-	}
-	a.press("l")
-	a.wants("show the log", "stop")
+	a.wants("scroll", "newest", "close the log")
+	a.press("esc")
+	a.wants("choose", "pause", "pause all", "x stop")
 	a.press("?")
-	a.wants("previous page", "stop and quit")
+	a.wants("log", "open a page", "commands", "stop and quit")
 }
 
 func TestResizeInTheMiddle(t *testing.T) {
@@ -484,9 +483,7 @@ func TestEveryThemeAndScreenFillsTheWindow(t *testing.T) {
 	for range 18 {
 		a.run(a.m.command("theme"))
 		a.press("down", "enter")
-		for range pageNames {
-			a.press("tab")
-		}
+		a.press("1", "2", "3")
 	}
 }
 
@@ -503,10 +500,11 @@ func TestAnIdleAppSchedulesNoTicks(t *testing.T) {
 	if a.ticks < 10 || a.m.splash != nil {
 		t.Errorf("the splash took %d ticks", a.ticks)
 	}
-	for range pageNames {
-		a.press("tab")
+	for i := range pageNames {
+		a.press(fmt.Sprint(i + 1))
 		idle(pageNames[a.m.page])
 	}
+	a.press("1")
 	a.press("ctrl+k")
 	idle("the command list, with a cursor in it")
 	a.press("esc")
@@ -522,7 +520,7 @@ func TestAnyKeySkipsTheSplash(t *testing.T) {
 	a := start(t, newFake(), func(o *Options) { o.Motion, o.Splash = true, true })
 	a.m.splash = newSplash()
 	a.press("enter")
-	a.wants("Which Mac is the installer for?")
+	a.wants("Which Mac will run macOS 27?")
 	still := start(t, newFake(), func(o *Options) { o.Splash = true })
 	if still.m.splash != nil {
 		t.Error("there is a splash without motion")
@@ -660,8 +658,8 @@ func TestTheMouseDoesWhatTheKeysDo(t *testing.T) {
 		if a.m.make.mac != len(a.m.make.macs)-1 || a.m.dialog.Top() != nil {
 			t.Fatalf("%v: a click on an answer chose %d", size, a.m.make.mac)
 		}
-		a.click("MacBookPro9,2")
-		a.click("MacBookPro9,2") // and a second click goes on
+		a.click("MacBook Pro (13-inch")
+		a.click("MacBook Pro (13-inch") // and a second click goes on
 		a.until("drives", func() bool { return a.m.make.stage == stageDrive && !a.m.make.scanning })
 		a.click("choose") // the hint of a key is the key
 		a.until("the plan", func() bool { return a.m.make.brief != nil })
@@ -694,11 +692,117 @@ func TestEachThingIsInTheLogOnce(t *testing.T) {
 	a.until("done", func() bool { return a.m.run.done })
 	seen := map[string]int{}
 	for _, x := range a.m.run.log.lines {
-		seen[x.done]++
+		name, _, _ := strings.Cut(x.text, ", ")
+		seen[name]++
 	}
 	for _, s := range a.m.run.board.Steps("") {
-		if seen[s.Name] != 1 {
-			t.Errorf("%s is in the log %d times", s.Name, seen[s.Name])
+		name, _, _ := strings.Cut(cmp.Or(s.File, s.Name), ", ")
+		if seen[name] != 1 {
+			t.Errorf("%s is in the log %d times", name, seen[name])
+		}
+	}
+}
+
+// The download manager: each file can be held, goes on, and is tried again, and the others do not wait for it.
+func TestDownloadsArePausedResumedAndTriedAgain(t *testing.T) {
+	f := newFake()
+	f.gate = make(chan struct{})
+	a := start(t, f)
+	a.toMake()
+	system, tahoe := work.GetStep("Restore.ipsw"), work.GetStep("InstallAssistant.pkg")
+	state := func(id work.StepID) work.State { return a.m.run.board.Step(id).State }
+	a.until("both arrive", func() bool { return state(system) == work.Running && state(tahoe) == work.Running })
+	a.press("down", "space")
+	a.until("held", func() bool { return state(tahoe) == work.Paused })
+	a.wants("paused", "space resume", "p pause all")
+	if state(system) != work.Running {
+		t.Fatal("the other one does not go on")
+	}
+	a.press("p")
+	a.until("all held", func() bool { return state(system) == work.Paused })
+	a.wants("p resume all")
+	if !a.m.run.board.Idle() || a.m.waiting() {
+		t.Error("something still turns although everything is paused")
+	}
+	a.press("p")
+	a.until("all go on", func() bool { return state(system) == work.Running && state(tahoe) == work.Running })
+	f.fail = tahoe
+	close(f.gate)
+	a.until("one failed and the other is there", func() bool { return state(tahoe) == work.Failed && state(system) == work.Done })
+	if a.m.run.done {
+		t.Fatal("a failed download ended the job")
+	}
+	a.wants("failed", "A file in it is damaged", "space try again", "waiting for you")
+	a.press("space")
+	a.until("made", func() bool { return a.m.run.done })
+	if a.m.run.err != nil {
+		t.Fatal(a.m.run.err)
+	}
+}
+
+// tab goes round the panes: the downloads, the stack, the menu. In the menu the arrows open the pages.
+func TestNavigationIsTheSameEverywhere(t *testing.T) {
+	f := newFake()
+	f.gate = make(chan struct{})
+	a := start(t, f)
+	a.press("tab")
+	if !a.m.inMenu {
+		t.Fatal("tab does not go to the menu")
+	}
+	a.press("down")
+	if a.m.page != pageImages {
+		t.Fatal("an arrow in the menu does not open the next page")
+	}
+	a.press("up", "enter", "down")
+	if a.m.inMenu || a.m.page != pageMake || a.m.make.mac != 1 {
+		t.Fatalf("enter does not go to the page: menu %v, page %d, answer %d", a.m.inMenu, a.m.page, a.m.make.mac)
+	}
+	a.press("up")
+	a.toMake()
+	where := func() string {
+		switch r := a.m.run; {
+		case a.m.inMenu:
+			return "menu"
+		case r.inStack(files(&r.board)):
+			return "stack"
+		}
+		return "downloads"
+	}
+	for _, want := range []string{"downloads", "stack", "menu", "downloads"} {
+		if got := where(); got != want {
+			t.Fatalf("at %s, want %s", got, want)
+		}
+		a.press("tab")
+	}
+	a.press("shift+tab", "shift+tab")
+	if got := where(); got != "menu" {
+		t.Fatalf("shift+tab goes to %s", got)
+	}
+	a.press("enter", "right")
+	if got := where(); got != "stack" {
+		t.Fatalf("the right arrow goes to %s", got)
+	}
+	a.press("left")
+	if got := where(); got != "downloads" {
+		t.Fatalf("the left arrow goes to %s", got)
+	}
+}
+
+// Whatever is chosen, the screen says what it is.
+func TestEverythingInTheJobIsExplained(t *testing.T) {
+	a := start(t, newFake())
+	a.send(tea.WindowSizeMsg{Width: 214, Height: 47})
+	task := a.f.Make(Choices{}, work.Target{})
+	a.m.Show(task, moments(task.Plan)["37"])
+	for _, s := range a.m.run.board.Steps("") {
+		if s.ID.IsDownload() && s.About == "" {
+			t.Errorf("%s is not explained", s.Name)
+		}
+	}
+	for i, v := range a.m.run.board.Layers() {
+		a.m.run.toLayer(a.m.run.board.Layers(), i)
+		if v.About == "" || !a.shows(v.About[:20]) {
+			t.Errorf("%s is not explained:\n%s", v.Name, a.screen())
 		}
 	}
 }

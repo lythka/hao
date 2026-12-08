@@ -1,5 +1,6 @@
-  hao   ▌Make installer    Images    NetBoot            17%  26 to 68 min left  
-  ━━━━━━━━━━━━━───────────────────────────────────────────────────────────────  
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -7,9 +8,8 @@
      │                                                                    │     
      │  Stop and quit?                                                    │     
      │                                                                    │     
-     │  Making the installer is not finished.                             │     
-     │  Nothing is erased yet. Files that are already downloaded are      │     
-     │  kept for next time.                                               │     
+     │  Nothing is erased yet. What has been downloaded is kept for next  │     
+     │  time.                                                             │     
      │                                                                    │     
      │  Stopping. hao cleans up first; this can take up to a minute.      │     
      │                                                                    │     

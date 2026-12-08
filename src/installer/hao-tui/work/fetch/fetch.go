@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,8 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sethvargo/go-retry"
@@ -29,9 +30,6 @@ type Options struct {
 	stall time.Duration // how long a server may be quiet
 	pause time.Duration // the wait before the first retry; it doubles
 }
-
-// atOnce is how many files arrive side by side.
-const atOnce = 3
 
 // tries is how often a source is tried again without getting any further.
 const tries = 4
@@ -97,27 +95,35 @@ func (w *fetcher) Close() {
 	w.cache.Close()
 }
 
-// All runs a step for every file of S, work.GetStep(its name): downloaded and checked, or Kept when it is there already.
-// The archive has one too, unless Given is set (CheckGiven). Its members are taken out by Unpack.
+// All runs a step for every file of S, work.GetStep(its name): downloaded and checked, or Kept when it is there already. The
+// archive has one too, unless Given is set (CheckGiven). Its members are taken out by Unpack. The largest are begun first. The
+// person can pause each one: its connection closes, and it goes on from the bytes that are there.
 func All(run *work.Run, s *Set, o Options) error {
 	w, err := o.open()
 	if err != nil {
 		return err
 	}
 	defer w.Close()
-	same := map[string]*sync.Mutex{} // two names for one file: the second waits, and finds it there
-	var steps []func(*work.Run) error
+	same := map[string]chan struct{}{} // two names for one file: the second waits, and finds it there
+	type sized struct {
+		work.Item
+		size int64
+	}
+	var steps []sized
 	add := func(f File, fn func(context.Context, *work.Report) error) {
 		if same[f.SHA256] == nil {
-			same[f.SHA256] = &sync.Mutex{}
+			same[f.SHA256] = make(chan struct{}, 1)
 		}
-		steps = append(steps, func(r *work.Run) error {
-			return r.Step(work.GetStep(f.Name), func(ctx context.Context, rep *work.Report) error {
-				same[f.SHA256].Lock()
-				defer same[f.SHA256].Unlock()
-				return fn(ctx, rep)
-			})
-		})
+		one := same[f.SHA256]
+		steps = append(steps, sized{work.Item{ID: work.GetStep(f.Name), Fn: func(ctx context.Context, rep *work.Report) error {
+			select {
+			case one <- struct{}{}:
+			case <-ctx.Done(): // the other one may be paused
+				return context.Cause(ctx)
+			}
+			defer func() { <-one }()
+			return fn(ctx, rep)
+		}}, f.Size})
 	}
 	for _, f := range s.Files {
 		add(f, func(ctx context.Context, rep *work.Report) error { return w.get(ctx, rep, f) })
@@ -131,7 +137,12 @@ func All(run *work.Run, s *Set, o Options) error {
 			return w.get(ctx, rep, *s.Archive)
 		})
 	}
-	return run.Parallel(atOnce, steps...)
+	slices.SortStableFunc(steps, func(a, b sized) int { return cmp.Compare(b.size, a.size) })
+	items := make([]work.Item, len(steps))
+	for i, s := range steps {
+		items[i] = s.Item
+	}
+	return run.Queue(work.DownloadsAtOnce, items...)
 }
 
 // missing is which of FILES are not in the cache, whole and right. It is one counted phase.

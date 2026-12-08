@@ -1,41 +1,41 @@
-  hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
-                                                                                                                                                            
-    Make installer      Images                                                                                                                              
-  ▌ Images              Finished macOS 27 systems, ready for an installer or NetBoot.        one                                                            
-    NetBoot                                                                                                                                                 
-                        ▌ one                                                                For       MacBookPro9,2                                        
-                          39.2 GB                                                            Where     /images/one                                          
-                                                                                             Checked   Not checked yet                                      
-                          gone                                                                                                                              
-                          Not there: connect the drive it is on                                                                                             
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-  enter use on an installer   n build   v verify   d delete   ctrl+k commands   q quit   tab next page   ? keys                                             
+ hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │                                                                                                                                    
+  Make installer       │   Images                                                           2       one                                                     
+▌ Images               │                                                                                                                                    
+  NetBoot              │   ▌ one                                                      39.2 GB       For       MacBookPro9,2                                 
+                       │     gone                                               not connected       Size      39.2 GB                                       
+                       │                                                                            Where     /images/one                                   
+                       │                                                                            Checked   Not yet                                       
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+ v0.0.1                │                                                                                                                                    
+ stable                │                                                                                                                                    
+ ↑↓ choose  •  enter put on an installer  •  n new  •  v verify  •  tab next pane  •  ? keys                                                                

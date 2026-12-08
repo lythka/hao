@@ -1,41 +1,41 @@
-  hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
-                                                                                                                                                            
-  ▌ Make installer      ● Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                                                      
-    Images                                                                                                                                                  
-    NetBoot             Which Mac is the installer for?                                    ░░░░░░░░░░░░░░░░░░░░░    Written and checked                     
-                        The Mac that will run macOS 27, not necessarily this one.          ░░░░░░░░░░░░░░░░░░░░░    Every file is read back                 
-                                                                                                                                                            
-                        ▌ MacBook Pro (13-inch, Mid 2012)                                  ░░░░░░░░░░░░░░░░░░░░░    Installer and Recovery                  
-                          MacBookPro9,2, tested with hao                                   ░░░░░░░░░░░░░░░░░░░░░    Starts your Mac and installs            
-                                                                                                                                                            
-                          Another Intel Mac, by its Model Identifier                       ░░░░░░░░░░░░░░░░░░░░░    hao-runtime                             
-                          Not tested yet                                                   ░░░░░░░░░░░░░░░░░░░░░    Runs Apple silicon programs             
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                     
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Fixed for Intel graphics                
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    macOS 27 system                         
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Apple's own files, unchanged            
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio                  
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    From OpenCore Legacy Patcher            
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Intel drivers                           
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    From macOS Tahoe                        
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                        
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Apple's, in its Intel form              
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    USB drive                               
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Erased, then three volumes              
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-  ↑↓ move   enter choose   ctrl+k commands   q quit   tab next page   ? keys                                                                                
+ hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ▌ Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                                                     
+▌ Make installer       │                                                                                                                                    
+  Images               │ ┃ Which Mac will run macOS 27?                                                                                                     
+  NetBoot              │ ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                MacBook Pro (13-inch, Mid 2012)        MacBookPro9,2    
+                       │ ┃   Another Intel Mac, by its Model Identifier  not tested                                                                         
+                       │                                                                            Drivers                                                 
+                       │                                                                            ✓ Graphics    Intel Ivy Bridge                          
+                       │                                                                            ✓ Wi-Fi                                                 
+                       │                                                                            ✗ Audio       not supported                             
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+ v0.0.1                │                                                                                                                                    
+ stable                │                                                                                                                                    
+ ↑↓ move  •  enter choose  •  tab next pane  •  q quit  •  ? keys                                                                                           

@@ -7,6 +7,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/theme"
@@ -40,6 +41,7 @@ type UI struct {
 	w, h    int
 	lay     layout
 	page    page
+	inMenu  bool    // the menu has the keys, not the page
 	marker  *spring // the menu's
 	splash  *splash
 	dialog  dialog.Stack
@@ -108,7 +110,7 @@ func (m *UI) setSpinner() {
 	case m.o.Glyphs < style.TierUnicode:
 		sp = spinner.Line
 	}
-	m.spin.Spinner, m.spin.Style = sp, m.look.s.Focus
+	m.spin.Spinner, m.spin.Style = sp, m.look.s.Focus.UnsetBackground() // it turns on panels too
 }
 
 // Init implements tea.Model.
@@ -140,7 +142,7 @@ func (m *UI) animating() bool {
 func (m *UI) waiting() bool {
 	switch {
 	case m.run.running():
-		return m.run.uncounted() || m.page != m.run.page
+		return !m.run.board.Idle()
 	case m.page == pageMake:
 		return m.make.loading()
 	case m.page == pageImages:
@@ -273,10 +275,31 @@ func (m *UI) key(k tea.KeyPressMsg) tea.Cmd {
 	case "?":
 		m.dialog.Push(&dialog.Help{Groups: m.fullKeys()})
 		return nil
-	case "tab":
-		return m.open((m.page + 1) % page(len(pageNames)))
-	case "shift+tab":
-		return m.open((m.page + page(len(pageNames)) - 1) % page(len(pageNames)))
+	case "tab", "shift+tab": // the menu, the page; a running job has two panes of its own
+		if r := m.run; r.running() && r.page == m.page && !r.showLog {
+			if !m.inMenu && r.cross(s == "tab") {
+				return nil
+			}
+			if m.inMenu {
+				r.cross(s != "tab")
+			}
+		}
+		m.toMenu(!m.inMenu)
+		return nil
+	case "1", "2", "3":
+		m.toMenu(false)
+		return m.open(page(s[0] - '1'))
+	}
+	if m.inMenu {
+		switch s {
+		case "up", "left", "k":
+			return m.open(max(0, m.page-1))
+		case "down", "right", "j":
+			return m.open(min(page(len(pageNames)-1), m.page+1))
+		case "enter", "esc", "space":
+			m.toMenu(false)
+		}
+		return nil
 	}
 	if m.run != nil && m.run.page == m.page {
 		return m.runKey(k)
@@ -288,6 +311,20 @@ func (m *UI) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.images.key(m, k)
 	}
 	return m.netboot.key(m, k)
+}
+
+// toMenu gives the keys to the menu, or back to the page.
+func (m *UI) toMenu(on bool) {
+	m.inMenu = on
+	for _, q := range []*huh.Select[int]{m.make.macQ, m.make.driveQ} {
+		switch {
+		case q == nil:
+		case on:
+			q.Blur()
+		default:
+			q.Focus()
+		}
+	}
 }
 
 // open shows a page, and reads again what it lists.

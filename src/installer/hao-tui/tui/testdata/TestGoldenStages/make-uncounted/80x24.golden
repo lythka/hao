@@ -1,24 +1,24 @@
-  hao   ▌Make installer    Images    NetBoot              84%  1 to 3 min left  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━────────────  
-  ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ● Make ────── ○ Done                
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ▌ Make ────── ○ Done                
                                                                                 
-  Making the installer                                                          
+  Making the installer                                10 min   1 to 3 min left  
                                                                                 
-  … Intel drivers, tools, Recovery                                              
-  Unpacking Tahoe, running for 9 min 37 s                                       
+  ███████████████████████████████████████████████████████████░░░░░░░░░░░   84%  
                                                                                 
-  ░░░░░░░░░░░░░░░░░░░░░░    Written and checked                                 
-  ░░░░░░░░░░░░░░░░░░░░░░    Installer and Recovery                              
-  ███████░░░░░░░░░░░░░░░    hao-runtime                                         
-  ░░░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                                 
-  ██████████████████████  ✓ macOS 27 system                      1 min          
-  ░░░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio                              
-  █████████████████████░  … Intel drivers                       10 min          
-  ░░░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                                    
-  ██████████████████████  ✓ USB drive                             30 s          
+    ○  Written and checked                                         hao          
+    ○  Installer and Recovery                              Golden Gate          
+    ○  hao-runtime                                                 hao          
+    ○  Metal and Live Text                                         hao          
+    ✓  macOS 27 system                                     Golden Gate          
+    ○  Graphics, Wi-Fi, audio                                     OCLP          
+  ▌ …  Intel drivers                                             Tahoe  10 min  
+    ○  Darwin 27 kernel                                    Golden Gate          
+    ✓  USB drive                                                                
                                                                                 
+  Drivers and tools from macOS Tahoe. macOS 27 has none for Intel.              
                                                                                 
+  ✓ macOS Tahoe                                            18.4 GB              
+  … Intel drivers, tools, Recovery                                  9 min 37 s  
                                                                                 
-                                                                                
-                                                                                
-  l show the log   x stop   ctrl+k commands   q quit   tab next page   ? keys   
+ ↑↓ choose  •  x stop  •  l log  •  tab next pane  •  q quit  •  ? keys         

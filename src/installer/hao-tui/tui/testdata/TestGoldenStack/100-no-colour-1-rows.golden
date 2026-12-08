@@ -1,9 +1,9 @@
-████████████████████  ✓ [1mWritten and checked[m            2 min
-████████████████████  ✓ [1mInstaller and Recovery[m         1 min
-████████████████████  ✓ [1mhao-runtime[m                    1 min
-████████████████████  ✓ [1mMetal and Live Text[m             30 s
-████████████████████  ✓ [1mmacOS 27 system[m                1 min
-████████████████████  ✓ [1mGraphics, Wi-Fi, audio[m          30 s
-████████████████████  ✓ [1mIntel drivers[m                  1 min
-████████████████████  ✓ [1mDarwin 27 kernel[m                30 s
-████████████████████  ✓ [1mUSB drive[m                       30 s
+  ✓  Written and checked                         hao        
+  ✓  Installer and Recovery              Golden Gate        
+  ✓  hao-runtime                                 hao        
+  ✓  Metal and Live Text                         hao        
+  ✓  macOS 27 system                     Golden Gate        
+  ✓  Graphics, Wi-Fi, audio                     OCLP        
+[1m▌[m ✓  Intel drivers                             Tahoe        
+  ✓  Darwin 27 kernel                    Golden Gate        
+  ✓  USB drive                                              

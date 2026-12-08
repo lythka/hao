@@ -1,24 +1,24 @@
-  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
-  ✓ Mac MacBookPro9,2 ━━━ ✓ Drive disk4 ━━━ ● Plan ─── ○ Make ─── ○ Done        
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  ✓ Mac  MacBookPro9,2 ━━━ ✓ Drive  disk4 ━━━ ▌ Plan ─── ○ Make ─── ○ Done      
                                                                                 
-  Make the installer on SanDisk Ultra, 62.0 GB                                  
                                                                                 
-  For          MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                  
-  Installs     macOS 27.2.1, from the installation files                        
-  Erases       SanDisk Ultra, 62.0 GB (disk4), everything on it                 
-  Downloads    44.0 GB in 2 files, each checked                                 
-  Free space   72.0 GB needed on this Mac, 812.0 GB free                        
-  Time         The download, then about 25 minutes. You can leave it            
-               running with the lid open                                        
-                                                                                
+    For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                  
+    Drivers    Graphics, Wi-Fi; none for audio                                  
+    macOS      27.2.1                                                           
+    Drive      disk4  SanDisk Ultra 62.0 GB, erased                             
+    Download   44.0 GB, 2 files                                                 
+    Space      Needs 72.0 of 812.0 GB free                                      
+    Time       The download, then about 25 minutes; keep the lid open           
                                                                                 
     ! Reduced security                                                          
     It is not as secure as macOS on a supported Mac. Secure Boot is off.        
     Install it only on a Mac that holds nothing you need to protect.            
                                                                                 
                                                                                 
-   Erase disk4 and make the installer                                           
+   enter   Erase disk4 and make the installer                                   
                                                                                 
                                                                                 
-  enter confirm the erase   r check again   esc back   ctrl+k commands          
+                                                                                
+                                                                                
+ enter erase and make  •  r check again  •  esc back  •  ? keys                 

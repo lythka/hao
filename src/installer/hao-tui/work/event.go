@@ -34,7 +34,7 @@ type Layer struct {
 	ID     LayerID
 	Name   string
 	Source Source
-	Holds  string // what it is, in a few words: "From macOS Tahoe"
+	About  string // what it is, in a sentence or two of fact
 }
 
 // Step is one piece of work with a start and an end. It belongs to a layer.
@@ -43,6 +43,10 @@ type Step struct {
 	Layer LayerID
 	Name  string // "Intel drivers, tools, Recovery"
 	Doing string // what it does while it runs, one line
+	About string // what it is and what it is for, in a sentence or two of fact
+	File  string // a download's file name
+	From  string // the server it comes from
+	Size  int64  // its bytes, when they are known before it runs
 	// Weight is how long the step takes compared with the others, in minutes on the reference Mac. It decides how much
 	// of its layer a finished step fills and the estimate of the time left; it is never shown as progress.
 	Weight float64
@@ -62,6 +66,7 @@ type State uint8
 const (
 	Waiting State = iota
 	Running
+	Paused // the person holds it; what it has is kept
 	Done
 	Kept    // done by an earlier run: checked and used as it is
 	Failed  // it stopped with an error
@@ -75,7 +80,7 @@ func (s State) Ended() bool { return s >= Done }
 func (s State) OK() bool { return s == Done || s == Kept }
 
 func (s State) String() string {
-	return [...]string{"waiting", "running", "done", "kept", "failed", "stopped"}[s]
+	return [...]string{"waiting", "running", "paused", "done", "kept", "failed", "stopped"}[s]
 }
 
 // Event is something the job says. The types below are all there are.
@@ -112,6 +117,15 @@ type End struct {
 	At    time.Time
 }
 
+// Held is a step of a Queue that does not run now and has not ended: Paused by the person, Waiting for a place again, or
+// Failed and kept for another try. The next Start goes on with it.
+type Held struct {
+	Step  StepID
+	State State
+	Err   error // why it failed
+	At    time.Time
+}
+
 // Level is how much a log line matters.
 type Level uint8
 
@@ -143,6 +157,7 @@ func (Began) event()    {}
 func (Start) event()    {}
 func (Progress) event() {}
 func (End) event()      {}
+func (Held) event()     {}
 func (Line) event()     {}
 func (Accepted) event() {}
 func (Finished) event() {}

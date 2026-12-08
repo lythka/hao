@@ -1,0 +1,36 @@
+ hao  macOS 27 for Intel Macs                                                  macOS 27.2 · Apple silicon · 812 GB free 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ▌ Make ────── ○ Done                                 
+▌ Make installer       │                                                                                                
+  Images               │ Making the installer                                                                   paused  
+  NetBoot              │                                                                                                
+                       │ ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
+                       │                                                                                                
+                       │                                                                                                
+                       │   Downloads                                                                  9.5 of 44.0 GB    
+                       │   ▌ ‖ macOS 27                   ━━━━━━━━━···············  36%   9.5 of 25.6 GB      paused    
+                       │     ○ macOS Tahoe                                                       18.4 GB                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   macOS 27                                                                    ■ Golden Gate    
+                       │                                                                                                
+                       │   Apple's restore image for Apple silicon Macs. The system and its installer come out of       
+                       │   it.                                                                                          
+                       │                                                                                                
+                       │   File      Restore.ipsw                                                                       
+                       │   Part of   macOS 27 system                                                                    
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   ○  Written and checked                                                          hao          
+                       │   ○  Installer and Recovery                                               Golden Gate          
+                       │   ○  hao-runtime                                                                  hao          
+                       │   ○  Metal and Live Text                                                          hao          
+                       │   ‖  macOS 27 system                                                      Golden Gate     35%  
+                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
+                       │   ○  Intel drivers                                                              Tahoe          
+ v0.0.1                │   ○  Darwin 27 kernel                                                     Golden Gate          
+ stable                │   ○  USB drive                                                                                 
+ ↑↓ choose  •  space resume  •  p pause all  •  x stop  •  tab next pane  •  ? keys                                     

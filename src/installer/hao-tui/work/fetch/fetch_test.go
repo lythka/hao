@@ -760,3 +760,69 @@ func TestFromEnv(t *testing.T) {
 		t.Error("not strict")
 	}
 }
+
+// slow serves content a part at a time: the first answer stops after HALF bytes until the request ends.
+func slow(half int, began chan<- string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		began <- r.Header.Get("Range")
+		if r.Header.Get("Range") != "" {
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(content))
+			return
+		}
+		w.Header().Set("Content-Length", fmt.Sprint(len(content)))
+		_, _ = w.Write(content[:half])
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}
+}
+
+func TestAPausedDownloadClosesItsConnectionAndGoesOnFromItsBytes(t *testing.T) {
+	const half = 2 << 20
+	s := serve(t)
+	began, closed := make(chan string, 4), make(chan struct{})
+	first := slow(half, began)
+	s.odd["/slow"] = func(w http.ResponseWriter, r *http.Request) {
+		first(w, r)
+		if r.Header.Get("Range") == "" {
+			close(closed)
+		}
+	}
+	other := bytes.Repeat([]byte("other"), 1000)
+	s.files["/other"] = other
+	a, b := pinned("a", content, s.URL+"/slow"), pinned("b", other, s.URL+"/other")
+	o := options(t)
+	set := &Set{Files: []File{a, b}}
+	var paused, resumed bool
+	var states []work.State
+	e := job(t, set, o, func(run *work.Run) error { return All(run, set, o) }, func(j *work.Job, ev work.Event) {
+		switch ev := ev.(type) {
+		case work.Progress:
+			if ev.Step == work.GetStep("a") && ev.Done >= 1<<20 && !paused {
+				paused = true
+				j.Pause(ev.Step)
+			}
+		case work.Held:
+			states = append(states, ev.State)
+			if ev.State == work.Paused && !resumed {
+				<-closed // the server sees that nobody reads any more
+				resumed = true
+				j.Resume(ev.Step)
+			}
+		}
+	})
+	if e.err != nil || e.states["a"] != work.Done || e.states["b"] != work.Done || !resumed {
+		t.Fatalf("%v, %v, held %v", e.err, e.states, states)
+	}
+	if r := <-began; r != "" {
+		t.Errorf("the first request asked for %q", r)
+	}
+	var from int
+	if r := <-began; !strings.HasPrefix(r, "bytes=") {
+		t.Errorf("the second request asked for %q", r)
+	} else if _, err := fmt.Sscanf(r, "bytes=%d-", &from); err != nil || from < 1<<20 || from > half {
+		t.Errorf("it went on from %d (%q)", from, r)
+	}
+	if got, err := os.ReadFile(filepath.Join(o.Cache, "sha256", digest(content))); err != nil || !bytes.Equal(got, content) {
+		t.Errorf("the file is not right: %v", err)
+	}
+}

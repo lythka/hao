@@ -1,24 +1,24 @@
-  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━────────────  
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
   ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✗ Make ────── ○ Done                
                                                                                 
-  ✗ Intel drivers, tools, Recovery could not be made                            
+  ✗ Intel drivers, tools, Recovery could not be made                    10 min  
                                                                                 
   A file in it is damaged.                                                      
   Now: the USB drive is erased and holds no installer.                          
                                                                                 
-  What to do                                                                    
   1. Try again: what is done is kept.                                           
   2. Make a report if it fails again.                                           
                                                                                 
-  ░░░░░░░░░░░░░░░░░░░░░░    Written and checked                                 
-  ░░░░░░░░░░░░░░░░░░░░░░    Installer and Recovery                              
-  ███████░░░░░░░░░░░░░░░    hao-runtime                                         
-  ░░░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                                 
-  ██████████████████████  ✓ macOS 27 system                      1 min          
-  ░░░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio                              
-  █████████████████████░  ✗ Intel drivers                       failed          
-  ░░░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                                    
-  ██████████████████████  ✓ USB drive                             30 s          
+    ○  Written and checked                                         hao          
+    ○  Installer and Recovery                              Golden Gate          
+    ○  hao-runtime                                                 hao          
+    ○  Metal and Live Text                                         hao          
+    ✓  macOS 27 system                                     Golden Gate          
+    ○  Graphics, Wi-Fi, audio                                     OCLP          
+    ✗  Intel drivers                                             Tahoe          
+    ○  Darwin 27 kernel                                    Golden Gate          
+    ✓  USB drive                                                                
                                                                                 
-  enter try again   c copy this   l show the log   ctrl+k commands   q quit     
+                                                                                
+ enter try again  •  c copy  •  l log  •  tab next pane  •  q quit  •  ? keys   

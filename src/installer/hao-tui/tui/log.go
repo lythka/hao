@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -10,16 +9,13 @@ import (
 	"charm.land/lipgloss/v2"
 	"charm.land/log/v2"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // maxLog is how many lines are kept on the screen; the job's own log file has them all.
 const maxLog = 2000
 
-// logView is the job's log: its newest lines beside the running job, and all of it behind the l key, where it follows its
-// end until the person scrolls up.
+// logView is the job's log, behind the l key. It follows its end until the person scrolls up.
 type logView struct {
 	lines   []logLine
 	dropped int
@@ -30,23 +26,7 @@ type logLine struct {
 	at    time.Time
 	level work.Level
 	text  string
-	done  string // the step that ended well, and how: what the short log shows of it
-	took  string
-	small bool // a small download: those are one line together
-}
-
-// ended notes that V ended well, with the line that says it.
-func (g *logView) ended(v work.StepView) {
-	x := &g.lines[len(g.lines)-1]
-	x.done, x.took = v.Name, "already here"
-	switch {
-	case v.State == work.Kept:
-	case v.ID.IsDownload():
-		x.took = engine.HumanSize(v.Total)
-	default:
-		x.took = span(v.End.Sub(v.Start))
-	}
-	x.small = v.ID.IsDownload() && v.Total < 100e6
+	done  bool // it says that a step ended well
 }
 
 func (g *logView) add(at time.Time, level work.Level, text string) {
@@ -111,41 +91,12 @@ func format(l *look, lines []logLine) []string {
 	for _, x := range lines {
 		at = x.at
 		level := map[work.Level]log.Level{work.Info: log.InfoLevel, work.Warn: log.WarnLevel, work.Error: log.ErrorLevel}[x.level]
-		if x.done != "" {
+		if x.done {
 			level = ended
 		}
 		lg.Log(level, x.text)
 	}
 	return strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
-}
-
-// newest are the last N steps that ended well, W cells wide: the time, what it was and how long it took.
-func (g *logView) newest(l *look, n, w int) []string {
-	var out []string
-	small, at := 0, -1
-	for i := len(g.lines) - 1; i >= 0; i-- {
-		x := g.lines[i]
-		if x.small {
-			if small++; small == 1 && len(out) < n {
-				at = len(out)
-				out = append(out, "")
-			}
-			continue
-		}
-		if x.done != "" && len(out) < n {
-			head := l.s.Success.Render(l.s.Glyphs.Check) + " " + l.s.Base.Render(l.s.Glyphs.Truncate(x.done, w-4-ansi.StringWidth(x.took)))
-			out = append(out, spread(head, l.s.Muted.Render(x.took), w))
-		}
-	}
-	if at >= 0 {
-		files := "small files"
-		if small == 1 {
-			files = "small file"
-		}
-		out[at] = l.s.Success.Render(l.s.Glyphs.Check) + l.s.Base.Render(fmt.Sprintf(" %d %s", small, files))
-	}
-	slices.Reverse(out)
-	return out
 }
 
 // view is the whole log in W by H cells, long lines wrapped.

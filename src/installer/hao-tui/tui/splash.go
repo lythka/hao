@@ -59,10 +59,7 @@ func (p *splash) view(l *look, w, h int, version string) []string {
 	for _, r := range wordmark {
 		rows = append(rows, glow(l, r, int(p.drawn.pos+0.5), shine))
 	}
-	line := strings.Repeat(" ", ww)
-	if n := int(p.under.pos*float64(ww) + 0.5); n > 0 {
-		line = ansi.Truncate(sources(l, ww, 1), n, "") + strings.Repeat(" ", ww-n)
-	}
+	line := rule(l, ww, p.under.pos, "▀")
 	words := ""
 	if p.frame >= wordsFrom {
 		words = l.s.Muted.Render(strings.TrimSpace("macOS 27 for Intel Macs  " + version))

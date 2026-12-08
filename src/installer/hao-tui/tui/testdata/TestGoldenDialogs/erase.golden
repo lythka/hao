@@ -1,5 +1,5 @@
-  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
+ hao    Make installer   Images   NetBoot                                v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                                                                                 
                                                                                 
                                                                                 
@@ -7,14 +7,14 @@
      │                                                                    │     
      │  Erase disk4?                                                      │     
      │                                                                    │     
-     │  Everything on SanDisk Ultra, 62.0 GB will be lost. The files are  │     
-     │  downloaded first; then the drive is erased.                       │     
+     │  Everything on SanDisk Ultra 62.0 GB is lost. The files are        │     
+     │  downloaded first.                                                 │     
      │                                                                    │     
      │  Type disk4 to go on                                               │     
      │  >                                                                 │     
      │                                                                    │     
      │                                                                    │     
-     │  enter erase disk4 and make the installer   esc go back            │     
+     │  enter erase it and make the installer  •  esc go back             │     
      │                                                                    │     
      ╰────────────────────────────────────────────────────────────────────╯     
                                                                                 

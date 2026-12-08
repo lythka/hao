@@ -1,41 +1,41 @@
-  hao  macOS 27 for Intel Macs                                                                                                        84%  1 to 3 min left  
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────────────────────  
-                                                                                                                                                            
-  ▌ Make installer      ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ● Make ────── ○ Done                                                                      
-    Images                                                                                                                                                  
-    NetBoot             Making the installer                                               ░░░░░░░░░░░░░░░░░░░░░    Written and checked                     
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Every file is read back                 
-                        … Intel drivers, tools, Recovery                                                                                                    
-                        Unpacking Tahoe, running for 9 min 37 s                            ░░░░░░░░░░░░░░░░░░░░░    Installer and Recovery                  
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Starts your Mac and installs            
-                        Finished                                                                                                                            
-                        ✓ 2 small files                                                    ███████░░░░░░░░░░░░░░    hao-runtime                             
-                        ✓ The USB drive                                            30 s    ███████░░░░░░░░░░░░░░    Runs Apple silicon programs             
-                        ✓ hao's parts                                              30 s                                                                     
-                        ✓ macOS 27 system                                          30 s    ░░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                     
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Fixed for Intel graphics                
-                                                                                                                                                            
-                                                                                           █████████████████████  ✓ macOS 27 system                  1 min  
-                                                                                           █████████████████████    Apple's own files, unchanged            
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio                  
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    From OpenCore Legacy Patcher            
-                                                                                                                                                            
-                                                                                           ████████████████████░  … Intel drivers                   10 min  
-                                                                                           ████████████████████░    From macOS Tahoe                        
-                                                                                                                                                            
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                        
-                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Apple's, in its Intel form              
-                                                                                                                                                            
-                                                                                           █████████████████████  ✓ USB drive                         30 s  
-                                                                                           █████████████████████    Erased, then three volumes              
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-  l show the log   x stop   ctrl+k commands   q quit   tab next page   ? keys                                                                               
+ hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ▌ Make ────── ○ Done                                                                     
+▌ Make installer       │                                                                                                                                    
+  Images               │ Making the installer                                                                                     10 min   1 to 3 min left  
+  NetBoot              │                                                                                                                                    
+                       │ ████████████████████████████████████████████████████████████████████████████████████████████████████████░░░░░░░░░░░░░░░░░░░   84%  
+                       │                                                                                                                                    
+                       │                                                                            ○  Written and checked                     hao          
+                       │   Downloads                                                  44.0 GB          ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
+                       │     ✓ macOS 27                                   25.6 GB                                                                           
+                       │     ✓ macOS Tahoe                                18.4 GB                                                                           
+                       │                                                                            ○  Installer and Recovery          Golden Gate          
+                       │                                                                               ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
+                       │                                                                                                                                    
+                       │   Intel drivers                                              ■ Tahoe       ○  hao-runtime                             hao          
+                       │                                                                               ██████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
+                       │   Drivers and tools from macOS Tahoe. macOS 27 has none for Intel.                                                                 
+                       │                                                                                                                                    
+                       │   ✓ macOS Tahoe                                  18.4 GB                   ○  Metal and Live Text                     hao          
+                       │   … Intel drivers, tools, Recovery                        9 min 37 s          ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
+                       │                                                                                                                                    
+                       │                                                                            ✓  macOS 27 system                 Golden Gate          
+                       │                                                                               ███████████████████████████████████████████          
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                            ○  Graphics, Wi-Fi, audio                 OCLP          
+                       │                                                                               ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
+                       │                                                                                                                                    
+                       │                                                                          ▌ …  Intel drivers                         Tahoe  10 min  
+                       │                                                                               █████████████████████████████████████████░░          
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                            ○  Darwin 27 kernel                Golden Gate          
+                       │                                                                               ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
+                       │                                                                                                                                    
+                       │                                                                            ✓  USB drive                                            
+                       │                                                                               ███████████████████████████████████████████          
+ v0.0.1                │                                                                                                                                    
+ stable                │                                                                                                                                    
+ ↑↓ choose  •  x stop  •  l log  •  tab next pane  •  q quit  •  ? keys                                                                                     

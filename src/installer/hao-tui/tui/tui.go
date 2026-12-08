@@ -47,29 +47,20 @@ type Brief struct {
 	Target     work.Target    // the drive as it is now: what is confirmed, and compared before it is erased
 }
 
-// Preview is what the stack shows while the questions are asked: the layers, and what is downloaded for each.
-type Preview struct {
-	Plan  work.Plan
-	Bytes map[work.LayerID]int64
-}
-
-// PreviewOf counts the downloads of PLAN in their layers. SIZE is a step's bytes.
-func PreviewOf(plan work.Plan, size func(work.StepID) int64) Preview {
-	p := Preview{plan, map[work.LayerID]int64{}}
-	for _, s := range plan.Steps {
-		if s.ID.IsDownload() {
-			p.Bytes[s.Layer] += size(s.ID)
-		}
-	}
-	return p
+// Offer is what the questions show before anything is checked.
+type Offer struct {
+	Minimum int64    // the smallest drive that can be used
+	Sources [5]int64 // the bytes that are downloaded from each source (engine.OriginBytes)
 }
 
 // Installer is the Make flow's side of the engine.
 type Installer interface {
-	// Preview is the installer before it is made. It does no IO.
-	Preview() Preview
+	// Offer does no IO.
+	Offer() Offer
 	// Macs are the answers to the first question. It does no IO.
 	Macs() []engine.Choice
+	// Drivers are the parts of a Mac and whether the release has drivers for them; none for a model nobody knows. It does no IO.
+	Drivers(model string) []engine.Check
 	// Drives are the external drives, each with the reason it cannot be used.
 	Drives(ctx context.Context) ([]engine.Drive, error)
 	// Brief checks this Mac and the drive, and says what making the installer takes.
@@ -115,7 +106,9 @@ type Options struct {
 	Tools     Tools
 
 	Version string // the release: "v0.0.1"
-	Note    string // said beside it: "demo"
+	Channel string // "beta, signed"
+	Mac     string // this Mac: "macOS 27.2 · Apple silicon · 812 GB free"
+	Note    string // said in the header: "demo"
 	Theme   theme.Theme
 	Glyphs  style.Tier
 	NoColor bool
@@ -128,7 +121,7 @@ type Options struct {
 // InstallerLeaves is what stopping the installer's job leaves behind, from how far it is.
 func InstallerLeaves(b *work.Board) string {
 	if b.Step(work.StepErase).State == work.Waiting {
-		return "Nothing is erased yet. Files that are already downloaded are kept for next time."
+		return "Nothing is erased yet. What has been downloaded is kept for next time."
 	}
-	return "The USB drive is erased already and will hold no working installer. Downloads and finished parts are kept on this Mac, so making it again takes less time."
+	return "The USB drive is erased already and will hold no installer. Downloads and finished parts are kept on this Mac."
 }

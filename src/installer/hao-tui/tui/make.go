@@ -34,9 +34,7 @@ type makeFlow struct {
 	stage stage
 	c     Choices
 
-	board work.Board // the installer before it is made
-	bytes map[work.LayerID]int64
-	stack stack
+	offer Offer
 
 	macs  []engine.Choice
 	mac   int
@@ -75,9 +73,7 @@ type (
 )
 
 func (f *makeFlow) init(m *UI) {
-	p := m.o.Installer.Preview()
-	f.board.Apply(work.Began{Plan: p.Plan})
-	f.bytes = p.Bytes
+	f.offer = m.o.Installer.Offer()
 	f.macs = m.o.Installer.Macs()
 	f.restyle(m)
 }
@@ -92,55 +88,56 @@ func (f *makeFlow) restyle(m *UI) {
 	if len(f.macs) > 0 {
 		opts := make([]huh.Option[int], len(f.macs))
 		for i, c := range f.macs {
-			name, id, _ := strings.Cut(c.Label, " · ")
-			opts[i] = option(s, name, strings.TrimPrefix(id+", "+macNote(c), ", "), i)
+			opts[i] = huh.NewOption(c.Label+s.Muted.Render("  "+macNote(c)), i)
 		}
-		f.macQ = question(s, opts, &f.mac)
+		f.macQ = question(m, "Which Mac will run macOS 27?", "", opts, &f.mac)
 	}
 	f.driveQ = nil
 	var opts []huh.Option[int]
 	for i, d := range f.drives {
 		if d.Refusal == "" {
-			opts = append(opts, option(s, driveName(d), d.ID, i))
+			opts = append(opts, huh.NewOption(d.Label(), i))
 		}
 	}
 	if len(opts) > 0 {
-		f.driveQ = question(s, opts, &f.drive)
+		f.driveQ = question(m, driveAsk, f.driveNeeds(), opts, &f.drive)
 	}
 	f.resize(m)
 }
 
-// optionRows is the height of an answer: its name, what there is to know about it, and a blank row.
-const optionRows = 3
+const driveAsk = "Which USB drive?"
 
-func option(s style.Styles, name, note string, i int) huh.Option[int] {
-	return huh.NewOption(name+"\n"+s.Muted.Render(note)+"\n", i)
+func (f *makeFlow) driveNeeds() string {
+	return fmt.Sprintf("At least %.0f GB. It is erased.", float64(f.offer.Minimum)/1e9)
 }
 
 // question is a huh select used as a field: the model has its own enter and esc.
-func question(s style.Styles, opts []huh.Option[int], at *int) *huh.Select[int] {
-	q := huh.NewSelect[int]().Options(opts...).Value(at)
+func question(m *UI, title, note string, opts []huh.Option[int], at *int) *huh.Select[int] {
+	q := huh.NewSelect[int]().Title(title).Options(opts...).Value(at)
+	if note != "" {
+		q.Description(note)
+	}
 	km := huh.NewDefaultKeyMap()
 	km.Select.Filter.SetEnabled(false)
 	q.WithKeyMap(km)
-	q.WithTheme(huh.ThemeFunc(func(dark bool) *huh.Styles { // one mark at the chosen row, no bar beside the whole question
-		t := s.Huh().Theme(dark)
-		t.Focused.Base = lipgloss.NewStyle()
-		t.Focused.SelectSelector = s.Focus.SetString(s.Glyphs.Focus + " ")
-		t.Focused.SelectedOption = t.Focused.SelectedOption.Bold(false)
-		return t
-	}))
-	q.Focus()
+	q.WithTheme(m.look.s.Huh())
+	if m.inMenu {
+		q.Blur()
+	} else {
+		q.Focus()
+	}
 	return q
 }
 
-// macNote says how sure hao is of a Mac, in a person's words.
+// macNote says how sure hao is of a Mac.
 func macNote(c engine.Choice) string {
 	switch c.Kind {
 	case "model":
-		return "tested with hao"
+		return "tested"
 	case "other":
-		return "Not tested yet"
+		return "not tested"
+	case "generic":
+		return "no graphics acceleration"
 	}
 	return c.Note
 }
@@ -148,15 +145,15 @@ func macNote(c engine.Choice) string {
 func (f *makeFlow) resize(m *UI) {
 	for _, q := range []*huh.Select[int]{f.macQ, f.driveQ} {
 		if q != nil && m.lay.w > 0 {
-			q.WithWidth(min(m.lay.left, 100))
+			q.WithWidth(m.lay.left)
 		}
 	}
 	f.fillPlan(m, false)
 }
 
-// driveName is "SanDisk Ultra, 62.0 GB".
+// driveName is "SanDisk Ultra 62.0 GB".
 func driveName(d engine.Drive) string {
-	return fmt.Sprintf("%s, %.1f GB", d.Media, float64(d.Bytes)/1e9)
+	return fmt.Sprintf("%s %.1f GB", d.Media, float64(d.Bytes)/1e9)
 }
 
 // scan reads the drives again.
@@ -242,7 +239,7 @@ func (f *makeFlow) key(m *UI, k tea.KeyPressMsg) tea.Cmd {
 		}
 		if f.macs[f.mac].Kind == "other" {
 			m.dialog.Push(dialog.NewTyped(dialog.Typed{Name: "model", Title: "Which Mac is it?", Label: "Model Identifier", Verb: "choose this Mac",
-				Text: []string{"On that Mac, open the Apple menu, About This Mac, More Info, System Report. The first page shows the Model Identifier."},
+				Text: []string{"On the other Mac: " + whereModel},
 				Problem: func(v string) string {
 					if !modelID(v) {
 						return "Type it as System Report shows it, for example MacBookAir5,2"
@@ -325,8 +322,8 @@ func (f *makeFlow) ready() bool {
 func (f *makeFlow) askErase(m *UI) {
 	d := f.c.Drive
 	m.dialog.Push(dialog.NewTyped(dialog.Typed{Name: "erase", Title: "Erase " + d.ID + "?", Danger: true,
-		Text:  []string{"Everything on " + driveName(d) + " will be lost. The files are downloaded first; then the drive is erased."},
-		Label: "Type " + d.ID + " to go on", Verb: "erase " + d.ID + " and make the installer",
+		Text:  []string{"Everything on " + driveName(d) + " is lost. The files are downloaded first."},
+		Label: "Type " + d.ID + " to go on", Verb: "erase it and make the installer",
 		Problem: func(v string) string {
 			if engine.Normalize(strings.TrimSpace(v)) != d.ID {
 				return "That is not the drive's name. Type " + d.ID
@@ -375,7 +372,7 @@ func (f *makeFlow) keys() []key.Binding {
 	}
 	out := []key.Binding{dialog.Key("r", "check again"), dialog.Key("esc", "back")}
 	if f.ready() {
-		out = append([]key.Binding{dialog.Key("enter", "confirm the erase")}, out...)
+		out = append([]key.Binding{dialog.Key("enter", "erase and make")}, out...)
 	}
 	return out
 }
@@ -404,13 +401,15 @@ func (f *makeFlow) pick(m *UI, i int) tea.Cmd {
 	return nil
 }
 
-// options are the first rows of the answers that can be chosen, from the top of the stage.
-func (f *makeFlow) options(m *UI) []int {
-	n := 0
+// options are the rows of the answers that can be chosen, from the top of the stage: under the question, and what it says
+// about the drive.
+func (f *makeFlow) options() []int {
+	n, from := 0, 1
 	switch {
 	case f.stage == stageMac:
 		n = len(f.macs)
 	case f.stage == stageDrive && f.driveQ != nil && f.scanErr == nil:
+		from = 2
 		for _, d := range f.drives {
 			if d.Refusal == "" {
 				n++
@@ -419,7 +418,7 @@ func (f *makeFlow) options(m *UI) []int {
 	}
 	out := make([]int, n)
 	for i := range out {
-		out[i] = len(f.head(m)) + i*optionRows
+		out[i] = from + i
 	}
 	return out
 }
@@ -449,11 +448,11 @@ func (f *makeFlow) rail(m *UI, w int) string {
 			case here == at && at == stageMake && m.run.done:
 				mark, name = s.Mark(engine.Fail), s.Title
 			case here == at:
-				mark, name = s.Focus.Render(s.Glyphs.Here), s.Title
+				mark, name = s.Mark(engine.Active), s.Title
 			}
 			out.WriteString(mark + name.Render(" "+n))
 			if c := chosen[here]; answers && here < at && c != "" {
-				out.WriteString(s.Muted.Render(" " + c))
+				out.WriteString(s.Muted.Render("  " + c))
 			}
 		}
 		return out.String()
@@ -469,93 +468,120 @@ func (f *makeFlow) rail(m *UI, w int) string {
 	return draw(false, 1)
 }
 
-// view is the stage in H rows: the question at the left, and at the right the installer it is about.
+// view is the stage in H rows: the question, and beside it what the chosen answer is.
 func (f *makeFlow) view(m *UI, h int) []string {
-	var left []string
 	switch f.stage {
 	case stageMac:
-		left = append(f.head(m), f.macQ.View())
+		return beside(m.lay, []string{f.macQ.View()}, f.macPanel(m), h)
 	case stageDrive:
-		left = f.driveView(m)
-	default:
-		left = f.planView(m)
+		return beside(m.lay, f.driveView(m), f.drivePanel(m), h)
 	}
-	if m.lay.right == 0 {
-		return left
-	}
-	layers := f.board.Layers()
-	z := sizeStack(len(layers), m.lay.right, h)
-	return beside(m.lay, strings.Split(strings.Join(left, "\n"), "\n"), f.stack.render(&m.look, layers, z, "", func(v work.LayerView) string {
-		if n := f.bytes[v.ID]; n > 0 && f.stage == stagePlan {
-			return engine.HumanSize(n)
-		}
-		return ""
-	}))
+	return f.planView(m, h)
 }
 
-// head is a question and what helps to answer it.
-func (f *makeFlow) head(m *UI) []string {
-	s := m.look.s
-	ask, help := "Which Mac is the installer for?", "The Mac that will run macOS 27, not necessarily this one."
-	if f.stage == stageDrive {
-		ask, help = "Which USB drive?", "It will be erased. The disks inside this Mac are never listed."
+// surface is the look on a panel.
+func surface(l *look) *look {
+	on := *l
+	on.s = l.s.OnSurface()
+	return &on
+}
+
+// macPanel is the chosen Mac: which of its parts have drivers, or where its name is found.
+func (f *makeFlow) macPanel(m *UI) []string {
+	c, w, on := f.macs[f.mac], m.lay.about(), surface(&m.look)
+	name, id, _ := strings.Cut(c.Label, " · ")
+	if c.Kind == "other" {
+		return m.look.s.Panel("Model Identifier", "", append([]string{""}, para("On the other Mac: "+whereModel, w-4, on.s.Base)...), w, 0)
 	}
-	out := []string{s.Title.Render(ask)}
-	for _, t := range wrap(help, min(m.lay.left, prose)) {
-		out = append(out, s.Muted.Render(t))
+	parts := m.o.Installer.Drivers(c.Model)
+	if len(parts) == 0 {
+		return nil
 	}
-	return append(out, "")
+	return m.look.s.Panel(name, id, append([]string{"", on.s.Muted.Render("Drivers")}, drivers(on, parts, w-4)...), w, 0)
+}
+
+// whereModel is where a Mac says what it is.
+const whereModel = "Apple menu, About This Mac, More Info, System Report."
+
+// drivers is a row for each part of a Mac.
+func drivers(l *look, parts []engine.Check, w int) []string {
+	var out [][]string
+	for _, c := range parts {
+		out = append(out, []string{l.s.Mark(c.State), c.Name, c.Detail})
+	}
+	return style.Grid(out, w, lipgloss.NewStyle().Width(2), l.s.Base.Width(12), l.s.Muted)
+}
+
+func (f *makeFlow) downloads(on *look, w int) []string {
+	var total int64
+	for _, n := range f.offer.Sources {
+		total += n
+	}
+	return append([]string{spread(on.s.Muted.Render("Downloads"), on.s.Base.Render(engine.HumanSize(total)), w)}, downloads(on, f.offer.Sources, w)...)
 }
 
 func (f *makeFlow) driveView(m *UI) []string {
-	s, w := m.look.s, min(m.lay.left, prose)
-	out := f.head(m)
+	s, w := m.look.s, m.lay.left
+	head := []string{s.Title.Render(driveAsk), s.Muted.Render(f.driveNeeds())}
+	var out []string
 	switch {
 	case f.scanning && len(f.drives) == 0:
-		return append(out, m.spin.View()+s.Base.Render(" Looking for drives"))
+		return append(head, "", m.spin.View()+s.Base.Render(" Looking for drives"))
 	case f.scanErr != nil:
-		out = append(out, s.Error.Render(s.Glyphs.Cross+" The drives could not be read"))
-		for _, t := range wrap(sentence(stopOf(f.scanErr).Why), w) {
+		out = append(head, "", s.Error.Render(s.Glyphs.Cross+" The drives could not be read"))
+		for _, t := range wrap(sentence(stopOf(f.scanErr).Why), min(w, prose)) {
 			out = append(out, s.Base.Render(t))
 		}
 		return append(out, "", s.Base.Render("Unplug the drive, plug it in again and press r."))
 	case f.driveQ == nil:
-		out = append(out, s.Base.Render("Plug in a USB drive of 64 GB or more, then press r."))
+		out = append(head, "", s.Base.Render("Plug one in, then press r."))
 	default:
-		out = append(out, f.driveQ.View())
+		out = []string{f.driveQ.View()}
 	}
 	var refused [][]string
 	for _, d := range f.drives {
 		if d.Refusal != "" {
-			refused = append(refused, []string{driveName(d), d.ID, d.Refusal})
+			refused = append(refused, []string{s.Mark(engine.Fail), d.Label(), d.Refusal})
 		}
 	}
 	if len(refused) > 0 {
 		out = append(out, "", s.Muted.Render("Cannot be used"))
-		out = append(out, style.Grid(refused, w, s.Base.PaddingRight(3), s.Muted.PaddingRight(3), s.Base)...)
+		out = append(out, style.Grid(refused, w, lipgloss.NewStyle().Width(2), s.Base.PaddingRight(3), s.Muted)...)
 	}
 	return out
 }
 
-func (f *makeFlow) planView(m *UI) []string {
-	s, w := m.look.s, min(m.lay.left, prose)
-	head := s.Title.Render("Make the installer on " + driveName(f.c.Drive))
+// drivePanel is the chosen drive, and how much of it the installer needs.
+func (f *makeFlow) drivePanel(m *UI) []string {
+	if f.driveQ == nil || f.scanErr != nil || f.drive >= len(f.drives) {
+		return nil
+	}
+	d, w, on := f.drives[f.drive], m.lay.about(), surface(&m.look)
+	need := min(1, float64(f.offer.Minimum)/float64(max(1, d.Bytes)))
+	return m.look.s.Panel(d.ID, d.Media, []string{"", gauge(on, w-4, need), on.s.Muted.Render("The installer needs " + amount(f.offer.Minimum, d.Bytes))}, w, 0)
+}
+
+func (f *makeFlow) planView(m *UI, h int) []string {
+	s, w := m.look.s, m.lay.left
 	switch {
 	case f.checking:
-		return []string{head, "", m.spin.View() + s.Base.Render(" Checking this Mac and the drive")}
+		return []string{m.spin.View() + s.Base.Render(" Checking this Mac and the drive")}
 	case f.briefErr != nil:
 		st := stopOf(f.briefErr)
-		out := []string{head, "", s.Error.Render(s.Glyphs.Cross + " " + sentence(st.What))}
-		for _, t := range wrap(sentence(st.Why), w) {
-			out = append(out, s.Base.Render(t))
+		on := surface(&m.look)
+		body := []string{on.s.Error.Render(s.Glyphs.Cross + " " + sentence(st.What))}
+		for _, t := range wrap(sentence(st.Why)+".", min(w-4, prose)) {
+			body = append(body, on.s.Base.Render(t))
 		}
-		return append(out, steps(&m.look, st.Do, w)...)
+		return s.Panel("", "", append(body, steps(on, st.Do, min(w-4, prose))...), w, 0)
 	}
-	act := f.action(m)
-	if m.plan.TotalLineCount() > m.plan.Height() && lipgloss.Height(act) == 1 {
-		act = spread(act, s.Muted.Render("↑↓ for the rest"), m.lay.left)
+	title, more := "", ""
+	if m.plan.TotalLineCount() > m.plan.Height() {
+		title, more = "Plan", "↑↓ for the rest"
 	}
-	return []string{head, "", m.plan.View(), "", act}
+	out := append(s.Panel(title, more, strings.Split(m.plan.View(), "\n"), w, 0), "", f.action(m))
+	on, aw := surface(&m.look), m.lay.about()
+	return beside(m.lay, out, s.Panel("", "", f.downloads(on, aw-4), aw, 0), h)
 }
 
 // action is the one thing the plan asks for. Its edge runs from amber to red, as the question's does that comes next.
@@ -565,8 +591,8 @@ func (f *makeFlow) action(m *UI) string {
 		return s.Error.Render(s.Glyphs.Cross+" Not ready.") + s.Base.Render(" Solve the problem above, then press r.")
 	}
 	does := "Erase " + f.c.Drive.ID + " and make the installer"
-	if m.lay.h < 30 {
-		return s.Action.Render(" " + does + " ")
+	if m.lay.h < 28 {
+		return s.Action.Render(" enter ") + s.Title.Render("  "+does)
 	}
 	st := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 2)
 	if !s.NoColor {
@@ -581,9 +607,12 @@ func (f *makeFlow) fillPlan(m *UI, top bool) {
 	if f.brief == nil || m.lay.w <= 0 {
 		return
 	}
-	text := f.planText(m, min(m.lay.left, prose))
-	h := m.lay.h - 2 - 3 - lipgloss.Height(f.action(m)) // the rail and its blank row; the heading, two blank rows and the action
-	m.plan.SetWidth(m.lay.left)
+	text := f.planText(m, m.lay.left-4)
+	h := m.lay.h - 2 - 2 - 1 - lipgloss.Height(f.action(m)) // the rail and its blank row, the panel's edges, a blank row and the action
+	if len(text) > h {
+		h-- // a row that says there is more
+	}
+	m.plan.SetWidth(m.lay.left - 4)
 	m.plan.SetHeight(max(1, min(h, len(text))))
 	m.plan.SetContentLines(text)
 	if top {
@@ -592,11 +621,12 @@ func (f *makeFlow) fillPlan(m *UI, top bool) {
 }
 
 func (f *makeFlow) planText(m *UI, w int) []string {
-	s, b := m.look.s, f.brief
+	on, b := surface(&m.look), f.brief
+	s := on.s
 	var out []string
 	bad, _ := problems(b.Checks)
 	for _, c := range bad {
-		for i, t := range wrap(sentence(c.Name)+": "+c.Detail+".", w-2) {
+		for i, t := range wrap(sentence(c.Name)+": "+strings.TrimSuffix(c.Detail, ".")+".", min(w, prose)-2) {
 			mark := "  "
 			if i == 0 {
 				mark = s.Mark(c.State) + " "
@@ -604,7 +634,7 @@ func (f *makeFlow) planText(m *UI, w int) []string {
 			out = append(out, mark+s.Base.Render(t))
 		}
 		if c.Fix != "" {
-			for _, t := range wrap(sentence(c.Fix)+".", w-2) {
+			for _, t := range wrap(sentence(c.Fix)+".", min(w, prose)-2) {
 				out = append(out, "  "+s.Muted.Render(t))
 			}
 		}
@@ -612,34 +642,57 @@ func (f *makeFlow) planText(m *UI, w int) []string {
 	if len(bad) > 0 {
 		out = append(out, "")
 	}
-	download := fmt.Sprintf("%s in %d files, each checked", engine.HumanSize(b.Download), b.Files)
+	macos := strings.TrimPrefix(cmp.Or(b.MacOS, "macOS 27"), "macOS ")
+	if f.c.Image != nil {
+		macos += ", the image " + f.c.Image.Name
+	}
+	download := fmt.Sprintf("%s, %d files", engine.HumanSize(b.Download), b.Files)
 	switch b.Files {
 	case 0:
-		download = "nothing, every file is already on this Mac"
+		download = "nothing, every file is here"
 	case 1:
-		download = engine.HumanSize(b.Download) + " in 1 file, checked"
+		download = engine.HumanSize(b.Download) + ", 1 file"
 	}
-	carries := "the installation files"
-	if f.c.Image != nil {
-		carries = "the image " + f.c.Image.Name
+	facts := []engine.Row{{Label: "For", Value: b.Mac}}
+	if d := m.o.Installer.Drivers(f.c.Mac.Model); len(d) > 0 {
+		facts = append(facts, engine.Row{Label: "Drivers", Value: driverWords(d)})
 	}
-	facts := []engine.Row{{Label: "For", Value: b.Mac}, {Label: "Installs", Value: cmp.Or(b.MacOS, "macOS 27") + ", from " + carries},
-		{Label: "Erases", Value: driveName(f.c.Drive) + " (" + f.c.Drive.ID + "), everything on it"}, {Label: "Downloads", Value: download},
-		{Label: "Free space", Value: fmt.Sprintf("%s needed on this Mac, %s free", engine.HumanSize(b.Need), engine.HumanSize(b.Free))}}
+	facts = append(facts, engine.Row{Label: "macOS", Value: macos}, engine.Row{Label: "Drive", Value: f.c.Drive.Label() + ", erased"},
+		engine.Row{Label: "Download", Value: download}, engine.Row{Label: "Space", Value: "needs " + amount(b.Need, b.Free) + " free"})
 	if b.Minutes > 0 {
-		facts = append(facts, engine.Row{Label: "Time", Value: fmt.Sprintf("the download, then about %d minutes. You can leave it running with the lid open", b.Minutes)})
+		facts = append(facts, engine.Row{Label: "Time", Value: fmt.Sprintf("the download, then about %d minutes; keep the lid open", b.Minutes)})
 	}
 	out = append(append(out, rows(s, facts, w)...), "")
 	title, text := "Reduced security", strings.Join(strings.Fields(b.Statement), " ")
 	if head, rest, ok := strings.Cut(text, ". "); ok && len(head) < 40 { // the statement starts with its own heading
 		title, text = head, rest
 	}
-	on := s.OnSurface()
-	lines := []string{on.Warning.Bold(true).Render(s.Glyphs.Warn + " " + title)}
-	for _, t := range wrap(text, w-4) {
-		lines = append(lines, on.Base.Render(t))
+	out = append(out, s.Mark(engine.Warn)+s.Title.Render(" "+title))
+	for _, t := range wrap(text, min(w, prose)) {
+		out = append(out, s.Base.Render(t))
 	}
-	return append(out, s.Panel("", "", lines, w, 0)...)
+	return out
+}
+
+// driverWords is "graphics, Wi-Fi, audio", and what there is none for.
+func driverWords(parts []engine.Check) string {
+	var have, none []string
+	for _, c := range parts {
+		name := c.Name
+		if !strings.Contains(name, "-") && !strings.HasPrefix(name, "USB") {
+			name = strings.ToLower(name)
+		}
+		if c.State == engine.OK {
+			have = append(have, name)
+		} else {
+			none = append(none, name)
+		}
+	}
+	out := strings.Join(have, ", ")
+	if len(none) > 0 {
+		out = strings.TrimPrefix(out+"; none for "+strings.Join(none, ", "), "; ")
+	}
+	return out
 }
 
 // DriveRefused is the answer of an Installer whose drive may not be erased any more. WHY is engine.Recheck's reason.

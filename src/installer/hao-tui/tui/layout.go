@@ -3,63 +3,62 @@ package tui
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 )
 
 // The smallest window every screen fits whole.
 const minW, minH = 80, 24
 
 const (
-	maxFrame = 168 // a wider window gets a margin on both sides
-	menuW    = 22
-	sideFrom = 100 // columns from which the menu is at the left
-	pairFrom = 104 // columns of a page from which it has two
-	gutter   = 4   // between those two
-	airFrom  = 30  // rows from which there is a blank row over the page
+	top      = 2   // the header and the sources' line
+	menuW    = 22  // the menu at the left
+	sideFrom = 100 // columns of the window from which it is there; under that the pages are in the header
+	pairFrom = 100 // columns of the page from which it has two
+	gutter   = 3   // between those two
+	prose    = 100 // the widest a paragraph is set
 )
 
-// layout is where things are, from the window's size alone.
+// layout is where things are, from the window's size alone. Everything fills the window.
 type layout struct {
 	fits        bool
 	side        bool // the menu is a column at the left
-	x           int  // the frame's margin
-	frame       int  // its width
-	top         int  // the page's first row
-	w, h        int  // the page's region
-	left, right int  // its two columns: what the person does, and what is made; right is 0 when there is only one
+	x, w, h     int  // the page: its first column and its size
+	left, right int  // its two columns: what a person chooses, and what that is; right is 0 when there is only one
 }
 
-// newLayout: the header and the sources' line, the page, a row for the notice and one for the keys. Two columns stay free
-// at each side.
 func newLayout(w, h int) layout {
-	l := layout{fits: w >= minW && h >= minH, side: w >= sideFrom, frame: min(w, maxFrame), top: 2}
-	if h >= airFrom {
-		l.top++
-	}
-	l.x = (w - l.frame) / 2
-	l.w, l.h = l.frame-4, h-l.top-2
+	l := layout{fits: w >= minW && h >= minH, side: w >= sideFrom, x: 2, h: h - top - 1}
 	if l.side {
-		l.w -= menuW
+		l.x = menuW + 3
 	}
+	l.w = w - l.x - 2
 	l.left = l.w
 	if l.w >= pairFrom {
-		l.right = min(maxStack, (l.w-gutter)/2)
-		l.left = l.w - gutter - l.right
+		ws := style.Ratio(l.w, gutter, 5, 4)
+		l.left, l.right = ws[0], ws[1]
 	}
 	return l
 }
 
-// inner is the frame without its free columns.
-func (l layout) inner() int { return l.frame - 4 }
+// about is how wide what is said about a choice is.
+func (l layout) about() int {
+	if l.right > 0 {
+		return l.right
+	}
+	return l.w
+}
 
-// pageX is the page's first column in the window.
-func (l layout) pageX() int { return l.x + 2 + l.inner() - l.w }
-
-// beside sets a page's two columns next to each other.
-func beside(l layout, left, right []string) []string {
-	n := max(len(left), len(right))
-	return joinBeside(fit(left, l.left, n, ""), right, l.left+gutter)
+// beside sets a page's two columns next to each other, or the second under the first when there is room for it in H rows.
+func beside(l layout, left, right []string, h int) []string {
+	left = strings.Split(strings.Join(left, "\n"), "\n")
+	switch {
+	case l.right > 0:
+		return joinBeside(fit(left, l.left, max(len(left), len(right)), ""), right, l.left+gutter)
+	case len(right) == 0 || len(left)+1+len(right) > h:
+		return left
+	}
+	return append(append(left, ""), right...)
 }
 
 // fit makes ROWS exactly W by H cells: a longer row is cut with a mark, missing ones are blank.
@@ -99,28 +98,12 @@ func spread(left, right string, w int) string {
 	return left + strings.Repeat(" ", gap) + right
 }
 
-// columns sets ROWS in columns as wide as they need, two or three cells apart. The last one wraps at W.
-func columns(rows [][]string, w int, styles ...lipgloss.Style) []string {
-	var widths []int
-	for _, r := range rows {
-		for i, c := range r[:len(r)-1] {
-			if i == len(widths) {
-				widths = append(widths, 0)
-			}
-			widths[i] = max(widths[i], ansi.StringWidth(c)+3)
-		}
+// cell is TEXT in exactly W cells, at the left, or at the right for numbers.
+func cell(g style.Glyphs, text string, w int, right bool) string {
+	text = g.Truncate(text, w)
+	pad := strings.Repeat(" ", max(0, w-ansi.StringWidth(text)))
+	if right {
+		return pad + text
 	}
-	var out []string
-	for _, r := range rows {
-		head, blank := "", 0
-		for i, c := range r[:len(r)-1] {
-			head += styles[i].Render(c + strings.Repeat(" ", widths[i]-ansi.StringWidth(c)))
-			blank += widths[i]
-		}
-		for _, t := range wrap(r[len(r)-1], w-blank) {
-			out = append(out, head+styles[len(r)-1].Render(t))
-			head = strings.Repeat(" ", blank)
-		}
-	}
-	return out
+	return text + pad
 }
