@@ -77,8 +77,9 @@ func command() *cobra.Command {
 	p.BoolVar(&f.noSplash, "no-splash", false, "open straight to the first question")
 	p.StringVar(&f.top, "top", "", "the hao folder (default: the kit beside the app)")
 	p.StringVar(&f.release, "release", "", "its release.json (default: the one in the hao folder)")
-	p.StringVar(&f.cache, "cache", "", "the download folder (default ~/Library/Caches/hao)")
-	p.StringVar(&f.image, "image", "", "write the installer into this new file instead of a drive: nothing is erased")
+	// The install command starts the app without arguments: a test of it says these two in the environment.
+	p.StringVar(&f.cache, "cache", os.Getenv("HAO_CACHE"), "the download folder (default ~/Library/Caches/hao)")
+	p.StringVar(&f.image, "image", os.Getenv("HAO_IMAGE"), "write the installer into this new file instead of a drive: nothing is erased")
 	for _, name := range []string{"top", "release", "cache", "image"} {
 		_ = p.MarkHidden(name) // for tests of a release: not on a person's help screen
 	}
