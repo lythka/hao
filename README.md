@@ -68,6 +68,16 @@ or not.
 [verify a release](docs/verify.md) or [reproduce it](docs/reproduce.md). Coming in v0.0.2: macOS 27's own Metal (Metal27) for
 every app, in place of OpenCore Legacy Patcher's Metal.
 
+## The installer
+
+<img alt="The hao installer in a terminal: the Mac, the USB drive, the downloads, and macOS 27's layers being made" src="docs/images/installer.gif" width="800">
+
+In testing for v0.0.1: making the USB installer as one terminal app. It asks which Mac and which drive, shows what is
+downloaded and lets you pause it, and shows the layers of macOS 27 as they are made, each in the colour of its source:
+Golden Gate, Tahoe, OpenCore Legacy Patcher and hao. The picture is the app on a pretend Mac with a replayed job, made
+from [this tape](docs/tapes/installer.tape) with [VHS](https://github.com/charmbracelet/vhs); nothing in it touches a
+drive.
+
 ## Risks
 
 **Reduced security.** hao is a developer preview with reduced security: it is not as secure as macOS on a supported Mac. System Integrity Protection is partly off, Apple Mobile File Integrity (code-signature enforcement) is relaxed, and the sealed system volume and Secure Boot are off. Pointer authentication (PAC) is not enforced for the ARM code hao translates. Some Apple programs and programs with special permissions can still have code inserted into them, and a program's Apple signature does not show that it was not changed while running. Install it only on a Mac that holds nothing you need to protect.
@@ -159,6 +169,6 @@ and conventions. To change a fix, follow its
 |---|---|
 | `pipeline/` | Image assembly, input rows, targets and patch sets |
 | `patches/` | Installation recipes, one folder per fix ([format](patches/README.md)) |
-| `src/` | Everything we compile, grouped by what it is (shims, metal, kernel, cache, recovery, installer, host-tools, vm), and its one build driver `src/build` ([src/README.md](src/README.md)) |
+| `src/` | Everything we compile, grouped by what it is (shims, metal, kernel, cache, recovery, installer, host-tools, vm), and its one build driver `src/build` ([src/README.md](src/README.md)). `src/installer/hao-tui` is the installer app and its engine in Go; it is replacing the Python command step by step |
 | `tools/` | The commands people run (`hao`, `hao-contract`, `acquire`, `asset-build`, the `ssdimg` launcher) and Python helpers that are not compiled |
 | `docs/` | Status, architecture, inputs and build guide |
