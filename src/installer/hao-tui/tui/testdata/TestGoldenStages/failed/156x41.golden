@@ -8,6 +8,7 @@
   Configure            │   ✗ what is done is kept                                                                            ✓ signed                       
   Update               │                                                                                                                                    
                        │                                                                                                                                    
+                       │                                                                                                                                    
                        │   ✗ Intel drivers could not be made                                           The image for MacBookPro9,2                    GB    
                        │                                                                                                                                    
                        │   A file in it is damaged.                                                    │    ✓ First-start caches       made          1.2    
@@ -32,7 +33,6 @@
                        │   From OCLP                  3 of 712                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
                        │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
                        │   enter shows all of it                                                           ■ 310 MB OCLP   ■ 5.3 GB hao                     
-                       │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    

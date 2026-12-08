@@ -8,6 +8,7 @@
   Configure            │   2 files                 ✓ of 812 GB free                               ✓ signed              
   Update               │                                                                                                
                        │                                                                                                
+                       │                                                                                                
                        │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                                                  
                        │     Free about 60.0 GB, then check again.                                                      
                        │                                                                                                
@@ -19,7 +20,6 @@
                        │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT    
                        │                                                                                                
                        │   ■ Golden Gate    25.6 GB                                                                     
-                       │   ■ Tahoe          18.4 GB                                                                     
                        │   ↑↓ for the rest                                                                              
                        │                                                                                                
                        │                                                                                                

@@ -108,7 +108,8 @@ row. The page runs from the menu's rule to two cells before the window's edge, o
 (`layout.span`). Its bands, top to bottom, one blank row between two of them (`bandRows`, `column`):
 
 - **Opening** (the first step only, 6 rows): the large wordmark, its strip, the four sources with their versions.
-- **Facts** (4 rows): three or four tiles of equal width on the grid, a quiet label, a bright value, a line with its mark
+- **Facts** (5 rows): three or four tiles of equal width on the grid, each a panel with a row of padding above and below its
+  three lines: a quiet label, a bright value, a line with its mark
   (`factsBand`, `tile`). In a window without the menu column, the first two.
 - **Work** (the rest): two panels of one height on 7 and 5 columns that reach the next band (`pair`); in one column the second under
   the first, or the first alone.
@@ -221,13 +222,16 @@ Everything fills the window, at every size. From 100 columns the menu is a colum
 header. A page has two columns, seven to five on its grid, from 100 columns of its own. In one column Make shows the downloads, the chosen thing
 and the stack under each other, in panels where there is room; in the smallest windows the stack takes the place of the downloads
 when the cursor is in it. Bricks are one to seven rows tall, all the same. Paragraphs are at most 72 columns wide.
-Everything fills the window from 80x24 to 378x70. From 100 columns of page a step is three bands: tiles for its facts (four
+Everything fills the window from 80x24 to 378x70. From 100 columns of page a step is three bands: tiles for its facts (five
 rows), the work band of two panels, seven and five of twelve columns, of one height down to the next band, and the next band
 with the action. Under 100 columns there is one column: the tiles two a row (two of them under 34 rows), the left panel, then
 the stack, which is a row per layer from 40 rows of work and a strip of one row under that (the layers side by side, the
 lowest at the left, to scale by size). By size, the names stand beside the bricks from 70 columns of stack and on them under
 that. Bricks are at most 40 rows. Nothing a person reads is cut: a long word gives way to a shorter one or a line is wrapped
-with no word left alone on its last row. These band helpers (`tui/bands.go`) stand in for the frame's grid until the two meet.
+with no word left alone on its last row. The work band of every page is `workBand` (`tui/bands.go`). A panel too low for
+all it has to say says the same with less
+(`richest`), and the downloads are set as a list with a row between two only where every download of the job fits that way, so
+the list keeps one form while the job runs.
 
 ## Charm parts, and what is drawn by hand
 

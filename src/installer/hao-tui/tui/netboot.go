@@ -225,7 +225,7 @@ func (p *netbootPage) draw(m *UI, h int) ([]string, []hit) {
 		return s.Panel("What it installs", "", append([]string{""}, rows...), w, h)
 	}
 	right := func(w, h int) []string { return imagePanel(m, p.mac(m), nil, w, h) }
-	work, _, _ := workPair(l, wk, bare, full, left, right)
+	work := panes(l, wk, bare, full, left, right)
 	var nb []string
 	if n > 0 {
 		nb = nx.band(s, l.w)

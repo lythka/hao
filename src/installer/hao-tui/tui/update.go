@@ -202,7 +202,7 @@ func (p *updatePage) draw(m *UI, h int) ([]string, []hit) {
 		rows, stride = p.rows.fitted(s.OnSurface(), w-4, h, !m.inMenu, p.about(m, w-4, facts == nil))
 		return s.Panel("This release", "", append([]string{""}, rows...), w, h)
 	}
-	work, _, _ := workPair(l, wk, bare, full, left, func(w, h int) []string { return p.madeOf(m, w, h) })
+	work := panes(l, wk, bare, full, left, func(w, h int) []string { return p.madeOf(m, w, h) })
 	var nb []string
 	if n > 0 {
 		nb = nx.band(s, l.w)

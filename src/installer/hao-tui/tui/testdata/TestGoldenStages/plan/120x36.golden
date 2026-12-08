@@ -8,6 +8,7 @@
   Configure            │   2 files                 ✓ of 812 GB free                               ✓ signed              
   Update               │                                                                                                
                        │                                                                                                
+                       │                                                                                                
                        │   ! Reduced security                                                                           
                        │   It is not as secure as macOS on a supported Mac. Secure Boot is off.                         
                        │   Install it only on a Mac that holds nothing you need to protect.                             
@@ -19,7 +20,6 @@
                        │   ■ Tahoe          18.4 GB                                                                     
                        │                                                                                                
                        │   2 files, each checked against the release                                                    
-                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

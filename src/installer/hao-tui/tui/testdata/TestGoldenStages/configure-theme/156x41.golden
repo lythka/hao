@@ -6,7 +6,8 @@
   NetBoot              │   Make installer asks for one                 812.0 GB free                              hao's own                                 
                        │                                                                                                                                    
 ▌ Configure            │                                                                                                                                    
-  Update               │   Settings                                                                    The image for MacBookPro9,2     41.4 GB, to scale    
+  Update               │                                                                                                                                    
+                       │   Settings                                                                    The image for MacBookPro9,2     41.4 GB, to scale    
                        │                                                                                                                                    
                        │     Mac                                                             none          Three quarters is Golden Gate itself. The        
                        │     the Mac that runs macOS 27; every page starts with it                         kernel that starts it all is 21 MB.              
@@ -24,11 +25,10 @@
                        │     a click does what the arrows and enter do                                      hao-runtime                          3.9 GB     
                        │                                                                                    Intel frameworks                     7.4 GB     
                        │   hao's own: a cool near-black, one cyan for what you can act on.                 █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
-                       │   ■ Golden Gate   ■ Tahoe   ■ OCLP   ■ hao                                         Intel drivers                        3.1 GB     
-                       │   ✓ done   ! warning   ✗ failed                                                   ██████████████████████████████████████ ██ ███    
-                       │   bright   normal   quiet   main action                                           Graphics, kernel and OpenCore          526 MB    
-                       │                                                                                    Recovery                             1.5 GB     
+                       │                                                                                    Intel drivers                        3.1 GB     
+                       │   ■ Golden Gate   ■ Tahoe   ■ OCLP   ■ hao                                        ██████████████████████████████████████ ██ ███    
+                       │   ✓ done   ! warning   ✗ failed                                                   Graphics, kernel and OpenCore          526 MB    
+                       │   bright   normal   quiet   main action                                            Recovery                             1.5 GB     
                        │                                                                                                                                    
                        │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
                        │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           

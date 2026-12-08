@@ -8,24 +8,24 @@
   Configure            │   ✓ tested                         ! it is erased                   kept for next time              ✓ signed                       
   Update               │                                                                                                                                    
                        │                                                                                                                                    
+                       │                                                                                                                                    
                        │   Which USB drive?                                                            The image for MacBookPro9,2     41.4 GB, to scale    
                        │   At least 60 GB. It is erased.                                                                                                    
                        │                                                                                   Three quarters is Golden Gate itself. The        
                        │   Plug one in, then press r.                                                      kernel that starts it all is 21 MB.              
                        │                                                                                                                                    
-                       │                                                                                    First-start caches                   1.2 GB     
-                       │                                                                                    Programs, apps and data             23.8 GB     
+                       │   The drive                                                                        First-start caches                   1.2 GB     
+                       │   Becomes   HAOBOOT: OpenCore and the Recovery                                     Programs, apps and data             23.8 GB     
+                       │             HAO: hao and the installation files                                   █████████████████████████████████████████████    
+                       │   Erased    only after you type its name                                          █████████████████████████████████████████████    
                        │                                                                                   █████████████████████████████████████████████    
                        │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
+                       │   Then                                                                            █████████████████████████████████████████████    
+                       │   Plan   hao checks this Mac and the drive                                        █████████████████████████████████████████████    
+                       │   Make   44 GB downloaded and checked, then the drive is erased                   █████████████████████████████████████████████    
+                       │          and written                                                              █████████████████████████████████████████████    
+                       │   Done   the drive starts MacBookPro9,2                                           █████████████████████████████████████████████    
                        │                                                                                    hao-runtime                          3.9 GB     
-                       │                                                                                   █████████████████████████████████████████████    
                        │                                                                                    Intel frameworks                     7.4 GB     
                        │                                                                                   █████████████████████████████████████████████    
                        │                                                                                   █████████████████████████████████████████████    

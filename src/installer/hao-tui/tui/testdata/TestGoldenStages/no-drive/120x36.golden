@@ -8,21 +8,21 @@
   Configure            │   ✓ tested                ! it is erased                                 ✓ signed              
   Update               │                                                                                                
                        │                                                                                                
+                       │                                                                                                
                        │   Which USB drive?                                                                             
                        │   At least 60 GB. It is erased.                                                                
                        │                                                                                                
                        │   Plug one in, then press r.                                                                   
                        │                                                                                                
+                       │   The drive                                                                                    
+                       │   Becomes   HAOBOOT: OpenCore and the Recovery                                                 
+                       │             HAO: hao and the installation files                                                
+                       │   Erased    only after you type its name                                                       
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
+                       │   Then                                                                                         
+                       │   Plan   hao checks this Mac and the drive                                                     
+                       │   Make   44 GB downloaded and checked, then the drive is erased and written                    
+                       │   Done   the drive starts MacBookPro9,2                                                        
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

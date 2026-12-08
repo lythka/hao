@@ -8,6 +8,7 @@
   Configure            │                                                                          ✓ signed              
   Update               │                                                                                                
                        │                                                                                                
+                       │                                                                                                
                        │   ✗ Intel drivers could not be made                                                            
                        │                                                                                                
                        │   A file in it is damaged.                                                                     
@@ -15,7 +16,6 @@
                        │                                                                                                
                        │   1. Try again: what is done is kept.                                                          
                        │   2. Make a report if it fails again.                                                          
-                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

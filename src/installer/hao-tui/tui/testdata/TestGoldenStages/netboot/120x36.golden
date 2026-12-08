@@ -6,10 +6,14 @@
 ▌ NetBoot              │   ✓ connected                     built on the MacBook Pro                                     
                        │                                                                                                
   Configure            │                                                                                                
-  Update               │   What it installs                                                                             
+  Update               │                                                                                                
+                       │   What it installs                                                                             
                        │                                                                                                
                        │   ▌ The installation files                                                      built there    
+                       │     the MacBook Pro builds macOS 27 from them                                                  
+                       │                                                                                                
                        │     one                                                                             39.2 GB    
+                       │     an image: macOS 27 already put together for MacBookPro9,2                                  
                        │                                                                                                
                        │   How it goes                                                                                  
                        │   1. Connect the two Macs with an Ethernet cable.                                              
@@ -18,10 +22,6 @@
                        │   4. Compare the six digits on both Macs.                                                      
                        │   5. Choose the disk on the MacBook Pro.                                                       
                        │                                                                                                
-                       │   NetBoot is made for MacBookPro9,2 only.                                                      
-                       │                                                                                                
-                       │   Wired ports of this Mac                                                                      
-                       │   Ethernet                      en7                           ✓ connected                      
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

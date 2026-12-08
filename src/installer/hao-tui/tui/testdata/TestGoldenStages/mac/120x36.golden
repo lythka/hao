@@ -1,16 +1,12 @@
  hao  Make installer                                                                                             v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ██                                                                                             
-▌ Make installer       │ ██▀▀▀▀▄▄  ▀▀▀▀▀▀▄▄  ▄▄▀▀▀▀▄▄                                                                   
-  Images               │ ██    ██  ▄▄▀▀▀▀██  ██    ██                                                                   
-  NetBoot              │ ▀▀    ▀▀  ▀▀▀▀▀▀▀▀    ▀▀▀▀                                                                     
-                       │ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                                   
-  Configure            │ ■ Golden Gate   ■ Tahoe   ■ OCLP   ■ hao                                                       
-  Update               │                                                                                                
-                       │                                                                                                
-                       │   This Mac                Release                 For                    Time                  
+                       │ ▸ Mac ──── ○ Drive ──── ○ Plan ──── ○ Make ──── ○ Done                                         
+▌ Make installer       │                                                                                                
+  Images               │                                                                                                
+  NetBoot              │   This Mac                Release                 For                    Time                  
                        │   812 GB free             v0.0.1                  MacBookPro9,2          about 25 min          
-                       │   ✓ needs 72 GB           ✓ signed                ✓ tested               44 GB to download     
+  Configure            │   ✓ needs 72 GB           ✓ signed                ✓ tested               44 GB to download     
+  Update               │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │   Which Mac will run macOS 27?                                                                 
@@ -21,6 +17,10 @@
                        │   ✓ Graphics    Intel Ivy Bridge                                                               
                        │   ✓ Wi-Fi       drivers in the release                                                         
                        │   ✗ Audio       not supported                                                                  
+                       │                                                                                                
+                       │   Model Identifier                                                                             
+                       │   On the Mac it is for: Apple menu, About This Mac, More Info,                                 
+                       │   System Report.                                                                               
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

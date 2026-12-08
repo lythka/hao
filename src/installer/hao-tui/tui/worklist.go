@@ -320,6 +320,9 @@ func downloadRows(l *look, z listing, chosen string, w int, choose, airy bool, s
 				out, of = append(out, ""), append(of, "")
 			}
 		}
+		if !airy { // the heading is the panel's title: a row under it, as in every panel
+			out, of = append(out, ""), append(of, "")
+		}
 		for _, e := range z.shown {
 			id := string(e.steps[0].ID)
 			line, bar := e.rows(l, w, focus(id), spin, now)
