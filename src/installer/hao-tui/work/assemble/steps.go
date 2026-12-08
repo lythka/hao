@@ -1,0 +1,207 @@
+package assemble
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+)
+
+// A recipe at its turn, in set order. In this step of the plan a recipe's files are still installed by the kit's
+// golden-overlays.py and its target step is still its own script: both are started exactly as golden-image.py starts
+// them, with the same arguments and the same environment.
+
+func init() {
+	layerFuncs["recipes"] = (*assembler).recipes
+	layerFuncs["cache-build"] = func(a *assembler, ctx context.Context, _ *work.Report) error {
+		return a.runItems(ctx, "cache-build", nil)
+	}
+	layerFuncs["cache-install"] = func(a *assembler, ctx context.Context, _ *work.Report) error {
+		return a.runItems(ctx, "cache-install", nil)
+	}
+	layerFuncs["posts"] = (*assembler).posts
+}
+
+// hookEnvironment is what every oclp-hook recipe gets on top of the assembler's environment: the runner-only facts the
+// first two need (the donor DriverKit folder and tool) and the native donor folder golden-gate-native-identities reads
+// Apple's originals from; the cryptex store, when the kit has one; for the cache rebuild its phase, and for its build
+// phase the store of verified families.
+func (a *assembler) hookEnvironment(it item) map[string]string {
+	c := a.config
+	env := maps.Clone(a.environment)
+	env["TAHOE_DRIVERKIT_ARTIFACT"] = c.Donors["driverkit"]
+	env["TAHOE_DONOR_TOOL"] = c.DonorTool
+	env["TAHOE_NATIVE_ARTIFACT"] = c.Donors["native"]
+	if it.phase != "" || a.cachePhase != "" {
+		// the recipes after the cache rebuild run in its install phase's environment, as golden-image.py runs them
+		env["HAO_CACHE_PHASE"] = it.phase
+		if it.phase == "" {
+			env["HAO_CACHE_PHASE"] = a.cachePhase
+		}
+		if it.phase == "build" && c.CacheFamily != "" {
+			env["HAO_CACHE_FAMILY_STORE"] = c.CacheFamily
+		}
+	} else if c.CryptexCache != "" {
+		// golden-gate-userspace reuses or stores its sealed cryptex images there
+		env["GOLDEN_CRYPTEX_CACHE"] = c.CryptexCache
+	}
+	return env
+}
+
+// installOverlay installs RECIPE's declared files from the overlays, with the kit's installer.
+func (a *assembler) installOverlay(ctx context.Context, recipe string) error {
+	o := a.config.Overlays
+	record := filepath.Join(a.work, "overlays", recipe+".json")
+	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+		return err
+	}
+	argv := []string{a.config.Python, "-I", o.Installer, "install", o.Plan, o.Files, "--recipe", recipe, "--livepatch", o.Livepatch}
+	for _, key := range []string{"system", "data", "esp"} {
+		if slices.Contains(a.mounted, key) {
+			argv = append(argv, "--root", key+"="+a.mounts[key])
+		}
+	}
+	return a.kit(ctx, nil, append(argv, "--record", record)...)
+}
+
+// runItems runs the recipe steps of LAYER in set order. POST is the environment of a post's script; nil for hooks.
+func (a *assembler) runItems(ctx context.Context, layer string, post map[string]string) error {
+	for _, it := range a.items[layer] {
+		if a.kept[it.step] {
+			a.cmd.say("kept from the failed run: " + it.step)
+			if err := a.run.Step(work.StepID(it.step), func(_ context.Context, rep *work.Report) error { rep.Keep(); return nil }); err != nil {
+				return err
+			}
+			continue
+		}
+		var fn func(context.Context, *work.Report) error
+		switch it.kind {
+		case "overlay":
+			fn = func(ctx context.Context, _ *work.Report) error { return a.installOverlay(ctx, it.recipe) }
+		case "recipe":
+			if it.phase != "" {
+				a.cachePhase = it.phase
+			}
+			fn = func(ctx context.Context, _ *work.Report) error {
+				return a.kit(ctx, a.hookEnvironment(it), "sh", "-eu", it.script, a.mounts["system"])
+			}
+		case "post":
+			output := filepath.Join(a.work, "post", it.recipe)
+			if err := os.MkdirAll(output, 0o755); err != nil {
+				return err
+			}
+			env := maps.Clone(post)
+			env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
+			fn = func(ctx context.Context, _ *work.Report) error { return a.kit(ctx, env, "sh", "-eu", it.script) }
+		}
+		if err := a.step(ctx, it.step, fn); err != nil {
+			return err
+		}
+		if it.kind == "recipe" && it.recipe == "darwin27-kernel" {
+			if err := a.keepCollections(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+const collections = "System/Library/KernelCollections"
+
+// keepCollections keeps the kernel collections exactly as darwin27-kernel linked them, before later recipes: an assembly
+// derives the OpenCore kernel repairs from the boot collection, and a kit whose install cannot link them takes all three.
+func (a *assembler) keepCollections(ctx context.Context) error {
+	from := filepath.Join(a.mounts["system"], collections)
+	if err := a.cmd.run(ctx, "ditto", filepath.Join(from, "BootKernelExtensions.kc"), filepath.Join(a.work, "BootKernelExtensions.kc")); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(a.work, "kc"), 0o755); err != nil {
+		return err
+	}
+	for _, name := range []string{"BootKernelExtensions.kc", "BootKernelExtensions.kc.elides", "SystemKernelExtensions.kc"} {
+		if err := a.cmd.run(ctx, "ditto", filepath.Join(from, name), filepath.Join(a.work, "kc", name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recipes runs every oclp-hook recipe of the set before the cache rebuild, in set order.
+func (a *assembler) recipes(ctx context.Context, _ *work.Report) error {
+	// A Spotlight index macOS may have started on the offline System is no image content: it goes before the recipes walk
+	// the System (the snapshot drops it again).
+	if err := a.cmd.run(ctx, "rm", "-rf", filepath.Join(a.mounts["system"], ".Spotlight-V100")); err != nil {
+		return err
+	}
+	return a.runItems(ctx, "recipes", nil)
+}
+
+// posts runs the set's post recipes in set order with the System read-only, then fills the cryptex images' holes and
+// writes the manifests.
+func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
+	if err := a.refreshMount(ctx, "preboot"); err != nil {
+		return err
+	}
+	// post recipes get a read-only System
+	if err := a.unmount(ctx, a.mounts["system"]); err != nil {
+		return err
+	}
+	a.unmounted("system")
+	if err := a.mountSystemReadonly(ctx); err != nil {
+		return err
+	}
+	if a.after {
+		info, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", a.devices["system"])
+		if err != nil {
+			return err
+		}
+		if writable, ok := info["WritableVolume"].(bool); !ok || writable {
+			return fmt.Errorf("the System volume is not read-only for the posts after the snapshot (diskutil WritableVolume %v)", info["WritableVolume"])
+		}
+	}
+	env := maps.Clone(a.environment)
+	for variable, key := range map[string]string{"SYS": "system", "DATA": "data", "PRE": "preboot", "REC": "recovery", "ESP": "esp"} {
+		env[variable] = a.mounts[key]
+	}
+	if err := a.runItems(ctx, "posts", env); err != nil {
+		return err
+	}
+	if err := a.cmd.run(ctx, "rm", "-rf", filepath.Join(a.mounts["data"], ".Spotlight-V100")); err != nil {
+		return err
+	}
+	if err := a.fixOwners(ctx, "posts", []string{"data", "preboot", "recovery"}); err != nil {
+		return err
+	}
+	preboot, err := a.root(ctx, "preboot")
+	if err != nil {
+		return err
+	}
+	current := path.Join(a.group, "cryptex1/current")
+	if st, err := preboot.Stat(current); err == nil && st.IsDir() { // after the last writer of the cryptex images
+		filled, err := a.allocateCryptexImages(ctx, preboot, current, filepath.Join(a.mounts["preboot"], current), -1)
+		if err != nil {
+			return err
+		}
+		a.cmd.say("cryptex holes filled " + string(dumps(filled, -1, false)))
+	}
+	if declared, err := os.ReadFile(a.config.Declared); a.config.Declared != "" && err == nil {
+		system, err := a.root(ctx, "system")
+		if err != nil {
+			return err
+		}
+		data, err := a.root(ctx, "data")
+		if err != nil {
+			return err
+		}
+		if a.manifests, err = writeManifests(declared, system, data, rep.Add); err != nil {
+			return err
+		}
+		a.cmd.say(fmt.Sprintf("manifests for %d recipes in %s", len(a.manifests.keys), manifestsDir))
+	}
+	return a.cmd.run(ctx, "sync")
+}

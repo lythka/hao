@@ -417,3 +417,38 @@ func inStep(t *testing.T, fn func(ctx context.Context, rep *work.Report) error) 
 	plan := work.Plan{Steps: []work.Step{{ID: "one", Name: "one"}}}
 	return work.Begin(context.Background(), plan, func(run *work.Run) error { return run.Step("one", fn) }).Wait()
 }
+
+// makeDonors makes the donor folders and the OpenCore partition of test_golden_image.py's setUp, with manifests an
+// ordinary account can install.
+func makeDonors(t *testing.T, c *Config) {
+	t.Helper()
+	uid, gid := os.Getuid(), os.Getgid()
+	for key, dir := range c.Donors {
+		role := map[string]string{"boot": "preboot", "native": "system"}[key]
+		if role == "" {
+			role = key
+		}
+		text := key + " source"
+		must(t, os.MkdirAll(filepath.Join(dir, "payload", role, "sub"), 0o755))
+		must(t, os.WriteFile(filepath.Join(dir, "payload", role, "sub/fixture"), []byte(text), 0o644))
+		rows := []any{
+			newObject().set("role", role).set("path", "sub").set("kind", "directory").set("uid", uid).set("gid", gid).set("mode", "755").
+				set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()),
+			newObject().set("role", role).set("path", "sub/fixture").set("kind", "file").set("uid", uid).set("gid", gid).set("mode", "640").
+				set("flags", "8000").set("mtime_ns", nil).set("xattrs", newObject().set("hao.test.donor", "6b6579")).set("sha256", sha256Hex([]byte(text))),
+			newObject().set("role", role).set("path", "sub/link").set("kind", "symlink").set("uid", uid).set("gid", gid).set("mode", "755").
+				set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()).set("link_target", "fixture"),
+		}
+		manifest := newObject().set("schema", 1).set("entries", rows).set("replacement_policy", "replace-maximal-declared-roots")
+		must(t, os.WriteFile(filepath.Join(dir, "manifest.json"), dumps(manifest, 2, true), 0o644))
+	}
+	must(t, os.MkdirAll(filepath.Join(c.ESP, "EFI/OC"), 0o755))
+	must(t, os.WriteFile(filepath.Join(c.ESP, "boot.efi"), []byte("authored ESP"), 0o644))
+	must(t, os.WriteFile(filepath.Join(c.ESP, "EFI/OC/config.plist"), []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>#Revision</key><dict><key>Original-Model</key><string>FixtureModel</string>
+<key>Hardware-Probe</key><data>cHJpdmF0ZSBwcm9iZQ==</data><key>Build</key><integer>7</integer></dict></dict></plist>
+`), 0o644))
+	kernel := filepath.Join(filepath.Dir(c.ESP), "kernel")
+	must(t, os.WriteFile(kernel, []byte("Darwin27 kernel"), 0o644))
+	*c = *c.with("kernel", kernel)
+}

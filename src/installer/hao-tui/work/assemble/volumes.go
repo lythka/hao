@@ -275,15 +275,17 @@ func (a *assembler) root(ctx context.Context, key string) (*os.Root, error) {
 	}
 	device := a.devices[key]
 	if key != "esp" { // the ESP is the target's first partition; a FAT volume has no UUID diskutil keeps
-		info, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", device)
+		// what is mounted at the mount point is asked, not what the device says about itself
+		info, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", a.mounts[key])
 		if err != nil {
 			return nil, err
 		}
-		if a.uuids[key] == "" || !strings.EqualFold(info.Str("VolumeUUID"), a.uuids[key]) {
-			return nil, fmt.Errorf("%s is not the %s volume this build made (its UUID is %s, not %s)", device, key, info.Str("VolumeUUID"), a.uuids[key])
+		if a.uuids[key] == "" || !strings.EqualFold(info.Str("VolumeUUID"), a.uuids[key]) || info.Str("DeviceIdentifier") != device {
+			return nil, fmt.Errorf("%s is not the %s volume this build made: %s with UUID %q is mounted there, not %s with %q",
+				a.mounts[key], key, info.Str("DeviceIdentifier"), info.Str("VolumeUUID"), device, a.uuids[key])
 		}
 		if at := info.Str("MountPoint"); at == "" || !samePath(at, a.mounts[key]) {
-			return nil, fmt.Errorf("the %s volume is mounted at %q, not where this build mounted it", key, info.Str("MountPoint"))
+			return nil, fmt.Errorf("the %s volume is mounted at %q, not where this build mounted it", key, at)
 		}
 	}
 	r, err := a.build.enter(a.mounts[key], strings.TrimPrefix(device, "/dev/"))

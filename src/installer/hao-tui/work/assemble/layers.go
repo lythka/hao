@@ -146,6 +146,7 @@ type assembler struct {
 	resumed        *object
 	started        string
 	items          map[string][]item
+	cachePhase     string // the cache rebuild's phase that ran last: the recipes after it run in its environment
 }
 
 var volumeKeys = []string{"system", "data", "preboot", "recovery", "esp"}
