@@ -170,3 +170,28 @@ func onlyReads(t *testing.T, calls []recorded) {
 		}
 	}
 }
+
+// fixtureConfig is the configuration of test_golden_image.py's setUp, with its files under ROOT.
+func fixtureConfig(t *testing.T, root string) *Config {
+	t.Helper()
+	text := `{"image": "ROOT/output.img", "work": "ROOT/work", "size_bytes": 32768, "name": "Golden",
+ "python": "/staged/python", "layout_helper": "/staged/layout.py", "pristine_script": "/staged/pristine.sh",
+ "payload": "/staged/golden-payload", "kernel": "/staged/kernel", "kdk": "/staged/kdk", "kdk_preparer": "/staged/kdk-preparer.py",
+ "fl": "/staged/fl", "donor_tool": "/staged/tahoe-donors/make",
+ "donors": {"native": "ROOT/native", "extensions": "ROOT/extensions", "driverkit": "ROOT/driverkit", "boot": "ROOT/boot", "recovery": "ROOT/recovery"},
+ "esp": "ROOT/esp",
+ "hardware": {"tool": "/staged/hardware/apply", "artifact": "/staged/hardware"},
+ "hooks": [{"name": "darwin27-kernel", "kc_hook": "/staged/kernel/kc-hook.sh"},
+           {"name": "golden-gate-userspace", "kc_hook": "/staged/userspace/kc-hook.sh"},
+           {"name": "hao", "kc_hook": "/staged/hao/kc-hook.sh"},
+           {"name": "selectors", "kc_hook": "/staged/selectors/kc-hook.sh"},
+           {"name": "metal", "kc_hook": "/staged/metal/kc-hook.sh"}],
+ "posts": [{"name": "esp", "script": "/staged/posts/esp/apply.sh", "folder": "/staged/posts/esp"}],
+ "environment": {"PYTHONPATH": "/staged/site", "OCLP": "/staged/oclp"}}`
+	c, err := ParseConfig([]byte(strings.ReplaceAll(text, "ROOT", root)))
+	must(t, err)
+	return c
+}
+
+// The environment test_golden_target.py records its commands in.
+var fixtureEnviron = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/var/root", "LANG=C"}
