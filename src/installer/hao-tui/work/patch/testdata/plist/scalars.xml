@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>zeta</key>
+	<string>last comes first</string>
+	<key>alpha</key>
+	<integer>1</integer>
+	<key>neg</key>
+	<integer>-5</integer>
+	<key>big</key>
+	<integer>1099511627776</integer>
+	<key>huge</key>
+	<integer>18446744073709551615</integer>
+	<key>edge</key>
+	<integer>9223372036854775808</integer>
+	<key>small</key>
+	<integer>255</integer>
+	<key>word</key>
+	<integer>65535</integer>
+	<key>long</key>
+	<integer>4294967296</integer>
+	<key>yes</key>
+	<true/>
+	<key>no</key>
+	<false/>
+	<key>pi</key>
+	<real>3.14159</real>
+	<key>one</key>
+	<real>1.0</real>
+	<key>tiny</key>
+	<real>1e-05</real>
+	<key>large</key>
+	<real>1e+16</real>
+	<key>mid</key>
+	<real>123456789012345.0</real>
+	<key>frac</key>
+	<real>0.1</real>
+	<key>nzero</key>
+	<real>-0.0</real>
+	<key>exp</key>
+	<real>1.5e+300</real>
+	<key>when</key>
+	<date>2026-12-08T17:50:03Z</date>
+	<key>old</key>
+	<date>1999-01-02T03:04:05Z</date>
+</dict>
+</plist>
