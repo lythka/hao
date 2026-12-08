@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
 )
 
 // Layer is one layer of the image: a step of the build with a fixed place.
@@ -138,7 +139,7 @@ type assembler struct {
 	owners         map[string]*object
 	ownersOrder    []string
 	manifests      *object
-	overlays       map[string]*object // the overlay plan's steps by recipe; nil without a plan
+	overlays       *overlay.Plan // the checked install plan; nil without one
 	finish         []string
 	after          bool            // going on after the snapshot
 	kept           map[string]bool // post steps a failed run completed: not run again
@@ -238,7 +239,7 @@ func (b *Build) prepare() (*assembler, int, error) {
 	}
 	a.environment["OCLP_PYTHON"] = config.Python
 	if config.Overlays != nil {
-		if a.overlays, err = readOverlayPlan(config.Overlays.Plan); err != nil {
+		if a.overlays, err = overlay.ReadPlan(config.Overlays.Plan); err != nil { // every entry checked, before anything is touched
 			return nil, 0, err
 		}
 	}
@@ -515,50 +516,22 @@ func ownSHA256() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// readOverlayPlan reads the overlay plan: for each recipe, whether its files are installed from the overlays and whether
-// its target step runs after them.
-func readOverlayPlan(path string) (map[string]*object, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("the overlay plan cannot be read: %w", err)
-	}
-	v, err := decodeJSON(data)
-	top, _ := v.(*object)
-	if err != nil || top == nil {
-		return nil, errors.New("the overlay plan is not JSON")
-	}
-	plan := map[string]*object{}
-	for _, s := range top.list("steps") {
-		if row, ok := s.(*object); ok {
-			plan[row.str("name")] = row
-		}
-	}
-	return plan, nil
-}
-
 // fromOverlays reports whether the overlay plan installs NAME's files instead of running its hook.
 func (a *assembler) fromOverlays(name string) bool {
-	return len(a.overlays) > 0 && a.overlays[name].str("mode") == "overlay"
+	if a.overlays == nil {
+		return false
+	}
+	step := a.overlays.Step(name)
+	return step != nil && step.Mode == "overlay"
 }
 
 // thenStep reports whether NAME's target step runs after its overlay files.
 func (a *assembler) thenStep(name string) bool {
-	if len(a.overlays) == 0 {
+	if a.overlays == nil {
 		return false
 	}
-	switch v := a.overlays[name].get("step").(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case string:
-		return v != ""
-	case *object:
-		return v != nil && len(v.keys) > 0
-	case []any:
-		return len(v) > 0
-	}
-	return true
+	step := a.overlays.Step(name)
+	return step != nil && step.Then
 }
 
 // cacheHooks splits the set's hooks at the cache rebuild: the recipes before it, itself, and the rest.

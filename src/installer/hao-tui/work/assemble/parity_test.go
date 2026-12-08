@@ -1,6 +1,7 @@
 package assemble
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // The Go assembler and golden-image.py get the same configuration and the same answers of diskutil, hdiutil, bless and
@@ -120,6 +123,15 @@ var differences = []difference{
 		python: []string{"/staged/python -I /staged/tahoe-donors/make install-role *"},
 		reason: "tahoe-donors/make install-role is in this program (installDonor): the same entries in the same order, owners, " +
 			"modes, attributes and flags from the manifest, through os.Root opened on the group's folder.",
+	},
+	{
+		name:   "a recipe's files are installed by this program",
+		python: []string{"/staged/python -I /staged/golden-overlays.py install *"},
+		reason: "golden-overlays.py and the file writing of livepatch.py are work/overlay: the same step of the same plan from " +
+			"the same staged files onto the same volumes, and the same record in WORK/overlays. No command is started for it " +
+			"(ditto only for a file the plan stores compressed). The plan is read and every entry of it checked before the disk " +
+			"is touched; a file is written under another name, read back and renamed, where Python renamed and then compared. " +
+			"work/overlay's own tests compare the two installers on the release sets' real plans.",
 	},
 	{
 		name:   "the disk's identity is engine's",
@@ -426,5 +438,59 @@ func TestThePythonRecordIsCurrent(t *testing.T) {
 	}
 	if out, _ := exec.Command("git", "status", "--porcelain", "testdata/kit").Output(); len(out) > 0 {
 		t.Fatalf("pipeline/kit.py now renders other bytes than testdata/kit has:\n%s", out)
+	}
+}
+
+// A recipe the plan installs from the overlays gets its files from this program, on the volumes the build made, and its
+// record where golden-overlays.py wrote it; a staged file with other bytes stops the build at that recipe.
+func TestARecipesFilesComeFromTheOverlays(t *testing.T) {
+	data, err := os.ReadFile("testdata/python-commands.json")
+	must(t, err)
+	v, err := decodeJSON(data)
+	must(t, err)
+	for _, tampered := range []bool{false, true} {
+		root := t.TempDir()
+		python := pythonScenario(t, v.(*object).obj("overlays"))
+		c := scenarioConfig(t, python.config, root)
+		files := filepath.Join(root, "overlay-files")
+		c = c.with("overlays", newObject().set("plan", c.Overlays.Plan).set("files", files).set("installer", c.Overlays.Installer).set("livepatch", c.Overlays.Livepatch))
+		must(t, os.MkdirAll(filepath.Join(files, "usr/lib"), 0o755))
+		must(t, os.MkdirAll(filepath.Join(files, "EFI/OC"), 0o755))
+		must(t, os.WriteFile(filepath.Join(files, "usr/lib/selectors.dylib"), []byte("selectors"), 0o644))
+		must(t, os.WriteFile(filepath.Join(files, "EFI/OC/hao.plist"), []byte("for the EFI partition"), 0o644))
+		if tampered {
+			must(t, os.WriteFile(filepath.Join(files, "EFI/OC/hao.plist"), []byte("other bytes"), 0o644))
+		}
+		must(t, os.WriteFile(c.Overlays.Plan, []byte(`{"format": 1, "steps": [
+			{"name": "darwin27-kernel", "mode": "hook", "files": []}, {"name": "golden-gate-userspace", "mode": "hook", "files": []},
+			{"name": "hao", "mode": "overlay", "files": [], "step": {"script": "src/kc-hook.sh"}},
+			{"name": "selectors", "mode": "overlay", "dirs": {}, "files": [{"path": "usr/lib/selectors.dylib", "volume": "system", "mode": "0755",
+				"owner": "root:wheel", "flags": [], "sha256": "`+sha256Hex([]byte("selectors"))+`"}]},
+			{"name": "metal", "mode": "hook", "files": []},
+			{"name": "esp", "mode": "overlay", "files": [{"path": "EFI/OC/hao.plist", "volume": "esp", "sha256": "`+sha256Hex([]byte("for the EFI partition"))+`"}]}]}`), 0o644))
+		makeDonors(t, c)
+		b, _ := worldBuild(t, c)
+		err := began(t, b)
+		record, rerr := os.ReadFile(filepath.Join(c.Work, "overlays/selectors.json"))
+		must(t, rerr)
+		for _, part := range []string{`"recipe": "selectors"`, `"path": "usr/lib/selectors.dylib"`, `"before": null`, `"after": "` + sha256Hex([]byte("selectors")) + `"`} {
+			if !strings.Contains(string(record), part) {
+				t.Errorf("the record of selectors has no %s:\n%s", part, record)
+			}
+		}
+		_, esp := os.Stat(filepath.Join(c.Work, "overlays/esp.json"))
+		if tampered {
+			var stop *work.Stop
+			if !errors.As(err, &stop) || stop.What != "the files of esp were not installed" || stop.Left != "nothing of esp was written" ||
+				stop.Why != "EFI/OC/hao.plist: the staged file does not match the plan's sha256" {
+				t.Errorf("a staged file with other bytes: %v", err)
+			}
+			if esp == nil {
+				t.Error("the refused recipe has a record")
+			}
+			continue
+		}
+		must(t, err)
+		must(t, esp)
 	}
 }
