@@ -79,8 +79,8 @@ class ProducerEntry(unittest.TestCase):
                 pass
         return installer, legacy
 
+    @patch.object(swift_class, 'NATIVE_CLASS_RECORDS_ACCEPTED', False)
     def test_every_form_refused_until_accepted(self):
-        self.assertFalse(swift_class.NATIVE_CLASS_RECORDS_ACCEPTED)
         for name, (cat, toolchain) in FORMS.items():
             with self.subTest(form=name), self.assertRaises(Refusal) as refused:
                 self.prepare(cat, toolchain)
@@ -107,6 +107,10 @@ class ProducerEntry(unittest.TestCase):
 
 
 class DevelopmentSwitch(unittest.TestCase):
+    def test_class_records_are_accepted(self):
+        self.assertTrue(swift_class.NATIVE_CLASS_RECORDS_ACCEPTED and swift_class.class_records_allowed())
+
+    @patch.object(swift_class, 'NATIVE_CLASS_RECORDS_ACCEPTED', False)
     def test_only_a_development_build_or_acceptance_allows_class_records(self):
         self.assertFalse(swift_class.class_records_allowed())
         with patch.object(swift_class, 'DEVELOPMENT', 'development'):
@@ -254,7 +258,8 @@ class InstallerTable(unittest.TestCase):
             self.install(self.result([dict(apple, key=[9])], [], {(4,): [0x2018]}))
         with self.assertRaises(Refusal):                                       # superclass in no image, not listed
             self.install(self.result([hao], [dict(address=0x5018 + 8, target=0x9100)], {}))
-        with self.assertRaises(Refusal):                                       # not accepted
+        with self.assertRaises(Refusal), \
+             patch.object(swift_class, 'NATIVE_CLASS_RECORDS_ACCEPTED', False):  # not accepted
             swift_dependency_install.class_registration(result, None, 0x5000)
 
 
