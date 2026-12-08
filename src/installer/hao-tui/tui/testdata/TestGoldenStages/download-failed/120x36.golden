@@ -3,34 +3,34 @@
                        │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ▌ Make ────── ○ Done                                 
 ▌ Make installer       │                                                                                                
   Images               │ Making the installer                                                          waiting for you  
-  NetBoot              │                                                                                                
-                       │ ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
+  NetBoot              │ ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
                        │                                                                                                
                        │                                                                                                
-                       │   Downloads                                                                  9.5 of 44.0 GB    
-                       │   ▌ ✗ macOS 27                   ━━━━━━━━━···············  36%   9.5 of 25.6 GB      failed    
-                       │     ○ macOS Tahoe                                                       18.4 GB                
+                       │     Downloads                                                                  9.5 of 44 GB    
+                       │   ▌ ✗ Golden Gate  27.2.1                                        9.5 of 25.6 GB      failed    
+                       │       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━··················································   36%    
+                       │     ○ Tahoe  26.7.3                                                     18.4 GB                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │   macOS 27                                                                    ■ Golden Gate    
+                       │   Golden Gate  27.2.1                                                                          
                        │                                                                                                
-                       │   Apple's restore image for Apple silicon Macs. The system and its installer come out of       
-                       │   it.                                                                                          
+                       │   Apple's restore image of macOS 27 for Apple silicon Macs. The system comes out of it.        
                        │                                                                                                
                        │   ✗ No server gave the pinned file.                                                            
                        │   What has arrived is kept.                                                                    
                        │                                                                                                
+                       │   enter shows all of it                                                                        
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │   ○  Written and checked                                                          hao          
-                       │   ○  Installer and Recovery                                               Golden Gate          
-                       │   ○  hao-runtime                                                                  hao          
-                       │   ○  Metal and Live Text                                                          hao          
-                       │   ✗  macOS 27 system                                                      Golden Gate          
-                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
-                       │   ○  Intel drivers                                                              Tahoe          
- v0.0.1                │   ○  Darwin 27 kernel                                                     Golden Gate          
- stable                │   ○  USB drive                                                                                 
- ↑↓ choose  •  space try again  •  p pause all  •  x stop  •  tab next pane  •  ? keys                                  
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   The image for MacBookPro9,2                                      41.4 GB                     
+                       │       ░░ █ ░ ░░░░ ▒ ▒▒▒▒░░░░░░ ▒▒▒▒▒ ▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░ ██                     
+                       │        ○ USB drive                                           to be erased                      
+ v0.0.1                │                                                                                                
+ stable                │                                                                                                
+ ↑↓ choose  •  space try again  •  enter details  •  v by order  •  tab next pane  •  ? keys                            

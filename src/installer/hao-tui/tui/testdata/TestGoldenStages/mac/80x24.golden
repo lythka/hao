@@ -2,23 +2,23 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
   ▌ Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                
                                                                                 
-  ┃ Which Mac will run macOS 27?                                                
-  ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                   
-  ┃   Another Intel Mac, by its Model Identifier  not tested                    
+                                                                                
+    ┃ Which Mac will run macOS 27?                                              
+    ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                         
+    ┃   Another Intel Mac, by its Model Identifier                              
+                                                                                
+    Model Identifier                                                            
+    On the Mac it is for: Apple menu, About This Mac, More Info,                
+    System Report.                                                              
                                                                                 
                                                                                 
-    MacBook Pro (13-inch, Mid 2012)                            MacBookPro9,2    
                                                                                 
-    Drivers                                                                     
+                                                                                
+    Drivers for this Mac                                                        
     ✓ Graphics    Intel Ivy Bridge                                              
     ✓ Wi-Fi                                                                     
     ✗ Audio       not supported                                                 
                                                                                 
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
- ↑↓ move  •  enter choose  •  tab next pane  •  q quit  •  ? keys               
+   enter   choose this Mac                                                      
+  Next: the USB drive.                                                          
+ ↑↓ move  •  enter choose  •  v by order  •  tab next pane  •  ? keys           

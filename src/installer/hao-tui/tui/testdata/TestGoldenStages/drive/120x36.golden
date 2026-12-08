@@ -2,24 +2,22 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │ ✓ Mac  MacBookPro9,2 ━━━━━━ ▌ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                  
 ▌ Make installer       │                                                                                                
-  Images               │ ┃ Which USB drive?                                                                             
-  NetBoot              │ ┃ At least 60 GB. It is erased.                                                                
-                       │ ┃ > disk4  SanDisk Ultra 62.0 GB                                                               
-                       │                                                                                                
-                       │ Cannot be used                                                                                 
-                       │ ✗ disk3  Disk Image 100.0 GB                   virtual (disk image / RAM disk)                 
-                       │ ✗ disk6  Small Stick 16.0 GB                   too small: 16.0 GB available; 60.0 GB required  
+  Images               │                                                                                                
+  NetBoot              │   For                                            Drive                                         
+                       │   MacBookPro9,2                                  at least 60 GB                                
+                       │   ✓ tested                                       ! it is erased                                
                        │                                                                                                
                        │                                                                                                
-                       │   disk4                                                                       SanDisk Ultra    
+                       │   ┃ Which USB drive?                                                                           
+                       │   ┃ > disk4  SanDisk Ultra  62 GB                                                              
                        │                                                                                                
-                       │   ████████████████████████████████████████████████████████████████████████████████░░░   96%    
-                       │   The installer needs 60.0 of 62.0 GB                                                          
+                       │   Cannot be used                                                                               
+                       │   ✗ disk3   Disk Image  100 GB                      a disk image, not a drive                  
+                       │   ✗ disk6   Small Stick  16 GB                      16 GB, needs 60 GB                         
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
+                       │   Becomes   HAOBOOT: OpenCore and the Recovery                                                 
+                       │             HAO: hao and the installation files                                                
+                       │   Erased    only after you type its name                                                       
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
@@ -27,10 +25,12 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   The image for MacBookPro9,2                                      41.4 GB                     
+                       │       ██ █ █ ████ █ ██████████ █████ ██████████████████████████████████ ██                     
+                       │        disk4  SanDisk Ultra  62 GB                                                             
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
- v0.0.1                │                                                                                                
- stable                │                                                                                                
+ v0.0.1                │  enter   choose disk4                                                                          
+ stable                │ Next: what it takes, before anything is erased.                                                
  ↑↓ move  •  enter choose  •  r look again  •  esc back  •  tab next pane  •  ? keys                                    

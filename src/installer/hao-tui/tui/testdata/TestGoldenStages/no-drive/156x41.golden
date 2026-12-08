@@ -2,40 +2,40 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │ ✓ Mac  MacBookPro9,2 ━━━━━━ ▌ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                                      
 ▌ Make installer       │                                                                                                                                    
-  Images               │ Which USB drive?                                                                                                                   
-  NetBoot              │ At least 60 GB. It is erased.                                                                                                      
-                       │                                                                                                                                    
-                       │ Plug one in, then press r.                                                                                                         
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+  Images               │                                                                                                                                    
+  NetBoot              │   For                                        Drive                                      Release                                    
+                       │   MacBookPro9,2                              at least 60 GB                             v0.0.1                                     
+                       │   ✓ tested                                   ! it is erased                             stable                                     
                        │                                                                                                                                    
                        │                                                                                                                                    
+                       │   Which USB drive?                                                      The image for MacBookPro9,2           41.4 GB, to scale    
+                       │   At least 60 GB. It is erased.                                                                                                    
+                       │                                                                             Three quarters is Golden Gate itself. The kernel       
+                       │   Plug one in, then press r.                                                that starts it all is 21 MB.                           
                        │                                                                                                                                    
+                       │   Becomes   HAOBOOT: OpenCore and the Recovery                               First-start caches                         1.2 GB     
+                       │             HAO: hao and the installation files                              Programs, apps and data                   23.8 GB     
+                       │   Erased    only after you type its name                                    ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                              hao-runtime                                3.9 GB     
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                              Intel frameworks                           7.4 GB     
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                              Intel drivers                              3.1 GB     
+                       │                                                                             ████████████████████████████████████████████ ██ ███    
+                       │                                                                             Graphics, kernel and OpenCore                526 MB    
+                       │                                                                              Recovery                                   1.5 GB     
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
+                       │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
+                       │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
+ v0.0.1                │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
  stable                │                                                                                                                                    
- r look again  •  esc back  •  tab next pane  •  q quit  •  ? keys                                                                                          
+ r look again  •  esc back  •  v by order  •  tab next pane  •  q quit  •  ? keys                                                                           

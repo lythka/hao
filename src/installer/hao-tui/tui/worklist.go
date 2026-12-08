@@ -7,17 +7,15 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // entry is one thing the job does, as a person sees it: a step, or the downloads that are one thing (Python and its packages).
 type entry struct {
-	name  string
-	steps []work.StepView
+	name    string
+	version string // its source's, when it is named after its source: "27.2.1" behind "Golden Gate"
+	steps   []work.StepView
 }
 
 // entries are STEPS with downloads of one name together, the largest download first, as they are begun; then the others.
@@ -25,11 +23,11 @@ func entries(steps []work.StepView) []entry {
 	var get, rest []entry
 	for _, v := range steps {
 		if !v.ID.IsDownload() {
-			rest = append(rest, entry{v.Name, []work.StepView{v}})
+			rest = append(rest, entry{name: v.Name, steps: []work.StepView{v}})
 		} else if i := slices.IndexFunc(get, func(e entry) bool { return e.name == v.Name }); i >= 0 {
 			get[i].steps = append(get[i].steps, v)
 		} else {
-			get = append(get, entry{v.Name, []work.StepView{v}})
+			get = append(get, entry{name: v.Name, steps: []work.StepView{v}})
 		}
 	}
 	slices.SortStableFunc(get, func(a, b entry) int {
@@ -139,29 +137,70 @@ func (e entry) verb() string {
 	return "pause"
 }
 
-// cursor is what the person looks at: a download, or a layer of the stack. Until they move it, it goes with the work.
+// listing is the downloads as a download manager shows them: a row for each that can be steered or explains a wait
+// (running, paused, waiting, failed), and the finished ones folded into one row that enter opens.
+type listing struct {
+	shown, folded []entry
+	open          bool
+	done          bool // every download is here: the list is one row
+}
+
+// ids are the rows the cursor stops at: the heading, the shown downloads, the folded row and, when it is open, what is in it.
+func (z listing) ids() []string {
+	out := []string{rowHead}
+	if !z.done {
+		for _, e := range z.shown {
+			out = append(out, string(e.steps[0].ID))
+		}
+		if len(z.folded) > 0 {
+			out = append(out, rowFold)
+		}
+	}
+	if z.open {
+		for _, e := range z.folded {
+			out = append(out, string(e.steps[0].ID))
+		}
+	}
+	return out
+}
+
+// The rows of the downloads that are not one download.
+const (
+	rowHead = "head" // "Downloads": space pauses or resumes all of them
+	rowFold = "fold" // the finished ones
+)
+
+func (r *run) listing(get []entry) listing {
+	z := listing{open: r.opened, done: len(get) > 0}
+	for _, e := range get {
+		if e.state().OK() {
+			z.folded = append(z.folded, e)
+		} else {
+			z.shown, z.done = append(z.shown, e), false
+		}
+	}
+	return z
+}
+
+// byID is the entry whose first step is ID.
+func byID(get []entry, id string) (entry, bool) {
+	for _, e := range get {
+		if string(e.steps[0].ID) == id {
+			return e, true
+		}
+	}
+	return entry{}, false
+}
+
+// cursor is what the person looks at: a row of the downloads, or a layer of the stack and maybe one of its parts. Until they
+// move it, it goes with the work.
 type cursor struct {
 	moved bool
 	layer bool // it is in the stack
 	id    string
 }
 
-// find is where the cursor is in IDS, or the first that matters most of their STATES.
-func (c cursor) find(layer bool, ids []string, states []work.State) int {
-	if c.moved && c.layer == layer {
-		if i := slices.Index(ids, c.id); i >= 0 {
-			return i
-		}
-	}
-	for _, s := range []work.State{work.Failed, work.Stopped, work.Running, work.Paused, work.Waiting} {
-		if i := slices.Index(states, s); i >= 0 {
-			return i
-		}
-	}
-	return max(0, len(ids)-1)
-}
-
-// inStack reports a cursor in the stack: the person's choice, or that every download is there.
+// inStack reports a cursor in the stack: the person's choice, or that every download is here.
 func (r *run) inStack(get []entry) bool {
 	if r.at.moved {
 		return r.at.layer
@@ -174,106 +213,162 @@ func (r *run) inStack(get []entry) bool {
 	return true
 }
 
-func (r *run) file(get []entry) int {
-	ids, states := make([]string, len(get)), make([]work.State, len(get))
-	for i, e := range get {
-		ids[i], states[i] = string(e.steps[0].ID), e.state()
+// row is the downloads' row the cursor is on: the one chosen, or the first that matters most.
+func (r *run) row(get []entry) string {
+	z := r.listing(get)
+	ids := z.ids()
+	if r.at.moved && !r.at.layer && slices.Contains(ids, r.at.id) {
+		return r.at.id
 	}
-	return r.at.find(false, ids, states)
+	for _, s := range []work.State{work.Failed, work.Stopped, work.Running, work.Paused, work.Waiting} {
+		for _, e := range z.shown {
+			if e.state() == s {
+				return string(e.steps[0].ID)
+			}
+		}
+	}
+	return rowHead
 }
 
-func (r *run) layer(layers []work.LayerView) int {
-	ids, states := make([]string, len(layers)), make([]work.State, len(layers))
-	for i, v := range layers {
-		ids[i], states[i] = string(v.ID), v.State
+// file is the chosen download, and false when the cursor is on the heading or the folded row.
+func (r *run) file(get []entry) (entry, bool) { return byID(get, r.row(get)) }
+
+// layer is the chosen brick of KS: the person's, else one that failed, else the one in work, else the top one.
+func (r *run) layer(ks []brick) int {
+	if r.at.moved && r.at.layer {
+		if i := slices.IndexFunc(ks, func(k brick) bool { return string(k.ID) == r.at.id }); i >= 0 {
+			return i
+		}
 	}
-	return r.at.find(true, ids, states)
+	if i := slices.IndexFunc(ks, func(k brick) bool { return k.cond == condFailed }); i >= 0 {
+		return i
+	}
+	return max(0, lit(ks))
 }
 
-// toFile and toLayer put the cursor somewhere.
-func (r *run) toFile(get []entry, i int) {
-	if len(get) > 0 {
-		r.at = cursor{true, false, string(get[max(0, min(len(get)-1, i))].steps[0].ID)}
+// toRow and toLayer put the cursor somewhere.
+func (r *run) toRow(id string) { r.at, r.part = cursor{true, false, id}, -1 }
+
+func (r *run) toLayer(i int) {
+	if ks := r.bricks(); len(ks) > 0 {
+		r.at, r.part = cursor{true, true, string(ks[max(0, min(len(ks)-1, i))].ID)}, -1
 	}
 }
 
-func (r *run) toLayer(layers []work.LayerView, i int) {
-	if len(layers) > 0 {
-		r.at = cursor{true, true, string(layers[max(0, min(len(layers)-1, i))].ID)}
-	}
-}
-
-// move moves the cursor by BY rows down the screen: the stack's first layer is at its bottom.
+// move moves the cursor by BY rows down the screen: through the downloads, the layers, or the chosen layer's parts.
 func (r *run) move(by int) {
-	get, layers := files(&r.board), r.board.Layers()
-	if r.inStack(get) {
-		r.toLayer(layers, r.layer(layers)-by)
+	get := files(&r.board)
+	if !r.inStack(get) {
+		ids := r.listing(get).ids()
+		i := slices.Index(ids, r.row(get))
+		r.toRow(ids[max(0, min(len(ids)-1, i+by))])
 		return
 	}
-	r.toFile(get, r.file(get)+by)
+	ks := r.bricks()
+	if r.part >= 0 {
+		if n := len(r.parts(ks)); n > 0 {
+			r.part = max(0, min(n-1, r.part+by))
+		}
+		return
+	}
+	r.toLayer(r.layer(ks) + by)
 }
 
 // cross moves the cursor to the stack, or back to the downloads. It reports false when it is there already.
 func (r *run) cross(stack bool) bool {
-	get, layers := files(&r.board), r.board.Layers()
+	get := files(&r.board)
 	if r.inStack(get) == stack || !stack && len(get) == 0 {
 		return false
 	}
-	r.at = cursor{}
 	if stack {
-		r.toLayer(layers, r.layer(layers))
+		r.toLayer(r.layer(r.bricks()))
 	} else {
-		r.toFile(get, r.file(get))
+		r.toRow(r.row(get))
 	}
 	return true
 }
 
-// fileRows are the downloads in W by H cells under their heading, and which one each row is (-1: none).
-func fileRows(l *look, get []entry, at, w, h int, choose bool, spin string, now time.Time) (out []string, of []int) {
+// downloadRows are the downloads in W cells: the heading with what has arrived and how fast, then each row, a bar under
+// the ones that arrive, and the folded ones. OF says which row each line is (its cursor id, or "").
+func downloadRows(l *look, z listing, chosen string, w int, choose bool, spin string, now time.Time) (out, of []string) {
+	s, g := l.s, l.s.Glyphs
 	var done, total int64
 	var rate float64
-	for _, e := range get {
+	for _, e := range append(slices.Clone(z.shown), z.folded...) {
 		d, t := e.bytes()
 		done, total, rate = done+d, total+t, rate+e.rate()
 	}
-	how := amount(done, total)
-	switch {
-	case done == total:
-		how = engine.HumanSize(total)
-	case rate >= 1e3:
-		how += "   " + speed(rate)
+	focus := func(id string) string {
+		if choose && id == chosen {
+			return s.Focus.Render(g.Focus) + " "
+		}
+		return "  "
 	}
-	out, of = []string{spread(l.s.Title.Render("Downloads"), l.s.Base.Render(how), w)}, []int{-1}
-	h--
-	from := max(0, min(at-h/2, len(get)-h))
-	for i := from; i < min(len(get), from+h); i++ {
-		out, of = append(out, get[i].row(l, w, choose && i == at, spin, now)), append(of, i)
+	if z.done {
+		head := focus(rowHead) + s.Success.Render(g.Check) + " " + s.Title.Render("Downloads")
+		out, of = []string{spread(head, s.Title.Render(size(total)), w)}, []string{rowHead}
+	} else {
+		how := s.Title.Render(amount(done, total))
+		if rate >= 1e3 {
+			how += s.Muted.Render("   ") + s.Title.Render(speed(rate))
+		}
+		out, of = []string{spread(focus(rowHead)+s.Title.Render("Downloads"), how, w)}, []string{rowHead}
+		for _, e := range z.shown {
+			id := string(e.steps[0].ID)
+			line, bar := e.rows(l, w, focus(id), spin, now)
+			out, of = append(out, line), append(of, id)
+			if bar != "" {
+				out, of = append(out, bar), append(of, id)
+			}
+		}
+		if n := len(z.folded); n > 0 {
+			var bytes int64
+			smaller := true
+			for _, e := range z.folded {
+				_, t := e.bytes()
+				bytes += t
+				for _, x := range z.shown {
+					_, big := x.bytes()
+					smaller = smaller && t <= big
+				}
+			}
+			name := fmt.Sprintf("%d files", n)
+			if smaller && len(z.shown) > 0 {
+				name = fmt.Sprintf("%d smaller files", n)
+			}
+			if n == 1 {
+				name = z.folded[0].name
+			}
+			line := focus(rowFold) + s.Success.Render(g.Check) + " " + s.Base.Render(name)
+			out, of = append(out, spread(line, s.Muted.Render(size(bytes))+strings.Repeat(" ", 12), w)), append(of, rowFold)
+		}
+	}
+	if z.open {
+		for _, e := range z.folded {
+			id := string(e.steps[0].ID)
+			_, t := e.bytes()
+			line := "    " + focus(id) + s.Success.Render(g.Check) + " " + s.Base.Render(e.name)
+			out, of = append(out, spread(line, s.Muted.Render(size(t))+strings.Repeat(" ", 12), w)), append(of, id)
+		}
 	}
 	return out, of
 }
 
-func speed(r float64) string { return engine.HumanSize(int64(r)) + "/s" }
+func speed(r float64) string { return size(int64(r)) + "/s" }
 
-// row is an entry in W cells: its mark, name and bar, how much of it is there, and what happens to it.
-func (e entry) row(l *look, w int, chosen bool, spin string, now time.Time) string {
+// rows are the entry in W cells: its mark and name, its source's version, how much of it is here and how fast it arrives;
+// and under it a bar in its source's colour with its percentage, while it arrives.
+func (e entry) rows(l *look, w int, focus, spin string, now time.Time) (line, bar string) {
 	s, g, st := l.s, l.s.Glyphs, e.state()
-	const marks, pct, much, last = 4, 5, 17, 12
-	focus, name := " ", s.Base
-	switch {
-	case chosen:
-		focus, name = s.Focus.Render(g.Focus), s.Title
-	case st == work.Waiting:
+	name := s.Base
+	if st == work.Waiting {
 		name = s.Muted
 	}
-	out := focus + " " + stateMark(l, st, e.counted(), spin) + " "
-
-	done, total := e.bytes()
-	size, bar := "", e.counted() && (st == work.Running || st == work.Paused || st == work.Failed)
-	if bar && !e.checks() {
-		size = amount(done, total)
-	} else if total > 0 {
-		size = engine.HumanSize(total)
+	head := focus + brickMark(l, brick{Layer: work.Layer{Source: sourceOf(e.steps[0])}, cond: condOf(st), running: e.steps}, spin) + " " + name.Render(e.name)
+	if v := e.version; v != "" {
+		head += s.Muted.Render("  " + v)
 	}
+	done, total := e.bytes()
 	how, as := "", s.Muted
 	switch st {
 	case work.Running:
@@ -281,9 +376,9 @@ func (e entry) row(l *look, w int, chosen bool, spin string, now time.Time) stri
 		case e.checks():
 			how = checking
 		case !e.counted():
-			how = span(now.Sub(e.steps[0].Start))
+			how = ran(now.Sub(e.steps[0].Start))
 		case r >= 1e3:
-			how = speed(r)
+			how, as = speed(r), s.Title
 		}
 	case work.Paused:
 		how, as = "paused", s.Warning
@@ -291,94 +386,72 @@ func (e entry) row(l *look, w int, chosen bool, spin string, now time.Time) stri
 		how, as = "failed", s.Error
 	case work.Stopped:
 		how, as = "stopped", s.Warning
-	case work.Kept:
-		how = "was here"
-	case work.Done:
-		if d := e.steps[0].End.Sub(e.steps[0].Start); !e.download() && d >= time.Second {
-			how = span(d)
-		}
 	}
-	room := w - marks - last
-	if size != "" && room >= much+22 {
-		room -= much
-		as := s.Muted
-		if st == work.Running {
-			as = s.Base
-		}
-		size = as.Render(cell(g, size, much, true))
-	} else {
-		size = ""
+	much := s.Muted.Render(size(total))
+	if e.counted() && (st == work.Running || st == work.Paused || st == work.Failed) && !e.checks() {
+		much = s.Title.Render(amount(done, total))
 	}
-	nameW, mid := room, ""
-	if n := min(36, max(18, w*3/10)); bar && room-n-pct-1 >= 4 {
-		nameW = n
-		mid = " " + thin(l, room-n-pct-1, e.fraction(), origin(l, int(sourceOf(e.steps[0])))) + s.Base.Render(cell(g, percent(e.fraction()), pct, true))
+	right := much + "   " + as.Render(cell(g, how, 9, true))
+	line = spread(head, right, w)
+	if ansi.StringWidth(line) > w { // the name keeps its place; the speed goes first
+		line = spread(head, much, w)
 	}
-	return out + name.Render(cell(g, e.name, nameW, false)) + mid + size + as.Render(cell(g, how, last, true))
+	if e.counted() && (st == work.Running || st == work.Paused || st == work.Failed) {
+		bw := w - 4 - 6
+		bar = "    " + thin(l, bw, e.fraction(), origin(l, int(sourceOf(e.steps[0])))) + s.Base.Render(cell(g, percent(e.fraction()), 6, true))
+	}
+	return line, bar
 }
 
-// sourceOf is where a step's part comes from. Python and ipsw are in a layer of Apple's and are no part of macOS.
+// condOf is a download's state as a layer's: the same marks in both lists.
+func condOf(st work.State) cond {
+	switch st {
+	case work.Running:
+		return condDownloading
+	case work.Paused:
+		return condPaused
+	case work.Failed:
+		return condFailed
+	case work.Stopped:
+		return condStopped
+	case work.Done, work.Kept:
+		return condMade
+	}
+	return condWaiting
+}
+
+// sourceOf is where a step's part comes from. Python and ipsw are tools and no part of macOS.
 func sourceOf(v work.StepView) work.Source {
-	if v.ID.IsDownload() && v.Layer == work.LayerRecovery {
+	if v.Layer == work.LayerTools {
 		return work.Tools
 	}
 	return v.Source
 }
 
-// aboutFile says what a download is, where it comes from and what it becomes, or what went wrong with it.
-func aboutFile(l *look, e entry, layers []work.LayerView, w int) []string {
-	v := e.steps[0]
-	out := para(v.About, w, l.s.Base)
-	if f := e.failure(); f != nil {
-		out = append(append(out, ""), para(l.s.Glyphs.Cross+" "+sentence(cmp.Or(f.Why, f.What))+".", w, l.s.Error)...)
-		if f.Left != "" {
-			out = append(out, para(sentence(f.Left)+".", w, l.s.Base)...)
+// publisher is who a download comes from, as its server says it: a trust fact.
+func publisher(host string) string {
+	switch {
+	case host == "":
+		return ""
+	case strings.HasSuffix(host, "apple.com"):
+		return "Apple"
+	case host == "github.com" || strings.HasSuffix(host, ".github.com") || strings.HasSuffix(host, "githubusercontent.com"):
+		return "GitHub"
+	case strings.HasSuffix(host, "pythonhosted.org") || strings.HasSuffix(host, "pypi.org"):
+		return "PyPI"
+	}
+	return host
+}
+
+// versioned gives the downloads named after their source that source's version, from the image.
+func versioned(get []entry, im *Image) []entry {
+	if im == nil {
+		return get
+	}
+	for i, e := range get {
+		if src := sourceOf(e.steps[0]); int(src) < len(im.Versions) && e.name == src.String() {
+			get[i].version = im.Versions[src]
 		}
-		return out
 	}
-	facts := []engine.Row{{Label: "File", Value: v.File}}
-	if n := len(e.steps); n > 1 {
-		facts[0].Value = fmt.Sprintf("%d files", n)
-	}
-	if v.From != "" {
-		facts = append(facts, engine.Row{Label: "From", Value: v.From})
-	}
-	if i := slices.IndexFunc(layers, func(x work.LayerView) bool { return x.ID == v.Layer }); i >= 0 && sourceOf(v) != work.Tools {
-		facts = append(facts, engine.Row{Label: "Part of", Value: layers[i].Name})
-	}
-	return append(append(out, ""), rows(l.s, facts, w)...)
-}
-
-// aboutLayer says what a layer is, and how far each of its steps is.
-func aboutLayer(l *look, b *work.Board, v work.LayerView, w, h int, spin string, now time.Time) []string {
-	var out []string
-	if v.About != "" {
-		out = append(para(v.About, w, l.s.Base), "")
-	}
-	es := entries(b.Steps(v.ID))
-	at := max(0, slices.IndexFunc(es, func(e entry) bool { return !e.state().OK() }))
-	h = max(1, h-len(out))
-	from := max(0, min(at-h/2, len(es)-h))
-	for _, e := range es[from:min(len(es), from+h)] {
-		out = append(out, strings.TrimPrefix(e.row(l, w+2, false, spin, now), "  "))
-	}
-	return out
-}
-
-// para is TEXT in ST, as wide as a paragraph is set.
-func para(text string, w int, st lipgloss.Style) (out []string) {
-	for _, t := range wrap(text, min(w, prose)) {
-		out = append(out, st.Render(t))
-	}
-	return out
-}
-
-// rows are labels and values: a Lip Gloss table without lines, as wide as it needs to be.
-func rows(s style.Styles, facts []engine.Row, w int) []string {
-	out, label, value := make([][]string, len(facts)), 0, 0
-	for i, f := range facts {
-		out[i] = []string{f.Label, sentence(f.Value)}
-		label, value = max(label, ansi.StringWidth(f.Label)+3), max(value, ansi.StringWidth(f.Value))
-	}
-	return style.Grid(out, min(w, label+value), s.Muted.Width(label), s.Base)
+	return get
 }

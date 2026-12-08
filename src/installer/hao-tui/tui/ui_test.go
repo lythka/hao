@@ -17,17 +17,19 @@ import (
 
 func TestMakeFlowFromTheFirstQuestionToTheEnd(t *testing.T) {
 	a := start(t, newFake())
-	a.wants("Which Mac will run macOS 27?", "MacBook Pro (13-inch, Mid 2012)", "tested", "not tested")
-	a.press("down", "up", "enter")
+	a.wants("Which Mac will run macOS 27?", "MacBook Pro (13-inch, Mid 2012)", "tested")
+	a.press("down")
+	a.wants("not tested")
+	a.press("up", "enter")
 	a.until("read", func() bool { return !a.m.make.scanning })
-	a.wants("Which USB drive?", "SanDisk Ultra 62.0 GB", "At least 60 GB. It is erased.", "Cannot be used", "too small")
+	a.wants("Which USB drive?", "SanDisk Ultra  62 GB", "at least 60 GB", "it is erased", "Cannot be used", "16 GB, needs 60 GB")
 	if a.shows("disk0") || a.shows("APPLE SSD") {
 		t.Fatal("this Mac's own disk is on the screen")
 	}
 	a.press("esc")
 	a.wants("Which Mac will run macOS 27?")
 	a.toPlan()
-	a.wants("44.0 GB, 2 files", "Needs 72.0 of 812.0 GB free", "about 25 minutes", "disk4  SanDisk Ultra 62.0 GB, erased", "Graphics, Wi-Fi; none for audio",
+	a.wants("44 GB", "2 files, each checked", "72 GB", "of 812 GB free", "25 min", "Drive  disk4",
 		"Reduced security", "holds nothing you need", "protect.", "Erase disk4 and make the installer")
 	a.press("esc")
 	a.wants("Which USB drive?")
@@ -51,7 +53,7 @@ func TestMakeFlowFromTheFirstQuestionToTheEnd(t *testing.T) {
 	}
 	a.press("4", "enter")
 	a.until("made", func() bool { return a.m.run != nil && a.m.run.done })
-	a.wants("The USB installer is ready", "Hold the Option key", "✓ Done")
+	a.wants("Installer", "ready", "Hold the Option key", "✓ Done")
 	if o := a.m.Outcome(); !o.Ran || o.Err != nil || o.Stopped {
 		t.Fatalf("%+v", o)
 	}
@@ -201,9 +203,10 @@ func TestAFailureInAMiddleLayer(t *testing.T) {
 	a.until("failed", func() bool { return a.m.run.done })
 	for _, size := range [][2]int{{80, 24}, {156, 41}} {
 		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		a.wants("✗ Older Intel graphics, Wi-Fi, audio could not be made", "A file in it is damaged.", "Now: the USB drive is erased and holds no installer.",
-			"1. Try again: what is done is kept", "2. Make a report if it fails again", "✗  Graphics, Wi-Fi, audio", "✓  USB drive")
+		a.wants("✗ Graphics, Wi-Fi, audio could not be made", "A file in it is damaged.", "Now: the USB drive is erased and holds no installer.",
+			"1. Try again: what is done is kept", "2. Make a report if it fails again")
 	}
+	a.wants("✗ Graphics, Wi-Fi, audio", "failed", "✓ disk4") // the layer in the stack, and the drive under it
 	if o := a.m.Outcome(); o.Err == nil || o.Stopped {
 		t.Errorf("%+v", o)
 	}
@@ -384,7 +387,7 @@ func TestImages(t *testing.T) {
 		t.Fatal("the image is not on its way to an installer")
 	}
 	a.toPlan()
-	a.wants("the image one")
+	a.wants("Image", "one")
 }
 
 func TestNetBootAsksForTheDigits(t *testing.T) {
@@ -452,8 +455,11 @@ func TestShownKeysWork(t *testing.T) {
 	a.press("l")
 	a.wants("scroll", "newest", "close the log")
 	a.press("esc")
-	a.wants("choose", "pause", "pause all", "x stop")
+	a.wants("choose", "space pause")
+	a.press("up", "up", "up")
+	a.wants("space pause all")
 	a.press("?")
+	a.wants("stop")
 	a.wants("log", "open a page", "commands", "stop and quit")
 }
 
@@ -533,7 +539,7 @@ func TestReducedMotionKeepsTheValues(t *testing.T) {
 	id := work.GetStep("Restore.ipsw")
 	a.m.Show(task, []work.Event{work.Began{Plan: task.Plan, At: noon}, work.Start{Step: id, At: noon}})
 	a.send(eventsMsg{a.m.run.id, []work.Event{work.Progress{Step: id, Done: 1, Total: 2, Fraction: 0.5, At: noon}}})
-	if a.m.run.stack.moving() || a.m.run.stack.fill[work.LayerSystem].pos == 0 {
+	if a.m.run.stack.moving() || a.m.run.stack.fill[work.LayerApps][0].pos == 0 {
 		t.Error("the fill is interpolated, or not there")
 	}
 }
@@ -714,17 +720,17 @@ func TestDownloadsArePausedResumedAndTriedAgain(t *testing.T) {
 	a.until("both arrive", func() bool { return state(system) == work.Running && state(tahoe) == work.Running })
 	a.press("down", "space")
 	a.until("held", func() bool { return state(tahoe) == work.Paused })
-	a.wants("paused", "space resume", "p pause all")
+	a.wants("paused", "space resume")
 	if state(system) != work.Running {
 		t.Fatal("the other one does not go on")
 	}
-	a.press("p")
+	a.press("up", "up", "space") // on the heading: all of them
 	a.until("all held", func() bool { return state(system) == work.Paused })
-	a.wants("p resume all")
+	a.wants("space resume all")
 	if !a.m.run.board.Idle() || a.m.waiting() {
 		t.Error("something still turns although everything is paused")
 	}
-	a.press("p")
+	a.press("space")
 	a.until("all go on", func() bool { return state(system) == work.Running && state(tahoe) == work.Running })
 	f.fail = tahoe
 	close(f.gate)
@@ -732,6 +738,7 @@ func TestDownloadsArePausedResumedAndTriedAgain(t *testing.T) {
 	if a.m.run.done {
 		t.Fatal("a failed download ended the job")
 	}
+	a.press("down")
 	a.wants("failed", "A file in it is damaged", "space try again", "waiting for you")
 	a.press("space")
 	a.until("made", func() bool { return a.m.run.done })
@@ -799,10 +806,27 @@ func TestEverythingInTheJobIsExplained(t *testing.T) {
 			t.Errorf("%s is not explained", s.Name)
 		}
 	}
-	for i, v := range a.m.run.board.Layers() {
-		a.m.run.toLayer(a.m.run.board.Layers(), i)
-		if v.About == "" || !a.shows(v.About[:20]) {
-			t.Errorf("%s is not explained:\n%s", v.Name, a.screen())
+	for i, k := range a.m.run.bricks() {
+		a.m.run.toLayer(i)
+		words, _ := a.m.run.image().words(k.ID)
+		if words.About == "" || !a.shows(words.About[:20]) {
+			t.Errorf("%s is not explained:\n%s", k.Name, a.screen())
 		}
+	}
+}
+
+// The security statement becomes rows and keeps every fact it has; one that says something else is shown as it is written.
+func TestSecurityStatementAsRows(t *testing.T) {
+	l := &start(t, newFake()).m.look
+	whole := engine.LoadData("../../../..").Statement
+	got := strings.Join(strings.Fields(ansi.Strip(strings.Join(security(l, whole, 70), "\n"))), " ")
+	for _, fact := range []string{"Reduced security", "developer preview", "not as secure as macOS on a supported Mac", "System Integrity Protection",
+		"partly off", "Code-signature enforcement (AMFI)", "relaxed", "Sealed system volume", "Secure Boot", "holds nothing you need to protect"} {
+		if !strings.Contains(got, fact) {
+			t.Errorf("%q is gone:\n%s", fact, got)
+		}
+	}
+	if got := ansi.Strip(strings.Join(security(l, statement, 70), "\n")); !strings.Contains(got, "Secure Boot is off") {
+		t.Errorf("another statement is not whole:\n%s", got)
 	}
 }

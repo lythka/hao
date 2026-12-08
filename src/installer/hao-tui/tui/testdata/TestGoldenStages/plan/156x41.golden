@@ -3,39 +3,39 @@
                        │ ✓ Mac  MacBookPro9,2 ━━━━━━ ✓ Drive  disk4 ━━━━━━ ▌ Plan ────── ○ Make ────── ○ Done                                               
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
-  NetBoot              │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2               Downloads                                    44.0 GB    
-                       │   Drivers    Graphics, Wi-Fi; none for audio                               GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
-                       │   macOS      27.2.1                                                        GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
-                       │   Drive      disk4  SanDisk Ultra 62.0 GB, erased                                                                                  
-                       │   Download   44.0 GB, 2 files                                              ■ Golden Gate      25.6 GB                              
-                       │   Space      Needs 72.0 of 812.0 GB free                                   ■ Tahoe            18.4 GB                              
-                       │   Time       The download, then about 25 minutes; keep the lid open                                                                
+  NetBoot              │   Download                        Space                           Time                            Release                          
+                       │   44 GB                           72 GB                           25 min                          v0.0.1                           
+                       │   2 files, each checked           ✓ of 812 GB free                after the download              stable                           
                        │                                                                                                                                    
-                       │   ! Reduced security                                                                                                               
-                       │   It is not as secure as macOS on a supported Mac. Secure Boot is                                                                  
-                       │   off. Install it only on a Mac that holds nothing you need to                                                                     
-                       │   protect.                                                                                                                         
+                       │                                                                                                                                    
+                       │   What is downloaded                                         44 GB      The image for MacBookPro9,2           41.4 GB, to scale    
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTT                                                                 
+                       │                                                                             Three quarters is Golden Gate itself. The kernel       
+                       │   ■ Golden Gate    25.6 GB                                                  that starts it all is 21 MB.                           
+                       │   ■ Tahoe          18.4 GB                                                                                                         
+                       │                                                                              First-start caches                         1.2 GB     
+                       │   ! Reduced security                                                         Programs, apps and data                   23.8 GB     
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot              ███████████████████████████████████████████████████    
+                       │   is off. Install it only on a Mac that holds nothing you need              ███████████████████████████████████████████████████    
+                       │   to protect.                                                               ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                              hao-runtime                                3.9 GB     
+                       │                                                                              Intel frameworks                           7.4 GB     
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                              Intel drivers                              3.1 GB     
+                       │                                                                             ████████████████████████████████████████████ ██ ███    
+                       │                                                                             Graphics, kernel and OpenCore                526 MB    
+                       │                                                                              Recovery                                   1.5 GB     
+                       │                                                                                                                                    
+                       │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
+                       │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
+                       │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │ ╭───────────────────────────────────────────────╮                                                                                  
-                       │ │   enter   Erase disk4 and make the installer  │                                                                                  
-                       │ ╰───────────────────────────────────────────────╯                                                                                  
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- stable                │                                                                                                                                    
- enter erase and make  •  r check again  •  esc back  •  tab next pane  •  q quit  •  ? keys                                                                
+ v0.0.1                │ │   enter   Erase disk4 and make the installer  │                                                                                  
+ stable                │ ╰───────────────────────────────────────────────╯                                                                                  
+ enter erase and make  •  r check again  •  esc back  •  v by order  •  tab next pane  •  ? keys                                                            

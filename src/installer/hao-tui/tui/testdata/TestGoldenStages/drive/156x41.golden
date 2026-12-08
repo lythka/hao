@@ -2,40 +2,40 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │ ✓ Mac  MacBookPro9,2 ━━━━━━ ▌ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                                      
 ▌ Make installer       │                                                                                                                                    
-  Images               │ ┃ Which USB drive?                                                                                                                 
-  NetBoot              │ ┃ At least 60 GB. It is erased.                                            disk4                                  SanDisk Ultra    
-                       │ ┃ > disk4  SanDisk Ultra 62.0 GB                                                                                                   
-                       │                                                                            █████████████████████████████████████████████░   96%    
-                       │ Cannot be used                                                             The installer needs 60.0 of 62.0 GB                     
-                       │ ✗ disk3  Disk Image 100.0 GB   virtual (disk image / RAM disk)                                                                     
-                       │ ✗ disk6  Small Stick 16.0 GB   too small: 16.0 GB available; 60.0 GB                                                               
-                       │                                required                                                                                            
+  Images               │                                                                                                                                    
+  NetBoot              │   For                                        Drive                                      Release                                    
+                       │   MacBookPro9,2                              at least 60 GB                             v0.0.1                                     
+                       │   ✓ tested                                   ! it is erased                             stable                                     
                        │                                                                                                                                    
                        │                                                                                                                                    
+                       │   ┃ Which USB drive?                                                    The image for MacBookPro9,2           41.4 GB, to scale    
+                       │   ┃ > disk4  SanDisk Ultra  62 GB                                                                                                  
+                       │                                                                             Three quarters is Golden Gate itself. The kernel       
+                       │   Cannot be used                                                            that starts it all is 21 MB.                           
+                       │   ✗ disk3   Disk Image  100 GB         a disk image, not a drive                                                                   
+                       │   ✗ disk6   Small Stick  16 GB         16 GB, needs 60 GB                    First-start caches                         1.2 GB     
+                       │                                                                              Programs, apps and data                   23.8 GB     
+                       │   Becomes   HAOBOOT: OpenCore and the Recovery                              ███████████████████████████████████████████████████    
+                       │             HAO: hao and the installation files                             ███████████████████████████████████████████████████    
+                       │   Erased    only after you type its name                                    ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                              hao-runtime                                3.9 GB     
+                       │                                                                              Intel frameworks                           7.4 GB     
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                              Intel drivers                              3.1 GB     
+                       │                                                                             ████████████████████████████████████████████ ██ ███    
+                       │                                                                             Graphics, kernel and OpenCore                526 MB    
+                       │                                                                              Recovery                                   1.5 GB     
+                       │                                                                              disk4  SanDisk Ultra  62 GB                           
+                       │                                                                                                                                    
+                       │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
+                       │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
+                       │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- stable                │                                                                                                                                    
+ v0.0.1                │  enter   choose disk4                                                                                                              
+ stable                │ Next: what it takes, before anything is erased.                                                                                    
  ↑↓ move  •  enter choose  •  r look again  •  esc back  •  tab next pane  •  ? keys                                                                        

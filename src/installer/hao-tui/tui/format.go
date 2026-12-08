@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -47,15 +48,48 @@ func left(b *work.Board, now time.Time) string {
 	return fmt.Sprintf("%d to %d min left", a, z)
 }
 
+// size is "47.7 GB", "62 GB", "470 MB": a size as Finder shows it, without a ".0".
+func size(n int64) string {
+	s := engine.HumanSize(n)
+	if a, b, ok := strings.Cut(s, ".0 "); ok {
+		return a + " " + b
+	}
+	return s
+}
+
+// ran is how long something has run where it is read at a glance: seconds in the first minute, then minutes.
+func ran(d time.Duration) string {
+	switch s := int(d.Round(time.Second).Seconds()); {
+	case s < 60:
+		return fmt.Sprintf("%d s", max(0, s))
+	case s < 3600:
+		return fmt.Sprintf("%d min", s/60)
+	default:
+		return fmt.Sprintf("%d h %d min", s/3600, s%3600/60)
+	}
+}
+
+// gbColumn is a size in a column whose unit, GB, is in its heading: "23.8", "0.5", "0.02".
+func gbColumn(n int64) string {
+	g := float64(n) / 1e9
+	switch {
+	case g >= 0.095:
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", g), ".0")
+	case g > 0:
+		return fmt.Sprintf("%.2f", g)
+	}
+	return ""
+}
+
 // amount is "9.5 of 25.6 GB": one unit, the total's.
 func amount(done, total int64) string {
-	whole := engine.HumanSize(total)
-	have, unit := engine.HumanSize(done), whole[strings.LastIndex(whole, " ")+1:]
+	whole := size(total)
+	have, unit := size(done), whole[strings.LastIndex(whole, " ")+1:]
 	if n, ok := strings.CutSuffix(have, " "+unit); ok {
 		return n + " of " + whole
 	}
 	if unit == "GB" {
-		return fmt.Sprintf("%.1f of %s", float64(done)/1e9, whole)
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(done)/1e9), ".0") + " of " + whole
 	}
 	return have + " of " + whole
 }
@@ -105,6 +139,12 @@ func sentence(s string) string {
 	r, n := utf8.DecodeRuneInString(s)
 	return string(unicode.ToUpper(r)) + s[n:]
 }
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+func ansiWidth(s string) int { return ansi.StringWidth(s) }
+
+func ansiStrip(s string) string { return ansi.Strip(s) }
 
 // wrap breaks TEXT at words into lines of at most W cells. A word longer than a line, such as a file's name, is broken
 // rather than cut.

@@ -61,6 +61,13 @@ func (d demo) Drivers(model string) []engine.Check {
 	return nil
 }
 
+// Image is the image an installer for MODEL carries, with the measured words where there are any.
+func (d demo) Image(model string) tui.Image {
+	words, _ := d.data.Sizes(model, d.release.GoldenBuild)
+	return tui.Image{Model: model, Mac: d.data.ModelName(model), Layers: work.InstallerPlan(d.release, d.data, true).Layers, Words: words,
+		Later: work.MadeOnTarget(d.release), Versions: [4]string{d.data.MacOS[d.release.GoldenBuild], d.data.MacOS[d.release.DonorBuild]}}
+}
+
 func (d demo) Macs() []engine.Choice { return engine.MacChoices(d.release, d.data, engine.ThisMac{}) }
 
 func (d demo) Drives(ctx context.Context) ([]engine.Drive, error) {
@@ -112,7 +119,9 @@ func (d demo) Recheck(ctx context.Context, t work.Target) error {
 func (d demo) Make(c tui.Choices, t work.Target) tui.Task {
 	plan, o := work.InstallerPlan(d.release, d.data, true), d.run
 	o.Before = map[work.StepID]func(context.Context) error{work.StepErase: func(ctx context.Context) error { return d.Recheck(ctx, t) }}
-	return tui.Task{Plan: plan, Work: replay.Work(plan, o), Leaves: tui.InstallerLeaves, Done: tui.Result{Title: "The USB installer is ready",
+	im := d.Image(c.Mac.Model)
+	im.Drive = c.Drive
+	return tui.Task{Plan: plan, Image: &im, Work: replay.Work(plan, o), Leaves: tui.InstallerLeaves, Done: tui.Result{Title: "The USB installer is ready",
 		Facts: []engine.Row{{Label: "Drive", Value: c.Drive.Label()}},
 		Next:  []string{"Plug the drive into the other Mac.", "Turn it on and hold Option until disks appear.", "Choose EFI Boot. The installer opens by itself."}}}
 }
@@ -158,12 +167,12 @@ func (d demo) Build(name string) tui.Task {
 	var steps []work.Step
 	p := work.InstallerPlan(d.release, d.data, true)
 	for _, l := range p.Layers {
-		if l.ID != work.LayerDrive && l.ID != work.LayerWritten && l.ID != work.LayerRecovery {
+		if l.ID != work.LayerDrive && l.ID != work.LayerRecovery {
 			layers = append(layers, l)
 		}
 	}
 	for _, s := range p.Steps {
-		if s.Layer != work.LayerDrive && s.Layer != work.LayerWritten && s.Layer != work.LayerRecovery {
+		if s.Layer != work.LayerDrive && s.Layer != work.LayerRecovery {
 			steps = append(steps, s)
 		}
 	}

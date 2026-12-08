@@ -2,35 +2,35 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │ ▌ Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                 
 ▌ Make installer       │                                                                                                
-  Images               │ ┃ Which Mac will run macOS 27?                                                                 
-  NetBoot              │ ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                                    
-                       │ ┃   Another Intel Mac, by its Model Identifier  not tested                                     
+  Images               │                                                                                                
+  NetBoot              │   This Mac                                       Release                                       
+                       │   macOS 27.2                                     v0.0.1                                        
+                       │   Apple silicon · 812 GB free                    stable                                        
                        │                                                                                                
                        │                                                                                                
-                       │   MacBook Pro (13-inch, Mid 2012)                                             MacBookPro9,2    
+                       │   ┃ Which Mac will run macOS 27?                                                               
+                       │   ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                          
+                       │   ┃   Another Intel Mac, by its Model Identifier                                               
                        │                                                                                                
-                       │   Drivers                                                                                      
+                       │   Model Identifier                                                                             
+                       │   On the Mac it is for: Apple menu, About This Mac, More Info, System Report.                  
+                       │                                                                                                
+                       │   Tested                                                                                       
+                       │   hao was installed and started on this model, and its parts were checked.                     
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   Drivers for this Mac                                                                         
                        │   ✓ Graphics    Intel Ivy Bridge                                                               
                        │   ✓ Wi-Fi                                                                                      
                        │   ✗ Audio       not supported                                                                  
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
- v0.0.1                │                                                                                                
- stable                │                                                                                                
- ↑↓ move  •  enter choose  •  tab next pane  •  q quit  •  ? keys                                                       
+ v0.0.1                │  enter   choose this Mac                                                                       
+ stable                │ Next: the USB drive.                                                                           
+ ↑↓ move  •  enter choose  •  v by order  •  tab next pane  •  q quit  •  ? keys                                        

@@ -131,24 +131,11 @@ func (r *run) keys() []key.Binding {
 	log := dialog.Key("l", "log")
 	switch {
 	case !r.done:
-		out, get := []key.Binding{dialog.Key("↑↓", "choose", "up", "down")}, files(&r.board)
-		if !r.inStack(get) {
-			if v := get[r.file(get)].verb(); v != "" {
-				out = append(out, dialog.Key("space", v))
-			}
-		}
-		if ids, resume := r.all(get); len(ids) > 0 {
-			all := "pause all"
-			if resume {
-				all = "resume all"
-			}
-			out = append(out, dialog.Key("p", all))
-		}
-		return append(out, dialog.Key("x", "stop"), log)
+		return append(r.workKeys(), dialog.Key("x", "stop"), log)
 	case r.installer() && r.err != nil:
-		return []key.Binding{dialog.Key("enter", "try again"), dialog.Key("c", "copy"), log}
+		return append([]key.Binding{dialog.Key("enter", "try again"), dialog.Key("c", "copy")}, append(r.viewKeys(), log)...)
 	case r.installer():
-		return []key.Binding{dialog.Key("enter", "make another"), log}
+		return append([]key.Binding{dialog.Key("enter", "make another")}, append(r.viewKeys(), log)...)
 	}
 	return []key.Binding{dialog.Key("enter", "go back"), log}
 }

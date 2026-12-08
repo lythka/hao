@@ -2,40 +2,40 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │ ▌ Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                                                     
 ▌ Make installer       │                                                                                                                                    
-  Images               │ ┃ Which Mac will run macOS 27?                                                                                                     
-  NetBoot              │ ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                MacBook Pro (13-inch, Mid 2012)        MacBookPro9,2    
-                       │ ┃   Another Intel Mac, by its Model Identifier  not tested                                                                         
-                       │                                                                            Drivers                                                 
-                       │                                                                            ✓ Graphics    Intel Ivy Bridge                          
-                       │                                                                            ✓ Wi-Fi                                                 
-                       │                                                                            ✗ Audio       not supported                             
+  Images               │                                                                                                                                    
+  NetBoot              │   This Mac                                   Release                                    For                                        
+                       │   macOS 27.2                                 v0.0.1                                     MacBookPro9,2                              
+                       │   Apple silicon · 812 GB free                stable                                     ✓ tested                                   
                        │                                                                                                                                    
                        │                                                                                                                                    
+                       │   ┃ Which Mac will run macOS 27?                                        The image for MacBookPro9,2           41.4 GB, to scale    
+                       │   ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                              
+                       │   ┃   Another Intel Mac, by its Model Identifier                            Three quarters is Golden Gate itself. The kernel       
+                       │                                                                             that starts it all is 21 MB.                           
+                       │   Model Identifier                                                                                                                 
+                       │   On the Mac it is for: Apple menu, About This Mac, More Info,               First-start caches                         1.2 GB     
+                       │   System Report.                                                             Programs, apps and data                   23.8 GB     
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │   Tested                                                                    ███████████████████████████████████████████████████    
+                       │   hao was installed and started on this model, and its parts                ███████████████████████████████████████████████████    
+                       │   were checked.                                                             ███████████████████████████████████████████████████    
+                       │                                                                              hao-runtime                                3.9 GB     
+                       │                                                                              Intel frameworks                           7.4 GB     
+                       │                                                                              Intel drivers                              3.1 GB     
+                       │                                                                             ████████████████████████████████████████████ ██ ███    
+                       │                                                                             Graphics, kernel and OpenCore                526 MB    
+                       │                                                                              Recovery                                   1.5 GB     
+                       │                                                                                                                                    
+                       │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
+                       │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
+                       │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
+                       │                                                                                                                                    
+                       │                                                                         Drivers for this Mac                                       
+                       │                                                                         ✓ Graphics    Intel Ivy Bridge                             
+                       │                                                                         ✓ Wi-Fi                                                    
+                       │                                                                         ✗ Audio       not supported                                
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- stable                │                                                                                                                                    
- ↑↓ move  •  enter choose  •  tab next pane  •  q quit  •  ? keys                                                                                           
+ v0.0.1                │  enter   choose this Mac                                                                                                           
+ stable                │ Next: the USB drive.                                                                                                               
+ ↑↓ move  •  enter choose  •  v by order  •  tab next pane  •  q quit  •  ? keys                                                                            

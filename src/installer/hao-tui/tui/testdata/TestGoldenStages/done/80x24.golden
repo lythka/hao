@@ -2,23 +2,23 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
   ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✓ Make ━━━━━━ ✓ Done                
                                                                                 
-  ✓ The USB installer is ready                                          10 min  
                                                                                 
-  1. Plug it into the MacBook Pro.                                              
-  2. Hold the Option key while it starts.                                       
-  3. Choose EFI Boot.                                                           
+    Next                                                                        
                                                                                 
-    ✓  Written and checked                                         hao          
-    ✓  Installer and Recovery                              Golden Gate          
-    ✓  hao-runtime                                                 hao          
-    ✓  Metal and Live Text                                         hao          
-    ✓  macOS 27 system                                     Golden Gate          
-    ✓  Graphics, Wi-Fi, audio                                     OCLP          
-    ✓  Intel drivers                                             Tahoe          
-    ✓  Darwin 27 kernel                                    Golden Gate          
-    ✓  USB drive                                                                
+    1. Plug it into the MacBook Pro.                                            
+                                                                                
+    2. Hold the Option key while it starts.                                     
+                                                                                
+    3. Choose EFI Boot.                                                         
                                                                                 
                                                                                 
                                                                                 
                                                                                 
- enter make another  •  l log  •  tab next pane  •  q quit  •  ? keys           
+    The image for MacBookPro9,2                                      41.4 GB    
+        ██ █ █ ████ █ ▒▒▒▒▒▒▒▒▒▒ █████ ██████████████████████████████████ ██    
+        ✓ First-start caches  made                                              
+         MacBook Pro, 13-inch, Mid 2012                                         
+                                                                                
+                                                                                
+   enter   make another installer                                               
+ enter make another  •  v by order  •  l log  •  tab next pane  •  ? keys       

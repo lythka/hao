@@ -7,11 +7,11 @@
      │                                                                    │     
      │  Keys                                                              │     
      │                                                                    │     
-     │  ↑↓    move      tab    next pane                                  │     
-     │  enter choose    1 2 3  open a page                                │     
-     │                  ctrl+k commands                                   │     
-     │                  q      quit                                       │     
-     │                  ctrl+c stop and quit                              │     
+     │  ↑↓    move        tab    next pane                                │     
+     │  enter choose      1 2 3  open a page                              │     
+     │  v     by order    ctrl+k commands                                 │     
+     │                    q      quit                                     │     
+     │                    ctrl+c stop and quit                            │     
      │                                                                    │     
      │  esc close                                                         │     
      │                                                                    │     

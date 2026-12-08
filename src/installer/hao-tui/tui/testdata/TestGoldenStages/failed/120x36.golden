@@ -2,35 +2,35 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✗ Make ────── ○ Done                                 
 ▌ Make installer       │                                                                                                
-  Images               │ ✗ Intel drivers, tools, Recovery could not be made                                     10 min  
+  Images               │ ✗ Intel drivers could not be made                                                      10 min  
   NetBoot              │                                                                                                
-                       │ A file in it is damaged.                                                                       
-                       │ Now: the USB drive is erased and holds no installer.                                           
                        │                                                                                                
-                       │ 1. Try again: what is done is kept.                                                            
-                       │ 2. Make a report if it fails again.                                                            
+                       │   A file in it is damaged.                                                                     
+                       │   Now: the USB drive is erased and holds no installer.                                         
                        │                                                                                                
-                       │   ○  Written and checked                                                          hao          
-                       │                                                                                                
-                       │   ○  Installer and Recovery                                               Golden Gate          
-                       │                                                                                                
-                       │   ○  hao-runtime                                                                  hao          
-                       │                                                                                                
-                       │   ○  Metal and Live Text                                                          hao          
-                       │                                                                                                
-                       │   ✓  macOS 27 system                                                      Golden Gate          
-                       │                                                                                                
-                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
-                       │                                                                                                
-                       │   ✗  Intel drivers                                                              Tahoe          
-                       │                                                                                                
-                       │   ○  Darwin 27 kernel                                                     Golden Gate          
-                       │                                                                                                
-                       │   ✓  USB drive                                                                                 
-                       │      ████████████████████████████████████████████████████████████████████████████████          
+                       │   1. Try again: what is done is kept.                                                          
+                       │   2. Make a report if it fails again.                                                          
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
- v0.0.1                │                                                                                                
+                       │   Intel drivers                                                                    ✗ failed    
+                       │                                                                                                
+                       │   macOS 27 has no Intel drivers, so they come from macOS Tahoe, the last version with them.    
+                       │   Three come from OCLP: two for the HD 4000 and one for audio.                                 
+                       │                                                                                                
+                       │   ✗ Intel drivers, tools, Recovery                                                   failed    
+                       │                                                                                                
+                       │   From                       macOS Tahoe 26.7.3                                                
+                       │   Drivers                    2.3 GB                                                            
+                       │   Other Intel system parts   0.8 GB                                                            
+                       │   From OCLP                  3 of 712                                                          
+                       │                                                                                                
+                       │   enter shows all of it                                                                        
+                       │                                                                                                
+                       │                                                                                                
+                       │   The image for MacBookPro9,2                                                                  
+                       │       ▒▒▒▒▒▒▒ ███████ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ██▒▒▒▒ ██████ ██████                     
+                       │       ✗ Intel drivers  failed                                                                  
+ v0.0.1                │        ✓ USB drive                                                 erased                      
  stable                │                                                                                                
- enter try again  •  c copy  •  l log  •  tab next pane  •  q quit  •  ? keys                                           
+ enter try again  •  c copy  •  v by size  •  l log  •  tab next pane  •  ? keys                                        

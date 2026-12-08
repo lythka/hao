@@ -3,9 +3,12 @@ package tui
 import (
 	"cmp"
 	"errors"
+	"slices"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
@@ -19,6 +22,11 @@ type run struct {
 	board   work.Board
 	stack   stack
 	at      cursor
+	part    int  // the chosen part of the chosen layer, -1 for none
+	pick    pick // the person's view of the stack
+	build   int  // the step of Build it
+	details bool // the chosen download's file and server are shown
+	opened  bool // the finished downloads are shown one by one
 	log     logView
 	showLog bool
 	done    bool
@@ -37,10 +45,10 @@ func (m *UI) begin(t Task, p page) tea.Cmd {
 		return nil
 	}
 	m.runs++
-	r := &run{id: m.runs, page: p, task: t}
+	r := &run{id: m.runs, page: p, task: t, part: -1}
 	m.clock = m.o.Now()
 	r.board.Apply(work.Began{Plan: t.Plan, At: m.clock}) // there is a stack to draw before the first delivery
-	r.stack.set(r.board.Layers(), false)
+	r.settle(false)
 	r.job = work.Begin(m.ctx, t.Plan, t.Work, work.Attended)
 	m.run = r
 	return tea.Batch(m.open(p), r.next())
@@ -87,7 +95,7 @@ func (m *UI) events(msg eventsMsg) tea.Cmd {
 			m.dialog.Remove(dialog.PasswordID)
 		}
 	}
-	r.stack.set(r.board.Layers(), m.look.motion)
+	r.settle(m.look.motion)
 	if d, ok := m.dialog.Get("leave").(*dialog.Confirm); ok { // what stopping leaves behind may have changed
 		d.Text = m.leaveText()
 	}
@@ -101,7 +109,7 @@ func (m *UI) ended(msg endedMsg) tea.Cmd {
 	}
 	r.done, r.err = true, msg.err
 	r.board.Finished, r.board.Err = true, msg.err
-	r.stack.set(r.board.Layers(), false)
+	r.settle(m.look.motion)
 	m.outcome = Outcome{Ran: true, Stopped: r.stopped(), Err: msg.err, Result: r.task.Done}
 	for _, id := range []string{"leave", "ask", dialog.PasswordID} {
 		m.dialog.Remove(id)
@@ -213,6 +221,7 @@ func (m *UI) hangup() tea.Cmd {
 // runKey is a key on a page that shows the job.
 func (m *UI) runKey(k tea.KeyPressMsg) tea.Cmd {
 	r := m.run
+	defer r.settle(m.look.motion)
 	switch k.String() {
 	case "l":
 		r.showLog = !r.showLog
@@ -228,50 +237,133 @@ func (m *UI) runKey(k tea.KeyPressMsg) tea.Cmd {
 			return tea.SetClipboard(r.text())
 		}
 		return nil
+	case "v":
+		if can, now := r.views(); len(can) > 1 {
+			r.pick.next(r.stage(), now, can)
+		}
+		return nil
 	case "esc":
 		switch {
 		case r.showLog:
 			r.showLog = false
+		case r.details:
+			r.details = false
+		case r.part >= 0:
+			r.part = -1
 		case r.running():
-			r.at = cursor{} // it goes with the work again
+			r.at, r.opened = cursor{}, false // it goes with the work again
 		default:
 			return m.putAway()
 		}
 		return nil
-	case "enter":
-		if r.running() || r.showLog {
-			return nil
-		}
-		return m.putAway()
 	}
 	if r.showLog {
 		r.log.key(k.String(), m.lay.h-4)
 		return nil
 	}
-	if r.done {
-		return nil
-	}
 	get := files(&r.board)
+	inStack := r.inStack(get)
+	_, v := r.views()
 	switch k.String() {
+	case "enter":
+		switch {
+		case !inStack && !r.done && r.row(get) == rowFold || allHere(get) && !inStack && r.row(get) == rowHead:
+			r.opened = !r.opened
+		case r.done:
+			return m.putAway()
+		case !inStack:
+			if _, ok := r.file(get); ok {
+				r.details = !r.details
+			}
+		default:
+			m.dialog.Push(r.reader())
+		}
+		return nil
 	case "up", "k":
 		r.move(-1)
 	case "down", "j":
 		r.move(1)
 	case "left":
-		r.cross(false)
-	case "right":
-		r.cross(true)
-	case "space":
-		if !r.inStack(get) {
-			e := get[r.file(get)]
-			r.steer(e.state() == work.Paused || e.state() == work.Failed, e.ids())
-			r.toFile(get, r.file(get)) // it stays chosen when the next one takes its place
+		switch {
+		case v == byBuild:
+			r.build = max(0, r.build-1)
+		case r.part >= 0:
+			r.part = -1
+		default:
+			r.cross(false)
 		}
-	case "p":
-		ids, resume := r.all(get)
-		r.steer(resume, ids)
+	case "right":
+		switch {
+		case v == byBuild:
+			r.build = min(len(r.image().Words.Steps)-1, r.build+1)
+		case inStack && r.part < 0 && len(r.parts(r.bricks())) > 0:
+			r.part = 0
+		default:
+			r.cross(true)
+		}
+	case "space":
+		if r.done || inStack {
+			return nil
+		}
+		if r.row(get) == rowHead {
+			ids, resume := r.all(get)
+			r.steer(resume, ids)
+		} else if e, ok := r.file(get); ok {
+			r.steer(e.state() == work.Paused || e.state() == work.Failed, e.ids())
+		}
 	}
 	return nil
+}
+
+// reader is everything there is to read about the chosen layer, in a dialog that scrolls.
+func (r *run) reader() dialog.Dialog {
+	ks := r.bricks()
+	k, im := ks[r.layer(ks)], r.image()
+	return &dialog.Reader{Name: "layer", Title: im.title(k.Layer), Text: func(s style.Styles, w int) []string {
+		l := &look{s: s}
+		_, b := layerSay(l, im, k, r.part, r.done, stripLook{}, w, "", r.board.At)
+		return b.all()
+	}}
+}
+
+// workKeys are the keys of a running job, the most useful first.
+func (r *run) workKeys() []key.Binding {
+	get := files(&r.board)
+	out := []key.Binding{dialog.Key("↑↓", "choose", "up", "down")}
+	switch {
+	case r.inStack(get):
+		if r.part < 0 && len(r.parts(r.bricks())) > 0 {
+			out = append(out, dialog.Key("→", "its parts", "right"))
+		}
+		out = append(out, dialog.Key("enter", "all of it"))
+	case r.row(get) == rowHead && !allHere(get):
+		if ids, resume := r.all(get); len(ids) > 0 {
+			out = append(out, dialog.Key("space", map[bool]string{true: "resume all", false: "pause all"}[resume]))
+		}
+	case r.row(get) == rowFold || r.row(get) == rowHead:
+		out = append(out, dialog.Key("enter", map[bool]string{true: "close", false: "open"}[r.opened]))
+	default:
+		if e, ok := r.file(get); ok {
+			if v := e.verb(); v != "" {
+				out = append(out, dialog.Key("space", v))
+			}
+			out = append(out, dialog.Key("enter", map[bool]string{true: "less", false: "details"}[r.details]))
+		}
+	}
+	return append(out, r.viewKeys()...)
+}
+
+// viewKeys are the keys of the stack's readings: the next one, and the steps of Build it.
+func (r *run) viewKeys() []key.Binding {
+	can, now := r.views()
+	if len(can) < 2 {
+		return nil
+	}
+	var out []key.Binding
+	if now == byBuild {
+		out = append(out, dialog.Key("←→", "step", "left", "right"))
+	}
+	return append(out, dialog.Key("v", can[(slices.Index(can, now)+1)%len(can)].name()))
 }
 
 // steer pauses or resumes the downloads IDS.
@@ -285,7 +377,7 @@ func (r *run) steer(resume bool, ids []work.StepID) {
 	}
 }
 
-// all are the downloads the p key steers, and whether it lets them go on: when none of them runs or waits.
+// all are the downloads the heading steers, and whether it lets them go on: when none of them runs or waits.
 func (r *run) all(get []entry) (ids []work.StepID, resume bool) {
 	resume = true
 	for _, e := range get {

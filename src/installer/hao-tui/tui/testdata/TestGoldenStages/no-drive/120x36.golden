@@ -2,22 +2,20 @@
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │ ✓ Mac  MacBookPro9,2 ━━━━━━ ▌ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                  
 ▌ Make installer       │                                                                                                
-  Images               │ Which USB drive?                                                                               
-  NetBoot              │ At least 60 GB. It is erased.                                                                  
-                       │                                                                                                
-                       │ Plug one in, then press r.                                                                     
-                       │                                                                                                
-                       │                                                                                                
+  Images               │                                                                                                
+  NetBoot              │   For                                            Drive                                         
+                       │   MacBookPro9,2                                  at least 60 GB                                
+                       │   ✓ tested                                       ! it is erased                                
                        │                                                                                                
                        │                                                                                                
+                       │   Which USB drive?                                                                             
+                       │   At least 60 GB. It is erased.                                                                
                        │                                                                                                
+                       │   Plug one in, then press r.                                                                   
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
+                       │   Becomes   HAOBOOT: OpenCore and the Recovery                                                 
+                       │             HAO: hao and the installation files                                                
+                       │   Erased    only after you type its name                                                       
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
@@ -30,7 +28,9 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   The image for MacBookPro9,2                                      41.4 GB                     
+                       │       ██ █ █ ████ █ ██████████ █████ ██████████████████████████████████ ██                     
                        │                                                                                                
  v0.0.1                │                                                                                                
  stable                │                                                                                                
- r look again  •  esc back  •  tab next pane  •  q quit  •  ? keys                                                      
+ r look again  •  esc back  •  v by order  •  tab next pane  •  q quit  •  ? keys                                       

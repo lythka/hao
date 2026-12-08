@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,8 +46,12 @@ func TestAReplayedRunFillsEveryLayer(t *testing.T) {
 	if err != nil || b.Fraction() != 1 {
 		t.Fatalf("%v, filled %v", err, b.Fraction())
 	}
-	if n := len(b.Layers()); n != len(work.InstallerLayers) {
-		t.Errorf("%d of %d layers have steps", n, len(work.InstallerLayers))
+	// Every step is in a layer of the plan. Layers without steps (the Intel frameworks, the first-start caches) are carried
+	// as their downloads bring them.
+	for _, s := range b.Steps("") {
+		if !slices.ContainsFunc(work.InstallerLayers, func(l work.Layer) bool { return l.ID == s.Layer }) {
+			t.Errorf("%s is in no layer", s.Name)
+		}
 	}
 	for _, l := range b.Layers() {
 		if l.State != work.Done || l.Fraction != 1 {
