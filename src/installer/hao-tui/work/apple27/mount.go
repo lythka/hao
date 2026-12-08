@@ -20,9 +20,10 @@ const (
 	detachTime = 30 * time.Second
 )
 
-// mounted attaches IMAGE read-only at a private place, gives its files to FN and detaches it, however FN ends.
-func (m *Maker) mounted(ctx context.Context, rep *work.Report, image string, fn func(*os.Root) error) error {
-	a, err := m.attach(ctx, image)
+// mounted attaches IMAGE read-only at a private place, gives its files to FN and detaches it, however FN ends. OPTIONS are
+// more of hdiutil's.
+func (m *Maker) mounted(ctx context.Context, rep *work.Report, image string, fn func(*os.Root) error, options ...string) error {
+	a, err := m.attach(ctx, image, options...)
 	if err != nil {
 		return stopped(ctx, err)
 	}
@@ -48,7 +49,7 @@ type attached struct {
 	gone     bool
 }
 
-func (m *Maker) attach(ctx context.Context, image string) (*attached, error) {
+func (m *Maker) attach(ctx context.Context, image string, options ...string) (*attached, error) {
 	bad := func(err error) error { return failed("a macOS 27 image could not be opened", err) }
 	dir, err := os.MkdirTemp(m.c.Work, "mnt-")
 	if err != nil {
@@ -57,7 +58,8 @@ func (m *Maker) attach(ctx context.Context, image string) (*attached, error) {
 	a := &attached{runs: m.c.runs, dir: dir, dev: dir}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), attachTime)
 	defer cancel()
-	cmd := command(ctx, a.runs.hdiutil, "attach", "-readonly", "-nobrowse", "-noverify", "-noautoopen", "-mountpoint", dir, "-plist", image)
+	args := append([]string{"attach", "-readonly", "-nobrowse", "-noverify", "-noautoopen", "-mountpoint", dir, "-plist"}, options...)
+	cmd := command(ctx, a.runs.hdiutil, append(args, image)...)
 	var stderr tail
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
