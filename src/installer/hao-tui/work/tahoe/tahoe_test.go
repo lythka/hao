@@ -3,6 +3,7 @@ package tahoe
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/dsc"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 )
 
@@ -165,17 +167,22 @@ bxdiff) tail -c +61 "$5" > "$8/$(basename "$5")" ;;
 rsr) cp "$5" "$5.dmg" ;;
 esac`
 
-// worker stands in for the Python that cuts libraries out of the shared cache.
-const worker = `#!/bin/sh
-test "$1 $3" = "-I native" || exit 9
-while [ $# -gt 1 ]; do case "$1" in --output) out=$2 ;; --cache) cache=$2 ;; --recipe) recipe=$2 ;; esac; shift; done
-grep -q '"cache_images"' "$recipe" && test -f "$cache/dyld_shared_cache_x86_64h.01" || exit 8
-mkdir -p "$out/payload/system/usr/lib"
-printf cut > "$out/payload/system/usr/lib/cut.dylib"; chmod 755 "$out/payload/system/usr/lib/cut.dylib"
-echo '{}' > "$out/cache-images.json"
-echo '{"entries": [{"role": "system", "path": "usr/lib/cut.dylib", "kind": "file", "size": 3, "sha256": "", "uid": 0, "gid": 0, "mode": "755",
- "flags": "80000", "mtime_ns": null, "xattrs": {}, "metadata_source": "recipe cache_images", "source": "cache/x:/usr/lib/cut.dylib", "extraction": "cache-images.json"}]}' > "$out/manifest.json"
-`
+// cutter stands in for the cut of a library out of the shared cache, and signer for codesign.
+func cutter(_ context.Context, dir, arch, image string) ([]byte, *dsc.Report, error) {
+	if _, err := os.Stat(filepath.Join(dir, "dyld_shared_cache_"+arch+".01")); err != nil || image != "/usr/lib/cut.dylib" {
+		return nil, nil, fmt.Errorf("asked for %s of %s in %s: %v", image, arch, dir, err)
+	}
+	return []byte("cut"), &dsc.Report{Image: image, InstallName: image, Stats: &dsc.Stats{}, Cache: dsc.CacheInfo{Directory: dir, Arch: arch}}, nil
+}
+
+func signer(_ context.Context, file string) error {
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(", signed")
+	return errors.Join(err, f.Close())
+}
 
 // newConfig is the step on the small installer, with a hao tree of its own whose rows have the checksums SUMS.
 func newConfig(t *testing.T, sums map[string]string) Config {
@@ -189,9 +196,10 @@ func newConfig(t *testing.T, sums map[string]string) Config {
 	recipe, _ := json.Marshal(map[string]any{
 		"system_roots": []string{"System/Library/Keep", "System/Library/Swift27", "System/Library/Texts"}, "build_tools": []string{"usr/bin/kmutil"},
 		"extensions_roots": []string{"System/Library/Extensions"}, "excluded_names": []string{".DS_Store"},
-		"driverkit":    map[string]any{"path": "System/DriverKit/dyld", "required_families": []string{"dyld_shared_cache_x86_64"}, "owner_uid": os.Getuid()},
-		"os_cache":     map[string]any{"path": "System/Library/dyld", "families": []string{"dyld_shared_cache_x86_64h"}},
-		"cache_images": []any{map[string]any{"path": "usr/lib/cut.dylib"}}, "basesystem_arch": "x86_64", "boot_layout": "layout.tsv",
+		"driverkit": map[string]any{"path": "System/DriverKit/dyld", "required_families": []string{"dyld_shared_cache_x86_64"}, "owner_uid": os.Getuid()},
+		"os_cache":  map[string]any{"path": "System/Library/dyld", "families": []string{"dyld_shared_cache_x86_64h"}},
+		"cache_images": []any{map[string]any{"path": "usr/lib/cut.dylib", "family": "dyld_shared_cache_x86_64h",
+			"metadata": map[string]any{"uid": 0, "gid": 0, "mode": "755", "flags": "80000"}}}, "basesystem_arch": "x86_64", "boot_layout": "layout.tsv",
 		"layout_required_volumes": []string{"preboot", "recovery"}, "preboot_exclude": []string{"os.dmg"}, "required_image_roles": []string{"system"},
 		"replacement_policy": "replace"})
 	write(recipeFile, string(recipe))
@@ -213,9 +221,10 @@ func newConfig(t *testing.T, sums map[string]string) Config {
 		}
 		write("pipeline/inputs/26T/"+r, "# hash: without build.json\n"+sum+" "+at+"\n")
 	}
-	write("python", worker)
+	// the signed library was checked when its row was pinned: no developer tools are asked for
+	write(verifiedCuts, `{"images": {"`+fmt.Sprintf("%x", sha256.Sum256([]byte("cut, signed")))+`": {"verification": {"errors": [], "decoding_artifacts": [], "fixups": 3}}}}`)
 	write("work/.keep", "")
-	if err := errors.Join(os.Chmod(filepath.Join(top, "python"), 0o755), os.Remove(filepath.Join(top, "work/.keep"))); err != nil {
+	if err := os.Remove(filepath.Join(top, "work/.keep")); err != nil {
 		t.Fatal(err)
 	}
 	tree, err := place.OpenTree(top, "a")
@@ -228,7 +237,10 @@ func newConfig(t *testing.T, sums map[string]string) Config {
 		}
 	}
 	return Config{Top: top, Tree: tree, Package: in.pkg, PackagePin: apple27.Pin{SHA256: in.sum}, Images: top, KDK: filepath.Join(top, "kdk.dmg"),
-		Python: filepath.Join(top, "python"), Work: filepath.Join(top, "work"), Commit: "c0", tool: fakeTool(worksAsIpsw)}
+		Work: filepath.Join(top, "work"), Commit: "c0", tool: fakeTool(worksAsIpsw), cutter: cutter, sign: signer,
+		checkCut: func(context.Context, string, *dsc.Report) (*dsc.Checked, error) {
+			return nil, errors.New("a library that was not checked before")
+		}}
 }
 
 // nothing refuses anything left of a run that did not end well.
@@ -305,6 +317,24 @@ func TestARealInstallerInSmall(t *testing.T) {
 	if want := []string{"System/Library/Keep", "System/Library/Keep/closed", "System/Library/Keep/code", "System/Library/Keep/link", "System/Library/Texts",
 		"System/Library/Texts/alias", "System/Library/Texts/b", "usr/bin/kmutil", "usr/lib/cut.dylib"}; !slices.Equal(order, want) {
 		t.Errorf("native: %v", order)
+	}
+	if r := by["usr/lib/cut.dylib"]; r.Mode != "755" || r.Flags != "80000" || r.Size != 11 || r.MetaFrom != "recipe cache_images" ||
+		r.Source != "cache/dyld_shared_cache_x86_64h:/usr/lib/cut.dylib" || r.Extraction != "cache-images.json" {
+		t.Errorf("the cut library: %+v", r)
+	}
+	var cuts map[string]struct {
+		Cache, Family string
+		Main          string `json:"main_sha256"`
+		Extraction    dsc.Report
+		Verification  dsc.Checked
+	}
+	b, err := os.ReadFile(filepath.Join(rows, "tahoe_native_donors/cache-images.json"))
+	if err == nil {
+		err = json.Unmarshal(b, &cuts)
+	}
+	if cut := cuts["usr/lib/cut.dylib"]; err != nil || cut.Cache != "cache" || cut.Family != "dyld_shared_cache_x86_64h" || len(cut.Main) != 64 ||
+		cut.Extraction.Cache.Directory != "cache" || cut.Extraction.Image != "/usr/lib/cut.dylib" || cut.Verification.Fixups != 3 {
+		t.Errorf("the cuts' report: %v %+v", err, cut)
 	}
 	if o := (origin{build, "detected from the installer by pipeline/unpack/donor-inputs", c.PackagePin.SHA256, "26.9"}); m.Origin != o || m.Policy != "replace" || m.Schema != 1 {
 		t.Errorf("%+v", m)
@@ -397,7 +427,23 @@ func TestWhatIsRefused(t *testing.T) {
 		"another KDK":         {func(_ *testing.T, c *Config) { c.KDK = filepath.Join(c.Top, "rosetta.dmg") }, "no package"},
 		"a tool that fails":   {func(_ *testing.T, c *Config) { c.tool = fakeTool("echo no such patch; exit 3") }, "no such patch"},
 		"a tool that is mute": {func(_ *testing.T, c *Config) { c.tool = fakeTool("exit 0") }, "made nothing"},
-		"a worker that fails": {func(_ *testing.T, c *Config) { c.Python = "/usr/bin/false" }, "make"},
+		"a library the cut refuses": {func(_ *testing.T, c *Config) {
+			c.cutter = func(context.Context, string, string, string) ([]byte, *dsc.Report, error) {
+				return nil, nil, &dsc.Unsupported{Problems: "selector x has no copy in the image"}
+			}
+		}, "selector x has no copy"},
+		"a signer that fails": {func(_ *testing.T, c *Config) {
+			c.sign = func(context.Context, string) error { return errors.New("codesign: no") }
+		}, "codesign: no"},
+		"a cut library that was never checked": {func(_ *testing.T, c *Config) {
+			c.sign = func(context.Context, string) error { return nil }
+		}, "not checked before"},
+		"a cut library with faults": {func(_ *testing.T, c *Config) {
+			c.sign = func(context.Context, string) error { return nil }
+			c.checkCut = func(context.Context, string, *dsc.Report) (*dsc.Checked, error) {
+				return &dsc.Checked{Errors: []string{"instruction Ivy Bridge lacks: tzcnt"}}, nil
+			}
+		}, "Ivy Bridge lacks"},
 		"a folder Tahoe lacks": {func(t *testing.T, c *Config) {
 			file := filepath.Join(c.Top, recipeFile)
 			b, _ := os.ReadFile(file)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,13 +16,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/dsc"
 )
 
 // baseSystem makes Tahoe's BaseSystem image from Apple's PATCH, which replaces all of it.
@@ -175,21 +177,106 @@ func (c *caches) complete(r *recipe) error {
 	return nil
 }
 
-// cutImages runs the Python worker that cuts single libraries, which Tahoe has only inside its shared cache, out of it and
-// signs them. It is hao's donor tool with a recipe that names nothing else.
-func (m *maker) cutImages(ctx context.Context) error {
-	recipe, err := pyJSON(map[string]any{"origin": map[string]any{}, "system_roots": []string{}, "build_tools": []string{},
-		"required_image_roles": []string{}, "cache_images": m.recipe.CacheImages})
+// cutImage is a library Tahoe has only inside its shared cache, made a file at its own path.
+type cutImage struct {
+	Path     string `json:"path"`   // in the system, which stays its install name
+	Family   string `json:"family"` // the cache's main file
+	Metadata *struct {
+		UID   uint64 `json:"uid"`
+		GID   uint64 `json:"gid"`
+		Mode  string `json:"mode"`
+		Flags string `json:"flags"`
+	} `json:"metadata"` // what the installed file gets: it has no entry in Apple's list
+}
+
+// madeCut is a library that was cut, with its records.
+type madeCut struct {
+	cutImage
+	file    string // signed
+	main    string // the cache's main file's sha256
+	report  *dsc.Report
+	checked *dsc.Checked
+}
+
+// looseStrings: the row tahoe_native_donors pins CoreWiFi as the Python tool's third revision cut it, with the symbols'
+// names not on an 8-byte line (dsc.Options).
+const looseStrings = true
+
+// verifiedCuts holds, in the hao tree, the records of cut libraries that were checked with Apple's developer tools when
+// their rows were pinned, by the sha256 of the signed file.
+const verifiedCuts = "src/host-tools/tahoe-donors/cache-dylib-verified.json"
+
+func cutOut(ctx context.Context, dir, arch, image string) ([]byte, *dsc.Report, error) {
+	c, err := dsc.Open(dir, arch)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	file, none := m.path("cut.json"), m.path("none")
-	if err := errors.Join(os.WriteFile(file, recipe, 0o644), os.WriteFile(none, nil, 0o644)); err != nil {
-		return err
+	defer c.Close()
+	return c.Cut(ctx, image, dsc.Options{LooseStrings: looseStrings})
+}
+
+// cutImages cuts the libraries the recipe names out of the shared cache, signs them and checks them.
+func (m *maker) cutImages(ctx context.Context) error {
+	cut, sign, check := m.cutter, m.sign, m.checkCut
+	if cut == nil {
+		cut = cutOut
 	}
-	return program.Run(ctx, m.rep, program.Command{Dir: m.Top, Grace: time.Second, Argv: []string{m.Python, "-I",
-		filepath.Join(m.Top, "src/host-tools/tahoe-donors/make"), "native", "--recipe", file, "--output", m.path("cut"), "--tree", m.path("tree"),
-		"--metadata", none, "--links", none, "--cache", m.path("os-cache")}})
+	if sign == nil {
+		sign = dsc.Sign
+	}
+	if check == nil {
+		check = dsc.Check
+	}
+	var table struct {
+		Images map[string]struct {
+			Verification *dsc.Checked `json:"verification"`
+		} `json:"images"`
+	}
+	if b, err := os.ReadFile(filepath.Join(m.Top, verifiedCuts)); err == nil {
+		if err := json.Unmarshal(b, &table); err != nil {
+			return fmt.Errorf("%s: %w", verifiedCuts, err)
+		}
+	}
+	for _, item := range m.recipe.CacheImages {
+		name := path.Base(item.Path)
+		main := m.path("os-cache", item.Family)
+		if st, err := os.Stat(main); err != nil || !st.Mode().IsRegular() {
+			return fmt.Errorf("the shared cache %s that holds %s is missing", item.Family, name)
+		}
+		made := madeCut{cutImage: item, file: m.path("cut", item.Path)}
+		var err error
+		if made.main, err = hashFile(ctx, main, func(int64) {}); err != nil {
+			return err
+		}
+		var data []byte
+		if data, made.report, err = cut(ctx, m.path("os-cache"), strings.TrimPrefix(item.Family, "dyld_shared_cache_"), "/"+item.Path); err != nil {
+			return fmt.Errorf("%s could not be cut out of Tahoe's shared cache: %w", name, err)
+		}
+		// codesign names the signature after the file: it is signed under its own name
+		if err := errors.Join(os.MkdirAll(filepath.Dir(made.file), 0o755), os.WriteFile(made.file, data, 0o755), os.Chmod(made.file, 0o755)); err != nil {
+			return err
+		}
+		if err := sign(ctx, made.file); err != nil {
+			return fmt.Errorf("signing %s: %w", name, err)
+		}
+		sum, err := hashFile(ctx, made.file, func(int64) {})
+		if err != nil {
+			return err
+		}
+		// Bytes that were checked when the row was pinned have their record in the hao tree: the check needs Apple's
+		// developer tools, which a person's Mac does not have. Any other library is checked here.
+		if e, ok := table.Images[sum]; ok && e.Verification != nil {
+			made.checked = e.Verification
+		} else if made.checked, err = check(ctx, made.file, made.report); err != nil {
+			return fmt.Errorf("%s could not be checked: %w", name, err)
+		}
+		if len(made.checked.Errors) > 0 {
+			return fmt.Errorf("%s, cut out of Tahoe's shared cache, is not right:\n%s", name, strings.Join(made.checked.Errors, "\n"))
+		}
+		m.cuts = append(m.cuts, made)
+		m.rep.Log(work.Info, name+" is cut out of the shared cache")
+	}
+	return nil
 }
 
 // tick is how often a program's output file is measured.

@@ -33,13 +33,13 @@ type recipe struct {
 		Path     string   `json:"path"`
 		Families []string `json:"families"`
 	} `json:"os_cache"`
-	CacheImages     json.RawMessage `json:"cache_images"` // the Python worker's
-	Arch            string          `json:"basesystem_arch"`
-	Layout          string          `json:"boot_layout"` // beside the recipe
-	RequiredVolumes []string        `json:"layout_required_volumes"`
-	PrebootExclude  []string        `json:"preboot_exclude"`
-	ImageRoles      []string        `json:"required_image_roles"`
-	Policy          string          `json:"replacement_policy"`
+	CacheImages     []cutImage `json:"cache_images"`
+	Arch            string     `json:"basesystem_arch"`
+	Layout          string     `json:"boot_layout"` // beside the recipe
+	RequiredVolumes []string   `json:"layout_required_volumes"`
+	PrebootExclude  []string   `json:"preboot_exclude"`
+	ImageRoles      []string   `json:"required_image_roles"`
+	Policy          string     `json:"replacement_policy"`
 
 	rules []rule
 }
@@ -63,6 +63,14 @@ func readRecipe(top string) (*recipe, error) {
 	for _, p := range slices.Concat(r.SystemRoots, r.BuildTools, r.ExtensionRoots, []string{r.DriverKit.Path, r.OSCache.Path}) {
 		if !filepath.IsLocal(p) || path.Clean(p) != p {
 			return nil, fmt.Errorf("%s: %q is not a path inside macOS", file, p)
+		}
+	}
+	for _, c := range r.CacheImages {
+		if !filepath.IsLocal(c.Path) || path.Clean(c.Path) != c.Path {
+			return nil, fmt.Errorf("%s: %q is not a path inside macOS", file, c.Path)
+		}
+		if !strings.HasPrefix(c.Family, "dyld_shared_cache_") || filepath.Base(c.Family) != c.Family || c.Metadata == nil {
+			return nil, fmt.Errorf("%s: it does not say which cache %s is cut out of, or what the file gets", file, c.Path)
 		}
 	}
 	b, err = os.ReadFile(filepath.Join(filepath.Dir(file), r.Layout))
