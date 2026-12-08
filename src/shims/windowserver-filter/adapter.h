@@ -97,6 +97,19 @@ static inline bool filter_shadow_only(const void *layer, struct filter_layer_fie
     return shadow > 0 && !contents && !(background > 0);
 }
 
+// The instruction that sets a Metal context's wait interval: movl $0x80, FIELD(%r15). With 0 there,
+// set_surface never calls finish() in the middle of a frame. What limits the work in flight stays:
+// the same function still submits the command buffer, without waiting, every 64 passes.
+#define FILTER_PASS_WAIT_SIZE 11u
+#define FILTER_PASS_WAIT_VALUE 7u   // offset of the 32-bit immediate
+static inline bool filter_pass_wait(const unsigned char site[FILTER_PASS_WAIT_SIZE], uint32_t field)
+{
+    unsigned char expect[FILTER_PASS_WAIT_SIZE] = {0x41, 0xc7, 0x87, 0, 0, 0, 0, 0x80, 0, 0, 0};
+    if (!field) return false;
+    memcpy(expect + 3, &field, 4);
+    return !memcmp(site, expect, sizeof expect);
+}
+
 // The site: je GENERIC; movq 0x10(%r15), %rdx; cmpq $0x0, 0x80(%rdx). The last two run only
 // with in-place backdrops; the stub repeats them, so the detour may cover them.
 #define FILTER_SITE_SIZE 18u

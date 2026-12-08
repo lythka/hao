@@ -1,8 +1,9 @@
 # golden-gate-windowserver-filter
 
-Adapts three native WindowServer rendering paths on Golden Gate (x86_64): the display-inversion query made while
-preparing the Siri bubble's color filter, deferred backdrop clipping before software rendering, and the route of a
-backdrop-aware vibrant color matrix on GPUs without in-place backdrop capture. The adapter
+Adapts four native WindowServer rendering paths on Golden Gate (x86_64): the display-inversion query made while
+preparing the Siri bubble's color filter, deferred backdrop clipping before software rendering, the route of a
+backdrop-aware vibrant color matrix on GPUs without in-place backdrop capture, and the wait for the GPU in the
+middle of a frame on GPUs outside Apple's families. The adapter
 library loads through the display-state shim installed by `golden-gate-userspace` and acts only in WindowServer
 with an x86_64 SkyLight and QuartzCore listed in `src/shims/windowserver-filter/profiles.h` (26A428 and 26B131).
 
@@ -40,6 +41,13 @@ this adapter sent every backdrop-aware layer there, and toolbar segmented contro
 (Activity Monitor's CPU / Memory / Energy / Disk / Network): AppKit draws those labels in a group with a `destOut`
 layer that cuts out the selected segment. The selected label is drawn outside that group and stayed.
 
+**Render pass wait.** `new_metal_context` sets a Metal context's wait interval to 128 unless the context's priority is
+above 3 or the device supports `MTLGPUFamilyApple3`, so for every Intel and AMD GPU. `MetalContext::set_surface` divides
+the pass count by it and, when nothing is left, calls `MetalContext::finish`, which submits the command buffer and waits
+until the GPU has finished it. A window with more than 128 passes (Weather: about 160) stops WindowServer once per frame:
+12 to 15 ms of a 46 ms update on the HD 4000, whose GPU was about 35% busy. The same function submits without waiting
+every 64 passes; that limit stays. Why Apple added the wait is not known.
+
 ## How it works
 
 `src/shims/windowserver-filter/filter_shim.c` interposes `CARenderOGLRenderDisplayWithOptions` and `CARenderUpdateAddedAllContexts`. In
@@ -71,8 +79,13 @@ BUILD`. Every other process and caller passes through.
   `amfi_get_out_of_my_way=1`); otherwise it logs `adapter off` and changes nothing. Logs:
   `windowserver-filter: vibrant backdrop route adapted for shadow-only layers, QuartzCore BUILD`.
 
+- Render pass wait: at load, in WindowServer only, the constructor checks that the profile's site is exactly
+  `movl $0x80, FIELD(%r15)` (`filter_pass_wait`) and writes 0 over its value, the same way and under the same conditions
+  as the vibrant route. Contexts made later read 0 and never wait. Logs: `windowserver-filter: render pass wait dropped,
+  QuartzCore BUILD`, or the reason with `adapter off`.
+
 The inversion and backdrop adapters modify no executable pages or global tables; the vibrant route modifies 14
-bytes in WindowServer's private copy of QuartzCore's text.
+bytes and the render pass wait 4 in WindowServer's private copy of QuartzCore's text.
 
 ### Profiles
 
@@ -95,6 +108,7 @@ It prints the two lines to add to `src/shims/windowserver-filter/profiles.h`, or
 | Update flags | `testb $0x1, OFF` before `finalize_backdrop_invalidations` in `CARenderUpdateClipBackdropInvalidations2`; `prepare_layers_roi` tests `$0x4, OFF` | `0x543` | `0x553` |
 | Vibrant route | in `prepare_layer_image` after `cmpl $0x30b`: the `je` after `get_int_key($0x158)` (plain route, starts `movl $0x30c`) and the `je` after the context property `$0x1b` query (branch, generic target) | 0, 0, 0 (off: not derived) | `0xa2ce1`, `0xa22dd`, `0xa41fe` |
 | Shadow-only test | layer, extension and shadow opacity from `render_shadow_path`'s first loads; contents from `Render::Layer::set_contents`; background alpha from `LayerNode::retain_surface` | 0 (off) | `0x18`, `0x88`, `0xf0`, `0x68`, `0x1c` |
+| Render pass wait | `set_surface`: the field it divides the pass count by before calling `MetalContext::finish`; the only `movl $0x80, FIELD(%r15)` in QuartzCore | 0 (off) | `0x279064`, field `0xe90` |
 
 From 26A428 to 26B131 (SkyLight 953.5.5 to 957.8.8, QuartzCore 1223.2.3 to 1223.10.17) the code of both paths
 is unchanged in shape; in QuartzCore `actual_inverse_color` moved two vtable slots and the `CA::Render::Update`

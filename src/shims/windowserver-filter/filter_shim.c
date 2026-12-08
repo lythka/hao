@@ -28,17 +28,19 @@ struct quartzcore_profile {
     size_t update_flags;
     uintptr_t vibrant_branch, vibrant_generic, vibrant_plain;
     struct filter_layer_fields layer;
+    uintptr_t pass_wait;
+    uint32_t pass_wait_field;
 };
 #define UUID(...) {__VA_ARGS__}
 #define SKYLIGHT_PROFILE(b, u, a, n, d, r) {b, u, a, n, d, r},
-#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp, r, e, so, c, ba)
+#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp, r, e, so, c, ba, pw, pf)
 static const struct skylight_profile skylight_profiles[] = {
 #include "profiles.h"
 };
 #undef SKYLIGHT_PROFILE
 #undef QUARTZCORE_PROFILE
 #define SKYLIGHT_PROFILE(b, u, a, n, d, r)
-#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp, r, e, so, c, ba) {b, u, s, f, vb, vg, vp, {r, e, so, c, ba}},
+#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp, r, e, so, c, ba, pw, pf) {b, u, s, f, vb, vg, vp, {r, e, so, c, ba}, pw, pf},
 static const struct quartzcore_profile quartzcore_profiles[] = {
 #include "profiles.h"
 };
@@ -163,6 +165,19 @@ static bool code_pages_unenforced(void)
     return enforcement == 0;
 }
 
+// Writes size bytes over code at site, in this process's own copy of the page. COPY gives it that copy. Keep the
+// page executable if the process allows that; otherwise it is briefly not executable, before any rendering thread exists.
+static bool rewrite_code(uint8_t *site, const void *bytes, size_t size)
+{
+    vm_address_t page = (vm_address_t)site & ~(vm_address_t)(vm_page_size - 1);
+    vm_size_t length = (vm_address_t)site + size > page + vm_page_size ? 2 * vm_page_size : vm_page_size;
+    if (vm_protect(mach_task_self(), page, length, false, VM_PROT_ALL | VM_PROT_COPY) &&
+        vm_protect(mach_task_self(), page, length, false, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) return false;
+    memcpy(site, bytes, size);
+    vm_protect(mach_task_self(), page, length, false, VM_PROT_READ | VM_PROT_EXECUTE);
+    return true;
+}
+
 static struct filter_layer_fields vibrant_layer;
 __attribute__((used)) static uintptr_t vibrant_to_generic, vibrant_to_plain, vibrant_resume;
 
@@ -213,18 +228,28 @@ __attribute__((constructor)) static void route_vibrant_backdrops(void)
         os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route: code pages are enforced; adapter off");
         return;
     }
-    vm_address_t page = (vm_address_t)site & ~(vm_address_t)(vm_page_size - 1);
-    vm_size_t length = (vm_address_t)site + sizeof detour > page + vm_page_size ? 2 * vm_page_size : vm_page_size;
-    // COPY gives this process its own copy of the page. Keep it executable if the process
-    // allows that; otherwise it is briefly not executable, before any rendering thread exists.
-    if (vm_protect(mach_task_self(), page, length, false, VM_PROT_ALL | VM_PROT_COPY) &&
-        vm_protect(mach_task_self(), page, length, false, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) {
+    if (!rewrite_code(site, detour, sizeof detour)) {
         os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route: text not writable; adapter off");
         return;
     }
-    memcpy(site, detour, sizeof detour);
-    vm_protect(mach_task_self(), page, length, false, VM_PROT_READ | VM_PROT_EXECUTE);
     os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route adapted for shadow-only layers, QuartzCore %{public}s", q->build);
+}
+
+// Runs before WindowServer makes its Metal contexts, which read the interval once, when they are made.
+__attribute__((constructor)) static void drop_pass_wait(void)
+{
+    if (!getsectbyname("__SLSERVER", "__slserver")) return;   // not WindowServer
+    uint8_t uuid[16];
+    const struct mach_header *qc = loaded(QUARTZCORE_PATH, uuid);
+    const struct quartzcore_profile *q = qc ? quartzcore_for(uuid) : NULL;
+    if (!q || !q->pass_wait) return;   // identify() reports a missing image or profile
+    uint8_t *site = (uint8_t *)qc + q->pass_wait;
+    const uint32_t never = 0;
+    const char *why = !filter_pass_wait(site, q->pass_wait_field) ? "unexpected code" :
+                      !code_pages_unenforced() ? "code pages are enforced" :
+                      !rewrite_code(site + FILTER_PASS_WAIT_VALUE, &never, sizeof never) ? "text not writable" : NULL;
+    if (why) os_log(OS_LOG_DEFAULT, "windowserver-filter: render pass wait: %{public}s in QuartzCore %{public}s; adapter off", why, q->build);
+    else os_log(OS_LOG_DEFAULT, "windowserver-filter: render pass wait dropped, QuartzCore %{public}s", q->build);
 }
 
 static void render_display(void *renderer, void *update, const void *callbacks,
