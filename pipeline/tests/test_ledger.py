@@ -82,6 +82,15 @@ class Ledger(unittest.TestCase):
         self.assertEqual(led['usr/lib/hao/extra.dylib']['chain'], 'inside-tree')
         self.assertEqual(L['writer_names'](led['usr/lib/hao/extra.dylib']), ['apple', 'a (tree usr/lib/hao)', 'b'])
 
+    def test_a_layers_file_is_a_base_not_a_write(self):
+        self.recipe('drivers', [{'path': 'System/Library/Frameworks/Metal.framework', 'tree': True, 'layer': 'hardware',
+                                 'origin': {'kind': 'oclp', 'note': 'x'}}])
+        self.recipe('a', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': self.spec(METAL)})
+        led = self.ledger()
+        self.assertEqual(sorted(led), [METAL])
+        self.assertEqual((led[METAL]['base']['kind'], led[METAL]['base']['recipe'], led[METAL]['chain']),
+                         ('oclp', 'drivers', None))
+
     def test_superseded_oclp_overwrite(self):
         path = OCLP[1][0]
         self.recipe('a', [{'path': path, 'origin': {'kind': 'hao'}}])

@@ -87,6 +87,13 @@ class Schedule(unittest.TestCase):
         with self.assertRaisesRegex(O['PlanError'], r'fix \(kept on its hook'):
             self.plan(ledger, report, manifest('lib/a'), no_hook={'fix'}, force_hook={'fix'})
 
+    def test_a_recipe_whose_files_a_layer_installs_has_nothing_to_do(self):
+        plan = self.plan({}, [], {}, no_hook={'fix'}, layered={'fix'}, split={'kernel', 'userspace'})
+        step = next(s for s in plan['steps'] if s['name'] == 'fix')
+        self.assertEqual((step['mode'], step['files'], step.get('step')), ('overlay', [], None))
+        with self.assertRaisesRegex(O['PlanError'], 'declares no files'):
+            self.plan({}, [], {}, no_hook={'fix'})
+
     def test_a_split_step_runs_after_its_overlay_files(self):
         """A recipe whose target step makes only its deferred paths installs its other files from the overlays and
         then runs the step; a no-hook recipe may leave a path to another recipe's step."""

@@ -99,7 +99,8 @@ def volume_of(path, stage, links):
     return 'system'
 
 
-def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_hook=(), split=(), pinned=None):
+def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_hook=(), split=(), pinned=None,
+             layered=()):
     """The install plan for ROWS ([(stage, name)] in run order): {'format', 'steps': [{name, stage, mode, reason,
     files: [...], dirs}], 'deferred': [...], 'counts'}. LEDGER is pipeline/ledger.py build(), REPORT
     materialize()'s report, MANIFESTS {pack: manifest}, LINKS the image's firmlinks (firmlinks()). NO_HOOK: recipes
@@ -110,7 +111,7 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
     "recipe"). PINNED ({path: sha256}, pinned_inventory()) are files a later step requires byte for byte (the
     shared-cache rebuild's verified source inventory) whose overlay copy is neither those bytes nor the same code
     identity: a recipe whose last write of one would install other bytes stays on its hook (or, without one, the plan
-    is refused)."""
+    is refused). LAYERED: recipes whose files a layer before the recipes installs ("layer"): nothing at their turn."""
     pinned = pinned or {}
     made_sha = {p: f['sha256'] for m in manifests.values() for p, f in m['files'].items()}
     order = {name: i for i, (_, name) in enumerate(rows)}
@@ -129,7 +130,7 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
         elif stage not in ('oclp-hook', 'post'):
             why = 'stage %s' % stage
         elif not paths:
-            why = None if name in split else 'declares no files'
+            why = None if name in split or name in layered else 'declares no files'
         else:
             for p in paths:
                 r = by_path.get(p)
@@ -162,6 +163,7 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
                     break
         mode[name] = 'hook' if why else 'overlay'
         reason[name] = why or ('every declared file made on the host (%d)' % len(paths) if paths else
+                               'its files come with a layer before the recipes' if name in layered else
                                'declares no files: its target step only')
     changed = True
     while changed:                                 # an overlay writer never precedes a hook writer of the same path

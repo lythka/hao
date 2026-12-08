@@ -57,6 +57,23 @@ class Format(unittest.TestCase):
         self.assertIn('hao.stamp', S.EXTERNAL_OPS)
         self.assertEqual(S.EXTERNAL_INPUTS['hao.stamp'], ('kernel_collection',))
 
+    def test_opencore_ops_name_their_tool_and_say_one_thing(self):
+        def problems(op, **args):
+            return S.validate({'format': 1, 'path': 'EFI/OC/config.plist', 'origin': {'kind': 'oclp'}, 'sign': None,
+                               'edits': [{'id': 'x', 'kind': 'op', 'op': op, 'args': args, 'reason': 'r'}]})
+        add = dict(tool='a/b.py', bundles=['A.kext'])
+        self.assertEqual(problems('opencore.kernel-add', enabled=False, **add), [])
+        self.assertEqual(problems('opencore.kernel-add', entry={'Enabled': True}, after='Lilu.kext', **add), [])
+        self.assertTrue(problems('opencore.kernel-add', **add))                                   # neither
+        self.assertTrue(problems('opencore.kernel-add', entry={}, enabled=True, **add))           # both
+        self.assertTrue(problems('opencore.kernel-add', enabled=True, tool='/abs', bundles=['A.kext']))
+        self.assertEqual(problems('opencore.set', tool='a.py', keys=['Misc.X'], value=False), [])
+        self.assertTrue(problems('opencore.set', tool='a.py', keys=['Misc.X']))
+        self.assertTrue(problems('opencore.set', tool='a.py', keys=[], value=1))
+        self.assertTrue(problems('opencore.kernel-patch', tool='a.py', comment='c'))              # no identifier
+        self.assertEqual(S.EXTERNAL_INPUTS['opencore.kernel-patch'], ('kernel_collection',))
+        self.assertIn('opencore.kernel-patch', S.EXTERNAL_OPS)
+
     def test_kc_bind_is_external_names_its_input_and_sits_with_plist_set(self):
         """hao-opencore's config.plist: kc.bind (src/kernel/kc-binder writes the kernel repairs) and plist.set keys in
         one spec. An external op is no byte edit of the engine's, so the mix is allowed; apply refuses the op."""

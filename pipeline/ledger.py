@@ -9,6 +9,9 @@ Layers, lowest first: Golden Gate's own System ("apple"), the Tahoe donor roots 
 intel-donors.json, "tahoe"), OCLP's hardware overlay for the target (src/host-tools/oclp-hardware/profiles/TARGET.json, and
 the EFI partition, "oclp"), then the recipes the set applies, in set order, each through patch.json "files".
 
+A "files" entry with "layer" says which recipe answers for a file one of those layers installs: it is that file's base
+(base "recipe"), not a write of the recipe.
+
 For each declared path the ledger finds the file's base (the layer that supplies it) and lists every recipe write:
 "origin" (the recipe installs the whole file) or "edits" (an edit spec, src/host-tools/edit-engine). It refuses, unless the
 path is listed with the same writers in pipeline/ledger-expected.json:
@@ -62,7 +65,7 @@ def under(path, root):
 
 def base_of(path, oclp, tahoe):
     """(kind, detail) of the layer that supplies PATH before any recipe."""
-    if under(path, 'EFI'):
+    if under(path, 'EFI') or under(path, '<ESP>'):      # "<ESP>/...": the EFI partition outside its EFI folder
         return 'oclp', 'EFI partition (OpenCore)'
     hit = None
     for dest, op, patchset in oclp:                      # later patch sets win, as OCLP applies them in order
@@ -86,15 +89,21 @@ def build(setfile, target, build_name, root=os.path.join(TOP, 'patches'), layer_
     oclp, tahoe = layer_data if layer_data is not None else layers(target)
     applied = [name for _, name, _ in patches['plan'](setfile, target, build_name, root=root, locks=None)]
     ledger = {}
-    for name in applied:
-        p = read_json(os.path.join(root, name, 'patch.json'))
+    recipes = [(name, read_json(os.path.join(root, name, 'patch.json'))) for name in applied]
+    layered = [(f['path'], bool(f.get('tree')), name) for name, p in recipes for f in p.get('files', []) if f.get('layer')]
+    for name, p in recipes:
         for f in p.get('files', []):
+            if f.get('layer'):                       # a layer before the recipes installs it: a base, not a write
+                continue
             path = f['path']
             e = ledger.get(path)
             if e is None:
                 kind, detail = base_of(path, oclp, tahoe)
                 e = ledger[path] = {'path': path, 'base': {'kind': kind, 'detail': detail}, 'writers': [],
                                     'problems': [], 'chain': None}
+                owner = next((n for p_, tree, n in layered if path == p_ or (tree and under(path, p_))), None)
+                if owner:
+                    e['base']['recipe'] = owner
             if 'edits' in f:
                 spec = spec_mod['load'](os.path.join(root, name, f['edits']))
                 e['writers'].append({'recipe': name, 'action': 'edits', 'spec': f['edits'],
@@ -266,7 +275,8 @@ def render(ledger):
     out = []
     for path, e in sorted(ledger.items()):
         out.append(path)
-        out.append('  base     %s · %s' % (e['base']['kind'], e['base']['detail']))
+        out.append('  base     %s · %s%s' % (e['base']['kind'], e['base']['detail'],
+                                            ' · declared by ' + e['base']['recipe'] if e['base'].get('recipe') else ''))
         for w in e['writers']:
             if w['action'] == 'origin':
                 o = w['origin']
