@@ -72,6 +72,18 @@
  * passes the same checks (prepare, shape: arguments ready now) and the
  * request's witness arguments have the record's conformances. No lock is held
  * across a Swift call; an object is prepared only by the thread deciding it.
+ *
+ * Companions. A witness or auxiliary object launch could not try, because an
+ * object its key names was not ready, is decided with that object, its host:
+ * the deferred generic object in its key (or the host of a companion there).
+ * Nobody can ask for a key holding the host's address before the host is
+ * returned, so its owner sets the companions' values first and no answer is
+ * ever replaced. Their entries are in a map published at launch, empty; a
+ * companion refused leaves its entry empty and Swift builds that one, the host
+ * is admitted all the same. Companions may name further objects, which the
+ * owner then asks Swift for while it holds the host's key, so those waits need
+ * an order too: hosts are ordered with everything their companions name, and a
+ * companion that would close a cycle is refused (order_hosts).
  */
 #ifndef HAO_SWMD_ADMIT_H
 #define HAO_SWMD_ADMIT_H
@@ -90,7 +102,8 @@ enum {
 };
 /* An object's state (hao_swmd_admission.ready). Read and written atomically
  * once a first-request hook is installed. */
-enum { HAO_SWMD_UNTRIED, HAO_SWMD_ACCEPTED, HAO_SWMD_REFUSED, HAO_SWMD_DEFERRED, HAO_SWMD_DECIDING };
+enum { HAO_SWMD_UNTRIED, HAO_SWMD_ACCEPTED, HAO_SWMD_REFUSED, HAO_SWMD_DEFERRED, HAO_SWMD_DECIDING,
+       HAO_SWMD_PUBLISHING };   /* value final, for its host's companions only (below) */
 
 /* The key index for first requests: generic objects by their constructor and
  * type arguments, each as a normalized reference (kind and offset: guest,
@@ -150,6 +163,11 @@ typedef struct {
      * with parameter packs: no witness normalization, swmd_pack.h). */
     const uint8_t *exact;
     hao_swmd_key_index index;       /* built by the first request */
+    /* Companions (above), built with the index: per object, its host + 1 (0:
+     * none); per host, its first companion + 1; per companion, the next + 1.
+     * by_object then holds each companion's entry in the launch-published map;
+     * without by_object no object is a companion. */
+    uint32_t *host, *companions, *next;
     int index_state;                /* atomic: 0 none, 1 building, 2 built, 3 failed */
 } hao_swmd_admission;
 

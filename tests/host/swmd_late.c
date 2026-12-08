@@ -31,7 +31,9 @@
  *    good, and so is what names it; a cycle refused without waiting; witness
  *    arguments matched by conformance; many first requesters at once; an
  *    owner held inside its decision while others ask for the key and for a
- *    key that needs it. Foreign readiness observation (src/swmd_ready.h).
+ *    key that needs it. Companions: a host held while its tables are checked;
+ *    one refused; hosts whose companions name each other's host, asked for at
+ *    once. Foreign readiness observation (src/swmd_ready.h).
  * 6. Parameter packs: a pass held between the map's publication and each
  *    pack's settling (the record over two provisional packs answers nothing;
  *    its key words become Swift's packs one by one; both are Swift's when its
@@ -70,7 +72,7 @@ static void gate_wait_arrived(gate *g)
 }
 static void gate_open(gate *g) { pthread_mutex_lock(&g->m); g->open = 1; pthread_cond_broadcast(&g->c); pthread_mutex_unlock(&g->m); }
 
-#define SLOTS 32
+#define SLOTS 64
 #define WORDS 4
 /* A key: descriptor and argument words. Swift compares a pack argument by its
  * elements (metadata by identity, witness tables by conformance: the first
@@ -536,7 +538,8 @@ static void transitive_readiness(void)
 
 /* FG8B and FG12B: FG8's and FG12's constructor and type argument, another
  * conformance (records sharing the type index). */
-enum { FW, FG1, FG2, FG3, FG4, FG5, FG6, FG7, FC1, FC2, FG8, FG8B, FG12, FG12B, FG9, FG10, FG11, FN };
+enum { FW, FG1, FG2, FG3, FG4, FG5, FG6, FG7, FC1, FC2, FG8, FG8B, FG12, FG12B, FG9, FG10, FG11,
+       FH1, FP1, FP2, FP3, FH2, FP4, FH3, FP5, FP6, FN };   /* hosts and their companions (last: admitted by name below) */
 static hao_swmd_graph_object fobjects[FN];
 static hao_swmd_graph_ref fkeys[3 * FN];
 static hao_swmd_graph_relocation freloc[FN];
@@ -553,8 +556,10 @@ static hao_swmd_graph_view fview;
 static uintptr_t fconstructor(unsigned i) { return 0x1000 + 16 * i; }
 static uintptr_t fresolve(const hao_swmd_graph_ref *r)
 {
-    if (r->kind == HAO_SWMD_REF_OBJECT) return __atomic_load_n(&fready[r->index], __ATOMIC_ACQUIRE) == HAO_SWMD_ACCEPTED ?
-                                                   fvalues[r->index] : 0;
+    if (r->kind == HAO_SWMD_REF_OBJECT) {              /* as graph_reference */
+        uint8_t state = __atomic_load_n(&fready[r->index], __ATOMIC_ACQUIRE);
+        return state == HAO_SWMD_ACCEPTED || state == HAO_SWMD_PUBLISHING ? fvalues[r->index] : 0;
+    }
     return r->offset;
 }
 static unsigned fprepare(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
@@ -751,6 +756,88 @@ static void first_requests(void)
     void *a10, *b10, *g11;
     pthread_join(owner, &a10); pthread_join(waiter, &b10); pthread_join(dependent, &g11);
     assert(a10 == &fstorage[FG10] && b10 == a10 && g11 == &fstorage[FG11] && fprepared[FG10] == 1);
+    __atomic_store_n(&provider.miss, NULL, __ATOMIC_RELEASE);
+    provider.head = NULL;
+}
+
+/* Companions (src/swmd_admit.h): the host's owner sets their values before
+ * anyone has the host. FH1 hosts FP1 (key), FP2 (key; names FP1) and
+ * FP3 (key; names a type refused at its request). FP4 hosts with FH2 and names
+ * FH3; FP5 hosts with FH3 and names FH2: one of the two must give way, or two
+ * owners wait for each other. FP6: a companion over companion FP5's key. */
+static const void *companion(unsigned i)
+{
+    uintptr_t type = (uintptr_t)&fstorage[fkeys[3 * i + 1].index];
+    return hao_swmd_provider_find(&provider, HAO_SWMD_WITNESS, fconstructor(i), 1, &type);
+}
+static void *companion_after_host(void *i)
+{
+    const void *host = first_get((unsigned)(uintptr_t)i);   /* as an app thread does: the type, then its table */
+    if (host != &fstorage[(uintptr_t)i]) return NULL;
+    return (void *)companion((unsigned)(uintptr_t)i + 1);
+}
+static void companions(void)
+{
+    cache_reset();
+    memset(fready, 0, sizeof fready); memset(fwhy, 0, sizeof fwhy); memset(fvalues, 0, sizeof fvalues);
+    memset(fprepared, 0, sizeof fprepared); memset(fnot_ready, 0, sizeof fnot_ready);
+    for (unsigned i = 0; i < FN; i++) fobject(i, HAO_SWMD_GENERIC, -1, -1);
+    fobject(FP1, HAO_SWMD_WITNESS, FH1, -1);
+    fobject(FP2, HAO_SWMD_WITNESS, FH1, FP1);
+    fobject(FP3, HAO_SWMD_WITNESS, FH1, FG6);
+    fobject(FP4, HAO_SWMD_WITNESS, FH2, FH3);
+    fobject(FP5, HAO_SWMD_WITNESS, FH3, FH2);
+    fobject(FP6, HAO_SWMD_WITNESS, FP5, -1);
+    fobject(FG7, HAO_SWMD_GENERIC, -1, FP2);           /* names a companion: its host is asked for first */
+    fview = (hao_swmd_graph_view){.objects = fobjects, .keys = fkeys, .relocations = freloc};
+    /* As after launch: everything deferred, the companions' entries published empty. */
+    static hao_swmd_provider_entry entries[FN], *by_object[FN];
+    static hao_swmd_provider_map map;
+    unsigned used = 0;
+    memset(by_object, 0, sizeof by_object); memset(entries, 0, sizeof entries);
+    for (unsigned i = 0; i < FN; i++) {
+        fready[i] = HAO_SWMD_DEFERRED; fwhy[i] = GR_DEFERRED;
+        if (fobjects[i].family == HAO_SWMD_GENERIC) continue;
+        entries[used] = (hao_swmd_provider_entry){fconstructor(i), &frequests[3 * i + 1], NULL, fobjects[i].family, 1, 0, 0};
+        by_object[i] = &entries[used++];
+    }
+    map = (hao_swmd_provider_map){NULL, entries, used};
+    __atomic_store_n(&provider.head, &map, __ATOMIC_RELEASE);
+    fa = (hao_swmd_admission){.view = &fview, .n = FN, .provider = &provider, .by_object = by_object, .values = fvalues,
+                              .requests = frequests, .ready = fready, .why = fwhy, .guest_keys = fguest, .late = true,
+                              .prepare = fprepare, .shape = shape, .enroll = fenroll,
+                              .request = frequest, .normalize = fnormalize};
+    __atomic_store_n(&provider.miss, fhook, __ATOMIC_RELEASE);
+    fnot_ready[FG6] = true;
+    /* The host held before a companion is checked: no table answers yet, the
+     * host is not accepted, and a requester of the host waits. */
+    gate held; gate_init(&held); fhold[FP1] = &held;
+    pthread_t owner, other;
+    pthread_create(&owner, NULL, companion_after_host, (void *)(uintptr_t)FH1);
+    gate_wait_arrived(&held);
+    assert(fready[FH1] == HAO_SWMD_PUBLISHING && !companion(FP1) && !companion(FP2));
+    pthread_create(&other, NULL, companion_after_host, (void *)(uintptr_t)FH1);
+    wait_for_waiter();
+    gate_open(&held);
+    void *a, *b;
+    pthread_join(owner, &a); pthread_join(other, &b);
+    fhold[FP1] = NULL;
+    assert(a == &fstorage[FP1] && b == a && fprepared[FP1] == 1);
+    assert(fready[FH1] == HAO_SWMD_ACCEPTED && fready[FP2] == HAO_SWMD_ACCEPTED && companion(FP2) == &fstorage[FP2]);
+    /* A refused companion leaves its host and the others admitted. */
+    assert(fready[FP3] == HAO_SWMD_REFUSED && fwhy[FP3] == GR_DEPENDENCY && !companion(FP3));
+    assert(first_get(FG7) == &fstorage[FG7]);
+    /* Hosts whose companions name each other's host, asked for at once. */
+    gate_init(&start_line);
+    pthread_create(&owner, NULL, first_get_together, (void *)(uintptr_t)FH2);
+    pthread_create(&other, NULL, first_get_together, (void *)(uintptr_t)FH3);
+    gate_open(&start_line);
+    pthread_join(owner, &a); pthread_join(other, &b);
+    assert(a == &fstorage[FH2] && b == &fstorage[FH3]);
+    assert((fready[FP4] == HAO_SWMD_ACCEPTED) != (fready[FP5] == HAO_SWMD_ACCEPTED));
+    assert((companion(FP4) != NULL) == (fready[FP4] == HAO_SWMD_ACCEPTED) &&
+           (companion(FP5) != NULL) == (fready[FP5] == HAO_SWMD_ACCEPTED));
+    assert(fready[FP6] == fready[FP5] && (companion(FP6) != NULL) == (companion(FP5) != NULL));
     __atomic_store_n(&provider.miss, NULL, __ATOMIC_RELEASE);
     provider.head = NULL;
 }
@@ -1146,6 +1233,7 @@ int main(void)
     singleton_readiness();
     transitive_readiness();
     first_requests();
+    companions();
     foreign_readiness();
     packs();
     printf("swmd_late: generic keeps one object (app first, admission first, owner held before and after its lookup, "
@@ -1153,7 +1241,7 @@ int main(void)
            "repeated passes reuse, add, refuse and change no answer; singleton readiness cases; first requests: "
            "deferred at launch, one hook decision per key (object arguments, relocation dependency on the same "
            "thread, not ready refused for good with what names it, cycle, witness conformance, 8 requesters at once, "
-           "owner held in its decision); foreign uniquing observed; packs: held between publication and "
+           "owner held in its decision); companions set before their host is returned, refused alone, crossed hosts without a deadlock; foreign uniquing observed; packs: held between publication and "
            "settling (no answer, one then two words Swift's before the record is visible), an element losing "
            "registration never reaches the interner, owner before/after its lookup, witness-equivalent tables "
            "with distinct pack pointers (provider misses, Swift's key relation keeps one object)\n");

@@ -150,7 +150,7 @@ Swift cache hit never reaches it. The hook (`graph_miss`,
 arguments (cache offset, guest offset, or an admitted record's object), finds
 the record through a key index built at the first call, and decides it once:
 its objects' dependencies must be canonical (a witness or auxiliary object
-published at launch; a generic one asked of Swift without blocking, which its
+published at launch or with its host, below; a generic one asked of Swift without blocking, which its
 own owner's hook decides), its checks must pass now (arguments ready: fixed,
 singleton-complete, or foreign canonical), and the request's witness
 arguments must have the record's conformances. The index holds records by
@@ -161,7 +161,19 @@ to the owner, which makes it canonical as it does a catalog object; a refused
 one is never offered again and Swift builds the type. No lock is held across a
 Swift call, dependency requests never wait for a completion, and records on a
 reference cycle are refused, so the hook cannot make two owners wait for each
-other. A guest copy of imported C metadata is a ready argument only when
+other. 
+A witness or auxiliary record launch could not try, because a generic record its
+key names was not ready, is decided together with that record, its host. Nobody
+can ask for a key that holds the host's address before the host is returned, so
+its owner sets the values of these companions first (their provider entries
+are published at launch, empty) and no answer is ever replaced. A companion
+that is refused leaves the host admitted, and Swift builds that table. While it
+holds the host's key the owner may ask Swift for objects a companion names, so
+hosts are ordered together with what their companions name and a companion that
+would close a cycle is refused. A record keyed directly by a guest type that was
+not ready at launch has no host and stays refused.
+
+A guest copy of imported C metadata is a ready argument only when
 Swift's own uniquing, called by the app, answered that copy complete: hao
 observes the guest's `swift_getForeignTypeMetadata` answers (`src/objc.c`,
 `src/swmd_ready.c`) and never calls it itself. Region entries are found with

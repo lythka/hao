@@ -204,7 +204,9 @@ static bool graph_reference(graph_placement *p, unsigned owner, const hao_swmd_g
 {
     *guest=false;
     if (ref->kind==HAO_SWMD_REF_OBJECT) {
-        if (__atomic_load_n(&p->ready[ref->index],__ATOMIC_ACQUIRE)!=HAO_SWMD_ACCEPTED) return false;
+        /* Publishing: its own companions name it before anyone else can. */
+        uint8_t state=__atomic_load_n(&p->ready[ref->index],__ATOMIC_ACQUIRE);
+        if (state!=HAO_SWMD_ACCEPTED && state!=HAO_SWMD_PUBLISHING) return false;
         *value=p->values[ref->index];*guest=p->guest_keys[ref->index];return true;
     }
     if (ref->kind==HAO_SWMD_REF_LOCAL) {
@@ -770,6 +772,35 @@ static bool graph_refused(const char *what, unsigned record)
     else HAO_LOG(1,"swmd region: entry refused: %s\n",what);
     return false;
 }
+/* The entries of the witness and auxiliary records left for their hosts
+ * (swmd_admit.h, "Companions"), in a map published now, every value empty:
+ * BY_OBJECT then names them. NULL when there are none or no memory (they
+ * then stay unadmitted). */
+static hao_swmd_provider_entry **graph_companion_map(graph_placement *p, hao_swmd_provider_entry **by_object)
+{
+    unsigned n=p->view.header->base.records,count=0,used=0;
+    memset(by_object,0,n*sizeof *by_object);
+    for (unsigned i=0;i<n;i++)
+        count+=p->ready[i]==HAO_SWMD_DEFERRED && p->view.objects[i].family!=HAO_SWMD_GENERIC;
+    hao_swmd_provider_entry *entries=count?calloc(count,sizeof *entries):NULL;
+    hao_swmd_provider_map *map=count?calloc(1,sizeof *map):NULL;
+    if (!entries || !map) {free(entries);free(map);free(by_object);return NULL;}
+    for (unsigned i=0;i<n;i++) {
+        const hao_swmd_graph_object *o=&p->view.objects[i];
+        uintptr_t constructor;bool guest;
+        if (p->ready[i]!=HAO_SWMD_DEFERRED || o->family==HAO_SWMD_GENERIC ||
+            !graph_reference(p,i,&p->view.keys[o->key_start],&constructor,&guest)) continue;
+        entries[used++]=(hao_swmd_provider_entry){constructor,p->keys+o->key_start+1,NULL,
+                                                 o->family,o->key_count-1,o->types,i+1};
+    }
+    qsort(entries,used,sizeof *entries,graph_entry_order);
+    for (unsigned k=0;k<used;k++) {by_object[entries[k].reserved-1]=&entries[k];entries[k].reserved=0;}
+    map->entries=entries;map->count=used;
+    const hao_swmd_provider_map *head=__atomic_load_n(&p->provider->head,__ATOMIC_ACQUIRE);
+    do {map->next=head;} while (!__atomic_compare_exchange_n(&p->provider->head,&head,map,false,
+                                                            __ATOMIC_RELEASE,__ATOMIC_ACQUIRE));
+    return by_object;
+}
 static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_swmd_provider *provider, bool late,
                           unsigned *adopted)
 {
@@ -862,10 +893,11 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
     if (first_requests)
         /* A generic record launch admission tried for a witness or auxiliary
          * one and found an argument not yet ready (or never tried: something
-         * it names was refused) is decided at its first request instead. */
+         * it names was refused) is decided at its first request instead, and
+         * a witness or auxiliary one never tried with such a record. */
         for (unsigned i=0;i<n;i++)
-            if (p.view.objects[i].family==HAO_SWMD_GENERIC &&
-                ((p.ready[i]==HAO_SWMD_REFUSED && why[i]==GR_GUEST_TYPE) || p.ready[i]==HAO_SWMD_UNTRIED)) {
+            if ((p.view.objects[i].family==HAO_SWMD_GENERIC && p.ready[i]==HAO_SWMD_REFUSED && why[i]==GR_GUEST_TYPE) ||
+                (p.view.objects[i].family!=HAO_SWMD_PACK && p.ready[i]==HAO_SWMD_UNTRIED)) {
                 p.ready[i]=HAO_SWMD_DEFERRED;why[i]=GR_DEFERRED;deferred++;
             }
     if (late)
@@ -923,7 +955,7 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
             d->a=a;
             d->a.ctx=&d->p;d->a.view=&d->p.view;d->a.late=true;d->a.entries=NULL;d->a.map=NULL;d->a.object_of=NULL;
             d->a.request=graph_request;d->a.normalize=graph_normalize;d->a.exact=d->p.packed;
-            d->a.by_object=NULL;free(by_object);
+            d->a.by_object=graph_companion_map(&d->p,by_object);
             if (!kept) {free(p.entries);free(p.map);d->p.entries=NULL;d->p.map=NULL;}
             __atomic_store_n(&graph_ondemand,d,__ATOMIC_RELEASE);
             __atomic_store_n(&p.provider->miss,graph_miss,__ATOMIC_RELEASE);
