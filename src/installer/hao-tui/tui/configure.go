@@ -243,11 +243,17 @@ func (p *configurePage) about(m *UI, w int) []string {
 // no Mac chosen yet it is the image for the first Mac of the list, which Make installer starts with; the stack's heading
 // names the model.
 func (p *configurePage) gets(m *UI, w, h int) []string {
+	return imagePanel(m, m.shownMac(), nil, w, h)
+}
+
+// shownMac is the Mac whose image the pages beside the installer draw when none of their own is chosen: the one hao is
+// set up for, or the first of the list, which Make installer starts with.
+func (m *UI) shownMac() engine.Choice {
 	c, ok := m.forMac()
 	if !ok && len(m.make.macs) > 0 {
 		c = m.make.macs[0]
 	}
-	return imagePanel(m, c, w, h)
+	return c
 }
 
 // stripH is the stack's panel where the page has one column: its heading and the layers side by side in one row.
@@ -299,8 +305,9 @@ func workPair(l layout, h, bare, full int, a, b block) (out []string, bx, by int
 
 // imagePanel is the work band's right panel on the pages beside the installer: the image for Mac C as the stack's
 // component draws it before a job, by size where it was measured, W by H. Nothing in it can be chosen. A Mac whose image
-// has no layers to draw gets the list of its parts, as the first question shows it.
-func imagePanel(m *UI, c engine.Choice, w, h int) []string {
+// has no layers to draw gets the list of its parts, as the first question shows it. FOOT is under the stack where the
+// panel has room for both.
+func imagePanel(m *UI, c engine.Choice, foot []string, w, h int) []string {
 	im := m.o.Installer.Image(c.Model) // no IO
 	sc := scene{im: &im, ks: bricks(&im, nil), v: byOrder, at: -1, picture: true, spin: m.spin.View(), now: m.clock}
 	if im.sized() {
@@ -310,16 +317,19 @@ func imagePanel(m *UI, c engine.Choice, w, h int) []string {
 		sc.plate = plate{name: name, rest: line}
 	}
 	var st stack // at rest: every size at its value
-	rows, _ := st.render(surface(&m.look), sc, w-4, h-2)
+	if h-2-len(foot) < rowsH-2 {
+		foot = nil
+	}
+	rows, _ := st.render(surface(&m.look), sc, w-4, h-2-len(foot))
 	if sc.v == bySize && len(rows) <= 4 { // no room to scale: a row a layer where there is room for that
 		order := sc
 		order.v = byOrder
-		if more, _ := st.render(surface(&m.look), order, w-4, h-2); len(more) > 4 {
+		if more, _ := st.render(surface(&m.look), order, w-4, h-2-len(foot)); len(more) > 4 {
 			sc, rows = order, more
 		}
 	}
 	if len(rows) > 0 {
-		out, _ := stackPanel(&m.look, &st, sc, nil, w, h)
+		out, _ := stackPanel(&m.look, &st, sc, foot, w, h)
 		return out
 	}
 	on := surface(&m.look)

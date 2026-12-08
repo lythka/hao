@@ -2,10 +2,12 @@ package tui
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
@@ -185,7 +187,12 @@ func (p *updatePage) view(m *UI, h int) []string {
 func (p *updatePage) draw(m *UI, h int) ([]string, []hit) {
 	s, l := m.look.s, m.lay
 	facts, nx := factsBand(s, l, p.tiles(m)), p.next(m)
-	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), 10)
+	bare := 4 + len(p.rows.rows)
+	full := bare + 1 + len(p.about(m, l.w-4, false))
+	if p.rows.id() == rowRelease { // what it adds there fills the panel; the stack goes before it does not
+		full = bare
+	}
+	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), workLeast(l, h, nx.there(), bare, full))
 	if f == 0 {
 		facts = nil
 	}
@@ -195,9 +202,7 @@ func (p *updatePage) draw(m *UI, h int) ([]string, []hit) {
 		rows, stride = p.rows.fitted(s.OnSurface(), w-4, h, !m.inMenu, p.about(m, w-4, facts == nil))
 		return s.Panel("This release", "", append([]string{""}, rows...), w, h)
 	}
-	work, _, _ := pair(l, wk, left, func(w, h int) []string {
-		return s.Panel("What "+m.o.Version+" is made of", "", append([]string{""}, madeOf(m, surface(&m.look), w-4)...), w, h)
-	})
+	work, _, _ := workPair(l, wk, bare, full, left, func(w, h int) []string { return p.madeOf(m, w, h) })
 	var nb []string
 	if n > 0 {
 		nb = nx.band(s, l.w)
@@ -263,17 +268,24 @@ func (p *updatePage) about(m *UI, w int, facts bool) []string {
 	in := min(w, prose)
 	switch p.rows.id() {
 	case rowRelease:
-		if !facts {
-			return nil
+		// what the release says of itself beyond the four sources, which are with the stack
+		var more []engine.Row
+		for _, r := range t.Release() {
+			if !slices.ContainsFunc(engine.OriginNames[:], func(n string) bool { return strings.EqualFold(n, r.Label) }) && r.Label != "Release" {
+				more = append(more, r)
+			}
 		}
-		signed, whole := "no: hao could not check who made it", "not checked yet"
-		if t.Signed() {
-			signed = "yes, and the signature is right"
+		if facts {
+			signed, whole := "no: hao could not check who made it", "not checked yet"
+			if t.Signed() {
+				signed = "yes, and the signature is right"
+			}
+			if p.whole != "" {
+				whole = p.whole
+			}
+			more = append(more, engine.Row{Label: "Signed", Value: signed}, engine.Row{Label: "Whole", Value: whole})
 		}
-		if p.whole != "" {
-			whole = p.whole
-		}
-		return rows(on.s, []engine.Row{{Label: "Signed", Value: signed}, {Label: "Whole", Value: whole}}, in)
+		return rows(on.s, more, in)
 	case rowNewer:
 		switch {
 		case p.asking:
@@ -311,11 +323,39 @@ func (p *updatePage) about(m *UI, w int, facts bool) []string {
 	return words("Each with the software it covers and where its source is.", in, on.s.Base)
 }
 
-// madeOf is what the release is made of.
-//
-// The stack's place: the work band's right panel is to hold the stack of layers, drawn by the stack's component with the
-// same layer and source names as Make installer (it comes from the stack's owner at the merge). Until then it is the
-// release's own rows.
-func madeOf(m *UI, on *look, w int) []string {
-	return rows(on.s, m.o.Tools.Release(), w)
+// madeOf is the work band's right panel, W by H: what the release is made of. The image it makes, as the stack draws
+// it for the Mac hao is set up for, and under it the four sources with their versions.
+func (p *updatePage) madeOf(m *UI, w, h int) []string {
+	var foot []string
+	if rows := sourceRows(m, surface(&m.look), w-4); len(rows) > 0 {
+		foot = append([]string{""}, rows...)
+	}
+	return imagePanel(m, m.shownMac(), foot, w, h)
+}
+
+// sourceRows are the four sources, a row each: its colour, its name and its version as the release says it. None when the release names no version: the stack's own legend has the names.
+func sourceRows(m *UI, on *look, w int) []string {
+	versions := map[string]string{}
+	for _, r := range m.o.Tools.Release() {
+		versions[r.Label] = strings.TrimPrefix(r.Value, "macOS ")
+	}
+	names := engine.OriginNames[:len(on.theme.Origins)]
+	nameW := 0
+	for _, n := range names {
+		nameW = max(nameW, ansi.StringWidth(n))
+	}
+	var out []string
+	known := false
+	for i, n := range names {
+		known = known || versions[sentence(n)] != ""
+		row := strings.Repeat(" ", railW) + ink(on, on.theme.Origins[i]).Render(on.s.Glyphs.Swatch) + " " + on.s.Title.Render(cell(on.s.Glyphs, sentence(n), nameW, false))
+		if v := versions[sentence(n)]; v != "" && railW+2+nameW+2+ansi.StringWidth(v) <= w {
+			row += "  " + on.s.Muted.Render(v)
+		}
+		out = append(out, row)
+	}
+	if !known {
+		return nil
+	}
+	return out
 }
