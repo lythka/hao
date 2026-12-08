@@ -18,8 +18,8 @@
 #include <sys/mman.h>
 
 struct element { const char *key; const void *value; };
-struct map { uint64_t size; struct element e[16]; };
-static struct map the_map = {16, {{0, 0}}};
+struct map { uint64_t size; struct element e[61]; };
+static struct map the_map = {61, {{0, 0}}};
 struct data { uint32_t major, minor; const void *map; };
 __attribute__((used, visibility("default"))) struct data _swift_prespecializationsData = {1, 1, &the_map};
 
@@ -44,9 +44,8 @@ static uintptr_t image_base(const char *path)
         if (!strcmp(_dyld_get_image_name(i), path)) return (uintptr_t)_dyld_get_image_header(i);
     return 0;
 }
-static bool readable(void *ctx, uintptr_t address, size_t length)
+static bool allows(uintptr_t address, size_t length, vm_prot_t protection)
 {
-    (void)ctx;
     mach_vm_address_t start; mach_vm_size_t size = 0; natural_t depth = 0;
     vm_region_submap_short_info_data_64_t info; kern_return_t kr;
     for (;;) {
@@ -56,7 +55,13 @@ static bool readable(void *ctx, uintptr_t address, size_t length)
         if (kr != KERN_SUCCESS || !info.is_submap) break;
         depth++;
     }
-    return kr == KERN_SUCCESS && start <= address && length <= size - (address - start) && (info.protection & VM_PROT_READ);
+    return kr == KERN_SUCCESS && start <= address && length <= size - (address - start) && (info.protection & protection) == protection;
+}
+static bool readable(void *ctx, uintptr_t address, size_t length) { (void)ctx; return allows(address, length, VM_PROT_READ); }
+static bool writable(void *ctx, uintptr_t address, size_t length)
+{
+    (void)ctx;
+    return allows(address, length, VM_PROT_READ | VM_PROT_WRITE);
 }
 extern const void *swmd_class_point(void), *swmd_class_mode(void), *swmd_class_item(void);
 extern const void *swift_conformsToProtocol(const void *, const void *);
@@ -67,7 +72,7 @@ static unsigned key_arguments(int index, uintptr_t *out)
 {
     const void *hashable = dlsym(RTLD_DEFAULT, "$sSHMp");
     const void *point = swmd_class_point(), *mode = swmd_class_mode(), *item = swmd_class_item();
-    if (index == 0 || index == 3) { out[0] = (uintptr_t)point; return 1; }
+    if (index == 0 || index >= 3) { out[0] = (uintptr_t)point; return 1; }
     if (index == 1) { out[0] = (uintptr_t)mode; out[1] = (uintptr_t)swift_conformsToProtocol(mode, hashable); return 2; }
     out[0] = (uintptr_t)item; out[1] = (uintptr_t)point; out[2] = (uintptr_t)swift_conformsToProtocol(item, hashable);
     return 3;
@@ -86,7 +91,7 @@ __attribute__((constructor)) static void publish(void)
     FILE *f = fopen(path, "r");
     if (!f) { perror(path); exit(3); }
     hao_swmd_class_env env = {readable, static_class, NULL, (uintptr_t)dlsym(RTLD_DEFAULT, "_objc_empty_cache"),
-                              (uintptr_t)dlsym(RTLD_DEFAULT, "$sBoWV"), (uintptr_t)dlsym(RTLD_DEFAULT, "$sBOWV")};
+                              (uintptr_t)dlsym(RTLD_DEFAULT, "$sBoWV"), (uintptr_t)dlsym(RTLD_DEFAULT, "$sBOWV"), writable};
     char line[4096], expect[256] = "";
     uint8_t *block = NULL; size_t size = 0, before = 0; unsigned keys = 0; char name[1024] = "";
     while (fgets(line, sizeof line, f)) {

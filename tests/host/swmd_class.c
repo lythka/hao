@@ -1,9 +1,9 @@
 /* Prebuilt generic class instantiations (src/swmd_class.c) against the real
  * Swift runtime: _ContiguousArrayStorage<Point>, _SetStorage<Mode>,
- * _DictionaryStorage<Item, Point> and this library's Holder<Point> (a generic
- * class with a non-generic Swift superclass, a subclass and a conformance),
+ * _DictionaryStorage<Item, Point> this library's Fields<Point> (stored
+ * properties) and Holder<Point> (a generic class with a non-generic Swift superclass, a subclass and a conformance),
  * instantiated by libswiftCore itself. Instantiations of the kinds the checker
- * refuses (own stored properties, generic superclass, Objective-C ancestor,
+ * refuses (generic superclass, Objective-C ancestor,
  * resilient superclass, actor, root class) are refused with their reason.
  *
  *   test_swmd_class                 the checker accepts each instantiation as
@@ -37,7 +37,7 @@ typedef struct { const void *value; uintptr_t state; } response;
 typedef response __attribute__((swiftcall)) generic_fn(uintptr_t, const void *const *, const void *);
 extern const void *swmd_class_point(void), *swmd_class_mode(void), *swmd_class_item(void);
 extern int swmd_class_exercise(const void *, const void *, const void *);
-extern int swmd_class_holder(const void *);
+extern int swmd_class_holder(const void *), swmd_class_fields(const void *);
 extern int swmd_class_refused(const void **);
 extern char *swmd_class_mangled(const void *);
 extern const void *swift_conformsToProtocol(const void *, const void *);
@@ -110,12 +110,33 @@ static bool instantiate(record *r)
     return !m.state && m.value;
 }
 
-/* The record copied into new writable memory, its own pointers moved. */
-static uintptr_t copy_of(const record *r)
+/* The record copied into new writable memory, its own pointers moved. The
+ * ivar list Swift cloned (its own allocation) and its strings follow, as the
+ * producer lays a record out (R's extent grows by them). */
+static uintptr_t copy_of(record *r)
 {
     size_t size = r->before + r->after;
-    uint8_t *block = mmap(NULL, (size + 4095) & ~(size_t)4095, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    const uintptr_t *list = (const void *)((const uintptr_t *)(r->metadata + r->ro))[6];
+    size_t ivars = list ? 8 + (size_t)(uint32_t)list[0] * (list[0] >> 32) : 0, text = 0;
+    for (size_t i = 0; list && i < list[0] >> 32; i++)
+        for (unsigned k = 2; k < 4; k++) if (list[4 * i + k]) text += strlen((const char *)list[4 * i + k]) + 1;
+    size_t whole = size + ivars + ((text + 7) & ~(size_t)7);
+    uint8_t *block = mmap(NULL, (whole + 4095) & ~(size_t)4095, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     memcpy(block, (const void *)(r->metadata - r->before), size);
+    if (list) {
+        uintptr_t *own = (void *)(block + size);
+        char *at = (char *)block + size + ivars;
+        memcpy(own, list, ivars);
+        for (size_t i = 0; i < list[0] >> 32; i++) {
+            own[4 * i + 1] = (uintptr_t)block + (list[4 * i + 1] - (r->metadata - r->before));
+            for (unsigned k = 2; k < 4; k++) if (list[4 * i + k]) {
+                own[4 * i + k] = (uintptr_t)at;
+                at = stpcpy(at, (const char *)list[4 * i + k]) + 1;
+            }
+        }
+        *(uintptr_t *)(block + r->before + r->ro + 48) = (uintptr_t)own;
+        r->after += whole - size;
+    }
     uintptr_t from = r->metadata - r->before, to = (uintptr_t)block;
     for (size_t o = 0; o < size; o += 8) {
         uintptr_t v; memcpy(&v, block + o, 8);
@@ -169,8 +190,8 @@ static void mutants(const record *r, uintptr_t copy)
      * zero and a smaller in-range value pass every other check. */
     uintptr_t *ro = (uintptr_t *)(copy + r->ro);
     uintptr_t start = ro[0] >> 32;
-    CHECK(start >= 16 && start == (uint32_t)ro[1], "%s: RO instanceStart %lu, size %u", r->name, (unsigned long)start,
-          (uint32_t)ro[1]);
+    CHECK(start >= 16 && (d[9] ? start < (uint32_t)ro[1] : start == (uint32_t)ro[1]), "%s: RO instanceStart %lu, size %u",
+          r->name, (unsigned long)start, (uint32_t)ro[1]);
     struct { const char *what, *why; uintptr_t *at; uintptr_t value; } layout_cases[] = {
         {"RO instanceStart zero", "RO instance start", &ro[0], (uint32_t)ro[0]},
         {"RO instanceStart smaller", "RO instance start", &ro[0], (uint32_t)ro[0] | (start - 8) << 32},
@@ -190,7 +211,35 @@ static void mutants(const record *r, uintptr_t copy)
               why ? "refused for " : "accepted", why ? why : "");
         *layout_cases[i].at = saved;
     }
-    CHECK(check(r, copy, r->before, r->after - 8) != NULL, "%s: short extent accepted", r->name);
+    /* Stored properties: the field offset vector and each ivar entry. */
+    for (uint32_t i = 0; i < d[9]; i++) {
+        uintptr_t *ivar = (uintptr_t *)ro[6] + 1 + 4 * i;
+        char *name = (char *)ivar[1];
+        struct { const char *what; uintptr_t *at; uintptr_t value; } fields[] = {
+            {"field offset", &m[d[10] + i], m[d[10] + i] + 8}, {"ivar offset pointer", &ivar[0], ivar[0] + 8},
+            {"ivar name", &ivar[1], (uintptr_t)"other"}, {"ivar type", &ivar[2], ivar[2] ? 0 : ivar[1]},
+            {"ivar size", &ivar[3], ivar[3] + ((uintptr_t)8 << 32)}, {"ivar alignment", &ivar[3], ivar[3] ^ 1},
+            {"ivar alignment too large", &ivar[3], ivar[3] | 16}};
+        for (size_t k = 0; k < sizeof fields / sizeof *fields; k++) {
+            /* A field whose size an argument decides has the capture's alignment (swmd_class.h). */
+            if (!ivar[2] && !strcmp(fields[k].what, "ivar alignment")) continue;
+            uintptr_t saved = *fields[k].at;
+            *fields[k].at = fields[k].value;
+            CHECK(check(r, copy, r->before, r->after) != NULL, "%s: mutant '%s' of field %u accepted", r->name, fields[k].what, i);
+            *fields[k].at = saved;
+        }
+        CHECK(name && *name, "%s: field %u has no name", r->name, i);
+    }
+    if (d[9]) {
+        uintptr_t list = ro[6], count = *(uintptr_t *)list;
+        *(uintptr_t *)list = count - ((uintptr_t)1 << 32);
+        CHECK(check(r, copy, r->before, r->after) != NULL, "%s: shorter ivar list accepted", r->name);
+        *(uintptr_t *)list = count;
+        ro[6] = *(uintptr_t *)(r->metadata + r->ro + 48);       /* Swift's own list: not the record's */
+        CHECK(check(r, copy, r->before, r->after) != NULL, "%s: ivar list outside the record accepted", r->name);
+        ro[6] = list;
+    }
+    CHECK(d[9] || check(r, copy, r->before, r->after - 8) != NULL, "%s: short extent accepted", r->name);
     CHECK(check(r, copy, r->before + 8, r->after) != NULL, "%s: wrong address point accepted", r->name);
     hao_swmd_class_env e = env();
     CHECK(hao_swmd_class_check(copy, r->before, r->after, r->descriptor, (const uintptr_t *)r->arguments, r->keys - 1, &e) != NULL,
@@ -198,7 +247,7 @@ static void mutants(const record *r, uintptr_t copy)
     CHECK(!check(r, copy, r->before, r->after), "%s: a mutant was not restored", r->name);
 }
 
-enum { RECORDS = 4 };
+enum { RECORDS = 5, CHECKED = 7 };     /* the first RECORDS are also published and raced */
 static void records(record *out)
 {
     const void *hashable = dlsym(RTLD_DEFAULT, "$sSHMp");
@@ -210,6 +259,15 @@ static void records(record *out)
     out[2] = (record){.name = "_DictionaryStorage<Item, Point>", .descriptor_symbol = "$ss18_DictionaryStorageCMn",
                       .arguments = {item, point, swift_conformsToProtocol(item, hashable)}, .keys = 3};
     out[3] = (record){.name = "Holder<Point>", .descriptor_symbol = "$s9SwmdClass6HolderCMn", .arguments = {point}, .keys = 1};
+    out[4] = (record){.name = "Fields<Point>", .descriptor_symbol = "$s9SwmdClass6FieldsCMn", .arguments = {point}, .keys = 1};
+}
+/* More classes with stored properties. Fields: some before and after one whose
+ * layout is the argument's, an empty one. */
+static void stored(record *out)
+{
+    const void *point = swmd_class_point();
+    out[0] = (record){.name = "Stored<Point>", .descriptor_symbol = "$s9SwmdClass6StoredCMn", .arguments = {point}, .keys = 1};
+    out[1] = (record){.name = "Fields<Mode>", .descriptor_symbol = "$s9SwmdClass6FieldsCMn", .arguments = {swmd_class_mode()}, .keys = 1};
 }
 
 /* Instantiations of the kinds phase 1 refuses, as Swift built them: each must
@@ -217,16 +275,16 @@ static void records(record *out)
 static void refused(void)
 {
     static const char *const expect[][2] = {
-        {"Stored<Point>", "stored properties"}, {"DerivedGeneric<Point>", "superclass is not a plain symbolic reference"},
+        {"DerivedGeneric<Point>", "superclass is not a plain symbolic reference"},
         {"ObjCAncestor<Point>", "superclass is not a plain symbolic reference"},
-        {"ResilientAncestor<Point>", "class bounds depend on run time"}, {"GenericActor<Point>", "stored properties"},
+        {"ResilientAncestor<Point>", "class bounds depend on run time"}, {"GenericActor<Point>", "superclass name"},
         {"RootGeneric<Point>", "superclass name"},
     };
     const void *types[8];
     int n = swmd_class_refused(types);
-    CHECK(n == 6, "refused kinds: %d", n);
+    CHECK(n == 5, "refused kinds: %d", n);
     const void *point = swmd_class_point();
-    for (int i = 0; i < n && i < 6; i++) {
+    for (int i = 0; i < n && i < 5; i++) {
         record r = {.name = expect[i][0], .arguments = {point}, .keys = 1};
         r.metadata = (uintptr_t)types[i];
         r.descriptor = ((const uintptr_t *)types[i])[8];
@@ -283,7 +341,7 @@ static void *racer(void *arg)
 static void expected(const void **expect)
 {
     const char *e = getenv("SWMD_CLASS_EXPECT");
-    if (e) sscanf(e, "%p,%p,%p,%p", &expect[0], &expect[1], &expect[2], &expect[3]);
+    if (e) sscanf(e, "%p,%p,%p,%p,%p", &expect[0], &expect[1], &expect[2], &expect[3], &expect[4]);
 }
 static int race(void)
 {
@@ -303,7 +361,7 @@ static int race(void)
         const uintptr_t *m = one;
         CHECK(class_getSuperclass(c) == (Class)(void *)m[1], "%s: Objective-C superclass", racing[i].name);
         const char *name = class_getName(c);
-        static const char *const names[RECORDS] = {"ContiguousArrayStorage", "SetStorage", "DictionaryStorage", "Holder"};
+        static const char *const names[RECORDS] = {"ContiguousArrayStorage", "SetStorage", "DictionaryStorage", "Holder", "Fields"};
         CHECK(name && strstr(name, names[i]), "%s: Objective-C name %s", racing[i].name, name ? name : "(null)");
         SEL selector = i < 3 ? count : probe;
         CHECK(class_respondsToSelector(c, selector), "%s: no -%s", racing[i].name, sel_getName(selector));
@@ -329,13 +387,15 @@ int main(int argc, char **argv)
         const void *expect[RECORDS] = {0};
         expected(expect);
         int collections = swmd_class_exercise(expect[0], expect[1], expect[2]);
-        return (collections | swmd_class_holder(expect[3])) != 0;
+        return (collections | swmd_class_holder(expect[3]) | swmd_class_fields(expect[4])) != 0;
     }
-    record r[RECORDS]; records(r);
-    for (int i = 0; i < RECORDS; i++) {
+    record r[CHECKED]; records(r); stored(r + RECORDS);
+    for (int i = 0; i < CHECKED; i++) {
         if (!instantiate(&r[i])) continue;
         const char *why = check(&r[i], r[i].metadata, r[i].before, r[i].after);
-        CHECK(!why, "%s as Swift made it: %s", r[i].name, why);
+        /* Swift's own ivar list is a separate allocation: only a record's copy is one whole. */
+        if (i >= 4) CHECK(why && strstr(why, "ivar list is not in its record"), "%s as Swift made it: %s", r[i].name, why ? why : "accepted");
+        else CHECK(!why, "%s as Swift made it: %s", r[i].name, why);
         uintptr_t c = copy_of(&r[i]);
         why = check(&r[i], c, r[i].before, r[i].after);
         CHECK(!why, "%s copied: %s", r[i].name, why);

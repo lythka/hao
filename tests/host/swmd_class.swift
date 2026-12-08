@@ -3,8 +3,8 @@
 // ordinary run and a run where those instantiations are prebuilt records.
 // Also generic classes of this library: Holder<T> (no stored properties of its
 // own, a non-generic Swift superclass: a record the checker accepts, and a
-// Swift subclass of one instantiation), and the kinds it refuses: own stored
-// properties, a generic superclass, an Objective-C ancestor, a resilient
+// Swift subclass of one instantiation), Stored<T> and Fields<T> (stored properties), and
+// the kinds it refuses: a generic superclass, an Objective-C ancestor, a resilient
 // superclass, an actor, a root class.
 import Foundation
 
@@ -91,11 +91,21 @@ extension Holder: Tagged { public func tag() -> String { "holder<\(T.self)>" } }
 public final class SubOfRecord: Holder<Point> {
     public override func f() -> Int { 3 }
 }
-// Refused kinds.
+// Stored properties of its own.
+public struct Nothing { public init() {} }
+open class Fields<T>: SwmdBase {
+    public var first: UInt8 = 1
+    public var none = Nothing()
+    public var value: T?
+    public var flag = true
+    public var name = "n"
+    public override init() { value = nil; super.init() }
+}
 open class Stored<T>: SwmdBase {
     public var value: T?
     public override init() { value = nil; super.init() }
 }
+// Refused kinds.
 open class DerivedGeneric<T>: Holder<T> {}
 open class ObjCAncestor<T>: NSObject {}
 open class ResilientAncestor<T>: JSONDecoder, @unchecked Sendable {}
@@ -105,7 +115,7 @@ open class RootGeneric<T> { public init() {} }
 /// Instantiations requested in Swift (for the refused kinds, so the C side compares
 /// against what the runtime built).
 @_cdecl("swmd_class_refused") public func refusedKinds(_ out: UnsafeMutablePointer<UnsafeRawPointer>) -> Int32 {
-    let types: [AnyClass] = [Stored<Point>.self, DerivedGeneric<Point>.self, ObjCAncestor<Point>.self,
+    let types: [AnyClass] = [DerivedGeneric<Point>.self, ObjCAncestor<Point>.self,
                              ResilientAncestor<Point>.self, GenericActor<Point>.self, RootGeneric<Point>.self]
     for i in types.indices { out[i] = unsafeBitCast(types[i], to: UnsafeRawPointer.self) }
     return Int32(types.count)
@@ -159,5 +169,42 @@ open class RootGeneric<T> { public init() {} }
     make()
     check(weakHolder == nil && weakSub == nil && SwmdBase.deinits >= deinitsBefore + 2, "deinit")
     print("holder: \(failures == 0 ? "ok" : "\(failures) failures") \(name) \(String(reflecting: cls))")
+    return failures
+}
+
+/// The uses of Fields<Point> (stored properties), ordinary or on a published record: every field through
+/// its accessor, through the Objective-C view of its ivars, through Mirror, in a runtime subclass, and deinit.
+@_cdecl("swmd_class_fields") public func fieldsExercise(_ expect: UnsafeRawPointer?) -> Int32 {
+    var failures: Int32 = 0
+    func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); failures += 1 } }
+    let a = Fields<Point>(), b = Fields<Point>()
+    let cls: AnyClass = type(of: a)
+    if let expect { check(unsafeBitCast(cls, to: UnsafeRawPointer.self) == expect, "Fields<Point> is the record") }
+    a.value = Point(x: 7, y: 8); a.first = 200; a.flag = false; a.name = String(repeating: "long", count: 20)
+    check(a.value == Point(x: 7, y: 8) && a.first == 200 && !a.flag && a.name.count == 80, "fields written")
+    check(b.value == nil && b.first == 1 && b.flag && b.name == "n" && a.f() == 1, "another instance untouched")
+    var count: UInt32 = 0
+    let ivars = class_copyIvarList(cls, &count)
+    var names: [String] = []
+    for i in 0..<Int(count) {
+        names.append("\(String(cString: ivar_getName(ivars![i])!))@\(ivar_getOffset(ivars![i]))")
+    }
+    free(ivars)
+    check(count == 5 && class_getInstanceSize(cls) >= 40, "Objective-C ivars")
+    check(Mirror(reflecting: a).children.map { $0.label ?? "" } == ["first", "none", "value", "flag", "name"], "Mirror")
+    let sub: AnyClass? = objc_allocateClassPair(cls, "SwmdFieldsObserved", 0)
+    if let sub {
+        objc_registerClassPair(sub)
+        object_setClass(a, sub)
+        check(a.value == Point(x: 7, y: 8) && a.name.count == 80, "fields in a runtime subclass")
+        object_setClass(a, cls)
+        objc_disposeClassPair(sub)
+    } else { check(false, "runtime subclass") }
+    final class Token {}
+    weak var token: Token?
+    func hold() { let t = Token(); token = t; let f = Fields<Any>(); f.value = t; check(token != nil, "held") }
+    hold()
+    check(token == nil, "deinit releases fields")
+    print("fields: \(failures == 0 ? "ok" : "\(failures) failures") \(names.joined(separator: " ")) \(class_getInstanceSize(cls))")
     return failures
 }

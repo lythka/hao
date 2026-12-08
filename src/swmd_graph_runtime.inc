@@ -327,6 +327,11 @@ static bool graph_class_readable(void *ctx, uintptr_t address, size_t length)
     (void)ctx;
     return graph_memory(address,length,VM_PROT_READ);
 }
+static bool graph_class_writable(void *ctx, uintptr_t address, size_t length)
+{
+    (void)ctx;
+    return graph_memory(address,length,VM_PROT_READ|VM_PROT_WRITE);
+}
 static bool graph_class_static(void *ctx, uintptr_t metadata)
 {
     graph_placement *p=ctx;
@@ -350,7 +355,7 @@ static unsigned graph_class_shape(graph_placement *p, unsigned index, const uint
             !graph_fixed_guest_type(p->context,raw[i],p->late)) return GR_GUEST_TYPE;
     const uint8_t *begin=p->storage+o->data_offset;
     hao_swmd_class_env env={graph_class_readable,graph_class_static,p,s->empty_cache,s->native_witnesses,
-                            s->unknown_witnesses};
+                            s->unknown_witnesses,graph_class_writable};
     const char *why=hao_swmd_class_check((uintptr_t)(begin+o->address_point),o->address_point,
                                          o->data_size-o->address_point,p->keys[o->key_start],raw,o->key_count-1,&env);
     if (why) HAO_LOG(2,"swmd graph: class record %u refused: %s\n",index,why);

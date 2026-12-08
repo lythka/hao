@@ -307,9 +307,16 @@ pattern's metaclass and RO data), copied into writable memory and checked word
 by word against its descriptor, pattern and superclass before publication
 (`src/swmd_class.c`), including the instance layout Swift's completion
 computes (RO instanceStart and instance size, the metadata's instance size,
-alignment and address point); classes with stored properties of their own (actors
-among them), async or dynamic methods, run-time metadata initialization, a
-resilient, generic, Objective-C or missing superclass are refused. The
+alignment and address point). The stored properties of a class follow its
+superclass's: the field offset vector is recomputed from the sizes and
+alignments in the record's ivar list, whose names, types and offset pointers
+must be what Swift's completion writes when it clones the pattern's list. The
+field types' sizes are the capture's, as a value record's are (the entry is bound
+to the app and the cache). Completion also stores the offset of a field no
+argument moves into that field's global variable; registration does the same
+where the global differs. Classes with async or dynamic methods, run-time
+metadata initialization, a resilient, generic, Objective-C or missing superclass
+(actors among them) are refused. The
 superclass must be static metadata in an image the process loaded. The runtime
 symbols the check compares are resolved as one set by launch admission before
 the first-request hook is stored, never on a requesting thread (owners of
@@ -329,7 +336,7 @@ entry for that app and keep ordinary construction. `tests/host/swmd_class.sh`
 (arm64 and x86_64) checks the storage classes and a library generic class as
 Swift makes them, copies, mutants and each refused kind, then uses records
 registered and published through Swift's prespecialization hook: collections,
-bridging, casts, conformances, a Swift subclass of a record, an Objective-C
+bridging, casts, conformances, stored fields, a Swift subclass of a record, an Objective-C
 runtime subclass the object is moved to and back, `Mirror`, weak references
 and deinit, the same as an ordinary run. `swmd_real.c` builds a
 `_ContiguousArrayStorage` record as the producer writes one (local, cache and

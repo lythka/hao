@@ -46,7 +46,7 @@ const uint16_t *hao_swmd_class_generic_header(uintptr_t descriptor)
 
 typedef struct {
     uintptr_t descriptor, pattern, methods, overrides, canonical;
-    uint32_t flags, negative, positive, immediate, fields;
+    uint32_t flags, negative, positive, immediate, fields, vector;   /* vector: word of the first field's offset */
     uint32_t vtable_offset, vtable_size, override_count, canonical_count;
     unsigned params, keys;
 } class_layout;
@@ -66,6 +66,7 @@ static const char *layout_of(const hao_swmd_class_env *e, uintptr_t d, class_lay
         return "class bounds depend on run time";
     if (kind_flags & 3) return "class needs run-time metadata initialization";
     l->negative = u32(d + 24); l->positive = u32(d + 28); l->immediate = u32(d + 32); l->fields = u32(d + 36);
+    l->vector = u32(d + 40);
     if (l->negative < 2 || l->positive < HEADER || l->immediate > l->positive - HEADER ||
         l->negative + l->positive > MAX_WORDS) return "class bounds are smaller than its header";
     uintptr_t cursor = d + 44;
@@ -160,6 +161,65 @@ static const char *slot_of(const hao_swmd_class_env *e, uintptr_t cls, uintptr_t
     return "overridden method is not in the superclass chain";
 }
 
+/* The pattern's ivar list, which completion clones: one entry per field
+ * (offset pointer, name, type encoding, log2 alignment, size). */
+enum { IVAR_WORDS = 4 };
+static const char *pattern_ivars(const hao_swmd_class_env *e, const class_layout *l, uintptr_t ro_template, uintptr_t *list)
+{
+    *list = word(ro_template + 8 * RO_IVARS);
+    if (!can(e, *list, 8 + 8u * IVAR_WORDS * l->fields) || u32(*list) != 8 * IVAR_WORDS || u32(*list + 4) != l->fields)
+        return "class pattern ivar list differs from the descriptor";
+    return NULL;
+}
+static bool same_text(const hao_swmd_class_env *e, uintptr_t a, uintptr_t b)
+{
+    for (size_t i = 0; a && b && i < 4096; i++) {
+        if (((i == 0 || (a + i) % 4096 == 0) && !e->readable(e->ctx, a + i, 1)) ||
+            ((i == 0 || (b + i) % 4096 == 0) && !e->readable(e->ctx, b + i, 1))) return false;
+        char x = *(const char *)(a + i), y = *(const char *)(b + i);
+        if (x != y) return false;
+        if (!x) return true;
+    }
+    return false;
+}
+
+/* The stored properties, as completion lays them out after the superclass
+ * (initClassFieldOffsetVector, initGenericObjCClass): each entry of the record's
+ * own ivar list (at LIST, inside the record) has its field type's size and
+ * alignment, which as in a value record are the capture's; everything derived
+ * from them is recomputed. EXPECTED gets the field offset vector, *SIZE and
+ * *MASK the instance's. An entry keeps the pattern's name, its type encoding and
+ * alignment when its size is the pattern's, else no type; its offset pointer is
+ * its slot of the vector. A field the pattern gives a global offset variable is
+ * reached through it: one holding another value must be writable, for
+ * registration to set as completion does. */
+static const char *stored_properties(const hao_swmd_class_env *e, const class_layout *l, uintptr_t metadata,
+                                     uintptr_t list, uintptr_t pattern, uintptr_t *expected, uint64_t *size, uint64_t *mask)
+{
+    if (u32(list) != 8 * IVAR_WORDS || u32(list + 4) != l->fields) return "class ivar list differs from the descriptor";
+    for (uint32_t i = 0; i < l->fields; i++) {
+        uintptr_t own = list + 8 + 8u * IVAR_WORDS * i, from = pattern + 8 + 8u * IVAR_WORDS * i, global = word(from);
+        uint32_t log2 = u32(own + 24), bytes = u32(own + 28);
+        if (log2 > 4) return "ivar alignment is not a Swift type's";
+        uint64_t offset = 0, align = (1u << log2) - 1;
+        if (bytes) {                                   /* an empty field keeps offset 0 and takes no room */
+            offset = (*size + align) & ~align;
+            *size = offset + bytes;
+            if (align > *mask) *mask = align;
+        }
+        if (*size > UINT32_MAX) return "instance size overflows";
+        if (word(own) != metadata + 8u * (l->vector + i)) return "ivar offset pointer is not its field offset slot";
+        if (!same_text(e, word(own + 8), word(from + 8))) return "ivar name differs from its pattern";
+        if (bytes == u32(from + 28) ? log2 != u32(from + 24) || !same_text(e, word(own + 16), word(from + 16)) : word(own + 16) != 0)
+            return "ivar type or alignment differs from Swift's completion";
+        if (global && (global % 8 || !can(e, global, 8))) return "field offset global unreadable";
+        if (global && word(global) != offset && (!e->writable || !e->writable(e->ctx, global, 8)))
+            return "field offset global holds another offset and is not writable";
+        expected[l->vector + i] = offset;
+    }
+    return NULL;
+}
+
 const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after, uintptr_t descriptor,
                                  const uintptr_t *arguments, unsigned keys, const hao_swmd_class_env *e)
 {
@@ -168,7 +228,8 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
     if (why) return why;
     if (!(l.flags & 0x80) || !l.pattern) return "not a generic class";
     if (keys != l.keys) return "class key differs from its descriptor";
-    if (l.fields) return "class has stored properties of its own";
+    if (l.fields && (l.vector < HEADER || l.fields > l.positive || l.vector > l.positive - l.fields))
+        return "class field offsets outside its bounds";
     if (!can(e, l.pattern, 40)) return "class pattern unreadable";
     uint32_t pattern_flags = u32(l.pattern + 8);
     if (!(pattern_flags & 1) || (pattern_flags & 2)) return "class pattern has no extra data or trailing flags";
@@ -213,32 +274,40 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
     if (m[2] != e->empty_cache || m[3]) return "class method cache is not empty";
     if (m[4] != (ro | 2)) return "class data is not its RO data with the Swift bit";
     if ((uint32_t)m[5] != class_flags) return "class flags differ from its pattern";
-    /* Instance layout as Swift's completion computes it for a class with no
-     * stored properties of its own (initClassFieldOffsetVector, Metadata.cpp
-     * 4394-4497 of the pinned runtime): layout starts at the Swift
-     * superclass's instance size less its address point, or at the pattern's
-     * RO instanceStart when that is larger. That start is the RO instanceStart
-     * and, with no fields, the RO instance size; the metadata's instance size
-     * adds the address point (the pattern's instance prefix rounded up to the
-     * superclass's alignment, initializeClassMetadataFromPattern), and its
-     * alignment is the superclass's. */
+    /* Instance layout as Swift's completion computes it
+     * (initClassFieldOffsetVector, Metadata.cpp 4394-4497 of the pinned
+     * runtime): layout starts at the Swift superclass's instance size less its
+     * address point, or at the pattern's RO instanceStart when that is larger.
+     * That start is the RO instanceStart; the stored properties follow it, and
+     * where they end is the RO instance size. The metadata's instance size adds
+     * the address point (the pattern's instance prefix rounded up to the
+     * superclass's alignment, initializeClassMetadataFromPattern); its alignment
+     * is the largest of the superclass's and the fields'. */
     uint32_t super_size = (uint32_t)s[6], super_instance_point = (uint32_t)(s[5] >> 32);
     uint64_t align = (uint16_t)(s[6] >> 32);
     if (super_size < super_instance_point) return "superclass instance size is below its address point";
     uint64_t start = super_size - super_instance_point, template_start = TEMPLATE(ro_at, RO_FLAGS) >> 32;
     if (template_start > start) start = template_start;
     uint64_t instance_point = (8u * (uint64_t)u16(l.pattern + 30) + align) & ~align;
-    if ((m[5] >> 32) != instance_point || (uint32_t)m[6] != start + instance_point ||
+    uint64_t size = start;
+    uintptr_t expected[MAX_WORDS] = {0}, offsets[MAX_WORDS];
+    if (l.fields) {
+        uintptr_t list = word(ro + 8 * RO_IVARS), pattern_list, own = extra + 8u * extra_end;
+        if ((why = pattern_ivars(e, &l, tpl + 8u * (ro_at - extra_at), &pattern_list))) return why;
+        if (list % 8 || list < own || list - metadata > after || after - (list - metadata) < 8 + 8u * IVAR_WORDS * l.fields)
+            return "class ivar list is not in its record";
+        if ((why = stored_properties(e, &l, metadata, list, pattern_list, offsets, &size, &align))) return why;
+    }
+    if ((m[5] >> 32) != instance_point || (uint32_t)m[6] != size + instance_point ||
         (uint16_t)(m[6] >> 32) != align || (m[6] >> 48))
         return "instance size, alignment or address point differs from Swift's completion";
-    /* Supported now: exactly the superclass's (no own storage or prefix). */
-    if ((m[5] >> 32) != (s[5] >> 32) || m[6] != s[6]) return "instance size or alignment differs from the superclass";
+    /* Supported now: the superclass's address point (no own prefix). */
+    if ((m[5] >> 32) != (s[5] >> 32)) return "instance address point differs from the superclass";
     if (m[7] != (8u * ((uint64_t)l.negative + l.positive) | (uint64_t)(8u * l.negative) << 32))
         return "class size or address point differs from its bounds";
     if (m[8] != descriptor) return "class description differs from its key";
     if (m[9] != ivar_destroyer) return "ivar destroyer differs from its pattern";
     /* Members: the superclass's words, own vtable entries and overrides, key arguments. */
-    uintptr_t expected[MAX_WORDS];
     for (unsigned w = HEADER; w < l.positive; w++) expected[w] = w < super_positive ? s[w] : 0;
     for (uint32_t i = 0; i < l.vtable_size; i++) {
         uintptr_t md = l.methods + 8u * i;
@@ -259,6 +328,7 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
     unsigned argument = l.positive - l.immediate;
     if (argument + keys > l.positive || argument < HEADER) return "class key arguments outside its bounds";
     for (unsigned i = 0; i < keys; i++) expected[argument + i] = arguments[i];
+    for (uint32_t i = 0; i < l.fields; i++) expected[l.vector + i] = offsets[l.vector + i];
     for (unsigned w = HEADER; w < l.positive; w++) if (m[w] != expected[w]) return "class member word differs from Swift's";
     /* A key the compiler specialized has that object as its identity. */
     for (uint32_t i = 0; i < l.canonical_count; i++) {
@@ -272,16 +342,16 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
     if (mc[0] != word(s[0]) || mc[1] != s[0]) return "metaclass is not chained to the superclass's";
     if (mc[2] != e->empty_cache || mc[3]) return "metaclass method cache is not empty";
     if (mc[4] != meta_ro) return "metaclass data is not its RO data";
-    /* RO data: the pattern's, named lazily, no ivars, sized as the metadata. */
+    /* RO data: the pattern's, named lazily, its own ivars (above), sized as the metadata. */
     const uintptr_t *r = (const void *)ro, *mr = (const void *)meta_ro;
     if ((uint32_t)r[RO_FLAGS] != (uint32_t)TEMPLATE(ro_at, RO_FLAGS) || (r[RO_FLAGS] & 1))
         return "class RO flags differ from its pattern";
     /* Whole words: instanceStart and instance size as completion wrote them,
      * the reserved half as the pattern has it. */
     if ((r[RO_FLAGS] >> 32) != start) return "class RO instance start differs from Swift's completion";
-    if ((uint32_t)r[RO_SIZE] != start || (r[RO_SIZE] >> 32) != (TEMPLATE(ro_at, RO_SIZE) >> 32))
+    if ((uint32_t)r[RO_SIZE] != size || (r[RO_SIZE] >> 32) != (TEMPLATE(ro_at, RO_SIZE) >> 32))
         return "class RO instance size differs from Swift's completion";
-    if (r[RO_LAYOUT] || r[RO_NAME] || r[RO_IVARS] || r[RO_WEAK]) return "class RO data has a name, layout or ivars";
+    if (r[RO_LAYOUT] || r[RO_NAME] || (!l.fields && r[RO_IVARS]) || r[RO_WEAK]) return "class RO data has a name, layout or ivars";
     if (mr[RO_FLAGS] != TEMPLATE(meta_ro_at, RO_FLAGS) || mr[RO_SIZE] != TEMPLATE(meta_ro_at, RO_SIZE) ||
         !(mr[RO_FLAGS] & 1)) return "metaclass RO data differs from its pattern";
     if (mr[RO_LAYOUT] != metadata) return "metaclass RO data does not name its class";
@@ -308,5 +378,16 @@ const char *hao_swmd_class_register(uintptr_t metadata)
     Class cls = (Class)(void *)metadata;
     if (!metadata) return "no class record";
     Class registered = objc_readClassPair(cls, (const struct objc_image_info *)(const void *)&info);
-    return registered == cls ? NULL : "the Objective-C runtime refused the class";
+    if (registered != cls) return "the Objective-C runtime refused the class";
+    /* Completion's one effect outside the metadata: the global offset variable
+     * of each field whose offset no argument changes (checked above). */
+    uintptr_t descriptor = word(metadata + 64);
+    uint32_t fields = u32(descriptor + 36), vector = u32(descriptor + 40);
+    uintptr_t pattern = relative(descriptor + 48), extra = relative(pattern + 32);
+    uintptr_t list = fields ? word(extra + 8u * (u16(pattern + 24) - u16(pattern + 36)) + 8 * RO_IVARS) : 0;
+    for (uint32_t i = 0; i < fields; i++) {
+        uintptr_t *global = (uintptr_t *)word(list + 8 + 8u * IVAR_WORDS * i), offset = word(metadata + 8u * (vector + i));
+        if (global && __atomic_load_n(global, __ATOMIC_RELAXED) != offset) __atomic_store_n(global, offset, __ATOMIC_RELAXED);
+    }
+    return NULL;
 }

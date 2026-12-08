@@ -21,11 +21,15 @@
  *     vtable entries and overrides, then the key arguments;
  *   - the instance layout Swift's completion computes
  *     (initClassFieldOffsetVector): the metadata's instance size, alignment
- *     and address point, and the RO data's instanceStart and instance size
- *     (with no stored properties: the superclass's size, or the pattern's
- *     instanceStart when larger), every other RO half as the pattern has it.
- * Supported now: classes with no stored properties of their own (nothing for
- * the Objective-C runtime to slide), no async or coroutine vtable entries,
+ *     and address point, and the RO data's instanceStart and instance size,
+ *     every other RO half as the pattern has it;
+ *   - its stored properties laid out after the superclass's: the field offset
+ *     vector, recomputed from the sizes and alignments in the ivar list, which
+ *     follows the extra data in the record (Swift clones it from the pattern),
+ *     each entry's offset pointer its vector slot, names and types the
+ *     pattern's. The field types' sizes themselves are the capture's, as in a
+ *     value record (the entry is bound to the app and the cache).
+ * Supported now: no async or coroutine vtable entries,
  * no run-time metadata initialization, no resilient superclass, no packs or
  * value parameters, no compiler static specialization.
  *
@@ -47,6 +51,7 @@ typedef struct {
     uintptr_t empty_cache;             /* &_objc_empty_cache */
     uintptr_t native_witnesses;        /* &$sBoWV: value witnesses of a native Swift class */
     uintptr_t unknown_witnesses;       /* &$sBOWV: of a class that may have Objective-C ancestry */
+    bool (*writable)(void *ctx, uintptr_t address, size_t length);   /* optional: data registration may store to */
 } hao_swmd_class_env;
 
 /* A class descriptor (kind 16, generic): its generic header's counts. */
@@ -62,7 +67,8 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
  * Swift's own completion does for an instantiation it built before handing it
  * out (swift_instantiateObjCClass: objc_readClassPair). The class stays
  * unrealized and lazily named; the Objective-C runtime realizes it on first
- * use. Its superclass must already be registered (static metadata of a loaded
+ * use. Then stores each field offset that a global variable carries, where it
+ * differs, as completion does. Its superclass must already be registered (static metadata of a loaded
  * image). Takes the Objective-C runtime lock; runs no Swift or guest code.
  * Returns NULL when registered in place, else why not. */
 const char *hao_swmd_class_register(uintptr_t metadata);
