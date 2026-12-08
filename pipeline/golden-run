@@ -955,12 +955,26 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                 """A checked copy of ROW (lock.py stage) in this run's private folder, named as the row's file."""
                 out=rows_in/row;out.mkdir()
                 return lockrows['stage'](str(lock_of(row)),row,str(out/Path(lockrows['where'](str(lock_of(row)),row)).name))
-            command([share/KIT['python_dir']()/'bin/python3.12','-I',pipeline/'stages/build-efi.py',
-                     '--source',share/'oclp','--site',share/'site',
-                     '--target',target_path(recipe),
-                     '--revision',recipe['oclp'],'--opencore',checked_row(opencore_row),
-                     '--out',source/'esp','--record',record/'base-efi.json']
-                    +(['--reference',checked_row(reference_row)] if reference_row else []))
+            if os.environ.get('EFI_TREE'):
+                # EFI_TREE (the hao app, which makes the tree from the release's record without Python): the tree is
+                # checked against the efi_record row entry for entry, copied, and checked as copied (efi-record ready)
+                if not any((d/'efi_record').is_file() for d in (golden_lock,build_lock,common)):
+                    raise SystemExit('golden-run: EFI_TREE needs the input row efi_record (pipeline/efi-record make): '
+                                     'without it nothing says what the tree must be')
+                efi_record=runpy.run_path(str(pipeline/'efi-record'))
+                try:
+                    made=efi_record['ready'](os.environ['EFI_TREE'],checked_row('efi_record'),target_path(recipe),recipe['oclp'],
+                                             lockrows['rows'](str(lock_of(opencore_row)))[opencore_row][0],source/'esp')
+                except efi_record['Failed'] as e:
+                    raise SystemExit('golden-run: %s'%e)
+                write(record/'base-efi.json',made)
+            else:
+                command([share/KIT['python_dir']()/'bin/python3.12','-I',pipeline/'stages/build-efi.py',
+                         '--source',share/'oclp','--site',share/'site',
+                         '--target',target_path(recipe),
+                         '--revision',recipe['oclp'],'--opencore',checked_row(opencore_row),
+                         '--out',source/'esp','--record',record/'base-efi.json']
+                        +(['--reference',checked_row(reference_row)] if reference_row else []))
             shutil.rmtree(rows_in)
             if overlays:
                 state['overlays']=prepare_overlays(recipe,share,work,record,source,overlays,command);write(record/'build.json',state)

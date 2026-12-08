@@ -129,6 +129,12 @@ assembly whose `hardware` input disagrees with its target's patch sets is refuse
 target's is `"base": "qemu_reference"`, the `qemu_reference_efi` tree (OpenCore tested on OVMF, started from
 `EFI/BOOT/BOOTx64.efi`) with the pinned OpenCore release's binaries, not OCLP's iMac20,1 build (the 5K iMac's
 Apple-firmware boot layout, which non-Apple firmware cannot start). See [layout](layout.md#target-esp-base).
+
+`pipeline/efi-record make` records that tree for every model as data when a release is cut: each file by the archive
+member that has its bytes, and the files the builder wrote (`config.plist`, the USB maps) as content. The hao app
+makes the tree from the record without Python (`src/installer/hao-tui/work/efi`). With `EFI_TREE=/whole/path` in the
+environment and an input row `efi_record`, `golden-run` takes such a ready tree in place of running `build-efi.py`,
+after checking it entry for entry (path, mode, sha256) against the record, before and after copying it.
 `qemu_reference_efi` is made on the user's Mac by `pipeline/unpack/qemu-reference` from the rows `opencore_release`,
 `oclp_source`, `ocbinarydata_hfsplus` and `virtualsmc_release`, with the tracked `pipeline/unpack/qemu-reference.plist`
 (the tested config without a machine identity: opencore-generic makes one per image).
