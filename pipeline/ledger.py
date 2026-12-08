@@ -90,7 +90,8 @@ def build(setfile, target, build_name, root=os.path.join(TOP, 'patches'), layer_
     applied = [name for _, name, _ in patches['plan'](setfile, target, build_name, root=root, locks=None)]
     ledger = {}
     recipes = [(name, read_json(os.path.join(root, name, 'patch.json'))) for name in applied]
-    layered = [(f['path'], bool(f.get('tree')), name) for name, p in recipes for f in p.get('files', []) if f.get('layer')]
+    layered = [(f['path'], bool(f.get('tree')), name) for name, p in recipes for f in p.get('files', [])
+               if f.get('layer') in patches['BEFORE_RECIPES_LAYERS']]
     for name, p in recipes:
         for f in p.get('files', []):
             if f.get('layer'):                       # a layer before the recipes installs it: a base, not a write

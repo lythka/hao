@@ -125,6 +125,16 @@
     ]
    }
   ],
+  "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02": [
+   {
+    "chain": "two-origins",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-shared-cache-install"
+    ]
+   }
+  ],
   "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03": [
    {
     "chain": "dead-edits",
@@ -138,6 +148,16 @@
   "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04": [
    {
     "chain": "dead-edits",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-shared-cache-install"
+    ]
+   }
+  ],
+  "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05": [
+   {
+    "chain": "two-origins",
     "writers": [
      "apple",
      "golden-gate-userspace",

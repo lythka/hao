@@ -1391,9 +1391,10 @@ def target_step_problems(d, p):
 STEP_READS = os.path.join(TOP, 'pipeline', 'step-reads.json')
 STEP_ORDER = {'oclp-hook': 0, 'post': 1}       # layer 7 (recipes) before layer 9 (posts), each in set order
 BEFORE_RECIPES_LAYERS = ('golden-system', 'golden-finalize', 'boot-and-esp', 'hardware')
-# What may install a "files" entry with "layer": those, and hao create-installer (tools/hao/src/stick.py) for the USB
-# installer's own partitions.
-FILE_LAYERS = BEFORE_RECIPES_LAYERS + ('create-installer',)
+# What may install a "files" entry with "layer": those, golden-image after the last recipe ("posts"), the finish on the
+# Mac an image was written to ("finish", tools/hao/src/waydown.py), and hao create-installer for the USB installer's own
+# partitions ("create-installer", tools/hao/src/stick.py).
+FILE_LAYERS = BEFORE_RECIPES_LAYERS + ('posts', 'finish', 'create-installer')
 
 
 def step_reads_allow_problems(allow):
@@ -1459,7 +1460,7 @@ def step_reads_problems(sets=None, root=os.path.join(TOP, 'patches'), allow=STEP
                 have[e['path']] = (('before', e['path']), False)
         for n in order:                # files a layer before the recipes installs, declared by the recipe that owns them
             for f in patch(n).get('files') or []:
-                if isinstance(f, dict) and f.get('layer') and relative_path(f.get('path')):
+                if isinstance(f, dict) and f.get('layer') in BEFORE_RECIPES_LAYERS and relative_path(f.get('path')):
                     have.setdefault(f['path'], (n, bool(f.get('tree'))))
         retired = {}    # path -> the recipe whose step removed it
 
@@ -1846,7 +1847,7 @@ def file_problems(d, p):
                 o = f.get('origin') if isinstance(f.get('origin'), dict) else {}
                 if layer not in FILE_LAYERS or set(f) - {'path', 'origin', 'tree', 'install', 'layer'} or \
                         set(o) - {'kind', 'name', 'row', 'note'} or not str(o.get('note', '')).strip():
-                    bad.append('files: %s: "layer" (%s) says which layer before the recipes installs it; it goes with '
+                    bad.append('files: %s: "layer" (%s) says what installs it instead of the recipe; it goes with '
                                '{"path", "origin": {"kind", "row", "name", "note" (what it is for)}, "tree", "install"}'
                                % (f.get('path'), ', '.join(FILE_LAYERS)))
                 elif 'row' in o and not row_known(o['row']):
@@ -2018,8 +2019,8 @@ def explain(what=None, root=os.path.join(TOP, 'patches')):
             if origin.get('note'):
                 out.append('  note     %s' % origin['note'])
         if entry.get('layer'):
-            out.append('  install  by the %s layer, before any recipe%s' % (
-                entry['layer'], ': ' + install_text(entry['install']) if install_text(entry.get('install')) else ''))
+            out.append('  install  by the %s layer%s%s' % (
+                entry['layer'], ', before any recipe' if entry['layer'] in BEFORE_RECIPES_LAYERS else '',': ' + install_text(entry['install']) if install_text(entry.get('install')) else ''))
             out.append('  recipe   %s %s' % (name, digest[:12]))
             continue
         out.append('  install  %s' % (install_text(entry.get('install')) or 'default: ' + DEFAULT_INSTALL))

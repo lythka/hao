@@ -69,8 +69,9 @@ stubs is a `hao.embed-stub` spec (`embed-*.json`). `hybridsearchd-job.json` and 
 `windowserver-27-identity.json` are declared with their signing; WindowServer's signature takes the 27.x program's
 entitlements (`sign.entitlements_from`, as `resign_with_entitlements` reads them). Files the hook leaves
 `restricted` say so in their `install` flags. The engine applies none of the external ops (cache re-signing, image
-builds, stub embedding), so `tests/test_edits.py` proves those through the recipe's and the payload's own code. The Preboot copies of
-SystemVersion.plist (under the build's group folder) are not declared.
+builds, stub embedding), so `tests/test_edits.py` proves those through the recipe's and the payload's own code. The two cache files that are only
+re-signed (`.02`, `.05`) and the three Preboot copies of SystemVersion.plist (under the folder named by the volume group's
+UUID) are declared as files made on the target.
 
 The target step (`src/kc-hook.sh`, `src/install.py`) does only what the target makes: the two cryptex images with
 their cache repairs and stubs, the Rosetta cache alias, the Preboot SystemVersion.plist copies and the install record.
