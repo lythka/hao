@@ -60,6 +60,7 @@ func (o *Order) Make(t work.Target) func(*work.Run) error {
 }
 
 func (j *job) make() error {
+	j.keepLog()
 	if err := j.prepare(); err != nil {
 		return err
 	}
@@ -82,6 +83,20 @@ func (j *job) make() error {
 		}
 	}
 	return nil
+}
+
+// keepLog keeps the job's log for a report. Without it the installer is made all the same.
+func (j *job) keepLog() {
+	if j.Logs == "" {
+		return
+	}
+	head := map[string]any{"release": j.Release.Version, "commit": j.record.HaoCommit, "app": true}
+	l, err := work.NewLogFile(j.Logs, "create-installer", []string{j.record.Model, j.target.Disk + j.target.Image}, head)
+	if err != nil {
+		j.run.Log(work.Warn, "no log is kept: "+err.Error())
+		return
+	}
+	j.run.Keep(l)
 }
 
 // prepare is everything that can be refused before the downloads: the password is asked while the person is there.

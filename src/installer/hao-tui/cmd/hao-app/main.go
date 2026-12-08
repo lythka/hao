@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed" // the licences
 	"errors"
@@ -164,7 +165,8 @@ func (f *flags) app() (*app, error) {
 		_ = signed.Close()
 		return refuse(err)
 	}
-	h := installer.Hao{Top: top, Signed: signed, Python: python, Fetch: fetch.FromEnv(f.cache), Host: engine.System{}}
+	logs := cmp.Or(os.Getenv("HAO_LOGS"), filepath.Join(home, "Library", "Logs", "hao")) // where hao report looks (tools/hao/src/report.py)
+	h := installer.Hao{Top: top, Signed: signed, Python: python, Fetch: fetch.FromEnv(f.cache), Logs: logs, Host: engine.System{}}
 	mac := engine.ReadThisMac(context.Background(), h.Host, home)
 	m := newMaker(h, r, mac, f.image)
 	return &app{maker: m, tools: newTools(m, home), mac: mac, close: func() { _ = signed.Close() }}, nil

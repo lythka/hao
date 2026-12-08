@@ -28,6 +28,7 @@ type Hao struct {
 	Signed *trust.Release // its release, checked; the installer carries it
 	Python string         // the Python that runs hao's tools
 	Fetch  fetch.Options  // where downloads are kept and where they come from
+	Logs   string         // the folder hao's commands keep their logs in; empty: none is kept
 	Host   engine.Host
 }
 

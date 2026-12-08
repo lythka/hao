@@ -39,6 +39,7 @@ type Job struct {
 	dropped int
 	cleanup []undo
 	queued  *queue
+	keepers []Keeper
 
 	attended bool
 }
@@ -81,6 +82,12 @@ func begin(parent context.Context, plan Plan, fn func(*Run) error, tick <-chan t
 		j.err = err
 		j.put(Finished{Err: err, At: now()})
 		cancel(nil)
+		j.mu.Lock()
+		keepers := j.keepers
+		j.mu.Unlock()
+		for _, k := range keepers {
+			_ = guard(k.Close)
+		}
 		close(j.done)
 	}()
 	return j
@@ -137,10 +144,28 @@ func (j *Job) undoAll() error {
 	}
 }
 
+// Keeper gets every event of a job as it happens, in order, whoever reads the job. Event must not wait for anything. Close comes
+// after Finished and before the job is done.
+type Keeper interface {
+	Event(Event)
+	Close() error
+}
+
+// Keep gives every event from now on to K, and first the plan.
+func (r *Run) Keep(k Keeper) {
+	r.job.mu.Lock()
+	defer r.job.mu.Unlock()
+	k.Event(Began{Plan: r.job.plan, At: r.job.now()})
+	r.job.keepers = append(r.job.keepers, k)
+}
+
 // put adds E to what is delivered next. A newer Progress takes the place of an undelivered one of the same step.
 func (j *Job) put(e Event) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	for _, k := range j.keepers {
+		k.Event(e)
+	}
 	switch e := e.(type) {
 	case Progress:
 		if i, ok := j.latest[e.Step]; ok {
