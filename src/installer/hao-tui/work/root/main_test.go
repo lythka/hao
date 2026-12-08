@@ -66,6 +66,9 @@ func fakeSudo(dir string) {
 	case "nobody":
 		say("sudo: a password is required\n")
 		os.Exit(1)
+	case "broken": // asks and dies, every time
+		say(prompt + "\nsudo: PAM authentication error: System error\n")
+		os.Exit(1)
 	case "slow": // the first one gives up, as after passwd_timeout
 		if _, err := os.Stat(filepath.Join(dir, "gave-up")); err != nil {
 			say(prompt)

@@ -67,6 +67,7 @@ type recovery struct {
 	sums     [2]string
 	progress func(phase string, done, total int64)
 	log      func(string)
+	unsure   error  // why the image may still be attached
 	retained string // a folder that could not be cleared
 }
 
@@ -123,7 +124,7 @@ func plainPath(p string) error {
 
 // make reads the files of Q from IN, prepares the Recovery and gives it to OUT.
 func (r *recovery) make(ctx context.Context, q *recoveryRequest, in io.Reader, out func(io.Reader, int64) error) (err error) {
-	r.retained = ""
+	r.unsure, r.retained = nil, ""
 	defer func() { err = r.stop(ctx, err) }()
 	overlays, err := q.check()
 	if err != nil {
@@ -287,7 +288,8 @@ func (r *recovery) install(ctx context.Context, dir, image string, overlays int)
 	r.progress(phaseInstall, 0, 0)
 	attached := false
 	defer func() { // also when attach failed or was stopped: it may have attached the image before that
-		err = errors.Join(err, r.letGo(context.WithoutCancel(ctx), image, attached))
+		r.unsure = r.letGo(context.WithoutCancel(ctx), image, attached)
+		err = errors.Join(err, r.unsure)
 	}()
 	if _, err := r.run.Run(ctx, "hdiutil", "attach", "-nomount", "-plist", image); err != nil {
 		return err
@@ -321,12 +323,15 @@ func (r *recovery) install(ctx context.Context, dir, image string, overlays int)
 	if _, err := r.run.Run(ctx, "mount", "-t", "apfs", "-o", "nobrowse,nosuid,nodev,noexec", "/dev/"+system, mount); err != nil {
 		return err
 	}
-	devs, err := r.devices(ctx, image)
+	err = settled(ctx, sleep, func() error {
+		devs, err := r.devices(ctx, image)
+		if err == nil && (!slices.Contains(devs, system) || mountedAt(mount) != "/dev/"+system) {
+			err = errors.New("another disk took the place of the Recovery's image")
+		}
+		return err
+	})
 	if err != nil {
 		return err
-	}
-	if !slices.Contains(devs, system) || mountedAt(mount) != "/dev/"+system {
-		return errors.New("another disk took the place of the Recovery's image")
 	}
 	if err := r.livepatch(ctx, dir, mount, overlays); err != nil {
 		return err
@@ -433,6 +438,7 @@ func mountedAt(dir string) string {
 // the mounted system.
 func (r *recovery) clear(ctx context.Context, dir string) error {
 	info, err := r.attached(ctx)
+	err = errors.Join(err, r.unsure) // what hdiutil leaves out now does not make up for a detach that failed
 	for _, i := range info.List("images") {
 		if p := resolved(engine.AsDict(i).Str("image-path")); p == dir || strings.HasPrefix(p, dir+"/") {
 			err = errors.New(p + " is still attached")

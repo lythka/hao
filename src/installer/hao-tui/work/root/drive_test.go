@@ -303,6 +303,22 @@ func TestALayoutThatIsNotTheInstallersIsRefused(t *testing.T) {
 	}
 }
 
+// macOS can list the new partitions late. The drive is still known when it is ejected.
+func TestPartitionsThatAreListedLate(t *testing.T) {
+	m := newMac(t)
+	q, d, all := m.confirm(), m.drives(), m.parts
+	lists := 0
+	m.before = func(j string) {
+		if m.erased && j == "diskutil list -plist disk4" {
+			lists++
+			m.parts = all[:min(lists, len(all))]
+		}
+	}
+	_, err := d.erase(t.Context(), q)
+	must(t, err)
+	must(t, d.eject(t.Context()))
+}
+
 // /Volumes/HAO can be taken: then the volume is elsewhere, and that is where it is used.
 func TestAVolumeThatMountsElsewhereIsUsedThere(t *testing.T) {
 	m := newMac(t)

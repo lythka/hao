@@ -133,6 +133,9 @@ func (d *drives) erase(ctx context.Context, q *eraseRequest) (work.Volumes, erro
 	if err != nil {
 		return none, broken(ctx, "the erased USB drive could not be opened", err)
 	}
+	if d.made.id, err = engine.IdentityOf(ctx, d.run, q.Disk); err != nil { // now that every partition is listed
+		return none, broken(ctx, "the erased USB drive could not be read", err)
+	}
 	return vols, nil
 }
 

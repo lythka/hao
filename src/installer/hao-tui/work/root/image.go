@@ -21,11 +21,15 @@ func onImage(run runner, image string) *drives {
 }
 
 func notThisImage(ctx context.Context, run runner, q *eraseRequest, image string) string {
-	info, err := plistOf(ctx, run, "hdiutil", "info", "-plist")
+	// hdiutil can leave an image out of its list for a moment while others come and go
+	err := settled(ctx, sleep, func() error {
+		info, err := plistOf(ctx, run, "hdiutil", "info", "-plist")
+		if err == nil && !slices.Contains(devicesOf(info, image), q.Disk) {
+			err = errors.New("not listed")
+		}
+		return err
+	})
 	if err != nil {
-		return "macOS did not say which images are attached; try again"
-	}
-	if !slices.Contains(devicesOf(info, image), q.Disk) {
 		return "/dev/" + q.Disk + " is not the image file " + image
 	}
 	disk, err := plistOf(ctx, run, "diskutil", "info", "-plist", q.Disk)
@@ -91,11 +95,16 @@ func AttachImage(run *work.Run, image string, size int64) (work.Target, error) {
 
 // dropImage removes the unfinished IMAGE. One that was attached and is not any more was ejected: it is whole, and stays.
 func dropImage(ctx context.Context, run runner, image string, attached bool) error {
-	info, err := plistOf(ctx, run, "hdiutil", "info", "-plist")
-	if err != nil {
-		return err
+	var devs []string
+	for range 3 { // listed once is attached; left out once proves nothing
+		info, err := plistOf(ctx, run, "hdiutil", "info", "-plist")
+		if err != nil {
+			return err
+		}
+		if devs = devicesOf(info, image); len(devs) > 0 || sleep(ctx, settlePause) != nil {
+			break
+		}
 	}
-	devs := devicesOf(info, image)
 	if len(devs) == 0 && attached {
 		return nil
 	}

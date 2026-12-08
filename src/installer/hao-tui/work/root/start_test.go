@@ -38,6 +38,7 @@ func TestThePassword(t *testing.T) {
 		{name: "two lines", answers: []string{"correct\nhorse", password}, wrong: []string{"", "That is not a password of this Mac."}},
 		{name: "already allowed", mode: "allowed"},
 		{name: "no administrator", mode: "guest", answers: []string{password}, wrong: []string{""}, what: "this account may not erase a drive"},
+		{name: "sudo cannot ask", mode: "broken", answers: []string{password}, wrong: []string{""}, what: "hao could not become administrator"},
 		{name: "sudo refuses", mode: "nobody", what: "hao could not become administrator"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

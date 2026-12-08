@@ -44,6 +44,10 @@ func Start(run *work.Run, why string, files Files) (work.Privileged, error) {
 	return start(run, why, files, "/usr/bin/sudo", self)
 }
 
+// sudoTries is how often sudo may give up before it got an answer. A person can be away more than once; a sudo that cannot
+// ask at all would go on for ever.
+const sudoTries = 10
+
 func start(run *work.Run, why string, files Files, sudo, self string) (work.Privileged, error) {
 	// A crash of this process must not write its memory to a file while it holds the password.
 	var core unix.Rlimit
@@ -53,14 +57,17 @@ func start(run *work.Run, why string, files Files, sudo, self string) (work.Priv
 	}
 	var typed []byte // not yet taken by a sudo
 	defer func() { wipe(typed) }()
-	for {
+	for try := 1; ; try++ {
 		s, err := begin(sudo, self)
 		if err != nil {
 			return nil, notStarted("", err)
 		}
 		c, again, err := s.allow(run, why, &typed)
-		if again {
+		if again && try < sudoTries {
 			continue
+		}
+		if again {
+			err = notStarted(s.text(), nil)
 		}
 		if err != nil {
 			s.drop()
@@ -231,8 +238,9 @@ func (s *process) allow(run *work.Run, why string, typed *[]byte) (c *wire, agai
 			*typed, wrong = nil, "That password was not accepted."
 		case <-s.ended:
 			select {
-			case <-s.asks: // it asked and gave up at once
-				return nil, false, notStarted(s.text(), nil)
+			case <-s.asks: // it asked and gave up before this loop came round: the person is asked all the same
+				s.asks <- struct{}{}
+				continue
 			default:
 			}
 			return nil, false, refused(s.text())
