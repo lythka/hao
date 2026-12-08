@@ -652,6 +652,10 @@ static bool graph_request(void *ctx, unsigned i, uintptr_t *key)
     for (unsigned j=0;j<o->key_count;j++) {
         bool guest;
         if (!graph_reference(p,i,&p->view.keys[o->key_start+j],&key[j],&guest)) return false;
+        /* Swift is asked for it: a guest type whose initializer never ran would
+         * crash there (completeness is read from its empty singleton cache). */
+        if (j && j<=o->types && p->view.keys[o->key_start+j].kind==HAO_SWMD_REF_GUEST &&
+            !graph_fixed_guest_type(p->context,key[j],true)) return false;
     }
     return true;
 }

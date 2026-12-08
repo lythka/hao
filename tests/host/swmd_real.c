@@ -255,6 +255,7 @@ static volatile int race_go;
 static unsigned admitted_count;
 static void *admission_thread(void *unused) { (void)unused; admit_record(&admitted_count); return NULL; }
 static void first_prelude(void), first_admitted(void), first_cost(bool installed), region_scale(void);
+static void first_companion(void);
 static void first_class(unsigned version);
 static void class_order(const char *name, unsigned path, int mode);
 static void class_cold(const char *name, bool many);
@@ -656,6 +657,8 @@ static int run_case(const char *name)
             assert(fix_pair_late() == (const void *)pair_late);
         }
         fix_behaviour();
+    } else if (!strcmp(name, "first-companion")) {
+        first_companion();
     } else if (!strcmp(name, "first-native")) {
         first_prelude();
         fix_first_behaviour();
@@ -1042,6 +1045,52 @@ static uintptr_t value_of(unsigned object, unsigned *state, unsigned *why)
     uintptr_t v = 0;
     *state = swmd_real_prod_state(object, &v, why);
     return v;
+}
+
+/* A witness record: CONFORMANCE for object HOST, its table the conformance
+ * and, with NAMED >= 0, a word holding that object. */
+static unsigned add_witness_record(uintptr_t conformance, unsigned host, int named)
+{
+    unsigned i = B.n++, rstart = B.nrelocs, kstart = B.nkeys;
+    uint64_t *data = (uint64_t *)(B.data + B.ndata);
+    data[0] = data[1] = 0;
+    reloc(0, ref_to(conformance));
+    if (named >= 0) reloc(8, (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_OBJECT, .index = (uint32_t)named});
+    B.keys[B.nkeys++] = ref_to(conformance);
+    B.keys[B.nkeys++] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_OBJECT, .index = host};
+    B.objects[i] = (hao_swmd_graph_object){HAO_SWMD_WITNESS, kstart, 2, 0, rstart, B.nrelocs - rstart, B.ndata, 16, 0};
+    B.ndata += 16;
+    return i;
+}
+/* first-companion: witness records for Pair<Late4>, which is not ready at
+ * launch, decided with it at its first request. One names Pair<Late3>, whose
+ * argument's initializer never ran: asking Swift for that type would crash
+ * Swift (it reads the empty singleton cache), so it must not be asked. */
+static void first_companion(void)
+{
+    builder_init(8);
+    record_arg a = {(uintptr_t)singleton_address("$s8SwmdReal5Late4VMn"), -1};
+    unsigned host = add_record(fix_pair_late4t(), 1, &a, 1), state, why;
+    a = (record_arg){(uintptr_t)singleton_address("$s8SwmdReal5Late3VMn"), -1};
+    unsigned never = add_record(fix_pair_late3t(), 1, &a, 1);
+    uintptr_t c1 = (uintptr_t)symbol("$s8SwmdReal5Late7VAA6TaggedAAMc"), c2 = (uintptr_t)symbol("$s8SwmdReal6Late7TVAA6TaggedAAMc");
+    unsigned good = add_witness_record(c1, host, -1), bad = add_witness_record(c2, host, (int)never);
+    assert(install_built(3, NULL) == 0);
+    value_of(good, &state, &why);
+    assert(state == HAO_SWMD_DEFERRED);
+    fix_late4();
+    uintptr_t type = (uintptr_t)fix_pair_late4(), record = value_of(host, &state, &why);
+    assert(type == record && state == HAO_SWMD_ACCEPTED);
+    uintptr_t table = value_of(good, &state, &why);
+    assert(state == HAO_SWMD_ACCEPTED && *(const uintptr_t *)table == c1 &&
+           hao_swmd_provider_find(&hooked, HAO_SWMD_WITNESS, c1, 1, &type) == (const void *)table);
+    value_of(bad, &state, &why);
+    assert(state == HAO_SWMD_REFUSED && why == GR_DEPENDENCY && !hao_swmd_provider_find(&hooked, HAO_SWMD_WITNESS, c2, 1, &type));
+    /* The type it did not ask for is still its record's, once ready. */
+    fix_late3();
+    const void *got = fix_pair_late3();
+    assert(got == (const void *)value_of(never, &state, &why) && state == HAO_SWMD_ACCEPTED);
+    printf("first-companion: tables decided with their type; a type never initialized is not asked for\n");
 }
 
 /* first-class: a generic class record (_ContiguousArrayStorage<Plain3>, made
@@ -1781,6 +1830,8 @@ int main(int argc, char **argv)
     }
     /* A class record at its first request (version 3) and at launch (version 2). */
     static char class3_native[4096];
+    if ((rc = spawn(self, "first-companion", hook_path, out, sizeof out)))
+        return printf("FAIL swmd_real first-companion: %d\n%s", rc, out), 1;
     if ((rc = spawn(self, "first-class-native", NULL, class3_native, sizeof class3_native)))
         { fprintf(stderr, "swmd_real: case first-class-native failed (%d)\n%s", rc, class3_native); return 1; }
     static const char *const class_first[] = {"first-class", "first-class-launch"};
