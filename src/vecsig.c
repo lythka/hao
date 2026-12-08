@@ -129,10 +129,11 @@ static bool owner_matches(Class cls, const char *owner)
 const char *hao_vecmeth_enc(void *cls, uint64_t sel, const char *enc)
 {
     if (!enc || !sel) return enc;
-    /* A method list can hold a selector that is not one: an image's unfixed
-     * reference (seen in Mac Catalyst guest classes, e.g. 0x1400000214000003).
-     * Reading its name would fault while the class is registered; such a
-     * method keeps its encoding, as before this table existed. */
+    /* A method can carry a selector that is not one: a class the native
+     * runtime realized from unconverted class data (objc.c
+     * prepare_foreign_super now prevents the case that was seen, a Mac
+     * Catalyst cache class with 0x1400000214000003). Reading its name would
+     * fault while the class is registered; such a method keeps its encoding. */
     char first;
     if (sel >> 47 || !hao_read_guarded(sel, &first, 1)) return enc;
     const char *name = sel_getName((SEL)(uintptr_t)sel);

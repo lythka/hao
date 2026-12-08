@@ -8,6 +8,7 @@
 #include "hao/macho.h"
 #include "hao/aot.h"
 #include "hao/swmd.h"
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>

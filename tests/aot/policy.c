@@ -72,7 +72,7 @@ static void test_tiers(void)
     static const char *guarded[] = {"HAO_NO_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_JIT_HELPERS_ONLY", "HAO_NO_OBJC_RECORD", "HAO_VERBOSE",
                                     "HAO_CRASH_TRACE", "HAO_NX_STATS", "HAO_BRIDGE_STATS", "HAO_DIAG_TIME", "HAO_AOT_USE", NULL};
     static const char *test_only[] = {"HAO_LIBVAL_USER", "HAO_SIGRETURN_USER", "HAO_AOT_LIMIT_KB", "HAO_BRIDGE_ABORT",
-                                      "HAO_NO_JIT_MEMORY", "HAO_CODE_ALIAS", NULL};
+                                      "HAO_NO_JIT_MEMORY", "HAO_CODE_ALIAS", "HAO_STRICT", NULL};
     for (const char **s = open_only; *s; s++) {
         CHECK(hao_env_switch_allowed(*s, HAO_ENV_OPEN), "%s allowed when OPEN", *s);
         CHECK(!hao_env_switch_allowed(*s, HAO_ENV_GUARDED), "%s ignored when GUARDED", *s);
@@ -334,7 +334,8 @@ static uint64_t rlo[1] = {0x4000}, rhi[1] = {0x8000};
 /* the guest's code identity: a cdhash (20 bytes, the rest zero) of hash type 2 (SHA-256) */
 static uint8_t cdhash[HAO_AOT_ID_LEN] = {0xc0, 0xde, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
 
-/* A valid file: 3 blocks at code 16/32/48, one link from block 0 to block 2. */
+/* A valid file: 3 blocks at code 16/32/48, one link from block 0 to block 2, one literal (code 40, guest offset
+ * 0x4010) listed by the table at code 56 (code[8..15]). */
 static size_t build(uint8_t *f, hao_aot_expect *x)
 {
     hao_aot_hdr h;
@@ -358,6 +359,11 @@ static size_t build(uint8_t *f, hao_aot_expect *x)
     memset(code, 0x90, sizeof code);
     int32_t rel = 48 - (20 + 4);
     memcpy(code + 20, &rel, 4);
+    uint32_t lt[2] = {56, 1}, lit_at = 40;
+    uint64_t lit = 0x4010;
+    memcpy(code + 8, lt, 8);
+    memcpy(code + 40, &lit, 8);
+    memcpy(code + 56, &lit_at, 4);
     h.file_size = sizeof h + sizeof e + sizeof l + sizeof code;
     uint8_t *q = f + sizeof h;
     memcpy(q, e, sizeof e); q += sizeof e;
@@ -384,6 +390,15 @@ static bool view_in_bounds(const uint8_t *f, size_t n, const hao_aot_view *v, co
     if ((const uint8_t *)v->code < f || (const uint8_t *)v->code + h->code_size != f + n) return false;
     for (uint32_t k = 0; k < h->nblocks; k++)
         if (v->ents[k].code_off >= h->code_size || v->ents[k].guest_off >= x->vmsize || (v->ents[k].code_off & 15)) return false;
+    if (v->nlits && (v->lits < v->code || v->lits + 4ull * v->nlits > v->code + h->code_size)) return false;
+    for (uint32_t k = 0; k < v->nlits; k++) {
+        uint32_t at;
+        uint64_t g;
+        memcpy(&at, v->lits + 4 * k, 4);
+        if (at < 16 || at + 8ull > h->code_size) return false;
+        memcpy(&g, v->code + at, 8);
+        if (g >= x->vmsize) return false;
+    }
     return true;
 }
 
@@ -481,6 +496,30 @@ static void test_format(void)
     MUT("link site past the end", l->site = 62, 1, "outside the code area");
     MUT("link site in the base slot", l->site = 4, 1, "outside the code area");
     MUT("link rel32 changed", f[n - 64 + 20] ^= 4, 1, "does not reach");
+    {
+        /* the literal table (aot.h): code + 8 locates it */
+        n = build(f, &x);
+        uint8_t *c = f + n - 64;
+        CHECK(hao_aot_check(f, n, &x, &v, why, sizeof why) == 0 && v.nlits == 1 && v.lits == c + 56, "the literal table is in the view");
+        uint32_t *lt = (uint32_t *)(void *)(c + 8), *at = (uint32_t *)(void *)(c + 56);
+        uint64_t *lit = (uint64_t *)(void *)(c + 40);
+        MUT("literal table past the code", (c = f + n - 64, lt = (uint32_t *)(void *)(c + 8), lt[0] = 62), 1, "literal table");
+        MUT("literal table in the base slot", (c = f + n - 64, lt = (uint32_t *)(void *)(c + 8), lt[0] = 4), 1, "literal table");
+        MUT("literal count past the code", (c = f + n - 64, lt = (uint32_t *)(void *)(c + 8), lt[1] = 3), 1, "literal table");
+        MUT("literal count huge", (c = f + n - 64, lt = (uint32_t *)(void *)(c + 8), lt[1] = 0x40000000u), 1, "literal table");
+        MUT("literal unaligned", (c = f + n - 64, at = (uint32_t *)(void *)(c + 56), *at = 44), 1, "misplaced");
+        MUT("literal in the base slot", (c = f + n - 64, at = (uint32_t *)(void *)(c + 56), *at = 8), 1, "misplaced");
+        MUT("literal over its table", (c = f + n - 64, at = (uint32_t *)(void *)(c + 56), *at = 56), 1, "misplaced");
+        MUT("literal outside the code ranges", (c = f + n - 64, lit = (uint64_t *)(void *)(c + 40), *lit = 0x100), 1, "outside the image");
+        MUT("literal past the image", (c = f + n - 64, lit = (uint64_t *)(void *)(c + 40), *lit = 0xfffffffffffffffcull), 1,
+            "outside the image");
+        MUT("literal misaligned target", (c = f + n - 64, lit = (uint64_t *)(void *)(c + 40), *lit = 0x4012), 1, "outside the image");
+        n = build(f, &x);
+        c = f + n - 64;
+        memset(c + 8, 0, 8);
+        rehash(f, n);
+        CHECK(hao_aot_check(f, n, &x, &v, why, sizeof why) == 0 && v.nlits == 0 && !v.lits, "no literal table: accepted (%s)", why);
+    }
     n = build(f, &x);
     CHECK(hao_aot_check(f + 4, n - 4, &x, &v, why, sizeof why) != 0, "unaligned buffer rejected");
 
@@ -630,6 +669,17 @@ static void test_system_dirs(void)
     big[0] = '/';
     big[sizeof big - 1] = 0;
     CHECK(!hao_aot_dir_explicit(HAO_ENV_OPEN, big, &x, why, sizeof why), "over-long --cache refused");
+
+    /* region files: the live update first, then the Data folder, then the image's; every one a system folder */
+    hao_aot_dir r[HAO_SWMD_REGION_DIRS];
+    CHECK(hao_swmd_region_dirs(r) == 3 && !strcmp(r[0].path, HAO_AOT_SYS_LIVE_DIR) && !strcmp(r[1].path, HAO_AOT_SYS_DIR) &&
+          !strcmp(r[2].path, HAO_AOT_SYS_RO_DIR), "region files: live, Data, then the image's folder (%s, %s, %s)",
+          r[0].path, r[1].path, r[2].path);
+    CHECK(r[0].kind != HAO_AOT_USER && r[0].kind != HAO_AOT_EXPLICIT && hao_aot_dir_is_system(r[0].kind, r[0].path) &&
+          hao_aot_dir_is_system(r[1].kind, r[1].path) && hao_aot_dir_is_system(r[2].kind, r[2].path),
+          "region folders are checked as system folders");
+    CHECK(hao_aot_dir_is_system(HAO_AOT_EXPLICIT, HAO_AOT_SYS_LIVE_DIR), "HAO_CACHE naming the live region folder is a system one");
+    CHECK(!hao_aot_dir_is_system(HAO_AOT_EXPLICIT, "/Library/Apple/usr/lib"), "its parent is not");
 }
 
 /* The feature word from CPUID registers: the Macs in scope, Rosetta, and

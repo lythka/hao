@@ -64,6 +64,7 @@
  * HAO_TEST_SWITCHES build); no thunks without JIT memory.
  */
 #include "hao/runtime.h"
+#include "hao/gmap.h"
 #include "hao/code.h"
 #include "hao/bridge.h"
 #include "hao/swift_reverse.h"
@@ -1706,9 +1707,9 @@ bool hao_swiftmeta_interpose(const char *name, uint64_t *addr)
 
 static pthread_mutex_t dyn_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t st_kp, st_kp_bad, st_dyn_full, st_kp_slots, st_kp_slots_left;
-#define KP_DONE 4096
-static uint64_t kp_done[KP_DONE];
-static uint32_t n_kp_done;
+/* patterns walked: read without dyn_lock (every key path evaluation asks), published under it once the
+ * walk is done; a full map (about 49000 patterns) walks the rest at each evaluation */
+static hao_gmap kp_seen = HAO_GMAP_INIT(2, 1, 6, 16);
 
 void hao_swiftmeta_fork_child(void)
 {
@@ -1843,6 +1844,7 @@ static void kp_id_slot(hao_image *img, uint64_t p, uint32_t h)
 
 static void keypath_pattern(uint64_t pat)
 {
+    if (pat && hao_gmap_get1(&kp_seen, pat)) return;
     hao_image *img = pat ? hao_image_for_addr(pat) : NULL;
     if (!img || (pat & 3)) return;
     bool thunks = !hao_opt.no_swift_thunks;
@@ -1854,9 +1856,7 @@ static void keypath_pattern(uint64_t pat)
     if (!in_img(&w, p, end - p)) { st_kp_bad++; return; }
     hao_crit_enter();
     pthread_mutex_lock(&dyn_lock);
-    bool seen = false;
-    for (uint32_t k = 0; k < n_kp_done && !seen; k++) seen = kp_done[k] == pat;
-    if (!seen && n_kp_done < KP_DONE) kp_done[n_kp_done++] = pat;
+    bool seen = hao_gmap_get1(&kp_seen, pat) != NULL;
     if (!seen && img->dsc) {                             /* {once cache, generic environment, ...} */
         walk ws = {.img = img, .slot = kp_slot_cb, .sctx = img};
         generic_environment(&ws, rel_direct(&w, pat + 4));
@@ -1902,6 +1902,11 @@ static void keypath_pattern(uint64_t pat)
         if (p < end) p += 4;                             /* the intermediate component type */
     }
     if (!seen && thunks) st_kp++;
+    if (!seen) {
+        bool fresh;
+        uint64_t *slot = hao_gmap_claim1(&kp_seen, pat, &fresh);
+        if (slot && fresh) { slot[1] = 1; hao_gmap_publish1(&kp_seen, slot, pat); }
+    }
     pthread_mutex_unlock(&dyn_lock);
     hao_crit_leave();
 }

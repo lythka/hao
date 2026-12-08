@@ -159,7 +159,30 @@ int hao_aot_check(const void *buf, uint64_t size, const hao_aot_expect *x, hao_a
         memcpy(&rel, code + s, 4);
         if ((int64_t)s + 4 + rel != (int64_t)ents[links[k].target].code_off) REJ("link %u does not reach its block", k);
     }
-    if (v) { v->hdr = (const hao_aot_hdr *)buf; v->ents = ents; v->links = links; v->code = code; }
+    /* the literal table (aot.h): within the code after the base slot, its literals 8-aligned, increasing,
+     * before it, each holding the offset of an instruction in the image's code */
+    uint32_t lt[2];
+    memcpy(lt, code + 8, 8);
+    uint64_t lo = lt[0], nl = lt[1];
+    if (nl && (lo < 16 || lo > h.code_size || nl > (h.code_size - lo) / 4))
+        REJ("literal table at %#llx with %llu entries outside the code area", (unsigned long long)lo, (unsigned long long)nl);
+    for (uint64_t k = 0, prev = 0; k < nl; k++) {
+        uint32_t at;
+        memcpy(&at, code + lo + 4 * k, 4);
+        if (at < 16 || (at & 7) || (uint64_t)at + 8 > lo || (k && at <= prev))
+            REJ("literal %llu at %#x: misplaced", (unsigned long long)k, at);
+        prev = at;
+        uint64_t g;
+        memcpy(&g, code + at, 8);
+        bool in = false;
+        for (int r = 0; r < x->nranges && !in; r++) in = g >= x->range_lo[r] && g + 4 <= x->range_hi[r];
+        if ((g & 3) || g >= x->vmsize || !in) REJ("literal %llu: guest offset %#llx outside the image's code", (unsigned long long)k, (unsigned long long)g);
+    }
+    if (v) {
+        v->hdr = (const hao_aot_hdr *)buf; v->ents = ents; v->links = links; v->code = code;
+        v->lits = nl ? code + lo : NULL;
+        v->nlits = (uint32_t)nl;
+    }
     return 0;
 }
 
@@ -198,7 +221,8 @@ static const char *const diag_switches[] = {"HAO_VERBOSE", "HAO_CRASH_TRACE", "H
 static const char *const test_switches[] = {"HAO_LIBVAL_USER", "HAO_SIGRETURN_USER", "HAO_AOT_LIMIT_KB", "HAO_BRIDGE_ABORT",
                                             "HAO_NO_JIT_MEMORY", "HAO_AOT_MAPPED", "HAO_CODE_ALIAS", "HAO_FORK_NOEXEC", "HAO_AOT_LIST_DIR", "HAO_NATIVE_CPU_DIR", "HAO_ARM_APP_HOST", "HAO_CPU_FEATURES",
                                             "HAO_AOT_FREE_MB", "HAO_CRASH", "HAO_SWIFT_WALK_FACTS", "HAO_SWIFT_GUEST_FACTS",
-                                            "HAO_SWIFT_VALUE_STRICT", "HAO_SWIFT_VALUE_LIST", "HAO_DEFS_DIR", "HAO_OBJC_ENUM_HIDE", NULL};
+                                            "HAO_SWIFT_VALUE_STRICT", "HAO_SWIFT_VALUE_LIST", "HAO_DEFS_DIR", "HAO_OBJC_ENUM_HIDE",
+                                            "HAO_STRICT", NULL};
 
 static bool listed(const char *const *l, const char *name)
 {
@@ -334,7 +358,8 @@ static bool at_or_under(const char *p, const char *dir)
 bool hao_aot_dir_is_system(int kind, const char *canon)
 {
     if (kind == HAO_AOT_SYS || kind == HAO_AOT_SYS_RO) return true;
-    return canon && (at_or_under(canon, HAO_AOT_SYS_DIR) || at_or_under(canon, HAO_AOT_SYS_RO_DIR));
+    return canon && (at_or_under(canon, HAO_AOT_SYS_DIR) || at_or_under(canon, HAO_AOT_SYS_RO_DIR) ||
+                      at_or_under(canon, HAO_AOT_SYS_LIVE_DIR));
 }
 
 static bool pw_dir_ok(const char *d)
@@ -346,6 +371,17 @@ static bool pw_dir_ok(const char *d)
 }
 
 bool hao_aot_system_only;
+
+int hao_swmd_region_dirs(hao_aot_dir *out)
+{
+    static const char *const paths[HAO_SWMD_REGION_DIRS] = {HAO_AOT_SYS_LIVE_DIR, HAO_AOT_SYS_DIR, HAO_AOT_SYS_RO_DIR};
+    static const int kinds[HAO_SWMD_REGION_DIRS] = {HAO_AOT_SYS, HAO_AOT_SYS, HAO_AOT_SYS_RO};
+    for (int i = 0; i < HAO_SWMD_REGION_DIRS; i++) {
+        snprintf(out[i].path, sizeof out[i].path, "%s", paths[i]);
+        out[i].kind = kinds[i];
+    }
+    return HAO_SWMD_REGION_DIRS;
+}
 
 int hao_aot_dirs_for(int tier, uid_t euid, const char *pw_dir, const char *hao_cache, hao_aot_dir *out,
                      int *write_idx, char *why, size_t n)

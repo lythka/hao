@@ -18,6 +18,41 @@ guard CommandLine.arguments.count == 2,
       let test = dlsym(lib, "hao_test_switches"), test.load(as: Bool.self) else {
     print("svfieldops requires a TEST_SWITCHES runtime"); exit(2)
 }
+// The general predicate must not inherit a negative answer from the guest-only
+// predicate. Distinct generic instantiations must retain their own payloads and
+// XI counts; interleave a negative layout with positive ones on repeated calls.
+typealias SingleEnum = @convention(c) (UnsafeRawPointer, UnsafeMutablePointer<UnsafeRawPointer?>,
+    UnsafeMutablePointer<UInt32>) -> Int32
+let single = unsafeBitCast(dlsym(lib, "hao_sv_single_payload_enum")!, to: SingleEnum.self)
+let guestSingle = unsafeBitCast(dlsym(lib, "hao_sv_guest_single_payload_enum")!, to: SingleEnum.self)
+enum One<T> { case empty, payload(T) }
+enum TwoEmpty<T> { case first, second, payload(T) }
+func enumLayout<T, P>(_ type: T.Type, _ payload: P.Type, _ empty: UInt32) {
+    let metadata = unsafeBitCast(type, to: UnsafeRawPointer.self)
+    let expected = unsafeBitCast(payload, to: UnsafeRawPointer.self)
+    var found: UnsafeRawPointer?
+    var count: UInt32 = 0
+    precondition(guestSingle(metadata, &found, &count) == 0)
+    precondition(single(metadata, &found, &count) == 1 && found == expected && count == empty)
+}
+for _ in 0..<64 {
+    enumLayout(One<Item>.self, Item.self, 1)
+    enumLayout(TwoEmpty<Item>.self, Item.self, 2)
+    enumLayout(One<NSObject>.self, NSObject.self, 1)
+    var found: UnsafeRawPointer?
+    var count: UInt32 = 0
+    precondition(single(unsafeBitCast(One<Int>.self, to: UnsafeRawPointer.self), &found, &count) == 0)
+}
+
+// No type or value: no case, and the layout-facts check (HAO_SV_ENUM_CHECK) has nothing to compare.
+typealias FixedCase = @convention(c) (UnsafeRawPointer?, UnsafeRawPointer?, UnsafeMutableRawPointer) -> Int32
+let fixedCase = unsafeBitCast(dlsym(lib, "hao_sv_discover_fixed_enum_case")!, to: FixedCase.self)
+let fixedOut = UnsafeMutableRawPointer.allocate(byteCount: 512, alignment: 16)
+fixedOut.initializeMemory(as: UInt8.self, repeating: 0xa5, count: 512)
+precondition(fixedCase(nil, nil, fixedOut) == 0)
+precondition(fixedCase(unsafeBitCast(One<Item>.self, to: UnsafeRawPointer.self), nil, fixedOut) == 0)
+fixedOut.deallocate()
+
 let walk = unsafeBitCast(sym, to: Walk.self)
 let patches = UnsafeMutableRawPointer.allocate(byteCount: 8 * 40, alignment: 8)
 var calls = 0

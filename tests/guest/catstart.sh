@@ -1,6 +1,7 @@
 #!/bin/sh
-# A Mac Catalyst UIKit program starts (tests/guest/catstart.m): class registration of the iOSSupport guest
-# images must not read a method's selector reference that is not a selector (src/vecsig.c).
+# A Mac Catalyst UIKit program starts and messages ShareSheet's UIActivity and UIActivityViewController
+# (tests/guest/catstart.m): a superclass in a cache image read after its subclass's image keeps its own
+# methods (src/objc.c), and class registration reads no selector name that is not one (src/vecsig.c).
 # Built for arm64 (native reference) and arm64e (guest under the JIT, --interp and AOT); every run must
 # print what native prints.
 #   OUT=dir HAO=/abs/build/hao [T=60] tests/guest/catstart.sh

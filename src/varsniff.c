@@ -6,6 +6,7 @@
 #include "hao/opts.h"
 #include "hao/vafmt.h"
 #include <dlfcn.h>
+#include "hao/dlsym_once.h"
 #include <mach-o/loader.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -223,8 +224,8 @@ static int guest_format_types(uint64_t a, char *ty, int max, char *kind, bool he
     hao_image *im = hao_image_for_addr(a);
     if (!im) return -1;
     uint64_t end = hao_image_extent(im, a);
-    static uint64_t cfconst;
-    if (!cfconst) cfconst = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "__CFConstantStringClassReference");
+    /* a miss is kept while no loaded image exports it (a process without CoreFoundation) */
+    uint64_t cfconst = (uint64_t)(uintptr_t)HAO_DLSYM("__CFConstantStringClassReference");
     const uint64_t *w = (const uint64_t *)(uintptr_t)a;
     if (cfconst && a + 32 <= end && !(a & 7) && w[0] == cfconst) {
         /* constant CFString: isa, info (0x10 = UTF-16), chars, length */

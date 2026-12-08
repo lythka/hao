@@ -2,8 +2,8 @@
 # Definitions files (src/defs.c, hao/defs.h): boundary definitions installed as a file, without a new libhao.
 # Under the test switch HAO_DEFS_DIR=DIR (a TEST_SWITCHES build) definitions files come from DIR/base and DIR/update, the
 # user's own directories, under the system directories' mode, ACL and symlink rules.
-#   objc-enum: with HAO_OBJC_ENUM_HIDE=_MKUILabel (the compiled rows of that class left out) a guest's text
-#              alignment reaches _MKUILabel swapped (tests/guest/labelalign.m); a definitions file holding the two rows makes
+#   objc-enum: with HAO_OBJC_ENUM_HIDE=_MKUILabel,NSTextField (the compiled rows of _MKUILabel and of the NSTextField
+#              it inherits from left out) a guest's text alignment reaches _MKUILabel swapped (tests/guest/labelalign.m); a definitions file holding the two rows makes
 #              it equal to native arm64 again, under JIT, --interp and AOT.
 #   walk:      a definitions file's SAME row for InlineArray<2, Int> (tests/guest/svfacts.swift) with a require of the loaded
 #              libswiftCore's LC_UUID and the live layout passes the value as native does, under JIT, --interp and
@@ -52,13 +52,13 @@ timeout -s KILL "$T" "$HAO" --aot --cache "$OUT/aot" "$OUT/labelalign.arm64e" >"
 timeout -s KILL "$T" "$OUT/labelalign.arm64" >"$OUT/native.out" 2>/dev/null || fail=1
 grep -q missing "$OUT/native.out" && { echo "a class is missing: the test no longer measures this"; fail=1; }
 cat >"$OUT/enum.txt" <<'E'
-# the compiled table's _MKUILabel rows (src/objc.c)
+# the compiled table's _MKUILabel rows (src/enumabi_gen.inc)
 objc-enum _MKUILabel textAlignment 0 1
 objc-enum _MKUILabel setTextAlignment: 2 1	# a tab, a comment
 E
 D=$(defsdir enum)
 mkdefs "$D/update/$B-1.haodefs" "$B" 1 "$OUT/enum.txt"
-export HAO_OBJC_ENUM_HIDE=_MKUILabel
+export HAO_OBJC_ENUM_HIDE=_MKUILabel,NSTextField
 for mode in jit interp aot; do
     case $mode in
     jit) set -- env HAO_NO_AOT=1 "$HAO" ;;
@@ -303,7 +303,7 @@ cp "$C/$B-7.haodefs" "$C/.$B-7.haodefs.part"
 "$HAO" --defs-check --no-owner-check "$C/.$B-7.haodefs.part" >"$C/part.out" 2>&1; rc=$?
 [ $rc = 0 ] && grep -q 'accepted' "$C/part.out"; result "defs-check temporary name" $? "rc=$rc"
 D=$(defsdir names); mkdefs "$D/update/$B-3.haodefs" "$B" 2 "$OUT/enum.txt"; cp "$D/update/$B-3.haodefs" "$D/update/.$B-4.haodefs.part"
-HAO_OBJC_ENUM_HIDE=_MKUILabel HAO_DEFS_DIR=$D HAO_NO_AOT=1 timeout -s KILL "$T" "$HAO" "$OUT/labelalign.arm64e" >"$C/names.out" 2>"$C/names.err"
+HAO_OBJC_ENUM_HIDE=_MKUILabel,NSTextField HAO_DEFS_DIR=$D HAO_NO_AOT=1 timeout -s KILL "$T" "$HAO" "$OUT/labelalign.arm64e" >"$C/names.out" 2>"$C/names.err"
 cmp -s "$OUT/hidden.jit.out" "$C/names.out" && [ "$(grep -c 'definitions file' "$C/names.err")" = 1 ] &&
     grep -q "definitions file $D/update/$B-3.haodefs refused: its header names $B-2.haodefs" "$C/names.err"
 result "directory name disagrees with header" $?

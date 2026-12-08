@@ -56,4 +56,23 @@ snapshot("child")
 for caller in 1...17000 { call(false, UInt64(caller) * 4) }
 snapshot("full")
 snapshot("after-full")
+// Enum layout facts: one record per type, then answers from it (Enum.c).
+typealias SingleEnum = @convention(c) (UnsafeRawPointer, UnsafeMutablePointer<UnsafeRawPointer?>,
+    UnsafeMutablePointer<UInt32>) -> Int32
+enum One<T> { case empty, payload(T) }
+let enumReport = unsafeBitCast(dlsym(lib, "hao_sv_enum_facts_report")!, to: Report.self)
+let single = unsafeBitCast(dlsym(lib, "hao_sv_single_payload_enum")!, to: SingleEnum.self)
+func enumSnapshot(_ name: String) {
+    let file = fopen(CommandLine.arguments[2] + "/" + name, "w")!
+    enumReport(file); fclose(file)
+}
+enumSnapshot("enum-before")
+let one = unsafeBitCast(One<NSObject>.self, to: UnsafeRawPointer.self)
+for _ in 0..<3 {
+    var found: UnsafeRawPointer?
+    var count: UInt32 = 0
+    precondition(single(one, &found, &count) == 1 && count == 1)
+}
+enumSnapshot("enum-facts")
+enumSnapshot("enum-after")
 print("svroutes: PASS counters exercised")

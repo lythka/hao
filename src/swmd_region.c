@@ -30,7 +30,7 @@ bool hao_swmd_region_check(const void *region, size_t size)
      * header value can wrap a sum around (review of fe686802). */
     if (!region || size < sizeof *h || size > HAO_SWMD_REGION_MAX || (uintptr_t)region % 8) return false;
     if (memcmp(h->magic, HAO_SWMD_REGION_MAGIC, 8) || h->version != HAO_SWMD_REGION_VERSION ||
-        h->record_version != HAO_SWMD_REGION_RECORD_VERSION || h->header_size != sizeof *h ||
+        (h->record_version != HAO_SWMD_REGION_RECORD_VERSION && h->record_version != HAO_SWMD_REGION_RECORD_VERSION_PACKS) || h->header_size != sizeof *h ||
         h->layout != HAO_SWMD_REGION_LAYOUT || h->size != size || h->images_offset != sizeof *h)
         return false;
     if (h->images > (size - sizeof *h) / 16) return false;

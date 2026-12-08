@@ -11,9 +11,21 @@ final class C { let n: Int; init(_ n: Int) { self.n = n } }
 struct G { var n: Int; var c: C? }
 struct K { var a: Int; var b: String }
 enum E { case a(Int), b(C), c }
+final class Box { let f: (Int) -> Int; init(_ f: @escaping (Int) -> Int) { self.f = f } }
 
 @_semantics("optimize.sil.specialize.generic.never") @inline(never)
 func copied<T>(_ v: T) -> T { let w = v; return w }
+
+// a lazy sequence behind an existential: native libswiftCore witnesses call the guest's closure per element
+@inline(never) func erased<S: Sequence<Int>>(_ s: S) -> any Sequence<Int> { s }
+@inline(never) func total(_ s: any Sequence<Int>) -> Int { var a = 0; for x in s { a &+= x }; return a }
+struct Key: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+struct Rec: Codable { var someKey: Int; var otherKey: Int }
 
 @inline(never) func opt(_ i: Int) -> C?? { i % 3 == 0 ? .none : i % 3 == 1 ? .some(nil) : .some(.some(C(i))) }
 
@@ -69,6 +81,31 @@ func ns(_ t0: UInt64, _ t1: UInt64, _ n: Int) -> String { String(format: "%.1f",
         shape("keypath") { let k = K(a: 2, b: "x"); var acc = 0; for i in 0..<n { let p = (i & 1) == 0 ? \K.a : \K.b.count; acc += k[keyPath: p] }; return acc }
         // a native View modifier on a guest-built view (no rendering)
         shape("modifier") { var acc = 0; for i in 0..<n { let v = Text("v").padding(CGFloat(i & 3)); acc += MemoryLayout.size(ofValue: v) & 1 + 1 }; return acc }
+        // Swift closures guest code made, called by native code (src/jit.c closure_value): per element of a
+        // lazy map behind an existential, per key of a JSON decode with a custom key strategy
+        shape("lazyclosure") { total(erased((0..<n).lazy.map { $0 & 7 })) }
+        shape("jsonclosure") {
+            let d = JSONDecoder()
+            d.keyDecodingStrategy = .custom { keys in Key(stringValue: keys.last!.stringValue == "a" ? "someKey" : "otherKey")! }
+            let data = Data(#"{"a": 1, "b": 2}"#.utf8)
+            var acc = 0
+            for _ in 0..<n / 16 { acc &+= (try! d.decode(Rec.self, from: data)).otherKey }
+            return acc
+        }
+        // the same closures called by guest code through their entries
+        shape("guestclosure") {
+            let fs: [(Int) -> Int] = [{ $0 &+ 1 }, { $0 &* 3 }, { $0 ^ 5 }]
+            var acc = 0
+            for i in 0..<n { acc &+= fs[i % 3](i) }
+            return acc
+        }
+        // a guest object holding a closure, retained and released by the native runtime (both see it as an argument)
+        shape("boxretain") {
+            let b = Box { $0 + 1 }
+            var acc = 0
+            for i in 0..<n { let u = Unmanaged.passUnretained(b).retain(); acc += u.takeUnretainedValue().f(i & 1); u.release() }
+            return acc
+        }
         // String interpolation and comparison
         shape("string") { var acc = 0; for i in 0..<n { let s = "v\(i & 255)-\(i % 7)"; acc += s.utf8.count + (s < "v5" ? 1 : 0) }; return acc }
     }

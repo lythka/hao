@@ -143,6 +143,7 @@ static void opts_init(const char *flags, const char *argv_flags)
     hao_opts_parse(&hao_opt, environ, flags, bp, getpid() == 1, t);
     if (argv_flags) cli_flags(argv_flags, t);
     hao_code_alias_mode = hao_opt.code_alias;   /* hao/code.h: before any image loads */
+    hao_strict_init();   /* hao/runtime.h: its atexit handler first, so it runs last (a test build only) */
     if (hao_opt.ignored[0]) {
         char list[sizeof hao_opt.ignored];
         snprintf(list, sizeof list, "%s", hao_opt.ignored);

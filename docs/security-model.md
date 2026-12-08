@@ -407,9 +407,17 @@ never for a release image. It also reads the test switches
 requires library validation, `HAO_SIGRETURN_USER`, `HAO_AOT_LIMIT_KB`,
 `HAO_BRIDGE_ABORT`, `HAO_NO_JIT_MEMORY`, `HAO_CODE_ALIAS`, `HAO_FORK_NOEXEC`, `HAO_AOT_LIST_DIR`,
 `HAO_AOT_FREE_MB`, `HAO_CRASH`, `HAO_CPU_FEATURES`, `HAO_ARM_APP_HOST`, `HAO_SWIFT_WALK_FACTS`,
-`HAO_SWIFT_GUEST_FACTS`) from an open
+`HAO_SWIFT_GUEST_FACTS`, `HAO_STRICT`) from an open
 process's environment, and the bridging and signal bring-up knobs as boot
-arguments. `HAO_DISTRUST_ENV=1|2` is read by every build: it can only lower a
+arguments. `HAO_STRICT=1` (or an absolute file path) makes each report hao
+otherwise continues past a strict failure: an uncertified Swift value or
+call-map row passed as found, the first call of a route inferred from guest
+code (UNKNOWN), or a mismatch `HAO_BRIDGE_CHECK=1` finds. Each is printed as
+before, then once per kind, key and reason as
+`hao-strict v1 kind=KIND process="NAME" key="KEY" reason="REASON"` (with a
+path, also appended to that file with the pid and the guest's path), and a
+process that ends through `exit()` ends with status 86. A build without
+`HAO_TEST_SWITCHES` names the switch as ignored and has no strict code. `HAO_DISTRUST_ENV=1|2` is read by every build: it can only lower a
 process to the guarded or set-ID rules.
 
 With `hao_crash=1`, root processes log to `/private/var/log/hao/console.log`
@@ -453,10 +461,20 @@ in memory with no write permission, pass its own header, bounds and hash
 checks, and list only native images present in that cache with those UUIDs.
 Each entry is bound to one app build (UUID, cdhash) and goes through graph
 validation and admission (`src/swmd_graph.c`, `src/swmd_admit.c`).
-The guest records themselves come from `<cache UUID>.region` in the system AOT
-directories (the same ownership checks as other AOT files), mapped read-only,
-whose header must name the loaded cache; a region inside the cache family is
-used only when no such file exists.
+The guest records themselves come from `<cache UUID>.region`, mapped
+read-only, whose header must name the loaded cache. The file is looked for in
+`/Library/Apple/usr/lib/hao/aot` (a live update), `/private/var/db/hao`, then
+the image's `/usr/lib/hao/aot`; the first valid one wins, so a copy installed
+after the image was built is not hidden by the image's own. Each folder gets
+the ownership checks of the system AOT directories (root-owned, no group or
+other write, no write ACL on any component). The first folder is on the Data
+volume but under `/Library/Apple`, which SIP covers and which App Sandbox and
+the `system.sb` profiles allow reading; sandboxed programs cannot read
+`/private/var/db/hao`, and fall through to the next folder. A region inside
+the cache family is used only when no such file exists. Admission after launch, while the app's
+threads run, publishes only generic records registered through Swift's
+generic metadata cache; witness tables and auxiliary objects are published
+only before the app's code runs (docs/swift-metadata.md).
 
 The runtime opens a UUID.aot9 container and its independently installed
 32-byte SHA-256 pin from /usr/lib/hao/aot through the system cache directory

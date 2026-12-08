@@ -174,6 +174,7 @@ static uint64_t st_sites, st_sites_unaligned, st_link_skips;   /* chainable exit
 static uint64_t st_fused;             /* instructions folded into the one before them (constant chains) */
 static uint64_t st_fused_calls;       /* BLs to import stubs emitted as fused calls (t_bl_import) */
 static uint64_t st_cached_tests;      /* adjacent null/tag tests emitted without an intermediate exit */
+static uint64_t st_closure_values;    /* Swift function values made through a literal (closure_value) */
 static uint64_t st_fl_exits, st_fl_unsaved;   /* direct exits reached with NZCV in EFLAGS / of those, left unsaved */
 static uint64_t st_rc_hits, st_rc_fills, st_rc_copies;   /* guest register reads from a host register / loads kept / MOVs */
 static int jit_disabled_native;       /* HAO_JIT_HELPERS_ONLY=1: every insn via helper */
@@ -744,6 +745,7 @@ static void rmap_add(const void *code, uint64_t pc)
 
 #define RC_SLOTS 6                      /* host registers of the guest register cache (rc_host) */
 
+#define CLOSURE_LITS (MAX_BLOCK_INSNS / 4)   /* each takes ADRP, ADD, MOV and PACIA */
 typedef struct {
     xbuf b;
     uint64_t pc;
@@ -794,6 +796,11 @@ typedef struct {
      * host offset loc_rel, or -1 (memory only) */
     int8_t *loc_map;
     size_t loc_rel;
+    /* Swift function values the block makes (closure_value): the rel32 of each load, then (after the block's
+     * code, closure_pool) its literal's offset in b; the guest function, with bit 0 set when the literal
+     * still holds its address because it had no Swift entry yet */
+    struct closure_lit { uint32_t at, lit; uint64_t guest; } lits[CLOSURE_LITS];
+    int nlits;
 } tctx;
 #define ST(x) do { if (!t->dry) x++; } while (0)
 
@@ -1590,6 +1597,93 @@ static bool t_movewide(tctx *t, uint32_t i)
     return true;
 }
 
+/*
+ * Swift function values. A Swift function value that guest code makes (a
+ * closure's function, a partial-apply forwarder, a reabstraction thunk) is
+ * signed for its function type: the IA or IB key with a constant
+ * discriminator and no address diversity, so its code is
+ *   ADRP Xd, f@PAGE; ADD Xd, Xd, f@PAGEOFF (or ADR Xd, f; NOP);
+ *   MOV Xm, #disc; PACIA Xd, Xm
+ * (swift-6.4.0 lib/IRGen/GenPointerAuth.cpp, PointerAuthSchema for Swift
+ * function types; C function pointers are signed with discriminator 0,
+ * block invokes and runtime fields with their address). Native Swift code
+ * calls such a value wherever guest code left it: a closure context, an
+ * enum or generic payload passed by address, an indirect result. Through
+ * the guest address each of those calls is an NX fault; so guest code gets
+ * the function's Swift entry (hao_swift_thunk_for, one per function) in its
+ * place, and guest code that calls the value reaches the function through
+ * the dispatcher (hao_guest_of_entry) and the alias it leaves.
+ *
+ * The value is loaded from a literal after the block's code (closure_pool),
+ * so the code has one length whatever the literal holds: the entry when the
+ * function has one already, else the guest address until closure_patch
+ * writes the entry it makes outside jit_lock (no thunk is made under it:
+ * thunk_lock is taken before jit_lock, and writers open no W^X write inside
+ * another). Either value is right at every moment. An AOT blob's literals
+ * hold image offsets, listed for the loader (aot.h). Off with
+ * HAO_NO_SWIFT_THUNKS (the literals keep the guest address).
+ */
+
+/* Is f the start of a function of the block's own image? Pure (hao_jit_locate). */
+static bool closure_fstart(const hao_image *im, uint64_t f)
+{
+    if (!im || !im->nfstarts || f < im->fstarts[0] || f > im->fstarts[im->nfstarts - 1]) return false;
+    size_t lo = 0, hi = im->nfstarts;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (im->fstarts[mid] < f) lo = mid + 1; else hi = mid;
+    }
+    if (lo == im->nfstarts || im->fstarts[lo] != f) return false;
+    /* A nonzero PAC discriminator is also legal for C code. Require the
+     * target's own Swift symbol; stripped targets retain the fault path. */
+    const char *name = NULL;
+    uint64_t address = 0;
+    return hao_image_closest_symbol(im, f, &name, &address) && address == f &&
+           name && name[0] == '$' && (name[1] == 's' || name[1] == 'S');
+}
+
+/* Instructions k.. (after the address run into rd): an optional NOP, then MOVZ/MOVN Xm, #nonzero and
+ * PACIA/PACIB Xd, Xm: the address is signed as a Swift function value */
+static bool closure_signed(const tctx *t, int k, unsigned rd)
+{
+    if (k < t->n && t->insns[k] == 0xD503201F) k++;                 /* NOP (ADR from a relaxed ADRP+ADD) */
+    if (k + 1 >= t->n) return false;
+    uint32_t m = t->insns[k], p = t->insns[k + 1];
+    unsigned opc = BITS(m, 30, 29), rm = BITS(m, 4, 0);
+    if ((m & 0x1F800000) != 0x12800000 || (opc != 0 && opc != 2) || rm == rd || rm == 31) return false;
+    if (!BIT(m, 31) && BITS(m, 22, 21) >= 2) return false;
+    if (opc == 2 && !BITS(m, 20, 5)) return false;                   /* discriminator 0: a C function pointer */
+    return (p & 0xFFFFF800) == 0xDAC10000 && BITS(p, 4, 0) == rd && BITS(p, 9, 5) == rm;
+}
+
+static uint64_t closure_peek(uint64_t guest);
+
+/* reg = the Swift function value for guest function f, from a literal of this block */
+static void closure_value(tctx *t, int reg, uint64_t f)
+{
+    x_mov_ld(&t->b, 8, reg, xm(XRIP, 0));
+    t->lits[t->nlits++] = (struct closure_lit){(uint32_t)(xb_len(&t->b) - 4), 0, f};
+}
+
+/* After the block's code: its literals, 8-aligned */
+static void closure_pool(tctx *t)
+{
+    while (xb_len(&t->b) & 7) x_int3(&t->b);
+    for (int k = 0; k < t->nlits; k++) {
+        struct closure_lit *l = &t->lits[k];
+        l->lit = (uint32_t)xb_len(&t->b);
+        x_patch32(&t->b, l->at, l->lit);
+        uint64_t v = l->guest;
+        if (t->pic) v -= t->base;
+        else if (!t->dry) {
+            ST(st_closure_values);
+            uint64_t e = closure_peek(l->guest);
+            if (e) v = e; else if (!hao_opt.no_swift_thunks) l->guest |= 1;
+        }
+        xb_u64(&t->b, v);
+    }
+}
+
 static bool t_adr(tctx *t, uint32_t i, uint64_t pc)
 {
     unsigned rd = BITS(i, 4, 0);
@@ -1604,7 +1698,11 @@ static bool t_adr(tctx *t, uint32_t i, uint64_t pc)
         }
     }
     int d = rc_dst(t, rd, RAX, false);
-    gaddr(t, d, v);
+    if (!t->mapped_text && (!BIT(i, 31) || t->skip) && t->nlits < CLOSURE_LITS && closure_signed(t, t->idx + 1 + t->skip, rd) &&
+        closure_fstart(t->im, v))
+        closure_value(t, d, v);
+    else
+        gaddr(t, d, v);
     stx(t, rd, d, false);
     return true;
 }
@@ -5501,6 +5599,7 @@ static void emit_block(tctx *t, uint64_t pc, const uint32_t *insns, int n)
     }
     t->rc_tick = 0;
     rc_reset(t);
+    t->nlits = 0;
     int k;
     for (k = 0; k < n; k++) {
         t->idx = k;
@@ -5513,6 +5612,7 @@ static void emit_block(tctx *t, uint64_t pc, const uint32_t *insns, int n)
         if (t->rec_off) { t->rec_off[n] = (uint32_t)xb_len(&t->b); t->rec_fl[n] = t->in_eflags && t->dirty; t->nrec = n + 1; }
         exit_direct(t, pc + 4u * (unsigned)n);
     }
+    if (t->nlits) closure_pool(t);
     if (t->dry) return;
     if (t->im) __atomic_fetch_add(&t->im->jit_blocks, 1, __ATOMIC_RELAXED);   /* AOT use records (aot_use.c) */
     st_blocks++;
@@ -5529,6 +5629,62 @@ static void emit_block(tctx *t, uint64_t pc, const uint32_t *insns, int n)
  * to translated code are chained before it is published. Blocks of guest
  * memory outside its images (the guest's own generated code) are never
  * translated ahead: the guest may not have written them yet. */
+/* Literals of Swift function values that still hold the guest address (closure_pool), and the entries
+ * to write there once made outside jit_lock (closure_drain). A leaf lock: nothing is taken under it. */
+#define CLOSURE_PEND 1024
+static struct { uint8_t *lit; uint64_t guest; } closure_pend[CLOSURE_PEND];
+static unsigned closure_npend;
+static pthread_mutex_t closure_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t st_closure_entries;   /* literals given a Swift entry after the block was made */
+
+/* (jit_lock held) a literal at lit to give guest's Swift entry; one that finds the list full keeps
+ * the guest address (the NX-fault path) */
+static void closure_note(uint8_t *lit, uint64_t guest)
+{
+    hao_crit_enter();
+    pthread_mutex_lock(&closure_lock);
+    if (closure_npend < CLOSURE_PEND) {
+        closure_pend[closure_npend].lit = lit;
+        closure_pend[closure_npend].guest = guest;
+        __atomic_store_n(&closure_npend, closure_npend + 1, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&closure_lock);
+    hao_crit_leave();
+}
+
+/* No lock held: make the noted literals' entries and write them in (an aligned 8-byte store; the code
+ * that loads one is right with either value) */
+__attribute__((noinline)) static void closure_drain(void)
+{
+    for (;;) {
+        hao_crit_enter();
+        pthread_mutex_lock(&closure_lock);
+        unsigned n = closure_npend;
+        uint8_t *lit = n ? closure_pend[n - 1].lit : NULL;
+        uint64_t guest = n ? closure_pend[n - 1].guest : 0;
+        if (n) __atomic_store_n(&closure_npend, n - 1, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&closure_lock);
+        hao_crit_leave();
+        if (!n) return;
+        uint64_t e = hao_swift_thunk_for(guest);
+        if (e == guest) continue;
+        hao_crit_enter();
+        hao_wx_win win;
+        uint64_t *w = hao_wx_begin(lit, 8, &win);
+        if (w) {
+            __atomic_store_n(w, e, __ATOMIC_RELAXED);
+            hao_wx_end(&win, 8);
+            __atomic_fetch_add(&st_closure_entries, 1, __ATOMIC_RELAXED);
+        }
+        hao_crit_leave();
+        if (!w) return;   /* frozen (a fork child): the literals keep the guest address */
+    }
+}
+static inline void closure_drain_noted(void)
+{
+    if (__atomic_load_n(&closure_npend, __ATOMIC_ACQUIRE)) closure_drain();
+}
+
 #define BURST 8
 #define BURST_LINKS 128
 typedef struct { uint64_t pc; uint8_t *code; } burst_blk;
@@ -5564,6 +5720,8 @@ __attribute__((noinline)) static int burst_emit(uint64_t p, hao_image *im, uint8
     }
     *nlinks = t.nlinks;
     *len = xb_len(&t.b);
+    for (int k = 0; k < t.nlits; k++)   /* the block is committed: its caller writes nothing else there */
+        if (t.lits[k].guest & 1) closure_note(w + wdelta + t.lits[k].lit, t.lits[k].guest & ~1ull);
     return 0;
 }
 
@@ -6260,6 +6418,32 @@ static uint64_t aot_cpu_at(const hao_image *im, uint64_t code)
     return jit_cpu;
 }
 
+/* (jit_lock held) Write the literals of blob v that lie in [a, e) of its code (aot.h) through w, the
+ * write view of x = its copy of code + a: the guest function's Swift entry when it has one, else its
+ * address, noted for closure_drain */
+static void aot_lits_fill(const hao_image *im, const hao_aot_view *v, uint8_t *w, uint8_t *x, uint64_t a, uint64_t e)
+{
+    uint32_t lo = 0, hi = v->nlits, at;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        memcpy(&at, v->lits + 4 * (size_t)mid, 4);
+        if (at < a) lo = mid + 1; else hi = mid;
+    }
+    for (uint32_t k = lo; k < v->nlits; k++) {
+        memcpy(&at, v->lits + 4 * (size_t)k, 4);
+        if ((uint64_t)at + 8 > e) break;
+        uint64_t off, g, val;
+        memcpy(&off, v->code + at, 8);
+        g = im->base + off;
+        val = closure_peek(g);
+        if (!val) {
+            val = g;
+            if (!hao_opt.no_swift_thunks) closure_note(x + (at - a), g);
+        }
+        memcpy(w + (at - a), &val, 8);
+    }
+}
+
 /* Publish a checked cache. Other threads may be translating (an earlier
  * image's initializer started them), so its space comes from the
  * code-cache allocator, and the copy and the inserts are made under
@@ -6289,6 +6473,7 @@ static bool aot_install(hao_image *im, const hao_aot_view *v, char *why, size_t 
             uint8_t *w = hao_wx_begin(code + off, (size_t)len, &win);   /* not frozen: not NULL */
             memcpy(w, v->code + off, (size_t)len);
             if (!off) memcpy(w, &im->base, 8);   /* the base slot */
+            aot_lits_fill(im, v, w, code + off, off, off + len);
             hao_wx_end(&win, (size_t)len);
             off += len;
         }
@@ -6304,6 +6489,7 @@ static bool aot_install(hao_image *im, const hao_aot_view *v, char *why, size_t 
         avail = cache_ptr < cache_end ? (size_t)(cache_end - cache_ptr) : 0;
     pthread_mutex_unlock(&jit_lock);
     hao_crit_leave();
+    closure_drain_noted();
     free(order);
     if (__atomic_load_n(&warn_pending, __ATOMIC_RELAXED)) jit_warn();
     if (!code) snprintf(why, n, "needs %llu KB and %u table entries, code cache has %zu KB free", (unsigned long long)(cs >> 10), nb, avail >> 10);
@@ -6486,6 +6672,7 @@ static bool aot_lazy_fill(aot_lazy *z, uint32_t i)
         uint32_t ja, je, jl;
         (void)lazy_block(z, j, &ja, &je, &jl);
         memcpy(w + (ja - lo), z->v.code + ja, je - ja);
+        aot_lits_fill(z->im, &z->v, w + (ja - lo), z->dst + ja, ja, je);
         for (uint32_t k = jl; k < z->nl && z->v.links[k].site < je; k++) {
             uint32_t t = z->v.links[k].target;
             if (t != j && !z->filled[t] && !lazy_in_burst(z, t, lo, hi)) {   /* a link to itself stays */
@@ -7080,6 +7267,8 @@ static int aot_generate(hao_image *im, const uint8_t *gen, int dfd, const hao_ao
     size_t range_count = 0, range_cap = 0;
     uint32_t offsets[MAX_BLOCK_INSNS + 1];
     bool flags[MAX_BLOCK_INSNS + 1];
+    uint32_t *lits = NULL;   /* code offsets of the blocks' literals (closure_pool) */
+    size_t nlits = 0, caplits = 0;
     tctx t;
     memset(&t, 0, sizeof t);
     t.cpu = cpu & hao_cpu_features() & HAO_CPU_JIT;   /* never a feature this host cannot check by running */
@@ -7183,6 +7372,14 @@ static int aot_generate(hao_image *im, const uint8_t *gen, int dfd, const hao_ao
                 ranges[range_count++] = (hao_aot_pc_range){offsets[k], end, (uint32_t)guest_off, flags[k]};
             }
         }
+        if (nlits + (size_t)t.nlits > caplits) {
+            size_t nc = caplits ? caplits * 2 : 1024;
+            uint32_t *nlp = realloc(lits, nc * sizeof *lits);
+            if (!nlp) goto oom;
+            lits = nlp;
+            caplits = nc;
+        }
+        for (int k = 0; k < t.nlits; k++) lits[nlits++] = t.lits[k].lit;
         ninsns += (uint64_t)n;
         if (t.b.overflow) { fprintf(stderr, "hao-aot: output buffer overflow\n"); goto out; }
         if (t.b.bad) {
@@ -7199,6 +7396,13 @@ static int aot_generate(hao_image *im, const uint8_t *gen, int dfd, const hao_ao
         block_successors(insns, n, pc, succ, &ns);
         for (int k = 0; k < ns; k++) PUSH(succ[k]);
         if (oom) goto oom;
+    }
+    /* the literal table after the blocks, located by code[8..15] (aot.h) */
+    if (nlits) {
+        uint32_t lt[2] = {(uint32_t)xb_len(&t.b), (uint32_t)nlits};
+        for (size_t k = 0; k < nlits; k++) xb_u32(&t.b, lits[k]);
+        if (t.b.overflow) { fprintf(stderr, "hao-aot: output buffer overflow\n"); goto out; }
+        memcpy(buf + 8, lt, 8);
     }
     /* resolve direct links between AOT blocks; record each for the loader */
     sorted = malloc((nents ? nents : 1) * 8);
@@ -7291,7 +7495,7 @@ oom:
 out:
     if (ofd >= 0) close(ofd);
     if (tmp[0]) unlinkat(dfd, tmp, 0);
-    free(ranges); free(buf); free(file); free(ents); free(links); free(sorted); free(work); free(seen); free(t.links);
+    free(lits); free(ranges); free(buf); free(file); free(ents); free(links); free(sorted); free(work); free(seen); free(t.links);
     return rc;
 #undef PUSH
 }
@@ -8004,6 +8208,7 @@ static void *find_or_translate(uint64_t pc)
     if (!code) { code = translate(pc); fresh = code != NULL; }
     pthread_mutex_unlock(&jit_lock);
     hao_crit_leave();
+    closure_drain_noted();
     if (__atomic_load_n(&warn_pending, __ATOMIC_RELAXED)) jit_warn();
     if (fresh && hao_opt.aot_learn) {
         hao_image *im = hao_image_for_code(pc);
@@ -8225,7 +8430,7 @@ void hao_jit_stats(void)
     fprintf(stderr, "hao-jit: aot_blocks=%llu aot_rejected=%llu jit_blocks=%llu guest_insns=%llu native=%llu helper=%llu (%.1f%% native) links=%llu code=%lluKB"
             " sites=%llu sites_unaligned=%llu link_skips=%llu table=%u/%u table_kb=%llu maps_kb=%llu map_grows=%u fused=%llu"
             " flag_exits=%llu flag_exits_unsaved=%llu helper_calls=%llu aot_lazy_blobs=%llu aot_lazy_kb=%llu aot_lazy_bursts=%llu mapped_full=%llu mapped_lookups=%llu wx_writes=%llu wx_frozen=%d mapped_locates=%llu"
-            " regcache_hits=%llu regcache_fills=%llu regcache_copies=%llu import_calls=%llu cached_tests=%llu\n",
+            " regcache_hits=%llu regcache_fills=%llu regcache_copies=%llu import_calls=%llu cached_tests=%llu closure_values=%llu closure_entries=%llu\n",
             (unsigned long long)st_aot_blocks, (unsigned long long)st_aot_rejected, (unsigned long long)st_blocks, (unsigned long long)st_insns, (unsigned long long)st_native,
             (unsigned long long)st_helper, st_native + st_helper ? 100.0 * st_native / (st_native + st_helper) : 0,
             (unsigned long long)st_links, (unsigned long long)(st_bytes >> 10), (unsigned long long)st_sites,
@@ -8238,7 +8443,8 @@ void hao_jit_stats(void)
             (unsigned long long)__atomic_load_n(&st_mapped_lookups, __ATOMIC_RELAXED), (unsigned long long)st_wx, wx_frozen,
             (unsigned long long)__atomic_load_n(&st_mapped_locates, __ATOMIC_RELAXED), (unsigned long long)st_rc_hits,
             (unsigned long long)st_rc_fills, (unsigned long long)st_rc_copies, (unsigned long long)st_fused_calls,
-            (unsigned long long)st_cached_tests);
+            (unsigned long long)st_cached_tests, (unsigned long long)st_closure_values,
+            (unsigned long long)__atomic_load_n(&st_closure_entries, __ATOMIC_RELAXED));
     uint64_t counts[HG_COUNT][2];
     for (unsigned g = 0; g < HG_COUNT; g++)
         for (unsigned k = 0; k < 2; k++)
@@ -8430,6 +8636,7 @@ void hao_jit_fork_child(void)
     jit_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     thunk_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     pw_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    closure_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     wx_fork_child();
 }
 
@@ -8536,6 +8743,15 @@ uint64_t hao_sig_thunk(uint64_t guest, void *sig)
     return r;   /* 0: area full (warned once); abi.c notes the signature for hao_callback */
 }
 
+/* The Swift entry hao_swift_thunk_for gave guest already, else 0. Lock-free. */
+static uint64_t closure_peek(uint64_t guest)
+{
+    if (hao_opt.no_swift_thunks) return 0;
+    uint64_t key[2] = {guest, HAO_CB_SWIFTCC};
+    const uint64_t *e = hao_gmap_get(&sigthunks, key);
+    return e ? e[2] : 0;
+}
+
 /* signature thunk address -> its hsig (0 if not one): tests */
 uint64_t hao_sig_thunk_sig(uint64_t a)
 {
@@ -8578,4 +8794,5 @@ void hao_jit_alias(uint64_t entry, uint64_t guest)
     }
     pthread_mutex_unlock(&jit_lock);
     hao_crit_leave();
+    closure_drain_noted();
 }

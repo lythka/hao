@@ -5,6 +5,8 @@
 # the default policy and under HAO_SWIFT_VALUE_STRICT=1, equal native arm64 under JIT, --interp and AOT.
 #   OUT=dir HAO=/abs/build-ts/hao [T=60] tests/guest/svmpenum.sh
 set -u
+# A TEST_SWITCHES build answers every enum layout question again without its kept facts (Enum.c) and aborts on a difference.
+export HAO_SV_ENUM_CHECK=1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-svmpenum)}

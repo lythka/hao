@@ -10,7 +10,10 @@ static bool section(uint64_t offset, uint64_t count, size_t width, size_t total,
 static bool reference(const hao_swmd_graph_view *v, const hao_swmd_graph_ref *r,
                       const hao_swmd_graph_object *owner, bool key)
 {
-    if (r->kind < HAO_SWMD_REF_NATIVE || r->kind > HAO_SWMD_REF_SCALAR) return false;
+    bool packs = v->header->base.version == HAO_SWMD_GRAPH_VERSION_PACKS;
+    if (r->kind < HAO_SWMD_REF_NATIVE || r->kind > (packs ? HAO_SWMD_REF_COUNT : HAO_SWMD_REF_SCALAR)) return false;
+    if (r->kind == HAO_SWMD_REF_COUNT)
+        return key && owner->family == HAO_SWMD_GENERIC && !r->index && !r->target && r->offset <= HAO_SWMD_PACK_MAX;
     if (r->kind == HAO_SWMD_REF_NATIVE) return r->index < v->header->images && !r->target;
     if (r->kind == HAO_SWMD_REF_OBJECT)
         return r->index < v->header->base.records && !r->offset && !r->target;
@@ -25,21 +28,22 @@ static bool reference(const hao_swmd_graph_view *v, const hao_swmd_graph_ref *r,
 /* A region entry (include/hao/swmd_region.h): the provider is found through
  * the cache family, so its offset is 0; the caller's identity has zero
  * generator, cache and Swift UUIDs, as the entry does. */
-bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swmd_identity *identity,
-                                   hao_swmd_graph_view *result)
+static bool validate(const void *bytes, size_t size, const hao_swmd_identity *identity, hao_swmd_graph_view *result,
+                     bool hashed)
 {
     static const uint8_t zero[16];
     if (!bytes || !identity || !result || ((uintptr_t)bytes & 7) || memcmp(identity->generator, zero, 16) ||
         memcmp(identity->cache, zero, 16) || memcmp(identity->swift, zero, 16) ||
         size < sizeof(hao_swmd_graph_header) || size > HAO_SWMD_GRAPH_MAX_BYTES) return false;
     const hao_swmd_graph_header *h = bytes;
-    if (memcmp(h->base.magic, HAO_SWMD_MAGIC, 8) || h->base.version != HAO_SWMD_GRAPH_VERSION ||
+    if (memcmp(h->base.magic, HAO_SWMD_MAGIC, 8) || (h->base.version != HAO_SWMD_GRAPH_VERSION && h->base.version != HAO_SWMD_GRAPH_VERSION_PACKS) ||
         h->base.header_size != sizeof *h || memcmp(&h->base.identity, identity, sizeof *identity) ||
-        h->base.file_size != size || h->base.reserved || h->reserved || !h->base.records ||
+        h->base.file_size != size || h->base.reserved || (h->features & ~HAO_SWMD_GRAPH_KNOWN_FEATURES) || !h->base.records ||
+        ((h->features & HAO_SWMD_GRAPH_WITNESS_PACKS) && h->base.version != HAO_SWMD_GRAPH_VERSION_PACKS) ||
         h->base.records > HAO_SWMD_GRAPH_MAX_OBJECTS || h->images > 4096 ||
         h->keys > h->base.records * 64u || h->relocations > HAO_SWMD_GRAPH_MAX_BYTES / 8 ||
         h->provider_offset != 0 ||
-        hao_swmd_hash(bytes, size) != h->base.payload_hash) return false;
+        (!hashed && hao_swmd_hash(bytes, size) != h->base.payload_hash)) return false;
     uint64_t cursor = sizeof *h;
     if (!section(h->images_offset,h->images,sizeof(hao_swmd_graph_image),size,&cursor) ||
         !section(h->objects_offset,h->base.records,sizeof(hao_swmd_graph_object),size,&cursor) ||
@@ -53,7 +57,13 @@ bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swm
     uint32_t keys = 0, relocations = 0;
     for (unsigned i=0;i<h->base.records;i++) {
         const hao_swmd_graph_object *o=&v.objects[i];
-        if (o->family < HAO_SWMD_GENERIC || o->family > HAO_SWMD_AUXILIARY ||
+        unsigned last = h->base.version == HAO_SWMD_GRAPH_VERSION_PACKS ? HAO_SWMD_PACK : HAO_SWMD_AUXILIARY;
+        /* A pack: [allocator, elements] key, [count, elements] data, no
+         * type split, address point 0 (its value is never this storage). */
+        if (o->family == HAO_SWMD_PACK &&
+            (o->types || o->address_point || o->key_count - 1u > HAO_SWMD_PACK_MAX ||
+             o->data_size != 8ull * o->key_count)) return false;
+        if (o->family < HAO_SWMD_GENERIC || o->family > last ||
             !o->key_count || o->key_count > 64 || o->key_start != keys ||
             o->key_count > h->keys-keys || o->types > o->key_count-1 ||
             (o->family == HAO_SWMD_WITNESS && o->key_count != 2) ||
@@ -77,4 +87,14 @@ bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swm
     if (keys!=h->keys || relocations!=h->relocations || used!=v.data_size) return false;
     *result=v;
     return true;
+}
+bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swmd_identity *identity,
+                                   hao_swmd_graph_view *result)
+{
+    return validate(bytes, size, identity, result, false);
+}
+bool hao_swmd_graph_validate_hashed_entry(const void *bytes, size_t size, const hao_swmd_identity *identity,
+                                          hao_swmd_graph_view *result)
+{
+    return validate(bytes, size, identity, result, true);
 }

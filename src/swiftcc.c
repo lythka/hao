@@ -1044,9 +1044,56 @@ typedef struct genres {
     int8_t ctx_base;   /* the associated type is a base protocol's: its witness table's slot in Self's, else -1 */
     struct genres *next;
 } genres;
-typedef struct genres_type { const struct genres *fn; uint64_t self; const void *result; struct genres_type *next; } genres_type;
 static hao_gmap genres_fns = HAO_GMAP_INIT(2, 1, 4, 16);     /* native -> genres * */
-static genres_type *genres_types;                            /* (function, Self metadata) -> G? metadata, NULL: not Self */
+/* (function, Self metadata) -> G? metadata | 1 (1: not Self). Read without a lock, written under
+ * genres_lock; a full map (about 6000 pairs) leaves further pairs checked at each call. */
+static hao_gmap genres_types = HAO_GMAP_INIT(3, 2, 6, 13);
+/* Metadata the native runtime resolved from a mangled name for one generic argument, which depends only
+ * on that argument (and the function or context, part of the key): (GENRES_NAME_OPTIONAL, T) -> T?,
+ * (function + GENRES_NAME_FREE, A) -> a module-level function's result, (function + GENRES_NAME_ASSOC, key)
+ * -> A.Assoc of a generic type context. Same locking; metadata are never freed, a failed resolution is
+ * not kept. */
+static hao_gmap genres_names = HAO_GMAP_INIT(3, 2, 6, 14);
+enum { GENRES_NAME_OPTIONAL = 1, GENRES_NAME_FREE = 2, GENRES_NAME_ASSOC = 4 };
+static const void *genres_name_get(uint64_t k0, uint64_t k1)
+{
+    uint64_t key[2] = {k0, k1};
+    const uint64_t *e = k1 ? hao_gmap_get(&genres_names, key) : NULL;
+    return e ? (const void *)(uintptr_t)e[2] : NULL;
+}
+static void genres_name_put(uint64_t k0, uint64_t k1, const void *t)
+{
+    if (!k1 || !t) return;
+    uint64_t key[2] = {k0, k1};
+    bool fresh;
+    hao_crit_enter();
+    pthread_mutex_lock(&genres_lock);
+    uint64_t *slot = hao_gmap_claim(&genres_names, key, &fresh);
+    if (slot && fresh) { slot[2] = (uint64_t)(uintptr_t)t; hao_gmap_publish(&genres_names, slot, key); }
+    pthread_mutex_unlock(&genres_lock);
+    hao_crit_leave();
+}
+/* (function, Self) -> G? as genres_types keeps it, or false */
+static bool genres_type_get(const void *g, uint64_t self, const void **r)
+{
+    uint64_t key[2] = {(uint64_t)(uintptr_t)g, self};
+    const uint64_t *e = self ? hao_gmap_get(&genres_types, key) : NULL;
+    if (!e) return false;
+    *r = (const void *)(uintptr_t)(e[2] & ~1ull);
+    return true;
+}
+static void genres_type_put(const void *g, uint64_t self, const void *r)
+{
+    if (!self) return;
+    uint64_t key[2] = {(uint64_t)(uintptr_t)g, self};
+    bool fresh;
+    hao_crit_enter();
+    pthread_mutex_lock(&genres_lock);
+    uint64_t *slot = hao_gmap_claim(&genres_types, key, &fresh);
+    if (slot && fresh) { slot[2] = (uint64_t)(uintptr_t)r | 1; hao_gmap_publish(&genres_types, slot, key); }
+    pthread_mutex_unlock(&genres_lock);
+    hao_crit_leave();
+}
 
 static bool genres_read(uint64_t a, void *out, size_t n) { return hao_read_guarded(a, out, n); }
 
@@ -1950,16 +1997,8 @@ static bool genres_self(uint64_t m, const char *context)
 /* G? in Self's context, or NULL when SELF is not Self's metadata; cached per (function, value) */
 static const void *genres_result_type(const genres *g, uint64_t self)
 {
-    hao_crit_enter();
-    pthread_mutex_lock(&genres_lock);
     const void *r = NULL;
-    bool known = false;
-    unsigned n = 0;
-    for (genres_type *e = genres_types; e; e = e->next, n++)
-        if (e->fn == g && e->self == self) { r = e->result; known = true; break; }
-    pthread_mutex_unlock(&genres_lock);
-    hao_crit_leave();
-    if (known) return r;
+    if (genres_type_get(g, self, &r)) return r;
     if (genres_self(self, g->context)) {
         static genres_resolve_fn *resolve;
         if (!resolve) resolve = (genres_resolve_fn *)dlsym(RTLD_DEFAULT, "swift_getTypeByMangledNameInContext2");
@@ -1967,15 +2006,7 @@ static const void *genres_result_type(const genres *g, uint64_t self)
         r = resolve ? resolve(g->result, strlen(g->result), (const void *)(uintptr_t)desc, (const void *const *)(uintptr_t)(self + 16))
                     : NULL;
     }
-    if (n >= 4096) return r;   /* bounded: further values are checked each call */
-    genres_type *e = malloc(sizeof *e);
-    if (!e) return r;
-    e->fn = g; e->self = self; e->result = r;
-    hao_crit_enter();
-    pthread_mutex_lock(&genres_lock);
-    e->next = genres_types; genres_types = e;
-    pthread_mutex_unlock(&genres_lock);
-    hao_crit_leave();
+    genres_type_put(g, self, r);
     return r;
 }
 
@@ -2039,6 +2070,22 @@ static bool genres_metadata(uint64_t m)
     return m && !(m & 7) && genres_read(m, &kind, 8) && genres_read(m - 8, &vwt, 8) && vwt && !(vwt & 7);
 }
 
+/* T? from T: swift_getTypeByMangledNameInEnvironment("xSg") once per T (genres_names). Under hao_crit
+ * when it resolves: the native runtime allocates and takes its locks. */
+static const void *genres_optional_of(const void *t)
+{
+    if (!t || !genres_by_name) return NULL;
+    const void *r = genres_name_get(GENRES_NAME_OPTIONAL, (uint64_t)(uintptr_t)t);
+    if (r) return r;
+    genres_env env = {1, {1}, {0x80}};
+    const void *a1[1] = {t};
+    hao_crit_enter();
+    r = genres_by_name("xSg", 3, &env, a1);
+    hao_crit_leave();
+    genres_name_put(GENRES_NAME_OPTIONAL, (uint64_t)(uintptr_t)t, r);
+    return r;
+}
+
 /* A module-level function's result type for the call's generic arguments
  * (ARGS, after its indirect results and formal arguments); its mangling's
  * end found at the first call (above). Under hao_crit: the native runtime
@@ -2068,7 +2115,13 @@ static const void *genres_free_result(genres *g, const void *const *args)
                     len > 0 ? g->type_start : "none");
         if (len < 0) return NULL;
     }
-    return genres_free_type_of(g, g->type_start, (size_t)len, args);
+    unsigned ngen = g->gc ? g->shape.ngen : g->ngen;
+    uint64_t k0 = (uint64_t)(uintptr_t)g + GENRES_NAME_FREE, k1 = ngen == 1 ? (uint64_t)(uintptr_t)args[0] : 0;
+    const void *t = genres_name_get(k0, k1);
+    if (t) return t;
+    t = genres_free_type_of(g, g->type_start, (size_t)len, args);
+    genres_name_put(k0, k1, t);   /* one argument: the whole key */
+    return t;
 }
 
 /* hao_genres_call.more: allocated (and freed) under hao_crit */
@@ -2096,10 +2149,9 @@ static genres_more *genres_more_of(hao_genres_call *call)
 /* Generic parameter LETTER's type, or its Optional (HOW), with the call's generic arguments */
 static const void *genres_param_type(genres *g, unsigned letter, unsigned how, const void *const *args)
 {
+    (void)g;
     if (how != GENRES_OPTIONAL) return args[letter];
-    char m[8];
-    genres_mangle(m, (int)letter);   /* the parameter's Optional */
-    return genres_free_type_of(g, m, strlen(m), args);
+    return genres_optional_of(args[letter]);   /* the parameter's Optional ("xSg", "q_Sg", ...: T? of that argument) */
 }
 
 /* One formal argument the native function borrows (or takes inout) by address, in REG: when its nils differ it is
@@ -2197,13 +2249,9 @@ static const void *gc_assoc_type(genres *g, const void *const *args, const void 
         if (!assoc || !wt || (wt & 7) || !genres_by_name) return NULL;
         hao_crit_enter();
         gc_response r = assoc(0, (const void *)(uintptr_t)wt, args[0], g->ctx_reqbase, g->ctx_assoc);
-        t = r.type;
-        if (t && s->assoc_opt) {
-            genres_env env = {1, {1}, {0x80}};
-            const void *a1[1] = {t};
-            t = genres_by_name("xSg", 3, &env, a1);
-        }
         hao_crit_leave();
+        t = r.type;
+        if (t && s->assoc_opt) t = genres_optional_of(t);
         return t;
     }
     if (!g->ctx_desc || g->ctx_n + g->ctx_nwt > 16) return NULL;
@@ -2215,12 +2263,16 @@ static const void *gc_assoc_type(genres *g, const void *const *args, const void 
         uint64_t w = (uint64_t)(uintptr_t)witnesses[k];
         key[g->ctx_n + k] = (const void *)(uintptr_t)w;
     }
+    /* one key argument: the whole key of the resolution (genres_names) */
+    uint64_t k0 = (uint64_t)(uintptr_t)g + GENRES_NAME_ASSOC, k1 = g->ctx_n + g->ctx_nwt == 1 ? (uint64_t)(uintptr_t)key[0] : 0;
+    if ((t = genres_name_get(k0, k1))) return t;
     char m[48];
     int n = snprintf(m, sizeof m, "x%zu%sQz%s", strlen(s->assoc), s->assoc, s->assoc_opt ? "Sg" : "");
     if (n <= 0 || (size_t)n >= sizeof m) return NULL;
     hao_crit_enter();
     t = resolve(m, (size_t)n, g->ctx_desc, key);
     hao_crit_leave();
+    genres_name_put(k0, k1, t);
     return t;
 }
 
@@ -2354,34 +2406,16 @@ static const void *genres_thunk_type(genres *g, hao_cpu *c)
     }
     uint64_t self = c->x[reg], wt = c->x[reg + 1];
     if (!genres_native_witness(g, wt)) return NULL;
-    hao_crit_enter();
-    pthread_mutex_lock(&genres_lock);
     const void *r = NULL;
-    bool known = false;
-    unsigned n = 0;
-    for (genres_type *e = genres_types; e; e = e->next, n++)
-        if (e->fn == g && e->self == self) { r = e->result; known = true; break; }
-    pthread_mutex_unlock(&genres_lock);
-    hao_crit_leave();
-    if (known) return r;
+    if (genres_type_get(g, self, &r)) return r;
     static genres_assoc_fn *assoc;
     if (!assoc) assoc = (genres_assoc_fn *)dlsym(RTLD_DEFAULT, "swift_getAssociatedTypeWitness");
     if (!assoc || !genres_by_name) return NULL;
     hao_crit_enter();   /* the native runtime allocates and takes its locks */
     genres_response el = assoc(0, (const void *)(uintptr_t)wt, (const void *)(uintptr_t)self, g->req_base, g->assoc);
-    genres_env env = {1, {1}, {0x80}};
-    const void *args[1] = {el.type};
-    r = el.type ? genres_by_name("xSg", 3, &env, args) : NULL;
     hao_crit_leave();
-    if (n >= 4096) return r;
-    genres_type *e = malloc(sizeof *e);
-    if (!e) return r;
-    e->fn = g; e->self = self; e->result = r;
-    hao_crit_enter();
-    pthread_mutex_lock(&genres_lock);
-    e->next = genres_types; genres_types = e;
-    pthread_mutex_unlock(&genres_lock);
-    hao_crit_leave();
+    r = el.type ? genres_optional_of(el.type) : NULL;
+    genres_type_put(g, self, r);
     return r;
 }
 

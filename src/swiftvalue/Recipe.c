@@ -1715,9 +1715,26 @@ static int pointer_xi_optional(reflection *r, const void *type, const empty_plan
  * zeroed storage (no payload: nothing retained or released), N from offset
  * AT into OUT. */
 static int injected_over(const void *type, unsigned which, int fill, uint64_t at, uint64_t n, unsigned char *out);
+/* (type, case | at << 32 | n << 56) -> the bytes and 1 + the answer, for n <= 8: destructiveInjectEnumTag on
+ * zeroed scratch is a function of the type and case, asked per value (a nil's receiver word) and otherwise
+ * an allocation and a witness call each time. Read without a lock, written under injected_lock. */
+static hao_gmap injected_words = HAO_GMAP_INIT(4, 2, 6, 14);
+static pthread_mutex_t injected_lock = PTHREAD_MUTEX_INITIALIZER;
 static int injected(const void *type, unsigned which, uint64_t at, uint64_t n, unsigned char *out)
 {
-    return injected_over(type,which,0,at,n,out);
+    if (!type || n > 8 || at >= (1ull << 24)) return injected_over(type,which,0,at,n,out);
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, (uint64_t)which | at << 32 | n << 56};
+    const uint64_t *e = hao_gmap_get(&injected_words,key);
+    if (e) { memcpy(out,&e[2],(size_t)n); return (int)e[3] - 1; }
+    uint64_t bytes = 0;
+    int ok = injected_over(type,which,0,at,n,(unsigned char *)&bytes);
+    memcpy(out,&bytes,(size_t)n);
+    bool fresh;
+    hao_crit_enter(); pthread_mutex_lock(&injected_lock);
+    uint64_t *slot = hao_gmap_claim(&injected_words,key,&fresh);
+    if (slot && fresh) { slot[2] = bytes; slot[3] = (uint64_t)ok + 1; hao_gmap_publish(&injected_words,slot,key); }
+    pthread_mutex_unlock(&injected_lock); hao_crit_leave();
+    return ok;
 }
 /* The whole value's bytes case WHICH writes over storage filled with FILL. */
 static int injected_fill(const void *type, unsigned which, int fill, unsigned char *out)
@@ -1752,6 +1769,7 @@ void recipe_fork_child(void)
     memset(value_profile,0,sizeof value_profile);
     value_profile_dropped = 0;
 #endif
+    injected_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 }
 
 /* The stored fields of a struct, tuple or class as the runtime's reflection

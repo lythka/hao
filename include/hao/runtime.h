@@ -46,7 +46,9 @@ typedef struct hao_seg {
     bool nc_hit;
     uint64_t async_target;  /* guest continuation of the pending native async tail call */
     bool async_resume;  /* native_step resumes the guest continuation at cpu.pc */
+    uint8_t sync_state;  /* HAO_SYNC_*: whether SIGSEGV or SIGBUS is blocked in this segment (hao_probe_safe) */
 } hao_seg;
+enum { HAO_SYNC_UNKNOWN, HAO_SYNC_OPEN, HAO_SYNC_BLOCKED };
 
 /* An exception whose guest handler the search phase found (unwind.c). */
 typedef struct hao_eh_rec {
@@ -314,6 +316,25 @@ void hao_diag_prefix(FILE *f);            /* "hao[prog:pid]: " */
  * KEY and REASON are names and policy text, never addresses or guest data. */
 void hao_refusal_record(const char *kind, const char *key, const char *reason);
 void hao_refusal_log_init(void);          /* the process ends next: its records wait (2 s at most) to be logged */
+/* Strict canaries (a HAO_TEST_SWITCHES build only, HAO_STRICT=1|/abs/file; runtime.c). A report hao makes and
+ * then continues past also counts as a strict failure: after its own line, once per (KIND, KEY, REASON) in a
+ * process, the line "hao-strict v1 kind=KIND process=\"P\" key=\"K\" reason=\"R\"" among hao's diagnostics
+ * (with a path, also appended to that file with pid= and exe=), and the process then ends with status
+ * HAO_STRICT_EXIT through exit() (an atexit handler: a process that ends through _exit or a signal keeps its
+ * own status, its lines still count). KIND: swift-value (an uncertified Swift value or call map row, reported
+ * and passed as found), unknown-route (the first call of a route inferred from guest code), bridge-check (a
+ * mismatch HAO_BRIDGE_CHECK=1 finds). Async-signal-safe (fixed buffers, atomics, open/write). A build without
+ * HAO_TEST_SWITCHES has none of it: hao_strict_on() is false and the calls are empty. */
+#ifdef HAO_TEST_SWITCHES
+#define HAO_STRICT_EXIT 86
+#define hao_strict_on() (hao_opt.strict[0] != 0)
+void hao_strict_failure(const char *kind, const char *key, const char *reason);
+void hao_strict_init(void);               /* once, after the switch snapshot (trust.c opts_init) */
+#else
+#define hao_strict_on() false
+static inline void hao_strict_failure(const char *kind, const char *key, const char *reason) { (void)kind, (void)key, (void)reason; }
+static inline void hao_strict_init(void) {}
+#endif
 /* hao's diagnostic line: HAO_LOG(level, fmt, ...) writes "hao[prog:pid]: "
  * and the message to HAO_DIAG (stderr, or the console and hao_crash's log)
  * in one write, when level <= hao_verbose: 0 always, 1 under -v, 2 under
@@ -860,6 +881,13 @@ void hao_leaf_fork_child(void);
 void hao_metacount_fork_child(void);
 struct hao_image;
 void hao_swmd_graph_start(const struct hao_image *main_image);
+/* The guest's swift_getForeignTypeMetadata(request, CANDIDATE) answered ANSWER
+ * in STATE (src/swmd_ready.h). */
+void hao_swmd_foreign_note(uintptr_t candidate, uintptr_t answer, uintptr_t state);
+/* One line on what guest-record first requests decided so far (printed at
+ * exit under HAO_VERBOSE and with each HAO_METADATA_COUNT report); false when
+ * the process has none (no version 3 provider, or nothing deferred). */
+bool hao_swmd_first_requests(char *line, size_t size);
 void hao_swift_objects_stats(void);
 
 #endif

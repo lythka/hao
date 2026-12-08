@@ -6,6 +6,8 @@
 # Before, the enum was reported as unresolved and the tuple's `C??` nil passed as found (a crash).
 #   OUT=dir HAO=/abs/build-ts/hao [T=60] tests/guest/svindirect.sh
 set -u
+# A TEST_SWITCHES build answers every enum layout question again without its kept facts (Enum.c) and aborts on a difference.
+export HAO_SV_ENUM_CHECK=1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-svindirect)}

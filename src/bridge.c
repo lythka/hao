@@ -333,6 +333,27 @@ static bool trie_of(const struct mach_header_64 *h, trie_t *t)
     return true;
 }
 
+/* Whether the image has export information at all: a trie with a nonzero
+ * size, or external symbols in a classic symbol table (which dyld searches
+ * when there is no trie). One without exports nothing to dlsym. */
+static bool export_info_present(const struct mach_header_64 *h)
+{
+    if (h->sizeofcmds > (1u << 24)) return true;
+    const uint8_t *p = (const uint8_t *)(h + 1), *end = p + h->sizeofcmds;
+    for (uint32_t k = 0; k < h->ncmds && p + sizeof(struct load_command) <= end; k++) {
+        const struct load_command *lc = (const void *)p;
+        if (lc->cmdsize < sizeof *lc || lc->cmdsize > (uint64_t)(end - p)) return true;
+        if (lc->cmd == LC_DYLD_EXPORTS_TRIE && lc->cmdsize >= sizeof(struct linkedit_data_command) &&
+            ((const struct linkedit_data_command *)lc)->datasize) return true;
+        if ((lc->cmd == LC_DYLD_INFO || lc->cmd == LC_DYLD_INFO_ONLY) && lc->cmdsize >= sizeof(struct dyld_info_command) &&
+            ((const struct dyld_info_command *)lc)->export_size) return true;
+        if (lc->cmd == LC_DYSYMTAB && lc->cmdsize >= sizeof(struct dysymtab_command) &&
+            ((const struct dysymtab_command *)lc)->nextdefsym) return true;
+        p += lc->cmdsize;
+    }
+    return false;
+}
+
 /* A terminal's export info: REGULAR or re-export/resolver (the latter two
  * need dyld to resolve). */
 enum { EX_NONE, EX_ADDR, EX_INDIRECT };
@@ -383,6 +404,61 @@ static bool trie_visit(const trie_t *t, const uint8_t *node, char name[4096],
             !trie_visit(t,t->start + child,name,length + len,base,visit,context,budget,depth + 1)) return false;
     }
     return true;
+}
+
+/* Whether trie t has a terminal for name (any export kind). -1: the trie
+ * ended or looped before an answer. */
+static int trie_has(const trie_t *t, const char *name)
+{
+    const uint8_t *node = t->start;
+    for (unsigned steps = 0; steps < 4096 && node < t->end; steps++) {
+        bool ok = true;
+        const uint8_t *q = node;
+        uint64_t term = trie_uleb(&q, t->end, &ok);
+        if (!ok || term > (uint64_t)(t->end - q)) return -1;
+        if (!*name) return term != 0;
+        const uint8_t *c = q + term;
+        if (c >= t->end) return -1;
+        unsigned n = *c++;
+        const uint8_t *next = NULL;
+        for (unsigned k = 0; k < n; k++) {
+            const char *e = (const char *)c;
+            size_t el = strnlen(e, (size_t)(t->end - c));
+            if (el == (size_t)(t->end - c)) return -1;
+            c += el + 1;
+            uint64_t child = trie_uleb(&c, t->end, &ok);
+            if (!ok || child >= (uint64_t)(t->end - t->start)) return -1;
+            if (el && !strncmp(name, e, el)) { name += el; next = t->start + child; break; }
+        }
+        if (!next) return 0;
+        node = next;
+    }
+    return -1;
+}
+
+/* Whether any image dyld has loaded exports name (_name in the trie), in
+ * any mode and visibility, re-exports and resolvers included. An image
+ * whose exports cannot be read counts as exporting it. Reads mapped
+ * __LINKEDIT only; no dyld lookup. */
+bool hao_native_exported(const char *name)
+{
+    char mangled[512];
+    size_t len = strlen(name);
+    if (len + 2 > sizeof mangled) return true;
+    mangled[0] = '_';
+    memcpy(mangled + 1, name, len + 1);
+    uint32_t n = _dyld_image_count();
+    for (uint32_t k = 0; k < n; k++) {
+        const struct mach_header *h = _dyld_get_image_header(k);
+        if (!h) continue;   /* removed meanwhile */
+        trie_t t;
+        if (h->magic != MH_MAGIC_64 || !trie_of((const struct mach_header_64 *)h, &t)) {
+            if (h->magic == MH_MAGIC_64 && !export_info_present((const struct mach_header_64 *)h)) continue;
+            return true;
+        }
+        if (trie_has(&t, mangled) != 0) return true;
+    }
+    return false;
 }
 
 bool hao_bridge_native_exports(const void *address, hao_native_export_visitor visit, void *context)
@@ -698,7 +774,7 @@ static void init_once(void)
         }
     }
     identity_original = (const void *(*)(const void *))dlsym(RTLD_DEFAULT, "hao_identity_original");
-    hao_bridge_counting = hao_opt.bridge_stats || hao_opt.bridge_check;
+    hao_bridge_counting = hao_opt.bridge_stats || hao_opt.bridge_check || hao_opt.bridge_routes || hao_strict_on();
     L();
     hao_plan_tab = tab_new(TAB_MIN_BITS);
     U();
@@ -1008,6 +1084,15 @@ static const char *cls_name(int c)
     return c >= 0 && c < HAO_BR_NCLASS ? n[c] : "?";
 }
 
+/* HAO_BRIDGE_ROUTES: where a plan's type came from (hao/bridge.h HAO_BRS_*) */
+static const char *src_name(int s)
+{
+    static const char *const n[HAO_BRS_N] = {"none", "unit", "stackargs", "sigdb", "narrowret", "swiftasync", "blocksig",
+                                             "trap", "varsniff", "thisret", "thunk", "swiftabi", "objcimp", "cxxstr"};
+    return s >= 0 && s < HAO_BRS_N ? n[s] : "?";
+}
+_Static_assert(HAO_BRS_N == 14, "src_name lists every HAO_BRS_* source");
+
 /* A plan for `native` from the unit record r (if typed) or the tables. */
 /* A Swift async function: Swift emits an async function pointer record
  * NAME + "Tu" for every async function and dispatch thunk, and the native
@@ -1023,6 +1108,31 @@ static bool swift_async(const char *gname)
     return dlsym(RTLD_DEFAULT, afp) != NULL;
 }
 
+/* Exported C functions whose integer argument or result is NSTextAlignment (enumabi_gen.inc, generated from both
+ * caches: NSTextAlignmentToCTTextAlignment's argument, NSTextAlignmentFromCTTextAlignment's result). Their
+ * plans convert the value as a Swift signature's are converted (swift_enum, swiftcc.c): bits 0-7 the argument
+ * registers, HAO_SWIFT_ENUM_RESULT the result. */
+static const struct enum_fn { const char *name; int slot; } enum_fns[] = {
+#define ENUMABI_FN(symbol, slot, kind) {"_" symbol, slot},
+#include "enumabi_gen.inc"
+#undef ENUMABI_FN
+#undef ENUMABI
+};
+enum { ENUM_FNS_TEXTALIGN = 1   /* every row is kind 1, the conversion swift_enum makes, in x0-x7 or the result */
+#define ENUMABI_FN(symbol, slot, kind) && (kind) == 1 && (slot) >= -1 && (slot) < 8
+#include "enumabi_gen.inc"
+#undef ENUMABI_FN
+#undef ENUMABI
+};
+_Static_assert(ENUM_FNS_TEXTALIGN, "enumabi_gen.inc has a C function row plans do not convert (kind or register)");
+static uint16_t enum_fn_regs(const char *gname)
+{
+    for (size_t i = 0; i < sizeof enum_fns / sizeof *enum_fns; i++)
+        if (!strcmp(gname, enum_fns[i].name))
+            return enum_fns[i].slot < 0 ? HAO_SWIFT_ENUM_RESULT : (uint16_t)(1u << enum_fns[i].slot);
+    return 0;
+}
+
 static void make_plan(hao_plan *p, uint64_t native, const char *gname, const hao_if_view *v, const hao_if_rec *r, int tsrc,
                       char tkind, const char *tenc)
 {
@@ -1034,7 +1144,7 @@ static void make_plan(hao_plan *p, uint64_t native, const char *gname, const hao
     if (hao_swift_async_param(gname)) p->flags |= HAO_PLAN_ASYNCARG;
     if (hao_swift_genres_bind(native, gname, p->flags & HAO_PLAN_SWIFTASYNC)) p->flags |= HAO_PLAN_GENRESULT;
     if (hao_swift_viewself_bind(native, gname)) p->flags |= HAO_PLAN_VIEWSELF;
-    if (!(p->flags & HAO_PLAN_SWIFTASYNC)) p->swift_enum = hao_swift_textalign(gname, false);
+    if (!(p->flags & HAO_PLAN_SWIFTASYNC)) p->swift_enum = p->swiftfn ? hao_swift_textalign(gname, false) : enum_fn_regs(gname);
     p->swiftcall = hao_swiftcall_bind(native);   /* the Swift call map's row (swiftcall.c) */
     uint64_t gh = 0, nh = 0;
     bool thunk = r && (r->flags & HAO_IFR_THUNK) && !hao_opt.no_thunks && hao_thunks_pair(v->str + r->thunk, &gh, &nh);
@@ -1089,6 +1199,7 @@ static void make_plan(hao_plan *p, uint64_t native, const char *gname, const hao
                 HAO_LOG(0, "bridge: %s: unit says %s kind %c, the compiled-in table kind %c%s%s\n", gname,
                         cls_name(r->cls), p->kind ? p->kind : '-',
                         tkind ? tkind : '-', tenc ? " " : "", tenc ? tenc : "");
+                hao_strict_failure("bridge-check", gname, "interface unit and compiled-in table disagree");
             }
         }
     } else if (tsrc) {
@@ -1616,6 +1727,12 @@ int hao_bridge_bind(const char *gname, const char *nname, uint64_t native)
     note_async_entry(gname, native);
     if (tmp.kind == HAO_KIND_SITEPACK) hao_swift_note_dispatch_thunk(nname ? nname : gname, native);
     int cls = p ? p->cls : HAO_BR_UNKNOWN;
+    if (hao_opt.bridge_routes) {
+        /* the route of this import: its plan's (another name of the same address shares the plan) */
+        const char *pn = p && p->name ? p->name : NULL;
+        HAO_LOG(0, "bridge: BIND %s %s %s%s%s\n", cls_name(p ? p->cls : tmp.cls), src_name(p ? p->src : tmp.src), gname,
+                pn && strcmp(pn, gname) ? " plan " : "", pn && strcmp(pn, gname) ? pn : "");
+    }
     __atomic_fetch_add(&st_bind_cls[tmp.cls], 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&st_bind_src[tmp.src], 1, __ATOMIC_RELAXED);
     return cls;
@@ -1623,7 +1740,7 @@ int hao_bridge_bind(const char *gname, const char *nname, uint64_t native)
 
 void hao_bridge_bind_trap(const char *name, int src)
 {
-    (void)name;
+    if (hao_opt.bridge_routes) HAO_LOG(0, "bridge: BIND TYPED %s %s\n", src_name(src < HAO_BRS_N ? src : HAO_BRS_TRAP), name);
     __atomic_fetch_add(&st_bind_cls[HAO_BR_TYPED], 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&st_bind_src[src < HAO_BRS_N ? src : HAO_BRS_TRAP], 1, __ATOMIC_RELAXED);
 }
@@ -2026,14 +2143,22 @@ const hao_plan *hao_bridge_plan_for_call(hao_thread *t, uint64_t pc)
 
 void hao_bridge_count(hao_thread *t, const hao_plan *p, uint64_t pc)
 {
-    if (!p) return;
+    if (!p) {
+        if (hao_opt.bridge_routes && !in_signal_handler(t))
+            HAO_LOG(0, "bridge: ROUTE NONE - %#llx (no plan)\n", (unsigned long long)pc);
+        return;
+    }
     uint64_t n = __atomic_fetch_add(&((hao_plan *)p)->calls, 1, __ATOMIC_RELAXED);
-    if (n || !hao_opt.bridge_check || p->cls != HAO_BR_UNKNOWN || in_signal_handler(t)) return;
+    if (!n && hao_opt.bridge_routes && !in_signal_handler(t))
+        HAO_LOG(0, "bridge: ROUTE %s %s %s%s%s\n", cls_name(p->cls), src_name(p->src), p->name ? p->name : "?",
+                p->kind ? " kind " : "", p->kind ? (char[2]){p->kind, 0} : "");
+    if (n || !(hao_opt.bridge_check || hao_strict_on()) || p->cls != HAO_BR_UNKNOWN || in_signal_handler(t)) return;
     if (__atomic_exchange_n(&((hao_plan *)p)->reported, 1, __ATOMIC_RELAXED)) return;
     char where[1100];
     HAO_LOG(0, "bridge: UNKNOWN %s (%#llx)%s%s first call, lr=%#llx%s\n", p->name ? p->name : "?", (unsigned long long)pc,
             p->why ? ": " : "", p->why ? p->why : "", (unsigned long long)t->cpu.x[30],
             hao_diag_guest_where(t->cpu.x[30], where, sizeof where));
+    hao_strict_failure("unknown-route", p->name ? p->name : "?", p->why ? p->why : "route inferred from guest code");
 }
 
 void hao_bridge_check_mask(hao_thread *t, const hao_plan *p)
@@ -2044,6 +2169,7 @@ void hao_bridge_check_mask(hao_thread *t, const hao_plan *p)
     HAO_LOG(0, "bridge: CHECK %s: argument slots %#x hold guest code addresses the plan's mask %#x skips, lr=%#llx%s\n",
             p->name ? p->name : "?", skipped, p->argmask, (unsigned long long)t->cpu.x[30],
             hao_diag_guest_where(t->cpu.x[30], where, sizeof where));
+    hao_strict_failure("bridge-check", p->name ? p->name : "?", "argument slots hold guest code addresses the plan's mask skips");
     if (hao_opt.bridge_abort) abort();
 }
 

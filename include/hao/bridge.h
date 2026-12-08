@@ -83,6 +83,8 @@
  * False means absent/malformed export information; no negative proof is valid. */
 typedef void (*hao_native_export_visitor)(void *, const char *, const void *);
 bool hao_bridge_native_exports(const void *address, hao_native_export_visitor visit, void *context);
+/* whether any image dyld has loaded exports name (C name, no leading underscore), in any visibility */
+bool hao_native_exported(const char *name);
 
 enum { HAO_BR_UNKNOWN = 0, HAO_BR_EXACT = 1, HAO_BR_TYPED = 2, HAO_BR_REFUSED = 3, HAO_BR_NCLASS = 4 };
 
@@ -151,7 +153,8 @@ typedef struct hao_plan {
                                        * 'k' (UNKNOWN synchronous Swift function: packed stack arguments from the
                                        * call site, HAO_KIND_SITEPACK), 0 */
     uint8_t reported;                 /* HAO_BRIDGE_CHECK printed its first-call line */
-    uint16_t swift_enum;              /* NSTextAlignment registers converted (hao_swift_textalign): bits 0-7
+    uint16_t swift_enum;              /* NSTextAlignment registers converted (hao_swift_textalign, or a C function
+                                       * of enumabi_gen.inc, bridge.c enum_fn_regs): bits 0-7
                                        * arguments x0-x7, HAO_SWIFT_ENUM_RESULT the result */
     uint8_t probes;                   /* HAO_PLAN_PROBE: calls that looked for an ObjC type */
     uint8_t raw;                      /* a Swift runtime reference counting or exclusivity entry point (swiftcc.c

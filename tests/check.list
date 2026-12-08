@@ -14,6 +14,7 @@ guest/cfbundlefn	120	par	tests/guest/cfbundlefn.sh
 guest/callback-routes	300	par	tests/guest/callback-routes.sh
 guest/callbacks	300	par	tests/guest/callbacks.sh
 guest/cfnull	300	par	tests/guest/cfnull.sh
+guest/bridgeroutes	120	par	tests/guest/bridgeroutes.sh
 guest/dlsym-default	120	par	tests/guest/dlsym_default.sh
 guest/tsansync	120	par	tests/guest/tsansync.sh
 guest/tsanpc	120	par	tests/guest/tsanpc.sh
@@ -25,6 +26,7 @@ guest/faultstack	300	par	tests/guest/faultstack.sh
 guest/fetchgiveup	120	par	tests/guest/fetchgiveup.sh
 guest/chkstk	300	par	tests/guest/chkstk.sh
 guest/cli	300	par	tests/guest/cli.sh
+guest/closureentry	600	par	tests/guest/closureentry.sh
 guest/crypto	300	par	tests/guest/crypto.sh
 guest/cuvalist	300	par	tests/guest/cuvalist.sh
 guest/deepcallback	120	par	tests/guest/deepcallback.sh
@@ -52,6 +54,7 @@ guest/fullcache	300	par	tests/guest/fullcache.sh
 guest/fusedstub	300	par	tests/guest/fusedstub.sh
 guest/gss	300	par	tests/guest/gss.sh
 guest/heapprobe	300	par	tests/guest/heapprobe.sh
+guest/maskhandler	120	par	tests/guest/maskhandler.sh
 guest/hfasret	300	par	tests/guest/hfasret.sh
 guest/identity	300	par	tests/guest/identity.sh
 guest/indirect-x8	300	par	tests/guest/indirect-x8.sh
@@ -72,6 +75,7 @@ guest/stripview	300	par	tests/guest/stripview.sh
 guest/viewbuffer	300	par	tests/guest/viewbuffer.sh
 guest/svreport	300	par	tests/guest/svreport.sh
 guest/svpolicy	300	par	tests/guest/svpolicy.sh
+guest/strict	300	par	tests/guest/strict.sh
 guest/svcarriers	300	par	tests/guest/svcarriers.sh
 guest/poddestroy	300	par	tests/guest/poddestroy.sh
 guest/carrierdestroy	300	par	tests/guest/carrierdestroy.sh
@@ -84,6 +88,7 @@ guest/svmpenum	300	par	tests/guest/svmpenum.sh
 guest/svdeep	600	par	tests/guest/svdeep.sh
 guest/svoptionalxi	300	xfail	env PART='optional-xi 1' tests/guest/svdeep.sh
 guest/svtuplexi	300	par	tests/guest/svtuplexi.sh
+guest/swmd-interleave	300	par	tests/guest/swmd_interleave.sh
 guest/svlaidxi	300	par	tests/guest/svlaidxi.sh
 guest/svcunion	300	par	tests/guest/svcunion.sh
 guest/svnativeopt	300	par	tests/guest/svnativeopt.sh
@@ -181,6 +186,7 @@ guest/fmla-bench	300	par	tests/guest/fmla_bench.sh
 guest/state-bench	300	par	tests/guest/state_bench.sh
 guest/msgsend-bench	300	par	tests/guest/msgsend_bench.sh
 perf/budgets	1200	serial	tests/perf/run.sh
+host/dlsym-promotion	120	par	tests/host/dlsym_promotion.sh
 perf/hotpath-lint	120	par	python3 tools/hotpath_lint.py "$LIB/libhao.dylib" --allow tools/hotpath-allow.txt
 guest/objcrecord	300	par	tests/guest/objcrecord.sh
 aot/round16	180	par	make -s B="$B" "$B/test_round16" && timeout -s KILL 120 "$B/test_round16"
@@ -190,6 +196,7 @@ guest/stubcat	300	par	tests/guest/stubcat.sh
 guest/unarchbool	300	par	tests/guest/unarchbool.sh
 guest/labelalign	300	par	tests/guest/labelalign.sh
 guest/catstart	300	par	tests/guest/catstart.sh
+guest/enumabi	300	par	tests/guest/enumabi.sh
 guest/defs	600	par	tests/guest/defs.sh
 aot/integer-mutations	600	par	tests/aot/integer_mutations.sh
 aot/fp-coverage-mutations	600	par	tests/aot/fp_coverage_mutations.sh
@@ -237,3 +244,9 @@ guest/stackpair	300	par	tests/guest/stackpair.sh
 host/svroutes	180	par	tests/host/svroutes.sh
 host/bare-witness	60	par	tests/host/bare-witness.sh
 guest/cached-access	600	par	tests/guest/cached_access.sh
+guest/gap-aggunknown	300	xfail	tests/guest/gapfixture.sh aggunknown
+guest/gap-fficlosure	300	par	tests/guest/gapfixture.sh fficlosure
+guest/gap-stackguard	300	par	tests/guest/gapfixture.sh stackguard
+guest/gap-libmulp	300	xfail	tests/guest/gapfixture.sh libmulp
+guest/gap-maskedthread	300	xfail	tests/guest/gapfixture.sh maskedthread
+guest/gap-ffivarguest	300	xfail	tests/guest/gapfixture.sh ffivarguest

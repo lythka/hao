@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hao/dlsym_once.h"
+#include "hao/runtime.h"
 #define SWIFT __attribute__((swiftcall))
 #define LIMIT 256
 typedef struct { const char *text; uintptr_t length; } type_name;
@@ -48,10 +49,8 @@ static void owners_init(void)
 
 static bool read_at(const void *p, void *out, size_t n)
 {
-    mach_vm_size_t got = 0;
     uintptr_t a = (uintptr_t)p;
-    return a >= 4096 && a <= UINTPTR_MAX - n &&
-        mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)out, &got) == KERN_SUCCESS && got == n;
+    return a >= 4096 && a <= UINTPTR_MAX - n && hao_read_guarded(a, out, n);
 }
 static const char *relative(const char *p)
 {

@@ -91,9 +91,15 @@ recursively) lies entirely in the native shared cache or includes a guest-define
 
 The runtime has no metadata recorder and no captured-call replay. Persistent
 guest metadata comes only from the shared-cache family: a guest-record region
-holds one entry per application build, either in `<cache UUID>.region` in the
-system AOT directories or, when no such file exists, inside the cache family
-itself. No per-application metadata file is read; the earlier `UUID.swmd`
+holds one entry per application build, either in `<cache UUID>.region` or,
+when no such file exists, inside the cache family itself. The file is read from
+the first of `/Library/Apple/usr/lib/hao/aot` (live updates; readable inside
+App Sandbox and `system.sb` profiles), `/private/var/db/hao` and the image's
+`/usr/lib/hao/aot` that holds a valid one for the loaded cache. With
+`HAO_VERBOSE=1` the process names the file it admitted (path, device, inode,
+size) and each earlier candidate it could not read; a refused entry names the
+check that refused it (`swmd region: entry refused: ...`) and, for a record
+whose key does not fit, the record, its family and its constructor. No per-application metadata file is read; the earlier `UUID.swmd`
 companions are retired, and the installer removes any it finds.
 
 `include/hao/swmd_region.h` defines the region, `include/hao/swmd_graph.h` an
@@ -108,16 +114,271 @@ object privately, publishes one provider map with every value empty, then
 sets each value only once everything it names is registered and Swift's own
 cache answers the request with exactly that object. Refused objects and
 their dependents stay unregistered and Swift constructs those types as usual.
-Records whose guest type arguments are not complete at launch (classes that
-need run-time initialization, singleton-initialized types) are kept pending
-and offered again by a few later passes; a type the runtime built meanwhile is
-refused as a duplicate. Record storage lives for the process lifetime.
+Record storage lives for the process lifetime.
+
+Launch admission runs before the app's image is registered with Swift or
+Objective-C and before any of its code, so every family may be published
+then. A guest type argument must be a struct or enum emitted complete in the
+image; a class is never taken as complete at launch (its metadata is complete
+only once the runtimes registered it).
+
+Records refused because a guest argument was not yet complete are offered
+again by later passes at about 2, 6, 15 and 40 seconds, on one serial queue,
+while the app's threads run. A later pass also accepts a non-generic struct,
+enum or class argument whose singleton metadata initialization completed,
+read from its descriptor's metadata cache (`src/swmd_ready.c`; a class with
+a resilient superclass is unsupported). It publishes generic records only:
+they are registered through Swift's generic metadata cache, whose single
+allocating owner per key is the only requester that consults the provider,
+so an object the app already built wins and the candidate is withdrawn
+before anyone got it. Witness tables and auxiliary objects (metatypes,
+tuples, function types, existentials) are answered by the provider directly,
+outside any Swift cache; publishing one late could replace an object the app
+already holds, so later passes refuse them and everything that names them.
+The passes are a bounded retry, an optimization: a type completing after the
+last pass keeps being built by the runtime.
+
+With a version 3 provider (`include/hao/swmd_provider.h`) there are no later
+passes: generic records are decided at their key's first request. Launch
+admission then admits only witness and auxiliary records and the generic
+records they name, and defers every other generic record without touching it
+(`hao_swmd_admit_defer`). The cache's generic metadata lookup, entered from
+Swift's `getLibPrespecializedMetadata` on the allocating owner of a key Swift
+is about to build, calls the provider's `miss` hook once its tables missed; a
+Swift cache hit never reaches it. The hook (`graph_miss`,
+`hao_swmd_admit_request`) normalizes the request's descriptor and type
+arguments (cache offset, guest offset, or an admitted record's object), finds
+the record through a key index built at the first call, and decides it once:
+its objects' dependencies must be canonical (a witness or auxiliary object
+published at launch or with its host, below; a generic one asked of Swift without blocking, which its
+own owner's hook decides), its checks must pass now (arguments ready: fixed,
+singleton-complete, or foreign canonical), and the request's witness
+arguments must have the record's conformances. The index holds records by
+constructor and type arguments, so records differing only in conformance share
+a slot chain: each candidate's complete key is compared, an accepted one's too,
+before it answers. An admitted object is returned
+to the owner, which makes it canonical as it does a catalog object; a refused
+one is never offered again and Swift builds the type. No lock is held across a
+Swift call, dependency requests never wait for a completion, and records on a
+reference cycle are refused, so the hook cannot make two owners wait for each
+other. 
+A witness or auxiliary record launch could not try, because a generic record its
+key names was not ready, is decided together with that record, its host. Nobody
+can ask for a key that holds the host's address before the host is returned, so
+its owner sets the values of these companions first (their provider entries
+are published at launch, empty) and no answer is ever replaced. A companion
+that is refused leaves the host admitted, and Swift builds that table. While it
+holds the host's key the owner may ask Swift for objects a companion names, so
+hosts are ordered together with what their companions name and a companion that
+would close a cycle is refused. A record keyed directly by a guest type that was
+not ready at launch has no host and stays refused.
+
+What "ready" means depends on what the record holds. A witness table, a metatype
+and a function type hold a guest type's address and nothing of its layout, so
+they are admitted, at launch too, once that address cannot change: a fixed value
+type, or a type initialized in place (`hao_swmd_singleton_in_place`). Every other
+record needs the type complete: fixed, its initialization finished, or, for a
+class without initialization, realized by the Objective-C runtime, which is when
+Swift's own accessor counts it complete (`hao_swmd_class_realized`; never at
+launch).
+
+A guest copy of imported C metadata is a ready argument only when
+Swift's own uniquing, called by the app, answered that copy complete: hao
+observes the guest's `swift_getForeignTypeMetadata` answers (`src/objc.c`,
+`src/swmd_ready.c`) and never calls it itself. Region entries are found with
+their hash checked, so admission does not hash an entry a second time;
+launch work for deferred records is a structural check, and the entry hash
+remains proportional to the entry's size. With packs (below), pack
+objects are never deferred: they and what they name are admitted at launch,
+so a deferred record with packs finds Swift's uniqued pack pointers in its
+request already known as this entry's pack objects, and its first request is
+compared word for word (shape lengths, packs and witness words by identity).
+
+#### Parameter packs
+
+A generic struct with a type pack (`struct Tup<each T>`, SwiftUI's
+`TupleContent`) is keyed by Swift as one length word per shape class, then
+each argument, a pack argument being a pointer to its elements, then each
+witness table or witness-table pack. Entries holding such records are graph
+version 3 in a region of record version 3; a region without them stays
+version 2. Version 3 adds a pack object (key: the allocator, then the
+elements; data: the count, then the elements) and a length key word.
+`src/swmd_pack.c` checks a record's key against its descriptor's pack layout
+word for word.
+
+Two relations are involved and they differ. Swift's pack interner
+(`swift_allocateMetadataPack`, `swift_allocateWitnessTablePack`) keeps one
+never-freed allocation per kind and exact sequence of element pointers, and
+instantiated metadata stores its answer. Swift's generic cache compares keys
+more broadly: metadata packs by their elements, witness tables (also inside
+witness packs) by conformance equivalence. Two different witness tables of
+one conformance therefore make equal cache keys but different interned
+packs, and the first requester decides which pack word the one metadata
+object holds. A pack object's value is the interner's answer for the
+record's relocated elements, never its own storage: hao passes the
+allocator an untagged copy (an input already tagged "on heap" would be
+returned unchanged, since the tag states lifetime, not membership) and
+checks the answer has that count and those elements. It is obtained when
+every element is final (a static image reference, or an object an earlier
+map registered), otherwise in the registration step after its elements
+registered and before anything naming it has a value, which then gets the
+interned word. The interner assumes valid elements and does not canonicalize
+them; that remains the element admission rules' job, so a candidate that
+could still be withdrawn never reaches it. A pack interned over final
+elements stays in Swift's table even if every record naming it is refused
+later: a legitimate pack, not evidence that anything was admitted. The
+claim is therefore narrow: an
+admitted record's pack word is exactly the allocation Swift's interner
+returns in this process for that kind and those elements.
+
+Registration through Swift's cache makes one object canonical for the key;
+it does not validate the copied body (a prespecialized answer is returned
+complete, before ordinary instantiation). Field offsets, value witnesses and
+the other contents rest on capture, relocation, the shape checks and native
+behaviour comparison, which the host tests show for their shapes only. A
+pack record's provider entry compares every word by identity (a witness-pack
+word is never read as a table): registration, which passes exactly its
+words, finds it; any other first requester (an on-stack pack, an equivalent
+but different witness table) misses and Swift builds as usual, after which
+registration withdraws the candidate. The rule only narrows matches; once
+registered, Swift's cache answers every equivalent key with the record.
+
+While the step settles a pack, the keys of the records naming it are already
+in the published map and change: correct only because every map lookup
+(`hao_swmd_provider_find`, which the cache's lookup shares) loads an entry's
+value with acquire and skips an empty one before it reads the key words, and
+the words are rewritten before the release store of the dependent's value.
+A lookup that read key words first would race. Pack objects answer no lookup
+and are not in any published map, so a later pass that only re-interns packs
+over registered elements publishes and retains nothing.
+
+Pack objects need no guest key, but they do not lend one: a pack carries its
+elements' guest-key bit (a guest type, or an accepted record that has the
+bit), and a record over packs still needs a guest reference of its own or
+through such an element. A record of a cache descriptor over a pack of cache
+types or over the empty pack is refused (no guest key), as every native-only
+key is; native pack records need a native table that does not exist yet.
+Enums cannot have packs; classes over packs and value generics are refused.
 
 The ABI basis is Swift's [metadata layout](https://github.com/swiftlang/swift/blob/main/include/swift/ABI/Metadata.h)
 and [cache implementation](https://github.com/swiftlang/swift/blob/main/stdlib/public/runtime/Metadata.cpp).
 Host tests cover the entry and region formats and the admission order with
-forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`);
-admission itself needs a provider cache and runs only on the target.
+forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`),
+and later passes against a model of Swift's generic cache with requests held
+at barriers: one object per key in every interleaving, late witness and
+auxiliary refusals, repeated passes, singleton readiness, and packs: a pass
+held between publication and each pack's settling, an element losing
+registration (its candidate never reaches the interner), the owner held
+before and after its lookup for a record over packs, and witness tables of
+one conformance at different addresses (`swmd_late.c`). `swmd_admit.c` checks
+that a pack keeps its elements' guest-key bit and stays out of the map.
+`swmd_real.c` drives the same admission against the host's real Swift
+runtime, on arm64 and on x86_64 under Rosetta: Swift's generic cache
+consults a prespecializations library from each entry's allocating owner, the
+call site the cache provider uses on the target, and the test keeps that
+library's map equal to the provider. With the app's owner held before its
+lookup, after a miss, or during completion, one object answers every request;
+compiled types with in-place initialization show the readiness check false
+before and true after their first access, and records naming them are
+refused, then admitted, with behaviour equal to a run without admission.
+`swmd_real.c` also compiles the runtime's own guest-record code and runs its
+argument check while a type's initialization is held inside the Swift
+runtime: a pass before release refuses, a pass after it admits.
+Admission against an installed cache's provider runs only on the target:
+`tests/target/swmd_identity` is a translated program asking from several
+threads for records admitted at launch and by a later pass, refused because
+it built them first, and never ready; it requires one object per key.
+`swmd_late.c` and `swmd_real.c` also cover first requests (provider version
+3): the model's owner and, on the host's real runtime, Swift's own owner reach
+the provider and its hook (the prespecializations data names a table Swift
+passes to `_dyld_find_pointer_hash_table_entry`, which the test interposes the
+way the cache's lookup is entered), through the runtime's own `graph_admit_entry`
+and hook: deferred records, a record argument, a dependency registered on the
+same thread, an argument still initializing at the first request (refused for
+good), eight first requesters, witness and foreign arguments, cycles, and
+behaviour equal to a run without admission (`swmd_packs.c` runs its pack
+records the same way: launch admits the packs, the records over them are
+decided at their first requests; Foundation's `Predicate` records over a
+cache-only and an empty pack are refused for no guest key, at launch and at
+their first requests, and over a guest element admitted). It prints the costs: launch
+against 10x and 100x records and regions of up to 1000 apps, and per call on
+Swift's hit path, on the hook without a record, and per decision.
+`tests/target/swmd_interleave` fixes the order there: a native library
+inserted into the process holds a key's allocating owner, translated or
+native, before its provider lookup or after a miss, until the later pass asks
+for that key, which it does after publishing it. Translated and native
+threads ask meanwhile; the owner held before its lookup must adopt the
+published record, the one held after a miss must keep its own object, and
+every request must get the same object. `guest/swmd-interleave` runs the
+same holds on the host, where no provider answers.
+`tests/host/swmd_packs.c` writes a version 3 entry for compiled pack types
+(a struct over a pack whose element is another record, a witness-table
+pack, a generic nested in a pack context) and admits it with the runtime's
+own graph code against the real Swift runtime, arm64 and x86_64: accessors
+with on-stack packs, a mangled-name lookup and the provider all get the
+record; its packs equal the allocator's and an ordinary sibling's; the app's
+object first wins; a later pass reuses every record; threads asking first
+while a pass admits get one object; nine forced refusals (count, element,
+guest readiness, shape length, a pack word elsewhere, allocator, pack kinds,
+a class, version 2); behaviour equals a run without admission.
+
+Generic class instantiations are generic records too. A class record is
+Swift's whole allocation in unrealized form (prefix, header, members, then the
+pattern's metaclass and RO data), copied into writable memory and checked word
+by word against its descriptor, pattern and superclass before publication
+(`src/swmd_class.c`), including the instance layout Swift's completion
+computes (RO instanceStart and instance size, the metadata's instance size,
+alignment and address point). The stored properties of a class follow its
+superclass's: the field offset vector is recomputed from the sizes and
+alignments in the record's ivar list, whose names, types and offset pointers
+must be what Swift's completion writes when it clones the pattern's list. The
+field types' sizes are the capture's, as a value record's are (the entry is bound
+to the app and the cache). Completion also stores the offset of a field no
+argument moves into that field's global variable; registration does the same
+where the global differs. Classes with async or dynamic methods, run-time
+metadata initialization, or a resilient, generic or Objective-C superclass are
+refused. A class that names no superclass (actors among them) has Swift's root
+object class, and its fields start after the heap object header. The
+superclass must be static metadata in an image the process loaded. The runtime
+symbols the check compares are resolved as one set by launch admission before
+the first-request hook is stored, never on a requesting thread (owners of
+different keys check concurrently). Before its
+value is set, admission registers the copy with the Objective-C runtime in
+place (`objc_readClassPair`, as Swift's own completion does for a class it
+instantiates); the class stays unrealized and lazily named until first use. A
+candidate withdrawn afterwards stays registered, unrealized and unnamed, never
+listed or found by name. With first-request admission (provider version 3) a
+class record is deferred at launch like any generic record and decided when
+Swift's allocating owner misses: checked, registered with the Objective-C
+runtime, then returned to that owner (`swmd_real`'s `first-class` case;
+`first-class-launch` admits it at launch with a version 2 provider). Class records come only from entries whose graph
+header sets feature bit 0 (`HAO_SWMD_GRAPH_CLASSES`); a runtime refuses an
+entry with a feature bit it does not know, so older runtimes refuse such an
+entry for that app and keep ordinary construction. `tests/host/swmd_class.sh`
+(arm64 and x86_64) checks the storage classes and a library generic class as
+Swift makes them, copies, mutants and each refused kind, then uses records
+registered and published through Swift's prespecialization hook: collections,
+bridging, casts, conformances, stored fields, a Swift subclass of a record, an Objective-C
+runtime subclass the object is moved to and back, `Mirror`, weak references
+and deinit, the same as an ordinary run. `swmd_real.c` builds a
+`_ContiguousArrayStorage` record as the producer writes one (local, cache and
+guest relocations) and admits it through the runtime's own preparation, class
+check, registration and enrollment: admitted first, the app's object first,
+the owner held before its lookup and after a miss (held in its own
+registration), and mutated records (class flags, RO instanceStart) refused;
+behaviour equals a run without admission. Its `order-*` cases hold the
+candidate's own `objc_readClassPair` (provider version 2 at launch and in a
+later pass, version 3 at the first request and as a launch dependency): while
+held no provider map, cache lookup or hook answers the class or the record
+naming it and the admitting or requesting thread has not returned; a null or
+other class answered for the runtime refuses it (`class-register`), Swift
+builds the type and nothing naming it is published. `first-class-cold` and
+`first-class-many` request two class keys at once in a fresh process with every
+`dlsym` observed: both admitted, none resolved on a requesting thread. Its `kinds` case copies a tuple, a function type, an existential,
+a metatype and an Objective-C class wrapper as Swift's runtime made them into
+records and runs the runtime's own shape check: each is accepted with its
+exact key, and a changed key word, kind word or constructor is refused; an
+existential with a superclass constraint is refused.
 
 ### Shared-cache prespecialization
 

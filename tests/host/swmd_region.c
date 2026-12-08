@@ -66,7 +66,10 @@ int main(int argc, char **argv)
 #define REFUSE(edit, again) do { build(); edit; if (again) rehash(); assert(!hao_swmd_region_check(region, region_size)); } while (0)
     REFUSE(h->magic[0] = 'X', 1);
     REFUSE(h->version = 2, 1);
-    REFUSE(h->record_version = 3, 1);
+    REFUSE(h->record_version = 4, 1);
+    REFUSE(h->record_version = 1, 1);
+    /* Version 3: a region holding parameter-pack records (graph v3). */
+    build(); h->record_version = 3; rehash(); assert(hao_swmd_region_check(region, region_size));
     REFUSE(h->layout = 2, 1);
     REFUSE(h->size += 16, 1);                                  /* size differs from the area given */
     REFUSE(h->hash ^= 1, 0);

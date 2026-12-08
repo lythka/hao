@@ -3,7 +3,8 @@
  * guest calls of native C functions (plain, through a function pointer, a
  * native IMP called bare), native calls back into guest code (a qsort
  * comparator, a CFArray applier), native invokes of guest blocks (an NSArray
- * enumeration, dispatch_sync), and guest invokes of native blocks. stdout is a
+ * enumeration, dispatch_sync), enum-converting messages and a guest override
+ * native code calls with one, and guest invokes of native blocks. stdout is a
  * checksum of every result (compared with native arm64); stderr has one
  * "boundary SHAPE ns=..." line per shape, per call or per element.
  *   boundary_bench [N] [SHAPE|all] [segvmask]
@@ -49,6 +50,12 @@ static int cmp_long(const void *a, const void *b)
 }
 static void applier(const void *value, void *ctx) { *(long *)ctx += (long)value; }
 static void on_segv(int sig) { (void)sig; _exit(3); }
+/* a guest cell answering its own alignment: NSControl's alignment calls it */
+@interface BenchCell : NSTextFieldCell
+@end
+@implementation BenchCell
+- (NSTextAlignment)alignment { return NSTextAlignmentRight; }
+@end
 
 int main(int argc, char **argv)
 {
@@ -97,6 +104,9 @@ int main(int argc, char **argv)
               ({ __block long r = 0; dispatch_sync(q, ^{ r = i & 3; }); r; }));
         /* a message whose selector has an enum argument or result hao converts (NSTextAlignment) */
         SHAPE("enumsel", 1, (NSParagraphStyle *ps = [NSParagraphStyle defaultParagraphStyle]), (long)[ps alignment] + 1);
+        /* a native call of a guest override whose result hao converts (NSControl's alignment asks the guest cell) */
+        SHAPE("enumcb", 1, (NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)]; tf.cell = [BenchCell new]),
+              (long)[tf alignment] + 1);
         /* a non-variadic message whose selector has a Format: keyword (decided per message as a variadic candidate) */
         SHAPE("formatsel", 1, (NSDateFormatter *df = [NSDateFormatter new]; NSString *f = @"yyyy"),
               ([df setDateFormat:f], 1));

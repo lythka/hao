@@ -61,6 +61,11 @@ typedef struct {
                                     test build */
          aot_use,                /* HAO_AOT_USE (guarded too) / boot argument hao_aot_use=1: AOT use records to the
                                     unified log (aot_use.c, tools/hao-aot-use) */
+         bridge_routes,          /* HAO_BRIDGE_ROUTES (open tier, no boot argument): a "bridge: BIND" line per bound
+                                    import and a "bridge: ROUTE" line at the first call of each native entry point and
+                                    each trap, naming the route class and where its type came from (bridge.c
+                                    hao_bridge_bind, hao_bridge_count; runtime.c run_trap); prints only, for
+                                    hao-coverage boundary-diff */
          swift_keys,             /* HAO_SWIFT_KEYS, boot argument hao_swift_keys=1 (every process): one
                                     machine-readable "hao-swift-key" record per Swift type the value walk looks up
                                     in its facts table (swiftvalue/Facts.c key_met); prints only */
@@ -75,7 +80,8 @@ typedef struct {
     char aot_free_mb[128];      /* HAO_AOT_FREE_MB=N[,N...]: free megabytes hao --aot --auto measures, one value per
                                    measurement, the last repeated (tests; "" = statfs; main.c aot_space) */
     char if_dir[1024];          /* HAO_IF_DIR: interface units (hao/bridge.h) instead of /usr/lib/hao/if ("" = unset) */
-    char objc_enum_hide[256];   /* HAO_OBJC_ENUM_HIDE: leave the compiled ObjC enum rows of this class out (tests;
+    char objc_enum_hide[256];   /* HAO_OBJC_ENUM_HIDE: leave the compiled ObjC enum rows of these classes out (a
+                                   comma-separated list; tests;
                                    objc.c enum_init; "" = unset) */
     char defs_dir[1024];        /* HAO_DEFS_DIR: definitions files from DIR/base and DIR/update, owned by the user, instead of
                                    the system directories (tests; hao/defs.h; "" = unset) */
@@ -88,6 +94,11 @@ typedef struct {
                                     swiftvalue.c report_listed) */
     char swift_guest_facts[1024]; /* HAO_SWIFT_GUEST_FACTS: a fixture of the guest-type rows (tests; Facts.c) */
     char swift_pop[16];         /* HAO_SWIFT_POP: "signature" or "frame" ("" = both; runtime.c callee_pop) */
+    char strict[1024];          /* HAO_STRICT=1|/abs/file (tests; a HAO_TEST_SWITCHES build only): every report hao makes
+                                   and continues past (an uncertified Swift value, an UNKNOWN route's first call, a
+                                   HAO_BRIDGE_CHECK mismatch) also counts as a strict failure: a hao-strict line, and
+                                   exit status HAO_STRICT_EXIT (runtime.c hao_strict_failure); a path also gets each line
+                                   appended ("" = off) */
     char ignored[512];          /* comma-separated switches the tier ignored */
     bool ready;
 } hao_opts_t;
@@ -112,7 +123,7 @@ extern hao_opts_t hao_opt;
  * flags and the environment are filtered by hao_env_switch_allowed(). The
  * test switches (HAO_LIBVAL_USER, HAO_SIGRETURN_USER, HAO_AOT_LIMIT_KB,
  * HAO_BRIDGE_ABORT, HAO_NO_JIT_MEMORY, HAO_CODE_ALIAS, HAO_FORK_NOEXEC, HAO_CPU_FEATURES,
- * HAO_AOT_LIST_DIR, HAO_NATIVE_CPU_DIR, HAO_ARM_APP_HOST, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT, HAO_DEFS_DIR, HAO_OBJC_ENUM_HIDE) are read only by a
+ * HAO_AOT_LIST_DIR, HAO_NATIVE_CPU_DIR, HAO_ARM_APP_HOST, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT, HAO_DEFS_DIR, HAO_OBJC_ENUM_HIDE, HAO_STRICT) are read only by a
  * HAO_TEST_SWITCHES build, from an open-tier environment. */
 void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *bootargs, bool pid1, int tier);
 /* Runtime (src/trust.c): once per process, from environ and kern.bootargs. */
