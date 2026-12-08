@@ -233,8 +233,8 @@ func (d demo) Serve(cable engine.Link, image *engine.Image) tui.Task {
 // Release is what the release is made of, by the four sources' names.
 func (d demo) Release() []engine.Row {
 	r, short := d.release, func(c string) string { return c[:min(9, len(c))] }
-	return []engine.Row{{Label: "Golden Gate", Value: d.data.MacOSName(r.GoldenBuild)}, {Label: "Tahoe", Value: "macOS 26, build " + r.DonorBuild},
-		{Label: "OCLP", Value: short(r.OCLP)}, {Label: "hao", Value: short(r.HaoPatcher) + ", runtime " + short(r.HaoRuntime)},
+	return []engine.Row{{Label: "Golden Gate", Value: d.data.MacOSName(r.GoldenBuild)}, {Label: "Tahoe", Value: "macOS 26 (" + r.DonorBuild + ")"},
+		{Label: "OCLP", Value: short(r.OCLP)}, {Label: "hao", Value: short(r.HaoPatcher)}, {Label: "hao-runtime", Value: short(r.HaoRuntime)},
 		{Label: "Fixes", Value: fmt.Sprint(len(r.Recipes))}, {Label: "Downloads", Value: fmt.Sprintf("%d files, each pinned by its sha256", len(r.Downloads))}}
 }
 

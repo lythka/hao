@@ -1,6 +1,6 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac    ✓ Drive    ✓ Plan    ✗ Make    ○ Done                                
+  ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✗ Make ──── ○ Done                        
                                                                                 
                                                                                 
     Log                                                            following    
@@ -19,6 +19,6 @@
                                                                                 
                                                                                 
                                                                                 
+   enter   try again   what is done is kept                                     
                                                                                 
-                                                                                
- ↑↓  tab                                                 esc close      ? keys  
+ ↑↓ scroll  tab menu  esc close                                          ? keys 

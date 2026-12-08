@@ -1,6 +1,6 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac    ✓ Drive    ✓ Plan    ✓ Make    ✓ Done                                
+  ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✓ Make ──── ✓ Done                        
                                                                                 
   ✓ The USB installer is ready                                          10 min  
                                                                                 
@@ -19,6 +19,6 @@
     ✓  USB drive                                                                
                                                                                 
                                                                                 
+   enter   make another   the Mac stays chosen; a drive is asked for            
                                                                                 
-                                                                                
-     tab  enter make another                             esc back       ? keys  
+ tab menu  enter make another  esc back                                  ? keys 

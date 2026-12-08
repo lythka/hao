@@ -1,6 +1,6 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ▸ Mac    ○ Drive    ○ Plan    ○ Make    ○ Done                                
+  ▸ Mac ──── ○ Drive ──── ○ Plan ──── ○ Make ──── ○ Done                        
                                                                                 
   Which Mac will run macOS 27?                                                  
   ▌ MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                     
@@ -19,6 +19,6 @@
                                                                                 
                                                                                 
                                                                                 
+   enter   choose this Mac   then the USB drive                                 
                                                                                 
-                                                                                
- ↑↓  tab  enter choose                                                  ? keys  
+ ↑↓ move  tab menu  enter choose                                         ? keys 

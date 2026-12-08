@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/harmonica"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 )
 
 // wordmark is "hao" in half blocks. It carries the app's only gradient text.
@@ -99,50 +100,106 @@ func smallName(l *look) string {
 	return glow(l, "hao", 3, -10)
 }
 
-// band is the first view's top, the earlier Home's: the wordmark with the four sources' strip, beside it the sources by
-// name and the main action, and four facts as tiles (this Mac, the release, the image, the time). It takes at most ROOM
-// rows: the wordmark goes first, the tiles last, and nothing is drawn where even the tiles do not fit.
-func (m *UI) band(room int) []string {
-	s, w := m.look.s, m.lay.w
-	tiles := tileRows(s, m.firstTiles(), w, 24)
-	if len(tiles) == 0 || room < len(tiles)+1 {
+// makeFacts are the facts band of Make installer: the first step's four (this Mac, the release, the Mac it is for, the
+// time), the drive's, the plan's, and how the job ended.
+func (m *UI) makeFacts(r *run) []tile {
+	on, f := surface(&m.look).s, &m.make
+	var get int64
+	for _, n := range f.offer.Sources {
+		get += n
+	}
+	release := tile{"Release", m.o.Version, "not signed", on.Mark(engine.Warn)}
+	if m.o.Tools.Signed() {
+		release.line, release.mark = "signed", on.Mark(engine.OK)
+	}
+	took := ""
+	if r != nil {
+		took = span(r.board.At.Sub(r.board.Began))
+	}
+	drive := tile{"Drive", f.c.Drive.ID, driveName(f.c.Drive), ""}
+	switch {
+	case r != nil && r.err == nil:
+		return []tile{{"Installer", "ready", "on " + f.c.Drive.ID, on.Mark(engine.OK)}, drive, {"Took", took, "from erase to written", ""}, release}
+	case r != nil && r.stopped():
+		return []tile{{"Installer", "stopped", "nothing more is done", on.Mark(engine.Warn)}, drive, {"Ran", took, "", ""}, release}
+	case r != nil:
+		return []tile{{"Installer", "failed", "what is done is kept", on.Mark(engine.Fail)}, drive, {"Ran", took, "", ""}, release}
+	case f.stage == stageDrive:
+		return []tile{m.forTile(on), {"Drive", "at least " + engine.HumanSize(f.offer.Minimum), "it is erased", on.Mark(engine.Warn)},
+			{"Download", engine.HumanSize(get), "kept for next time", ""}, release}
+	case f.stage == stagePlan && f.brief != nil:
+		b := f.brief
+		space := tile{"Space", "needs " + amount(b.Need, b.Free), "free on this Mac", on.Mark(engine.OK)}
+		if b.Free > 0 && b.Free < b.Need {
+			space.mark = on.Mark(engine.Fail)
+		}
+		time := tile{"Time", "not known", "", ""}
+		if b.Minutes > 0 {
+			time = tile{"Time", fmt.Sprintf("about %d min", b.Minutes), "after the download", ""}
+		}
+		return []tile{{"Download", engine.HumanSize(b.Download), fmt.Sprintf("%d files", b.Files), ""}, space, time, release}
+	case f.stage == stagePlan:
 		return nil
 	}
-	tiles = append(tiles, "")
-	ww := ansi.StringWidth(wordmark[0])
-	if room < len(wordmark)+2+len(tiles) || w < ww+4+48 {
-		return tiles
-	}
-	var mark []string
-	for _, r := range wordmark {
-		mark = append(mark, glow(&m.look, r, ww, -10))
-	}
-	mark = append(mark, rule(&m.look, ww, 1, "▀"))
-	action := s.Action.Render(" enter ") + s.Base.Render("  ") + s.Title.Render("Make the USB installer")
-	if n := m.make.offer.Minutes; n > 0 { // the longest that fits whole on its row
-		for _, t := range []string{"   about %d minutes after the downloads", "   about %d minutes"} {
-			if long := action + s.Muted.Render(fmt.Sprintf(t, n)); ansi.StringWidth(long) <= w-ww-4 {
-				action = long
-				break
-			}
-		}
-	}
-	right := []string{"", legend(&m.look, 1), "", action}
-	return append(s.Columns(4, []int{ww, w - ww - 4}, mark, right), append([]string{""}, tiles...)...)
+	return m.firstTiles()
 }
 
-// firstTiles are the first view's four facts.
+// forTile is the Mac the installer is for, and what its drivers cover.
+func (m *UI) forTile(on style.Styles) tile {
+	f := &m.make
+	c := f.c.Mac
+	if f.stage == stageMac && len(f.macs) > 0 {
+		c = f.macs[f.mac]
+	}
+	t := tile{"For", c.Model, macNote(c), on.Mark(engine.OK)}
+	if c.Kind == "other" {
+		t.mark = on.Mark(engine.Warn)
+		if c.Model == "" {
+			t.value = "another Mac"
+		}
+	}
+	if parts := m.o.Installer.Drivers(c.Model); len(parts) > 0 {
+		if bad, _ := problems(parts); len(bad) > 0 {
+			t.line, t.mark = "none for "+strings.ToLower(bad[0].Name), on.Mark(engine.Warn)
+		}
+	}
+	return t
+}
+
+// makeNext is the next band of Make installer: the step's one action, and what follows it. It is empty while the job runs.
+func (m *UI) makeNext(r *run) next {
+	f := &m.make
+	switch {
+	case r.running():
+		return next{}
+	case r != nil && r.err == nil:
+		return next{does: "make another", then: "the Mac stays chosen; a drive is asked for"}
+	case r != nil:
+		return next{does: "try again", then: "what is done is kept"}
+	case f.stage == stageMac && len(f.macs) > 0:
+		return next{does: "choose this Mac", then: "then the USB drive"}
+	case f.stage == stageDrive && f.driveQ != nil && !f.scanning:
+		return next{does: "use this drive", then: "then hao checks this Mac and the drive"}
+	case f.stage == stagePlan && f.ready():
+		return next{does: "Erase " + f.c.Drive.ID + " and make the installer", then: "nothing is erased before you type its name", erases: true}
+	case f.stage == stagePlan && !f.checking && f.brief != nil:
+		return next{blocked: "Not ready. Solve the problem above, then press r."}
+	}
+	return next{}
+}
+
+// firstTiles are the first step's four facts: this Mac, the release, the Mac it is for, the time.
 func (m *UI) firstTiles() []tile {
 	on, f := surface(&m.look).s, &m.make
 	var out []tile
-	if t := m.o.This; t.MacOS != "" {
+	if t := m.o.This; t.FreeBytes > 0 {
 		chip := "Apple silicon"
 		if t.Intel {
 			chip = "Intel"
 		}
-		room := tile{"This Mac", "macOS " + t.MacOS + " · " + chip, engine.HumanSize(t.FreeBytes) + " free", on.Mark(engine.OK)}
+		room := tile{"This Mac", engine.HumanSize(t.FreeBytes) + " free", chip, ""}
 		if need := f.offer.Need; need > 0 {
-			room.line = "needs " + amount(need, t.FreeBytes) + " free"
+			room.line, room.mark = "needs "+engine.HumanSize(need), on.Mark(engine.OK)
 			if t.FreeBytes < need {
 				room.mark = on.Mark(engine.Fail)
 			}
@@ -155,26 +212,14 @@ func (m *UI) firstTiles() []tile {
 	}
 	out = append(out, release)
 	if len(f.macs) > 0 {
-		c := f.macs[f.mac]
-		image := tile{"Image", c.Model + " · " + macNote(c), "", ""}
-		if c.Kind == "other" {
-			image.value = "another Mac · " + macNote(c)
-		}
-		if parts := m.o.Installer.Drivers(c.Model); len(parts) > 0 {
-			_, stops := problems(parts)
-			image.line, image.mark = driverWords(parts), on.Mark(engine.OK)
-			if stops {
-				image.mark = on.Mark(engine.Warn)
-			}
-		}
-		out = append(out, image)
+		out = append(out, m.forTile(on))
 	}
 	var get int64
 	for _, n := range f.offer.Sources {
 		get += n
 	}
 	if n := f.offer.Minutes; n > 0 {
-		out = append(out, tile{"Time", fmt.Sprintf("about %d min", n), "after " + engine.HumanSize(get) + " of downloads", ""})
+		out = append(out, tile{"Time", fmt.Sprintf("about %d min", n), engine.HumanSize(get) + " to download first", ""})
 	}
 	return out
 }

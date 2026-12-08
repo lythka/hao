@@ -1,24 +1,16 @@
- hao                                                                                                                    
+ hao  Make installer                                                                                             v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │ ██                                                                                             
-▌ Make installer       │ ██▀▀▀▀▄▄  ▀▀▀▀▀▀▄▄  ▄▄▀▀▀▀▄▄    ■ Golden Gate   ■ Tahoe   ■ OCLP   ■ hao                       
+▌ Make installer       │ ██▀▀▀▀▄▄  ▀▀▀▀▀▀▄▄  ▄▄▀▀▀▀▄▄                                                                   
   Images               │ ██    ██  ▄▄▀▀▀▀██  ██    ██                                                                   
-  NetBoot              │ ▀▀    ▀▀  ▀▀▀▀▀▀▀▀    ▀▀▀▀       enter   Make the USB installer   about 25 minutes             
+  NetBoot              │ ▀▀    ▀▀  ▀▀▀▀▀▀▀▀    ▀▀▀▀                                                                     
                        │ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                                   
-  Configure            │                                                                                                
+  Configure            │ ■ Golden Gate   ■ Tahoe   ■ OCLP   ■ hao                                                       
   Update               │                                                                                                
+                       │                                                                                                
                        │   This Mac                                        Release                                      
-                       │   macOS 27.2 · Apple silicon                      v0.0.1                                       
-                       │   ✓ needs 72.0 of 812.0 GB free                   ✓ signed                                     
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │   Image                                           Time                                         
-                       │   MacBookPro9,2 · tested                          about 25 min                                 
-                       │   ! graphics, Wi-Fi; none for audio               after 44.0 GB of downloads                   
-                       │                                                                                                
-                       │                                                                                                
-                       │ ▸ Mac    ○ Drive    ○ Plan    ○ Make    ○ Done                                                 
+                       │   812.0 GB free                                   v0.0.1                                       
+                       │   ✓ needs 72.0 GB                                 ✓ signed                                     
                        │                                                                                                
                        │ Which Mac will run macOS 27?                                                                   
                        │ ▌ MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                                      
@@ -28,9 +20,17 @@
                        │   MacBook Pro (13-inch, Mid 2012)                                             MacBookPro9,2    
                        │                                                                                                
                        │   Drivers                                                                                      
- Release               │   ✓ Graphics    Intel Ivy Bridge                                                               
- v0.0.1                │   ✓ Wi-Fi                                                                                      
- signed                │   ✗ Audio       not supported                                                                  
+                       │   ✓ Graphics    Intel Ivy Bridge                                                               
+                       │   ✓ Wi-Fi                                                                                      
+                       │   ✗ Audio       not supported                                                                  
                        │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │  enter   choose this Mac   then the USB drive                                                  
  ■■■■ hao              │                                                                                                
- ↑↓ move     tab menu         enter choose                                                                      ? keys  
+ ↑↓ move  tab menu  enter choose                                                                                 ? keys 

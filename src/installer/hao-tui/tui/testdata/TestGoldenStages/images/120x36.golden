@@ -1,20 +1,23 @@
- hao                                                                                                                    
+ hao  Images                                                                                                     v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                
-  Make installer       │   Images                                                                                  2    
-▌ Images               │                                                                                                
-  NetBoot              │   ▌ one                                                                             39.2 GB    
+  Make installer       │   Images                                          Space                                        
+▌ Images               │   2                                               39.2 GB                                      
+  NetBoot              │   ! 1 not connected                               on the connected drives                      
+                       │                                                                                                
+  Configure            │                                                                                                
+  Update               │   Images                                                                                  2    
+                       │                                                                                                
+                       │   ▌ one                                                                             39.2 GB    
                        │     gone                                                                      not connected    
-  Configure            │     New image                                                                                  
-  Update               │                                                                                                
+                       │     New image                                                                                  
+                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │   one                                                                                          
                        │                                                                                                
-                       │   For       MacBookPro9,2                                                                      
-                       │   Size      39.2 GB                                                                            
-                       │   Where     /images/one                                                                        
-                       │   Checked   Not yet                                                                            
+                       │   Size    39.2 GB                                                                              
+                       │   Where   /images/one                                                                          
                        │                                                                                                
                        │     Put on an installer                                                                        
                        │     Verify                                                                                     
@@ -28,9 +31,6 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
- Release               │                                                                                                
- v0.0.1                │                                                                                                
- signed                │                                                                                                
-                       │                                                                                                
+                       │  enter   put on an installer   verify or delete it at the right                                
  ■■■■ hao              │                                                                                                
- ↑↓ move     tab other pane   enter open                                                                        ? keys  
+ ↑↓ move  ←→ list or actions  enter put on an installer                                                          ? keys 

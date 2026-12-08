@@ -1,15 +1,18 @@
- hao                                                                                                                    
+ hao  Configure                                                                                                  v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                
-  Make installer       │     Mac                                                                                none    
-  Images               │     Files                                                              ~/Library/Caches/hao    
-  NetBoot              │   ▌ Theme                                                                               hao    
+  Make installer       │   Mac                                             Files                                        
+  Images               │   none yet                                        ~/Library/Caches/hao                         
+  NetBoot              │   Make installer asks for one                     812.0 GB free                                
+                       │                                                                                                
+▌ Configure            │                                                                                                
+  Update               │   Settings                                                                                     
+                       │                                                                                                
+                       │     Mac                                                                                none    
+                       │     Files                                                              ~/Library/Caches/hao    
+                       │   ▌ Theme                                                                               hao    
                        │     Motion                                                                              off    
-▌ Configure            │     Mouse                                                                                on    
-  Update               │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │   hao                                                                                 brand    
+                       │     Mouse                                                                                on    
                        │                                                                                                
                        │   hao's own: a cool near-black, one cyan for what you can act on.                              
                        │                                                                                                
@@ -19,18 +22,15 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   What the Mac gets                                                                            
+                       │                                                                                                
+                       │   Choose the Mac first: enter on Mac.                                                          
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
- Release               │                                                                                                
- v0.0.1                │                                                                                                
- signed                │                                                                                                
-                       │                                                                                                
+                       │  enter   choose a theme   each shows on the screen at once                                     
  ■■■■ hao              │                                                                                                
- ↑↓ move     tab menu         enter choose a theme                                                              ? keys  
+ ↑↓ move  tab menu  enter choose a theme                                                                         ? keys 

@@ -1,6 +1,6 @@
- hao                                                                                                                    
+ hao  Make installer                                                                                             v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make    ○ Done                                                 
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ▸ Make ──── ○ Done                                         
 ▌ Make installer       │                                                                                                
   Images               │ Making the installer                                                 10 min   1 to 3 min left  
   NetBoot              │                                                                                                
@@ -28,9 +28,9 @@
                        │   ○  Installer and Recovery                                               Golden Gate          
                        │   ○  hao-runtime                                                                  hao          
                        │   ○  Metal and Live Text                                                          hao          
- Release               │   ✓  macOS 27 system                                                      Golden Gate          
- v0.0.1                │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
- signed                │ ▌ …  Intel drivers                                                              Tahoe  10 min  
+                       │   ✓  macOS 27 system                                                      Golden Gate          
+                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
+                       │ ▌ …  Intel drivers                                                              Tahoe  10 min  
                        │   ○  Darwin 27 kernel                                                     Golden Gate          
  ■■■■ hao              │   ✓  USB drive                                                                                 
- ↑↓ move     tab menu                                                                                           ? keys  
+ ↑↓ move  tab menu                                                                                               ? keys 

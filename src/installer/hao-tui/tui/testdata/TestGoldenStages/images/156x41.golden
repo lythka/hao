@@ -1,21 +1,19 @@
- hao                                                                                                                                                        
+ hao  Images                                                                                                                                         v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                                                    
-  Make installer       │   Images                                                           2       one                                                     
-▌ Images               │                                                                                                                                    
-  NetBoot              │   ▌ one                                                      39.2 GB       For       MacBookPro9,2                                 
-                       │     gone                                               not connected       Size      39.2 GB                                       
-  Configure            │     New image                                                              Where     /images/one                                   
-  Update               │                                                                            Checked   Not yet                                       
+  Make installer       │   Images                           Space                            For                             Checked                        
+▌ Images               │   2                                39.2 GB                          MacBookPro9,2                   not yet                        
+  NetBoot              │   ! 1 not connected                on the connected drives                                          verify it at the right         
                        │                                                                                                                                    
-                       │                                                                              Put on an installer                                   
-                       │                                                                              Verify                                                
-                       │                                                                              Delete                                                
+  Configure            │                                                                                                                                    
+  Update               │   Images                                                               2      one                                                  
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+                       │   ▌ one                                                          39.2 GB      Size    39.2 GB                                      
+                       │     gone                                                   not connected      Where   /images/one                                  
+                       │     New image                                                                                                                      
+                       │                                                                                 Put on an installer                                
+                       │                                                                                 Verify                                             
+                       │                                                                                 Delete                                             
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
@@ -33,9 +31,11 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
- Release               │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
                        │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   put on an installer   verify or delete it at the right                                                                    
  ■■■■ hao              │                                                                                                                                    
- ↑↓ move     tab other pane   enter open                                                                        ? keys                                      
+ ↑↓ move  ←→ list or actions  enter put on an installer                                                                                              ? keys 

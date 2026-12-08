@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
 )
 
@@ -85,23 +86,22 @@ func (m *UI) render() (string, *tea.Cursor) {
 	return m.dialog.Draw(s.Ground(strings.Join(rows, "\n"), m.w, m.h, s.Tokens.BG), s, m.w, m.h)
 }
 
-// header is the app's name, the pages when the menu is not a column of its own, and the release. While a job runs behind
-// another page it says how far that is instead.
+// header is the frame's first row: the small wordmark, the page, and the release at the right. In a window without the
+// menu column the pages are here instead. While a job runs behind another page it says how far that is.
 func (m *UI) header() string {
 	s := m.look.s
 	name := " " + smallName(&m.look)
-	if !m.lay.side {
+	if m.lay.side {
+		name += "  " + s.Title.Render(pageNames[m.page])
+	} else {
 		name += " "
 		for i := range pageNames {
 			name += " " + m.tab(page(i))
 		}
 	}
-	right := []string{m.o.Version} // the release is said once: at the menu's foot, or here when the menu is in the header
-	if m.lay.side {
-		right = []string{""}
-	}
+	right := []string{m.o.Version}
 	if m.o.Note != "" {
-		right = append([]string{strings.TrimSpace(m.o.Note + "   " + right[0])}, right...)
+		right = []string{m.o.Note + "   " + m.o.Version, m.o.Version}
 	}
 	if m.run.running() && m.run.page != m.page {
 		right = []string{strings.Join([]string{m.run.task.Plan.Title, percent(m.run.board.Fraction()), m.run.time(m)}, "   ")}
@@ -152,13 +152,8 @@ func (m *UI) menu(h int) []string {
 		}
 		out[menuRow(p)] = mark + st.Render(cell(s.Glyphs, " "+n, menuW-1, false))
 	}
-	// at the foot the release, whether it is signed, and the four sources' mark with the theme's name
-	signed := "not signed"
-	if m.o.Tools.Signed() {
-		signed = "signed"
-	}
-	foot := []string{s.Muted.Render(" Release"), s.Base.Render(" " + m.o.Version), s.Muted.Render(" " + signed), "",
-		" " + rule(&m.look, 4, 1, "■") + s.Muted.Render(" "+m.look.theme.Name)}
+	// at the foot the four sources' mark with the theme's name; the release is in the header
+	foot := []string{" " + rule(&m.look, 4, 1, "■") + s.Muted.Render(" "+m.look.theme.Name)}
 	if h-len(foot) > menuRow(pageUpdate) {
 		copy(out[h-len(foot):], foot)
 	}
@@ -172,11 +167,7 @@ func (m *UI) body() []string {
 		r = nil
 	}
 	if m.page == pageMake && (r == nil || r.installer()) {
-		head := append(m.firstBand(), m.make.rail(m, m.lay.w), "")
-		if r != nil {
-			return append(head, r.view(m, m.lay.h-len(head))...)
-		}
-		return append(head, m.make.view(m, m.lay.h-len(head))...)
+		return m.makePage(r)
 	}
 	switch {
 	case r != nil:
@@ -191,16 +182,107 @@ func (m *UI) body() []string {
 	return m.netboot.view(m, m.lay.h)
 }
 
-// firstBand is the band over the first question, in the rows the question and its panel leave.
-func (m *UI) firstBand() []string {
-	if m.page != pageMake || m.run != nil || m.make.stage != stageMac || m.lay.w <= 0 {
-		return nil
+// makePage is Make installer in its bands: the opening on the first step and the rail on the others, the facts, the work
+// (the step's own, or the job's), the next. While the job runs, the job has the page under the rail.
+func (m *UI) makePage(r *run) []string {
+	o, f, wk, n := m.makeBands()
+	head := []string{m.make.rail(m, m.lay.w)}
+	if o > 0 {
+		head = m.opening()
 	}
-	natural := m.make.view(m, 1000)
-	for len(natural) > 0 && strings.TrimSpace(ansi.Strip(natural[len(natural)-1])) == "" {
-		natural = natural[:len(natural)-1]
+	if r.running() {
+		return column(m.lay.h, head, r.view(m, m.lay.h-len(head)-1))
 	}
-	return m.band(m.lay.h - 2 - len(natural) - 1)
+	var facts, work, nb []string
+	if f > 0 {
+		facts = factsBand(m.look.s, m.lay, m.makeFacts(r))
+	}
+	if r != nil {
+		work = r.view(m, wk)
+	} else {
+		work = m.make.view(m, wk)
+	}
+	if n > 0 {
+		nb = m.makeNext(r).band(m.look.s, m.lay.w)
+	}
+	return column(m.lay.h, head, facts, fit(work, m.lay.w, wk, ""), nb)
+}
+
+// workTop is the first row of the Make page's work band, from the page's top.
+func (m *UI) workTop() int {
+	r := m.run
+	if r != nil && r.page != pageMake {
+		r = nil
+	}
+	o, f, _, _ := m.makeBands()
+	y := 2 // the rail and a blank row
+	if o > 0 {
+		y = o + 1
+	}
+	if r.running() {
+		return y
+	}
+	if f > 0 {
+		y += f + 1
+	}
+	return y
+}
+
+// makeBands are the rows of Make installer's bands (see bands): the opening, the facts, the work and the next. The rail,
+// on the steps after the first, takes the opening's place: one row.
+func (m *UI) makeBands() (o, f, wk, n int) {
+	r := m.run
+	if r != nil && r.page != pageMake {
+		r = nil
+	}
+	facts, more := len(factsBand(m.look.s, m.lay, m.makeFacts(r))) > 0, m.makeNext(r).there()
+	if m.make.stage == stageMac && r == nil {
+		if o, f, wk, n = bands(m.lay.h, true, facts, more, 12); o > 0 {
+			return o, f, wk, n
+		}
+	}
+	_, f, wk, n = bands(m.lay.h-2, false, facts, more, 12) // the rail, and a blank row
+	return 0, f, wk, n
+}
+
+// workRows are the rows of the Make page's work band.
+func (m *UI) workRows() int {
+	_, _, wk, _ := m.makeBands()
+	return wk
+}
+
+// opening is the first step's top, the earlier Home's: the large wordmark in its gradient, the four sources' strip
+// under it, and one line naming the sources with their versions.
+func (m *UI) opening() []string {
+	s, ww := m.look.s, ansi.StringWidth(wordmark[0])
+	var out []string
+	for _, r := range wordmark {
+		out = append(out, glow(&m.look, r, ww, -10))
+	}
+	out = append(out, rule(&m.look, ww, 1, "▀"))
+	line := legend(&m.look, 1)
+	if versions := m.sources(); ansi.StringWidth(versions) <= m.lay.w {
+		line = versions
+	}
+	return append(out, s.Base.Render(line))
+}
+
+// sources is the four sources by name, each with its colour and its version as the release says it.
+func (m *UI) sources() string {
+	l := &m.look
+	versions := map[string]string{}
+	for _, r := range m.o.Tools.Release() {
+		versions[r.Label] = r.Value
+	}
+	var parts []string
+	for i, n := range engine.OriginNames[:len(l.theme.Origins)] {
+		part := ink(l, l.theme.Origins[i]).Render(l.s.Glyphs.Swatch) + " " + l.s.Title.Render(sentence(n))
+		if v := strings.TrimPrefix(versions[sentence(n)], "macOS "); v != "" {
+			part += l.s.Muted.Render(" " + v)
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "   ")
 }
 
 // slate is the screen of a window that is too small: what to do, and what ctrl+c does.

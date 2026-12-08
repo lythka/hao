@@ -1,6 +1,6 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac  MacBookPro9,2    ▸ Drive    ○ Plan    ○ Make    ○ Done                 
+  ✓ Mac  MacBookPro9,2 ──── ▸ Drive ──── ○ Plan ──── ○ Make ──── ○ Done         
                                                                                 
   Which USB drive?                                                              
   At least 60 GB. It is erased.                                                 
@@ -19,6 +19,6 @@
                                                                                 
                                                                                 
                                                                                 
+   enter   use this drive   then hao checks this Mac and the drive              
                                                                                 
-                                                                                
- ↑↓  tab  enter choose                                   esc back       ? keys  
+ ↑↓ move  tab menu  enter choose  esc back                               ? keys 

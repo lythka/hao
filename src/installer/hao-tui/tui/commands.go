@@ -10,121 +10,102 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
 )
 
-// The last row is the same six keys and ? on every screen, each in a slot of its own, in this order. A slot keeps its place
-// when its key does nothing here: it is left empty, and nothing after it moves. A key that is not one of them (r, n, l,
-// 1 to 5) is in ? only.
-var slots = []struct {
-	keys   []string // the hints that go in it, by the name they show
-	widest string   // the longest words it holds
-}{
-	{[]string{"↑↓"}, "scroll"},
-	{[]string{"←→", "tab"}, "other pane"},         // the arrows take it where they do more than tab: the steps of the stack's explanation
-	{[]string{"enter"}, "put on an installer xx"}, // what enter does is said in at most 22 cells
-	{[]string{"space"}, "try again"},
-	{[]string{"esc"}, "follow"},
-	{[]string{"v"}, "how it is built"}, // the stack's views: by size, by order, how the image is built
-	{[]string{"?"}, "keys"},
-}
+// The last row is the six keys in one order, from the left and two cells apart: move, the other pane, enter, space, esc,
+// v. A key that does nothing here is not there, and the ones after it close up; ? is at the right edge. A key that is not
+// one of the six (r, n, l, 1 to 5) is in ? only.
+var order = [][]string{{"↑↓"}, {"←→", "tab"}, {"enter"}, {"space"}, {"esc"}, {"v"}}
 
-// enterWords is the room of enter's words. A longer one moves the slots after it.
-const enterWords = 22
+// footGap is between two keys of the last row.
+const footGap = 2
 
-// footing is how the slots are set in a width: which of them show their words, and the gap between them.
-type footing struct {
-	words [7]bool
-	gap   int
-}
-
-// footings are tried in turn, the richest first.
-var footings = []footing{
-	{[7]bool{true, true, true, true, true, true, true}, 3},
-	{[7]bool{true, true, true, true, true, true, true}, 2},
-	{[7]bool{false, false, true, true, true, true, true}, 2},
-	{[7]bool{false, false, true, true, true, false, true}, 2},
-	{[7]bool{false, false, true, true, true, false, false}, 1},
-}
-
-// slotted are the hints in their slots: nil where a slot is empty. Where two hints may take a slot, the first of its keys
-// wins.
-func slotted(keys []key.Binding) (in [7]*key.Binding) {
-	for n, sl := range slots {
-		for _, name := range sl.keys {
+// inOrder are the six keys of KEYS that are there, in the last row's order, and ?.
+func inOrder(keys []key.Binding) (six []key.Binding, help *key.Binding) {
+	for _, names := range order {
+	found:
+		for _, name := range names {
 			for i := range keys {
-				if keys[i].Help().Key == name && in[n] == nil {
-					in[n] = &keys[i]
+				if keys[i].Help().Key == name {
+					six = append(six, keys[i])
+					break found
 				}
 			}
 		}
 	}
-	return in
-}
-
-// slotWidths are the slots' widths in a footing.
-func slotWidths(s style.Styles, f footing, in [7]*key.Binding) [7]int {
-	var out [7]int
-	for i, sl := range slots {
-		name := sl.keys[0]
-		if in[i] != nil {
-			name = in[i].Help().Key
-		}
-		out[i] = ansi.StringWidth(name)
-		if f.words[i] {
-			words := ansi.StringWidth(sl.widest)
-			if in[i] != nil {
-				words = max(words, ansi.StringWidth(in[i].Help().Desc))
-			}
-			out[i] += 1 + words
+	for i := range keys {
+		if keys[i].Help().Key == "?" {
+			help = &keys[i]
 		}
 	}
-	return out
+	return six, help
 }
 
-// footingFor is the richest footing that fits W cells.
-func footingFor(s style.Styles, in [7]*key.Binding, w int) (footing, [7]int) {
-	for _, f := range footings {
-		ws, total := slotWidths(s, f, in), f.gap*(len(slots)-1)
-		for _, x := range ws {
-			total += x
+// footWords is the hints with words where W has room for all of them, from the richest form down: every key with its
+// words, then the arrows and tab with their keys alone, then v too.
+func footWords(six []key.Binding, help *key.Binding, w int) []bool {
+	plain := map[string]bool{}
+	for _, drop := range [][]string{nil, {"↑↓", "←→", "tab"}, {"↑↓", "←→", "tab", "v"}, {"↑↓", "←→", "tab", "v", "esc", "space"}} {
+		for _, k := range drop {
+			plain[k] = true
+		}
+		words, total := make([]bool, len(six)), 0
+		for i, k := range six {
+			words[i] = !plain[k.Help().Key] && k.Help().Desc != ""
+			total += ansi.StringWidth(k.Help().Key) + footGap
+			if words[i] {
+				total += 1 + ansi.StringWidth(k.Help().Desc)
+			}
+		}
+		if help != nil {
+			total += ansi.StringWidth("? keys") + footGap
 		}
 		if total <= w {
-			return f, ws
+			return words
 		}
 	}
-	f := footings[len(footings)-1]
-	return f, slotWidths(s, f, in)
+	return make([]bool, len(six))
+}
+
+// footParts are the hints of the last row and where each starts.
+func footParts(s style.Styles, keys []key.Binding, w int) (parts []string, at []int, of []key.Binding) {
+	six, help := inOrder(keys)
+	words := footWords(six, help, w)
+	x := 0
+	for i, k := range six {
+		text := s.Key.Render(k.Help().Key)
+		if words[i] {
+			text += s.Hint.Render(" " + k.Help().Desc)
+		}
+		parts, at, of = append(parts, text), append(at, x), append(of, k)
+		x += ansi.StringWidth(text) + footGap
+	}
+	if help != nil {
+		text := s.Key.Render("?") + s.Hint.Render(" keys")
+		parts, at, of = append(parts, text), append(at, w-ansi.StringWidth(text)), append(of, *help)
+	}
+	return parts, at, of
 }
 
 // footRow is the last row, W cells wide.
 func footRow(s style.Styles, keys []key.Binding, w int) string {
-	in := slotted(keys)
-	f, ws := footingFor(s, in, w)
-	var b strings.Builder
-	for i := range slots {
-		if i > 0 {
-			b.WriteString(strings.Repeat(" ", f.gap))
+	parts, at, _ := footParts(s, keys, w)
+	row, x := "", 0
+	for i, p := range parts {
+		if at[i] < x {
+			continue // no room for ? beside the keys
 		}
-		text := ""
-		if k := in[i]; k != nil {
-			text = s.Key.Render(k.Help().Key)
-			if f.words[i] && k.Help().Desc != "" {
-				text += s.Hint.Render(" " + k.Help().Desc)
-			}
-		}
-		b.WriteString(text + strings.Repeat(" ", max(0, ws[i]-ansi.StringWidth(text))))
+		row += strings.Repeat(" ", at[i]-x) + p
+		x = at[i] + ansi.StringWidth(p)
 	}
-	return ansi.Truncate(strings.TrimRight(b.String(), " "), w, "")
+	return ansi.Truncate(row, w, "")
 }
 
 // footAt is the hint under column X of the last row.
 func footAt(s style.Styles, keys []key.Binding, w, x int) (key.Binding, bool) {
-	in := slotted(keys)
-	f, ws := footingFor(s, in, w)
-	from := 0
-	for i := range slots {
-		if x >= from && x < from+ws[i] && in[i] != nil {
-			return *in[i], true
+	parts, at, of := footParts(s, keys, w)
+	for i, p := range parts {
+		if x >= at[i] && x < at[i]+ansi.StringWidth(p) {
+			return of[i], true
 		}
-		from += ws[i] + f.gap
 	}
 	return key.Binding{}, false
 }

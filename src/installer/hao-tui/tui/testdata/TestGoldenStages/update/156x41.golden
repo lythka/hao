@@ -1,4 +1,4 @@
- hao                                                                                                                                                        
+ hao  Update                                                                                                                                         v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                                                    
   Make installer       │   Release                                     Whole                                      Newer release                             
@@ -6,11 +6,12 @@
   NetBoot              │   ✓ signed                                    verify it below                            ✓ this is the newest                      
                        │                                                                                                                                    
   Configure            │                                                                                                                                    
-▌ Update               │                                                                                                                                    
-                       │   ▌ This release                                              v0.0.1       hao v0.0.1                                              
-                       │     Newer release                                               none                                                               
-                       │     Verify the release                                                     Release   v0.0.1                                        
-                       │     Make a report for an issue                                             macOS     macOS 27.2.1 (26B131)                         
+▌ Update               │   This release                                                                What v0.0.1 is made of                               
+                       │                                                                                                                                    
+                       │   ▌ This release                                                  v0.0.1      Release   v0.0.1                                     
+                       │     Newer release                                                   none      macOS     macOS 27.2.1 (26B131)                      
+                       │     Verify the release                                                                                                             
+                       │     Make a report for an issue                                                                                                     
                        │     Licences                                                                                                                       
                        │                                                                                                                                    
                        │                                                                                                                                    
@@ -33,9 +34,8 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
- Release               │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
                        │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   read about it   proven on, notes and the security statement                                                               
  ■■■■ hao              │                                                                                                                                    
- ↑↓ move     tab menu         enter read about it                                                               ? keys                                      
+ ↑↓ move  tab menu  enter read about it                                                                                                              ? keys 

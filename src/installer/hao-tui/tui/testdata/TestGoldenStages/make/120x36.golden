@@ -1,6 +1,6 @@
- hao                                                                                                                    
+ hao  Make installer                                                                                             v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make    ○ Done                                                 
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ▸ Make ──── ○ Done                                         
 ▌ Make installer       │                                                                                                
   Images               │ Making the installer                                               10 min   26 to 68 min left  
   NetBoot              │                                                                                                
@@ -15,8 +15,8 @@
                        │                                                                                                
                        │   macOS 27                                                                    ■ Golden Gate    
                        │                                                                                                
-                       │   Apple's restore image for Apple silicon Macs. The system and its installer come out of       
-                       │   it.                                                                                          
+                       │   Apple's restore image for Apple silicon Macs. The system and its                             
+                       │   installer come out of it.                                                                    
                        │                                                                                                
                        │   File      Restore.ipsw                                                                       
                        │   Part of   macOS 27 system                                                                    
@@ -28,9 +28,9 @@
                        │   ○  Installer and Recovery                                               Golden Gate          
                        │   ○  hao-runtime                                                                  hao          
                        │   ○  Metal and Live Text                                                          hao          
- Release               │   ▸  macOS 27 system                                                      Golden Gate     35%  
- v0.0.1                │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
- signed                │   ○  Intel drivers                                                              Tahoe          
+                       │   ▸  macOS 27 system                                                      Golden Gate     35%  
+                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
+                       │   ○  Intel drivers                                                              Tahoe          
                        │   ○  Darwin 27 kernel                                                     Golden Gate          
  ■■■■ hao              │   ○  USB drive                                                                                 
- ↑↓ move     tab other pane                                  space pause                                        ? keys  
+ ↑↓ move  tab other pane  space pause                                                                            ? keys 

@@ -1,41 +1,41 @@
- hao                                                                                                                                                        
+ hao  Make installer                                                                                                                                 v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac  MacBookPro9,2    ✓ Drive  disk4    ▸ Plan    ○ Make    ○ Done                                                               
+                       │ ✓ Mac  MacBookPro9,2 ──── ✓ Drive  disk4 ──── ▸ Plan ──── ○ Make ──── ○ Done                                                       
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
-  NetBoot              │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                              Downloads                                    44.0 GB    
-                       │     Free about 60.0 GB, then check again.                                  GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
-  Configure            │                                                                            GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
-  Update               │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                       
-                       │   Drivers    Graphics, Wi-Fi; none for audio                               ■ Golden Gate      25.6 GB                              
-                       │   macOS      27.2.1                                                        ■ Tahoe            18.4 GB                              
+  NetBoot              │   Download                         Space                            Time                            Release                        
+                       │   44.0 GB                          needs 72.0 of 812.0 GB           about 25 min                    v0.0.1                         
+  Configure            │   2 files                          ✓ free on this Mac               after the download              ✓ signed                       
+  Update               │                                                                                                                                    
+                       │                                                                                                                                    
+                       │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                                 Downloads                                 44.0 GB    
+                       │     Free about 60.0 GB, then check again.                                     GGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTT    
+                       │                                                                               GGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTT    
+                       │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                       
+                       │   Drivers    Graphics, Wi-Fi; none for audio                                  ■ Golden Gate      25.6 GB                           
+                       │   macOS      27.2.1                                                           ■ Tahoe            18.4 GB                           
                        │   Drive      disk4  SanDisk Ultra 62.0 GB, erased                                                                                  
                        │   Download   44.0 GB, 2 files                                                                                                      
                        │   Space      Needs 72.0 of 812.0 GB free                                                                                           
                        │   Time       The download, then about 25 minutes; keep the lid open                                                                
                        │                                                                                                                                    
                        │   ! Reduced security                                                                                                               
-                       │   It is not as secure as macOS on a supported Mac. Secure Boot is                                                                  
-                       │   off. Install it only on a Mac that holds nothing you need to                                                                     
-                       │   protect.                                                                                                                         
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot is off.                                                             
+                       │   Install it only on a Mac that holds nothing you need to protect.                                                                 
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │ ✗ Not ready. Solve the problem above, then press r.                                                                                
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
- Release               │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
-                       │                                                                                                                                    
  ■■■■ hao              │                                                                                                                                    
-             tab menu                                                          esc back                         ? keys                                      
+ tab menu  esc back                                                                                                                                  ? keys 

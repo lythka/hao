@@ -1,36 +1,36 @@
- hao                                                                                                                    
+ hao  Make installer                                                                                             v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac    ✓ Drive    ✓ Plan    ✗ Make    ○ Done                                                 
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✗ Make ──── ○ Done                                         
 ▌ Make installer       │                                                                                                
-  Images               │ ✗ Intel drivers, tools, Recovery could not be made                                     10 min  
-  NetBoot              │                                                                                                
-                       │ A file in it is damaged.                                                                       
-  Configure            │ Now: the USB drive is erased and holds no installer.                                           
+  Images               │                                                                                                
+  NetBoot              │   Installer                                       Drive                                        
+                       │   failed                                                                                       
+  Configure            │   ✗ what is done is kept                           0.0 GB                                      
   Update               │                                                                                                
+                       │ ✗ Intel drivers, tools, Recovery could not be made                                     10 min  
+                       │                                                                                                
+                       │ A file in it is damaged.                                                                       
+                       │ Now: the USB drive is erased and holds no installer.                                           
+                       │                                                                                                
                        │ 1. Try again: what is done is kept.                                                            
                        │ 2. Make a report if it fails again.                                                            
                        │                                                                                                
                        │   ○  Written and checked                                                          hao          
-                       │                                                                                                
                        │   ○  Installer and Recovery                                               Golden Gate          
-                       │                                                                                                
                        │   ○  hao-runtime                                                                  hao          
-                       │                                                                                                
                        │   ○  Metal and Live Text                                                          hao          
-                       │                                                                                                
                        │   ✓  macOS 27 system                                                      Golden Gate          
-                       │                                                                                                
                        │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
-                       │                                                                                                
                        │   ✗  Intel drivers                                                              Tahoe          
-                       │                                                                                                
                        │   ○  Darwin 27 kernel                                                     Golden Gate          
-                       │                                                                                                
                        │   ✓  USB drive                                                                                 
-                       │      ████████████████████████████████████████████████████████████████████████████████          
- Release               │                                                                                                
- v0.0.1                │                                                                                                
- signed                │                                                                                                
                        │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │  enter   try again   what is done is kept                                                      
  ■■■■ hao              │                                                                                                
-             tab menu         enter try again                                  esc back                         ? keys  
+ tab menu  enter try again  esc back                                                                             ? keys 

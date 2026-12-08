@@ -19,17 +19,28 @@ const (
 	top      = 2   // the header and the sources' line
 	menuW    = 22  // the menu at the left
 	sideFrom = 100 // columns of the window from which it is there; under that the pages are in the header
-	pairFrom = 100 // columns of the page from which it has two
-	gutter   = 3   // between those two
-	prose    = 100 // the widest a paragraph is set
+	gutter   = 2   // between two columns of the grid
+	prose    = 72  // the widest a paragraph is set
+	grid     = 12  // the page's columns
+	pairFrom = 100 // columns of the page from which the work band has two panels
 )
 
-// layout is where things are, from the window's size alone. Everything fills the window.
+// The bands of a page, from the top: the opening (the first step only), the facts, the work, the next; one blank row
+// between two of them.
+const (
+	openingH = 6
+	factsH   = 4
+	nextH    = 3
+)
+
+// layout is where things are, from the window's size alone. Everything fills the window, to two cells before its right
+// edge.
 type layout struct {
 	fits        bool
 	side        bool // the menu is a column at the left
 	x, w, h     int  // the page: its first column and its size
-	left, right int  // its two columns: what a person chooses, and what that is; right is 0 when there is only one
+	left, right int  // the work band's two panels, 7 and 5 columns of the grid; right is 0 when there is one column
+	cols        []int
 }
 
 func newLayout(w, h int) layout {
@@ -37,13 +48,56 @@ func newLayout(w, h int) layout {
 	if l.side {
 		l.x = menuW + 3
 	}
-	l.w = w - l.x - 2
+	l.w = max(1, w-l.x-2)
+	l.cols = style.Ratio(l.w, gutter, slicesRepeat(1, grid)...)
 	l.left = l.w
-	if l.w >= pairFrom {
-		ws := style.Ratio(l.w, gutter, 5, 4)
-		l.left, l.right = ws[0], ws[1]
+	if l.w >= pairFrom { // under that a question's rows would wrap in seven columns
+		_, l.left = l.span(0, 7)
+		_, l.right = l.span(7, 5)
 	}
 	return l
+}
+
+// span is N columns of the grid from column C: where they start and how wide they are, gutters inside included.
+func (l layout) span(c, n int) (x, w int) {
+	for i := range c {
+		x += l.cols[i] + gutter
+	}
+	for i := c; i < c+n && i < len(l.cols); i++ {
+		w += l.cols[i]
+	}
+	return x, w + gutter*(n-1)
+}
+
+// bands are the rows of a page's bands in H rows: each is 0 when it is left out. The opening goes first when rows are
+// short, then the facts; the work keeps at least WORK rows, and the next band stays while the work has them.
+func bands(h int, opening, facts, next bool, work int) (o, f, wk, n int) {
+	if next {
+		n = nextH
+	}
+	rest := func() int {
+		r := h
+		for _, b := range []int{o, f, n} {
+			if b > 0 {
+				r -= b + 1
+			}
+		}
+		return r
+	}
+	if facts {
+		if f = factsH; rest() < work {
+			f = 0
+		}
+	}
+	if opening {
+		if o = openingH; rest() < work {
+			o = 0
+		}
+	}
+	if n > 0 && rest() < work {
+		n = 0
+	}
+	return o, f, max(1, rest()), n
 }
 
 // about is how wide what is said about a choice is.
@@ -220,12 +274,13 @@ func (r choiceRow) Render(w io.Writer, l list.Model, i int, it list.Item) {
 // block is a panel drawn W wide and H tall; H 0 is as tall as its content.
 type block func(w, h int) []string
 
-// pair sets a page's two panels on its grid: side by side from 100 columns of the page, both H tall; below that the
-// second under the first, reaching the last row, or left out when there are fewer than six rows for it and the first
+// pair sets the work band's two panels: 7 and 5 columns of the grid side by side, both H tall; in one column the second
+// under the first, reaching the band's last row, or left out when there are fewer than six rows for it and the first
 // reaches the last row instead. It says where the second one is: X and Y, or -1 when it is not there.
 func pair(l layout, h int, a, b block) (out []string, bx, by int) {
 	if l.right > 0 {
-		return joinBeside(fit(a(l.left, h), l.left, h, ""), b(l.right, h), l.left+gutter), l.left + gutter, 0
+		x, _ := l.span(7, 5)
+		return joinBeside(fit(a(l.left, h), l.left, h, ""), fit(b(l.right, h), l.right, h, ""), x), x, 0
 	}
 	top := a(l.w, 0)
 	if rest := h - len(top) - 1; rest >= 6 {
@@ -237,8 +292,44 @@ func pair(l layout, h int, a, b block) (out []string, bx, by int) {
 // tile is one fact: its label, its value, a line about it, and that line's mark ("" for none).
 type tile struct{ label, value, line, mark string }
 
+// factsBand is the facts band: TILES of equal width on the grid, four rows each (a quiet label, a bright value, a line
+// with its mark), three or four to the row; in one column the first two. It is empty when they do not fit whole.
+func factsBand(s style.Styles, l layout, tiles []tile) []string {
+	if len(tiles) == 0 {
+		return nil
+	}
+	if l.right == 0 || len(tiles) == 1 {
+		tiles = tiles[:min(2, len(tiles))]
+	}
+	n := len(tiles)
+	var ws []int
+	for i := range n {
+		_, w := l.span(i*grid/n, grid/n)
+		ws = append(ws, w)
+	}
+	if l.right == 0 {
+		ws = style.Ratio(l.w, gutter, slicesRepeat(1, n)...)
+	}
+	var row [][]string
+	o := s.OnSurface()
+	for i, t := range tiles {
+		line := o.Muted.Render(t.line)
+		if t.mark != "" {
+			line = t.mark + o.Base.Render(" "+t.line)
+		}
+		if ansi.StringWidth(line) > ws[i]-4 { // a tile never cuts its words: a line that does not fit is left out
+			line = ""
+		}
+		if ansi.StringWidth(t.value) > ws[i]-4 || ansi.StringWidth(t.label) > ws[i]-4 {
+			return nil
+		}
+		row = append(row, s.Panel("", "", []string{o.Muted.Render(t.label), o.Title.Render(t.value), line}, ws[i], factsH))
+	}
+	return s.Columns(gutter, ws, row...)
+}
+
 // tileRows are TILES side by side W wide, all the same width with even gaps: four to a row where each is at least
-// MINW wide, else two. It is empty when not even two fit.
+// MINW wide, else two. It is empty when not even two fit. Inside a panel, where the grid's facts band is not.
 func tileRows(s style.Styles, tiles []tile, w, minW int) []string {
 	// a tile never cuts its words: fewer to a row until each has room for its longest line
 	need := minW
@@ -268,6 +359,42 @@ func tileRows(s style.Styles, tiles []tile, w, minW int) []string {
 	return out
 }
 
+// next is the next band: the step's one action, the accent's key and its words, and one line on what follows. Where
+// the action erases something it is framed, the frame running from the warning's colour to the error's.
+type next struct {
+	does, then string
+	erases     bool
+	blocked    string // why there is no action yet, said in its place
+}
+
+// there reports a next band to draw.
+func (n next) there() bool { return n.does != "" || n.blocked != "" }
+
+func (n next) band(s style.Styles, w int) []string {
+	if n.does == "" {
+		return []string{"", s.Error.Render(s.Glyphs.Cross+" ") + s.Base.Render(n.blocked), ""}
+	}
+	act := s.Action.Render(" enter ") + s.Title.Render("  "+n.does)
+	then := s.Muted.Render(n.then)
+	if !n.erases {
+		row := act
+		if n.then != "" && ansi.StringWidth(act)+3+ansi.StringWidth(n.then) <= w {
+			row += "   " + then
+		}
+		return []string{"", row, ""}
+	}
+	st := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 2)
+	if !s.NoColor {
+		amber, red := lipgloss.Color(s.Tokens.Warning), lipgloss.Color(s.Tokens.Error)
+		st = st.BorderForegroundBlend(amber, red, amber).BorderBackground(lipgloss.Color(s.Tokens.BG))
+	}
+	box := strings.Split(st.Render(act), "\n")
+	if n.then != "" && ansi.StringWidth(box[1])+3+ansi.StringWidth(n.then) <= w {
+		box[1] += "   " + then
+	}
+	return box
+}
+
 func slicesRepeat(v, n int) []int {
 	out := make([]int, n)
 	for i := range out {
@@ -289,4 +416,23 @@ func words(text string, w int, st lipgloss.Style) []string {
 		out[i] = st.Render(l)
 	}
 	return out
+}
+
+// column stacks a page's bands, one blank row between two that are there, in exactly H rows: the work band, which is
+// sized for the rows the others leave, reaches the next one.
+func column(h int, parts ...[]string) []string {
+	var out []string
+	for _, p := range parts {
+		if len(p) == 0 {
+			continue
+		}
+		if len(out) > 0 {
+			out = append(out, "")
+		}
+		out = append(out, p...)
+	}
+	for len(out) < h {
+		out = append(out, "")
+	}
+	return out[:h]
 }

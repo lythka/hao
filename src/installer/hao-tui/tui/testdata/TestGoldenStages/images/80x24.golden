@@ -1,6 +1,11 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                                                                                 
+    Images                                 Space                                
+    2                                      39.2 GB                              
+    ! 1 not connected                      on the connected drives              
+                                                                                
+                                                                                
     Images                                                                 2    
                                                                                 
     ▌ one                                                            39.2 GB    
@@ -9,16 +14,11 @@
                                                                                 
                                                                                 
                                                                                 
-    one                                                                         
-                                                                                
-    For       MacBookPro9,2                                                     
-    Size      39.2 GB                                                           
-    Where     /images/one                                                       
-    Checked   Not yet                                                           
-                                                                                
-      Put on an installer                                                       
-      Verify                                                                    
-      Delete                                                                    
                                                                                 
                                                                                 
- ↑↓  tab  enter open                                                    ? keys  
+                                                                                
+                                                                                
+                                                                                
+   enter   put on an installer   verify or delete it at the right               
+                                                                                
+ ↑↓ move  ←→ list or actions  enter put on an installer                  ? keys 

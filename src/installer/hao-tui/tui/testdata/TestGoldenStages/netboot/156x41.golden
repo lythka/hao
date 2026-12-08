@@ -1,22 +1,19 @@
- hao                                                                                                                                                        
+ hao  NetBoot                                                                                                                                        v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ Install over an Ethernet cable   for MacBookPro9,2   ! not tested on hardware yet                                                  
-  Make installer       │                                                                                                                                    
-  Images               │                                                                                                                                    
-▌ NetBoot              │   What it installs                                                         Cable   ✓ Ethernet  connected                           
-                       │   ▌ The installation files                               built there                                                               
-  Configure            │     one                                                      39.2 GB                                                               
-  Update               │                                                                                                                                    
-                       │                                                                            1. Connect the two Macs with an Ethernet cable.         
-                       │                                                                            2. Press enter here and give your password.             
-                       │                                                                            3. Restart the MacBook Pro and hold N until a globe     
-                       │                                                                               appears.                                             
-                       │                                                                            4. Compare the six digits on both Macs.                 
-                       │                                                                            5. Choose the disk on the MacBook Pro.                  
                        │                                                                                                                                    
+  Make installer       │   Cable                                       Installs                                   For                                       
+  Images               │   Ethernet                                    the installation files                     MacBookPro9,2                             
+▌ NetBoot              │   ✓ connected                                 built on the MacBook Pro                   ! not tested on hardware yet              
                        │                                                                                                                                    
-                       │                                                                           enter   Start NetBoot                                    
+  Configure            │                                                                                                                                    
+  Update               │   What it installs                                                            How it goes                                          
                        │                                                                                                                                    
+                       │   ▌ The installation files                                   built there      1. Connect the two Macs with an Ethernet cable.      
+                       │     one                                                          39.2 GB      2. Press enter here and give your password.          
+                       │                                                                               3. Restart the MacBook Pro and hold N until a        
+                       │                                                                                  globe appears.                                    
+                       │                                                                               4. Compare the six digits on both Macs.              
+                       │                                                                               5. Choose the disk on the MacBook Pro.               
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
@@ -33,9 +30,12 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
- Release               │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
                        │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   start NetBoot   then the MacBook Pro starts while you hold N                                                              
  ■■■■ hao              │                                                                                                                                    
- ↑↓ move     tab menu         enter start NetBoot                                                               ? keys                                      
+ ↑↓ move  tab menu  enter start NetBoot                                                                                                              ? keys 

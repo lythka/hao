@@ -1,12 +1,17 @@
- hao                                                                                                                                                        
+ hao  Make installer                                                                                                                                 v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac    ✓ Drive    ✓ Plan    ✗ Make    ○ Done                                                                                     
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✗ Make ──── ○ Done                                                                             
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
-  NetBoot              │   Log                                                                                                                 following    
+  NetBoot              │   Installer                        Drive                            Ran                             Release                        
+                       │   failed                                                            10 min                          v0.0.1                         
+  Configure            │   ✗ what is done is kept            0.0 GB                                                          ✓ signed                       
+  Update               │                                                                                                                                    
                        │                                                                                                                                    
-  Configure            │   11:51:00 ✓ Restore.ipsw, 30 s                                                                                                    
-  Update               │   11:51:30 ✓ InstallAssistant.pkg, 30 s                                                                                            
+                       │   Log                                                                                                                 following    
+                       │                                                                                                                                    
+                       │   11:51:00 ✓ Restore.ipsw, 30 s                                                                                                    
+                       │   11:51:30 ✓ InstallAssistant.pkg, 30 s                                                                                            
                        │   11:52:00 ✓ USB drive, 30 s                                                                                                       
                        │   11:52:30 ✓ hao's parts, 30 s                                                                                                     
                        │   11:53:00 ✓ macOS 27 system, 30 s                                                                                                 
@@ -31,11 +36,6 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
- Release               │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
-                       │                                                                                                                                    
+                       │  enter   try again   what is done is kept                                                                                          
  ■■■■ hao              │                                                                                                                                    
- ↑↓ scroll   tab menu                                                          esc close                        ? keys                                      
+ ↑↓ scroll  tab menu  esc close                                                                                                                      ? keys 

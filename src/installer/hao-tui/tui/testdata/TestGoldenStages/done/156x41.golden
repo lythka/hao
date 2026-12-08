@@ -1,41 +1,41 @@
- hao                                                                                                                                                        
+ hao  Make installer                                                                                                                                 v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac    ✓ Drive    ✓ Plan    ✓ Make    ✓ Done                                                                                     
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✓ Make ──── ✓ Done                                                                             
 ▌ Make installer       │                                                                                                                                    
-  Images               │ ✓ The USB installer is ready                                                                                               10 min  
-  NetBoot              │                                                                                                                                    
-                       │                                                                            ✓  Written and checked                     hao          
-  Configure            │   Next                                                                        ███████████████████████████████████████████          
+  Images               │                                                                                                                                    
+  NetBoot              │   Installer                        Drive                            Took                            Release                        
+                       │   ready                                                             10 min                          v0.0.1                         
+  Configure            │   ✓ on                              0.0 GB                          from erase to written           ✓ signed                       
   Update               │                                                                                                                                    
+                       │ ✓ The USB installer is ready                                                                                               10 min  
+                       │                                                                                                                                    
+                       │                                                                               ✓  Written and checked                  hao          
+                       │   Next                                                                                                                             
+                       │                                                                               ✓  Installer and Recovery       Golden Gate          
                        │   1. Plug it into the MacBook Pro.                                                                                                 
-                       │   2. Hold the Option key while it starts.                                  ✓  Installer and Recovery          Golden Gate          
-                       │   3. Choose EFI Boot.                                                         ███████████████████████████████████████████          
+                       │   2. Hold the Option key while it starts.                                     ✓  hao-runtime                          hao          
+                       │   3. Choose EFI Boot.                                                                                                              
+                       │                                                                               ✓  Metal and Live Text                  hao          
                        │                                                                                                                                    
-                       │                                                                            ✓  hao-runtime                             hao          
-                       │                                                                               ███████████████████████████████████████████          
+                       │                                                                               ✓  macOS 27 system              Golden Gate          
                        │                                                                                                                                    
+                       │                                                                               ✓  Graphics, Wi-Fi, audio              OCLP          
                        │                                                                                                                                    
-                       │                                                                            ✓  Metal and Live Text                     hao          
-                       │                                                                               ███████████████████████████████████████████          
+                       │                                                                               ✓  Intel drivers                      Tahoe          
                        │                                                                                                                                    
-                       │                                                                            ✓  macOS 27 system                 Golden Gate          
-                       │                                                                               ███████████████████████████████████████████          
+                       │                                                                               ✓  Darwin 27 kernel             Golden Gate          
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                            ✓  Graphics, Wi-Fi, audio                 OCLP          
-                       │                                                                               ███████████████████████████████████████████          
-                       │                                                                                                                                    
-                       │                                                                            ✓  Intel drivers                         Tahoe          
-                       │                                                                               ███████████████████████████████████████████          
+                       │                                                                               ✓  USB drive                                         
+                       │                                                                                  ████████████████████████████████████████          
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                            ✓  Darwin 27 kernel                Golden Gate          
-                       │                                                                               ███████████████████████████████████████████          
                        │                                                                                                                                    
-                       │                                                                            ✓  USB drive                                            
- Release               │                                                                               ███████████████████████████████████████████          
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
                        │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   make another   the Mac stays chosen; a drive is asked for                                                                 
  ■■■■ hao              │                                                                                                                                    
-             tab menu         enter make another                               esc back                         ? keys                                      
+ tab menu  enter make another  esc back                                                                                                              ? keys 

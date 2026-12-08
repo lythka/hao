@@ -146,15 +146,17 @@ func (p *imagesPage) key(m *UI, k tea.KeyPressMsg) tea.Cmd {
 		p.l.Select(max(0, p.l.Index()-1))
 	case "down", "j":
 		p.l.Select(min(len(p.l.Items())-1, p.l.Index()+1))
-	case "enter", "right":
+	case "enter":
 		if p.current() == nil {
-			if k.String() == "enter" {
-				p.startNew(m)
-			}
+			p.startNew(m)
 			return nil
 		}
-		p.right = true
-		p.acts.to("put")
+		return p.do(m, "put") // the main action; the others are at the right
+	case "right":
+		if p.current() != nil {
+			p.right = true
+			p.acts.to("put")
+		}
 	}
 	return nil
 }
@@ -255,17 +257,31 @@ func (p *imagesPage) pick(m *UI, id string) tea.Cmd {
 }
 
 func (p *imagesPage) keys() []key.Binding {
-	move := dialog.Key("↑↓", "move", "up", "down")
-	out := []key.Binding{move}
-	switch {
-	case p.right:
-		out = append(out, dialog.Key("enter", strings.ToLower(p.acts.rows[p.acts.l.Index()].name)), dialog.Key("esc", "back"))
-	case p.current() != nil:
-		out = append(out, dialog.Key("enter", "open"))
-	default:
-		out = append(out, dialog.Key("enter", "build an image"))
+	out := []key.Binding{dialog.Key("↑↓", "move", "up", "down")}
+	if p.current() != nil {
+		out = append(out, dialog.Key("←→", "list or actions", "left", "right"))
+	}
+	if n := p.next(); n.does != "" {
+		out = append(out, dialog.Key("enter", n.does))
+	}
+	if p.right {
+		out = append(out, dialog.Key("esc", "back"))
 	}
 	return append(out, dialog.Key("n", "new image"), dialog.Key("d", "delete the chosen image"), dialog.Key("r", "look again"))
+}
+
+// next is enter here, and what follows it.
+func (p *imagesPage) next() next {
+	switch {
+	case p.right:
+		then := map[string]string{"put": "the installer carries it", "verify": "every part against its sha256", "delete": "you type its name first"}[p.acts.id()]
+		return next{does: strings.ToLower(p.acts.rows[p.acts.l.Index()].name), then: then, erases: p.acts.id() == "delete"}
+	case p.current() != nil:
+		return next{does: "put on an installer", then: "verify or delete it at the right"}
+	case p.loading && len(p.all) == 0:
+		return next{}
+	}
+	return next{does: "build an image", then: "for the Mac hao is set up for, or another"}
 }
 
 func (p *imagesPage) view(m *UI, h int) []string {
@@ -273,70 +289,100 @@ func (p *imagesPage) view(m *UI, h int) []string {
 	return out
 }
 
-// draw is the page in H rows, and where its rows can be clicked.
-func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
-	s, lay, on := m.look.s, m.lay, surface(&m.look)
-	w := lay.left
-	panel := func(lines ...string) []string {
-		return s.Panel("Images", "", append([]string{""}, lines...), w, 0)
-	}
-	switch {
-	case p.loading && len(p.all) == 0 && p.l.Items() == nil:
-		return panel(m.spin.View() + on.s.Base.Render(" Looking for images")), nil
-	case p.err != nil:
-		lines := []string{on.s.Error.Render(s.Glyphs.Cross + " The images could not be read")}
-		for _, t := range wrap(sentence(stopOf(p.err).Why), min(w-4, prose)) {
-			lines = append(lines, on.s.Base.Render(t))
+// tiles are the images' facts: how many there are, the room they take, and the chosen one's Mac and check.
+func (p *imagesPage) tiles(m *UI) []tile {
+	on := surface(&m.look).s
+	var bytes int64
+	gone := 0
+	for _, im := range p.all {
+		if im.Present {
+			bytes += im.Bytes
+		} else {
+			gone++
 		}
-		return panel(lines...), nil
 	}
-	aw := lay.about()
-	var about []string
-	acts := 0 // the actions' first row in ABOUT
+	count := tile{"Images", fmt.Sprint(len(p.all)), "all connected", on.Mark(engine.OK)}
+	if gone > 0 {
+		count.line, count.mark = fmt.Sprintf("%d not connected", gone), on.Mark(engine.Warn)
+	}
+	out := []tile{count, {"Space", engine.HumanSize(bytes), "on the connected drives", ""}}
 	if im := p.current(); im != nil {
-		checked := "not yet"
+		check := tile{"Checked", "not yet", "verify it at the right", ""}
 		if v := im.Verified; v != nil && v.OK {
-			checked = v.At.Format("2006-01-02") + ", every part is right"
+			check = tile{"Checked", v.At.Format("2006-01-02"), "every part is right", on.Mark(engine.OK)}
 		} else if v != nil {
-			checked = "damaged: " + v.Text
+			check = tile{"Checked", "damaged", v.Text, on.Mark(engine.Fail)}
 		}
-		facts := []engine.Row{{Label: "For", Value: im.Model}, {Label: "Size", Value: engine.HumanSize(im.Bytes)}, {Label: "Where", Value: im.Path}, {Label: "Checked", Value: checked}}
-		if !im.Present {
-			facts[1].Value = "not connected"
-		}
-		if im.Release != "" {
-			facts = append(facts, engine.Row{Label: "Release", Value: im.Release})
-		}
-		lines := append(append([]string{""}, rows(on.s, facts, aw-4)...), "")
-		acts = 2 + len(lines) // under the panel's edge and its title
-		about = s.Panel(im.Name, "", append(lines, p.acts.view(on.s, aw-4, 3, p.right && !m.inMenu)...), aw, 0)
-	} else {
-		about = s.Panel(newImage, "", append([]string{""}, para("An image is macOS 27 already put together for one Mac. An installer or NetBoot that carries one installs in minutes.", aw-4, on.s.Base)...), aw, 0)
+		out = append(out, tile{"For", im.Model, im.Release, ""}, check)
 	}
-	room := max(len(about), min(h, len(p.l.Items())+4)) // both end on the same row
-	if lay.right == 0 {
-		room = min(max(4, h-len(about)-1), len(p.l.Items())+4)
+	return out
+}
+
+// draw is the page in H rows, and where its rows can be clicked: the facts, the work band (the images; the chosen one and
+// what can be done with it), the next band.
+func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
+	s, l, on := m.look.s, m.lay, surface(&m.look)
+	var facts []string
+	if !p.loading || len(p.all) > 0 {
+		facts = factsBand(s, l, p.tiles(m))
 	}
-	l := p.l
-	l.SetDelegate(imageRow{on.s, !p.right && !m.inMenu})
-	l.SetSize(w-4, max(1, room-4))
-	list := s.Panel("Images", fmt.Sprint(len(p.all)), append([]string{""}, strings.Split(l.View(), "\n")...), w, room)
+	nx := p.next()
+	_, f, wk, n := bands(h, false, len(facts) > 0, nx.there(), 10)
+	if f == 0 {
+		facts = nil
+	}
+	y := 0
+	if facts != nil {
+		y = f + 1
+	}
+	var nb []string
+	if n > 0 {
+		nb = nx.band(s, l.w)
+	}
 	var hits []hit
-	from, to := l.Paginator.GetSliceBounds(len(l.Items()))
-	for i := from; i < to; i++ {
-		hits = append(hits, hit{strconv.Itoa(i), 0, 3 + i - from, w})
+	left := func(w, h int) []string {
+		hits = hits[:0] // pair may draw it twice
+		panel := func(lines ...string) []string { return s.Panel("Images", "", append([]string{""}, lines...), w, h) }
+		switch {
+		case p.loading && len(p.all) == 0:
+			return panel(m.spin.View() + on.s.Base.Render(" Looking for images"))
+		case p.err != nil:
+			return panel(append([]string{on.s.Error.Render(s.Glyphs.Cross + " The images could not be read")}, words(sentence(stopOf(p.err).Why)+".", w-4, on.s.Base)...)...)
+		}
+		ll := p.l
+		ll.SetDelegate(imageRow{on.s, !p.right && !m.inMenu})
+		rows := len(ll.Items())
+		if h > 0 {
+			rows = max(1, min(rows, h-4))
+		}
+		ll.SetSize(w-4, rows)
+		from, to := ll.Paginator.GetSliceBounds(len(ll.Items()))
+		for i := from; i < to; i++ {
+			hits = append(hits, hit{strconv.Itoa(i), 0, y + 3 + i - from, w})
+		}
+		return s.Panel("Images", fmt.Sprint(len(p.all)), append([]string{""}, strings.Split(ll.View(), "\n")...), w, h)
 	}
-	out := beside(lay, list, about, h)
-	ax, ay := lay.left+gutter, 0
-	if lay.right == 0 {
-		ax, ay = 0, len(list)+1
+	acts := 0 // the actions' first row in the right panel
+	right := func(w, h int) []string {
+		im := p.current()
+		if im == nil {
+			return s.Panel(newImage, "", append([]string{""}, words("An image is macOS 27 already put together for one Mac. An installer or NetBoot that carries one installs in minutes.", w-4, on.s.Base)...), w, h)
+		}
+		facts := []engine.Row{{Label: "Size", Value: engine.HumanSize(im.Bytes)}, {Label: "Where", Value: im.Path}}
+		if !im.Present {
+			facts[0].Value = "not connected"
+		}
+		lines := append(append([]string{""}, rows(on.s, facts, w-4)...), "")
+		acts = 2 + len(lines)
+		return s.Panel(im.Name, "", append(lines, p.acts.view(on.s, w-4, 3, p.right && !m.inMenu)...), w, h)
 	}
-	if acts > 0 && (lay.right > 0 || len(out) > len(list)) {
+	work, ax, ay := pair(l, wk, left, right)
+	if acts > 0 && ax >= 0 {
 		for i, r := range p.acts.rows {
-			hits = append(hits, hit{"act:" + r.id, ax, ay + acts + i, aw})
+			hits = append(hits, hit{"act:" + r.id, ax, y + ay + acts + i, l.about()})
 		}
 	}
-	return out, hits
+	return column(h, facts, work, nb), hits
 }
 
 type imageRow struct {

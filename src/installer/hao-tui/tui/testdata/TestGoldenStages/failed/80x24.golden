@@ -1,6 +1,6 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac    ✓ Drive    ✓ Plan    ✗ Make    ○ Done                                
+  ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✗ Make ──── ○ Done                        
                                                                                 
   ✗ Intel drivers, tools, Recovery could not be made                    10 min  
                                                                                 
@@ -10,15 +10,15 @@
   1. Try again: what is done is kept.                                           
   2. Make a report if it fails again.                                           
                                                                                 
-    ○  Written and checked                                         hao          
-    ○  Installer and Recovery                              Golden Gate          
-    ○  hao-runtime                                                 hao          
-    ○  Metal and Live Text                                         hao          
-    ✓  macOS 27 system                                     Golden Gate          
-    ○  Graphics, Wi-Fi, audio                                     OCLP          
-    ✗  Intel drivers                                             Tahoe          
-    ○  Darwin 27 kernel                                    Golden Gate          
-    ✓  USB drive                                                                
                                                                                 
                                                                                 
-     tab  enter try again                                esc back       ? keys  
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+   enter   try again   what is done is kept                                     
+                                                                                
+ tab menu  enter try again  esc back                                     ? keys 

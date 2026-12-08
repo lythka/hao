@@ -1,12 +1,16 @@
- hao                                                                                                                                                        
+ hao  Make installer                                                                                                                                 v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac  MacBookPro9,2    ▸ Drive    ○ Plan    ○ Make    ○ Done                                                                      
+                       │ ✓ Mac  MacBookPro9,2 ──── ▸ Drive ──── ○ Plan ──── ○ Make ──── ○ Done                                                              
 ▌ Make installer       │                                                                                                                                    
-  Images               │ Which USB drive?                                                                                                                   
-  NetBoot              │ At least 60 GB. It is erased.                                                                                                      
-                       │                                                                                                                                    
-  Configure            │ Plug one in, then press r.                                                                                                         
+  Images               │                                                                                                                                    
+  NetBoot              │   For                              Drive                            Download                        Release                        
+                       │   MacBookPro9,2                    at least 60.0 GB                 44.0 GB                         v0.0.1                         
+  Configure            │   ! none for audio                 ! it is erased                   kept for next time              ✓ signed                       
   Update               │                                                                                                                                    
+                       │ Which USB drive?                                                                                                                   
+                       │ At least 60 GB. It is erased.                                                                                                      
+                       │                                                                                                                                    
+                       │ Plug one in, then press r.                                                                                                         
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
@@ -32,10 +36,6 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
- Release               │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
                        │                                                                                                                                    
  ■■■■ hao              │                                                                                                                                    
-             tab menu                                                          esc back                         ? keys                                      
+ tab menu  esc back                                                                                                                                  ? keys 

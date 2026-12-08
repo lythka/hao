@@ -1,6 +1,6 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make    ○ Done                                
+  ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ▸ Make ──── ○ Done                        
                                                                                 
   Making the installer                                         waiting for you  
                                                                                 
@@ -10,8 +10,8 @@
   ▌ ✗ macOS 27               ━━━━━━·········  36%   9.5 of 25.6 GB      failed  
     ○ macOS Tahoe                                          18.4 GB              
                                                                                 
-  Apple's restore image for Apple silicon Macs. The system and its installer    
-  come out of it.                                                               
+  Apple's restore image for Apple silicon Macs. The system and its              
+  installer come out of it.                                                     
                                                                                 
   ✗ No server gave the pinned file.                                             
   What has arrived is kept.                                                     
@@ -21,4 +21,4 @@
                                                                                 
                                                                                 
                                                                                 
- ↑↓  tab                                space try again                 ? keys  
+ ↑↓ move  tab other pane  space try again                                ? keys 

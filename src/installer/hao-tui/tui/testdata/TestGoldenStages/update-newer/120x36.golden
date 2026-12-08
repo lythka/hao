@@ -1,36 +1,36 @@
- hao                                                                                                                    
+ hao  Update                                                                                                     v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                
-  Make installer       │   Release                         Whole                          Newer release                 
-  Images               │   v0.0.1                          not checked yet                v0.0.2                        
-  NetBoot              │   ✓ signed                        verify it below                ! ready to update             
+  Make installer       │   Release                                         Whole                                        
+  Images               │   v0.0.1                                          not checked yet                              
+  NetBoot              │   ✓ signed                                        verify it below                              
                        │                                                                                                
   Configure            │                                                                                                
-▌ Update               │                                                                                                
+▌ Update               │   This release                                                                                 
+                       │                                                                                                
                        │     This release                                                                     v0.0.1    
                        │   ▌ Newer release                                                                    v0.0.2    
                        │     Verify the release                                                                         
                        │     Make a report for an issue                                                                 
                        │     Licences                                                                                   
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │   Newer release                                                                      v0.0.2    
-                       │                                                                                                
                        │   Release    v0.0.2                                                                            
                        │   Download   12 MB                                                                             
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   What v0.0.1 is made of                                                                       
+                       │                                                                                                
+                       │   Release   v0.0.1                                                                             
+                       │   macOS     macOS 27.2.1 (26B131)                                                              
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
- Release               │                                                                                                
- v0.0.1                │                                                                                                
- signed                │                                                                                                
                        │                                                                                                
+                       │                                                                                                
+                       │  enter   update to v0.0.2   this release stays until the new one is checked                    
  ■■■■ hao              │                                                                                                
- ↑↓ move     tab menu         enter update                                                                      ? keys  
+ ↑↓ move  tab menu  enter update                                                                                 ? keys 

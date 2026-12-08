@@ -178,19 +178,53 @@ func (p *updatePage) view(m *UI, h int) []string {
 	return out
 }
 
-// draw is the page in H rows, and where its rows can be clicked: the release's facts as tiles where there is room, then
-// what can be done and what the chosen row is, two filled panels on the page's grid that reach its last row.
+// draw is the page in H rows, and where its rows can be clicked: the release's facts, the work band (what can be done
+// and what the chosen row is; at the right what the release is made of), the next band.
 func (p *updatePage) draw(m *UI, h int) ([]string, []hit) {
-	s, lay := m.look.s, m.lay
-	var head []string
-	if tiles := tileRows(s, p.tiles(m), lay.w, 22); len(tiles) > 0 && h-len(tiles)-1 >= 7+1+6 {
-		head = append(tiles, "")
+	s, l := m.look.s, m.lay
+	facts, nx := factsBand(s, l, p.tiles(m)), p.next(m)
+	_, f, wk, n := bands(h, false, len(facts) > 0, nx.there(), 10)
+	if f == 0 {
+		facts = nil
 	}
-	list := func(w, h int) []string {
-		return s.Panel("", "", p.rows.view(s.OnSurface(), w-4, len(p.rows.rows), !m.inMenu), w, h)
+	left := func(w, h int) []string {
+		o := s.OnSurface()
+		lines := append(append([]string{""}, p.rows.view(o, w-4, len(p.rows.rows), !m.inMenu)...), "")
+		return s.Panel("This release", "", append(lines, p.about(m, w-4, facts == nil)...), w, h)
 	}
-	out, _, _ := pair(lay, h-len(head), list, func(w, h int) []string { return p.about(m, w, h, head == nil) })
-	return append(head, out...), pickerHits(&p.rows, 0, len(head)+1, min(lay.w, max(lay.left, 1)))
+	work, _, _ := pair(l, wk, left, func(w, h int) []string {
+		return s.Panel("What "+m.o.Version+" is made of", "", append([]string{""}, madeOf(m, surface(&m.look), w-4)...), w, h)
+	})
+	var nb []string
+	if n > 0 {
+		nb = nx.band(s, l.w)
+	}
+	y := 0
+	if facts != nil {
+		y = f + 1
+	}
+	return column(h, facts, work, nb), pickerHits(&p.rows, 0, y+3, l.left)
+}
+
+// next is enter on the chosen row, and what follows it.
+func (p *updatePage) next(m *UI) next {
+	n := next{does: p.verb()}
+	switch p.rows.id() {
+	case rowRelease:
+		n.then = "proven on, notes and the security statement"
+	case rowNewer:
+		n.then = "hao asks the releases on GitHub"
+		if p.newer != nil && p.newer.Version != "" {
+			n.does, n.then = "update to "+p.newer.Version, "this release stays until the new one is checked"
+		}
+	case rowVerify:
+		n.then = "every file against its sha256; nothing is changed"
+	case rowReport:
+		n.then = "a text file for an issue, without names or serial numbers"
+	case rowLicences:
+		n.then = "of the software hao is made of"
+	}
+	return n
 }
 
 // tiles are the release's single facts: which it is and whether it is signed, whether it is whole, and the newer one.
@@ -219,15 +253,16 @@ func (p *updatePage) tiles(m *UI) []tile {
 	return []tile{release, whole, newer}
 }
 
-// about is what the chosen row is, W by H. FACTS adds what the tiles say when they are not there.
-func (p *updatePage) about(m *UI, w, h int, facts bool) []string {
-	s, on, t := m.look.s, surface(&m.look), m.o.Tools
-	in := min(w-4, prose)
-	panel := func(title, meta string, lines ...string) []string {
-		return s.Panel(title, meta, append([]string{""}, lines...), w, h)
-	}
+// about is what the chosen row is, W wide, under the rows in their panel. FACTS adds what the tiles say when they are not
+// there.
+func (p *updatePage) about(m *UI, w int, facts bool) []string {
+	on, t := surface(&m.look), m.o.Tools
+	in := min(w, prose)
 	switch p.rows.id() {
 	case rowRelease:
+		if !facts {
+			return nil
+		}
 		signed, whole := "no: hao could not check who made it", "not checked yet"
 		if t.Signed() {
 			signed = "yes, and the signature is right"
@@ -235,33 +270,30 @@ func (p *updatePage) about(m *UI, w, h int, facts bool) []string {
 		if p.whole != "" {
 			whole = p.whole
 		}
-		var lines []string
-		if facts {
-			lines = append(rows(on.s, []engine.Row{{Label: "Signed", Value: signed}, {Label: "Whole", Value: whole}}, in), "")
-		}
-		if p.broken {
-			lines = append(lines, on.s.Error.Render(on.s.Glyphs.Cross+" ")+on.s.Base.Render("Download hao again"), "")
-		}
-		return panel("hao "+m.o.Version, "", append(lines, madeOf(m, on, in)...)...)
+		return rows(on.s, []engine.Row{{Label: "Signed", Value: signed}, {Label: "Whole", Value: whole}}, in)
 	case rowNewer:
 		switch {
 		case p.asking:
-			return panel("Newer release", "", m.spin.View()+on.s.Base.Render(" Asking whether there is one"))
+			return []string{m.spin.View() + on.s.Base.Render(" Asking whether there is one")}
 		case p.err != nil:
 			st := stopOf(p.err)
-			return panel("Newer release", "", append([]string{on.s.Error.Render(on.s.Glyphs.Cross + " Could not ask")},
-				words(sentence(cmp.Or(st.Why, st.What))+". Check the network, then ask again.", in, on.s.Base)...)...)
+			return append([]string{on.s.Error.Render(on.s.Glyphs.Cross + " Could not ask")},
+				words(sentence(cmp.Or(st.Why, st.What))+". Check the network, then ask again.", in, on.s.Base)...)
 		case p.newer == nil || p.newer.Version == "":
-			return panel("Newer release", "", on.s.Mark(engine.OK)+on.s.Base.Render(" "+m.o.Version+" is the newest"))
+			return []string{on.s.Mark(engine.OK) + on.s.Base.Render(" "+m.o.Version+" is the newest")}
 		}
 		n := p.newer
-		lines := rows(on.s, []engine.Row{{Label: "Release", Value: n.Version}, {Label: "Download", Value: engine.HumanSize(n.Size)}}, in)
+		out := []engine.Row{{Label: "Release", Value: n.Version}}
+		if n.Size > 0 {
+			out = append(out, engine.Row{Label: "Download", Value: engine.HumanSize(n.Size)})
+		}
+		lines := rows(on.s, out, in)
 		if n.Notes != "" {
 			lines = append(append(lines, ""), on.s.Markdown(n.Notes, in)...)
 		}
-		return panel("Newer release", n.Version, lines...)
+		return lines
 	case rowVerify:
-		lines := words("Reads every file of the release and compares it with its sha256, and checks the signature. Nothing is changed.", in, on.s.Base)
+		lines := words("Reads every file of the release, compares it with its sha256 and checks the signature. Nothing is changed.", in, on.s.Base)
 		if p.whole != "" {
 			mark := on.s.Mark(engine.OK)
 			if p.broken {
@@ -269,17 +301,18 @@ func (p *updatePage) about(m *UI, w, h int, facts bool) []string {
 			}
 			lines = append(lines, "", mark+on.s.Base.Render(" "+sentence(p.whole)))
 		}
-		return panel("Verify the release", "", lines...)
+		return lines
 	case rowReport:
-		return panel("Make a report for an issue", "", words("A text file to attach to an issue on GitHub: what this Mac is, what hao did and what went wrong. Names and serial numbers are left out.", in, on.s.Base)...)
+		return words("A text file to attach to an issue on GitHub: what this Mac is, what hao did and what went wrong. Names and serial numbers are left out.", in, on.s.Base)
 	}
-	return panel("Licences", "", words("The licences of the software hao is made of.", in, on.s.Base)...)
+	return words("The licences of the software hao is made of, each with its source.", in, on.s.Base)
 }
 
 // madeOf is what the release is made of.
 //
-// The stack's place: this is to be the stack of layers, with the same layer and source names as the Make page (the stack's
-// owner provides it at the merge). Until then it is the release's own rows.
+// The stack's place: the work band's right panel is to hold the stack of layers, drawn by the stack's component with the
+// same layer and source names as Make installer (it comes from the stack's owner at the merge). Until then it is the
+// release's own rows.
 func madeOf(m *UI, on *look, w int) []string {
 	return rows(on.s, m.o.Tools.Release(), w)
 }

@@ -3,7 +3,6 @@ package tui
 import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
 )
@@ -127,38 +126,57 @@ func (p *netbootPage) view(m *UI, h int) []string {
 	return out
 }
 
-// draw is the page in H rows, and where its rows can be clicked.
-func (p *netbootPage) draw(m *UI, h int) ([]string, []hit) {
-	s, lay, on := m.look.s, m.lay, surface(&m.look)
-	cable, state, how := "None found", engine.Fail, "connect the two Macs, then press r"
+// tiles are the cable, what is installed, and the one Mac NetBoot is made for.
+func (p *netbootPage) tiles(m *UI) []tile {
+	on := surface(&m.look).s
+	cable := tile{"Cable", "none found", "connect the two Macs", on.Mark(engine.Fail)}
 	switch c := p.live(); {
 	case p.loading && len(p.cables) == 0:
-		cable, state, how = "Looking", engine.Waiting, "for a cable"
+		cable = tile{"Cable", "looking", "", ""}
 	case p.err != nil:
-		cable, how = "Not known", "the network ports could not be read: press r"
+		cable = tile{"Cable", "not known", "the ports could not be read", on.Mark(engine.Fail)}
 	case c != nil:
-		cable, state, how = c.Port, engine.OK, "connected"
+		cable = tile{"Cable", c.Port, "connected", on.Mark(engine.OK)}
 	}
-	title, note := s.Title.Render("Install over an Ethernet cable"), s.Muted.Render("for "+netbootMac+"   ")+s.Mark(engine.Warn)+s.Base.Render(" not tested on hardware yet")
-	head := []string{title + "   " + note, ""}
-	if ansi.StringWidth(head[0]) > lay.w { // the note goes under the title, in place of the blank row
-		head = []string{title, note}
+	what, note := "the installation files", "built on the MacBook Pro"
+	if im := p.offer(m); im != nil {
+		what, note = im.Name, engine.HumanSize(im.Bytes)
 	}
-	w := lay.left
-	if lay.right == 0 {
-		w = lay.w
-	}
-	list := s.Panel("What it installs", "", p.rows.view(on.s, w-4, len(p.rows.rows), !m.inMenu), w, 0)
-	hits := pickerHits(&p.rows, 0, len(head)+2, w)
-	aw := lay.about()
-	right := s.Panel("", "", []string{on.s.Muted.Render("Cable   ") + on.s.Mark(state) + on.s.Base.Render(" "+cable) + on.s.Muted.Render("  "+how)}, aw, 0)
-	if m.o.For != "" && m.o.For != netbootMac {
-		right = append(right, "", s.Mark(engine.Warn)+s.Base.Render(" NetBoot is made for "+netbootMac+" only, not "+m.o.For))
-	}
-	right = append(append(right, ""), s.Panel("", "", steps(on, []string{"Connect the two Macs with an Ethernet cable", "Press enter here and give your password",
-		"Restart the MacBook Pro and hold N until a globe appears", "Compare the six digits on both Macs", "Choose the disk on the MacBook Pro"}, min(aw-4, prose)), aw, 0)...)
+	return []tile{cable, {"Installs", what, note, ""}, {"For", netbootMac, "not tested on hardware yet", on.Mark(engine.Warn)}}
+}
+
+// draw is the page in H rows, and where its rows can be clicked: the facts, the work band (what it installs; how it goes),
+// the next band.
+func (p *netbootPage) draw(m *UI, h int) ([]string, []hit) {
+	s, l, on := m.look.s, m.lay, surface(&m.look)
+	facts := factsBand(s, l, p.tiles(m))
+	nx := next{}
 	if p.ready() {
-		right = append(right, "", s.Action.Render(" enter ")+s.Title.Render("  Start NetBoot"))
+		nx = next{does: "start NetBoot", then: "then the MacBook Pro starts while you hold N"}
 	}
-	return append(head, beside(lay, list, right, h-len(head))...), hits
+	_, f, wk, n := bands(h, false, len(facts) > 0, nx.there(), 10)
+	if f == 0 {
+		facts = nil
+	}
+	y := 0
+	if facts != nil {
+		y = f + 1
+	}
+	left := func(w, h int) []string {
+		lines := append([]string{""}, p.rows.view(on.s, w-4, len(p.rows.rows), !m.inMenu)...)
+		if m.o.For != "" && m.o.For != netbootMac {
+			lines = append(append(lines, ""), words("NetBoot is made for "+netbootMac+" only, not "+m.o.For+".", w-4, on.s.Base)...)
+		}
+		return s.Panel("What it installs", "", lines, w, h)
+	}
+	right := func(w, h int) []string {
+		return s.Panel("How it goes", "", append([]string{""}, steps(on, []string{"Connect the two Macs with an Ethernet cable", "Press enter here and give your password",
+			"Restart the MacBook Pro and hold N until a globe appears", "Compare the six digits on both Macs", "Choose the disk on the MacBook Pro"}, min(w-4, prose))...), w, h)
+	}
+	work, _, _ := pair(l, wk, left, right)
+	var nb []string
+	if n > 0 {
+		nb = nx.band(s, l.w)
+	}
+	return column(h, facts, work, nb), pickerHits(&p.rows, 0, y+3, l.left)
 }

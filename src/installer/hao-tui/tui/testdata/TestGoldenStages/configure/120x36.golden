@@ -1,15 +1,25 @@
- hao                                                                                                                    
+ hao  Configure                                                                                                  v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                
-  Make installer       │   ▌ Mac                                                                       MacBookPro9,2    
-  Images               │     Files                                                              ~/Library/Caches/hao    
-  NetBoot              │     Theme                                                                               hao    
+  Make installer       │   Mac                                             Files                                        
+  Images               │   MacBookPro9,2                                   ~/Library/Caches/hao                         
+  NetBoot              │   ✓ tested                                        812.0 GB free                                
+                       │                                                                                                
+▌ Configure            │                                                                                                
+  Update               │   Settings                                                                                     
+                       │                                                                                                
+                       │   ▌ Mac                                                                       MacBookPro9,2    
+                       │     Files                                                              ~/Library/Caches/hao    
+                       │     Theme                                                                               hao    
                        │     Motion                                                                              off    
-▌ Configure            │     Mouse                                                                                on    
-  Update               │                                                                                                
+                       │     Mouse                                                                                on    
+                       │                                                                                                
+                       │   Make installer, Images and NetBoot start with this Mac, and each can                         
+                       │   still choose another.                                                                        
                        │                                                                                                
                        │                                                                                                
-                       │   MacBook Pro (13-inch, Mid 2012)                                             MacBookPro9,2    
+                       │                                                                                                
+                       │   What MacBookPro9,2 gets                                                                      
                        │                                                                                                
                        │   Drivers                                                                                      
                        │   ✓ Graphics    Intel Ivy Bridge                                                               
@@ -21,16 +31,6 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
- Release               │                                                                                                
- v0.0.1                │                                                                                                
- signed                │                                                                                                
-                       │                                                                                                
+                       │  enter   choose another Mac   Make installer, Images and NetBoot start with it                 
  ■■■■ hao              │                                                                                                
- ↑↓ move     tab menu         enter choose another                                                              ? keys  
+ ↑↓ move  tab menu  enter choose another                                                                         ? keys 

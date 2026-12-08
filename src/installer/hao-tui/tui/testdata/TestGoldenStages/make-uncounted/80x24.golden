@@ -1,6 +1,6 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make    ○ Done                                
+  ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ▸ Make ──── ○ Done                        
                                                                                 
   Making the installer                                10 min   1 to 3 min left  
                                                                                 
@@ -21,4 +21,4 @@
   ✓ macOS Tahoe                                            18.4 GB              
   … Intel drivers, tools, Recovery                                  9 min 37 s  
                                                                                 
- ↑↓  tab                                                                ? keys  
+ ↑↓ move  tab menu                                                       ? keys 

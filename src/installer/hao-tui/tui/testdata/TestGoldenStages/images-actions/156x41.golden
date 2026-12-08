@@ -1,26 +1,24 @@
- hao                                                                                                                                                        
+ hao  Make installer                                                                                                                                 v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ██                                                                                                                                 
+▌ Make installer       │ ██▀▀▀▀▄▄  ▀▀▀▀▀▀▄▄  ▄▄▀▀▀▀▄▄                                                                                                       
+  Images               │ ██    ██  ▄▄▀▀▀▀██  ██    ██                                                                                                       
+  NetBoot              │ ▀▀    ▀▀  ▀▀▀▀▀▀▀▀    ▀▀▀▀                                                                                                         
+                       │ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                                                                       
+  Configure            │ ■ Golden Gate   ■ Tahoe   ■ OCLP   ■ hao                                                                                           
+  Update               │                                                                                                                                    
                        │                                                                                                                                    
-  Make installer       │   Images                                                           2       one                                                     
-▌ Images               │                                                                                                                                    
-  NetBoot              │     one                                                      39.2 GB       For       MacBookPro9,2                                 
-                       │     gone                                               not connected       Size      39.2 GB                                       
-  Configure            │     New image                                                              Where     /images/one                                   
-  Update               │                                                                            Checked   Not yet                                       
+                       │   This Mac                         Release                          For                             Time                           
+                       │   812.0 GB free                    v0.0.1                           MacBookPro9,2                   about 25 min                   
+                       │   ✓ needs 72.0 GB                  ✓ signed                         ! none for audio                44.0 GB to download first      
                        │                                                                                                                                    
-                       │                                                                            ▌ Put on an installer                                   
-                       │                                                                              Verify                                                
-                       │                                                                              Delete                                                
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+                       │ Which Mac will run macOS 27?                                                                                                       
+                       │ ▌ MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                     MacBook Pro (13-inch, Mid 2012)     MacBookPro9,2    
+                       │   Another Intel Mac, by its Model Identifier  not tested                                                                           
+                       │                                                                               Drivers                                              
+                       │                                                                               ✓ Graphics    Intel Ivy Bridge                       
+                       │                                                                               ✓ Wi-Fi                                              
+                       │                                                                               ✗ Audio       not supported                          
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
@@ -33,9 +31,11 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
- Release               │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
                        │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   choose this Mac   then the USB drive                                                                                      
  ■■■■ hao              │                                                                                                                                    
- ↑↓ move     tab menu         enter put on an installer                        esc back                         ? keys                                      
+ The installer will carry one                                                                                                                               

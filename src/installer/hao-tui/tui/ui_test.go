@@ -202,7 +202,10 @@ func TestAFailureInAMiddleLayer(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {156, 41}} {
 		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		a.wants("✗ Older Intel graphics, Wi-Fi, audio could not be made", "A file in it is damaged.", "Now: the USB drive is erased and holds no installer.",
-			"1. Try again: what is done is kept", "2. Make a report if it fails again", "✗  Graphics, Wi-Fi, audio", "✓  USB drive")
+			"1. Try again: what is done is kept", "2. Make a report if it fails again")
+		if size[0] > 80 { // at 80x24 the next band leaves the stack no room under the words
+			a.wants("✗  Graphics, Wi-Fi, audio", "✓  USB drive")
+		}
 	}
 	if o := a.m.Outcome(); o.Err == nil || o.Stopped {
 		t.Errorf("%+v", o)
@@ -359,7 +362,7 @@ func TestOneJobAtATime(t *testing.T) {
 	first := a.m.run
 	a.press("2")
 	a.until("read", func() bool { return !a.m.images.loading })
-	a.press("enter", "down", "enter") // open the image, then Verify
+	a.press("right", "down", "enter") // the image's actions, then Verify
 	a.wants("Making the installer is still running")
 	a.press("ctrl+k", "verify the", "enter", "enter")
 	if a.m.run != first || !first.running() {
@@ -421,7 +424,7 @@ func TestNetBootAsksForTheDigits(t *testing.T) {
 	a.press("3")
 	a.until("read", func() bool { return !a.m.netboot.loading })
 	a.press("enter")
-	a.wants("None found")
+	a.wants("none found")
 	if a.m.run != nil {
 		t.Error("it serves without a cable")
 	}

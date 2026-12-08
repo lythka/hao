@@ -423,8 +423,7 @@ func (f *makeFlow) options() []int {
 	return out
 }
 
-// rail is the five stages with their marks and what was chosen, apart by blank cells: a line between them would look like a
-// bar, and bars mean bytes.
+// rail is the five stages with their marks and the answers given, bright, a thin rule in the border's colour between them.
 func (f *makeFlow) rail(m *UI, w int) string {
 	s, at := m.look.s, f.at(m.run)
 	chosen := map[stage]string{stageMac: f.c.Mac.Model, stageDrive: f.c.Drive.ID}
@@ -432,8 +431,12 @@ func (f *makeFlow) rail(m *UI, w int) string {
 		var out strings.Builder
 		for i, n := range stageNames {
 			here := stage(i)
-			if i > 0 {
-				out.WriteString(strings.Repeat(" ", join))
+			if i > 0 { // a thin rule in the border's colour: not a bar's glyph
+				line := "─"
+				if s.Glyphs.Tier < style.TierUnicode {
+					line = "-"
+				}
+				out.WriteString(" " + s.Separator.Render(strings.Repeat(line, join)) + " ")
 			}
 			mark, name := s.Mark(engine.Waiting), s.Muted
 			switch {
@@ -446,7 +449,7 @@ func (f *makeFlow) rail(m *UI, w int) string {
 			}
 			out.WriteString(mark + name.Render(" "+n))
 			if c := chosen[here]; answers && here < at && c != "" {
-				out.WriteString(s.Muted.Render("  " + c))
+				out.WriteString(s.Title.Render("  " + c))
 			}
 		}
 		return out.String()
@@ -573,7 +576,7 @@ func (f *makeFlow) planView(m *UI, h int) []string {
 	if m.plan.TotalLineCount() > m.plan.Height() {
 		title, more = "Plan", "↑↓ for the rest"
 	}
-	out := append(s.Panel(title, more, strings.Split(m.plan.View(), "\n"), w, 0), "", f.action(m))
+	out := s.Panel(title, more, strings.Split(m.plan.View(), "\n"), w, 0) // its action is in the page's next band
 	on, aw := surface(&m.look), m.lay.about()
 	return beside(m.lay, out, s.Panel("", "", f.downloads(on, aw-4), aw, 0), h)
 }
@@ -602,7 +605,7 @@ func (f *makeFlow) fillPlan(m *UI, top bool) {
 		return
 	}
 	text := f.planText(m, m.lay.left-4)
-	h := m.lay.h - 2 - 2 - 1 - lipgloss.Height(f.action(m)) // the rail and its blank row, the panel's edges, a blank row and the action
+	h := m.workRows() - 2 // the panel's edges
 	if len(text) > h {
 		h-- // a row that says there is more
 	}

@@ -146,48 +146,106 @@ func (p *configurePage) view(m *UI, h int) []string {
 	return out
 }
 
-// draw is the page in H rows, and where its rows can be clicked: the settings and what the chosen one is, two filled
-// panels on the page's grid that reach its last row.
+// draw is the page in H rows, and where its rows can be clicked: the facts, the work band (the settings and what the
+// chosen one is; at the right what the Mac gets), the next band.
 func (p *configurePage) draw(m *UI, h int) ([]string, []hit) {
-	s := m.look.s
-	list := func(w, h int) []string {
-		return s.Panel("", "", p.rows.view(s.OnSurface(), w-4, len(p.rows.rows), !m.inMenu), w, h)
+	s, l := m.look.s, m.lay
+	facts, nx := factsBand(s, l, p.tiles(m)), p.next(m)
+	_, f, wk, n := bands(h, false, len(facts) > 0, nx.there(), 10)
+	if f == 0 {
+		facts = nil
 	}
-	out, _, _ := pair(m.lay, h, list, func(w, h int) []string { return p.about(m, w, h) })
-	return out, pickerHits(&p.rows, 0, 1, min(m.lay.w, max(m.lay.left, 1)))
+	left := func(w, h int) []string {
+		o := s.OnSurface()
+		lines := append(append([]string{""}, p.rows.view(o, w-4, len(p.rows.rows), !m.inMenu)...), "")
+		return s.Panel("Settings", "", append(lines, p.about(m, w-4)...), w, h)
+	}
+	work, _, _ := pair(l, wk, left, func(w, h int) []string { return p.gets(m, w, h) })
+	var nb []string
+	if n > 0 {
+		nb = nx.band(s, l.w)
+	}
+	y := 0
+	if facts != nil {
+		y = f + 1
+	}
+	return column(h, facts, work, nb), pickerHits(&p.rows, 0, y+3, l.left)
 }
 
-// about is what the chosen setting is, W by H.
-func (p *configurePage) about(m *UI, w, h int) []string {
-	s, on := m.look.s, surface(&m.look)
-	in := min(w-4, prose)
-	panel := func(title, meta string, lines ...string) []string {
-		return s.Panel(title, meta, append([]string{""}, lines...), w, h)
+// tiles are what Configure sets, as facts: the Mac, where the files are, the theme.
+func (p *configurePage) tiles(m *UI) []tile {
+	on := surface(&m.look).s
+	mac := tile{"Mac", "none yet", "Make installer asks for one", ""}
+	if c, ok := m.forMac(); ok {
+		mac = tile{"Mac", c.Model, macNote(c), on.Mark(engine.OK)}
+		if c.Kind == "other" {
+			mac.mark = on.Mark(engine.Warn)
+		}
 	}
+	files := tile{"Files", "looking", "", ""}
+	for _, k := range p.kept {
+		if k.What == "Downloads" {
+			files = tile{"Files", k.Path, engine.HumanSize(k.Free) + " free", ""}
+		}
+	}
+	th := m.look.theme
+	return []tile{mac, files, {"Theme", th.Name, kindWords[th.Kind], ""}}
+}
+
+var kindWords = map[theme.Kind]string{theme.Brand: "hao's own", theme.Original: "made for hao", theme.Community: "a community palette"}
+
+// next is enter on the chosen setting, and what follows it.
+func (p *configurePage) next(m *UI) next {
+	switch v := p.verb(m); p.rows.id() {
+	case "mac":
+		return next{does: "choose another Mac", then: "Make installer, Images and NetBoot start with it"}
+	case "theme":
+		return next{does: "choose a theme", then: "each shows on the screen at once"}
+	case "motion":
+		return next{does: v, then: "values change at once without it"}
+	case "mouse":
+		return next{does: v, then: "without it the mouse selects text, to copy it"}
+	}
+	return next{}
+}
+
+// about is what the chosen setting is, W wide, under the settings in their panel.
+func (p *configurePage) about(m *UI, w int) []string {
+	on := surface(&m.look)
+	in := min(w, prose)
 	switch p.rows.id() {
 	case "mac":
-		c, ok := m.forMac()
-		if !ok {
-			return panel("No Mac yet", "", words("Choose the Mac that will run macOS 27. Make installer, Images and NetBoot start with it, and each can still choose another.", in, on.s.Base)...)
+		if _, ok := m.forMac(); !ok {
+			return words("Choose the Mac that will run macOS 27. Make installer, Images and NetBoot start with it, and each can still choose another.", in, on.s.Base)
 		}
-		name, id, _ := strings.Cut(c.Label, " · ")
-		if c.Kind == "other" {
-			name, id = "Another Intel Mac", c.Model
-		}
-		return panel(name, id, macGets(m, on, c, in)...)
+		return words("Make installer, Images and NetBoot start with this Mac, and each can still choose another.", in, on.s.Base)
 	case "kept":
-		return panel("Where hao keeps its files", "", p.places(m, on, in)...)
+		return p.places(m, on, w)
 	case "theme":
 		th := m.look.theme
 		lines := words(sentence(th.Blurb)+".", in, on.s.Base)
 		if th.Credit != "" {
 			lines = append(lines, words(th.Credit, in, on.s.Muted)...)
 		}
-		return panel(th.Name, string(th.Kind), append(append(lines, ""), colours(on, th, in)...)...)
+		return append(append(lines, ""), colours(on, th, in)...)
 	case "motion":
-		return panel("Motion", onOff(m.look.motion), words("The splash, the menu's marker, layers that fill and one spinner on running work. Off: every value changes at once, and the time still counts.", in, on.s.Base)...)
+		return words("The splash, the menu's marker, layers that fill and one spinner on running work. Off: every value changes at once, and the time still counts.", in, on.s.Base)
 	}
-	return panel("Mouse", onOff(m.mouse), words("On: a click does what the arrows and enter do. Off: the mouse selects text in the terminal, to copy it.", in, on.s.Base)...)
+	return words("On: a click does what the arrows and enter do. Off: the mouse selects text in the terminal, to copy it.", in, on.s.Base)
+}
+
+// gets is the work band's right panel: what the Mac hao is set up for gets, W by H.
+//
+// The stack's place: this panel is to hold the stack of layers for the chosen Mac, drawn by the stack's component with the
+// same layer and source names as Make installer (it comes from the stack's owner at the merge). Until then it lists the
+// drivers, as the first question does.
+func (p *configurePage) gets(m *UI, w, h int) []string {
+	s, on := m.look.s, surface(&m.look)
+	c, ok := m.forMac()
+	if !ok {
+		return s.Panel("What the Mac gets", "", append([]string{""}, words("Choose the Mac first: enter on Mac.", w-4, on.s.Muted)...), w, h)
+	}
+	return s.Panel("What "+c.Model+" gets", "", append([]string{""}, macGets(m, on, c, w-4)...), w, h)
 }
 
 // macGets is what Mac C gets from the release.

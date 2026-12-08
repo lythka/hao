@@ -1,12 +1,17 @@
- hao                                                                                                                                                        
+ hao  Make installer                                                                                                                                 v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac  MacBookPro9,2    ▸ Drive    ○ Plan    ○ Make    ○ Done                                                                      
+                       │ ✓ Mac  MacBookPro9,2 ──── ▸ Drive ──── ○ Plan ──── ○ Make ──── ○ Done                                                              
 ▌ Make installer       │                                                                                                                                    
-  Images               │ Which USB drive?                                                                                                                   
-  NetBoot              │ At least 60 GB. It is erased.                                              disk4                                  SanDisk Ultra    
+  Images               │                                                                                                                                    
+  NetBoot              │   For                              Drive                            Download                        Release                        
+                       │   MacBookPro9,2                    at least 60.0 GB                 44.0 GB                         v0.0.1                         
+  Configure            │   ! none for audio                 ! it is erased                   kept for next time              ✓ signed                       
+  Update               │                                                                                                                                    
+                       │ Which USB drive?                                                                                                                   
+                       │ At least 60 GB. It is erased.                                                 disk4                               SanDisk Ultra    
                        │ ▌ disk4  SanDisk Ultra 62.0 GB                                                                                                     
-  Configure            │                                                                            █████████████████████████████████████████████░   96%    
-  Update               │ Cannot be used                                                             The installer needs 60.0 of 62.0 GB                     
+                       │                                                                               ██████████████████████████████████████████░   96%    
+                       │ Cannot be used                                                                The installer needs 60.0 of 62.0 GB                  
                        │ ✗ disk3  Disk Image 100.0 GB   virtual (disk image / RAM disk)                                                                     
                        │ ✗ disk6  Small Stick 16.0 GB   too small: 16.0 GB available; 60.0 GB                                                               
                        │                                required                                                                                            
@@ -31,11 +36,6 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
- Release               │                                                                                                                                    
- v0.0.1                │                                                                                                                                    
- signed                │                                                                                                                                    
-                       │                                                                                                                                    
+                       │  enter   use this drive   then hao checks this Mac and the drive                                                                   
  ■■■■ hao              │                                                                                                                                    
- ↑↓ move     tab menu         enter choose                                     esc back                         ? keys                                      
+ ↑↓ move  tab menu  enter choose  esc back                                                                                                           ? keys 

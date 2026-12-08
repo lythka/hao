@@ -1,17 +1,19 @@
- hao                                                                                                                    
+ hao  NetBoot                                                                                                    v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ Install over an Ethernet cable   for MacBookPro9,2   ! not tested on hardware yet              
-  Make installer       │                                                                                                
-  Images               │                                                                                                
-▌ NetBoot              │   What it installs                                                                             
+                       │                                                                                                
+  Make installer       │   Cable                                           Installs                                     
+  Images               │   Ethernet                                        the installation files                       
+▌ NetBoot              │   ✓ connected                                     built on the MacBook Pro                     
+                       │                                                                                                
+  Configure            │                                                                                                
+  Update               │   What it installs                                                                             
+                       │                                                                                                
                        │   ▌ The installation files                                                      built there    
-  Configure            │     one                                                                             39.2 GB    
-  Update               │                                                                                                
+                       │     one                                                                             39.2 GB    
                        │                                                                                                
                        │                                                                                                
-                       │   Cable   ✓ Ethernet  connected                                                                
                        │                                                                                                
-                       │                                                                                                
+                       │   How it goes                                                                                  
                        │                                                                                                
                        │   1. Connect the two Macs with an Ethernet cable.                                              
                        │   2. Press enter here and give your password.                                                  
@@ -20,7 +22,6 @@
                        │   5. Choose the disk on the MacBook Pro.                                                       
                        │                                                                                                
                        │                                                                                                
-                       │  enter   Start NetBoot                                                                         
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
@@ -28,9 +29,8 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
- Release               │                                                                                                
- v0.0.1                │                                                                                                
- signed                │                                                                                                
                        │                                                                                                
+                       │                                                                                                
+                       │  enter   start NetBoot   then the MacBook Pro starts while you hold N                          
  ■■■■ hao              │                                                                                                
- ↑↓ move     tab menu         enter start NetBoot                                                               ? keys  
+ ↑↓ move  tab menu  enter start NetBoot                                                                          ? keys 

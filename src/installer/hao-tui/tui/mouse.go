@@ -123,7 +123,7 @@ func (m *UI) targets() []*lipgloss.Layer {
 	}
 	y := top
 	if m.page == pageMake && (m.run == nil || m.run.installer()) {
-		y += len(m.firstBand()) + 2 // the first view's band, the steps
+		y += m.workTop()
 	}
 	switch r := m.run; {
 	case r.running() && r.page == m.page && !r.showLog:
@@ -157,12 +157,8 @@ func (m *UI) targets() []*lipgloss.Layer {
 		for i, row := range m.make.options() {
 			out = append(out, at(fmt.Sprintf("option:%d", i), l.x, y+row, l.left, 1))
 		}
-		if m.make.stage == stagePlan && m.make.ready() {
-			over := m.plan.Height() + 2 + 1 // the panel and a blank row
-			if m.plan.TotalLineCount() > m.plan.Height() {
-				over++
-			}
-			out = append(out, at("go", l.x, y+over, l.left, lipgloss.Height(m.make.action(m))))
+		if _, _, wk, n := m.makeBands(); n > 0 { // the next band's action
+			out = append(out, at("go", l.x, y+wk+1, l.w, nextH))
 		}
 	}
 	return out
