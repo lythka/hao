@@ -547,8 +547,9 @@ if mapped_trial:
     summary['mapped_format'] = 9
     summary['mapped_caches'] = summary['caches']
 json.dump({'summary': summary, 'programs': progs}, open(os.path.join(out, 'aot.json'), 'w'), indent=1)
-print('AOT caches: %d for %d programs, %.1f MB, %d skipped, %d failed, %.1f s, %.1f s generator CPU (%d jobs); libhao %s' % (
-    summary['caches'], len(want), summary['bytes'] / 2**20, len(summary['skipped']), len(errors), wall, sum(secs.values()), njobs, gen))
+# One cache per distinct binary (keyed by its LC_UUID); identical binaries at several paths share it.
+print('AOT caches: %d / %d binaries have caches (%d paths), %.1f MB, %d skipped, %d failed, %.1f s, %.1f s generator CPU (%d jobs); libhao %s' % (
+    summary['caches'], len(progs), len(want), summary['bytes'] / 2**20, len(summary['skipped']), len(errors), wall, sum(secs.values()), njobs, gen))
 for p in errors[:20]:
     print('hao-image-payload: AOT: %s: %s' % (p['paths'][0], p['why']), file=sys.stderr)
 sys.exit(1 if errors else 0)
