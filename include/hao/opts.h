@@ -69,6 +69,9 @@ typedef struct {
          swift_keys,             /* HAO_SWIFT_KEYS, boot argument hao_swift_keys=1 (every process): one
                                     machine-readable "hao-swift-key" record per Swift type the value walk looks up
                                     in its facts table (swiftvalue/Facts.c key_met); prints only */
+#ifdef HAO_PERF_BUILD
+         perf,                   /* HAO_PERF (guarded too) / boot argument hao_perf=1 of a PERF=1 build (hao/perf.h) */
+#endif
          crash;                  /* boot argument hao_crash=1 (every process; HAO_CRASH in tests): diagnostics also to
                                     /dev/console and /private/var/log/hao (runtime.c hao_diag_init) */
     bool swift_value_audit_ignored;  /* the audit was asked for and this build ignores it (said once, swiftvalue.c) */

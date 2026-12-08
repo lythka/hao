@@ -48,11 +48,16 @@ endif
 ifdef VALUE_PROFILE
 REPRO     += -DHAO_VALUE_PROFILE
 endif
+# PERF=1: time and crossing counters (include/hao/perf.h; HAO_PERF=1, then org.hao.perf.snapshot reports).
+# Build it apart: make PERF=1 B=build-perf all. Never a release build.
+ifdef PERF
+REPRO     += -DHAO_PERF_BUILD
+endif
 WARN      := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
 CFLAGS    := $(ARCH) -std=gnu11 -O2 -g -ffp-contract=off $(WARN) -Iinclude -Isrc -mcx16 $(REPRO)
 OSO       := -Wl,-oso_prefix,$(CURDIR)/
 # Changing MACOS_MIN in one B rebuilds everything there.
-MIN_STAMP := $(B)/.macos-min-$(MACOS_MIN)$(if $(MAPPED_AOT_TRIAL),-mapped-trial)$(if $(TEST_SWITCHES),-test-switches)$(if $(SURVEY),-survey)$(if $(VALUE_PROFILE),-value-profile)
+MIN_STAMP := $(B)/.macos-min-$(MACOS_MIN)$(if $(MAPPED_AOT_TRIAL),-mapped-trial)$(if $(TEST_SWITCHES),-test-switches)$(if $(SURVEY),-survey)$(if $(VALUE_PROFILE),-value-profile)$(if $(PERF),-perf)
 
 CORE := src/a64_interp.c src/a64_simd.c src/a64_fp.c src/sysreg.c src/x86_emit.c \
         src/a64_imm.c src/a64_cond.c src/a64_regs.c src/aot_mapped.c src/aot_policy.c src/opts.c src/ifunit.c src/gmap.c src/x86args.c src/cpufeat.c \
@@ -63,6 +68,9 @@ RT := src/ffi_bridge.c src/spawn_pref.c src/companions.c src/bridge.c src/macho.
 RT += src/swiftresult.c src/swiftvalue.c src/swiftschema.c src/swiftcall.c
 RT += src/async_contract.c src/valist_builder.c
 RT += src/metacount.c src/leaf.c src/swmd_runtime.c src/swmd_admit.c src/swmd_ready.c src/swmd_class.c src/swmd_region.c src/swmd_pack.c
+ifdef PERF
+RT += src/perf.c
+endif
 RT += src/aot_mapped_vm.c src/ioreg.c src/ids.c src/aot_use.c src/hostcpu.c src/defs.c src/machthread.c src/apilayout.c
 RT += src/swiftvalue/Recipe.c src/swiftvalue/Enum.c src/swiftvalue/Common.c src/swiftvalue/Aggregate.c
 RT += src/swiftvalue/NativeLeaf.c src/swiftvalue/Tables.c src/swiftvalue/Facts.c
@@ -471,9 +479,20 @@ mapped-aot-test: all
 	OUT=$(abspath $(B))/mapped-cached-access B=$(abspath $(B)) tests/aot/cached_access.sh
 endif
 
-check: ## the gate for a runtime change: test, oracle-asan, then test-guest and mapped-aot-test in $(B)-ts
+.PHONY: perfcount-test
+perfcount-test: ## the measurement build's counters against known crossings (PERF=1, in $(B)-perf)
+ifndef PERF
+perfcount-test:
+	$(MAKE) B=$(B)-perf PERF=1 perfcount-test
+else
+perfcount-test: all
+	HAO="$(abspath $(B))/hao" tests/guest/perfcount.sh
+endif
+
+check: ## the gate for a runtime change: test, oracle-asan, test-guest and mapped-aot-test in $(B)-ts, perfcount-test in $(B)-perf
 check: test
 	$(MAKE) oracle-asan
+	$(MAKE) perfcount-test
 	$(MAKE) B=$(B)-ts TEST_SWITCHES=1 test-guest mapped-aot-test
 
 # Fuzzing (tests/fuzz/README.md): ASan + trace-pc-guard targets driven by

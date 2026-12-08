@@ -2666,6 +2666,7 @@ bool hao_swift_witness_native(hao_thread *t, uint64_t pc)
         typedef void SWIFT inject_fn(void *, unsigned, const void *);
         void *f = (void *)(uintptr_t)pc;
         uint64_t result = c->x[0];
+        unsigned perf_was = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_NATIVE) : 0;   /* the native witness itself */
         switch (slot) {
         case 0: case 2: case 3: case 4: case 5:
             result = (uint64_t)(uintptr_t)((ptr3_fn *)f)(dest,scratch ? scratch : src,type);
@@ -2683,8 +2684,9 @@ bool hao_swift_witness_native(hao_thread *t, uint64_t pc)
             ((inject_fn *)f)(dest,(unsigned)c->x[1],type);
             if ((unsigned)c->x[1]) witness_to_guest(t,type,dest,"made nil has unresolved active representation",c->x[30],pc);
             break;
-        default: return false;
+        default: if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_was); return false;
         }
+        if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_was);
         if (scratch && scratch != local) free(scratch);
         if (hao_opt.bridge_check) {
             if (in.count) {   /* what was patched, and from where */

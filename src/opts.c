@@ -56,6 +56,9 @@ static const struct { const char *name; size_t off; int boot; } knobs[] = {
     {"diag_time", offsetof(hao_opts_t, diag_time), BOOT_YES},
     {"no_leaf", offsetof(hao_opts_t, no_leaf), BOOT_YES},
     {"metadata_count", offsetof(hao_opts_t, metadata_count), BOOT_YES},
+#ifdef HAO_PERF_BUILD
+    {"perf", offsetof(hao_opts_t, perf), BOOT_YES},
+#endif
     {"aot_use", offsetof(hao_opts_t, aot_use), BOOT_YES},
     {"swift_keys", offsetof(hao_opts_t, swift_keys), BOOT_YES},
     {"no_ifunits", offsetof(hao_opts_t, no_ifunits), BOOT_DEV},

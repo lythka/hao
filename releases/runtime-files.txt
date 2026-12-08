@@ -37,6 +37,7 @@ include/hao/idlist.h
 include/hao/macho.h
 include/hao/native_bundle.h
 include/hao/opts.h
+include/hao/perf.h
 include/hao/runtime.h
 include/hao/swmd.h
 include/hao/swmd_graph.h
@@ -132,6 +133,7 @@ src/near_map.h
 src/objc.c
 src/opts.c
 src/oslog.c
+src/perf.c
 src/process_identity.c
 src/regvar.c
 src/regvar_gen.inc
@@ -686,6 +688,9 @@ tests/guest/oslogswift.swift
 tests/guest/oslogswiftspi.h
 tests/guest/p25src.c
 tests/guest/p25srccxx.cpp
+tests/guest/perfcount.m
+tests/guest/perfcount.sh
+tests/guest/perfcounthelper.c
 tests/guest/regvar.c
 tests/guest/regvar.swift
 tests/guest/regvar_arm64.s

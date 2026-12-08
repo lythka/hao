@@ -244,7 +244,7 @@ static bool in_writable_region(uint64_t a, uint64_t n)
     vm_region_basic_info_data_64_t info;
     mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
     mach_port_t obj = MACH_PORT_NULL;
-    if (mach_vm_region(mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj) != KERN_SUCCESS)
+    if (HAO_PERF_KCALL(HAO_PK_REGION_CBSTRUCT, mach_vm_region(mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj)) != KERN_SUCCESS)
         return false;
     if (obj != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), obj);
     if (addr > a || a + n > addr + size) return false;

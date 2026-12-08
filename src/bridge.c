@@ -1988,7 +1988,7 @@ static int image_exec_at(uint64_t pc)
 {
     Dl_info di;
     hao_crit_enter();          /* dladdr takes dyld's lock: no guest signal handler meanwhile */
-    int ok = dladdr((void *)(uintptr_t)pc, &di);
+    int ok = HAO_PERF_KCALL(HAO_PK_DLADDR_HOSTCODE, dladdr((void *)(uintptr_t)pc, &di));
     hao_crit_leave();
     const struct mach_header_64 *mh = ok ? di.dli_fbase : NULL;
     if (!mh || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > (1u << 20)) return -1;
@@ -2039,7 +2039,7 @@ const char *hao_not_host_code(uint64_t pc)
         mach_vm_address_t a = pc;
         mach_vm_size_t size = 0;
         mach_msg_type_number_t cnt = VM_REGION_SUBMAP_SHORT_INFO_COUNT_64;
-        kern_return_t kr = mach_vm_region_recurse(mach_task_self(), &a, &size, &depth, (vm_region_recurse_info_t)&info, &cnt);
+        kern_return_t kr = HAO_PERF_KCALL(HAO_PK_REGION_HOSTCODE, mach_vm_region_recurse(mach_task_self(), &a, &size, &depth, (vm_region_recurse_info_t)&info, &cnt));
         if (kr != KERN_SUCCESS || a > pc) return "nothing is mapped at the target";
         if (!info.is_submap || depth >= 8) break;
         depth++;
@@ -2063,7 +2063,7 @@ static const hao_plan *bind_bare(hao_thread *t, uint64_t pc)
     Dl_info di;
     uint64_t at = typed_at(pc);
     hao_crit_enter();          /* a guest signal handler waits until dyld's lock is free again */
-    int ok = dladdr((void *)(uintptr_t)at, &di);
+    int ok = HAO_PERF_KCALL(HAO_PK_DLADDR_BIND, dladdr((void *)(uintptr_t)at, &di));
     hao_crit_leave();
     __atomic_fetch_add(&st_bare, 1, __ATOMIC_RELAXED);
     char name[512];

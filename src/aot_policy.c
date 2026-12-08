@@ -212,9 +212,13 @@ int hao_env_tier_for(const hao_proc_facts *f)
  * speed, not what is bound or how a native call is made. */
 static const char *const engine_switches[] = {"HAO_NO_AOT", "HAO_NO_MAPPED_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_NO_LEAF", "HAO_JIT_HELPERS_ONLY", "HAO_NO_OBJC_RECORD", NULL};
 /* Print to the process's own stderr, the console or the unified log. They bind
- * nothing and turn nothing off (HAO_NX_STATS and HAO_AOT_USE add a thread that only prints). */
+ * nothing and turn nothing off (HAO_NX_STATS and HAO_AOT_USE add a thread that only prints; so does HAO_PERF in a PERF=1 build). */
 static const char *const diag_switches[] = {"HAO_VERBOSE", "HAO_CRASH_TRACE", "HAO_NX_STATS", "HAO_BRIDGE_STATS", "HAO_DIAG_TIME",
-                                            "HAO_AOT_USE", "HAO_SWIFT_KEYS", "HAO_METADATA_COUNT", NULL};
+                                            "HAO_AOT_USE", "HAO_SWIFT_KEYS", "HAO_METADATA_COUNT",
+#ifdef HAO_PERF_BUILD
+                                            "HAO_PERF",
+#endif
+                                            NULL};
 /* For hao's own tests: they replace a kernel or CPUID answer or a resource
  * limit with a chosen one, or make a diagnostic fatal. Read only by a build with
  * HAO_TEST_SWITCHES defined, and there only in an OPEN process. */

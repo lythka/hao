@@ -289,7 +289,7 @@ bool hao_read_guarded(uint64_t a, void *out, size_t n)
         return true;
     }
     mach_vm_size_t got = 0;
-    return mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)out, &got) == KERN_SUCCESS && got == n;
+    return HAO_PERF_VMREAD(mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)out, &got)) == KERN_SUCCESS && got == n;
 }
 bool hao_probe_read_words(const hao_thread *t, uint64_t a, uint64_t *w, unsigned n)
 {
@@ -307,8 +307,8 @@ static bool writable(uint64_t a, uint64_t n)
     vm_region_basic_info_data_64_t info;
     mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
     mach_port_t object = MACH_PORT_NULL;
-    kern_return_t kr = mach_vm_region(mach_task_self(), &region, &bytes,
-        VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count, &object);
+    kern_return_t kr = HAO_PERF_KCALL(HAO_PK_REGION_BLOCK, mach_vm_region(mach_task_self(), &region, &bytes,
+        VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count, &object));
     if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
     return kr == KERN_SUCCESS && region <= a && bytes >= n && a - region <= bytes - n && (info.protection & VM_PROT_WRITE);
 }

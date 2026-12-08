@@ -6,6 +6,7 @@
 #include "hao/macho.h"
 #include "hao/code.h"
 #include "hao/gmap.h"
+#include "hao/perf.h"
 #include <setjmp.h>
 
 /* Guest return sentinel: a guest `ret` to this address ends hao_run(). It is
@@ -153,6 +154,9 @@ typedef struct hao_thread {
     /* runtime.c callback_plain / callback_swift_run: the guest function native code is calling (0: none),
      * for the same records; a nested callback's is restored when it returns */
     uint64_t callback_guest;
+#ifdef HAO_PERF_BUILD
+    hao_perf_thread perf;      /* hao/perf.h: this thread's time and crossings */
+#endif
 } hao_thread;
 
 /* Frames at segment depth `depth` and deeper were abandoned (a nonlocal jump or an exception): a cache

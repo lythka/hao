@@ -1,5 +1,19 @@
 # Runtime issues and measured scope
 
+
+## Time and crossing counters (measurement build)
+
+`make PERF=1 B=build-perf all` builds a library that, with `HAO_PERF=1`, counts per thread where time goes
+(translated code, helpers, translator, hao's own work by kind, native calls) and every guest/native crossing by
+route, with the top native targets, callback targets and guarded-read callers (`include/hao/perf.h`).
+`notifyutil -p org.hao.perf.snapshot` prints the change since the last snapshot, and a `hao-perf-json` line for tools.
+
+Scope: `make perfcount-test` checks the counts against a guest with known crossings (JIT, interpreter, AOT, notify).
+A normal build has no counters: `HAO_PERF_ON` is 0 there, and its code equals the parent commit's but for line numbers
+in log calls. Limits: native time includes waits; counting slows call-dense code, so shares are meaningful and absolute
+times are not; the kernel's part of an NX fault is not seen; image lookups and value-walk internals are not counted
+(`VALUE_PROFILE=1` has the latter).
+
 ## Boot-volume mapped AOT and metadata companion acceptance
 
 From a read-only system volume with signed mapped AOT and target-produced

@@ -2116,20 +2116,25 @@ static int msgsend(hao_thread *t, uint64_t kind)
             const hao_fmtattr *fa = hao_fmtattr_sel(sel_getName(sel));
             hao_fmtfix fx = {0};
             if (fa && fa->first == -1 && fa->fmt + 2 < argi) c->x[fa->fmt + 2] = hao_fmt_fix(fa->kind, c->x[fa->fmt + 2], &fx);
+            unsigned pw = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_NATIVE) : 0;
             hao_native_invoke((uint64_t)(uintptr_t)imp, c, 16);
+            if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), pw);
             hao_fmt_done(&fx);
             msgsend_result(c, enc);
             return MSG_NATIVE;
         }
     }
     /* the signature path converts the result by its encoding, narrow types included */
+    unsigned pw = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_NATIVE) : 0;
     if (!r->simple && hao_call_native_parsed(c, (uint64_t)(uintptr_t)imp, r->sig, enc)) {
+        if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), pw);
         hao_objc_enum_result(c, enum_result);
         if (fnret) msgsend_fnret(c);
         return MSG_NATIVE;
     }
     uint64_t arg = c->x[2];
     hao_native_invoke((uint64_t)(uintptr_t)imp, c, 16);
+    if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), pw);
     msgsend_result(c, enc);
     hao_objc_enum_result(c, enum_result);
     if (fnret) msgsend_fnret(c);
@@ -2153,15 +2158,31 @@ static int msgsend(hao_thread *t, uint64_t kind)
 uint64_t hao_objc_msgs[3], hao_objc_msgs_timed[3], hao_objc_msgs_ticks[3];
 static uint64_t msgs_seq;
 
+#ifdef HAO_PERF_BUILD
+/* hao_perf's event for what a message reached (hao/perf.h): native_step counts the trap as it */
+static const uint8_t msg_perf_kind[3] = {[MSG_NIL] = HAO_PE_MSG_NIL, [MSG_GUEST] = HAO_PE_MSG_GUEST, [MSG_NATIVE] = HAO_PE_MSG_NATIVE};
+#endif
+
 static void trap_msgsend(hao_thread *t, uint64_t kind)
 {
-    if (__builtin_expect(!hao_opt.bridge_stats, 1)) {
+    if (__builtin_expect(!hao_opt.bridge_stats && !HAO_PERF_ON, 1)) {
         (void)msgsend(t, kind);
+        return;
+    }
+    /* with hao_perf, its own work is MSGSEND time (the IMP's call switches to NATIVE) */
+    unsigned perf_was = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_MSGSEND) : 0;
+    if (!hao_opt.bridge_stats) {
+        int reached = msgsend(t, kind);
+        (void)reached;
+        HAO_PERF_KIND(t, msg_perf_kind[reached]);
+        if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_was);
         return;
     }
     bool timed = !(__atomic_fetch_add(&msgs_seq, 1, __ATOMIC_RELAXED) & 255);
     uint64_t t0 = timed ? mach_absolute_time() : 0;
     int to = msgsend(t, kind);
+    if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_was);
+    HAO_PERF_KIND(t, msg_perf_kind[to]);
     __atomic_fetch_add(&hao_objc_msgs[to], 1, __ATOMIC_RELAXED);
     if (timed) {
         __atomic_fetch_add(&hao_objc_msgs_ticks[to], mach_absolute_time() - t0, __ATOMIC_RELAXED);

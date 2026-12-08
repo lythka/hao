@@ -1036,6 +1036,74 @@ static void replacements(walk *w)
     }
 }
 
+#ifdef HAO_PERF_BUILD
+/* ------------------------------------------------- hao_perf by field kind
+ * With HAO_PERF_ON, every guest function a walked metadata field names is
+ * noted with that field's kind, and hao_callback (runtime.c) counts the
+ * callbacks into it by kind and by how they arrived (thunk or NX fault). A
+ * target named by fields of two kinds counts as "mixed". */
+#define PK_SLOTS 65536
+static struct { uint64_t target; uint8_t kind; } pk_map[PK_SLOTS];
+static struct { uint64_t n[2], cyc[2], pn[2], pcyc[2]; } pk_count[NKINDS + 1];
+static uint64_t pk_full;
+
+static void pk_note(uint64_t target, unsigned kind)
+{
+    if (!target) return;
+    for (uint32_t j = 0, h = (uint32_t)((target * 0x9E3779B97F4A7C15ull) >> 48) & (PK_SLOTS - 1); j < 64; j++) {
+        uint32_t i = (h + j) & (PK_SLOTS - 1);
+        uint64_t cur = __atomic_load_n(&pk_map[i].target, __ATOMIC_ACQUIRE), zero = 0;
+        if (cur == 0) {
+            /* claimed first, then its kind (a reader racing the store may count one call as a witness) */
+            if (__atomic_compare_exchange_n(&pk_map[i].target, &zero, target, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                __atomic_store_n(&pk_map[i].kind, (uint8_t)kind, __ATOMIC_RELEASE);
+                return;
+            }
+            cur = zero;
+        }
+        if (cur == target) {
+            if (__atomic_load_n(&pk_map[i].kind, __ATOMIC_RELAXED) != kind) __atomic_store_n(&pk_map[i].kind, (uint8_t)NKINDS, __ATOMIC_RELAXED);
+            return;
+        }
+    }
+    __atomic_fetch_add(&pk_full, 1, __ATOMIC_RELAXED);
+}
+
+void hao_swiftmeta_perf_callback(uint64_t target, bool nx, uint64_t cycles)
+{
+    for (uint32_t j = 0, h = (uint32_t)((target * 0x9E3779B97F4A7C15ull) >> 48) & (PK_SLOTS - 1); j < 64; j++) {
+        uint32_t i = (h + j) & (PK_SLOTS - 1);
+        uint64_t cur = __atomic_load_n(&pk_map[i].target, __ATOMIC_ACQUIRE);
+        if (!cur) return;
+        if (cur == target) {
+            unsigned k = __atomic_load_n(&pk_map[i].kind, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&pk_count[k].n[nx], 1, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&pk_count[k].cyc[nx], cycles, __ATOMIC_RELAXED);
+            return;
+        }
+    }
+}
+
+/* The change since the last report (hao_perf's reporter, under its lock) */
+void hao_swiftmeta_perf_report(FILE *f, double nspc)
+{
+    bool head = false;
+    for (unsigned k = 0; k <= NKINDS; k++)
+        for (unsigned nx = 0; nx < 2; nx++) {
+            uint64_t n = __atomic_load_n(&pk_count[k].n[nx], __ATOMIC_RELAXED), c = __atomic_load_n(&pk_count[k].cyc[nx], __ATOMIC_RELAXED);
+            uint64_t dn = n - pk_count[k].pn[nx], dc = c - pk_count[k].pcyc[nx];
+            pk_count[k].pn[nx] = n;
+            pk_count[k].pcyc[nx] = c;
+            if (!dn) continue;
+            if (!head) { fprintf(f, "hao-perf: callbacks into Swift metadata functions by field kind (count, total ms, avg ns, kind, arrival):\n"); head = true; }
+            fprintf(f, "hao-perf:   %10llu %10.3f %9.0f  %s %s\n", (unsigned long long)dn, dc * nspc / 1e6, dc * nspc / (double)dn,
+                    k < NKINDS ? kinds[k].name : "mixed", nx ? "nx-fault" : "thunk");
+        }
+    uint64_t full = __atomic_load_n(&pk_full, __ATOMIC_RELAXED);
+    if (full) fprintf(f, "hao-perf: %llu metadata function targets not in the kind table (full)\n", (unsigned long long)full);
+}
+#endif
+
 /* --------------------------------------------------------------- islands */
 
 #define ISLAND_SLOT 32
@@ -1396,6 +1464,10 @@ void hao_swiftmeta_image(hao_image *img)
     free(w.vwt);
     if (w.oom || !w.n) { free(w.e); return; }
 
+#ifdef HAO_PERF_BUILD
+    if (HAO_PERF_ON)                                    /* placed or not: NX-fault arrivals are classified too */
+        for (size_t k = 0; k < w.n; k++) pk_note(w.e[k].target, w.e[k].kind);
+#endif
     /* one island entry per distinct target and reverse signature */
     qsort(w.e, w.n, sizeof *w.e, cmp_target);
     size_t nt = 0;

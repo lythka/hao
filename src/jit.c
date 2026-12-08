@@ -170,6 +170,127 @@ static unsigned helper_group(uint32_t i)
     }
 }
 
+#ifdef HAO_PERF_BUILD
+/* hao_perf's helper histogram: the instruction classes of newer A64 extensions
+ * first, by their encoding groups (Arm ARM C4.1), then helper_group's. Keyed
+ * also by the encoding with Rd/Rt and Rn masked (bits 0-9), with one full
+ * word kept as an example to disassemble. */
+enum {
+    PC_LSE, PC_LDAPR, PC_LDRAA, PC_EXCL, PC_EXCL_PAIR, PC_CASP, PC_LDAR_STLR, PC_CAS, PC_RCPC_UNSCALED,
+    PC_PAC_DP, PC_PACGA, PC_CRC32, PC_AES, PC_SHA, PC_SHA512_SHA3, PC_FP16_SCALAR, PC_FP16_VECTOR,
+    PC_MRS, PC_MSR, PC_SYS, PC_HINT, PC_BRANCH_REG, PC_EXCEPTION, PC_FIXED,
+    PC_COUNT = PC_FIXED + HG_COUNT
+};
+static const char *const perf_class_names[PC_FIXED] = {
+    "lse-atomic", "ldapr", "ldraa-ldrab", "ldst-exclusive", "ldst-exclusive-pair", "casp", "ldar-stlr", "cas",
+    "ldapur-stlur", "pac-aut-xpac", "pacga", "crc32", "aes", "sha1-sha256", "sha512-sha3", "fp16-scalar",
+    "fp16-vector", "mrs", "msr", "sys-dc-ic-tlbi", "hint-barrier-pstate", "branch-register", "svc-hvc-brk",
+};
+static unsigned perf_class(uint32_t i)
+{
+    if ((i & 0x3B200C00) == 0x38200000) return BIT(i, 15) && BITS(i, 14, 12) == 4 ? PC_LDAPR : PC_LSE;
+    if ((i & 0xFF200400) == 0xF8200400) return PC_LDRAA;
+    if ((i & 0x3F000000) == 0x08000000) {
+        bool o2 = BIT(i, 23), o1 = BIT(i, 21);
+        if (!o2 && !o1) return PC_EXCL;
+        if (!o2) return BIT(i, 31) ? PC_EXCL_PAIR : PC_CASP;
+        return o1 ? PC_CAS : PC_LDAR_STLR;
+    }
+    if ((i & 0x3F200C00) == 0x19000000) return PC_RCPC_UNSCALED;
+    if ((i & 0x7FFF0000) == 0x5AC10000) return PC_PAC_DP;
+    if ((i & 0xFFE0FC00) == 0x9AC03000) return PC_PACGA;
+    if ((i & 0x7FE0E000) == 0x1AC04000) return PC_CRC32;
+    if ((i & 0xFF3E0C00) == 0x4E280800) return PC_AES;
+    if ((i & 0xFF208C00) == 0x5E000000 || (i & 0xFF3E0C00) == 0x5E280800) return PC_SHA;
+    if ((i & 0xFF000000) == 0xCE000000) return PC_SHA512_SHA3;
+    if (((i & 0x5F200000) == 0x1E200000 || (i & 0x5F000000) == 0x1F000000) && BITS(i, 23, 22) == 3) return PC_FP16_SCALAR;
+    if ((i & 0x9F60C400) == 0x0E400400 || (i & 0x9F7E0C00) == 0x0E780800 || (i & 0xDF60C400) == 0x5E400400) return PC_FP16_VECTOR;
+    if ((i & 0xFFC00000) == 0xD5000000) {
+        if ((i & 0xFFF00000) == 0xD5300000) return PC_MRS;
+        if ((i & 0xFFF00000) == 0xD5100000) return PC_MSR;
+        if ((i & 0xFFF80000) == 0xD5080000) return PC_SYS;
+        return PC_HINT;
+    }
+    if ((i & 0xFE000000) == 0xD6000000) return PC_BRANCH_REG;
+    if ((i & 0xFF000000) == 0xD4000000) return PC_EXCEPTION;
+    return PC_FIXED + helper_group(i);
+}
+static const char *perf_class_name(unsigned k) { return k < PC_FIXED ? perf_class_names[k] : helper_group_names[k - PC_FIXED]; }
+static struct { uint64_t n, cyc, pn, pcyc; } perf_classes[PC_COUNT];
+#define PERF_ENCS 1024
+static struct { uint32_t key, example; uint64_t n, cyc, pn, pcyc; } perf_encs[PERF_ENCS];
+static uint64_t perf_encs_full;
+
+static void perf_helper_count(uint32_t i, uint64_t cycles)
+{
+    unsigned k = perf_class(i);
+    __atomic_fetch_add(&perf_classes[k].n, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&perf_classes[k].cyc, cycles, __ATOMIC_RELAXED);
+    uint32_t key = (i & ~0x3FFu) | 1;   /* never 0 */
+    for (uint32_t j = 0, h = (key * 0x9E3779B1u) >> 22; j < 32; j++) {
+        unsigned e = (h + j) & (PERF_ENCS - 1);
+        uint32_t cur = __atomic_load_n(&perf_encs[e].key, __ATOMIC_ACQUIRE), zero = 0;
+        if (cur == 0 && __atomic_compare_exchange_n(&perf_encs[e].key, &zero, key, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            __atomic_store_n(&perf_encs[e].example, i, __ATOMIC_RELAXED);
+            cur = key;
+        } else if (cur == 0) cur = zero;
+        if (cur == key) {
+            __atomic_fetch_add(&perf_encs[e].n, 1, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&perf_encs[e].cyc, cycles, __ATOMIC_RELAXED);
+            return;
+        }
+    }
+    __atomic_fetch_add(&perf_encs_full, 1, __ATOMIC_RELAXED);
+}
+
+typedef struct { uint64_t n, cyc; unsigned k; uint32_t example; } perf_row;
+static int perf_row_cmp(const void *a, const void *b)
+{
+    uint64_t x = ((const perf_row *)a)->cyc, y = ((const perf_row *)b)->cyc;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
+/* The change since the last report (hao_perf's reporter calls it under its lock) */
+void hao_jit_perf_report(FILE *f, double nspc)
+{
+    static perf_row rows[PERF_ENCS > PC_COUNT ? PERF_ENCS : PC_COUNT];
+    unsigned nr = 0;
+    for (unsigned k = 0; k < PC_COUNT; k++) {
+        uint64_t n = __atomic_load_n(&perf_classes[k].n, __ATOMIC_RELAXED), c = __atomic_load_n(&perf_classes[k].cyc, __ATOMIC_RELAXED);
+        if (n != perf_classes[k].pn) rows[nr++] = (perf_row){n - perf_classes[k].pn, c - perf_classes[k].pcyc, k, 0};
+        perf_classes[k].pn = n;
+        perf_classes[k].pcyc = c;
+    }
+    if (nr) {
+        qsort(rows, nr, sizeof rows[0], perf_row_cmp);
+        fprintf(f, "hao-perf: helper calls by instruction class (count, total ms, avg ns, class):\n");
+        for (unsigned k = 0; k < nr; k++)
+            fprintf(f, "hao-perf:   %10llu %10.3f %8.0f  %s\n", (unsigned long long)rows[k].n, rows[k].cyc * nspc / 1e6,
+                    rows[k].cyc * nspc / (double)rows[k].n, perf_class_name(rows[k].k));
+    }
+    nr = 0;
+    for (unsigned e = 0; e < PERF_ENCS; e++) {
+        if (!__atomic_load_n(&perf_encs[e].key, __ATOMIC_ACQUIRE)) continue;
+        uint64_t n = __atomic_load_n(&perf_encs[e].n, __ATOMIC_RELAXED), c = __atomic_load_n(&perf_encs[e].cyc, __ATOMIC_RELAXED);
+        if (n != perf_encs[e].pn) {
+            uint32_t ex = __atomic_load_n(&perf_encs[e].example, __ATOMIC_RELAXED);
+            rows[nr++] = (perf_row){n - perf_encs[e].pn, c - perf_encs[e].pcyc, perf_class(ex), ex};
+        }
+        perf_encs[e].pn = n;
+        perf_encs[e].pcyc = c;
+    }
+    if (nr) {
+        qsort(rows, nr, sizeof rows[0], perf_row_cmp);
+        fprintf(f, "hao-perf: top helper encodings, Rd/Rt/Rn masked (count, total ms, avg ns, example word, class):\n");
+        for (unsigned k = 0; k < nr && k < 32; k++)
+            fprintf(f, "hao-perf:   %10llu %10.3f %8.0f  %08x  %s\n", (unsigned long long)rows[k].n, rows[k].cyc * nspc / 1e6,
+                    rows[k].cyc * nspc / (double)rows[k].n, rows[k].example, perf_class_name(rows[k].k));
+    }
+    uint64_t full = __atomic_load_n(&perf_encs_full, __ATOMIC_RELAXED);
+    if (full) fprintf(f, "hao-perf: %llu helper calls not in the encoding table (full)\n", (unsigned long long)full);
+}
+#endif
+
 static uint64_t st_sites, st_sites_unaligned, st_link_skips;   /* chainable exits emitted / not 4-aligned; links refused */
 static uint64_t st_fused;             /* instructions folded into the one before them (constant chains) */
 static uint64_t st_fused_calls;       /* BLs to import stubs emitted as fused calls (t_bl_import) */
@@ -8190,6 +8311,22 @@ static int jit_helper(hao_cpu *c, uint64_t descriptor, uint64_t pc, unsigned dec
                                     (uint32_t)descriptor, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
         __atomic_fetch_add(&helper_groups[group][kind].calls, 1, __ATOMIC_RELAXED);
     }
+#ifdef HAO_PERF_BUILD
+    if (HAO_PERF_ON) {
+        /* the thread whose cpu this is (hao_jit_exec_code's states belong to no thread) */
+        hao_thread *t = hao_current_peek();
+        if (t && &t->cpu != c) t = NULL;
+        uint64_t t0 = hao_perf_now();
+        unsigned was = t ? hao_perf_to(HAO_PERF_T(t), HAO_PS_HELPER) : 0;
+        int r = a64_exec_helper(c, descriptor, pc);
+        if (t) hao_perf_to(HAO_PERF_T(t), was);
+        uint64_t d = hao_perf_now() - t0;
+        if (t) hao_perf_ev(HAO_PERF_T(t), HAO_PE_HELPER, d);
+        perf_helper_count((uint32_t)descriptor, d);
+        c->host_scratch[HAO_SCRATCH_HELPER] = 0;
+        return r;
+    }
+#endif
     int r = a64_exec_helper(c, descriptor, pc);
     c->host_scratch[HAO_SCRATCH_HELPER] = 0;
     return r;
@@ -8199,15 +8336,29 @@ static int jit_helper(hao_cpu *c, uint64_t descriptor, uint64_t pc, unsigned dec
  * has to be interpreted. */
 static void *find_or_translate(uint64_t pc)
 {
-    bool fresh = false;
+    bool fresh = false, aot = false;
+    hao_thread *pt = HAO_PERF_ON ? hao_current_peek() : NULL;
+    uint64_t t0 = 0;
     hao_crit_enter();
     pthread_mutex_lock(&jit_lock);
     void *code = lookup(pc);
-    if (!code) code = mapped_take(pc);
-    if (!code && !__atomic_load_n(&cache_full, __ATOMIC_ACQUIRE)) code = aot_lazy_take(pc);
-    if (!code) { code = translate(pc); fresh = code != NULL; }
+    if (!code) {
+        unsigned was = pt ? hao_perf_to(HAO_PERF_T(pt), HAO_PS_AOT) : 0;
+        code = mapped_take(pc);
+        if (!code && !__atomic_load_n(&cache_full, __ATOMIC_ACQUIRE)) code = aot_lazy_take(pc);
+        aot = code != NULL;
+        if (pt) hao_perf_to(HAO_PERF_T(pt), was);
+    }
+    if (!code) {
+        unsigned was = pt ? hao_perf_to(HAO_PERF_T(pt), HAO_PS_TRANSLATE) : 0;
+        if (pt) t0 = hao_perf_now();
+        code = translate(pc);
+        fresh = code != NULL;
+        if (pt) { hao_perf_ev(HAO_PERF_T(pt), HAO_PE_D_TRANSLATE, hao_perf_now() - t0); hao_perf_to(HAO_PERF_T(pt), was); }
+    }
     pthread_mutex_unlock(&jit_lock);
     hao_crit_leave();
+    if (pt && aot) hao_perf_ev(HAO_PERF_T(pt), HAO_PE_D_AOT, 0);
     closure_drain_noted();
     if (__atomic_load_n(&warn_pending, __ATOMIC_RELAXED)) jit_warn();
     if (fresh && hao_opt.aot_learn) {
@@ -8362,6 +8513,8 @@ int hao_jit_run_block(hao_thread *th)
     hao_cpu *c = &th->cpu;
     void *code = c->host_scratch[SCRATCH_NEXT_PC] == c->pc && c->host_scratch[SCRATCH_NEXT_CODE]
                      ? (void *)(uintptr_t)c->host_scratch[SCRATCH_NEXT_CODE] : NULL;
+    bool perf = HAO_PERF_ON;
+    unsigned how = HAO_PE_D_HINT;   /* hao_perf: how this entry found its block */
     if (!code) {
         /* The thread's jump cache first (exit_indirect): the dispatcher's own entries are mostly
          * the return from a native call, whose site no guest RET fills. A bound cache (rt_bind
@@ -8369,8 +8522,9 @@ int hao_jit_run_block(hao_thread *th)
          * probe stub does; a stale slot only costs the table probe. */
         uint64_t *slot = &th->jit_jc[(c->pc >> 2) & (HAO_JIT_JC_SLOTS - 1)];
         const tentry *e = (const tentry *)(uintptr_t)__atomic_load_n(slot, __ATOMIC_RELAXED);
+        how = HAO_PE_D_JC;
         if (e && __atomic_load_n(&e->pc, __ATOMIC_ACQUIRE) == c->pc) code = __atomic_load_n(&e->code, __ATOMIC_ACQUIRE);
-        else if ((e = lookup_entry(c->pc))) {
+        else if ((how = HAO_PE_D_TABLE, e = lookup_entry(c->pc))) {
             code = __atomic_load_n(&e->code, __ATOMIC_ACQUIRE);
             if (__atomic_load_n(&th->jit_jc[0], __ATOMIC_RELAXED) && c->rt_jc == (uint64_t)(uintptr_t)th->jit_jc) {
                 const tentry *old = (const tentry *)(uintptr_t)__atomic_load_n(slot, __ATOMIC_RELAXED);
@@ -8383,7 +8537,8 @@ int hao_jit_run_block(hao_thread *th)
     if (!code) {
         /* Once the cache is full, a miss is interpreted without the lock:
          * JIT exits leave NZCV materialised in hao_cpu, as a64_exec expects. */
-        if (!__atomic_load_n(&cache_full, __ATOMIC_ACQUIRE) || mapped_count()) code = find_or_translate(c->pc);
+        if (!__atomic_load_n(&cache_full, __ATOMIC_ACQUIRE) || mapped_count()) code = find_or_translate(c->pc);   /* counts AOT/translate itself */
+        how = 0;
         if (!code) {
             /* as run_loop's interpreter: a64_step advances cpu.pc before the instruction's memory accesses,
              * so a signal handler gets the instruction's pc from HELPER (and HAO_CODE_ALIAS tells the
@@ -8391,7 +8546,10 @@ int hao_jit_run_block(hao_thread *th)
             th->steps++;
             c->host_scratch[HAO_SCRATCH_HELPER] = c->pc;
             c->host_scratch[HAO_SCRATCH_IN_GUEST] = 1;
+            unsigned was = perf ? hao_perf_to(HAO_PERF_T(th), HAO_PS_INTERP) : 0;
+            if (perf) hao_perf_ev(HAO_PERF_T(th), HAO_PE_D_INTERP, 0);
             int r = a64_step(c);
+            if (perf) hao_perf_to(HAO_PERF_T(th), was);
             c->host_scratch[HAO_SCRATCH_IN_GUEST] = c->host_scratch[HAO_SCRATCH_HELPER] = 0;
             return r;
         }
@@ -8400,9 +8558,19 @@ int hao_jit_run_block(hao_thread *th)
     /* a cpu state that was saved before this thread first ran translated
      * code, or built elsewhere, is bound again; otherwise nothing to do */
     if (c->rt_jc != (uint64_t)(uintptr_t)th->jit_jc) rt_bind(c, th->jit_jc, (void *)(uintptr_t)jit_helper);
+    unsigned perf_was = 0;
+    if (perf) {
+        if (how) hao_perf_ev(HAO_PERF_T(th), how, 0);
+        hao_perf_ev(HAO_PERF_T(th), HAO_PE_D_ENTRY, 0);
+        perf_was = hao_perf_to(HAO_PERF_T(th), HAO_PS_GUEST);
+    }
     c->host_scratch[HAO_SCRATCH_IN_GUEST] = 1;
     int r = jit_enter(c, code);
     c->host_scratch[HAO_SCRATCH_IN_GUEST] = 0;
+    if (perf) {
+        hao_perf_to(HAO_PERF_T(th), perf_was);
+        hao_perf_ev(HAO_PERF_T(th), r == HAO_EXIT_BRANCH && c->host_scratch[0] ? HAO_PE_X_BRANCH : HAO_PE_X_OTHER, 0);
+    }
     /* chain the direct branch that just exited, if its target is translated guest code */
     if (r == HAO_EXIT_BRANCH && c->host_scratch[0] && !hao_opt.no_chain) chain_exit(c, c->host_scratch[0]);
     return r;

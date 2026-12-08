@@ -126,6 +126,7 @@ static void thread_hook(unsigned int ev, pthread_t th, void *addr, size_t size)
     if (!t) return;  /* the thread never ran guest code */
     hao_thread_unregister(t);
     pthread_setspecific(thread_key, NULL);
+    if (HAO_PERF_ON) hao_perf_thread_end(HAO_PERF_T(t));
     __atomic_fetch_sub(&hao_threads_live, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&hao_threads_freed, 1, __ATOMIC_RELAXED);
     if (t->cpu_saves) munmap(t->cpu_saves, CPU_SAVES * sizeof(hao_cpu));
@@ -335,6 +336,7 @@ static void fork_child(void)
     hao_varsniff_fork_child();
     hao_signals_fork_child();
     hao_vafmt_fork_child();
+    hao_perf_fork_child();
 }
 
 static pthread_once_t fork_once = PTHREAD_ONCE_INIT;
@@ -457,7 +459,9 @@ static void run_trap(hao_thread *t, uint64_t pc)
         !__atomic_exchange_n(&trap_routed[k], 1, __ATOMIC_RELAXED))
         HAO_LOG(0, "bridge: ROUTE TRAP hao %s\n", traps[k].name);
     t->cpu.pc = t->cpu.x[30];  /* default: return to caller; handlers may override */
+    unsigned perf_was = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_TRAP) : 0;
     traps[k].fn(t, traps[k].arg);
+    if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_was);
 }
 
 /* -------------------------------------------------------- dispatch */
@@ -1046,6 +1050,7 @@ static void native_step(void *arg)
     hao_cpu *c = &t->cpu;
     uint64_t pc = c->pc;
     const hao_plan *p;
+    HAO_PERF_KIND(t, HAO_PE_TRAP);   /* what this step was, for hao_perf (one store; read only with the switch) */
     {   /* abort_nesting prints these; single stores, no lock */
         uint32_t k = t->step_n++ & (HAO_STEP_RING - 1);
         t->step_ring[k].pc = pc;
@@ -1055,7 +1060,9 @@ static void native_step(void *arg)
     if (seg->nc_hit && pc == seg->nc_target) p = seg->nc_plan;   /* run_loop's cache probe: not a trap, the settled plan */
     else {
         if (hao_is_trap(pc)) { run_trap(t, pc); return; }
+        unsigned pw = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_PLAN) : 0;
         p = hao_bridge_plan_for_call(t, pc);
+        if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), pw);
         if (seg->nc_key && hao_bridge_plan_settled(p)) ncache_put(t, seg->nc_gen, seg->nc_key, pc, seg->nc_x1, p);
     }
     /* a method IMP called with another selector, a block invoke by another block: this call's own type */
@@ -1076,12 +1083,17 @@ static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg,
     }
     uint64_t outer_target = t->native_target;   /* a callback's own native calls nest inside this one */
     t->native_target = pc;
-    if ((t->swift_values && hao_swift_value_native(t,pc)) ||
-        (pc >= __atomic_load_n(&hao_swift_witness_lo,__ATOMIC_ACQUIRE) && pc <= __atomic_load_n(&hao_swift_witness_hi,__ATOMIC_RELAXED) &&
-         hao_swift_witness_native(t,pc))) {
+    HAO_PERF_KIND(t, HAO_PE_NC_HOOK);
+    unsigned perf_sv = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_SWIFTVAL) : 0;
+    bool hooked = (t->swift_values && hao_swift_value_native(t,pc)) ||
+                  (pc >= __atomic_load_n(&hao_swift_witness_lo,__ATOMIC_ACQUIRE) && pc <= __atomic_load_n(&hao_swift_witness_hi,__ATOMIC_RELAXED) &&
+                   hao_swift_witness_native(t,pc));
+    if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_sv);
+    if (hooked) {
         t->native_target = outer_target;
         return;
     }
+    HAO_PERF_KIND(t, HAO_PE_NC_PAIR);
     if (p && p->thunk_guest) {
         t->native_target = outer_target;
         hao_swift_objects_args(t);   /* swiftself need not appear in the pair's code-argument mask */
@@ -1096,8 +1108,10 @@ static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg,
     unsigned mask = p && (p->flags & HAO_PLAN_MASKED) ? p->argmask : HAO_BR_SCAN_ALL;
     bool swiftfn = (p && p->swiftfn) || native_swift_symbol(pc);
     seg->async_target = expected_async_resume(seg, p);
+    unsigned perf_args = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_ARGS) : 0;
     hao_thunk_native_args_mask(t, mask, swiftfn);
     if (swiftfn) swift_stack_args(t, pc, p, mask);
+    if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_args);
     t->native_calls++;
     unsigned objc_enum_result = p && p->src == HAO_BRS_OBJCIMP ? hao_objc_enum_args(c, pc, false) : 0;
     unsigned swift_enum = p ? __atomic_load_n(&p->swift_enum, __ATOMIC_RELAXED) : 0;   /* NSTextAlignment in a Swift signature (swiftcc.c) or a generated C function row */
@@ -1107,9 +1121,12 @@ static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg,
     }
     for (unsigned k = 0; swift_enum && k < 8; k++)
         if (swift_enum & (1u << k)) c->x[k] = hao_swift_textalign_value(c->x[k]);
+    HAO_PERF_KIND(t, p ? HAO_PE_NC_UNKNOWN + (unsigned)p->cls : HAO_PE_NC_NOPLAN);   /* HAO_BR_* order (hao/perf.h) */
+    unsigned perf_was = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_NATIVE) : 0;
     if (hao_verbose > 2) native_call_traced(c, pc, p);
     else if (__builtin_expect(hao_opt.metadata_count, 0)) native_call_counted(c, pc, p);
     else native_call(c, pc, p);
+    if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_was);
     t->native_target = outer_target;
     seg->async_target = 0;
     if (seg->async_resume) { seg->async_resume = false; return; }
@@ -1161,6 +1178,47 @@ static inline __attribute__((always_inline)) long raw_call(hao_seg *seg)
     return 0;
 }
 
+#ifdef HAO_PERF_BUILD
+/* native_step inside its NATIVE guard; with hao_perf, counted by what it was, with its inclusive time and its
+ * target (a bound native call, not a trap or message; exclusive: without the callbacks nested in it) */
+static void native_step_counted(void *arg)
+{
+    if (!HAO_PERF_ON) { native_step(arg); return; }
+    hao_seg *seg = arg;
+    hao_thread *t = seg->t;
+    uint64_t pc = t->cpu.pc, t0 = hao_perf_now(), outer = t->perf.inner;
+    t->perf.inner = 0;
+    native_step(arg);
+    uint64_t d = hao_perf_now() - t0, inner = t->perf.inner;
+    t->perf.inner = outer;
+    hao_perf_ev(&t->perf, t->perf.kind, d);
+    if (t->perf.kind < HAO_PE_TRAP) hao_perf_native_site(pc, d, d > inner ? d - inner : 0);
+}
+/* the calls translated code makes without leaving it (native_from_code), counted too */
+static void native_step_probe(void *arg)
+{
+    if (HAO_PERF_ON) hao_perf_ev(&((hao_seg *)arg)->t->perf, HAO_PE_NC_PROBE, 0);
+    native_step_counted(arg);
+}
+static long raw_call_counted(hao_seg *seg)
+{
+    if (!HAO_PERF_ON) return raw_call(seg);
+    hao_thread *t = seg->t;
+    uint64_t pc = t->cpu.pc, t0 = hao_perf_now();
+    unsigned was = hao_perf_to(&t->perf, HAO_PS_NATIVE);
+    long landed = raw_call(seg);
+    hao_perf_to(&t->perf, was);
+    uint64_t d = hao_perf_now() - t0;
+    hao_perf_ev(&t->perf, HAO_PE_NC_RAW, d);
+    hao_perf_native_site(pc, d, d);
+    return landed;
+}
+#else
+#define native_step_counted native_step
+#define native_step_probe native_step
+#define raw_call_counted raw_call
+#endif
+
 /* hao_native_from_code's work, and 2 when it did nothing: pc is no native target the cache knows */
 static inline __attribute__((always_inline)) int native_from_code(hao_cpu *c)
 {
@@ -1178,7 +1236,7 @@ static inline __attribute__((always_inline)) int native_from_code(hao_cpu *c)
     seg->nc_key = 0;
     bool raw = plan && plan->raw && !t->swift_values && !__builtin_expect(hao_bridge_counting, 0) && hao_verbose <= 2 &&
                !__builtin_expect(hao_opt.metadata_count, 0);
-    long landed = raw ? raw_call(seg) : hao_eh_guard(native_step, seg, HAO_GUARD_NATIVE);
+    long landed = raw ? raw_call_counted(seg) : hao_eh_guard(native_step_probe, seg, HAO_GUARD_NATIVE);
     seg->nc_hit = false;
     t->cpu_saves_n = seg->cpu_saves_at_entry;   /* also when an exception skipped a callback's pop */
     if (t->seg != seg) {
@@ -1263,7 +1321,7 @@ static void run_loop(void *arg)
         } else native = false;
         chain_from = 0;
         if (native) {
-            if (hao_eh_guard(native_step, seg, HAO_GUARD_NATIVE)) {
+            if (hao_eh_guard(native_step_counted, seg, HAO_GUARD_NATIVE)) {
                 hao_eh_landed(t);
                 hao_tsan_frames_to(t, seg->tsan_frames_at_entry);   /* the call's pushed site is unwound */
             }
@@ -1295,7 +1353,9 @@ static void run_loop(void *arg)
              * accesses: a signal handler gets this pc instead */
             c->host_scratch[HAO_SCRATCH_HELPER] = pc;
             c->host_scratch[HAO_SCRATCH_IN_GUEST] = 1;
+            unsigned perf_was = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_INTERP) : 0;
             st = a64_step(c);
+            if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_was);
             c->host_scratch[HAO_SCRATCH_IN_GUEST] = c->host_scratch[HAO_SCRATCH_HELPER] = 0;
             t->steps++;
         }
@@ -1359,7 +1419,9 @@ void hao_run(hao_thread *t, const hao_cpu *outer)
         tsan_seg_exit(&seg, true);   /* a longjmp past native calls of inner segments: guest code again */
         hao_tsan_frames_to(t, seg.tsan_frames_at_entry);
     }
+    unsigned perf_was = HAO_PERF_ON ? hao_perf_to(HAO_PERF_T(t), HAO_PS_HAO) : 0;
     hao_eh_guard(run_loop, &seg, HAO_GUARD_ENTRY);
+    if (HAO_PERF_ON) hao_perf_to(HAO_PERF_T(t), perf_was);
     t->seg = seg.prev;
     t->depth = seg.depth - 1;
     tsan_seg_exit(&seg, seg.tsan_at_entry);
@@ -1809,10 +1871,15 @@ __attribute__((noinline)) static bool leaf_callback(hao_cb_frame *f)
     hao_swift_objects_leaf_result(t, f->target, x);
     for (int k = 0; k < 4; k++) { f->gpr[k] = x[k]; memcpy(f->xmm[k], &s->v[k], 16); }
     t->callbacks++;
+    if (HAO_PERF_ON) HAO_PERF_T(t)->leaf_hit = 1;
     return true;
 }
 
+#ifdef HAO_PERF_BUILD
+static uint64_t callback_body(hao_cb_frame *f)
+#else
 uint64_t hao_callback(hao_cb_frame *f)
+#endif
 {
     /* f->sig on entry: a signature thunk's hsig* or tagged Swift recipe,
      * HAO_CB_FAULT from NX, or 0; on return 1 asks the entry to load st0, so it is
@@ -1870,6 +1937,40 @@ uint64_t hao_callback(hao_cb_frame *f)
     t->cpu_saves_n = mark;
     return pop;
 }
+
+#ifdef HAO_PERF_BUILD
+/* A native -> guest call (bridge_x86_64.S hao_callback_entry); with hao_perf,
+ * counted by how it arrived, with its inclusive time and its target */
+uint64_t hao_callback(hao_cb_frame *f)
+{
+    if (!HAO_PERF_ON) return callback_body(f);
+    uint64_t in = f->sig, target = f->target, t0 = hao_perf_now();
+    hao_thread *t = hao_current();
+    hao_perf_thread *p = HAO_PERF_T(t);
+    unsigned e = (in & 7) == HAO_CB_SWIFT_RESULT_TAG || (in & 7) == HAO_CB_SWIFT_TAG ? HAO_PE_CB_SWIFT
+               : in == HAO_CB_FAULT ? HAO_PE_CB_FAULT : in > HAO_CB_FAULT && in != HAO_CB_SWIFTCC ? HAO_PE_CB_SIG
+               : HAO_PE_CB_THUNK;
+    if (p->fault_tsc) {   /* arrived through hao_on_fault: its part, and whether the fault was at a trap */
+        hao_perf_ev(p, HAO_PE_NX_HANDLER, t0 - p->fault_tsc);
+        e = p->fault_kind;
+        p->fault_tsc = 0;
+    }
+    if (!p->mark) { p->state = HAO_PS_NATIVE; p->mark = t0; }   /* a native thread's first call into guest code */
+    uint32_t kind = p->kind;   /* the native step this call is nested in: its own steps overwrite it */
+    uint64_t outer = p->inner;
+    unsigned was = hao_perf_to(p, HAO_PS_CALLBACK);
+    uint64_t r = callback_body(f);
+    hao_perf_to(p, was);
+    p->kind = kind;
+    uint64_t d = hao_perf_now() - t0;
+    p->inner = outer + d;      /* the enclosing native step's nested time */
+    hao_perf_ev(p, e, d);
+    if (p->leaf_hit) { p->leaf_hit = 0; hao_perf_ev(p, HAO_PE_CB_LEAF, d); }
+    hao_perf_callback_site(target, d);
+    hao_swiftmeta_perf_callback(target, e == HAO_PE_CB_FAULT || e == HAO_PE_CB_TRAPFAULT, d);
+    return r;
+}
+#endif
 
 /* HAO_VERBOSE > 1 lines, out of line so that their locals are not on the native stack across the guest call */
 __attribute__((noinline, cold)) static void callback_trace_entry(const hao_cb_frame *f, const hao_thread *t)
@@ -3574,10 +3675,19 @@ static int diag_claim(void)
 /* resume the faulting context with its own errno (fault_resume: the calls made here may set it) */
 static inline void fault_resume(ucontext_t *uc, int e, int path) { errno = e; hao_sig_resume(uc, path); errno = e; }
 
+/* hao_perf: an NX fault about to become a callback (hao_callback counts it) */
+static inline void perf_fault(uint64_t tsc0, unsigned kind)
+{
+    if (!HAO_PERF_ON || !tsc0) return;
+    hao_thread *t = hao_current_peek();
+    if (t) { HAO_PERF_T(t)->fault_kind = kind; HAO_PERF_T(t)->fault_tsc = tsc0; }
+}
+
 __attribute__((visibility("hidden"))) void hao_on_fault(int sig, siginfo_t *si, void *ctx, uint64_t tok);
 void hao_on_fault(int sig, siginfo_t *si, void *ctx, uint64_t tok)
 {
     int fe = errno;   /* the interrupted code's, restored before it resumes */
+    uint64_t tsc0 = HAO_PERF_ON ? hao_perf_now() : 0;
     ucontext_t *uc = ctx;
     uint64_t rip = uc->uc_mcontext->__ss.__rip;
     uint64_t addr = (uint64_t)(uintptr_t)si->si_addr;
@@ -3645,6 +3755,7 @@ void hao_on_fault(int sig, siginfo_t *si, void *ctx, uint64_t tok)
             nx_record(ret, rip, via);
         }
         hao_fault_act_note(HAO_ACT_NX, sig, rip, ret, uc, tok);
+        perf_fault(tsc0, HAO_PE_CB_FAULT);
         /* native -> guest call: run it through the translator */
         uc->uc_mcontext->__ss.__r11 = rip;
         uc->uc_mcontext->__ss.__r10 = HAO_CB_FAULT;
@@ -3657,6 +3768,7 @@ void hao_on_fault(int sig, siginfo_t *si, void *ctx, uint64_t tok)
         uint64_t ret = *(uint64_t *)(uintptr_t)uc->uc_mcontext->__ss.__rsp;
         if (nx_stats) nx_record(ret, rip, 0);
         hao_fault_act_note(HAO_ACT_NX_TRAP, sig, rip, ret, uc, tok);
+        perf_fault(tsc0, HAO_PE_CB_TRAPFAULT);
         uc->uc_mcontext->__ss.__r10 = 0;
         /* a native caller reached an interposed entry point: let the guest
          * dispatcher handle it as if called from guest code */
@@ -4066,6 +4178,7 @@ void hao_install_fault_handler(void)
         pthread_t th;
         if (pthread_create(&th, NULL, nx_periodic, NULL) == 0) pthread_detach(th);
     }
+    hao_perf_init();
     if (hao_opt.crash_trace || hao_diag_file) {
         struct sigaction ab;
         memset(&ab, 0, sizeof ab);
