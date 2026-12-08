@@ -279,5 +279,5 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": ["tools/audiomxd-fix", "tools/metal-fixes", "pipeline/inputs/25G342/tahoe_driverkit_donors"]
+ "make_reads": ["tools/audiomxd-fix", "tools/metal-fixes", "pipeline/inputs/golden/26B131/tahoe_driverkit_donors"]
 }

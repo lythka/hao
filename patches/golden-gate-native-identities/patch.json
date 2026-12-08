@@ -5,7 +5,7 @@
  "inputs": [
   "golden_gate_userspace"
  ],
- "make_reads": ["pipeline/inputs/25G342/tahoe_native_donors"],
+ "make_reads": ["pipeline/inputs/golden/26B131/tahoe_native_donors"],
  "status": "product",
  "files": [
   {
