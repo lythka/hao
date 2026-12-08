@@ -129,26 +129,30 @@ func (m *UI) makeFacts(r *run) []tile {
 	case r != nil:
 		return []tile{{"Installer", "failed", "what is done is kept", on.Mark(engine.Fail)}, drive, {"Ran", took, "", ""}, release}
 	case f.stage == stageDrive:
-		return []tile{m.forTile(on), {"Drive", "at least " + engine.HumanSize(f.offer.Minimum), "it is erased", on.Mark(engine.Warn)},
-			{"Download", engine.HumanSize(get), "kept for next time", ""}, release}
+		return []tile{m.forTile(on), {"Drive", "at least " + size(f.offer.Minimum), "it is erased", on.Mark(engine.Warn)},
+			{"Download", size(get), "kept for next time", ""}, release}
 	case f.stage == stagePlan && f.brief != nil:
 		b := f.brief
-		space := tile{"Space", "needs " + amount(b.Need, b.Free), "free on this Mac", on.Mark(engine.OK)}
+		space := tile{"Space", size(b.Need), "of " + size(b.Free) + " free", on.Mark(engine.OK)}
 		if b.Free > 0 && b.Free < b.Need {
 			space.mark = on.Mark(engine.Fail)
 		}
 		time := tile{"Time", "not known", "", ""}
 		if b.Minutes > 0 {
-			time = tile{"Time", fmt.Sprintf("about %d min", b.Minutes), "after the download", ""}
+			time = tile{"Time", fmt.Sprintf("%d min", b.Minutes), "after the download", ""}
 		}
-		return []tile{{"Download", engine.HumanSize(b.Download), fmt.Sprintf("%d files", b.Files), ""}, space, time, release}
+		download := tile{"Download", size(b.Download), fmt.Sprintf("%d files", b.Files), ""}
+		if b.Files == 0 {
+			download = tile{"Download", "nothing", "every file is here", on.Mark(engine.OK)}
+		}
+		return []tile{download, space, time, release}
 	case f.stage == stagePlan:
 		return nil
 	}
 	return m.firstTiles()
 }
 
-// forTile is the Mac the installer is for, and what its drivers cover.
+// forTile is the Mac the installer is for and how sure hao is of it. What its drivers cover is a list in the step's panel.
 func (m *UI) forTile(on style.Styles) tile {
 	f := &m.make
 	c := f.c.Mac
@@ -160,11 +164,6 @@ func (m *UI) forTile(on style.Styles) tile {
 		t.mark = on.Mark(engine.Warn)
 		if c.Model == "" {
 			t.value = "another Mac"
-		}
-	}
-	if parts := m.o.Installer.Drivers(c.Model); len(parts) > 0 {
-		if bad, _ := problems(parts); len(bad) > 0 {
-			t.status, t.mark = "none for "+strings.ToLower(bad[0].Name), on.Mark(engine.Warn)
 		}
 	}
 	return t
@@ -201,9 +200,9 @@ func (m *UI) firstTiles() []tile {
 		if t.Intel {
 			chip = "Intel"
 		}
-		room := tile{"This Mac", engine.HumanSize(t.FreeBytes) + " free", chip, ""}
+		room := tile{"This Mac", size(t.FreeBytes) + " free", chip, ""}
 		if need := f.offer.Need; need > 0 {
-			room.status, room.mark = "needs "+engine.HumanSize(need), on.Mark(engine.OK)
+			room.status, room.mark = "needs "+size(need), on.Mark(engine.OK)
 			if t.FreeBytes < need {
 				room.mark = on.Mark(engine.Fail)
 			}
@@ -223,7 +222,7 @@ func (m *UI) firstTiles() []tile {
 		get += n
 	}
 	if n := f.offer.Minutes; n > 0 {
-		out = append(out, tile{"Time", fmt.Sprintf("about %d min", n), engine.HumanSize(get) + " to download", ""})
+		out = append(out, tile{"Time", fmt.Sprintf("about %d min", n), size(get) + " to download", ""})
 	}
 	return out
 }

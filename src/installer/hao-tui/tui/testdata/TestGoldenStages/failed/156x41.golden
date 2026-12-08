@@ -10,21 +10,21 @@
                        │ ✗ Intel drivers could not be made                                                                                          10 min  
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │   A file in it is damaged.                                              The image for MacBookPro9,2                          GB    
+                       │   A file in it is damaged.                                                    The image for MacBookPro9,2                    GB    
                        │   Now: the USB drive is erased and holds no installer.                                                                             
-                       │                                                                         │    ✓ First-start caches       made                1.2    
-                       │   1. Try again: what is done is kept.                                   │    ✓ Programs, apps and data  made               23.8    
-                       │   2. Make a report if it fails again.                                   │    ○ hao-runtime              files here          3.9    
-                       │                                                                         │    ○ Intel frameworks         made on the MacBook Pro    
-                       │                                                                         │    ○ Graphics, Wi-Fi, audio   files here          0.5    
-                       │                                                                         │ ▌  ✗ Intel drivers            failed              3.1    
-                       │   Intel drivers                                           ✗ failed      │    ○ Darwin 27 kernel         files here         0.02    
-                       │                                                                         │    ✓ OpenCore                 made               0.04    
-                       │   macOS 27 has no Intel drivers, so they come from macOS Tahoe,         │    ○ Recovery                 files here          1.5    
-                       │   the last version with them. Three come from OCLP: two for the HD           ✓ USB drive                                erased     
-                       │   4000 and one for audio.                                                                                                          
+                       │                                                                               │    ✓ First-start caches       made          1.2    
+                       │   1. Try again: what is done is kept.                                         │    ✓ Programs, apps and data  made         23.8    
+                       │   2. Make a report if it fails again.                                         │    ○ hao-runtime              files here    3.9    
+                       │                                                                               │    ○ Intel frameworks         later         7.4    
+                       │                                                                               │    ○ Graphics, Wi-Fi, audio   files here    0.5    
+                       │                                                                               │ ▌  ✗ Intel drivers            failed        3.1    
+                       │   Intel drivers                                                 ✗ failed      │    ○ Darwin 27 kernel         files here   0.02    
+                       │                                                                               │    ✓ OpenCore                 made         0.04    
+                       │   macOS 27 has no Intel drivers, so they come from macOS Tahoe, the last      │    ○ Recovery                 files here    1.5    
+                       │   version with them. Three come from OCLP: two for the HD 4000 and one             ✓ USB drive                          erased     
+                       │   for audio.                                                                                                                       
                        │                                                                                                                                    
-                       │   ✗ Intel drivers, tools, Recovery                          failed                                                                 
+                       │   ✗ Intel drivers, tools, Recovery                                failed                                                           
                        │                                                                                                                                    
                        │   From                       macOS Tahoe 26.7.3                                                                                    
                        │   Drivers                    2.3 GB                                                                                                

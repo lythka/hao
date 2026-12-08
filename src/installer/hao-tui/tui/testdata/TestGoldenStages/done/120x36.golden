@@ -8,17 +8,19 @@
   Configure            │                                                                          ✓ signed              
   Update               │                                                                                                
                        │                                                                                                
-                       │   Installer                                      Took                                          
-                       │   ready                                          10 min                                        
-                       │   ✓ read back and checked                        from the first download                       
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
                        │   Next                                                                                         
                        │                                                                                                
                        │   1. Plug it into the MacBook Pro.                                                             
                        │                                                                                                
                        │   2. Hold the Option key while it starts.                                                      
+                       │                                                                                                
+                       │   3. Choose EFI Boot.                                                                          
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
@@ -27,8 +29,6 @@
                        │       ✓ First-start caches  made                                                               
                        │        MacBook Pro, 13-inch, Mid 2012  Intel Ivy Bridge CPU · Intel HD Graphics 4000           
                        │                                                                                                
-                       │                                                                                                
-                       │  enter   make another installer                                                                
                        │                                                                                                
                        │                                                                                                
                        │  enter   make another   the Mac stays chosen; a drive is asked for                             

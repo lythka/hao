@@ -4,36 +4,36 @@
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
   NetBoot              │   Download                         Space                            Time                            Release                        
-                       │   44.0 GB                          needs 72 of 812 GB               about 25 min                    v0.0.1                         
-  Configure            │   2 files                          ✓ free on this Mac               after the download              ✓ signed                       
+                       │   44 GB                            72 GB                            25 min                          v0.0.1                         
+  Configure            │   2 files                          ✓ of 812 GB free                 after the download              ✓ signed                       
   Update               │                                                                                                                                    
                        │                                                                                                                                    
-                       │   Download                      Space                         Time                          Release                                
-                       │   44 GB                         72 GB                         25 min                        v0.0.1                                 
-                       │   2 files, each checked         ✓ of 812 GB free              after the download            stable                                 
+                       │   ! Reduced security                                                          The image for MacBookPro9,2     41.4 GB, to scale    
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot is off.                                                             
+                       │   Install it only on a Mac that holds nothing you need to protect.                Three quarters is Golden Gate itself. The        
+                       │                                                                                   kernel that starts it all is 21 MB.              
+                       │   What is downloaded                                               44 GB                                                           
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTTTT           First-start caches                   1.2 GB     
+                       │                                                                                    Programs, apps and data             23.8 GB     
+                       │   ■ Golden Gate    25.6 GB                                                        █████████████████████████████████████████████    
+                       │   ■ Tahoe          18.4 GB                                                        █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │   2 files, each checked against the release                                       █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                    hao-runtime                          3.9 GB     
+                       │                                                                                    Intel frameworks                     7.4 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                    Intel drivers                        3.1 GB     
+                       │                                                                                   ██████████████████████████████████████ ██ ███    
+                       │                                                                                   Graphics, kernel and OpenCore          526 MB    
+                       │                                                                                    Recovery                             1.5 GB     
                        │                                                                                                                                    
+                       │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │   ! Reduced security                                                    The image for MacBookPro9,2           41.4 GB, to scale    
-                       │   It is not as secure as macOS on a supported Mac. Secure Boot                                                                     
-                       │   is off. Install it only on a Mac that holds nothing you need               First-start caches                         1.2 GB     
-                       │   to protect.                                                                Programs, apps and data                   23.8 GB     
-                       │                                                                             ███████████████████████████████████████████████████    
-                       │   What is downloaded                                         44 GB           hao-runtime                                3.9 GB     
-                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTT           Intel frameworks                           7.4 GB     
-                       │                                                                              Intel drivers                              3.1 GB     
-                       │   ■ Golden Gate    25.6 GB                                                  ████████████████████████████████████████████ ██ ███    
-                       │   ■ Tahoe          18.4 GB                                                  Graphics, kernel and OpenCore                526 MB    
-                       │                                                                              Recovery                                   1.5 GB     
-                       │                                                                                                                                    
-                       │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
-                       │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
-                       │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │ ╭───────────────────────────────────────────────╮                                                                                  
-                       │ │   enter   Erase disk4 and make the installer  │                                                                                  
-                       │ ╰───────────────────────────────────────────────╯                                                                                  
                        │                                                                                                                                    
                        │ ╭───────────────────────────────────────────────╮                                                                                  
                        │ │   enter   Erase disk4 and make the installer  │   nothing is erased before you type its name                                     

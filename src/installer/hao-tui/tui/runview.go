@@ -139,20 +139,18 @@ func (r *run) view(m *UI, h int) []string {
 	return rows
 }
 
-// gutterCols is the canvas between the two columns.
-const gutterCols = 3
-
 // compose is the job in H rows, and the places in it that can be clicked.
 func (r *run) compose(m *UI, h int) ([]string, []place) {
 	l, lay := &m.look, m.lay
 	if r.showLog {
 		return r.log.view(l, "Log", lay.w, h), nil
 	}
-	if r.done && r.err == nil && r.installer() { // the bands of Done: its facts, the next steps beside the stack, the next action
-		sc := r.scene(m)
-		left := func(w, h int) ([]string, []place) { return r.leftPanels(m, surface(l), w, h) }
-		right := func(w, h int) ([]string, []place) { return stackPanel(l, &r.stack, sc, nil, w, h) }
-		return bands(l, lay.w, h, r.doneTiles(m), left, right, nextBand(l, l.s.Action.Render(" enter ")+l.s.Base.Render("  make another installer"), ""))
+	on := surface(l)
+	sc := r.scene(m)
+	left := func(w, h int) ([]string, []place) { return r.leftPanels(m, on, w, h) }
+	right := func(w, h int) ([]string, []place) { return stackPanel(l, &r.stack, sc, nil, w, h) }
+	if r.done && r.err == nil && r.installer() { // Done: the next steps beside the stack; its facts and its action are the page's
+		return workBand(lay, h, left, right)
 	}
 	out := []string{spread(r.heading(l), r.time(m), lay.w)}
 	if r.done {
@@ -160,36 +158,11 @@ func (r *run) compose(m *UI, h int) ([]string, []place) {
 	} else {
 		out = append(out, gauge(l, lay.w, r.board.Fraction()), "")
 	}
-	body := h - len(out)
-	on := surface(l)
-	sc := r.scene(m)
-	var places []place
-	// stackPanel is the stack in a panel W by H at X, Y, and Build it's step under it.
-	stackPanel := func(w, h, x, y int) []string {
-		rows, ps := stackPanel(l, &r.stack, sc, nil, w, h)
-		for _, p := range ps {
-			places = append(places, place{p.id, x + p.x, y + p.y, p.w})
-		}
-		return rows
+	rows, places := workBand(lay, h-len(out), left, right)
+	for i := range places {
+		places[i].y += len(out)
 	}
-	if lay.w >= pairFrom {
-		ws := cols12(lay.w, 7, 5)
-		left, ps := r.leftPanels(m, on, ws[0], body)
-		for _, p := range ps {
-			places = append(places, place{p.id, p.x, p.y + len(out), p.w})
-		}
-		right := stackPanel(ws[1], body, ws[0]+gridGap, len(out))
-		return append(out, joinBeside(fit(left, ws[0], body, ""), right, ws[0]+gridGap)...), places
-	}
-	// One column: the stack at the foot takes what it needs, the panels the rest.
-	stackH := narrowStack(body)
-	left, ps := r.leftPanels(m, on, lay.w, body-stackH-1)
-	for _, p := range ps {
-		places = append(places, place{p.id, p.x, p.y + len(out), p.w})
-	}
-	out = append(out, fit(left, lay.w, body-stackH-1, "")...)
-	out = append(out, "")
-	return append(out, stackPanel(lay.w, stackH, 0, len(out))...), places
+	return append(out, rows...), places
 }
 
 // leftPanels are the job's left column, W by H: the downloads or how the job ended, then what the chosen thing is.
@@ -291,29 +264,6 @@ func (r *run) donePanels(m *UI, on *look, w int) []string {
 		big = append(big, t)
 	}
 	return m.look.s.Panel("", "", append([]string{on.s.Title.Render("Next"), ""}, big...), w, 0)
-}
-
-// doneTiles are the facts of an installer that was made.
-func (r *run) doneTiles(m *UI) []tile {
-	on := surface(&m.look)
-	ok := on.s.Mark(engine.OK)
-	out := []tile{{"Installer", "ready", "read back and checked", ok}}
-	if d := r.image().Drive; d.ID != "" {
-		out = append(out, tile{"Drive", d.ID, driveWords(d), ""})
-	}
-	out = append(out, tile{"Took", ran(r.board.At.Sub(r.board.Began)), "from the first download", ""})
-	return append(out, tile{"Release", m.o.Version, m.o.Channel, ""})
-}
-
-// spreadEven divides W into N equal widths with GAP between them; the last takes what is left over.
-func spreadEven(w, n, gap int) []int {
-	out := make([]int, n)
-	each := (w - gap*(n-1)) / n
-	for i := range out {
-		out[i] = each
-	}
-	out[n-1] += w - gap*(n-1) - each*n
-	return out
 }
 
 // heading is what the job is, or how it ended. A layer that could not be made is called by its own name.

@@ -4,38 +4,38 @@
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
   NetBoot              │   For                              Drive                            Download                        Release                        
-                       │   MacBookPro9,2                    at least 60.0 GB                 44.0 GB                         v0.0.1                         
-  Configure            │   ! none for audio                 ! it is erased                   kept for next time              ✓ signed                       
+                       │   MacBookPro9,2                    at least 60 GB                   44 GB                           v0.0.1                         
+  Configure            │   ✓ tested                         ! it is erased                   kept for next time              ✓ signed                       
   Update               │                                                                                                                                    
                        │                                                                                                                                    
-                       │   For                                     Drive                                   Release                                          
-                       │   MacBookPro9,2                           at least 60 GB                          v0.0.1                                           
-                       │   ✓ tested                                ! it is erased                          stable                                           
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │   Which USB drive?                                                      The image for MacBookPro9,2           41.4 GB, to scale    
+                       │   Which USB drive?                                                            The image for MacBookPro9,2     41.4 GB, to scale    
                        │   At least 60 GB. It is erased.                                                                                                    
-                       │                                                                             Three quarters is Golden Gate itself. The kernel       
-                       │   Plug one in, then press r.                                                that starts it all is 21 MB.                           
+                       │                                                                                   Three quarters is Golden Gate itself. The        
+                       │   Plug one in, then press r.                                                      kernel that starts it all is 21 MB.              
                        │                                                                                                                                    
-                       │                                                                              First-start caches                         1.2 GB     
-                       │                                                                              Programs, apps and data                   23.8 GB     
-                       │                                                                             ███████████████████████████████████████████████████    
-                       │                                                                             ███████████████████████████████████████████████████    
-                       │                                                                             ███████████████████████████████████████████████████    
-                       │                                                                             ███████████████████████████████████████████████████    
-                       │                                                                             ███████████████████████████████████████████████████    
-                       │                                                                              hao-runtime                                3.9 GB     
-                       │                                                                              Intel frameworks                           7.4 GB     
-                       │                                                                             ███████████████████████████████████████████████████    
-                       │                                                                              Intel drivers                              3.1 GB     
-                       │                                                                             ████████████████████████████████████████████ ██ ███    
-                       │                                                                             Graphics, kernel and OpenCore                526 MB    
-                       │                                                                              Recovery                                   1.5 GB     
+                       │                                                                                    First-start caches                   1.2 GB     
+                       │                                                                                    Programs, apps and data             23.8 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                    hao-runtime                          3.9 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                    Intel frameworks                     7.4 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                    Intel drivers                        3.1 GB     
+                       │                                                                                   ██████████████████████████████████████ ██ ███    
+                       │                                                                                   Graphics, kernel and OpenCore          526 MB    
+                       │                                                                                    Recovery                             1.5 GB     
                        │                                                                                                                                    
-                       │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
-                       │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
-                       │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
+                       │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     
  ■■■■ hao              │                                                                                                                                    
  tab menu  esc back  v by order                                                                                                                      ? keys 

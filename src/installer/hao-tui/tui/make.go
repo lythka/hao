@@ -148,10 +148,7 @@ func macNote(c engine.Choice) string {
 }
 
 func (f *makeFlow) resize(m *UI) {
-	w := m.lay.w
-	if w >= pairFrom {
-		w = cols12(w, 7, 5)[0]
-	}
+	w := m.lay.left
 	for _, q := range []*huh.Select[int]{f.macQ, f.driveQ} {
 		if q != nil && m.lay.w > 0 {
 			q.WithWidth(w - 4)
@@ -578,71 +575,20 @@ func stackPanel(l *look, st *stack, sc scene, foot []string, w, h int) ([]string
 	return l.s.Panel("", "", rows, w, h), places
 }
 
-// compose is the step in H rows, and where its answers and its action are.
+// compose is the step's work band in H rows: its question's panel beside the stack, and where its answers are. The facts
+// over it and the action under it are the page's (makePage).
 func (f *makeFlow) compose(m *UI, h int) ([]string, []place) {
-	l, w := &m.look, m.lay.w
+	l := &m.look
 	sc := f.scene(m)
 	right := func(w, h int) ([]string, []place) { return stackPanel(l, &f.anim, sc, nil, w, h) }
-	facts := f.facts(m)
-	// go is the next band's action: a click on it is enter.
-	withGo := func(rows []string, places []place, next []string) ([]string, []place) {
-		for i, row := range next {
-			places = append(places, place{"go", 0, len(rows) - len(next) + i, ansiWidth(row)})
-		}
-		return rows, places
-	}
+	left := f.planPanel(m)
 	switch f.stage {
 	case stageMac:
-		next := nextBand(l, l.s.Action.Render(" enter ")+l.s.Base.Render("  choose this Mac"), "Next: the USB drive.")
-		rows, places := bands(l, w, h, facts, f.macPanel(m), right, next)
-		return withGo(rows, places, next)
+		left = f.macPanel(m)
 	case stageDrive:
-		var next []string
-		if f.driveQ != nil && !f.scanning {
-			next = nextBand(l, l.s.Action.Render(" enter ")+l.s.Base.Render("  choose "+f.drives[f.drive].ID), "Next: what it takes, before anything is erased.")
-		}
-		rows, places := bands(l, w, h, facts, f.drivePanel(m), right, next)
-		return withGo(rows, places, next)
+		left = f.drivePanel(m)
 	}
-	var next []string
-	if !f.checking {
-		next = nextBand(l, f.action(m), "")
-	}
-	rows, places := bands(l, w, h, facts, f.planPanel(m), right, next)
-	if !f.ready() {
-		return rows, places
-	}
-	return withGo(rows, places, next)
-}
-
-// facts are the step's tiles.
-func (f *makeFlow) facts(m *UI) []tile {
-	on := surface(&m.look)
-	ok := on.s.Mark(engine.OK)
-	release := tile{"Release", m.o.Version, m.o.Channel, ""}
-	switch f.stage {
-	case stageMac:
-		return m.firstTiles() // this Mac, the release, the Mac it is for, the time
-	case stageDrive:
-		return []tile{{"For", f.c.Mac.Model, macNote(f.c.Mac), ok}, {"Drive", "at least " + size(f.offer.Minimum), "it is erased", on.s.Mark(engine.Warn)}, release}
-	}
-	b := f.brief
-	if b == nil {
-		return []tile{{"For", f.c.Mac.Model, macNote(f.c.Mac), ok}, {"Drive", f.c.Drive.ID, driveWords(f.c.Drive), ""}, release}
-	}
-	download := tile{"Download", size(b.Download), fmt.Sprintf("%d files, each checked", b.Files), ""}
-	if b.Files == 0 {
-		download = tile{"Download", "nothing", "every file is here", ok}
-	}
-	space := tile{"Space", size(b.Need), "of " + size(b.Free) + " free", ok}
-	if bad, _ := problems(b.Checks); slices.ContainsFunc(bad, func(c engine.Check) bool { return c.Name == "disk" }) {
-		space.mark = on.s.Mark(engine.Fail)
-	}
-	out := []tile{download, space}
-	if b.Minutes > 0 {
-		out = append(out, tile{"Time", fmt.Sprintf("%d min", b.Minutes), "after the download", ""})
-	}
-	return append(out, release)
+	return workBand(m.lay, h, left, right)
 }
 
 // covered are the parts of a Mac and whether the release has drivers for them: what the Mac gets.
@@ -689,7 +635,11 @@ func (f *makeFlow) macPanel(m *UI) panelFn {
 			append([]string{s.Muted.Render(sentence(macNote(c)))}, para(sure, inner, s.Base)...),
 		}
 		if parts := m.o.Installer.Drivers(cmp.Or(c.Model, f.typed)); len(parts) > 0 {
-			b = append(b, covered(on, parts, inner))
+			if bad, _ := problems(parts); len(bad) > 0 { // a part without a driver is what is kept where there is little room
+				b = append(blocks{covered(on, parts, inner)}, b...)
+			} else {
+				b = append(b, covered(on, parts, inner))
+			}
 		}
 		more, _ := b.fit(h - 2 - len(lines) - 1)
 		return m.look.s.Panel("", "", append(append(lines, ""), spaced(more, h-2-len(lines)-1)...), w, h), places
@@ -808,30 +758,10 @@ func (f *makeFlow) planPanel(m *UI) panelFn {
 	}
 }
 
-// action is the one thing the plan asks for. Its edge runs from amber to red, as the question's does that comes next.
-func (f *makeFlow) action(m *UI) string {
-	s := m.look.s
-	if !f.ready() {
-		return s.Error.Render(s.Glyphs.Cross+" Not ready.") + s.Base.Render(" Solve the problem above, then press r.")
-	}
-	does := "Erase " + f.c.Drive.ID + " and make the installer"
-	if m.lay.h < 28 {
-		return s.Action.Render(" enter ") + s.Title.Render("  "+does)
-	}
-	st := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 2)
-	if !s.NoColor {
-		amber, red := lipgloss.Color(s.Tokens.Warning), lipgloss.Color(s.Tokens.Error)
-		st = st.BorderForegroundBlend(amber, red, amber).BorderBackground(lipgloss.Color(s.Tokens.BG))
-	}
-	return st.Render(s.Action.Render(" enter ") + s.Title.Render("  "+does))
-}
-
 // planRows is how many rows the plan's panel has inside it, from the page's size: what fillPlan sizes the viewport to.
 func (f *makeFlow) planRows(m *UI) int {
-	h := m.lay.h - 2 // the rail and a blank row
-	h -= factsHeight(len(f.facts(m)), m.lay.w, h)
-	h -= 1 + lipgloss.Height(f.action(m)) // the next band
-	if m.lay.w < pairFrom {
+	h := m.workRows()
+	if m.lay.right == 0 {
 		h -= narrowStack(h) + 1
 	}
 	return h - 2 // the panel's padding
@@ -842,10 +772,7 @@ func (f *makeFlow) fillPlan(m *UI, top bool) {
 	if f.brief == nil || m.lay.w <= 0 {
 		return
 	}
-	w := m.lay.w
-	if w >= pairFrom {
-		w = cols12(w, 7, 5)[0]
-	}
+	w := m.lay.left
 	text := f.planText(m, w-4)
 	h := f.planRows(m)
 	if len(text) > h {
@@ -902,6 +829,7 @@ func (f *makeFlow) planText(m *UI, w int) []string {
 	if b.Files > 0 {
 		out = append(out, "", spread(s.Title.Render("What is downloaded"), s.Title.Render(size(b.Download)), w))
 		out = append(out, bySource(on, f.offer.Sources, w)...)
+		out = append(out, "", s.Muted.Render(fmt.Sprintf("%d files, each checked against the release", b.Files)))
 	}
 	return out
 }

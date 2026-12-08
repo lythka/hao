@@ -124,16 +124,28 @@ func (m *UI) targets() []*lipgloss.Layer {
 	for _, h := range hits {
 		out = append(out, at("row:"+h.id, l.x+h.x, top+h.y, h.w, max(1, h.h)))
 	}
-	y := top
+	y, h := top, l.h
 	if m.page == pageMake && (m.run == nil || m.run.installer()) {
+		r := m.run
+		if r != nil && r.page != pageMake {
+			r = nil
+		}
 		y += m.workTop()
+		if h = l.h - (y - top); !r.running() { // the work band ends over the next band, whose action is enter
+			h = m.workRows()
+			if n := m.makeNext(r); n.does != "" {
+				for i, row := range n.band(m.look.s, l.w) {
+					out = append(out, at("go", l.x, top+l.h-nextH+i, max(1, ansi.StringWidth(row)), 1))
+				}
+			}
+		}
 	}
 	var places []place
 	switch r := m.run; {
 	case r != nil && r.page == m.page && !r.showLog:
-		_, places = r.compose(m, l.h-(y-top))
+		_, places = r.compose(m, h)
 	case m.page == pageMake && r == nil:
-		_, places = m.make.compose(m, l.h-(y-top))
+		_, places = m.make.compose(m, h)
 	}
 	for _, p := range places {
 		out = append(out, at(p.id, l.x+p.x, y+p.y, max(1, p.w), 1))

@@ -4,19 +4,23 @@
 ▌ Make installer       │                                                                                                
   Images               │                                                                                                
   NetBoot              │   Download                Space                   Time                   Release               
-                       │   44.0 GB                 needs 72 of 812 GB      about 25 min           v0.0.1                
-  Configure            │   2 files                 ✓ free on this Mac                             ✓ signed              
+                       │   44 GB                   72 GB                   25 min                 v0.0.1                
+  Configure            │   2 files                 ✓ of 812 GB free                               ✓ signed              
   Update               │                                                                                                
-                       │                                                                                                
-                       │   Download                                       Space                                         
-                       │   44 GB                                          72 GB                                         
-                       │   2 files, each checked                          ✓ of 812 GB free                              
-                       │                                                                                                
-                       │                                                                                                
                        │                                                                                                
                        │   ! Reduced security                                                                           
                        │   It is not as secure as macOS on a supported Mac. Secure Boot is off.                         
                        │   Install it only on a Mac that holds nothing you need to protect.                             
+                       │                                                                                                
+                       │   What is downloaded                                                                  44 GB    
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT    
+                       │                                                                                                
+                       │   ■ Golden Gate    25.6 GB                                                                     
+                       │   ■ Tahoe          18.4 GB                                                                     
+                       │                                                                                                
+                       │   2 files, each checked against the release                                                    
+                       │                                                                                                
+                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
@@ -25,10 +29,6 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
-                       │ ╭───────────────────────────────────────────────╮                                              
-                       │ │   enter   Erase disk4 and make the installer  │                                              
-                       │ ╰───────────────────────────────────────────────╯                                              
                        │                                                                                                
                        │ ╭───────────────────────────────────────────────╮                                              
                        │ │   enter   Erase disk4 and make the installer  │                                              
