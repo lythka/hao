@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """src/cache/seeds/seeds: the shader, icon and font seed artifacts from one laptop harvest (src/cache/seeds/collect.sh).
 
-    make HARVEST.tar [--uid UID] [--out DIR]     -> DIR/shader-caches-<build>-<date>-<hash12>/
+    make HARVEST.tar [--uid UID] [--out DIR] [--shaders-only] -> DIR/shader-caches-<build>-<date>-<hash12>/
                                                     DIR/icon-caches-<build>-<date>-<hash12>/
                                                     DIR/font-registry-<build>-<date>-<hash12>/
                                                     and prints their input rows
@@ -447,20 +447,21 @@ def make(args):
         write_tar(w / 'data.tar', members)
         # A folder row: golden-gate-shader-caches reads build.json and data.tar inside it.
         made.append(('shader_caches_golden_gate', finish(w, out_dir, 'shader-caches', h, {'counts': counts}), None))
-        # icons
-        w = tmp / 'icon'; (w / 'user').mkdir(parents=True)
-        tar, user, report = icon_members(h)
-        write_tar(w / 'icon-caches.tar', tar)
-        for f, data in user.items():
-            (w / 'user' / f).write_bytes(data)
-        made.append(('icon_caches_golden_gate', finish(w, out_dir, 'icon-caches', h, report), None))
-        # fonts
-        w = tmp / 'font'; (w / 'user').mkdir(parents=True)
-        scratch = tmp / 'font-scratch'; scratch.mkdir()
-        tar, user_db, report = font_members(h, scratch)
-        write_tar(w / 'setup.tar', tar)
-        shutil.copyfile(user_db, w / 'user/fontregistry.user')
-        made.append(('font_registry_golden_gate', finish(w, out_dir, 'font-registry', h, report), None))
+        if not args.shaders_only:
+            # icons
+            w = tmp / 'icon'; (w / 'user').mkdir(parents=True)
+            tar, user, report = icon_members(h)
+            write_tar(w / 'icon-caches.tar', tar)
+            for f, data in user.items():
+                (w / 'user' / f).write_bytes(data)
+            made.append(('icon_caches_golden_gate', finish(w, out_dir, 'icon-caches', h, report), None))
+            # fonts
+            w = tmp / 'font'; (w / 'user').mkdir(parents=True)
+            scratch = tmp / 'font-scratch'; scratch.mkdir()
+            tar, user_db, report = font_members(h, scratch)
+            write_tar(w / 'setup.tar', tar)
+            shutil.copyfile(user_db, w / 'user/fontregistry.user')
+            made.append(('font_registry_golden_gate', finish(w, out_dir, 'font-registry', h, report), None))
     store = (Path(__file__).resolve().parents[3] / 'store').resolve()   # rows name store/..., the store is a symlink
     for row, path, single in made:
         rel = Path('store') / path.relative_to(store) if path.is_relative_to(store) else path
@@ -529,6 +530,7 @@ def main(argv):
         return compare(p.parse_args(argv[1:]))
     p = argparse.ArgumentParser(prog='seeds', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('harvest'); p.add_argument('--uid', type=int); p.add_argument('--out')
+    p.add_argument('--shaders-only', action='store_true', help='the shader pack alone: no icon or font pack, and no need for their files')
     return make(p.parse_args(argv))
 
 
