@@ -669,6 +669,17 @@ static void test_system_dirs(void)
     big[0] = '/';
     big[sizeof big - 1] = 0;
     CHECK(!hao_aot_dir_explicit(HAO_ENV_OPEN, big, &x, why, sizeof why), "over-long --cache refused");
+
+    /* region files: the live update first, then the Data folder, then the image's; every one a system folder */
+    hao_aot_dir r[HAO_SWMD_REGION_DIRS];
+    CHECK(hao_swmd_region_dirs(r) == 3 && !strcmp(r[0].path, HAO_AOT_SYS_LIVE_DIR) && !strcmp(r[1].path, HAO_AOT_SYS_DIR) &&
+          !strcmp(r[2].path, HAO_AOT_SYS_RO_DIR), "region files: live, Data, then the image's folder (%s, %s, %s)",
+          r[0].path, r[1].path, r[2].path);
+    CHECK(r[0].kind != HAO_AOT_USER && r[0].kind != HAO_AOT_EXPLICIT && hao_aot_dir_is_system(r[0].kind, r[0].path) &&
+          hao_aot_dir_is_system(r[1].kind, r[1].path) && hao_aot_dir_is_system(r[2].kind, r[2].path),
+          "region folders are checked as system folders");
+    CHECK(hao_aot_dir_is_system(HAO_AOT_EXPLICIT, HAO_AOT_SYS_LIVE_DIR), "HAO_CACHE naming the live region folder is a system one");
+    CHECK(!hao_aot_dir_is_system(HAO_AOT_EXPLICIT, "/Library/Apple/usr/lib"), "its parent is not");
 }
 
 /* The feature word from CPUID registers: the Macs in scope, Rosetta, and

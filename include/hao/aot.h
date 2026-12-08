@@ -206,6 +206,13 @@ enum { HAO_AOT_SYS_RO, HAO_AOT_SYS, HAO_AOT_USER, HAO_AOT_EXPLICIT };
 #define HAO_AOT_SYS_RO_DIR "/usr/lib/hao/aot"
 #define HAO_AOT_SYS_DIR "/private/var/db/hao"
 #define HAO_AOT_MAX_DIRS 3
+/* Guest-record region files (<cache UUID>.region) a live update installs
+ * without a new image: on the Data volume under /Library/Apple, which every
+ * sandbox profile that imports system.sb and every App Sandbox may read
+ * (/private/var/db/hao is readable by neither), root:wheel and covered by SIP
+ * like the image's own folder. Read only for region files. */
+#define HAO_AOT_SYS_LIVE_DIR "/Library/Apple/usr/lib/hao/aot"
+#define HAO_SWMD_REGION_DIRS 3
 
 /* Is this cache directory one every process trusts: a system kind, or a
  * canonical path that is, or lies inside, one of the system directories
@@ -215,6 +222,14 @@ enum { HAO_AOT_SYS_RO, HAO_AOT_SYS, HAO_AOT_USER, HAO_AOT_EXPLICIT };
 bool hao_aot_dir_is_system(int kind, const char *canon);
 
 typedef struct { char path[1024]; int kind; } hao_aot_dir;
+/* The folders a region file is looked for in, first match wins: the live
+ * update (HAO_AOT_SYS_LIVE_DIR), the root-written Data folder
+ * (HAO_AOT_SYS_DIR, kept for unsandboxed processes and earlier installs),
+ * then the image's (HAO_AOT_SYS_RO_DIR). A copy installed after the image
+ * was built therefore wins over the image's own for the same cache; each
+ * is checked as a system folder (root-owned, no group or other write, no
+ * write ACL anywhere on its path). Returns HAO_SWMD_REGION_DIRS. */
+int hao_swmd_region_dirs(hao_aot_dir *out);
 
 /* Directories to search, in order; returns how many. *write_idx is the
  * entry `hao --aot` writes to, or -1. hao_cache is HAO_CACHE (ignored

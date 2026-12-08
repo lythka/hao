@@ -91,9 +91,13 @@ recursively) lies entirely in the native shared cache or includes a guest-define
 
 The runtime has no metadata recorder and no captured-call replay. Persistent
 guest metadata comes only from the shared-cache family: a guest-record region
-holds one entry per application build, either in `<cache UUID>.region` in the
-system AOT directories or, when no such file exists, inside the cache family
-itself. No per-application metadata file is read; the earlier `UUID.swmd`
+holds one entry per application build, either in `<cache UUID>.region` or,
+when no such file exists, inside the cache family itself. The file is read from
+the first of `/Library/Apple/usr/lib/hao/aot` (live updates; readable inside
+App Sandbox and `system.sb` profiles), `/private/var/db/hao` and the image's
+`/usr/lib/hao/aot` that holds a valid one for the loaded cache. With
+`HAO_VERBOSE=1` the process names the file it admitted (path, device, inode,
+size) and each earlier candidate it could not read. No per-application metadata file is read; the earlier `UUID.swmd`
 companions are retired, and the installer removes any it finds.
 
 `include/hao/swmd_region.h` defines the region, `include/hao/swmd_graph.h` an

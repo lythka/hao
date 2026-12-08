@@ -358,7 +358,8 @@ static bool at_or_under(const char *p, const char *dir)
 bool hao_aot_dir_is_system(int kind, const char *canon)
 {
     if (kind == HAO_AOT_SYS || kind == HAO_AOT_SYS_RO) return true;
-    return canon && (at_or_under(canon, HAO_AOT_SYS_DIR) || at_or_under(canon, HAO_AOT_SYS_RO_DIR));
+    return canon && (at_or_under(canon, HAO_AOT_SYS_DIR) || at_or_under(canon, HAO_AOT_SYS_RO_DIR) ||
+                      at_or_under(canon, HAO_AOT_SYS_LIVE_DIR));
 }
 
 static bool pw_dir_ok(const char *d)
@@ -370,6 +371,17 @@ static bool pw_dir_ok(const char *d)
 }
 
 bool hao_aot_system_only;
+
+int hao_swmd_region_dirs(hao_aot_dir *out)
+{
+    static const char *const paths[HAO_SWMD_REGION_DIRS] = {HAO_AOT_SYS_LIVE_DIR, HAO_AOT_SYS_DIR, HAO_AOT_SYS_RO_DIR};
+    static const int kinds[HAO_SWMD_REGION_DIRS] = {HAO_AOT_SYS, HAO_AOT_SYS, HAO_AOT_SYS_RO};
+    for (int i = 0; i < HAO_SWMD_REGION_DIRS; i++) {
+        snprintf(out[i].path, sizeof out[i].path, "%s", paths[i]);
+        out[i].kind = kinds[i];
+    }
+    return HAO_SWMD_REGION_DIRS;
+}
 
 int hao_aot_dirs_for(int tier, uid_t euid, const char *pw_dir, const char *hao_cache, hao_aot_dir *out,
                      int *write_idx, char *why, size_t n)

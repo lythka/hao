@@ -461,10 +461,17 @@ in memory with no write permission, pass its own header, bounds and hash
 checks, and list only native images present in that cache with those UUIDs.
 Each entry is bound to one app build (UUID, cdhash) and goes through graph
 validation and admission (`src/swmd_graph.c`, `src/swmd_admit.c`).
-The guest records themselves come from `<cache UUID>.region` in the system AOT
-directories (the same ownership checks as other AOT files), mapped read-only,
-whose header must name the loaded cache; a region inside the cache family is
-used only when no such file exists. Admission after launch, while the app's
+The guest records themselves come from `<cache UUID>.region`, mapped
+read-only, whose header must name the loaded cache. The file is looked for in
+`/Library/Apple/usr/lib/hao/aot` (a live update), `/private/var/db/hao`, then
+the image's `/usr/lib/hao/aot`; the first valid one wins, so a copy installed
+after the image was built is not hidden by the image's own. Each folder gets
+the ownership checks of the system AOT directories (root-owned, no group or
+other write, no write ACL on any component). The first folder is on the Data
+volume but under `/Library/Apple`, which SIP covers and which App Sandbox and
+the `system.sb` profiles allow reading; sandboxed programs cannot read
+`/private/var/db/hao`, and fall through to the next folder. A region inside
+the cache family is used only when no such file exists. Admission after launch, while the app's
 threads run, publishes only generic records registered through Swift's
 generic metadata cache; witness tables and auxiliary objects are published
 only before the app's code runs (docs/swift-metadata.md).

@@ -5,6 +5,8 @@
 #include "swmd_pack.h"
 #include "swmd_class.h"
 #include "hao/swmd_region.h"
+#include <errno.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <uuid/uuid.h>
 #include <sys/mman.h>
@@ -1053,33 +1055,49 @@ static bool graph_start_region(const hao_image *guest)
         HAO_LOG(1,"swmd region: provider header refused\n");return false;
     }
     /* The region file for this cache (guest records outside the cryptex),
-     * else the region the family carries in the cache itself. */
+     * else the region the family carries in the cache itself. Folders in
+     * hao_swmd_region_dirs' order: the first valid file for this cache wins.
+     * The verbose lines name the file admitted (path, device, inode, size:
+     * what a check compares against the installed file) and every earlier
+     * candidate that could not be read (a sandbox's denial included). */
     const void *region=NULL;
     size_t region_size=0;
-    const char *where="file";
+    const char *where="cache";
+    char region_path[1100]="";
+    struct stat region_st={0};
     uuid_t loaded;
     if (_dyld_get_shared_cache_uuid(loaded)) {
         char name[48]={0};
         for (unsigned i=0;i<16;i++) snprintf(name+i*2,3,"%02x",loaded[i]);
         strlcat(name,".region",sizeof name);
-        hao_aot_dir dirs[HAO_AOT_MAX_DIRS];int count=hao_aot_current_dirs(dirs);
+        hao_aot_dir dirs[HAO_SWMD_REGION_DIRS];int count=hao_swmd_region_dirs(dirs);
         for (int i=0;i<count && !region;i++) {
-            if (dirs[i].kind!=HAO_AOT_SYS && dirs[i].kind!=HAO_AOT_SYS_RO) continue;
             struct stat st;char why[200];
+            errno=0;
             int fd=hao_aot_open_trusted(&dirs[i],name,&st,why,sizeof why);
-            if (fd<0) continue;
+            int err=errno;
+            if (fd<0) {
+                if (!why[0] && err && err!=ENOENT && err!=ENOTDIR) snprintf(why,sizeof why,"%s",strerror(err));
+                if (why[0]) HAO_LOG(1,"swmd region: %s/%s not read: %s\n",dirs[i].path,name,why);
+                continue;
+            }
             void *map=MAP_FAILED;
             if (!st.st_gid && st.st_size>(off_t)sizeof(hao_swmd_region_file_header) &&
                 st.st_size<=(off_t)(HAO_SWMD_REGION_MAX+sizeof(hao_swmd_region_file_header)))
                 map=mmap(NULL,(size_t)st.st_size,PROT_READ,MAP_PRIVATE,fd,0);
             close(fd);
-            if (map==MAP_FAILED) continue;
+            if (map==MAP_FAILED) {HAO_LOG(1,"swmd region: %s/%s not read: group, size or mapping\n",dirs[i].path,name);continue;}
             region=hao_swmd_region_file(map,(size_t)st.st_size,loaded,&region_size);
-            if (!region) munmap(map,(size_t)st.st_size);   /* another cache's, or not a region file */
+            if (!region) {   /* another cache's, or not a region file */
+                munmap(map,(size_t)st.st_size);
+                HAO_LOG(1,"swmd region: %s/%s not read: not a region file for this cache\n",dirs[i].path,name);
+                continue;
+            }
+            where="file";region_st=st;
+            snprintf(region_path,sizeof region_path,"%s/%s",dirs[i].path,name);
         }
     }
     if (!region && provider->region_offset) {
-        where="cache";
         region=(const void *)(cache+provider->region_offset);region_size=provider->region_size;
         if (provider->region_offset>cache_size || provider->region_size>cache_size-provider->region_offset ||
             !graph_protection((uintptr_t)region,provider->region_size,&protection) ||
@@ -1099,7 +1117,11 @@ static bool graph_start_region(const hao_image *guest)
     hao_swmd_foreign_track(guest->base,guest->base+guest->vmsize);
     bool accepted=graph_admit_entry(&c,entry,size,provider,false,&adopted);
     graph_regions_on=false;
-    HAO_LOG(1,"swmd region: entry from the %s %s\n",where,accepted?"admitted":"refused");
+    if (region_path[0])
+        HAO_LOG(1,"swmd region: entry from the file %s (dev %lld ino %llu size %lld) %s\n",region_path,
+                (long long)region_st.st_dev,(unsigned long long)region_st.st_ino,(long long)region_st.st_size,
+                accepted?"admitted":"refused");
+    else HAO_LOG(1,"swmd region: entry from the %s %s\n",where,accepted?"admitted":"refused");
     /* Version 3: the other generic records are decided at first request
      * (graph_miss); version 2: bounded later passes. */
     if (accepted && provider->version<3) graph_schedule_late(&c,entry,size,provider);
