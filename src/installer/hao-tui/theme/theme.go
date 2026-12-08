@@ -116,3 +116,18 @@ func Get(id string) (Theme, bool) {
 
 // Index is a theme's position in All, or 0.
 func Index(id string) int { return byID[id] }
+
+// Brick is a layer of the stack in a source's colour: FILL is what is there, REST what is not there yet, each with its
+// readable text. SHADE sets a brick apart from the one below it when both have the same source.
+func (t Theme) Brick(source int, shade bool) (fill, onFill, rest, onRest string) {
+	fill = t.Tokens.BorderStrong // the drive and the tools are no source
+	if source >= 0 && source < len(t.Origins) {
+		fill = t.Origins[source]
+	}
+	if shade {
+		fill = mix(fill, t.BG, 0.18)
+	}
+	fill = ensure(fill, 4.7, "#101010") // the name on it is near black
+	rest = mix(t.BG, fill, 0.2)
+	return fill, OnFill(fill), rest, ensure(mix(t.Tokens.Text, rest, 0.12), 6.5, rest)
+}

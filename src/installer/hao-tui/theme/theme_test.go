@@ -107,3 +107,22 @@ func TestExport(t *testing.T) {
 		}
 	}
 }
+
+func TestBricksReadInEveryTheme(t *testing.T) {
+	for _, th := range All() {
+		for source := range 5 {
+			for _, shade := range []bool{false, true} {
+				fill, onFill, rest, onRest := th.Brick(source, shade)
+				if c := Contrast(onFill, fill); c < 4.5 {
+					t.Errorf("%s, source %d: text on the filled part %.2f:1", th.ID, source, c)
+				}
+				if c := Contrast(onRest, rest); c < 6.5 {
+					t.Errorf("%s, source %d: text on the empty part %.2f:1", th.ID, source, c)
+				}
+				if c := Contrast(fill, rest); c < 2 {
+					t.Errorf("%s, source %d: filled against empty %.2f:1", th.ID, source, c)
+				}
+			}
+		}
+	}
+}
