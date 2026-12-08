@@ -263,6 +263,13 @@ def normalize_graph(recipe, captured, family, base_catalog, *, witness_closures=
                     error.metadata_kind=row['metadata_kind']
                 raise error
             require(row.get('canonical') is True, 'noncanonical generic result')
+            # The cache's lookup keys a pack-generic type by its metadata packs only: with a witness-table pack in the
+            # key it answers no record (tools/swift-witness-runtime.c hao_metadata_pack_arguments), so Swift would
+            # build its own object beside ours. The region can carry such a key (hao-runtime swmd_pack.h); a native
+            # record cannot, nor what owns it.
+            require(row.get('abi_family', 'generic-value') not in ('generic-value', 'generic-class') or
+                    not any(nodes.get(p, {}).get('abi_family') == 'witness-pack' for p in row['key'][1:]),
+                    'generic key holds a witness-table pack')
             result = export(row.get('abi_family', 'generic-value'), row, address, reference, refs, slide)
             retained=retained_keys.get(bound_key(result))
             if retained is not None:

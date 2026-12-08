@@ -96,6 +96,16 @@ class SwiftGraphTests(unittest.TestCase):
         self.assertEqual([r['metadata_kind'] for r in report['entries']],[0x301,0x301])
         self.assertTrue(all(r['reason']=='metadata kind is not struct or enum' for r in report['entries']))
 
+    def test_a_generic_key_with_a_witness_pack_is_left_out_with_its_owners(self):
+        # The cache's lookup never answers such a key: a native record for it would be a second object.
+        raw=copy.deepcopy(self.capture)
+        raw[2]=dict(self.child,status='captured',key=[0x6400,0x6100,0x8200],
+                    full_metadata=[0,0x9000,0x200,0x6400,0x6100,0x8200,8<<32],type_arguments=1)
+        raw[-1:-1]=[dict(node=0x8200,status='captured',abi_family='witness-pack',name='Pack',owner='/swift',canonical=True)]
+        catalog,report=self.normalize(raw)
+        self.assertEqual((report['added'],report['included']),(0,0))
+        self.assertEqual(report['entries'][0]['reason'],'generic key holds a witness-table pack')
+
     def test_verification_loads_payload_and_witness_images(self):
         catalog,_=self.normalize()
         recipe=verification_recipe(catalog)
