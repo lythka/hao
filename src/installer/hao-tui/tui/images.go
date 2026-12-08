@@ -303,7 +303,7 @@ func (p *imagesPage) tiles(m *UI) []tile {
 	}
 	count := tile{"Images", fmt.Sprint(len(p.all)), "all connected", on.Mark(engine.OK)}
 	if gone > 0 {
-		count.line, count.mark = fmt.Sprintf("%d not connected", gone), on.Mark(engine.Warn)
+		count.status, count.mark = fmt.Sprintf("%d not connected", gone), on.Mark(engine.Warn)
 	}
 	out := []tile{count, {"Space", engine.HumanSize(bytes), "on the connected drives", ""}}
 	if im := p.current(); im != nil {
@@ -327,7 +327,7 @@ func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 		facts = factsBand(s, l, p.tiles(m))
 	}
 	nx := p.next()
-	_, f, wk, n := bands(h, false, len(facts) > 0, nx.there(), 10)
+	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), 10)
 	if f == 0 {
 		facts = nil
 	}

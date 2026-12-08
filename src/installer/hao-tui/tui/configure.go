@@ -153,7 +153,7 @@ func (p *configurePage) view(m *UI, h int) []string {
 func (p *configurePage) draw(m *UI, h int) ([]string, []hit) {
 	s, l := m.look.s, m.lay
 	facts, nx := factsBand(s, l, p.tiles(m)), p.next(m)
-	_, f, wk, n := bands(h, false, len(facts) > 0, nx.there(), 10)
+	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), 10)
 	if f == 0 {
 		facts = nil
 	}
@@ -287,7 +287,7 @@ func (p *configurePage) places(m *UI, on *look, w int) []string {
 	out := tileRows(m.look.s.Raised(), tiles, w, 24)
 	if out == nil {
 		for _, t := range tiles {
-			out = append(out, on.s.Muted.Render(t.label), on.s.Title.Render(t.value), on.s.Base.Render(t.line), "")
+			out = append(out, on.s.Muted.Render(t.label), on.s.Title.Render(t.value), on.s.Base.Render(t.status), "")
 		}
 	}
 	return out

@@ -154,7 +154,7 @@ func (p *netbootPage) draw(m *UI, h int) ([]string, []hit) {
 	if p.ready() {
 		nx = next{does: "start NetBoot", then: "then the MacBook Pro starts while you hold N"}
 	}
-	_, f, wk, n := bands(h, false, len(facts) > 0, nx.there(), 10)
+	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), 10)
 	if f == 0 {
 		facts = nil
 	}

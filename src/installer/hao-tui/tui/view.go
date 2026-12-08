@@ -237,11 +237,11 @@ func (m *UI) makeBands() (o, f, wk, n int) {
 	}
 	facts, more := len(factsBand(m.look.s, m.lay, m.makeFacts(r))) > 0, m.makeNext(r).there()
 	if m.make.stage == stageMac && r == nil {
-		if o, f, wk, n = bands(m.lay.h, true, facts, more, 12); o > 0 {
+		if o, f, wk, n = bandRows(m.lay.h, true, facts, more, 12); o > 0 {
 			return o, f, wk, n
 		}
 	}
-	_, f, wk, n = bands(m.lay.h-2, false, facts, more, 12) // the rail, and a blank row
+	_, f, wk, n = bandRows(m.lay.h-2, false, facts, more, 12) // the rail, and a blank row
 	return 0, f, wk, n
 }
 

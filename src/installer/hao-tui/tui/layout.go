@@ -69,9 +69,9 @@ func (l layout) span(c, n int) (x, w int) {
 	return x, w + gutter*(n-1)
 }
 
-// bands are the rows of a page's bands in H rows: each is 0 when it is left out. The opening goes first when rows are
+// bandRows are the rows of a page's bands in H rows: each is 0 when it is left out. The opening goes first when rows are
 // short, then the facts; the work keeps at least WORK rows, and the next band stays while the work has them.
-func bands(h int, opening, facts, next bool, work int) (o, f, wk, n int) {
+func bandRows(h int, opening, facts, next bool, work int) (o, f, wk, n int) {
 	if next {
 		n = nextH
 	}
@@ -350,7 +350,7 @@ func pair(l layout, h int, a, b block) (out []string, bx, by int) {
 }
 
 // tile is one fact: its label, its value, a line about it, and that line's mark ("" for none).
-type tile struct{ label, value, line, mark string }
+type tile struct{ label, value, status, mark string }
 
 // factsBand is the facts band: TILES of equal width on the grid, four rows each (a quiet label, a bright value, a line
 // with its mark), three or four to the row; in a window without the menu column the first two. It is empty when a value
@@ -374,9 +374,9 @@ func factsBand(s style.Styles, l layout, tiles []tile) []string {
 	var row [][]string
 	o := s.OnSurface()
 	for i, t := range tiles {
-		line := o.Muted.Render(t.line)
-		if t.mark != "" && t.line != "" { // a mark is never alone
-			line = t.mark + o.Base.Render(" "+t.line)
+		line := o.Muted.Render(t.status)
+		if t.mark != "" && t.status != "" { // a mark is never alone
+			line = t.mark + o.Base.Render(" "+t.status)
 		}
 		if ansi.StringWidth(line) > ws[i]-4 { // a tile never cuts its words: a line that does not fit is left out
 			line = ""
@@ -395,7 +395,7 @@ func tileRows(s style.Styles, tiles []tile, w, minW int) []string {
 	// a tile never cuts its words: fewer to a row until each has room for its longest line
 	need := minW
 	for _, t := range tiles {
-		need = max(need, 4+ansi.StringWidth(t.label), 4+ansi.StringWidth(t.value), 4+ansi.StringWidth(t.line)+2)
+		need = max(need, 4+ansi.StringWidth(t.label), 4+ansi.StringWidth(t.value), 4+ansi.StringWidth(t.status)+2)
 	}
 	n := len(tiles)
 	for n > 1 && (w-2*(n-1))/n < need {
@@ -410,7 +410,7 @@ func tileRows(s style.Styles, tiles []tile, w, minW int) []string {
 		var row [][]string
 		for j := 0; j < n && i+j < len(tiles); j++ {
 			t := tiles[i+j]
-			row = append(row, s.Tile(t.label, t.value, t.line, t.mark, ws[j]))
+			row = append(row, s.Tile(t.label, t.value, t.status, t.mark, ws[j]))
 		}
 		if i > 0 {
 			out = append(out, "")

@@ -185,7 +185,7 @@ func (p *updatePage) view(m *UI, h int) []string {
 func (p *updatePage) draw(m *UI, h int) ([]string, []hit) {
 	s, l := m.look.s, m.lay
 	facts, nx := factsBand(s, l, p.tiles(m)), p.next(m)
-	_, f, wk, n := bands(h, false, len(facts) > 0, nx.there(), 10)
+	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), 10)
 	if f == 0 {
 		facts = nil
 	}

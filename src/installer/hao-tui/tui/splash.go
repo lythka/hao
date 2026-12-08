@@ -110,7 +110,7 @@ func (m *UI) makeFacts(r *run) []tile {
 	}
 	release := tile{"Release", m.o.Version, "not signed", on.Mark(engine.Warn)}
 	if m.o.Tools.Signed() {
-		release.line, release.mark = "signed", on.Mark(engine.OK)
+		release.status, release.mark = "signed", on.Mark(engine.OK)
 	}
 	took := ""
 	if r != nil {
@@ -119,7 +119,7 @@ func (m *UI) makeFacts(r *run) []tile {
 	drive := tile{"Drive", f.c.Drive.ID, driveName(f.c.Drive), ""}
 	ready := tile{"Installer", "ready", "on " + f.c.Drive.ID, on.Mark(engine.OK)}
 	if f.c.Drive.ID == "" { // a job shown without the questions before it
-		drive, ready.line = tile{"Drive", "the USB drive", "", ""}, ""
+		drive, ready.status = tile{"Drive", "the USB drive", "", ""}, ""
 	}
 	switch {
 	case r != nil && r.err == nil:
@@ -164,7 +164,7 @@ func (m *UI) forTile(on style.Styles) tile {
 	}
 	if parts := m.o.Installer.Drivers(c.Model); len(parts) > 0 {
 		if bad, _ := problems(parts); len(bad) > 0 {
-			t.line, t.mark = "none for "+strings.ToLower(bad[0].Name), on.Mark(engine.Warn)
+			t.status, t.mark = "none for "+strings.ToLower(bad[0].Name), on.Mark(engine.Warn)
 		}
 	}
 	return t
@@ -203,7 +203,7 @@ func (m *UI) firstTiles() []tile {
 		}
 		room := tile{"This Mac", engine.HumanSize(t.FreeBytes) + " free", chip, ""}
 		if need := f.offer.Need; need > 0 {
-			room.line, room.mark = "needs "+engine.HumanSize(need), on.Mark(engine.OK)
+			room.status, room.mark = "needs "+engine.HumanSize(need), on.Mark(engine.OK)
 			if t.FreeBytes < need {
 				room.mark = on.Mark(engine.Fail)
 			}
@@ -212,7 +212,7 @@ func (m *UI) firstTiles() []tile {
 	}
 	release := tile{"Release", m.o.Version, "not signed", on.Mark(engine.Warn)}
 	if m.o.Tools.Signed() {
-		release.line, release.mark = "signed", on.Mark(engine.OK)
+		release.status, release.mark = "signed", on.Mark(engine.OK)
 	}
 	out = append(out, release)
 	if len(f.macs) > 0 {

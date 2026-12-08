@@ -105,7 +105,7 @@ The rail between the steps is a thin rule in the border's colour; a bar's glyph 
 The frame on every page: the header (the small wordmark, the page, the release at the right) on the rule in the four sources'
 colours; the menu as a column of 22 from 100 columns of the window, its foot the four sources' mark and the theme's name; the last
 row. The page runs from the menu's rule to two cells before the window's edge, on twelve columns with two-cell gutters
-(`layout.span`). Its bands, top to bottom, one blank row between two of them (`bands`, `column`):
+(`layout.span`). Its bands, top to bottom, one blank row between two of them (`bandRows`, `column`):
 
 - **Opening** (the first step only, 6 rows): the large wordmark, its strip, the four sources with their versions.
 - **Facts** (4 rows): three or four tiles of equal width on the grid, a quiet label, a bright value, a line with its mark
