@@ -532,6 +532,9 @@ hao_swift_schema_dump swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM
 reflection swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
 collect_patches swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
 collect_patches swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+collect_patches_run swift_reflectionMirror_recursiveChildMetadata cold HAO_DLSYM availability test of reflect_*_fn inlined into the walk (cached per site); the reflection call itself runs in reflect_count/reflect_entry only on a per-type memo miss
+collect_patches_run swift_reflectionMirror_recursiveChildOffset cold HAO_DLSYM availability test of reflect_*_fn inlined into the walk (cached per site); the reflection call itself runs in reflect_count/reflect_entry only on a per-type memo miss
+collect_patches_run swift_reflectionMirror_recursiveCount cold HAO_DLSYM availability test of reflect_*_fn inlined into the walk (cached per site); the reflection call itself runs in reflect_count/reflect_entry only on a per-type memo miss
 collect_patches.cold.1 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
 collect_patches.cold.2 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
 convert swift_getTypeByMangledNameInEnvironment unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
@@ -592,3 +595,19 @@ xi_carrier pthread_mutex_lock cold once per (metadata, facts generation, layout 
 aot_lits_fill pthread_mutex_lock memo-miss closure_note: once per Swift function value literal of an AOT block when it is copied in, not per call
 burst_emit pthread_mutex_lock memo-miss closure_note: once per Swift function value literal of a translated block, not per call
 closure_drain pthread_mutex_lock memo-miss the literals noted at translation, each popped once and given its entry, not per call
+enum_facts_of pthread_mutex_lock memo-miss only to publish a type's enum facts (once per metadata and walk generation)
+enum_facts_of swift_getTypeByMangledNameInContext2 memo-miss HAO_DLSYM site of the case table, made once per metadata and walk generation
+enum_layout pthread_mutex_lock memo-miss only to keep a layout slot proved for the first time (once per type, layout and generation)
+enum_cases_of swift_getTypeByMangledNameInContext2 memo-miss enum_cases_raw inlined: runs only for a type without facts (unresolved case or generation 0)
+enum_inline_raw swift_getTypeByMangledNameInContext2 memo-miss only for a type without a case table
+hao_sv_xi_native_owned.cold.1 fprintf cold outlined HAO_DLSYM miss and fatal-diagnostic block
+hao_sv_xi_native_owned.cold.1 free cold outlined diagnostic block (other builds)
+hao_sv_xi_native_owned.cold.1 pthread_mutex_lock cold outlined diagnostic block (other builds)
+hao_sv_xi_native_owned.cold.1 realloc cold outlined diagnostic block (other builds)
+hao_sv_xi_native_owned.cold.1 strdup cold outlined diagnostic block (other builds)
+pass_note swift_getTypeName cold only under HAO_BRIDGE_CHECK, once per type and pass class
+native_swift_symbol dladdr memo-miss addr_memo per callee address
+injected pthread_mutex_lock memo-miss only to insert an injected_words entry (once per type, case and span)
+fact_find swift_getMangledTypeName memo-miss runs only when by_type and by_type_gen miss (once per type and facts generation)
+guest_fault dladdr cold the guest took a fault hao does not resume (noinline, cold): diagnostics
+guest_fault fprintf cold the guest took a fault hao does not resume (noinline, cold): diagnostics
