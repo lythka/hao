@@ -19,8 +19,29 @@ func (x *cut) write() ([]byte, error) {
 		seg.Offset, seg.Filesz = offset, uint64(len(seg.data))
 		offset += seg.Filesz
 	}
-	// Sections keep their addresses; their file offsets follow the segment. The numbers the symbols name sections by
-	// are those of this list, taken before any header is dropped for room below, as the Python tool takes them.
+	exports, err := im.exports()
+	if err != nil {
+		return nil, err
+	}
+	// The header ends where the first section begins: the cache gave the library the room its own load commands took.
+	// 16 bytes are kept for the signature's load command, which codesign adds. What does not fit loses section headers
+	// before the sections are numbered: the symbols name sections by number.
+	text := segments[0]
+	if len(text.sections) == 0 {
+		return nil, refuse("the first segment %s has no sections: where its header ends is not known", text.name())
+	}
+	first := text.sections[0]
+	for _, s := range text.sections {
+		if s.Addr < first.Addr {
+			first = s
+		}
+	}
+	room := int64(first.Addr-text.Addr) - 32
+	var dropped []string
+	if x.form == Right {
+		dropped = fitHeader(segments, x.commandSizes(), room-16)
+	}
+	// Sections keep their addresses; their file offsets follow the segment.
 	type sectionKey struct {
 		seg, sect string
 		addr      uint64
@@ -46,10 +67,6 @@ func (x *cut) write() ([]byte, error) {
 	}
 	if len(segments) > 16 || index > 256 {
 		return nil, refuse("%d segments and %d sections: the fixups written here name at most 16 segments, the symbols 255 sections", len(segments), index-1)
-	}
-	exports, err := im.exports()
-	if err != nil {
-		return nil, err
 	}
 	var linkedit []byte
 	align8 := func() { linkedit = append(linkedit, make([]byte, -len(linkedit)&7)...) }
@@ -170,10 +187,17 @@ func (x *cut) write() ([]byte, error) {
 				break
 			}
 		}
-		if in == nil {
+		entry := macho.Nlist64{Name: uint32(len(names)), Type: nSect | nExt, Value: address}
+		switch {
+		case in != nil:
+			entry.Sect = sectionIndex[sectionKey{seg.name(), in.name(), in.Addr}]
+		case x.form == Right && len(dropped) > 0:
+			// in a section whose header was dropped for room: the symbol stays, without a section to name
+			entry.Type = nAbs | nExt
+		default:
 			continue
 		}
-		binary.Write(&symbols, le, macho.Nlist64{Name: uint32(len(names)), Type: nSect | nExt, Sect: sectionIndex[sectionKey{seg.name(), in.name(), in.Addr}], Value: address})
+		binary.Write(&symbols, le, entry)
 		names = append(append(names, e.name...), 0)
 		nsyms++
 	}
@@ -187,7 +211,7 @@ func (x *cut) write() ([]byte, error) {
 	for i := 0; i < nindirect; i++ {
 		linkedit = le.AppendUint32(linkedit, indirectAbs)
 	}
-	if !x.loose {
+	if x.form != AsRevision3 {
 		align8() // dyld_info refuses names that do not start on an 8-byte line
 	}
 	strOff := len(linkedit)
@@ -237,26 +261,16 @@ func (x *cut) write() ([]byte, error) {
 		commands = append(commands, words(e.kind, 16, lo(e.at), uint32(e.size)))
 	}
 
-	text := segments[0]
-	if len(text.sections) == 0 {
-		return nil, refuse("the first segment %s has no sections: where its header ends is not known", text.name())
-	}
-	first := text.sections[0]
-	for _, s := range text.sections {
-		if s.Addr < first.Addr {
-			first = s
-		}
-	}
-	// The header ends where the first section begins: the cache gave the library the room its own load commands took.
-	// 16 bytes are kept for the signature's load command, which codesign adds.
-	room := int64(first.Addr-text.Addr) - 32
 	total := func() (n int64) {
 		for _, c := range commands {
 			n += int64(len(c))
 		}
 		return n
 	}
-	dropped := fitHeader(segments, commands, room-16)
+	if x.form != Right {
+		// the Python tool drops the headers here, after the symbols took the sections' numbers
+		dropped = fitHeader(segments, commands, room-16)
+	}
 	size := total()
 	if dropped != nil {
 		x.stats.set("informational_section_headers_dropped", dropped)
@@ -295,6 +309,24 @@ func (x *cut) write() ([]byte, error) {
 	}
 	x.stats.set("segments", sizes)
 	return blob.Bytes(), nil
+}
+
+// commandSizes are stand-ins for the load commands write makes, each of its size: the segments first.
+func (x *cut) commandSizes() [][]byte {
+	var out [][]byte
+	for _, s := range x.segments {
+		out = append(out, s.pack())
+	}
+	fixed := 72 + (24+len(x.installName)+1+7)&^7 + 48 + 24 + 80 + 24 // __LINKEDIT, the name, dyld info, the symbol tables, the UUID
+	for _, c := range x.im.commands {
+		switch {
+		case c.cmd == lcBuildVersion || c.cmd == lcSourceVersion || isDylibCommand(c.cmd):
+			fixed += len(c.body)
+		case c.cmd == lcFunctionStarts || c.cmd == lcDataInCode:
+			fixed += 16
+		}
+	}
+	return append(out, make([]byte, fixed))
 }
 
 // words packs 32-bit numbers.

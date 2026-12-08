@@ -39,6 +39,7 @@ type smallCache struct {
 const (
 	lost   = "a pointer of libcut leads to a string no library holds"
 	noNull = "libcut's code uses no GOT slot that holds nothing: the Python tool's third revision ends on one"
+	tight  = "libcut's header has less room than the new load commands need, and it exports a string"
 )
 
 func (s *smallCache) bytesAt(address uint64) []byte {
@@ -194,17 +195,21 @@ func newSmall(version uint32, changes ...string) *smallCache {
 		entry := uint64(methods + 8 + 12*i)
 		s.u32(entry, uint32(name), uint32(int32(int64(selectorAt+13)-int64(entry+4))), uint32(int32(int64(text)-int64(entry+8))))
 	}
+	textAt, exports := uint64(text), []export{{name: "_cut_function", value: 0x800}, {name: "_cut_table", value: konst - cutAt},
+		{name: "_cut_again", flags: exportReexport, ordinal: 1, from: "_dep_function"}, {name: "_OBJC_CLASS_$_Cut", value: class - cutAt}}
+	if slices.Contains(changes, tight) {
+		textAt, exports = cutAt+0x6c0, append(exports, export{name: "_cut_string", value: cstring - cutAt})
+	}
 	starts := []byte{0x80, 0x10, 0x07, 0}
 	s.image(cutPath, cutAt, []smallSegment{
-		{"__TEXT", cutAt, 0x1000, []smallSection{{name: "__text", addr: text, size: 0x100}, {name: "__objc_methname", addr: methname, size: 0x20, flags: sCstrings},
+		{"__TEXT", cutAt, 0x1000, []smallSection{{name: "__text", addr: textAt, size: text + 0x100 - textAt}, {name: "__objc_methname", addr: methname, size: 0x20, flags: sCstrings},
 			{name: "__objc_methtype", addr: methtype, size: 0x20, flags: sCstrings}, {name: "__cstring", addr: cstring, size: 0x20, flags: sCstrings},
 			{name: "__stubs", addr: stubs, size: 18, flags: sSymbolStubs, reserved2: 6}}},
 		{"__DATA_CONST", konst, 0x1000, []smallSection{{name: "__const", addr: konst, size: 0x40}, {name: "__objc_imageinfo", addr: imageinfo, size: 8},
 			{name: "__objc_selrefs", addr: selrefs, size: 16}, {name: "__objc_classlist", addr: classlist, size: 8}, {name: "__objc_const", addr: ro, size: 0x200}}},
 		{"__DATA", data, 0x1000, []smallSection{{name: "__data", addr: data, size: 0x200}}},
 	}, []dylib{{uint32(macho.LoadCmdDylib), "/usr/lib/libdep.dylib"}, {lcLoadWeakDylib, libobjc}},
-		[]export{{name: "_cut_function", value: 0x800}, {name: "_cut_table", value: konst - cutAt}, {name: "_cut_again", flags: exportReexport, ordinal: 1, from: "_dep_function"},
-			{name: "_OBJC_CLASS_$_Cut", value: class - cutAt}},
+		exports,
 		words(lcFunctionStarts, 16, s.linkedit(starts), uint32(len(starts))))
 	return s
 }

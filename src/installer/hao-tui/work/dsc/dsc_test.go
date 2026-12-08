@@ -223,7 +223,7 @@ func TestTheSmallCut(t *testing.T) {
 	}
 
 	// the names of the symbols start on an 8-byte line, or right after the indirect symbols
-	loose, _, err := cutSmall(t, newSmall(2), Options{LooseStrings: true})
+	loose, _, err := cutSmall(t, newSmall(2), Options{Form: AsRevision3})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,12 +246,14 @@ func TestTheSmallCutIsPythons(t *testing.T) {
 	if err != nil {
 		t.Skip("no python3")
 	}
-	for tool, o := range map[string]Options{"src/host-tools/cache-dylib": {}, "src/host-tools/tahoe-donors/cache-dylib": {LooseStrings: true}} {
-		var changes []string
-		if o.LooseStrings {
-			changes = []string{noNull}
-		}
-		dir := newSmall(2, changes...).write(t, 1)
+	for _, c := range []struct {
+		tool    string
+		o       Options
+		changes []string
+	}{{"src/host-tools/cache-dylib", Options{Form: AsRevision9}, nil}, {"src/host-tools/cache-dylib", Options{Form: AsRevision9}, []string{tight}},
+		{"src/host-tools/tahoe-donors/cache-dylib", Options{Form: AsRevision3}, []string{noNull}}} {
+		tool, o := c.tool, c.o
+		dir := newSmall(2, c.changes...).write(t, 1)
 		c, err := Open(dir, "x86_64h")
 		if err != nil {
 			t.Fatal(err)
@@ -274,6 +276,48 @@ func TestTheSmallCutIsPythons(t *testing.T) {
 		if theirs, _ := os.ReadFile(out + ".json"); !bytes.Equal(got, theirs) {
 			t.Errorf("%s: the records differ: %s", tool, lineDifference(string(got), string(theirs)))
 		}
+	}
+}
+
+// TestSymbolsAfterDroppedHeaders: when section headers go for room, the symbols name sections by the numbers the file
+// has, and a symbol in a section without a header stays. The Python tool's form numbers them as before.
+func TestSymbolsAfterDroppedHeaders(t *testing.T) {
+	sections := func(form Form) (map[string]string, *Report) {
+		data, rep, err := cutSmall(t, newSmall(2, tight), Options{Form: form})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, _ := loads(t, data)
+		in := map[string]string{}
+		for _, s := range f.Symtab.Syms {
+			switch {
+			case s.Type == nAbs|nExt:
+				in[s.Name] = "no section"
+			case s.Sect == 0 || int(s.Sect) > len(f.Sections):
+				in[s.Name] = fmt.Sprint("a section the file lacks: ", s.Sect)
+			default:
+				in[s.Name] = f.Sections[s.Sect-1].Seg + "," + f.Sections[s.Sect-1].Name
+			}
+		}
+		return in, rep
+	}
+	got, rep := sections(Right)
+	if want := map[string]string{"_cut_function": "__TEXT,__text", "_cut_string": "no section", "_cut_table": "__DATA_CONST,__const", "_OBJC_CLASS_$_Cut": "__DATA,__data"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the right form: %v", got)
+	}
+	if v, _ := rep.Stats.Get("informational_section_headers_dropped"); !reflect.DeepEqual(v, []string{"__TEXT,__cstring"}) || rep.Stats.Int("header_room") != 72 {
+		t.Errorf("dropped %v, room %d", v, rep.Stats.Int("header_room"))
+	}
+	got, _ = sections(AsRevision9)
+	if want := map[string]string{"_cut_function": "__TEXT,__text", "_cut_string": "__TEXT,__stubs", "_cut_table": "__DATA_CONST,__objc_imageinfo",
+		"_OBJC_CLASS_$_Cut": "a section the file lacks: 12"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the Python tool's form: %v", got)
+	}
+	// with room enough the two forms are one
+	a, _, _ := cutSmall(t, newSmall(2), Options{})
+	b, _, _ := cutSmall(t, newSmall(2), Options{Form: AsRevision9})
+	if !bytes.Equal(a, b) {
+		t.Error("the forms differ where no header was dropped")
 	}
 }
 

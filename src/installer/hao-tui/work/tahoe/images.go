@@ -198,9 +198,9 @@ type madeCut struct {
 	checked *dsc.Checked
 }
 
-// looseStrings: the row tahoe_native_donors pins CoreWiFi as the Python tool's third revision cut it, with the symbols'
-// names not on an 8-byte line (dsc.Options).
-const looseStrings = true
+// form: the row tahoe_native_donors pins CoreWiFi as the Python tool's third revision cut it (dsc.Form). With dsc.Right
+// the library is another file, which loads and works the same; the row's checksum has to change with it.
+const form = dsc.AsRevision3
 
 // verifiedCuts holds, in the hao tree, the records of cut libraries that were checked with Apple's developer tools when
 // their rows were pinned, by the sha256 of the signed file.
@@ -212,7 +212,7 @@ func cutOut(ctx context.Context, dir, arch, image string) ([]byte, *dsc.Report, 
 		return nil, nil, err
 	}
 	defer c.Close()
-	return c.Cut(ctx, image, dsc.Options{LooseStrings: looseStrings})
+	return c.Cut(ctx, image, dsc.Options{Form: form})
 }
 
 // cutImages cuts the libraries the recipe names out of the shared cache, signs them and checks them.

@@ -21,6 +21,7 @@ const (
 	sSymbolStubs   = 0x8
 	indirectAbs    = 0x40000000
 	nSect, nExt    = 0xe, 0x1
+	nAbs           = 0x2
 	protRead       = 1
 	protWrite      = 2
 	protExecute    = 4
@@ -63,11 +64,27 @@ func refuse(format string, a ...any) error { return &Unsupported{fmt.Sprintf(for
 type Options struct {
 	// InstallName is the name the file gets; empty: the library's path.
 	InstallName string
-	// LooseStrings puts the symbols' names right after the indirect symbols, not on the next 8-byte line. The Python
-	// tool wrote that until its sixth revision, and hao's row tahoe_native_donors pins a CoreWiFi cut that way. dyld_info
-	// refuses such a table when the indirect symbols are an odd number; dyld loads it.
-	LooseStrings bool
+	// Form is which bytes are written; the zero value is the right one.
+	Form Form
 }
+
+// Form says how the symbol table of a cut library is written. The code, the data, the fixups and the exports are the
+// same in every form; so is what dyld and libobjc do with the file.
+type Form int
+
+const (
+	// Right: the symbols name their sections by the numbers the file has, and their names start on an 8-byte line.
+	Right Form = iota
+	// AsRevision9 is the form of the Python tool at its ninth revision (src/host-tools/cache-dylib), which the row
+	// tahoe_kc_builder pins. When section headers were dropped for room, its symbols still name sections by the numbers
+	// from before: nm and crash reports then give a symbol the wrong section, and llvm-objdump refuses a file in which
+	// such a number is greater than the number of sections. dyld does not read them.
+	AsRevision9
+	// AsRevision3 is the form of the Python tool at its third revision (src/host-tools/tahoe-donors/cache-dylib), which
+	// the row tahoe_native_donors pins for CoreWiFi: as AsRevision9, and the symbols' names follow the indirect symbols
+	// at once. dyld_info refuses such names when the indirect symbols are an odd number; dyld loads the file.
+	AsRevision3
+)
 
 // fixup is what dyld does with one pointer of the new file: slide it, or bind it to a dependency's symbol.
 type fixup struct {
@@ -95,7 +112,7 @@ type cut struct {
 	c           *Cache
 	im          *Image
 	installName string
-	loose       bool
+	form        Form
 
 	segments []*segment // of the new file, by address
 	fixups   map[uint64]fixup
@@ -129,7 +146,7 @@ func (c *Cache) Cut(ctx context.Context, path string, o Options) ([]byte, *Repor
 	if !c.hasSelectors {
 		return nil, nil, refuse("ObjC optimization header version %d is not supported", c.ObjCVersion)
 	}
-	x := &cut{ctx: ctx, c: c, im: im, installName: o.InstallName, loose: o.LooseStrings, fixups: map[uint64]fixup{}, stats: &Stats{},
+	x := &cut{ctx: ctx, c: c, im: im, installName: o.InstallName, form: o.Form, fixups: map[uint64]fixup{}, stats: &Stats{},
 		poolAt: map[string]uint64{}, seenLists: map[uint64]bool{}}
 	if x.installName == "" {
 		x.installName = path
