@@ -14,6 +14,11 @@ public struct Pair<T> { public var first: T; public var count: Int; public init(
 public struct LateStruct { public var url: URL; public var n: Int }
 public struct LateStruct2 { public var url: URL; public var n: Int }
 public enum LateEnum { case link(URL), none }
+public final class FixedClass { public var n = 3; public init() {} }   // no metadata initialization
+@_cdecl("fix_fixed_class") public func fixedClass() -> UnsafeRawPointer {
+    let object = FixedClass()
+    return unsafeBitCast(type(of: object) as AnyClass, to: UnsafeRawPointer.self)
+}
 public class LateBase { public var url: URL; public init(_ u: URL) { url = u } }
 public class LateRoot { public var url: URL; public var k = 5; public init(_ u: URL) { url = u } }
 public final class LateSub: LateBase { public var extra = 7; public override init(_ u: URL) { super.init(u) } }

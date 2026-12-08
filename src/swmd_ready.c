@@ -4,9 +4,10 @@
 static int32_t word32(uintptr_t address) { return __atomic_load_n((const int32_t *)address, __ATOMIC_RELAXED); }
 static uintptr_t word(uintptr_t address) { return __atomic_load_n((const uintptr_t *)address, __ATOMIC_RELAXED); }
 
-bool hao_swmd_singleton_complete(uintptr_t metadata, bool (*readable)(void *, uintptr_t, size_t), void *ctx)
+/* The SingletonMetadataCache of a type initialized in place, or 0. */
+static uintptr_t singleton_cache(uintptr_t metadata, bool (*readable)(void *, uintptr_t, size_t), void *ctx)
 {
-    if (!metadata || metadata % 8 || !readable(ctx, metadata, 0x48)) return false;
+    if (!metadata || metadata % 8 || !readable(ctx, metadata, 0x48)) return 0;
     /* The kind word and a class's data word can be rewritten while the type
      * initializes (the Objective-C runtime replaces a class's data pointer,
      * keeping its low bits): only their stable parts decide which descriptor
@@ -18,18 +19,39 @@ bool hao_swmd_singleton_complete(uintptr_t metadata, bool (*readable)(void *, ui
         descriptor = word(metadata + 8); trailing = 28; is_class = false;
     } else if (kind > 0x7ff && (word(metadata + 0x20) & 3)) {
         descriptor = word(metadata + 0x40); trailing = 44; is_class = true;
-    } else return false;
-    if (!descriptor || descriptor % 4 || !readable(ctx, descriptor, trailing + 8)) return false;
+    } else return 0;
+    if (!descriptor || descriptor % 4 || !readable(ctx, descriptor, trailing + 8)) return 0;
     uint32_t flags = (uint32_t)word32(descriptor);
     unsigned descriptor_kind = flags & 31;
-    if (is_class ? descriptor_kind != 16 : descriptor_kind != 17 && descriptor_kind != 18) return false;
-    if (flags & 0x80) return false;                        /* generic */
-    if (((flags >> 16) & 3) != 1) return false;             /* not singleton initialization */
-    if (is_class && (flags >> 29) & 1) return false;        /* resilient superclass: relocated metadata */
+    if (is_class ? descriptor_kind != 16 : descriptor_kind != 17 && descriptor_kind != 18) return 0;
+    if (flags & 0x80) return 0;                            /* generic */
+    if (((flags >> 16) & 3) != 1) return 0;                 /* not singleton initialization */
+    if (is_class && (flags >> 29) & 1) return 0;            /* resilient superclass: relocated metadata */
     uintptr_t at = descriptor + trailing;
     uintptr_t cache = at + (intptr_t)word32(at), incomplete = at + 4 + (intptr_t)word32(at + 4);
-    if (incomplete != metadata || cache % 8 || !readable(ctx, cache, 16)) return false;
-    return __atomic_load_n((const uintptr_t *)cache, __ATOMIC_ACQUIRE) == metadata;
+    if (incomplete != metadata || cache % 8 || !readable(ctx, cache, 16)) return 0;
+    return cache;
+}
+bool hao_swmd_singleton_in_place(uintptr_t metadata, bool (*readable)(void *, uintptr_t, size_t), void *ctx)
+{
+    return singleton_cache(metadata, readable, ctx) != 0;
+}
+bool hao_swmd_singleton_complete(uintptr_t metadata, bool (*readable)(void *, uintptr_t, size_t), void *ctx)
+{
+    uintptr_t cache = singleton_cache(metadata, readable, ctx);
+    return cache && __atomic_load_n((const uintptr_t *)cache, __ATOMIC_ACQUIRE) == metadata;
+}
+
+bool hao_swmd_class_realized(uintptr_t metadata, uintptr_t lo, uintptr_t hi,
+                             bool (*readable)(void *, uintptr_t, size_t), void *ctx)
+{
+    if (!metadata || metadata % 8 || !readable(ctx, metadata, 0x48) || word(metadata) <= 0x7ff) return false;
+    uintptr_t data = __atomic_load_n((const uintptr_t *)(metadata + 0x20), __ATOMIC_ACQUIRE);
+    uintptr_t pointer = data & 0x00007ffffffffff8ull, descriptor = word(metadata + 0x40);
+    if (!(data & 3) || !pointer || (pointer >= lo && pointer < hi)) return false;
+    if (!descriptor || descriptor % 4 || !readable(ctx, descriptor, 4)) return false;
+    uint32_t flags = (uint32_t)word32(descriptor);
+    return (flags & 31) == 16 && !(flags & 0x80) && !((flags >> 16) & 3);
 }
 
 bool hao_swmd_foreign_type(uintptr_t metadata, bool (*readable)(void *, uintptr_t, size_t), void *ctx)

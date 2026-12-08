@@ -21,6 +21,19 @@
 
 bool hao_swmd_singleton_complete(uintptr_t metadata, bool (*readable)(void *ctx, uintptr_t address, size_t length),
                                  void *ctx);
+/* METADATA is such a type, complete or not: its address is canonical from the
+ * start. Enough for an object that holds the address and nothing of the type's
+ * layout (a witness table, a metatype, a function type), which Swift too makes
+ * from incomplete metadata. */
+bool hao_swmd_singleton_in_place(uintptr_t metadata, bool (*readable)(void *ctx, uintptr_t address, size_t length),
+                                 void *ctx);
+/* METADATA is a non-generic Swift class without metadata initialization that
+ * the Objective-C runtime has realized, as Swift's accessor has it do
+ * (swift_getInitializedObjCClass) before the class counts as complete. Its data
+ * word names the image's RO data, in [LO, HI), until realization replaces it
+ * with the runtime's own (low bits kept). */
+bool hao_swmd_class_realized(uintptr_t metadata, uintptr_t lo, uintptr_t hi,
+                             bool (*readable)(void *ctx, uintptr_t address, size_t length), void *ctx);
 
 /* Foreign (imported C) metadata: the guest image carries its own copy of each
  * imported type it uses, and Swift makes one copy canonical per process, the

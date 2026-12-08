@@ -173,6 +173,15 @@ hosts are ordered together with what their companions name and a companion that
 would close a cycle is refused. A record keyed directly by a guest type that was
 not ready at launch has no host and stays refused.
 
+What "ready" means depends on what the record holds. A witness table, a metatype
+and a function type hold a guest type's address and nothing of its layout, so
+they are admitted, at launch too, once that address cannot change: a fixed value
+type, or a type initialized in place (`hao_swmd_singleton_in_place`). Every other
+record needs the type complete: fixed, its initialization finished, or, for a
+class without initialization, realized by the Objective-C runtime, which is when
+Swift's own accessor counts it complete (`hao_swmd_class_realized`; never at
+launch).
+
 A guest copy of imported C metadata is a ready argument only when
 Swift's own uniquing, called by the app, answered that copy complete: hao
 observes the guest's `swift_getForeignTypeMetadata` answers (`src/objc.c`,

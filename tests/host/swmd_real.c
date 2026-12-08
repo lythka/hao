@@ -73,7 +73,7 @@ typedef struct { const void *value; uintptr_t state; } md_response;
 extern md_response swift_getGenericMetadata(uintptr_t request, const void *const *arguments, const void *descriptor)
     __attribute__((swiftcall));
 extern const void *fix_plain(void), *fix_pair_plain(void), *fix_pair_plain2(void), *fix_late_struct(void),
-    *fix_late_enum(void), *fix_late_root(void), *fix_late_sub(void), *fix_late_resilient(void), *fix_pair_late(void),
+    *fix_late_enum(void), *fix_late_root(void), *fix_late_sub(void), *fix_late_resilient(void), *fix_fixed_class(void), *fix_pair_late(void),
     *fix_pair_late_root(void), *fix_pair_late2(void), *fix_pair_base(void);
 extern void fix_behaviour(void), fix_class_behaviour(void);
 extern const void *fix_plain2(void), *fix_plain_array_class(void);
@@ -90,6 +90,11 @@ extern struct swmd_real_map swmd_real_map;
 extern struct swmd_real_key swmd_real_keys[8];
 extern void (*swmd_real_after_miss)(void), (*swmd_real_in_completion)(void), (*swmd_real_class_after_miss)(void);
 
+static const void *image_of(const void *address)
+{
+    Dl_info info;
+    return dladdr(address, &info) ? info.dli_fbase : NULL;
+}
 static const void *symbol(const char *name)
 {
     const void *p = dlsym(RTLD_DEFAULT, name);
@@ -536,6 +541,8 @@ static int run_case(const char *name)
             uintptr_t at = d + t[i].trailing;
             before[i] = (const void *)(at + 4 + (intptr_t)*(const int32_t *)(at + 4));
             if (t[i].in_place) assert(!hao_swmd_singleton_complete((uintptr_t)before[i], everything, NULL));
+            /* Its address is final before that; a relocated class's is not. */
+            assert(hao_swmd_singleton_in_place((uintptr_t)before[i], everything, NULL) == t[i].in_place);
         }
         for (unsigned i = 0; i < 6; i++) if (t[i].access) {
             const void *m = t[i].access();
@@ -550,6 +557,13 @@ static int run_case(const char *name)
         }
         /* The superclass completed with its subclass. */
         assert(hao_swmd_singleton_complete((uintptr_t)before[3], everything, NULL));
+        /* A class without metadata initialization: complete once realized. */
+        uintptr_t fixed = (uintptr_t)symbol("$s8SwmdReal10FixedClassCN"), image = (uintptr_t)image_of((const void *)fixed);
+        assert(!hao_swmd_class_realized(fixed, image, image + (64u << 20), everything, NULL));
+        assert((uintptr_t)fix_fixed_class() == fixed);
+        assert(hao_swmd_class_realized(fixed, image, image + (64u << 20), everything, NULL));
+        assert(!hao_swmd_singleton_in_place(fixed, everything, NULL));
+        assert(!hao_swmd_class_realized((uintptr_t)before[2], image, image + (64u << 20), everything, NULL));   /* initialized: the other rule */
     } else if (!strcmp(name, "race-held") || !strcmp(name, "race-release")) {
         /* LateStruct's first access runs on its own thread and is held inside
          * its initialization (swift_initStructMetadata). The runtime's check

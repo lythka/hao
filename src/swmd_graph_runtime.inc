@@ -374,12 +374,13 @@ static bool graph_fixed_guest_type(const context *c, uintptr_t address, bool lat
     if (address<8 || address%8 || !guest_range(c->guest,address-8,24) ||
         !graph_memory(address-8,24,VM_PROT_READ)) return false;
     if (late && (hao_swmd_singleton_complete(address,graph_readable,(void *)c) ||
+                 hao_swmd_class_realized(address,c->guest->base,c->guest->base+c->guest->vmsize,graph_readable,(void *)c) ||
                  (hao_swmd_foreign_canonical(address) && hao_swmd_foreign_type(address,graph_readable,(void *)c))))
         return true;
     const uintptr_t *metadata=(const void *)address;
     /* A class is never fixed here: its metadata is complete only once the
      * runtimes registered it, after launch admission (its singleton
-     * initialization, above, says when). */
+     * initialization or its realization, above, says when). */
     if (metadata[0]!=0x200 && metadata[0]!=0x201 && metadata[0]!=0x202) return false;
     uintptr_t descriptor=metadata[1];
     if (!guest_range(c->guest,descriptor,28) || !graph_memory(descriptor,28,VM_PROT_READ)) return false;
@@ -387,6 +388,12 @@ static bool graph_fixed_guest_type(const context *c, uintptr_t address, bool lat
     /* A fixed compiler object, with no lazy or resilient initializer. Generic
      * compiler-specialized objects require a separate canonical admission. */
     return !(d[0]&0x80) && !((d[0]>>16)&3) && ((d[0]&31)==17 || (d[0]&31)==18);
+}
+
+/* For an object that holds only the type's address (swmd_ready.h). */
+static bool graph_fixed_guest_address(const context *c, uintptr_t address, bool late)
+{
+    return graph_fixed_guest_type(c,address,late) || hao_swmd_singleton_in_place(address,graph_readable,(void *)c);
 }
 
 static unsigned graph_object_shape(graph_placement *p, unsigned index, const uintptr_t *raw)
@@ -401,7 +408,7 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
         return graph_class_shape(p,index,raw);
     if (o->family==HAO_SWMD_WITNESS) {
         if (p->view.keys[o->key_start+1].kind==HAO_SWMD_REF_GUEST &&
-            !graph_fixed_guest_type(p->context,raw[0],p->late)) return GR_GUEST_TYPE;
+            !graph_fixed_guest_address(p->context,raw[0],p->late)) return GR_GUEST_TYPE;
         return available>=8 && m[0]==constructor?GR_OK:GR_LAYOUT;
     }
     if (o->address_point<8 || available<16) return GR_LAYOUT;
@@ -446,7 +453,8 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
     if (!expected || (m[0]==0x303 ? constructor<expected || constructor-expected>3 : constructor!=expected)) return GR_CONSTRUCTOR;
     if (m[0]!=0x303) for (unsigned i=1;i<o->key_count;i++)
         if (p->view.keys[o->key_start+i].kind==HAO_SWMD_REF_GUEST &&
-            !graph_fixed_guest_type(p->context,raw[i-1],p->late)) return GR_GUEST_TYPE;
+            !(m[0]==0x302 || m[0]==0x304?graph_fixed_guest_address:graph_fixed_guest_type)(p->context,raw[i-1],p->late))
+            return GR_GUEST_TYPE;
     if (m[0]==0x304 || m[0]==0x305) return o->key_count==2 && m[1]==raw[0]?GR_OK:GR_KEY_MISMATCH;
     if (m[0]==0x303) {
         unsigned flags=(uint32_t)m[1],count=(unsigned)(m[1]>>32);
