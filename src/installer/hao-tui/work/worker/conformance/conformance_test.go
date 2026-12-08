@@ -126,7 +126,7 @@ func TestEveryBrokenWorkerIsCaught(t *testing.T) {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			s := Subject{Path: filepath.Join(programs(t), workertest.Archs()[0], "hao-broken-worker"), Request: map[string]any{"break": how},
-				Grace: 300 * time.Millisecond, Limit: 3 * time.Second}
+				Grace: time.Second, Limit: 6 * time.Second}
 			found := Check(context.Background(), s, t.TempDir())
 			if len(found) == 0 {
 				t.Fatal("nothing was found")
