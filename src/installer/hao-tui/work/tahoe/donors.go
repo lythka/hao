@@ -420,34 +420,42 @@ func (m *maker) addBuildManifests(d *donor) error {
 	return nil
 }
 
-// addCut adds the libraries the Python worker cut out of the shared cache, with its records and its report.
+// addCut adds the libraries that were cut out of the shared cache, each with the owner, mode and flags the recipe gives
+// it, and the report of the cuts: every symbol bound, by dependency, and what the check found.
 func (m *maker) addCut(d *donor) error {
 	if !m.caches.cut {
 		return errors.New("nothing was cut out of the shared cache")
 	}
-	b, err := os.ReadFile(m.path("cut/manifest.json"))
-	if err != nil {
-		return err
+	if len(m.cuts) == 0 {
+		return nil
 	}
-	var made manifest
-	if err := json.Unmarshal(b, &made); err != nil {
-		return err
-	}
-	for _, r := range made.Entries {
-		if r.Role != "system" || r.Kind != "file" || !filepath.IsLocal(r.Path) {
-			return fmt.Errorf("the worker made %s %q", r.Kind, r.Path)
-		}
-		src := m.path("cut/payload", r.Role, r.Path)
-		st, err := os.Lstat(src)
+	report := map[string]any{}
+	for _, c := range m.cuts {
+		st, err := os.Lstat(c.file)
 		if err != nil {
 			return err
 		}
-		if err := d.add(src, uint32(st.Mode().Perm()), r); err != nil {
+		if err := d.add(c.file, uint32(st.Mode().Perm()), &record{Role: "system", Path: c.Path, UID: c.Metadata.UID, GID: c.Metadata.GID, Mode: c.Metadata.Mode,
+			Flags: c.Metadata.Flags, MetaFrom: "recipe cache_images", Source: "cache/" + c.Family + ":/" + c.Path, Extraction: "cache-images.json"}); err != nil {
 			return err
 		}
+		c.report.Cache.Directory = "cache" // by its part in the row, not its place on this Mac
+		report[c.Path] = map[string]any{"cache": "cache", "family": c.Family, "main_sha256": c.main, "extraction": c.report, "verification": c.checked}
 	}
-	report := filepath.Join(d.dir, "cache-images.json")
-	return errors.Join(os.Rename(m.path("cut/cache-images.json"), report), os.Chmod(report, 0o644))
+	// the report's keys in order, as the manifest's: Go sorts a map's keys, not a record's fields
+	b, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	var sorted any
+	if err := json.Unmarshal(b, &sorted); err != nil {
+		return err
+	}
+	if b, err = pyJSON(sorted); err != nil {
+		return err
+	}
+	f := filepath.Join(d.dir, "cache-images.json")
+	return errors.Join(os.WriteFile(f, b, 0o644), os.Chmod(f, 0o644))
 }
 
 // write writes the manifest of D, whose files are all hashed.

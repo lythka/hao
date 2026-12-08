@@ -41,7 +41,7 @@ func realConfig(t *testing.T) Config {
 		}
 		return r.Path, apple27.Pin{SHA256: r.SHA256}
 	}
-	c := Config{Top: top, Tree: tree, Python: "python3.14", Work: filepath.Join(top, "store/tmp"), Commit: "test", Image: os.Getenv("HAO_TAHOE_IMAGE")}
+	c := Config{Top: top, Tree: tree, Work: filepath.Join(top, "store/tmp"), Commit: "test", Image: os.Getenv("HAO_TAHOE_IMAGE")}
 	if c.Image != "" {
 		c.ImagePin.SHA256 = "c621a5067b95395910c78ec47075dd00cf50849d763bff93e0da9c72b4cc7001"
 	}
@@ -170,3 +170,57 @@ func TestStoppedOnApplesFiles(t *testing.T) {
 }
 
 func fileThere(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+// TestTheCutOfApplesCache is the part of the step that cuts CoreWiFi out of Tahoe's real shared cache, alone: the signed
+// library and the report of the cut are the files the row tahoe_native_donors pins. HAO_TAHOE_CACHE is a folder with the
+// cache family; the hao tree is this checkout. Nothing is written but in the test's own folder.
+func TestTheCutOfApplesCache(t *testing.T) {
+	cache := os.Getenv("HAO_TAHOE_CACHE")
+	if cache == "" {
+		t.Skip("HAO_TAHOE_CACHE is not set")
+	}
+	const top = "../../../../.."
+	r, err := readRecipe(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := work.MakeStep(Rows[0])
+	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l", Name: "Intel drivers"}}}
+	dir := t.TempDir()
+	d := &donor{operation: "native", dir: filepath.Join(dir, "row")}
+	start := time.Now()
+	j := work.Begin(context.Background(), plan, func(run *work.Run) error {
+		return run.Step(id, func(ctx context.Context, rep *work.Report) error {
+			m := &maker{Config: Config{Top: top}, rep: rep, recipe: r, dir: dir}
+			m.caches.cut = true
+			if err := errors.Join(os.Symlink(cache, m.path("os-cache")), os.Mkdir(d.dir, 0o755)); err != nil {
+				return err
+			}
+			if err := m.cutImages(ctx); err != nil {
+				return err
+			}
+			return m.addCut(d)
+		})
+	})
+	for range j.Events() {
+	}
+	if err := j.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("cut, signed and recorded in %.2f s", time.Since(start).Seconds())
+	if len(d.records) != 1 || len(d.jobs) != 1 {
+		t.Fatalf("%d records, %d files", len(d.records), len(d.jobs))
+	}
+	if r := d.records[0]; r.Path != "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi" || r.Mode != "755" || r.Flags != "80000" ||
+		r.Size != 5908288 || r.Source != "cache/dyld_shared_cache_x86_64h:/"+r.Path || r.MetaFrom != "recipe cache_images" || r.Extraction != "cache-images.json" {
+		t.Errorf("the record: %+v", r)
+	}
+	for file, want := range map[string]string{
+		d.jobs[0].src: "7d8694dd20f714e2f182afbd06296053d220fa6183355b2380dd557a0e64ef08",
+		filepath.Join(d.dir, "cache-images.json"): "9f9f5e7e3d1babe4e4f8d67f1e55b7e187a31249c0183c384a45270c3de3add2",
+	} {
+		if got, err := hashFile(context.Background(), file, func(int64) {}); err != nil || got != want {
+			t.Errorf("%s: sha256 %s %v, the row's file has %s", filepath.Base(file), got, err, want)
+		}
+	}
+}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/dsc"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 )
 
@@ -29,7 +30,7 @@ var Rows = []string{"tahoe_kmutil", "tahoe_os_cache_x86_64h", "tahoe_basesystem"
 
 // Config is what the rows are made from.
 type Config struct {
-	Top  string      // the hao tree: its recipe and the Python worker
+	Top  string      // the hao tree: its recipe, and the records of cut libraries checked with developer tools
 	Tree *place.Tree // its rows: where each goes and what it must be
 
 	Package    string // Apple's InstallAssistant.pkg, whole
@@ -44,12 +45,15 @@ type Config struct {
 	KDK     string // the Kernel Debug Kit's disk image, which must be of the same Tahoe build
 	Tool    string // the ipsw tool's release archive (input row ipsw_tool)
 	ToolPin apple27.Pin
-	Python  string // the Python that runs hao's tools
+	Python  string // not read: the step runs no Python. The field goes when its callers no longer set it
 	Work    string // a folder of this user's on the rows' volume; about 40 GB are used for a short time
 	Commit  string // hao's commit, for the rows' records
 
-	tool   tool              // a test gives its own
-	staged func([]place.Row) // and looks at the rows before they are checked
+	tool     tool              // a test gives its own
+	staged   func([]place.Row) // and looks at the rows before they are checked
+	cutter   func(ctx context.Context, dir, arch, image string) ([]byte, *dsc.Report, error)
+	sign     func(ctx context.Context, file string) error
+	checkCut func(ctx context.Context, file string, r *dsc.Report) (*dsc.Checked, error)
 }
 
 // tool is the ipsw program.
@@ -73,7 +77,8 @@ type maker struct {
 	members map[string]*zip.File
 	named   map[rule][]string // the files of Apple's zip a layout rule names
 	caches  caches
-	kdk     string // the KDK's build
+	cuts    []madeCut // the libraries cut out of the shared cache
+	kdk     string    // the KDK's build
 }
 
 // Make makes the rows, or keeps them when an earlier run did. A row takes its place only when all of them are right.
