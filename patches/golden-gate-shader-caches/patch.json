@@ -1640,39 +1640,6 @@
    "reason": "Metal appends to this shader cache on first GPU use"
   },
   {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/290985HPWBR7I/modules.idx",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/290985HPWBR7I/modules.idx",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/290985HPWBR7I/monolithic_metal-4JF842TLW74.pcm",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/290985HPWBR7I/monolithic_metal-4JF842TLW74.pcm",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/modules.timestamp",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/modules.timestamp",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
    "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
@@ -1713,39 +1680,6 @@
     "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
    },
    "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780/modules.idx",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780/modules.idx",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780/monolithic_metal-4JF842TLW74.pcm",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780/monolithic_metal-4JF842TLW74.pcm",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/modules.timestamp",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/modules.timestamp",
    "content": "seed",
    "reason": "Metal appends to this shader cache on first GPU use"
   },
