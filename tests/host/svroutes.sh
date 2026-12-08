@@ -36,5 +36,15 @@ assert sum(r['calls'] for r in read('child')[1]) == 1
 lost, rows = read('full')
 assert lost > 0 and lost + sum(r['calls'] for r in rows) == 17000
 assert len(rows) <= 16384 and read('after-full') == (0, [])
-print('svroutes: PASS accounting, concurrency, fork reset, bounded drops')
+facts = (root / 'enum-facts').read_text().splitlines()
+def made(name):
+    for line in facts:
+        m = re.fullmatch(r'hao-enum-facts: %s made (\d+) \((\d+) hold, (\d+) do not\) in [0-9.]+ ms, '
+                         r'answered from facts (\d+), without facts \(unresolved\) (\d+)' % name, line)
+        if m: return tuple(map(int, m.groups()))
+    raise AssertionError((name, facts))
+assert made('case-table') == (1, 1, 0, 2, 0), facts
+assert made('single-payload') == (1, 1, 0, 2, 0), facts
+assert (root / 'enum-after').read_text() == ''
+print('svroutes: PASS accounting, concurrency, fork reset, bounded drops, enum layout facts')
 CHECK
