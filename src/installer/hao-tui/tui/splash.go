@@ -116,10 +116,14 @@ func (m *UI) makeFacts(r *run) []tile {
 	if r != nil {
 		took = span(r.board.At.Sub(r.board.Began))
 	}
-	drive := tile{"Drive", f.c.Drive.ID, driveName(f.c.Drive), ""}
-	ready := tile{"Installer", "ready", "on " + f.c.Drive.ID, on.Mark(engine.OK)}
-	if f.c.Drive.ID == "" { // a job shown without the questions before it
-		drive, ready.status = tile{"Drive", "the USB drive", "", ""}, ""
+	d := f.c.Drive
+	if d.ID == "" && r != nil { // a job shown without the questions before it: its image knows the drive
+		d = r.image().Drive
+	}
+	drive := tile{"Drive", d.ID, driveWords(d), ""}
+	ready := tile{"Installer", "ready", "read back and checked", on.Mark(engine.OK)}
+	if d.ID == "" {
+		drive = tile{"Drive", "the USB drive", "", ""}
 	}
 	switch {
 	case r != nil && r.err == nil:

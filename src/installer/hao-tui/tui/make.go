@@ -728,9 +728,22 @@ func (f *makeFlow) drivePanel(m *UI) panelFn {
 		}
 		if f.driveQ != nil && f.drive < len(f.drives) && f.scanErr == nil { // the chosen drive, and what happens to it
 			d := f.drives[f.drive]
-			b = append(b, append([]string{s.Muted.Render("This drive")}, facts(s, [][2]string{{"Drive", d.ID + "  " + d.Media},
-				{"Size", size(d.Bytes) + ", needs " + size(f.offer.Minimum)}, {"Becomes", "HAOBOOT: OpenCore and the Recovery"},
+			this := []string{s.Muted.Render("This drive")}
+			if d.Bytes > 0 && f.offer.Minimum > 0 && f.offer.Minimum <= d.Bytes { // how much of it the installer takes
+				this = append(this, gauge(on, inner, float64(f.offer.Minimum)/float64(d.Bytes)),
+					s.Muted.Render("the installer needs ")+s.Title.Render(size(f.offer.Minimum))+s.Muted.Render(" of its ")+s.Title.Render(size(d.Bytes)), "")
+			}
+			b = append(b, append(this, facts(s, [][2]string{{"Drive", d.ID + "  " + d.Media},
+				{"Becomes", "HAOBOOT: OpenCore and the Recovery"},
 				{"", "HAO: hao and the installation files"}, {"Erased", "only after you type its name"}}, inner)...))
+			var get int64
+			for _, n := range f.offer.Sources {
+				get += n
+			}
+			b = append(b, append([]string{s.Muted.Render("Then")}, facts(s, [][2]string{
+				{"Plan", "hao checks this Mac and the drive"},
+				{"Make", size(get) + " downloaded and checked, then the drive is erased and written"},
+				{"Done", "the drive starts " + cmp.Or(f.c.Mac.Model, "the other Mac")}}, inner)...))
 		}
 		more, _ := b.fit(h - 2 - len(lines) - 1)
 		return l.s.Panel("", "", append(append(lines, ""), spaced(more, h-2-len(lines)-1)...), w, h), places

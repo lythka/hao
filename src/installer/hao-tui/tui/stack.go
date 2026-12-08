@@ -198,14 +198,19 @@ func (s *stack) render(l *look, sc scene, w, h int) ([]string, []spot) {
 	return s.stripRows(l, sc, w, h)
 }
 
-// heading is the stack's first row: which image, and on the right RIGHT.
-func heading(l *look, sc scene, w int, right string) string {
+// heading is the stack's first row: which image, and on the right RIGHT, or the first of SHORTER that fits.
+func heading(l *look, sc scene, w int, right string, shorter ...string) string {
 	s := l.s
 	left := s.Muted.Render("The image")
 	if sc.im.Model != "" {
 		left = s.Muted.Render("The image for ") + s.Title.Render(sc.im.Model)
 	}
-	return spread(left, right, w)
+	for _, r := range append([]string{right}, shorter...) { // the first that fits: a total stays when its remark does not
+		if ansi.StringWidth(left)+2+ansi.StringWidth(r) <= w {
+			return spread(left, r, w)
+		}
+	}
+	return left
 }
 
 // toned is TEXT in W cells of tones T: what is made solid to cell MADE, what is here pale to cell HERE, the rest a ghost.
@@ -347,6 +352,7 @@ func (s *stack) sizedRows(l *look, sc scene, w, h int) ([]string, []spot, bool) 
 
 	total := words.Bytes()
 	headRight := st.Title.Render(size(int64(float64(total) * count)))
+	headTotal := headRight
 	if t := words.ToScale; len(t) > 0 {
 		if rest, ok := strings.CutPrefix(t[0], size(total)); ok {
 			headRight += st.Muted.Render(rest)
@@ -383,7 +389,7 @@ func (s *stack) sizedRows(l *look, sc scene, w, h int) ([]string, []spot, bool) 
 	}
 	rowsOf := spread1(sizes, B-bandRows)
 
-	out := []string{heading(l, sc, w, headRight)}
+	out := []string{heading(l, sc, w, headRight, headTotal)}
 	if len(sayRows) > 0 {
 		out = append(out, "")
 		for _, t := range sayRows {
@@ -752,6 +758,13 @@ func (s *stack) orderRows(l *look, sc scene, w, h int) ([]string, []spot, bool) 
 	}
 	if plateRows > 0 {
 		out = append(out, strings.Repeat(" ", railW)+sc.plate.render(l, w-railW))
+	}
+	// Where rows are left, whose the layers are: the four sources' shares, as the by-size view has them.
+	if totals := s.totals(l, sc, w-railW, 1); sized && len(totals) > 0 && len(out)+1+len(totals) <= h {
+		out = append(out, "")
+		for _, t := range totals {
+			out = append(out, strings.Repeat(" ", railW)+t)
+		}
 	}
 	return out, hits, true
 }

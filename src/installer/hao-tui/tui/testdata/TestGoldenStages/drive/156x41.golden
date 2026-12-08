@@ -16,20 +16,20 @@
                        │   ✗ disk3   Disk Image                100 GB   a disk image, not a drive           First-start caches                   1.2 GB     
                        │   ✗ disk6   Small Stick                16 GB   16 GB, needs 60 GB                  Programs, apps and data             23.8 GB     
                        │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
                        │   This drive                                                                      █████████████████████████████████████████████    
-                       │   Drive     disk4  SanDisk Ultra                                                  █████████████████████████████████████████████    
-                       │   Size      62 GB, needs 60 GB                                                    █████████████████████████████████████████████    
-                       │   Becomes   HAOBOOT: OpenCore and the Recovery                                    █████████████████████████████████████████████    
-                       │             HAO: hao and the installation files                                    hao-runtime                          3.9 GB     
-                       │   Erased    only after you type its name                                           Intel frameworks                     7.4 GB     
+                       │   ██████████████████████████████████████████████████████████████░░   96%          █████████████████████████████████████████████    
+                       │   the installer needs 60 GB of its 62 GB                                          █████████████████████████████████████████████    
                        │                                                                                   █████████████████████████████████████████████    
+                       │   Drive     disk4  SanDisk Ultra                                                  █████████████████████████████████████████████    
+                       │   Becomes   HAOBOOT: OpenCore and the Recovery                                     hao-runtime                          3.9 GB     
+                       │             HAO: hao and the installation files                                    Intel frameworks                     7.4 GB     
+                       │   Erased    only after you type its name                                          █████████████████████████████████████████████    
                        │                                                                                    Intel drivers                        3.1 GB     
-                       │                                                                                   ██████████████████████████████████████ ██ ███    
-                       │                                                                                   Graphics, kernel and OpenCore          526 MB    
-                       │                                                                                    Recovery                             1.5 GB     
-                       │                                                                                    disk4  SanDisk Ultra  62 GB                     
-                       │                                                                                                                                    
+                       │   Then                                                                            ██████████████████████████████████████ ██ ███    
+                       │   Plan   hao checks this Mac and the drive                                        Graphics, kernel and OpenCore          526 MB    
+                       │   Make   44 GB downloaded and checked, then the drive is erased                    Recovery                             1.5 GB     
+                       │          and written                                                               disk4  SanDisk Ultra  62 GB                     
+                       │   Done   the drive starts MacBookPro9,2                                                                                            
                        │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
                        │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
                        │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     

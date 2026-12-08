@@ -5,7 +5,7 @@
   Images               │                                                                                                                                    
   NetBoot              │   Installer                        Drive                            Took                            Release                        
                        │   ready                            the USB drive                    10 min                          v0.0.1                         
-  Configure            │                                                                     from erase to written           ✓ signed                       
+  Configure            │   ✓ read back and checked                                           from erase to written           ✓ signed                       
   Update               │                                                                                                                                    
                        │                                                                                                                                    
                        │   Next                                                                        The image for MacBookPro9,2     41.4 GB, to scale    

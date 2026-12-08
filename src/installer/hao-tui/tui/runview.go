@@ -149,7 +149,7 @@ func (r *run) compose(m *UI, h int) ([]string, []place) {
 	sc := r.scene(m)
 	left := func(w, h int) ([]string, []place) { return r.leftPanels(m, on, w, h) }
 	right := func(w, h int) ([]string, []place) { return stackPanel(l, &r.stack, sc, nil, w, h) }
-	if r.done && r.err == nil && r.installer() { // Done: the next steps beside the stack; its facts and its action are the page's
+	if r.done && r.installer() { // how it ended is in the page's tiles and in the first panel: nothing on the canvas
 		return workBand(lay, h, left, right)
 	}
 	out := []string{spread(r.heading(l), r.time(m), lay.w)}
@@ -178,7 +178,11 @@ func (r *run) leftPanels(m *UI, on *look, w, h int) ([]string, []place) {
 	case r.done && r.err == nil:
 		top = r.donePanels(m, on, w)
 	case r.done:
-		top = l.s.Panel("", "", r.ending(on, inner), w, 0)
+		body := r.ending(on, inner)
+		if r.installer() { // what failed is the panel's title; on other pages it is the page's heading
+			body = append([]string{r.heading(on), ""}, body...)
+		}
+		top = l.s.Panel("", "", body, w, 0)
 	case len(get) > 0:
 		z := r.listing(get)
 		rows, of := downloadRows(on, z, r.row(get), inner, !inStack && !m.inMenu, m.spin.View(), m.clock)
@@ -207,7 +211,8 @@ func (r *run) leftPanels(m *UI, on *look, w, h int) ([]string, []place) {
 	}
 	head, b := r.explain(m, on, get, ks, inStack, inner)
 	lines, cut := b.fit(room - 2 - 2)
-	if cut {
+	if cut { // the row that says so, and a blank one over it, are counted
+		lines, _ = b.fit(room - 2 - 2 - 2)
 		lines = append(lines, "", on.s.Muted.Render("enter shows all of it"))
 	}
 	say := l.s.Panel("", "", append([]string{head, ""}, lines...), w, room)
