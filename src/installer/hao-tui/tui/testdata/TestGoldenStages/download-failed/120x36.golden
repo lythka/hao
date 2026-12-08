@@ -6,9 +6,11 @@
   NetBoot              │ ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
                        │                                                                                                
   Configure            │                                                                                                
-  Update               │     Downloads                                                                  9.5 of 44 GB    
+  Update               │     Downloads                                                      9.5 of 44 GB                
+                       │                                                                                                
                        │   ▌ ✗ Golden Gate  27.2.1                                        9.5 of 25.6 GB      failed    
                        │       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━··················································   36%    
+                       │                                                                                                
                        │     ○ Tahoe  26.7.3                                                     18.4 GB                
                        │                                                                                                
                        │                                                                                                
@@ -22,8 +24,6 @@
                        │   What has arrived is kept.                                                                    
                        │                                                                                                
                        │   enter shows all of it                                                                        
-                       │                                                                                                
-                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

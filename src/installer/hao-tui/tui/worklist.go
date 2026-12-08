@@ -289,8 +289,9 @@ func (r *run) cross(stack bool) bool {
 }
 
 // downloadRows are the downloads in W cells: the heading with what has arrived and how fast, then each row, a bar under
-// the ones that arrive, and the folded ones. OF says which row each line is (its cursor id, or "").
-func downloadRows(l *look, z listing, chosen string, w int, choose bool, spin string, now time.Time) (out, of []string) {
+// the ones that arrive, and the folded ones. AIRY sets them as a list, a blank row between two. The numbers are in the
+// same columns in every row. OF says which row each line is (its cursor id, or "").
+func downloadRows(l *look, z listing, chosen string, w int, choose, airy bool, spin string, now time.Time) (out, of []string) {
 	s, g := l.s, l.s.Glyphs
 	var done, total int64
 	var rate float64
@@ -308,14 +309,21 @@ func downloadRows(l *look, z listing, chosen string, w int, choose bool, spin st
 		head := focus(rowHead) + s.Success.Render(g.Check) + " " + s.Title.Render("Downloads")
 		out, of = []string{spread(head, s.Title.Render(size(total)), w)}, []string{rowHead}
 	} else {
-		how := s.Title.Render(amount(done, total))
+		all := ""
 		if rate >= 1e3 {
-			how += s.Muted.Render("   ") + s.Title.Render(speed(rate))
+			all = speed(rate)
 		}
+		how := s.Title.Render(amount(done, total)) + "   " + s.Title.Render(cell(g, all, 9, true)) // the rows' columns
 		out, of = []string{spread(focus(rowHead)+s.Title.Render("Downloads"), how, w)}, []string{rowHead}
+		gap := func() {
+			if airy {
+				out, of = append(out, ""), append(of, "")
+			}
+		}
 		for _, e := range z.shown {
 			id := string(e.steps[0].ID)
 			line, bar := e.rows(l, w, focus(id), spin, now)
+			gap()
 			out, of = append(out, line), append(of, id)
 			if bar != "" {
 				out, of = append(out, bar), append(of, id)
@@ -340,6 +348,7 @@ func downloadRows(l *look, z listing, chosen string, w int, choose bool, spin st
 				name = z.folded[0].name
 			}
 			line := focus(rowFold) + s.Success.Render(g.Check) + " " + s.Base.Render(name)
+			gap()
 			out, of = append(out, spread(line, s.Muted.Render(size(bytes))+strings.Repeat(" ", 12), w)), append(of, rowFold)
 		}
 	}

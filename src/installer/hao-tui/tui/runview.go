@@ -185,10 +185,13 @@ func (r *run) leftPanels(m *UI, on *look, w, h int) ([]string, []place) {
 		top = l.s.Panel("", "", body, w, 0)
 	case len(get) > 0:
 		z := r.listing(get)
-		rows, of := downloadRows(on, z, r.row(get), inner, !inStack && !m.inMenu, m.spin.View(), m.clock)
 		room := max(3, h*3/5-2)
 		if h < 14 { // no room for what the chosen one is: the downloads have it all
 			room = h - 2
+		}
+		rows, of := downloadRows(on, z, r.row(get), inner, !inStack && !m.inMenu, true, m.spin.View(), m.clock)
+		if len(rows) > room { // a list with a row between two, where there is room for it
+			rows, of = downloadRows(on, z, r.row(get), inner, !inStack && !m.inMenu, false, m.spin.View(), m.clock)
 		}
 		if len(rows) > room { // the chosen row stays in sight
 			at := max(0, slices.Index(of, r.row(get)))
@@ -196,7 +199,7 @@ func (r *run) leftPanels(m *UI, on *look, w, h int) ([]string, []place) {
 			rows, of = rows[from:from+room], of[from:from+room]
 		}
 		for i, id := range of {
-			if i == 0 || of[i-1] != id {
+			if id != "" && (i == 0 || of[i-1] != id) {
 				places = append(places, place{"row:" + id, 0, 1 + i, w})
 			}
 		}
@@ -254,7 +257,7 @@ func (r *run) explain(m *UI, on *look, get []entry, ks []brick, inStack bool, w 
 		if !ok {
 			return "", nil
 		}
-		return fileSay(on, r.board.Plan, im, e, r.details, w)
+		return fileSay(on, r.board.Plan, im, ks, e, r.details, w, m.spin.View(), m.clock)
 	}
 }
 

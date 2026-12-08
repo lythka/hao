@@ -305,8 +305,9 @@ func (x stripLook) rows(l *look, mode, label string, w int) []string {
 func frac(x float64) float64 { return x - math.Floor(x) }
 
 // fileSay is what the panel says about the download E of PLAN in W cells: what it is, who it comes from, and what it
-// becomes; with DETAILS its file and its server; when it failed, why.
-func fileSay(l *look, p work.Plan, im *Image, e entry, details bool, w int) (head string, b blocks) {
+// becomes; what waits behind it in this job, which are the steps that make those layers (KS are the layers now); with
+// DETAILS its file and its server; when it failed, why.
+func fileSay(l *look, p work.Plan, im *Image, ks []brick, e entry, details bool, w int, spin string, now time.Time) (head string, b blocks) {
 	s := l.s
 	v := e.steps[0]
 	meta := ""
@@ -343,6 +344,9 @@ func fileSay(l *look, p work.Plan, im *Image, e entry, details bool, w int) (hea
 	if len(lines) > 0 {
 		b = append(b, append([]string{s.Muted.Render("Becomes")}, lines...))
 	}
+	if after := madeFrom(p, ks, becomes); len(after) > 0 {
+		b = append(b, append([]string{s.Muted.Render("Then, in this job")}, phaseRows(l, after, w, spin, now)...))
+	}
 	if sourceOf(v) == work.Tools {
 		rows = append(rows, [2]string{"Becomes", "nothing on the Mac: a tool for this one"})
 	}
@@ -357,4 +361,22 @@ func fileSay(l *look, p work.Plan, im *Image, e entry, details bool, w int) (hea
 		b = append(b, facts(s, rows, w))
 	}
 	return head, b
+}
+
+// madeFrom are the steps of P that make LAYERS, in the plan's order, as KS have them now: what a download waits to be
+// used by.
+func madeFrom(p work.Plan, ks []brick, layers []work.LayerID) []work.StepView {
+	now := map[work.StepID]work.StepView{}
+	for _, k := range ks {
+		for _, v := range k.steps {
+			now[v.ID] = v
+		}
+	}
+	var out []work.StepView
+	for _, st := range p.Steps {
+		if v, ok := now[st.ID]; ok && !st.ID.IsDownload() && slices.Contains(layers, st.Layer) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
