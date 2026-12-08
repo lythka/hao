@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -44,8 +46,12 @@ func TestAReplayedRunFillsEveryLayer(t *testing.T) {
 	if err != nil || b.Fraction() != 1 {
 		t.Fatalf("%v, filled %v", err, b.Fraction())
 	}
-	if n := len(b.Layers()); n != len(work.InstallerLayers) {
-		t.Errorf("%d of %d layers have steps", n, len(work.InstallerLayers))
+	// Every step is in a layer of the plan. Layers without steps (the Intel frameworks, the first-start caches) are carried
+	// as their downloads bring them.
+	for _, s := range b.Steps("") {
+		if !slices.ContainsFunc(work.InstallerLayers, func(l work.Layer) bool { return l.ID == s.Layer }) {
+			t.Errorf("%s is in no layer", s.Name)
+		}
 	}
 	for _, l := range b.Layers() {
 		if l.State != work.Done || l.Fraction != 1 {
@@ -108,5 +114,35 @@ func TestRealRelease(t *testing.T) {
 				t.Logf("    %-40s %-44s %6.2f min", s.ID, s.Name, s.Weight)
 			}
 		}
+	}
+}
+
+func TestEventsAreAMomentOfTheRun(t *testing.T) {
+	p, from := installerPlan(t), time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
+	sizes := map[work.StepID]int64{work.GetStep("Restore.ipsw"): 25_595_954_706, work.GetStep("InstallAssistant.pkg"): 18_388_869_343}
+	at := func(o Options, f float64) *work.Board {
+		o.Sizes = sizes
+		var b work.Board
+		for _, e := range Events(p, o, from, f) {
+			b.Apply(e)
+		}
+		return &b
+	}
+	if f := at(Options{}, 0.35).Fraction(); f < 0.35 || f > 0.37 {
+		t.Errorf("stopped at %v", f)
+	}
+	if b := at(Options{}, 1); !b.Finished || b.Err != nil || b.Fraction() != 1 {
+		t.Errorf("the whole run: %v, %v", b.Fraction(), b.Err)
+	}
+	if b := at(Options{FailAt: work.MakeStep("oclp_hardware"), Have: true}, 1); b.Err == nil || b.Step(work.GetStep("Restore.ipsw")).State != work.Kept {
+		t.Errorf("a failure: %v", b.Err)
+	}
+}
+
+func TestACheckBeforeAStepFailsIt(t *testing.T) {
+	no := &work.Stop{What: "another drive"}
+	b, err := run(t, Options{Speed: 1e6, Before: map[work.StepID]func(context.Context) error{work.StepErase: func(context.Context) error { return no }}}, nil)
+	if !errors.Is(err, no) || b.Step(work.StepErase).State != work.Failed || b.Step(work.StepPlace).State != work.Waiting {
+		t.Errorf("%v, the erase step %s", err, b.Step(work.StepErase).State)
 	}
 }

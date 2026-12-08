@@ -1,0 +1,41 @@
+ hao  Configure                                                                                                                                      v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │                                                                                                                                    
+  Make installer       │   Mac                                         Files                                      Theme                                     
+  Images               │   MacBookPro9,2                               ~/Library/Caches/hao                       hao                                       
+  NetBoot              │   ✓ tested                                    812.0 GB free                              hao's own                                 
+                       │                                                                                                                                    
+▌ Configure            │                                                                                                                                    
+  Update               │   Settings                                                                    What MacBookPro9,2 gets                              
+                       │                                                                                                                                    
+                       │   ▌ Mac                                                    MacBookPro9,2      Drivers                                              
+                       │     the Mac that runs macOS 27; every page starts with it                     What this Mac gets                                   
+                       │                                                                               ✓ Graphics    Intel Ivy Bridge                       
+                       │     Files                                           ~/Library/Caches/hao      ✓ Wi-Fi       drivers in the release                 
+                       │     where the downloads and the images are kept                               ✗ Audio       not supported                          
+                       │                                                                                                                                    
+                       │     Theme                                                            hao                                                           
+                       │     the colours of hao; dark, every one of them                                                                                    
+                       │                                                                                                                                    
+                       │     Motion                                                           off                                                           
+                       │     the splash, the menu's marker, layers that fill                                                                                
+                       │                                                                                                                                    
+                       │     Mouse                                                             on                                                           
+                       │     a click does what the arrows and enter do                                                                                      
+                       │                                                                                                                                    
+                       │   Make installer, Images and NetBoot start with it, and each can still                                                             
+                       │   choose another.                                                                                                                  
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   choose another Mac   Make installer, Images and NetBoot start with it                                                     
+ ■■■■ hao              │                                                                                                                                    
+ ↑↓ move  tab menu  enter choose another                                                                                                             ? keys 

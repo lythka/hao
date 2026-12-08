@@ -1,0 +1,41 @@
+ hao  Make installer                                                                                                                                 v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✓ Make ──── ✓ Done                                                                             
+▌ Make installer       │                                                                                                                                    
+  Images               │                                                                                                                                    
+  NetBoot              │   Installer                        Drive                            Took                            Release                        
+                       │   ready                            the USB drive                    10 min                          v0.0.1                         
+  Configure            │   ✓ read back and checked                                           from erase to written           ✓ signed                       
+  Update               │                                                                                                                                    
+                       │                                                                                                                                    
+                       │   Next                                                                        The image for MacBookPro9,2     41.4 GB, to scale    
+                       │                                                                                                                                    
+                       │   1. Plug it into the MacBook Pro.                                                Three quarters is Golden Gate itself. The        
+                       │                                                                                   kernel that starts it all is 21 MB. Click a      
+                       │   2. Hold the Option key while it starts.                                         layer for what is in it.                         
+                       │                                                                                                                                    
+                       │   3. Choose EFI Boot.                                                           ▌  ✓ First-start caches                 1.2 GB     
+                       │                                                                                    ✓ Programs, apps and data           23.8 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │   Ready for the first start                                       ✓ made          █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │   Caches a Mac otherwise makes for itself in its first minutes. They are          █████████████████████████████████████████████    
+                       │   made on a running MacBook Pro and put in the image.                              ✓ hao-runtime                        3.9 GB     
+                       │                                                                                    ○ Intel frameworks                   7.4 GB     
+                       │   From      hao                                                                   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒    
+                       │   Icons     1.07 GB                                                                ✓ Intel drivers                      3.1 GB     
+                       │   Shaders   114 MB, for the HD 4000 only                                          ██████████████████████████████████████ ██ ███    
+                       │   Fonts     18 MB                                                                   Graphics, kernel and OpenCore        526 MB    
+                       │                                                                                    ✓ Recovery                           1.5 GB     
+                       │   A new account gets its share of them before its apps start.                      MacBook Pro, 13-inch, Mid 2012                  
+                       │                                                                                                                                    
+                       │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   make another   the Mac stays chosen; a drive is asked for                                                                 
+ ■■■■ hao              │                                                                                                                                    
+ tab menu  enter make another  esc back  v by order                                                                                                  ? keys 

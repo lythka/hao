@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var plan = Plan{Title: "test", Layers: []Layer{{"a", "A", Hao}, {"b", "B", Tahoe}, {"empty", "E", OCLP}},
+var plan = Plan{Title: "test", Layers: []Layer{{"a", "A", Hao, ""}, {"b", "B", Tahoe, ""}, {"empty", "E", OCLP, ""}},
 	Steps: []Step{{ID: "one", Layer: "a", Name: "One", Weight: 1}, {ID: "two", Layer: "a", Name: "Two", Weight: 3}, {ID: "three", Layer: "b", Name: "Three", Weight: 4}}}
 
 // clock is a time that moves one second per reading, so tests need no wall clock.
@@ -44,6 +44,8 @@ func names(evs []Event) string {
 			s = append(s, fmt.Sprintf("%s:%d/%d", e.Step, e.Done, e.Total))
 		case End:
 			s = append(s, fmt.Sprintf("-%s(%s)", e.Step, e.State))
+		case Held:
+			s = append(s, fmt.Sprintf("~%s(%s)", e.Step, e.State))
 		case Line:
 			s = append(s, "line")
 		case Finished:

@@ -111,7 +111,7 @@ func checkRelease(r *Release) Check {
 		return Check{"release", Fail, d + "; its state is " + r.State, "use a complete release"}
 	}
 	if r.Prerelease {
-		return Check{"release", Warn, d + "; a prerelease", ""}
+		return Check{"release", Warn, r.Version + " is a test release", ""}
 	}
 	return Check{"release", OK, d, ""}
 }

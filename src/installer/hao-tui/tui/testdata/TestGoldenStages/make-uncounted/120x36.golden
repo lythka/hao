@@ -1,0 +1,36 @@
+ hao  Make installer                                                                                             v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ▸ Make ──── ○ Done                                         
+▌ Make installer       │                                                                                                
+  Images               │ Making the installer                                                 10 min · 1 to 3 min left  
+  NetBoot              │ ██████████████████████████████████████████████████████████████████████████░░░░░░░░░░░░░   84%  
+                       │                                                                                                
+  Configure            │                                                                                                
+  Update               │     ✓ Downloads                                                                       44 GB    
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   Intel drivers                                                             … making, 9 min    
+                       │                                                                                                
+                       │   macOS 27 has no Intel drivers, so they come from macOS Tahoe, the last                       
+                       │   version with them. Three come from OCLP: two for the HD 4000 and one                         
+                       │   for audio.                                                                                   
+                       │                                                                                                
+                       │   … Intel drivers, tools, Recovery                                                    9 min    
+                       │                                                                                                
+                       │   From                       macOS Tahoe 26.7.3                                                
+                       │   Drivers                    2.3 GB                                                            
+                       │   Other Intel system parts   0.8 GB                                                            
+                       │   From OCLP                  3 of 712                                                          
+                       │                                                                                                
+                       │   enter shows all of it                                                                        
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   The image for MacBookPro9,2                                                                  
+                       │       ▒▒▒▒▒▒▒▒▒ █████████ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒ ███▒▒▒▒▒ ████████ ████████    
+                       │       … Intel drivers  making, 9 min                                                           
+                       │        ✓ USB drive                                                                  erased     
+ ■■■■ hao              │                                                                                                
+ ↑↓ choose  tab menu  enter all of it  v by size                                                                 ? keys 

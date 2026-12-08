@@ -112,3 +112,17 @@ func clamp(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
 
 // OnFill is the readable text colour for any fill, as the derivation picks it for the accent.
 func OnFill(fill string) string { return onFill(fill) }
+
+// Ensure is ensure for callers outside the package: FG with its lightness raised, hue kept, until it reaches MIN contrast
+// on every one of GROUNDS. The tones of a source (style/tones.go) are solved with it.
+func Ensure(fg string, min float64, grounds ...string) string { return ensure(fg, min, grounds...) }
+
+// OkLab is a colour's OKLab coordinates.
+func OkLab(s string) (l, a, b float64) { return hex(s).OkLab() }
+
+// Distance is how far apart two colours are in OKLab: about 0.02 is the smallest difference people see side by side.
+func Distance(x, y string) float64 {
+	l1, a1, b1 := OkLab(x)
+	l2, a2, b2 := OkLab(y)
+	return math.Sqrt((l1-l2)*(l1-l2) + (a1-a2)*(a1-a2) + (b1-b2)*(b1-b2))
+}

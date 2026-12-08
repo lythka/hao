@@ -1,0 +1,24 @@
+ hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✗ Make ──── ○ Done                        
+                                                                                
+                                                                                
+    Log                                                            following    
+                                                                                
+    11:51:00 ✓ Restore.ipsw, 30 s                                               
+    11:51:30 ✓ InstallAssistant.pkg, 30 s                                       
+    11:52:00 ✓ USB drive, 30 s                                                  
+    11:52:30 ✓ hao's parts, 30 s                                                
+    11:53:00 ✓ macOS 27 system, 30 s                                            
+    12:00:00 ✗ Intel drivers, tools, Recovery: a file in it is damaged          
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+   enter   try again   what is done is kept                                     
+                                                                                
+ ↑↓ scroll  tab menu  esc close                                          ? keys 

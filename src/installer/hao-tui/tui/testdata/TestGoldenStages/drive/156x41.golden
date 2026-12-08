@@ -1,0 +1,41 @@
+ hao  Make installer                                                                                                                                 v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac  MacBookPro9,2 ──── ▸ Drive ──── ○ Plan ──── ○ Make ──── ○ Done                                                              
+▌ Make installer       │                                                                                                                                    
+  Images               │                                                                                                                                    
+  NetBoot              │   For                              Drive                            Download                        Release                        
+                       │   MacBookPro9,2                    at least 60 GB                   44 GB                           v0.0.1                         
+  Configure            │   ✓ tested                         ! it is erased                   kept for next time              ✓ signed                       
+  Update               │                                                                                                                                    
+                       │                                                                                                                                    
+                       │   Which USB drive?                                                            The image for MacBookPro9,2     41.4 GB, to scale    
+                       │   ▌ disk4  SanDisk Ultra  62 GB                                                                                                    
+                       │                                                                                   Three quarters is Golden Gate itself. The        
+                       │   Cannot be used                                                                  kernel that starts it all is 21 MB.              
+                       │     Drive   Name                        Size   Why                                                                                 
+                       │   ✗ disk3   Disk Image                100 GB   a disk image, not a drive           First-start caches                   1.2 GB     
+                       │   ✗ disk6   Small Stick                16 GB   16 GB, needs 60 GB                  Programs, apps and data             23.8 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │   This drive                                                                      █████████████████████████████████████████████    
+                       │   ██████████████████████████████████████████████████████████████░░   96%          █████████████████████████████████████████████    
+                       │   the installer needs 60 GB of its 62 GB                                          █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │   Drive     disk4  SanDisk Ultra                                                  █████████████████████████████████████████████    
+                       │   Becomes   HAOBOOT: OpenCore and the Recovery                                     hao-runtime                          3.9 GB     
+                       │             HAO: hao and the installation files                                    Intel frameworks                     7.4 GB     
+                       │   Erased    only after you type its name                                          █████████████████████████████████████████████    
+                       │                                                                                    Intel drivers                        3.1 GB     
+                       │   Then                                                                            ██████████████████████████████████████ ██ ███    
+                       │   Plan   hao checks this Mac and the drive                                        Graphics, kernel and OpenCore          526 MB    
+                       │   Make   44 GB downloaded and checked, then the drive is erased                    Recovery                             1.5 GB     
+                       │          and written                                                               disk4  SanDisk Ultra  62 GB                     
+                       │   Done   the drive starts MacBookPro9,2                                                                                            
+                       │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   use this drive   then hao checks this Mac and the drive                                                                   
+ ■■■■ hao              │                                                                                                                                    
+ ↑↓ move  tab menu  enter choose  esc back  v by order                                                                                               ? keys 

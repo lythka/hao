@@ -1,0 +1,36 @@
+ hao  Make installer                                                                                             v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac  MacBookPro9,2 ──── ✓ Drive  disk4 ──── ▸ Plan ──── ○ Make ──── ○ Done                   
+▌ Make installer       │                                                                                                
+  Images               │                                                                                                
+  NetBoot              │   Download                Space                   Time                   Release               
+                       │   44 GB                   72 GB                   25 min                 v0.0.1                
+  Configure            │   2 files                 ✓ of 812 GB free                               ✓ signed              
+  Update               │                                                                                                
+                       │                                                                                                
+                       │   ! Reduced security                                                                           
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot is off.                         
+                       │   Install it only on a Mac that holds nothing you need to protect.                             
+                       │                                                                                                
+                       │   What is downloaded                                                                  44 GB    
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT    
+                       │                                                                                                
+                       │   ■ Golden Gate    25.6 GB                                                                     
+                       │   ■ Tahoe          18.4 GB                                                                     
+                       │                                                                                                
+                       │   2 files, each checked against the release                                                    
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   The image for MacBookPro9,2                                                       41.4 GB    
+                       │       ███ █ █ █████ █ █████████████ ███████ ████████████████████████████████████████████ ██    
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │ ╭───────────────────────────────────────────────╮                                              
+                       │ │   enter   Erase disk4 and make the installer  │                                              
+ ■■■■ hao              │ ╰───────────────────────────────────────────────╯                                              
+ tab menu  enter erase and make  esc back  v by order                                                            ? keys 

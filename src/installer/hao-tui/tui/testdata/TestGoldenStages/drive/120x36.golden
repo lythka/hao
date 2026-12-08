@@ -1,0 +1,36 @@
+ hao  Make installer                                                                                             v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac  MacBookPro9,2 ──── ▸ Drive ──── ○ Plan ──── ○ Make ──── ○ Done                          
+▌ Make installer       │                                                                                                
+  Images               │                                                                                                
+  NetBoot              │   For                     Drive                   Download               Release               
+                       │   MacBookPro9,2           at least 60 GB          44 GB                  v0.0.1                
+  Configure            │   ✓ tested                ! it is erased                                 ✓ signed              
+  Update               │                                                                                                
+                       │                                                                                                
+                       │   Which USB drive?                                                                             
+                       │   ▌ disk4  SanDisk Ultra  62 GB                                                                
+                       │                                                                                                
+                       │   Cannot be used                                                                               
+                       │     Drive   Name                                          Size   Why                           
+                       │   ✗ disk3   Disk Image                                  100 GB   a disk image, not a drive     
+                       │   ✗ disk6   Small Stick                                  16 GB   16 GB, needs 60 GB            
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   The image for MacBookPro9,2                                                       41.4 GB    
+                       │       ███ █ █ █████ █ █████████████ ███████ ████████████████████████████████████████████ ██    
+                       │        disk4  SanDisk Ultra  62 GB                                                             
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │  enter   use this drive   then hao checks this Mac and the drive                               
+ ■■■■ hao              │                                                                                                
+ ↑↓ move  tab menu  enter choose  esc back  v by order                                                           ? keys 

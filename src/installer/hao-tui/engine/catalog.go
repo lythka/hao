@@ -468,3 +468,40 @@ func (c *Catalog) Coverage(m Model, chosen []string) (kept, deferred []Hardware)
 	}
 	return kept, deferred
 }
+
+// Support is which of a Mac's parts the release has drivers for: what OCLP's table lists for the model, and whether the packs the
+// model detects install it.
+func (c *Catalog) Support(m Model) []Check {
+	mac := Mac{Model: m.ID, BoardID: m.BoardID, Patchsets: m.Patchsets}
+	var chosen []string
+	for _, p := range c.Packs {
+		if p.Detected(mac) && p.Available() {
+			chosen = append(chosen, p.Name)
+		}
+	}
+	kept, deferred := c.Coverage(m, chosen)
+	var out []Check
+	for _, h := range kept {
+		name, what := h.words()
+		out = append(out, Check{Name: name, State: OK, Detail: what})
+	}
+	for _, h := range deferred {
+		name, what := h.words()
+		out = append(out, Check{Name: name, State: Fail, Detail: strings.TrimPrefix(what+", not supported", ", ")})
+	}
+	return out
+}
+
+// words is a hardware item as a person knows it: "Graphics" and "Intel Ivy Bridge", "Wi-Fi", "Audio".
+func (h Hardware) words() (name, what string) {
+	kind, what, _ := strings.Cut(h.Name, ": ")
+	switch {
+	case strings.HasSuffix(what, "Wireless"):
+		return "Wi-Fi", ""
+	case strings.HasSuffix(what, "Audio"):
+		return "Audio", ""
+	case kind == "Graphics":
+		return kind, what
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(what, "Legacy "), " Control"), ""
+}

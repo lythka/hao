@@ -21,8 +21,8 @@ func (s Styles) Mark(st engine.State) string {
 		return s.Error.Render(g.Cross)
 	case engine.Info:
 		return s.Info.Render("i")
-	case engine.Active:
-		return s.Focus.Render(g.Focus)
+	case engine.Active: // running, or the step that is open: the cursor's mark is for the chosen row alone
+		return s.Focus.Render(g.Run)
 	}
 	return s.Muted.Render(g.Pending)
 }
@@ -107,9 +107,14 @@ func (s Styles) Compose(base, dialog string, w, h int) string {
 	return s.ComposeAt(base, dialog, w, h, max(1, (w-dw)/2), max(1, (h-dh)/2))
 }
 
-// ComposeAt lays DIALOG over BASE with its top-left corner at x, y, with a one-cell ring of canvas around it so its
-// edge never touches the text behind: Lip Gloss layers on a canvas, the result exactly w×h.
+// ComposeAt lays DIALOG over BASE with its top-left corner at x, y: Lip Gloss layers on a canvas, the result exactly w×h. What
+// is behind it is dimmed. Without colour a ring of blank cells sets the two apart instead.
 func (s Styles) ComposeAt(base, dialog string, w, h, x, y int) string {
+	if !s.NoColor {
+		canvas := lipgloss.NewCanvas(w, h)
+		canvas.Compose(lipgloss.NewCompositor(lipgloss.NewLayer(s.Dim(base, w, h)), lipgloss.NewLayer(dialog).X(x).Y(y).Z(1)))
+		return s.Ground(canvas.Render(), w, h, s.Tokens.BG)
+	}
 	dw, dh := lipgloss.Width(dialog), lipgloss.Height(dialog)
 	ring := lipgloss.NewStyle().Width(dw + 2).Height(dh + 2)
 	if !s.NoColor {

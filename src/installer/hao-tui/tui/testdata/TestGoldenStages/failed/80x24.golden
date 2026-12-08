@@ -1,0 +1,24 @@
+ hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✗ Make ──── ○ Done                        
+                                                                                
+                                                                                
+    ✗ Intel drivers could not be made                                           
+                                                                                
+    A file in it is damaged.                                                    
+    Now: the USB drive is erased and holds no installer.                        
+                                                                                
+    1. Try again: what is done is kept.                                         
+    2. Make a report if it fails again.                                         
+                                                                                
+                                                                                
+    The image for MacBookPro9,2                                                 
+        ▒▒▒▒▒▒▒ ███████ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ██▒▒▒▒ ██████ ██████    
+        ✗ Intel drivers  failed                                                 
+         ✓ USB drive                                                 erased     
+                                                                                
+                                                                                
+                                                                                
+   enter   try again   what is done is kept                                     
+                                                                                
+ tab menu  enter try again  esc back  v by size                          ? keys 

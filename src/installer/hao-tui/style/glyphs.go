@@ -22,6 +22,9 @@ type Glyphs struct {
 	Tier Tier
 
 	Focus     string // marks the focused pane, field, or row
+	Run       string // something that runs and is counted
+	Pause     string // something a person holds
+	Swatch    string // a colour in a legend
 	Check     string
 	Cross     string
 	Warn      string
@@ -43,19 +46,19 @@ type Glyphs struct {
 func GlyphsFor(t Tier) Glyphs {
 	switch t {
 	case TierUnicode:
-		return Glyphs{Tier: t, Focus: "▌", Check: "✓", Cross: "✗", Warn: "!", Pending: "○", Bullet: "•",
+		return Glyphs{Tier: t, Focus: "▌", Run: "▸", Pause: "‖", Swatch: "■", Check: "✓", Cross: "✗", Warn: "!", Pending: "○", Bullet: "•",
 			Expand: "▸", Collapse: "▾", Ellipsis: "…", Separator: " • ", Rule: "─", FieldRule: "▔", VRule: "│",
 			Fill: "█", Empty: "░", Ramp: []string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}}
 	case TierNerd:
-		return Glyphs{Tier: t, Focus: "▌", Check: "", Cross: "", Warn: "", Pending: "", Bullet: "",
+		return Glyphs{Tier: t, Focus: "▌", Run: "▸", Pause: "‖", Swatch: "■", Check: "", Cross: "", Warn: "", Pending: "", Bullet: "",
 			Expand: "", Collapse: "", Ellipsis: "…", Separator: " • ", Rule: "─", FieldRule: "▔", VRule: "│",
 			Fill: "█", Empty: "░", Ramp: []string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}}
 	case TierBox:
-		return Glyphs{Tier: t, Focus: ">", Check: "+", Cross: "x", Warn: "!", Pending: "o", Bullet: "*",
+		return Glyphs{Tier: t, Focus: ">", Run: ">", Pause: "=", Swatch: "#", Check: "+", Cross: "x", Warn: "!", Pending: "o", Bullet: "*",
 			Expand: "+", Collapse: "-", Ellipsis: "~", Separator: " | ", Rule: "─", FieldRule: "─", VRule: "│",
 			Fill: "#", Empty: "-", Ramp: []string{" ", ".", ":", "-", "=", "+", "*", "#", "#"}}
 	default:
-		return Glyphs{Tier: t, Focus: ">", Check: "+", Cross: "x", Warn: "!", Pending: "o", Bullet: "*",
+		return Glyphs{Tier: t, Focus: ">", Run: ">", Pause: "=", Swatch: "#", Check: "+", Cross: "x", Warn: "!", Pending: "o", Bullet: "*",
 			Expand: "+", Collapse: "-", Ellipsis: "~", Separator: " | ", Rule: "-", FieldRule: "-", VRule: "|",
 			Fill: "#", Empty: "-", Ramp: []string{" ", ".", ":", "-", "=", "+", "*", "#", "#"}}
 	}

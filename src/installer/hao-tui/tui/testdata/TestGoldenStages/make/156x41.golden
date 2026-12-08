@@ -1,0 +1,41 @@
+ hao  Make installer                                                                                                                                 v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ▸ Make ──── ○ Done                                                                             
+▌ Make installer       │                                                                                                                                    
+  Images               │ Making the installer                                                                                   10 min · 26 to 68 min left  
+  NetBoot              │ ██████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
+                       │                                                                                                                                    
+  Configure            │                                                                                                                                    
+  Update               │     Downloads                                   9.5 of 44 GB    947 MB/s      The image for MacBookPro9,2     41.4 GB, to scale    
+                       │                                                                                                                                    
+                       │   ▌ ▸ Golden Gate  27.2.1                     9.5 of 25.6 GB    947 MB/s          Three quarters is Golden Gate itself. The        
+                       │       ━━━━━━━━━━━━━━━━━━━━━━······································   36%          kernel that starts it all is 21 MB. Click a      
+                       │                                                                                   layer for what is in it.                         
+                       │     ○ Tahoe  26.7.3                                  18.4 GB                                                                       
+                       │                                                                                    ✓ First-start caches                 1.2 GB     
+                       │                                                                                    ▸ Programs, apps and data           23.8 GB     
+                       │                                                                                   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   Golden Gate  27.2.1                                                             ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │                                                                                   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   Apple's restore image of macOS 27 for Apple silicon Macs. The system            ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   comes out of it.                                                                ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │                                                                                   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   Becomes                                                                         ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   ■ Programs, apps and data                                                       ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │     ARM-only code from Apple, down to launchd, the first program                  ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │     to start                                                                       ○ hao-runtime                        3.9 GB     
+                       │   ■ Intel frameworks                                                              ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒    
+                       │     Intel code Apple ships in Golden Gate for Rosetta, run directly by             ▸ Intel frameworks                   7.4 GB     
+                       │     the CPU                                                                       ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   ■ Darwin 27 kernel                                                              ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │     Apple's own Intel kernel from macOS 27, file unchanged                         ○ Intel drivers                      3.1 GB     
+                       │                                                                                   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒ ▒░ ███    
+                       │   Then, in this job                                                                 Graphics, kernel and OpenCore        526 MB    
+                       │   ○ macOS 27 system                                                                ○ Recovery                           1.5 GB     
+                       │   ○ darwin27 kernel                                                                ○ USB drive                    to be erased     
+                       │                                                                                                                                    
+                       │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     
+ ■■■■ hao              │                                                                                                                                    
+ ↑↓ choose  tab other pane  enter details  space pause  v by order                                                                                   ? keys 

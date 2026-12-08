@@ -1,0 +1,41 @@
+ hao  Make installer                                                                                                                                 v0.0.1 
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                       │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ✗ Make ──── ○ Done                                                                             
+▌ Make installer       │                                                                                                                                    
+  Images               │                                                                                                                                    
+  NetBoot              │   Installer                        Drive                            Ran                             Release                        
+                       │   failed                           the USB drive                    10 min                          v0.0.1                         
+  Configure            │   ✗ what is done is kept                                                                            ✓ signed                       
+  Update               │                                                                                                                                    
+                       │                                                                                                                                    
+                       │   ✗ Intel drivers could not be made                                           The image for MacBookPro9,2                    GB    
+                       │                                                                                                                                    
+                       │   A file in it is damaged.                                                    │    ✓ First-start caches       made          1.2    
+                       │   Now: the USB drive is erased and holds no installer.                        │                                                    
+                       │                                                                               │    ✓ Programs, apps and data  made         23.8    
+                       │   1. Try again: what is done is kept.                                         │                                                    
+                       │   2. Make a report if it fails again.                                         │    ○ hao-runtime              files here    3.9    
+                       │                                                                               │                                                    
+                       │                                                                               │    ○ Intel frameworks         later         7.4    
+                       │                                                                               │                                                    
+                       │   Intel drivers                                                 ✗ failed      │    ○ Graphics, Wi-Fi, audio   files here    0.5    
+                       │                                                                               │                                                    
+                       │   macOS 27 has no Intel drivers, so they come from macOS Tahoe, the last      │ ▌  ✗ Intel drivers            failed        3.1    
+                       │   version with them. Three come from OCLP: two for the HD 4000 and one        │                                                    
+                       │   for audio.                                                                  │    ○ Darwin 27 kernel         files here   0.02    
+                       │                                                                               │                                                    
+                       │   ✗ Intel drivers, tools, Recovery                                failed      │    ✓ OpenCore                 made         0.04    
+                       │                                                                               │                                                    
+                       │   From                       macOS Tahoe 26.7.3                               │    ○ Recovery                 files here    1.5    
+                       │   Drivers                    2.3 GB                                                ✓ USB drive                          erased     
+                       │   Other Intel system parts   0.8 GB                                                                                                
+                       │   From OCLP                  3 of 712                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │   enter shows all of it                                                           ■ 310 MB OCLP   ■ 5.3 GB hao                     
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │                                                                                                                                    
+                       │  enter   try again   what is done is kept                                                                                          
+ ■■■■ hao              │                                                                                                                                    
+ tab menu  enter try again  esc back  v by size                                                                                                      ? keys 

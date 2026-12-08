@@ -53,15 +53,18 @@ func Derive(s Seed) Theme {
 	disabled := ensure(mix(text, bg, 0.55), 3, disabledBG, bg)
 	accent := ensure(s.Accent, 4.5, grounds...)
 	secondary := ensure(pick(s.Secondary, mix(text, s.Info, 0.45)), 4.5, grounds...)
-	selection := mix(bg, accent, 0.22)
+	emphasis := ensure(shift(text, 0.08, 0.5), 9, grounds...)
+	// The cursor and the chosen row are the bright text and a neutral fill, not the accent: the accent is the one key of
+	// the step's main action, and nothing else may look like it.
+	selection := mix(bg, text, 0.16)
 	onSelection := ensure(shift(text, 0.04, 0.6), 7, selection)
 	t := style.Tokens{
 		BG: bg, Surface: surface, Overlay: overlay,
-		Text: text, Muted: muted, Emphasis: ensure(shift(text, 0.08, 0.5), 9, grounds...),
+		Text: text, Muted: muted, Emphasis: emphasis,
 		Primary: accent, Secondary: secondary,
 		Accent: accent, OnAccent: onFill(accent),
 		Selection: selection, OnSelection: onSelection,
-		Focus: accent, BorderFocused: accent,
+		Focus: emphasis, BorderFocused: emphasis,
 		Border: border, BorderStrong: borderStrong,
 		Disabled: disabled, DisabledBG: disabledBG,
 		Success: ensure(s.Success, 4.5, grounds...), Warning: ensure(s.Warning, 4.5, grounds...),
@@ -116,3 +119,29 @@ func Get(id string) (Theme, bool) {
 
 // Index is a theme's position in All, or 0.
 func Index(id string) int { return byID[id] }
+
+// Brick is a layer of the stack in a source's colour: FILL is what is there, REST what is not there yet, each with its
+// readable text. SHADE sets a brick apart from the one below it when both have the same source.
+func (t Theme) Brick(source int, shade bool) (fill, onFill, rest, onRest string) {
+	fill = t.Tokens.BorderStrong // the drive and the tools are no source
+	if source >= 0 && source < len(t.Origins) {
+		fill = t.Origins[source]
+	}
+	if shade {
+		fill = mix(fill, t.BG, 0.18)
+	}
+	fill = ensure(fill, 4.7, "#101010") // the name on it is near black
+	rest = mix(t.BG, fill, 0.2)
+	return fill, OnFill(fill), rest, ensure(mix(t.Tokens.Text, rest, 0.12), 6.5, rest)
+}
+
+// Grounds are the three surfaces text is drawn on: the canvas, a panel and a dialog. Every role meets its floor on each.
+func (t Theme) Grounds() []string { return []string{t.Tokens.BG, t.Tokens.Surface, t.Tokens.Overlay} }
+
+// Source is the colour of source I (Golden Gate, Tahoe, OCLP, hao), or of the drive and tools that are no source.
+func (t Theme) Source(i int) string {
+	if i >= 0 && i < len(t.Origins) {
+		return t.Origins[i]
+	}
+	return t.Tokens.BorderStrong
+}

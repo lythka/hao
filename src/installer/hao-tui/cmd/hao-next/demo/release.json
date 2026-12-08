@@ -1,0 +1,777 @@
+{
+ "contract_version": 3,
+ "release": "v0.0.1-beta.105",
+ "version": "v0.0.1-beta.105",
+ "channel": "beta",
+ "prerelease": true,
+ "proven_models": [
+  "MacBookPro9,2"
+ ],
+ "golden_build": "26B131",
+ "donor_build": "25G342",
+ "oclp": "fd83bda09",
+ "hao_patcher": "957cb1b1c0845162de969ec4c7a1ff78a3fbd863",
+ "hao_runtime": "c5d051000ed208ed3b5a7d410a184ac67b6bf96f",
+ "state": "complete",
+ "recipes": {
+  "darwin27-kernel": "b7d4faf42d49f67fc39f6780bb5aed88af28d6065374fbd7202146e04b0366b5",
+  "golden-gate-userspace": "bb2669cc01cbcce7cbfe5a417169f562188b0de1b7e5a60fbf4cbe4b326ab43e",
+  "golden-gate-wifi-compat": "4af8cf5259cef4d8712f741dfa3a2bdd657b4689973acaa5a263124ff7f5ee16",
+  "golden-gate-model-gates-mbp92": "f2303334641c18c6e75c3b9c3c5ebd19987413302aab58e0bb427992b9c015b0",
+  "oclp-metal-3802": "e3a8870d6d2fe3ae9baf8143c7c2e6932a04d7c1fea91374d8e94eaaa28da52a",
+  "oclp-intel-hd4000": "a0e03b99d9cedbc6dee3f68b917619ef8775553f72d83998bd48b7529894d3ec",
+  "oclp-wireless-modern": "e195fd41150fe676712a542b1e431c2a9d95f31fb171dc1b17e22738fa939338",
+  "oclp-audio-modern": "84d4ad6f646ce18979e47d0d4eda82379522f875f2ef4696464c5a54e3f473de",
+  "hao-runtime-fold-catalog": "afb1b604168150f3457322d5795c2b9d01c8a059ea9ad0d63211590c6ed0c8c6",
+  "golden-gate-dyld-internal": "f7b2430fc1bbf8979568acdc5ddf9fc980644410d2eec493bffc7c27f1be3411",
+  "golden-gate-launchd-warm": "d53c04265bff56edbc6549b902e6aab8b500699c3db6cef1a0db39483568f320",
+  "golden-gate-av1-encoder-x86": "16532c3f033fab2bbcc4c7c8b0c12116901e1a41ca6fba3a8a6fd15a7bebb5aa",
+  "golden-gate-metal-libraries": "de245b2417df8f2045f6cf8c15b1ffd9f6214066a7b507366cf9b1c7fe7ba586",
+  "golden-gate-hello": "145a41665aed6d9e65c5de6da5f6da81e2e9dbd5951de806a5c71ff64feaa7f1",
+  "golden-gate-windowserver-filter": "ff9265854cca2073d5dc0b6ffd968b9bca9d0fc5f8730ff2ea714f240c88e3e1",
+  "golden-gate-corespotlight-compat": "af229297f5ba7c6772b6c54669b458550bf3acb873a888807cfcda8bb7ba42ec",
+  "golden-gate-control-center-guards": "c175c1b9a26374e5bb250ab5f35e919b917f3c017ae73f6c30ebb26722941a21",
+  "metalold-selectors": "45852a7d18ea87abc088ae7a2431607cda1cdef2cb70a70ff70d046a4d03ab96",
+  "golden-gate-metal-framebuffer": "d7080894a411539a67ef4b22be753f5a6aee9b76d5568aefa403d54bb6b49875",
+  "golden-gate-metal-argbuf": "2cb866a634a7a00d481907deba0a75af246e2bc870fe6f9779d78badeb3616bc",
+  "golden-gate-hd4000-planes": "77e8242f858ba0c01f50f9ed5f4acfd5a9d7db731aa5c147fb5dc9f5e616d40a",
+  "metal-compiler-compat": "3ad289f593edcca4e9d85d1dbaac0149c03ec36335e62e8d3dbdaecf627638da",
+  "golden-gate-live-text-shared": "8150f4a0b627d1544959dc19c83015242533b77580580e32f11ccd2183df32e3",
+  "golden-gate-guest-region": "a531c008e801554750d9c4a5c925d8896b69c70b10fdf904e6357bb4021a2034",
+  "golden-gate-shared-cache-install": "72f41eac1be5c96a7f3ad8a319089bf192768287f993d1cbd7c81c58b9318a36",
+  "golden-gate-native-identities": "6c168e9d740c3839927c0e042234f72cc9ef6d06046fffd9bf8e91154ef8abd2",
+  "opencore-mbp92": "90c62f9101f3ec84dc30db2105d50b17922618f407cac909abe079fd3b4971b1",
+  "hao-opencore": "e06c18d2cf82cfe7c462642a8866521602ad2a508608ba695682cddbe1956009",
+  "golden-gate-live-text-service": "b7c9698ed62621c1fe48b7354a3c9fab7e0c386b5adb36130b82c3007bf545ce",
+  "golden-gate-user-seed": "0f5aee8f0b02c8473837e3b6d0268b844322430f6bb3b5ce86cdba3441c0a407",
+  "golden-gate-user-template": "172ee25eb4c5eeb8a7999c1c4634c8032f8a7e7c928f6c54ef3954806a241b0f",
+  "golden-gate-font-registry": "17897c70308c4541a8e4566252bff8325c6f9c4ec7d370d3d105f9033160b837",
+  "golden-gate-shader-caches": "fa779ea4d1e1ff43f9144ed9f7d89276c9df5d15702b29586a342820a5d94d3c",
+  "golden-gate-icon-caches": "063de246f1a163feba8b423e6e686c2757c15ef921911fe3d6da99fc77b0a029",
+  "golden-gate-update-policy": "a7b9fb5121b096ccd7e5bbbc7595a74821d2e34a0276db22eaaa75b661da9aa6",
+  "golden-gate-deep-sleep-off": "b03218362164ae13d41055860a89d10a059d3aba8fd0835c98d22a8fced2a678",
+  "golden-gate-unsupported-daemons": "15a125455778f6088f3dd76559899b58f1cfa655736c72770409b7dc40001479",
+  "golden-gate-fat-kext-mount": "9f71d9df25e813e7827f7992a540d63c3b0e2a60ecfb7bbe9e3c76c593143cdf",
+  "hao-command": "c46d527e7a4c635db9ea384b77da5cc1659cfa5fadc8e5e57768ca6404363272"
+ },
+ "downloads": [
+  {
+   "row": "python_x86_64",
+   "name": "cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz",
+   "size": 24837706,
+   "sha256": "0d6a4a299908123f00bc844df737603f047ff9eba14fda6cad83f3cf3cb3a2af",
+   "url": "https://github.com/"
+  },
+  {
+   "row": "kdk",
+   "name": "Kernel_Debug_Kit_26.7.3_build_25G342.dmg",
+   "size": 1181028172,
+   "sha256": "219f27c7e039b6ab3426496e0d5852d55a31d00b3d3984d855cba04377c5dba0",
+   "url": "https://github.com/"
+  },
+  {
+   "row": "python_arm64",
+   "name": "cpython-3.12.14+20260924-aarch64-apple-darwin-install_only.tar.gz",
+   "size": 25153879,
+   "sha256": "9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277",
+   "url": "https://github.com/"
+  },
+  {
+   "row": "opencore_release",
+   "name": "OpenCore-1.0.5-RELEASE.zip",
+   "size": 10293702,
+   "sha256": "2608743afe81001114a85b6fba6555edbc43813b82538e1f70220aeb0662d8be",
+   "url": "https://github.com/"
+  },
+  {
+   "row": "psp_2.0.5",
+   "name": "PatcherSupportPkg-2.0.5-Universal-Binaries.dmg",
+   "size": 853972480,
+   "sha256": "1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3",
+   "url": "https://github.com/"
+  },
+  {
+   "row": "ipsw_27_0",
+   "name": "UniversalMac_27.2.1_26B131_Restore.ipsw",
+   "size": 25595954706,
+   "sha256": "233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f",
+   "url": "https://updates.cdn-apple.com/"
+  },
+  {
+   "row": "installer",
+   "name": "InstallAssistant-25G342.pkg",
+   "size": 18388869343,
+   "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",
+   "url": "https://swcdn.apple.com/"
+  },
+  {
+   "row": "ipsw_tool",
+   "name": "ipsw_3.1.737_macOS_universal.tar.gz",
+   "size": 58018815,
+   "sha256": "a871dfbd55fef19dd433bb46964460c97fa9eeb4ee7ec8c5c29934209dc79c6e",
+   "url": "https://github.com/"
+  },
+  {
+   "row": "python_site_certifi",
+   "name": "certifi-2026.10.18-py3-none-any.whl",
+   "size": 134093,
+   "sha256": "73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_charset_normalizer",
+   "name": "charset_normalizer-3.5.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "size": 367780,
+   "sha256": "ed2a239c0ea213acc1908150a3037257083c7c083128f1a4cec2ec4b97dca491",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_idna",
+   "name": "idna-3.20-py3-none-any.whl",
+   "size": 69583,
+   "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_markdown2",
+   "name": "markdown2-2.5.5-py3-none-any.whl",
+   "size": 56250,
+   "sha256": "be798587e09d1f52d2e4d96a649c4b82a778c75f9929aad52a2c95747fa26941",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_packaging",
+   "name": "packaging-26.3-py3-none-any.whl",
+   "size": 129956,
+   "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_py_applescript",
+   "name": "py_applescript-1.0.3-py3-none-any.whl",
+   "size": 22392,
+   "sha256": "eb21dfc6e845a40be602372a5c3d6317f7ad3c999c2c355a00d1a19bdb1d57c0",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_py_sip_xnu",
+   "name": "py_sip_xnu-1.0.4-py3-none-any.whl",
+   "size": 6389,
+   "sha256": "2db9f1697bf737e1d6b1b2d59e8fce6cecbe3d701133f929cdd06dd33221c904",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_pyobjc_core",
+   "name": "pyobjc_core-12.2.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "size": 6427637,
+   "sha256": "122e6ad302a2abf5d4d4adb0156db751600ddf2768441696cba17b31323085e7",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_pyobjc_framework_applescriptkit",
+   "name": "pyobjc_framework_applescriptkit-12.2.2-py2.py3-none-any.whl",
+   "size": 4380,
+   "sha256": "73bf591f02c33d50ee72e876de9afe767c5a35776ac0777e567bb24a0fb08d26",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_pyobjc_framework_applescriptobjc",
+   "name": "pyobjc_framework_applescriptobjc-12.2.2-py2.py3-none-any.whl",
+   "size": 4479,
+   "sha256": "862e3f31d3c1a955326b8f7556194ce6a7703246eec93aacc73892d5860df59e",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_pyobjc_framework_cocoa",
+   "name": "pyobjc_framework_cocoa-12.2.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "size": 388117,
+   "sha256": "e106f395531e67694376b0f1184612cbeea3ec8b9bf56b55ef41d026171d2a2d",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_requests",
+   "name": "requests-2.34.2-py3-none-any.whl",
+   "size": 73075,
+   "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+   "url": "https://files.pythonhosted.org/"
+  },
+  {
+   "row": "python_site_urllib3",
+   "name": "urllib3-2.8.0-py3-none-any.whl",
+   "size": 135717,
+   "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+   "url": "https://files.pythonhosted.org/"
+  }
+ ],
+ "assets": [
+  {
+   "row": "display_state_shim",
+   "file": "dss_shim.dylib",
+   "size": 14320,
+   "sha256": "187c53cd08ac6ab27ece99fb1fdd8d154e7153b5d85f7e0dffdc0ba876c8d636",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "corewifi_compat",
+   "file": "corewifi_compat.dylib",
+   "size": 20688,
+   "sha256": "ce944f715e31d8eec567f811c2b903be3bdb99b8a870bccb63b5a3b5b67c708b",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "codeid_carrier",
+   "file": "codeid_carrier.tar",
+   "size": 20480,
+   "sha256": "0d3dd6cf087892aa2ad5731dcc0ed6f2f132f03246d4dc10d42d4a432ae3a30d",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "hao_runtime",
+   "file": "hao-runtime-26B131-c5d051000ed2-public.tar.gz",
+   "size": 4899954,
+   "sha256": "40fcee1baaf50d05036c5078b7783f9f84fd3dbbaea38cb19e9d462941c830d6",
+   "bundle": "hao-v0.0.1-beta.105.tar",
+   "completed_on_mac": [
+    {
+     "producer": "tools/hao-embed --skeletons payload/embed/skeletons (GENERATE.md): fills each stub from the 26B131 program, Python and codesign only; must equal stub_sha256 in embed/manifest.json"
+    },
+    {
+     "producer": "tools/dyld-ignition-fix.py ROOT/usr/lib/dyld payload/replace/dyld (GENERATE.md)"
+    },
+    {
+     "producer": "optional, after the first boot of the installed Mac: sudo /usr/libexec/hao --aot PROGRAM... (writes /private/var/db/hao)"
+    }
+   ]
+  },
+  {
+   "row": "io80211_compat",
+   "file": "io80211_compat.dylib",
+   "size": 17824,
+   "sha256": "c0558983229bde97959ad9053e995480dda2af36045e714070715c1116fe8bc1",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "wifip2p_compat",
+   "file": "wifip2p_compat.dylib",
+   "size": 33568,
+   "sha256": "20822cf11958a422cc682177bb214410ccd196ad6973a92667d7a04833a7a9e6",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "hao_runtime_fold_catalog",
+   "file": "hao-runtime-26B131-c5d051000ed2-fold-e3e1e2c9-public.tar.gz",
+   "size": 4898425,
+   "sha256": "d0e76f902d8f95fe029a4b3d3dca9ef4a010276b48dd5bccc7f6ef7e577f8e40",
+   "bundle": "hao-v0.0.1-beta.105.tar",
+   "completed_on_mac": [
+    {
+     "producer": "tools/hao-embed --skeletons payload/embed/skeletons (GENERATE.md): fills each stub from the 26B131 program, Python and codesign only; must equal stub_sha256 in embed/manifest.json"
+    },
+    {
+     "producer": "tools/dyld-ignition-fix.py ROOT/usr/lib/dyld payload/replace/dyld (GENERATE.md)"
+    },
+    {
+     "producer": "optional, after the first boot of the installed Mac: sudo /usr/libexec/hao --aot PROGRAM... (writes /private/var/db/hao)"
+    }
+   ]
+  },
+  {
+   "row": "libhelloblur",
+   "file": "libhelloblur.dylib",
+   "size": 19744,
+   "sha256": "9c273f39a1429a1ef02ae5cae74ba97df73027c91c8eecb99924ba0107adae72",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "windowserver_filter_shim",
+   "file": "windowserver_filter.dylib",
+   "size": 19264,
+   "sha256": "7c43ca4e1f8f39261d220076b0a33c241327f6c807e788e39e75a22a6f219314",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "corespotlight_compat_shim",
+   "file": "corespotlight_compat.dylib",
+   "size": 13920,
+   "sha256": "7f7f5fcc7a732a7bcc04401ce8adf8361f15d6d41c64ab7b078ccbdb8e509200",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "metalold_selectors",
+   "file": "metalold_selectors.tar",
+   "size": 51200,
+   "sha256": "59557f748a21274b0b0ff7394af55d723bbb01d5c354eaed1d0507d7574e5ee8",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "metal_framebuffer",
+   "file": "metal_framebuffer.tar",
+   "size": 307200,
+   "sha256": "1719676c0625863223e358f30f292055025317fe49218f3cfa5072be199572e7",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "metal_argbuf",
+   "file": "metal_argbuf.tar",
+   "size": 184320,
+   "sha256": "c53afae75931ddb1151549052beef3df421dc52d4ef112827868f29cffc01f41",
+   "bundle": "hao-v0.0.1-beta.105.tar",
+   "completed_on_mac": [
+    {
+     "producer": ""
+    }
+   ]
+  },
+  {
+   "row": "hd4000_planes",
+   "file": "hd4000_planes.tar",
+   "size": 40960,
+   "sha256": "1494222c6e2086d935a645e8bb790d47e3606ea657156e4f8d94393d6253b19d",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "metal_compiler_compat",
+   "file": "metal_compiler_compat.tar",
+   "size": 102400,
+   "sha256": "011ee01a239cb3ed9c855a1dc84cf9554d266df2bf07933edcff464a9a50e6fc",
+   "bundle": "hao-v0.0.1-beta.105.tar",
+   "completed_on_mac": [
+    {
+     "producer": "src/metal/live-text/lib/compiler_service.py build"
+    }
+   ]
+  },
+  {
+   "row": "live_text_framework",
+   "file": "live_text_framework.tar",
+   "size": 215040,
+   "sha256": "0bd5c5172b4630102ba5b06a0f0380c3a905350e2024ca1a148451e07b24abae",
+   "bundle": "hao-v0.0.1-beta.105.tar",
+   "completed_on_mac": [
+    {
+     "producer": "src/cache/metallib/lib/build_metallib.py --legacy-sync-only (src/metal/live-text build)"
+    },
+    {
+     "producer": "src/metal/live-text/lib/detector.py prepare"
+    }
+   ]
+  },
+  {
+   "row": "swift_guest_region_26B131",
+   "file": "e3e1e2c9baab33fcb38edf50d11a34a2.region",
+   "size": 26587600,
+   "sha256": "fd3ddf7135fc3b644335512ce59a50044ef8a92fb7641cd2bb5f565adbf4b0d4",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "shared_cache_builder",
+   "file": "cache-builder.tar.gz",
+   "size": 7306874,
+   "sha256": "b7c4b47275cfbdbfb7db1a68aa4702a9b9694c8ff3a3e41b2d38699c518aace6",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "swift_metadata_catalog",
+   "file": "swift-catalog.bin",
+   "size": 17863731,
+   "sha256": "40da1057d38d39ea59ae1d07730ef8e54361d2bd0d837c144cf0fd248ed0fdd1",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "kernel_repair_efi",
+   "file": "kernel_repair_efi.tar",
+   "size": 153600,
+   "sha256": "b2d5e789a024a1ee15fb5267543e43dad85d5153c719428edfbe8d2b80daf74b",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "kernel_repair_binding",
+   "file": "kernel_repair_binding.tar",
+   "size": 624640,
+   "sha256": "65cc8c71a13316da40b140241acff4b10f9ce691731116e3606c66b825c4d72c",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "intel_commpage_abi",
+   "file": "commpage_abi.hpp",
+   "size": 10012,
+   "sha256": "9e389c17303fd438746e5e15b5c2853292f704b0c10f3cca3775cc9427f54d15",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "user_template_golden_gate",
+   "file": "user_template_golden_gate.tar",
+   "size": 50042880,
+   "sha256": "7a4d10812a53af281be9b6e2f1387c0fb865e39ab9e37a8cd60759879fea4746",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "font_registry_golden_gate",
+   "file": "font_registry_golden_gate.tar",
+   "size": 18298880,
+   "sha256": "cad50026f00edc1d74bb1ca0e973e0dcf0d84b4f469845223239fc967f8f8987",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "shader_caches_golden_gate",
+   "file": "shader_caches_golden_gate.tar",
+   "size": 113674240,
+   "sha256": "056a97e6ddf546af113d9a604bc50e90ed5924d9d446022684aa24d2f2f02095",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "icon_caches_golden_gate",
+   "file": "icon_caches_golden_gate.tar",
+   "size": 1066403840,
+   "sha256": "a0a7c57548c72c69c2e34933f1777a70466afbfe6f085861047dac6e40ec3bbe",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "fl",
+   "file": "fl",
+   "size": 67520,
+   "sha256": "b4fb876f0d60f5f63c274fa9115be1196575b0f5f1037fa94b23f53ca8f7140e",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "oclp_source",
+   "file": "oclp-source.tar",
+   "size": 140574720,
+   "sha256": "ff509df01f179a2d4281372115d6e637a11fa76e2fb7cdb1c643b30f9fc91e08",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "installer_boot",
+   "file": "installer-boot.tar",
+   "size": 20480,
+   "sha256": "132f49bd9a56eb4974bf6ff91370619fca70f74edc9dde9965258d5ecc302f7d",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "netboot_booter",
+   "file": "snponly.efi",
+   "size": 266752,
+   "sha256": "000c59401387ff0df313d210a23ca486cd74278864248d2185cb532668673e1a",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "ssdinstall",
+   "file": "ssdinstall",
+   "size": 132576,
+   "sha256": "dfc191bcc314865bbcfc71602ab95b49da732573113e551995027be8e992b2ce",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "ssdpush_agent_x86_64",
+   "file": "ssdpush-agent-macos-x86_64",
+   "size": 653344,
+   "sha256": "8c0d128ab641d04a79f097fb0840b9e5e31bbe2ea143d5261f640ba3e7598b14",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "hao_app",
+   "file": "hao-app",
+   "size": 44593360,
+   "sha256": "e47471834a0dabe6895064028d0bab50567046a28fbb3a78635b6494f5af9db6",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "rec_btpower",
+   "file": "btpower",
+   "size": 9712,
+   "sha256": "461e3044d34c6273efd1feaa777bd64cd5216c7f1d7f3870e33e3693983b620b",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "rec_wifijoin",
+   "file": "wifijoin.dylib",
+   "size": 14864,
+   "sha256": "f610d58f2cd40779c8bded6a37a87d925f5db098aaf06f7af9d7e941f35f58b1",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "rec_brightkeys",
+   "file": "brightkeys",
+   "size": 46640,
+   "sha256": "d87ba003eb16e682e6a9400bc42745edc3337bb04e7280574a9101071a863217",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "rec_lcwrap",
+   "file": "lcwrap",
+   "size": 9248,
+   "sha256": "f3122d83aa8c11df9132adb251f19a572b416386c2f2622d71390282c3ac3aa3",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "rec_lcfast",
+   "file": "lcfast.dylib",
+   "size": 19392,
+   "sha256": "28dae2ac818c55f75a1419726fa9265b4a4b6dcf9b487d099683a773d1ecadc8",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "rec_bootguard",
+   "file": "bootguard",
+   "size": 15648,
+   "sha256": "468306252d8f89222ab23a50acee3ee79df8bf05f1fa535ba77636a38957c2c3",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "rec_install_assistant",
+   "file": "InstallAssistant",
+   "size": 140144,
+   "sha256": "63298204d50fe06999a6a8826a60b9c65d0c81115620693bbb4cad9dc4bb9a41",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "ripatch",
+   "file": "ripatch",
+   "size": 66432,
+   "sha256": "58442e9f6f6bf209514070ebaa39a395c664339f1577a677b588a5d23b58da4a",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "metal_llvm",
+   "file": "metal_llvm.tar",
+   "size": 43898880,
+   "sha256": "f8508b41eb6465a2e36cfa95e2938fd9a9b90b973d874578469ce75fc5e78302",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "hao_builder_kit",
+   "file": "hao-kit-v0.0.1-beta.105.tar.gz",
+   "size": 2465829,
+   "sha256": "f2152183caec3ee7dd6bdd3411e11c7c752e2cf86802e4aacbc5a15f10977ca7",
+   "bundle": "hao-v0.0.1-beta.105.tar"
+  },
+  {
+   "row": "hao_bootstrap",
+   "file": "hao",
+   "size": 13974,
+   "sha256": "8abd0535eff19b253812062565bc04d5aa2d462eafba4e057fd9af652e21321d"
+  }
+ ],
+ "made_on_mac": [
+  {
+   "row": "darwin27_kernel",
+   "producer": "src/kernel/foundation/kernel-foundation kernel"
+  },
+  {
+   "row": "tahoe_kmutil",
+   "producer": "pipeline/unpack/donor-inputs"
+  },
+  {
+   "row": "tahoe_kc_builder",
+   "producer": "pipeline/unpack/kc-builder"
+  },
+  {
+   "row": "golden_gate_userspace",
+   "producer": "src/host-tools/userspace-payload"
+  },
+  {
+   "row": "metallib_repairs_golden_gate",
+   "producer": "src/build metallib-repairs (src/cache/metallib, profiles/metallib-repairs-golden-gate.txt)"
+  },
+  {
+   "row": "metal_quad_runtime_golden_gate",
+   "producer": "src/build metal-quad-runtime (src/cache/metallib/metallib runtime-build)"
+  },
+  {
+   "row": "hello_metallib_golden_gate",
+   "producer": "src/build metallib-hello (src/cache/metallib, profiles/hello-golden-gate.txt)"
+  },
+  {
+   "row": "tahoe_native_donors",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+  },
+  {
+   "row": "tahoe_extensions_donors",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+  },
+  {
+   "row": "tahoe_boot_donors",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+  },
+  {
+   "row": "tahoe_driverkit_donors",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+  },
+  {
+   "row": "tahoe_recovery_donors",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+  },
+  {
+   "row": "oclp_hardware",
+   "producer": "src/host-tools/oclp-hardware (OCLP at the assembly's commit)"
+  },
+  {
+   "row": "python_site",
+   "producer": "pipeline/python-site make"
+  },
+  {
+   "row": "tahoe_basesystem",
+   "producer": "pipeline/unpack/donor-inputs"
+  },
+  {
+   "row": "golden_gate_installer_art",
+   "producer": "pipeline/unpack/installer-art"
+  },
+  {
+   "row": "tahoe_os_cache_x86_64h",
+   "producer": "pipeline/unpack/unpack-installer"
+  },
+  {
+   "row": "golden_gate_basesystem",
+   "producer": "pipeline/unpack/ipsw-stream --roles basesystem (the restore IPSW's 022-22150-178.dmg.aea, the BaseSystem every BuildManifest identity names: its key from Apple's servers by ipsw fw aea -k, decrypted by /usr/bin/aea)"
+  }
+ ],
+ "bundle": {
+  "file": "hao-v0.0.1-beta.105.tar",
+  "size": 1544857600,
+  "sha256": "87d159228e723d515f8bbbb50b2b4072ef1f9e9af408ab060083161d64737883",
+  "url": "https://github.com/"
+ },
+ "cache_rebuild": {
+  "space_bytes": 55000000000
+ },
+ "packs": {
+  "audio-modern": {
+   "phase": "installer",
+   "recipes": [
+    "oclp-audio-modern"
+   ]
+  },
+  "base": {
+   "phase": "installer",
+   "recipes": [
+    "darwin27-kernel",
+    "golden-gate-userspace",
+    "hao-runtime-fold",
+    "hao-runtime-fold-catalog",
+    "hao-runtime",
+    "golden-gate-dyld-internal",
+    "golden-gate-launchd-warm",
+    "golden-gate-windowserver-filter",
+    "golden-gate-corespotlight-compat",
+    "golden-gate-control-center-guards",
+    "golden-gate-shared-cache",
+    "golden-gate-shared-cache-catalog",
+    "golden-gate-guest-region",
+    "golden-gate-shared-cache-install",
+    "golden-gate-native-identities",
+    "hao-opencore",
+    "golden-gate-user-seed",
+    "golden-gate-user-template",
+    "golden-gate-font-registry",
+    "golden-gate-icon-caches",
+    "golden-gate-update-policy",
+    "golden-gate-deep-sleep-off",
+    "golden-gate-unsupported-daemons",
+    "golden-gate-fat-kext-mount",
+    "hao-command"
+   ]
+  },
+  "dev": {
+   "phase": "installer",
+   "recipes": [
+    "dev-access",
+    "dev-capture",
+    "dev-diagnostics",
+    "dev-keepawake",
+    "dev-session",
+    "rec-dev-ssh"
+   ]
+  },
+  "generic": {
+   "phase": "installer",
+   "recipes": [
+    "opencore-generic",
+    "generic-skip-hello"
+   ]
+  },
+  "intel-hd4000": {
+   "phase": "installer",
+   "recipes": [
+    "oclp-intel-hd4000",
+    "golden-gate-av1-encoder-x86",
+    "metalold-selectors",
+    "golden-gate-metal-framebuffer",
+    "golden-gate-metal-argbuf",
+    "golden-gate-hd4000-planes",
+    "golden-gate-shader-caches"
+   ]
+  },
+  "mbp92": {
+   "phase": "installer",
+   "recipes": [
+    "golden-gate-model-gates-mbp92",
+    "opencore-mbp92"
+   ]
+  },
+  "metal-3802": {
+   "phase": "live-capable",
+   "recipes": [
+    "oclp-metal-3802",
+    "golden-gate-metal-libraries",
+    "golden-gate-hello",
+    "metal-compiler-compat",
+    "golden-gate-live-text-shared",
+    "golden-gate-live-text-service"
+   ]
+  },
+  "metal-3802-extras": {
+   "phase": "installer",
+   "recipes": []
+  },
+  "metal27": {
+   "phase": "live-capable",
+   "recipes": [
+    "golden-gate-metal27"
+   ]
+  },
+  "os-extras": {
+   "phase": "installer",
+   "recipes": [
+    "golden-gate-appstore-slices"
+   ]
+  },
+  "recovery": {
+   "phase": "installer",
+   "recipes": [
+    "rec-installer-startup",
+    "rec-language-list",
+    "rec-opencore",
+    "rec-power",
+    "rec-progress-phase",
+    "rec-python",
+    "rec-reinstall",
+    "rec-startup-guard"
+   ]
+  },
+  "recovery-mbp92": {
+   "phase": "installer",
+   "recipes": [
+    "rec-audio",
+    "rec-bluetooth-input",
+    "rec-brightness-keys",
+    "rec-display-ethernet",
+    "rec-wifi",
+    "rec-wifi-autojoin"
+   ]
+  },
+  "user-opencore": {
+   "phase": "installer",
+   "recipes": [
+    "opencore-user"
+   ]
+  },
+  "wifi-broadcom-modern": {
+   "phase": "live-capable",
+   "recipes": [
+    "golden-gate-wifi-compat",
+    "oclp-wireless-modern"
+   ]
+  }
+ }
+}

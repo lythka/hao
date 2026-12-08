@@ -2,36 +2,55 @@ package work
 
 import (
 	"cmp"
+	neturl "net/url"
 	"slices"
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 )
 
-// The layers of a USB installer, bottom first.
+// The layers of the image a USB installer carries, bottom first, and two that are no part of it: the drive, which is
+// erased and written, and the tools hao uses on this Mac. The IDs are the install page's (tools/hao/data/image-layers.json),
+// which says the same about each layer as the app.
 const (
-	LayerDrive    LayerID = "drive"
-	LayerKernel   LayerID = "kernel"
-	LayerDrivers  LayerID = "drivers"
-	LayerGraphics LayerID = "graphics"
-	LayerSystem   LayerID = "system"
-	LayerFixes    LayerID = "fixes"
-	LayerRuntime  LayerID = "runtime"
-	LayerRecovery LayerID = "recovery"
-	LayerWritten  LayerID = "written"
+	LayerDrive      LayerID = "drive" // the USB drive: what is done to it, under the image
+	LayerTools      LayerID = "tools" // Python and ipsw: used to make the installer, no part of macOS 27
+	LayerRecovery   LayerID = "disk"  // the disk's layout and its Recovery
+	LayerOpenCore   LayerID = "oc"
+	LayerKernel     LayerID = "xnu"
+	LayerDrivers    LayerID = "drv"
+	LayerGraphics   LayerID = "gfx" // OCLP's libraries, with hao's Metal and Live Text part in it
+	LayerFrameworks LayerID = "fw"
+	LayerRuntime    LayerID = "rt"
+	LayerApps       LayerID = "apps"
+	LayerCaches     LayerID = "seed" // the first-start caches
 )
 
-// InstallerLayers are drawn bottom first. What each holds is layerOf and the steps below.
+// InstallerLayers are the drive, the tools, then the image's layers bottom first, by their names in the stack. What each
+// holds is layerOf and the steps below. The words a person reads about them are in image-layers.json; these are what is
+// said where a model has none there.
 var InstallerLayers = []Layer{
-	{LayerDrive, "USB drive", Tools},
-	{LayerKernel, "Darwin 27 kernel", GoldenGate},
-	{LayerDrivers, "Intel drivers", Tahoe},
-	{LayerGraphics, "Graphics, Wi-Fi, audio", OCLP},
-	{LayerSystem, "macOS 27 system", GoldenGate},
-	{LayerFixes, "Shader and Live Text fixes", Hao},
-	{LayerRuntime, "hao-runtime", Hao},
-	{LayerRecovery, "Installer and Recovery", GoldenGate},
-	{LayerWritten, "Written and checked", Hao},
+	{LayerDrive, "USB drive", Tools, "Everything on it is removed. It gets a volume to start from and one for the installation files."},
+	{LayerTools, "Tools", Tools, "Programs hao uses to make the installer. They are no part of macOS 27."},
+	{LayerRecovery, "Recovery", Tahoe, "System, Data, Preboot and Recovery, as on any Mac"},
+	{LayerOpenCore, "OpenCore", OCLP, "starts the Mac and adds hao's kernel parts"},
+	{LayerKernel, "Darwin 27 kernel", GoldenGate, "Apple's own Intel kernel from macOS 27, file unchanged"},
+	{LayerDrivers, "Intel drivers", Tahoe, "the kernel extensions and system parts macOS 27 dropped"},
+	{LayerGraphics, "Graphics, Wi-Fi, audio", OCLP, "OCLP's libraries for hardware macOS no longer supports"},
+	{LayerFrameworks, "Intel frameworks", GoldenGate, "Intel code Apple ships in Golden Gate for Rosetta, run directly by the CPU"},
+	{LayerRuntime, "hao-runtime", Hao, "runs ARM64 code on the Intel CPU"},
+	{LayerApps, "Programs, apps and data", GoldenGate, "ARM-only code from Apple, down to launchd, the first program to start"},
+	{LayerCaches, "First-start caches", Hao, "icons, shaders and fonts prepared in advance"},
+}
+
+// MadeOnTarget is the layers of R's image that hao install makes on the Mac the installer is for, not this job: the
+// Intel frameworks' shared cache when the release rebuilds it there (docs/commands.md, "hao install builds this Mac's
+// shared cache before the first start-up"; patches/golden-gate-shared-cache-install).
+func MadeOnTarget(r *engine.Release) []LayerID {
+	if r != nil && r.CacheRebuild != nil {
+		return []LayerID{LayerFrameworks}
+	}
+	return nil
 }
 
 // The steps that are not one file or one made part.
@@ -53,11 +72,13 @@ func GetStep(name string) StepID { return StepID(getPrefix + name) }
 // MakeStep is the step that makes the part whose first row is ROW.
 func MakeStep(row string) StepID { return StepID(makePrefix + row) }
 
-// rowLayers says which layer a made part belongs to, by any of its rows. A part not named here is one of hao's fixes.
+// rowLayers says which layer a made part belongs to, by any of its rows. A part not named here is one of hao's fixes: Metal,
+// Live Text and the Wi-Fi shims, inside the graphics layer.
 var rowLayers = map[string]LayerID{
-	"golden_gate_userspace": LayerSystem, "golden_gate_basesystem": LayerRecovery, "golden_gate_installer_art": LayerRecovery,
+	"golden_gate_userspace": LayerApps, "golden_gate_basesystem": LayerRecovery, "golden_gate_installer_art": LayerRecovery,
 	"python_site": LayerRecovery, "darwin27_kernel": LayerKernel, "tahoe_kc_builder": LayerKernel, "tahoe_kmutil": LayerDrivers,
-	"oclp_hardware": LayerGraphics, "hao_runtime": LayerRuntime, "hao_runtime_fold": LayerRuntime, "hao_runtime_fold_catalog": LayerRuntime,
+	"oclp_hardware": LayerGraphics, "qemu_reference_efi": LayerOpenCore,
+	"hao_runtime": LayerRuntime, "hao_runtime_fold": LayerRuntime, "hao_runtime_fold_catalog": LayerRuntime,
 }
 
 func layerOf(rows []string) LayerID {
@@ -66,23 +87,54 @@ func layerOf(rows []string) LayerID {
 			return l
 		}
 	}
-	return LayerFixes
+	return LayerGraphics
 }
 
-// downloadLayer puts a download in the layer it becomes: the macOS restore image fills "macOS 27 system" as it arrives.
+// describe is a download in a person's words: its name, which is its source's when it is the source's own (the app sets
+// the version behind it), and what it is and what it is for. Files with the same name are one thing to a person, such as
+// Python and its packages.
+func describe(row string) (name, about string) {
+	switch {
+	case strings.HasPrefix(row, "ipsw_2"):
+		return "Golden Gate", "Apple's restore image of macOS 27 for Apple silicon Macs. The system comes out of it."
+	case row == "installer":
+		return "Tahoe", "Apple's installer of the last macOS for Intel Macs. The Intel drivers come out of it."
+	case row == "kdk":
+		return "Kernel Debug Kit", "Apple's kit for Tahoe. It has the Intel builds of the drivers."
+	case strings.HasPrefix(row, "psp_"):
+		return "OCLP", "OpenCore Legacy Patcher's drivers for the graphics, Wi-Fi and audio of older Macs."
+	case strings.HasPrefix(row, "opencore"):
+		return "OpenCore", "Starts macOS 27 on a Mac that Apple does not support."
+	case strings.HasPrefix(row, "python"):
+		return "Python", "Parts of hao are written in it. It runs on this Mac and in the installer."
+	case row == "ipsw_tool":
+		return "ipsw", "The tool that opens Golden Gate's restore image."
+	}
+	return "", ""
+}
+
+// downloadLayer is the layer a download is first of all: the restore image is the programs and apps. Plan.Becomes says
+// the rest.
 func downloadLayer(row string) LayerID {
 	switch engine.OriginOf(row) {
 	case engine.OriginGoldenGate:
-		return LayerSystem
+		return LayerApps
 	case engine.OriginTahoe:
 		return LayerDrivers
 	case engine.OriginOCLP:
-		return LayerGraphics
+		if strings.HasPrefix(row, "psp_") {
+			return LayerGraphics
+		}
+		return LayerOpenCore
 	case engine.OriginHao:
 		return LayerRuntime
 	}
-	return LayerRecovery // Python, the ipsw tool and the installer's packages
+	return LayerTools // Python, the ipsw tool and the installer's packages
 }
+
+// DownloadsAtOnce is how many files arrive side by side: the two large ones of Apple's, begun first, and two places for the
+// others to pass through.
+const DownloadsAtOnce = 4
 
 // nominalRate turns a download's size into a weight in minutes: 100 Mbit/s. The time left comes from the run's own pace.
 const nominalRate = 12.5e6 * 60
@@ -92,24 +144,30 @@ const nominalRate = 12.5e6 * 60
 // release's own archive already. Downloads come first: nothing is erased before every file is here.
 func InstallerPlan(r *engine.Release, d engine.Data, archive bool) Plan {
 	p := Plan{Title: "Making the installer", Layers: InstallerLayers}
-	for _, f := range r.Downloads {
-		p.Steps = append(p.Steps, Step{ID: GetStep(f.Name), Layer: downloadLayer(f.Row), Name: f.Name, Doing: "downloading and checking",
-			Weight: float64(f.Size) / nominalRate})
+	get := func(name, file, url, about string, layer LayerID, size int64) {
+		st := Step{ID: GetStep(file), Layer: layer, Name: cmp.Or(name, file), Doing: "downloading", About: about, File: file, Size: size, Weight: float64(size) / nominalRate}
+		if u, err := neturl.Parse(url); err == nil {
+			st.From = u.Hostname()
+		}
+		p.Steps = append(p.Steps, st)
 	}
-	if archive && r.Bundle != nil {
-		p.Steps = append(p.Steps, Step{ID: GetStep(r.Bundle.File), Layer: LayerRuntime, Name: "hao's own files",
-			Doing: "downloading and checking", Weight: float64(r.Bundle.Size) / nominalRate})
+	for _, f := range r.Downloads {
+		name, about := describe(f.Row)
+		get(name, f.Name, f.URL, about, downloadLayer(f.Row), f.Size)
+	}
+	if b := r.Bundle; archive && b != nil {
+		get("hao", b.File, b.URL, "hao's release: its fixes, hao-runtime and the first-start caches.", LayerRuntime, b.Size)
 	}
 	p.Steps = append(p.Steps,
-		Step{StepErase, LayerDrive, "The USB drive", "erasing it and laying it out", 0.5},
-		Step{StepPlace, LayerRuntime, "hao's parts", "putting them in place, each checked", 0.5})
+		Step{ID: StepErase, Layer: LayerDrive, Name: "USB drive", Doing: "erasing", Weight: 0.5},
+		Step{ID: StepPlace, Layer: LayerRuntime, Name: "hao's parts", Doing: "unpacking", Weight: 0.5})
 	p.Steps = append(p.Steps, madeSteps(r.Made(), d)...)
 	p.Steps = append(p.Steps,
-		Step{StepKit, LayerRecovery, "Installation files", "putting the recipes and parts together", max(d.Weights.Kit, 1)},
-		Step{StepRecovery, LayerRecovery, "The installer's Recovery", "adding the drivers and the installer to it", 2},
-		Step{StepBoot, LayerWritten, "Startup files", "writing OpenCore and the Recovery", 1},
-		Step{StepWrite, LayerWritten, "hao and the installation files", "writing them to the drive", max(d.Weights.Write/2, 1)},
-		Step{StepVerify, LayerWritten, "Everything on the drive", "reading it back and checking it", max(d.Weights.Write/2, 1)})
+		Step{ID: StepKit, Layer: LayerDrive, Name: "Installation files", Doing: "collecting", Weight: max(d.Weights.Kit, 1)},
+		Step{ID: StepRecovery, Layer: LayerRecovery, Name: "Recovery", Doing: "adding drivers", Weight: 2},
+		Step{ID: StepBoot, Layer: LayerDrive, Name: "Startup files", Doing: "writing", Weight: 1},
+		Step{ID: StepWrite, Layer: LayerDrive, Name: "Files on the drive", Doing: "writing", Weight: max(d.Weights.Write/2, 1)},
+		Step{ID: StepVerify, Layer: LayerDrive, Name: "Final check", Doing: "reading back", Weight: max(d.Weights.Write/2, 1)})
 	return p
 }
 
@@ -117,7 +175,7 @@ func InstallerPlan(r *engine.Release, d engine.Data, archive bool) Plan {
 func madeSteps(rows []string, d engine.Data) []Step {
 	var out []Step
 	add := func(st engine.BuildStep, has []string) {
-		out = append(out, Step{MakeStep(has[0]), layerOf(has), st.Label, cmp.Or(st.Doing, "making it"), max(d.Cost(has), 0.05)})
+		out = append(out, Step{ID: MakeStep(has[0]), Layer: layerOf(has), Name: st.Label, Doing: cmp.Or(st.Doing, "making it"), Weight: max(d.Cost(has), 0.05)})
 	}
 	left := slices.Clone(rows)
 	for _, st := range d.Steps {
@@ -135,3 +193,53 @@ func madeSteps(rows []string, d engine.Data) []Step {
 
 // IsDownload reports a step that downloads a file.
 func (id StepID) IsDownload() bool { return strings.HasPrefix(string(id), getPrefix) }
+
+// Becomes is what the download ID turns into, its own layer first. The largest download of a source is also the source's
+// layers that no download of their own feeds: the restore image is Golden Gate's programs and apps, its Intel frameworks
+// and its kernel. A tool, or a step that is not a download, becomes no layer.
+func (p Plan) Becomes(id StepID) []LayerID {
+	source := map[LayerID]Source{}
+	for _, l := range p.Layers {
+		source[l.ID] = l.Source
+	}
+	own := map[LayerID]bool{}
+	largest := map[Source]Step{}
+	var me Step
+	for _, s := range p.Steps {
+		if !s.ID.IsDownload() {
+			continue
+		}
+		if s.ID == id {
+			me = s
+		}
+		own[s.Layer] = true
+		if big, ok := largest[source[s.Layer]]; !ok || s.Size > big.Size {
+			largest[source[s.Layer]] = s
+		}
+	}
+	from, ok := source[me.Layer]
+	if me.ID == "" || !ok || from == Tools {
+		return nil
+	}
+	out := []LayerID{me.Layer}
+	if largest[from].ID != id {
+		return out
+	}
+	for _, l := range p.Layers {
+		if l.Source == from && !own[l.ID] {
+			out = append(out, l.ID)
+		}
+	}
+	return out
+}
+
+// Feeds are the downloads LAYER is made from, in plan order: Becomes the other way round.
+func (p Plan) Feeds(layer LayerID) []StepID {
+	var out []StepID
+	for _, s := range p.Steps {
+		if s.ID.IsDownload() && slices.Contains(p.Becomes(s.ID), layer) {
+			out = append(out, s.ID)
+		}
+	}
+	return out
+}
