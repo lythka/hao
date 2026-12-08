@@ -467,6 +467,7 @@ func TestFindAndConfigure(t *testing.T) {
 	}
 	a.wants("Drivers", "Graphics")
 	a.press("down")
+	a.until("the places are read", func() bool { return !a.m.configure.loading })
 	a.wants("~/Library/Caches/hao", "44.0 GB", "812.0 GB free")
 }
 
