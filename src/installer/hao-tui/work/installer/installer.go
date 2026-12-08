@@ -15,8 +15,8 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/detect"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/trust"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
@@ -45,6 +45,7 @@ type Order struct {
 	recipes  string
 	skip     []string
 	record   write.Record
+	chosen   *detect.Chosen
 
 	admin func(*work.Run, string, root.Files) (work.Privileged, error) // root.Start; a test has no administrator
 }
@@ -56,22 +57,19 @@ func (h Hao) Order(ctx context.Context, c engine.Choice) (*Order, error) {
 	if err := h.own(); err != nil {
 		return nil, err
 	}
-	argv := []string{h.Python, "-I", "-B", filepath.Join(h.Top, "tools/hao/src/chosen.py"), h.Signed.Path, c.Kind}
-	if c.Kind != "detect" {
-		argv = append(argv, c.Model)
+	tree, err := detect.Open(h.Top)
+	if err != nil {
+		return nil, broken("what this Mac needs could not be found out", err)
 	}
-	out, err := h.Host.Run(ctx, argv...)
+	got, err := tree.Choose(ctx, h.Host, h.Signed.Path, c.Kind, c.Model)
 	if ctx.Err() != nil {
 		return nil, context.Cause(ctx)
 	}
 	if err != nil {
-		if stop := program.Refused(out); stop != nil {
-			return nil, stop
-		}
-		return nil, broken("what this Mac needs could not be found out", err)
+		return nil, err // a Stop: the Mac hao cannot make an installer for, and why
 	}
 	o := &Order{Hao: h, Data: engine.LoadData(h.Top), admin: root.Start}
-	if err := o.read(out); err != nil {
+	if err := o.read(got); err != nil {
 		return nil, broken("what this Mac needs could not be read", err)
 	}
 	if o.set, err = fetch.Read(o.view, ""); err != nil {
@@ -92,39 +90,27 @@ func (h Hao) own() error {
 	return nil
 }
 
-func (o *Order) read(out []byte) error {
-	var a struct {
-		Assembly, Target, Set string
-		Skip                  []string `json:"skip_optional"`
-		Release               json.RawMessage
-		Record                struct {
-			Model, Target, Assembly string
-			Golden                  string `json:"golden_build"`
-			Donor                   string `json:"donor_build"`
-			Commit                  string `json:"hao_commit"`
-			Unproven                []string
-			Profile                 string
-		}
-	}
-	if err := json.Unmarshal(out, &a); err != nil {
-		return err
-	}
+func (o *Order) read(a *detect.Chosen) error {
 	o.Release = &engine.Release{}
 	if err := json.Unmarshal(a.Release, o.Release); err != nil {
 		return err
 	}
-	for _, need := range []string{a.Assembly, a.Target, a.Set, a.Record.Model, a.Record.Golden, a.Record.Donor} {
+	r := a.Record
+	for _, need := range []string{a.Assembly, a.Target, a.Set, r.Model, r.GoldenBuild, r.DonorBuild} {
 		if need == "" {
 			return errors.New("the answer is not complete")
 		}
 	}
-	r := a.Record
 	o.Release.SigFile, o.view = o.Signed.Unsigned == "", a.Release
 	o.assembly, o.mac, o.recipes, o.skip = a.Assembly, a.Target, a.Set, a.Skip
-	o.record = write.Record{Model: r.Model, Target: r.Target, Assembly: r.Assembly, GoldenBuild: r.Golden, DonorBuild: r.Donor,
-		HaoCommit: r.Commit, Profile: r.Profile, Unproven: r.Unproven}
+	o.record = write.Record{Model: r.Model, Target: r.Target, Assembly: r.Assembly, GoldenBuild: r.GoldenBuild, DonorBuild: r.DonorBuild,
+		HaoCommit: r.HaoCommit, Profile: r.Profile, Unproven: r.Unproven}
+	o.chosen = a
 	return nil
 }
+
+// Chosen is what was found out about the Mac: its profile, its composed target and what it goes without.
+func (o *Order) Chosen() *detect.Chosen { return o.chosen }
 
 // Model is the Mac the installer is for, by its Model Identifier.
 func (o *Order) Model() string { return o.record.Model }
