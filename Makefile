@@ -448,7 +448,7 @@ test: spawn-pref-test companion-test jit-arena-test wx-cow-test stub-follow-test
 	python3.14 -I -B tests/host/fork_locks.py
 
 # Every other test script that runs unattended on a development host
-# (tests/check.list, tests/README.md), in parallel (CHECK_J jobs), each with a
+# (tests/check.list), in parallel (CHECK_J jobs), each with a
 # timeout and a private output directory; fails on any failure or on a skip
 # tests/expected-skips.txt does not list. `make check` is the full gate.
 CHECK_J ?= 8

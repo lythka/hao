@@ -1,5 +1,6 @@
 #!/bin/sh
-# Persistent hint redirection must not disable JIT or async records.
+# Hinted anonymous allocations land 8 GB from JIT memory: the JIT and async records must still work. Checks thunks and
+# their tables, the 1, 256 and 1024 MB caches, fork, a failed initialization, code aliases and Swift tasks.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)

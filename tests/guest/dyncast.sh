@@ -3,6 +3,8 @@
 # a successful cast's destination converted to the guest's encoding. Built -O and -Onone, arm64 natively and
 # arm64e under hao (JIT, --interp, AOT); every line must equal native arm64.
 #   OUT=dir HAO=/abs/build/hao [T=60] [LATE_LOAD=1|2] tests/guest/dyncast.sh
+# LATE_LOAD=1: the casts are in a library a C program without Swift opens (a symbol lookup that failed before Swift
+# was loaded is retried); 2: the same after a native call.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)

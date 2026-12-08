@@ -6,7 +6,9 @@
  * (a control: no page is protected). The native arm64 build uses the
  * required per-thread JIT write-protection API.
  * Run with an external timeout; an intermittent signal is a diagnostic
- * failure, not an expected-pass gate result. See tests/README.md. */
+ * failure, not an expected-pass gate result. The rate depends on host load: 0
+ * of 200 serial runs, 76 of 200 with 12 at a time.
+ *   clang -arch x86_64 -O2 -pthread, then codesign with tools/hao.entitlements */
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <pthread.h>

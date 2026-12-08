@@ -1,5 +1,7 @@
 #!/bin/sh
-# Informational fixed-source throughput; optional BEFORE names another hao.
+# Throughput of twenty scalar S/D forms on fixed normal inputs (results equal native arm64; the time is the minimum of
+# REPEATS interleaved runs, with no threshold). Run by hand.
+#   [OUT=dir] [HAO=build/hao] [BEFORE=/abs/older/hao] [N=1000000] [REPEATS=7] tests/guest/fpscalar_stable.sh
 set -eu
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-fpscalar-stable)}

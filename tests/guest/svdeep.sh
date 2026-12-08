@@ -8,6 +8,8 @@
 # the walk kept its type graph and guest ranges per type and walked them on a heap stack, each was refused (or,
 # report-only, passed as found and misread by the native witnesses): "type graph past the walk's bounds"
 # (depth 32, 4096 bytes) or "guest-defined fields past the walk's bound" (depth 16, 32 ranges).
+# PART='optional-xi 1' (guest/svoptionalxi, xfail): Optional<(C??, Int)> uses three pointer inhabitants, the rule for
+# them supports two; strict mode refuses, report-only misreads the nil and faults.
 #   OUT=dir HAO=/abs/build-ts/hao [T=120] tests/guest/svdeep.sh
 set -u
 # A TEST_SWITCHES build answers every enum layout question again without its kept facts (Enum.c) and aborts on a difference.

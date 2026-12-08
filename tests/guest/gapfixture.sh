@@ -1,10 +1,11 @@
 #!/bin/sh
-# Known arm64/x86_64 differences hao does not handle yet, one minimal program each
+# Differences between arm64 and x86_64 macOS, one minimal program each
 # (tests/guest/gap/NAME.c or .m). The program is built for arm64 (the reference, run
 # natively) and arm64e (run under hao with the JIT, with --interp and from an AOT
 # cache); every hao run must print exactly what native arm64 prints. The program's
 # "// build:" line gives extra compiler flags ($SDK is the SDK path). The entries are
-# marked xfail in tests/check.list until the runtime handles the difference.
+# marked xfail in tests/check.list until the runtime handles the difference; then they
+# report XPASS: change the mark to par and keep the name.
 #   OUT=dir HAO=build/hao [T=60] tests/guest/gapfixture.sh NAME    exit 1 on any difference
 set -u
 here=$(cd "$(dirname "$0")" && pwd)

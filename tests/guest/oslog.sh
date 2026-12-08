@@ -1,6 +1,7 @@
 #!/bin/bash
 # os_log records from guest code (src/oslog.c): what `log show` prints for a guest program's own messages,
-# against the same file's arm64 slice run natively.
+# against the same file's arm64 slice run natively. Under heavy parallel load one oslogswift mode can miss its
+# records: run it alone before reading anything into a failure.
 #
 #   oslog       tests/guest/oslog.c + osloghelper.c (a guest dylib: no x86_64 slice): every log type,
 #               public/private/sensitive/plain strings, numbers, objects, precision, value annotations,

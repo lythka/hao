@@ -6,57 +6,14 @@ UUID or instruction address. Compare every behaviour with native ARM execution
 of the same code. Equal ABI carriers do not establish value, ownership,
 callback or concurrency correctness.
 
-## Build
+## Build and test
 
-```sh
-make -j8                      # build/libhao.dylib, build/hao, build/hao-stub
-make B=build/macos-26.0       # macOS 26 deployment target, separate directory
-```
+`make help` lists the targets. Run `make check` for every runtime change; `make test` alone is the quick gate. `make
+B=build/macos-26.0` builds for macOS 26 in its own directory. [tests/README.md](tests/README.md) says what the tests need
+and how to run or add one.
 
-## Tests
-
-Run `make check` for every runtime change: `make test`, then `make
-oracle-asan` and `make test-guest`. `make test` alone is the quick gate. It runs:
-
-- `unit`: instruction decoding, condition mapping, ABI layout, the Mach-O
-  loader and interface-unit parser (under ASan/UBSan), growable maps and option
-  parsing.
-- `oracle`: randomized data-processing, SIMD, memory and block sequences run
-  natively on ARM and through hao, compared state by state, single-precision
-  fused multiply-add on adversarial operands (FPSR flags included), plus
-  16-byte atomicity checks.
-- `aot`: AOT cache trust rules, format checks and the cache policy unit test.
-- `bridgetest`, `async-contract-test`, `legacy-dyld-test`,
-  `indexed-mulhigh-test`: the native bridge table, async provider packaging,
-  legacy dyld fixups and indexed multiply-high.
-- `forktest`, `jitlocktest`: `fork` while other threads hold runtime locks;
-  the code cache and thunk areas under contention.
-- `tools/check_x86.sh`: hao's x86 encoder against the system assembler.
-
-`make test-guest` runs every other test script that runs unattended on a
-development host (`tests/check.list`: the guest, host, Objective-C, tools,
-translate and release tests and `fuzz-smoke`) in parallel, each with a
-timeout and its own temporary output directory, and prints one PASS, FAIL,
-SKIP or XFAIL line per script. It fails on any failure and on any skip that
-`tests/expected-skips.txt` does not list. [tests/README.md](tests/README.md)
-lists every script, what it needs and what it measured.
-
-Further targets:
-
-| Command | Covers |
-|---|---|
-| `make oracle-asan` | the oracle checks with the interpreter, JIT and x86 encoder under ASan and UBSan (in `make check`) |
-| `make fuzz`, `make fuzz-smoke` | parser fuzzing ([tests/fuzz/README.md](tests/fuzz/README.md)) |
-| `python3.14 tools/check_distribution.py` | every tracked file is in `releases/runtime-files.txt` |
-
-The scripts under `tests/guest/`, `tests/host/`, `tests/objc/` and
-`tests/translate/` each describe their usage in their header. Most build an
-ARM64 reference and an ARM64e guest, run the guest under JIT, interpreter and
-AOT, and compare the output with the native run. Without `OUT`, a script
-works in a new `mktemp -d` directory.
-
-A passing runtime suite does not establish that an application or a system
-image works; those are tested on the target system.
+A passing runtime suite does not establish that an application or a system image works; those are tested on the target
+system.
 
 ## Debugging
 
@@ -69,14 +26,9 @@ image works; those are tested on the target system.
   process honours only the engine and printing switches (`HAO_VERBOSE=1`,
   `HAO_INTERP=1`, ...; not `HAO_FLAGS`, so not `-v` either), and a set-ID
   process none.
-- The scripts that use a test switch (`HAO_LIBVAL_USER`, `HAO_SIGRETURN_USER`,
-  `HAO_AOT_LIMIT_KB`, `HAO_BRIDGE_ABORT`, `HAO_NO_JIT_MEMORY`,
-  `HAO_CODE_ALIAS`, `HAO_FORK_NOEXEC`, `HAO_AOT_LIST_DIR`, `HAO_AOT_FREE_MB`, `HAO_CRASH`,
-  `HAO_SWIFT_WALK_FACTS`, `HAO_STRICT`) need a build compiled with
-  `-DHAO_TEST_SWITCHES`; a release build ignores them. `HAO_STRICT=1` turns
-  every report hao continues past (uncertified Swift values, UNKNOWN routes,
-  `HAO_BRIDGE_CHECK` mismatches) into a `hao-strict v1` line and exit status
-  86 (`docs/security-model.md`).
+- The test switches (`test_switches` in `src/aot_policy.c`) need a build compiled with `TEST_SWITCHES=1`; a release build
+  ignores them. `HAO_STRICT=1` turns every report hao continues past (uncertified Swift values, UNKNOWN routes,
+  `HAO_BRIDGE_CHECK` mismatches) into a `hao-strict v1` line and exit status 86 (`docs/security-model.md`).
 - `HAO_BRIDGE_CHECK=1` reports native-boundary mismatches, such as unbalanced
   native frames and results that differ from the signature. `HAO_NX_STATS=1`
   groups, by native caller and guest target, the native-to-guest calls that
@@ -121,14 +73,13 @@ image works; those are tested on the target system.
 
 ## Conventions
 
-- Ad-hoc sign every x86_64 executable you build (`codesign -s - BIN`);
-  unsigned ones can hang in exec.
+`host/repo-rules` (in `make check`) checks the file allowlist, file sizes, sources missing from the build, unlisted tests,
+fixes keyed on a program or image, dead references and commit messages. It cannot check these:
+
+- Ad-hoc sign every x86_64 executable you build by hand (`codesign -s - BIN`); unsigned ones can hang in exec.
 - Put a timeout on every guest run (`timeout -s KILL 60 ...`).
-- Never launch GUI applications, app extensions or XPC services on the
-  development host; they run on the target system.
+- Never launch GUI applications, app extensions or XPC services on the development host; they run on the target system.
 - Never run APFS mutation tools (`newfs_apfs`, `apfs_*`) on the development host.
-- Do not commit Apple binaries, credentials or files over 1 MB. Fixtures are
-  built from source in this repository.
-- Add every new file to `releases/runtime-files.txt`.
-- Commit messages say what changed and why, and end with a `Tested:` line
-  describing the checks that actually ran.
+- Do not commit Apple binaries or credentials. Fixtures are built from source in this repository.
+- The generators of `src/*_gen.inc` are not in this repository; never edit a row by hand.
+- A commit's `Tested:` line names the checks that actually ran.
