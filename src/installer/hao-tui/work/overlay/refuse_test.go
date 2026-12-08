@@ -13,6 +13,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
 // simple is one recipe "r": an edit of usr/lib/a, a new usr/lib/b and a new Library/c on Data.
@@ -502,5 +503,37 @@ func TestPlanIsCheckedWhenRead(t *testing.T) {
 	must(t, err)
 	if s := plan.Step("a"); s == nil || !s.Then || s.Mode != "hook" || plan.Step("b") != nil {
 		t.Errorf("the step is %+v", s)
+	}
+}
+
+// failing cannot set flags.
+type failing struct{ recorder }
+
+func (f *failing) Chflags(at overlay.Place, n vol.Node, flags uint32) error {
+	if flags != 0 {
+		return unix.EPERM
+	}
+	return nil
+}
+
+// A file whose flags cannot be set after it got its name is the new file, and the stop says so.
+func TestAFileInPlaceWithoutItsFlags(t *testing.T) {
+	w := newWorld(t, filepath.Join(t.TempDir(), "w"), "system", "data")
+	simple(w)
+	w.file("r", "usr/lib/b")["flags"] = []any{"restricted"}
+	in, _, done := w.installer(false)
+	defer done()
+	in.Attr = &overlay.Attributes{Privileged: true, Set: &failing{}}
+	_, err := in.Install(context.Background(), nil, "r")
+	var stop *work.Stop
+	if !errors.As(err, &stop) || stop.What != "installing r stopped at usr/lib/b" || !strings.Contains(stop.Why, "its flags could not be set") ||
+		stop.Left != "1 of 3 files of r are in place, each complete; usr/lib/b is the new file too, without all of its flags; every one after it is as it was" {
+		t.Fatalf("the stop is %#v", stop)
+	}
+	if data, _ := os.ReadFile(filepath.Join(w.roots["system"], "usr/lib/b")); string(data) != "new b" {
+		t.Errorf("the file is %q", data)
+	}
+	if _, err := os.Lstat(filepath.Join(w.roots["data"], "Library/c")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a file after it was installed")
 	}
 }

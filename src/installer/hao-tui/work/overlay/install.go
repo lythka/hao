@@ -90,10 +90,15 @@ func (r *run) stop(why string, err error) error {
 		what = fmt.Sprintf("installing %s stopped at %s", r.step.Name, r.at)
 		why = strings.TrimPrefix(why, r.at+": ")
 	}
-	if r.wrote > 0 || r.started() {
+	if r.wrote > 0 || r.started() || errors.As(err, new(inPlace)) {
 		left = fmt.Sprintf("%d of %d files of %s are in place, each complete; every other one is as it was", r.wrote, total, r.step.Name)
 		if r.at != "" {
 			left = fmt.Sprintf("%d of %d files of %s are in place, each complete; %s and every one after it is as it was", r.wrote, total, r.step.Name, r.at)
+		}
+		var placed inPlace
+		if errors.As(err, &placed) {
+			left = fmt.Sprintf("%d of %d files of %s are in place, each complete; %s is the new file too, without all of its flags; every one after it is as it was",
+				r.wrote, total, r.step.Name, r.at)
 		}
 		folders := 0
 		for _, made := range r.made {
@@ -106,6 +111,11 @@ func (r *run) stop(why string, err error) error {
 	return &work.Stop{What: what, Why: why, Left: left, Err: err,
 		Do: []string{"build the image again from its start: a recipe's files go onto the system the recipes before it left"}}
 }
+
+// inPlace is a failure after a file got its name: the place holds the new file.
+type inPlace struct{ error }
+
+func (e inPlace) Unwrap() error { return e.error }
 
 // started reports whether this run has changed a volume.
 func (r *run) started() bool {
@@ -828,10 +838,10 @@ func (r *run) file(f File) (entry FileRecord, err error) {
 	}
 	// from here the new file is in its place
 	if err := r.attr.setFlags(Place{f.Volume, f.Path}, target, late); err != nil {
-		return fail(fmt.Errorf("the new file is in place without its flags: %w", err))
+		return fail(inPlace{err})
 	}
 	if now, err := target.Lstat(); err != nil || now.Ino != written.Ino || now.Dev != written.Dev {
-		return fail(errors.New("the new file is in place, and something else replaced it at once"))
+		return fail(inPlace{errors.New("something else replaced the new file at once")})
 	}
 	if r.fault != nil {
 		if err := r.fault("made", f.Path); err != nil {
