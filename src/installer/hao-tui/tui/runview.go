@@ -214,9 +214,10 @@ func (r *run) leftPanels(m *UI, on *look, w, h int) ([]string, []place) {
 	}
 	head, b := r.explain(m, on, get, ks, inStack, inner)
 	lines, cut := b.fit(room - 2 - 2)
-	if cut { // the row that says so, and a blank one over it, are counted
-		lines, _ = b.fit(room - 2 - 2 - 2)
-		lines = append(lines, "", on.s.Muted.Render("enter shows all of it"))
+	if cut { // the row that says so, and a blank one over it, are counted; it is not said over nothing
+		if short, _ := b.fit(room - 2 - 2 - 2); len(short) > 0 {
+			lines = append(short, "", on.s.Muted.Render("enter shows all of it"))
+		}
 	}
 	say := l.s.Panel("", "", append([]string{head, ""}, lines...), w, room)
 	if len(top) > 0 {
