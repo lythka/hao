@@ -27,6 +27,7 @@ void hao_log_line(const char *fmt, ...)
 }
 bool hao_aot_generation(uint8_t out[16]) { memset(out, 0, 16); return true; }
 int hao_aot_current_dirs(hao_aot_dir *dirs) { (void)dirs; return 0; }
+int hao_swmd_region_dirs(hao_aot_dir *dirs) { (void)dirs; return 0; }   /* no region file: the cache's own region */
 int hao_aot_open_trusted(const hao_aot_dir *d, const char *name, struct stat *st, char *why, size_t n)
 {
     (void)d; (void)name; (void)st; (void)why; (void)n;
