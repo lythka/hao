@@ -51,6 +51,9 @@ type Result struct {
 // spec says (ENTITLEMENTS is the file sign.entitlements_from names), and every byte that differs is accounted for by
 // the edit whose place it is in, or by the signature.
 func FromSpec(ctx context.Context, recipe string, spec *Spec, input, entitlements []byte, attr Attributes) (*Result, error) {
+	if spec.Format == 2 && spec.Kind != patch.KindBytes && spec.Kind != patch.KindDoc {
+		return nil, fmt.Errorf("%s is a %s change: its own program makes it, not an edit of bytes or keys", spec.Path, spec.Kind)
+	}
 	edited, places, err := spec.Resolve(input)
 	if err != nil {
 		return nil, err

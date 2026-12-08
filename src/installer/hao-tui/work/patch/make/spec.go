@@ -40,7 +40,7 @@ type Spec struct {
 // Made is a result recorded in a format 2 file.
 type Made struct {
 	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
+	Size   int64  `json:"size,omitempty"` // 0: not recorded
 }
 
 // Edit is one edit, in today's words.
@@ -257,6 +257,9 @@ func (s *Spec) Check() error {
 			if e.Find != "" || e.Fn != "" || e.Resolved != nil || e.At != nil || e.Base != "" || e.Section != "" {
 				err = errors.New("an op takes op, args and arg_reasons")
 			}
+			if err == nil {
+				err = e.checkArgReasons()
+			}
 		default:
 			err = errors.New("kind must be one of literal, matcher, op")
 		}
@@ -269,6 +272,46 @@ func (s *Spec) Check() error {
 	}
 	if bad != nil {
 		return fmt.Errorf("invalid spec: %s", strings.Join(bad, "; "))
+	}
+	return nil
+}
+
+// checkArgReasons holds a plist.set of a list of boot arguments to a reason for each argument, exactly as written;
+// no other edit carries arg_reasons.
+func (e *Edit) checkArgReasons() error {
+	var a struct {
+		Key   []any `json:"key"`
+		Value any   `json:"value"`
+	}
+	_ = json.Unmarshal(e.Args, &a)
+	listed := e.Op == "plist.set" && len(a.Key) > 0 && a.Key[len(a.Key)-1] == "boot-args"
+	if !listed {
+		if e.ArgReasons != nil {
+			return errors.New("arg_reasons only goes with a plist.set of boot-args")
+		}
+		return nil
+	}
+	value, is := a.Value.(string)
+	if !is {
+		return errors.New("plist.set: boot-args must be a string")
+	}
+	if e.ArgReasons == nil {
+		return errors.New("arg_reasons is required: {ARGUMENT: REASON} for each argument of boot-args")
+	}
+	seen := map[string]bool{}
+	for _, token := range strings.Fields(value) {
+		if seen[token] {
+			return errors.New("boot-args repeats an argument")
+		}
+		seen[token] = true
+		if strings.TrimSpace(e.ArgReasons[token]) == "" {
+			return fmt.Errorf("arg_reasons has no reason for %s", token)
+		}
+	}
+	for token := range e.ArgReasons {
+		if !seen[token] {
+			return fmt.Errorf("arg_reasons names %s, which is not an argument", token)
+		}
 	}
 	return nil
 }
@@ -544,6 +587,14 @@ func (s *Spec) Changes() ([]patch.Change, error) {
 		if len(a.Keys) == 1 { // format 1's opencore.set: one dotted key with a value
 			for _, part := range strings.Split(a.Keys[0], ".") {
 				a.Key = append(a.Key, part)
+			}
+		}
+		if a.Entry != nil && len(a.Bundles) == 1 {
+			// Format 1 writes the bundle's own path into its entry too; the change takes it from the bundle.
+			var entry map[string]any
+			if json.Unmarshal(a.Entry, &entry) == nil && entry["BundlePath"] == a.Bundles[0] {
+				delete(entry, "BundlePath")
+				a.Entry, _ = json.Marshal(entry)
 			}
 		}
 		c.Key, c.Value, c.After, c.Text, c.UnlessPresent = a.Key, a.Value, a.After, a.Text, a.UnlessPresent

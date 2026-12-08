@@ -570,6 +570,21 @@ func TestHostileOperations(t *testing.T) {
 	}
 }
 
+func TestSpliceMayReplaceAFileItDoesNotRead(t *testing.T) {
+	raw := ops(copyOp(0, 10, 50))
+	e := Entry{Recipe: "r", Path: "usr/lib/cut.dylib", Input: sum(srcA), Kind: KindSplice, Sources: []SourceRef{ref("system/cache", srcB)},
+		Output: Output{Size: 50, SHA256: sum(srcB[10:60]), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
+		Groups: []Group{{ID: "cut", Reason: "cut out of the cache", Pieces: 1, Copied: 50}}, Copied: 50, Holds: Ours, Body: &Body{Size: int64(len(raw))}}
+	p, err := one(t, e, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if _, err := p.Apply(context.Background(), Memory{"system/cache": srcB}, &out); err != nil || !bytes.Equal(out.Bytes(), srcB[10:60]) {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestIndexIsACopy(t *testing.T) {
 	e, raw, _ := splice()
 	p, _ := open(t, assemble(Index{Scope: ScopeLocal, Patches: []Entry{e}}, [][]byte{deflate(raw)}, false))

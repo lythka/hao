@@ -33,7 +33,7 @@ const (
 
 func main() {
 	root := &cobra.Command{Use: "hao-patch", Short: "make, list, explain and apply hao's patches", SilenceUsage: true, SilenceErrors: true}
-	root.AddCommand(fromSpec(), makeCmd(), list(), explain(), apply(), convert(), chain())
+	root.AddCommand(fromSpec(), fromChain(), makeCmd(), packCmd(), list(), explain(), apply(), convert(), chain())
 	if err := root.ExecuteContext(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "hao-patch:", text(err))
 		var refused *mk.Refused
@@ -112,6 +112,8 @@ func writePack(b *mk.Builder, path string) (string, int64, error) {
 	}
 	return sum, size, os.Rename(tmp.Name(), path)
 }
+
+func bytesReader(b []byte) io.Reader { return strings.NewReader(string(b)) }
 
 func dirOf(path string) string {
 	if i := strings.LastIndexByte(path, '/'); i >= 0 {

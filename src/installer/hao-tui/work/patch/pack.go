@@ -70,7 +70,11 @@ const (
 	ScopeLocal   = "local"   // made and used on one Mac, or in tests
 )
 
-// InputName is the source that is the file a patch replaces.
+// InputName is the source that is the file a patch replaces: the file that is at the entry's path when the patch is
+// applied. Every other source has a name the maker chose and the caller's Source knows; a name is a plain relative
+// path and this package gives it no meaning. The maker's tools use "kit/..." for a file of hao's release kit,
+// "system/..." for another file of the system being built as it is at that moment, and "layer/KIND/..." for a file of
+// a layer (apple, tahoe, oclp, ventura) as it was before any recipe.
 const InputName = "input"
 
 // Index is what a pack says about itself.
@@ -385,7 +389,9 @@ func (e *Entry) Check() error {
 			return fmt.Errorf("a bytes patch reads its input and nothing else, and accounts for every byte")
 		}
 	case KindSplice:
-		if len(e.Sources) == 0 || !whole || (e.Input != "") != input {
+		// A splice may replace a file it does not read (a library cut out of a cache): its input then only says
+		// which file it follows.
+		if len(e.Sources) == 0 || !whole {
 			return fmt.Errorf("a splice reads at least one source and accounts for every byte")
 		}
 	case KindDoc:
