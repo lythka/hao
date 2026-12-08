@@ -3,18 +3,20 @@ package tui
 import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
 )
 
-// netbootPage installs over a cable: this Mac serves the installer and the MacBook Pro starts from it.
+// netbootPage installs over a cable: this Mac serves the installer and the MacBook Pro starts from it. At the left what is
+// installed, at the right the cable and the steps.
 type netbootPage struct {
 	cables  []engine.Link
 	loading bool
 	reads   int
 	err     error
-	image   int // which image is offered: 0 is the installation files, then the images that fit
+	rows    picker // the installation files, then the images that fit
+	moved   bool   // the person chose: what hao chose first does not come back
 }
 
 type cablesMsg struct {
@@ -63,17 +65,47 @@ func (p *netbootPage) offers(m *UI) []*engine.Image {
 // netbootMac is the only Mac NetBoot has been made for.
 const netbootMac = "MacBookPro9,2"
 
-func (p *netbootPage) offer(m *UI) *engine.Image {
-	all := p.offers(m)
-	return all[p.image%len(all)]
+const filesRow = "files"
+
+// preselect lists what can be installed again, and chooses the first image for the Mac hao is set up for until the person
+// chooses.
+func (p *netbootPage) preselect(m *UI) {
+	rows := []choice{{id: filesRow, name: "The installation files", value: "built there", quiet: true}}
+	first := ""
+	for _, im := range p.offers(m)[1:] {
+		rows = append(rows, choice{id: im.Path, name: im.Name, value: engine.HumanSize(im.Bytes), quiet: true})
+		if first == "" && im.Model == m.o.For {
+			first = im.Path
+		}
+	}
+	p.rows.set(rows)
+	if !p.moved && first != "" {
+		p.rows.to(first)
+	}
 }
+
+// offer is what is chosen: nil is the installation files.
+func (p *netbootPage) offer(m *UI) *engine.Image {
+	for _, im := range p.offers(m)[1:] {
+		if im.Path == p.rows.id() {
+			return im
+		}
+	}
+	return nil
+}
+
+func (p *netbootPage) ready() bool { return p.live() != nil && !p.loading }
 
 func (p *netbootPage) key(m *UI, k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "r":
 		return p.read(m)
-	case "i":
-		p.image = (p.image + 1) % len(p.offers(m))
+	case "up", "k":
+		p.rows.move(-1)
+		p.moved = true
+	case "down", "j":
+		p.rows.move(1)
+		p.moved = true
 	case "enter":
 		if c := p.live(); c != nil && !p.loading {
 			return m.begin(m.o.NetBoot.Serve(*c, p.offer(m)), pageNetBoot)
@@ -82,18 +114,21 @@ func (p *netbootPage) key(m *UI, k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (p *netbootPage) keys(m *UI) []key.Binding {
-	var out []key.Binding
-	if p.live() != nil && !p.loading {
+func (p *netbootPage) keys(*UI) []key.Binding {
+	out := []key.Binding{dialog.Key("↑↓", "move", "up", "down")}
+	if p.ready() {
 		out = append(out, dialog.Key("enter", "start NetBoot"))
 	}
-	if len(p.offers(m)) > 1 {
-		out = append(out, dialog.Key("i", "other image"))
-	}
-	return append(out, dialog.Key("r", "look again"))
+	return append(out, dialog.Key("r", "look for the cable again"))
 }
 
 func (p *netbootPage) view(m *UI, h int) []string {
+	out, _ := p.draw(m, h)
+	return out
+}
+
+// draw is the page in H rows, and where its rows can be clicked.
+func (p *netbootPage) draw(m *UI, h int) ([]string, []hit) {
 	s, lay, on := m.look.s, m.lay, surface(&m.look)
 	cable, state, how := "None found", engine.Fail, "connect the two Macs, then press r"
 	switch c := p.live(); {
@@ -104,23 +139,26 @@ func (p *netbootPage) view(m *UI, h int) []string {
 	case c != nil:
 		cable, state, how = c.Port, engine.OK, "connected"
 	}
-	what, note := "The installation files", "macOS is put together on the MacBook Pro"
-	if im := p.offer(m); im != nil {
-		what, note = im.Name, engine.HumanSize(im.Bytes)
+	title, note := s.Title.Render("Install over an Ethernet cable"), s.Muted.Render("for "+netbootMac+"   ")+s.Mark(engine.Warn)+s.Base.Render(" not tested on hardware yet")
+	head := []string{title + "   " + note, ""}
+	if ansi.StringWidth(head[0]) > lay.w { // the note goes under the title, in place of the blank row
+		head = []string{title, note}
 	}
-	head := []string{s.Title.Render("Install over an Ethernet cable") + s.Muted.Render("   "+netbootMac+"   ") + s.Warning.Render("not tested on hardware yet"), ""}
-	var facts []string
-	if lay.w >= pairFrom {
-		ws := style.Ratio(lay.w, gutter, 1, 1)
-		facts = s.Columns(gutter, ws, s.Tile("Cable", cable, how, on.s.Mark(state), ws[0]), s.Tile("Installs", what, note, "", ws[1]))
-	} else {
-		facts = s.Panel("", "", style.Grid([][]string{{"Cable", on.s.Mark(state) + " " + cable + on.s.Muted.Render("  "+how)}, {"Installs", what + on.s.Muted.Render("  "+note)}}, lay.w-4, on.s.Muted.PaddingRight(3), on.s.Base), lay.w, 0)
+	w := lay.left
+	if lay.right == 0 {
+		w = lay.w
 	}
-	steps := s.Panel("", "", steps(on, []string{"Connect the two Macs with an Ethernet cable", "Press enter here and give your password",
-		"Restart the MacBook Pro and hold N until a globe appears", "Compare the six digits on both Macs", "Choose the disk on the MacBook Pro"}, min(lay.w-4, prose)), lay.w, 0)
-	out := append(append(append(head, facts...), ""), steps...)
-	if p.live() != nil && !p.loading && len(out)+2 <= h {
-		out = append(out, "", s.Action.Render(" enter ")+s.Title.Render("  Start NetBoot"))
+	list := s.Panel("What it installs", "", p.rows.view(on.s, w-4, len(p.rows.rows), !m.inMenu), w, 0)
+	hits := pickerHits(&p.rows, 0, len(head)+2, w)
+	aw := lay.about()
+	right := s.Panel("", "", []string{on.s.Muted.Render("Cable   ") + on.s.Mark(state) + on.s.Base.Render(" "+cable) + on.s.Muted.Render("  "+how)}, aw, 0)
+	if m.o.For != "" && m.o.For != netbootMac {
+		right = append(right, "", s.Mark(engine.Warn)+s.Base.Render(" NetBoot is made for "+netbootMac+" only, not "+m.o.For))
 	}
-	return out
+	right = append(append(right, ""), s.Panel("", "", steps(on, []string{"Connect the two Macs with an Ethernet cable", "Press enter here and give your password",
+		"Restart the MacBook Pro and hold N until a globe appears", "Compare the six digits on both Macs", "Choose the disk on the MacBook Pro"}, min(aw-4, prose)), aw, 0)...)
+	if p.ready() {
+		right = append(right, "", s.Action.Render(" enter ")+s.Title.Render("  Start NetBoot"))
+	}
+	return append(head, beside(lay, list, right, h-len(head))...), hits
 }

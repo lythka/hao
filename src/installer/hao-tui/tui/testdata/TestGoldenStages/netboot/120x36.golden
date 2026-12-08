@@ -1,10 +1,15 @@
- hao  macOS 27 for Intel Macs                                                  macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                    
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ Install over an Ethernet cable   MacBookPro9,2   not tested on hardware yet                    
+                       │ Install over an Ethernet cable   for MacBookPro9,2   ! not tested on hardware yet              
   Make installer       │                                                                                                
   Images               │                                                                                                
-▌ NetBoot              │   Cable                    ✓ Ethernet  connected                                               
-                       │   Installs                 The installation files  macOS is put together on the MacBook Pro    
+▌ NetBoot              │   What it installs                                                                             
+                       │   ▌ The installation files                                                      built there    
+  Configure            │     one                                                                             39.2 GB    
+  Update               │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   Cable   ✓ Ethernet  connected                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
@@ -23,14 +28,9 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
+ Release               │                                                                                                
  v0.0.1                │                                                                                                
- stable                │                                                                                                
- enter start NetBoot  •  i other image  •  r look again  •  tab next pane  •  q quit  •  ? keys                         
+ signed                │                                                                                                
+                       │                                                                                                
+ ■■■■ hao              │                                                                                                
+ ↑↓ move     tab menu         enter start NetBoot                                                               ? keys  

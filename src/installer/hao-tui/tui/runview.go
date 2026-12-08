@@ -272,5 +272,5 @@ func stopOf(err error) *work.Stop {
 		return st
 	}
 	text, _, _ := strings.Cut(err.Error(), "\n")
-	return &work.Stop{What: "hao could not finish", Why: text, Do: []string{"press l to read the log", "make a report from the command list (ctrl+k) and send it to us"}, Err: err}
+	return &work.Stop{What: "hao could not finish", Why: text, Do: []string{"press l to read the log", "make a report in Update and send it to us"}, Err: err}
 }

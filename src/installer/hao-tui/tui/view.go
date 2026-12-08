@@ -68,9 +68,9 @@ func (m *UI) render() (string, *tea.Cursor) {
 			rows = append(rows, "  "+r)
 		}
 	}
-	foot := s.Info.Render(" " + ansi.Truncate(m.notice, m.w-2, s.Glyphs.Ellipsis))
+	foot := s.Base.Render(" " + ansi.Truncate(m.notice, m.w-2, s.Glyphs.Ellipsis))
 	if m.notice == "" {
-		foot = " " + dialog.Keys(s, m.footKeys(), m.w-2)
+		foot = " " + footRow(s, m.footKeys(), m.w-2)
 	}
 	if m.dialog.Top() != nil {
 		foot = ""
@@ -85,65 +85,84 @@ func (m *UI) render() (string, *tea.Cursor) {
 	return m.dialog.Draw(s.Ground(strings.Join(rows, "\n"), m.w, m.h, s.Tokens.BG), s, m.w, m.h)
 }
 
-// header is the app's name and this Mac. While a job runs behind another page it says how far that is.
+// header is the app's name, the pages when the menu is not a column of its own, and the release. While a job runs behind
+// another page it says how far that is instead.
 func (m *UI) header() string {
 	s := m.look.s
 	name := " " + smallName(&m.look)
-	right := m.o.Mac
-	if m.run.running() && m.run.page != m.page {
-		right = strings.Join([]string{m.run.task.Plan.Title, percent(m.run.board.Fraction()), m.run.time(m)}, "   ")
+	if !m.lay.side {
+		name += " "
+		for i := range pageNames {
+			name += " " + m.tab(page(i))
+		}
 	}
+	right := []string{m.o.Version} // the release is said once: at the menu's foot, or here when the menu is in the header
 	if m.lay.side {
-		name += s.Muted.Render("  macOS 27 for Intel Macs")
-	} else {
-		name += "  "
-		for i, n := range pageNames {
-			name += " " + m.tab(page(i)).Render(" "+n+" ")
-		}
-		if right == m.o.Mac {
-			right = m.o.Version
-		}
+		right = []string{""}
 	}
 	if m.o.Note != "" {
-		name += s.Muted.Render("  ·  ") + s.Warning.Render(m.o.Note)
+		right = append([]string{strings.TrimSpace(m.o.Note + "   " + right[0])}, right...)
 	}
-	return spread(name, s.Muted.Render(right+" "), m.w)
+	if m.run.running() && m.run.page != m.page {
+		right = []string{strings.Join([]string{m.run.task.Plan.Title, percent(m.run.board.Fraction()), m.run.time(m)}, "   ")}
+	}
+	for _, r := range right {
+		if row := spread(name, s.Muted.Render(r+" "), m.w); row != name {
+			return row
+		}
+	}
+	return name
 }
 
-// tab is how a page's name looks in a narrow window's header.
-func (m *UI) tab(p page) lipgloss.Style {
+// tab is a page's name in a narrow window's header: the open one bright, and filled while the menu has the keys.
+func (m *UI) tab(p page) string {
+	s, n := m.look.s, " "+pageNames[p]+" "
 	switch {
 	case p == m.page && m.inMenu:
-		return m.look.s.Action
-	case p == m.page:
-		return m.look.s.Selected
+		return s.Selected.Render(n)
+	case p == m.page: // underlined too: without colour, bold alone is easy to miss
+		return s.Title.Underline(true).Render(n)
 	}
-	return m.look.s.Muted
+	return s.Muted.Render(n)
 }
 
-// menu is the three pages, and the release at its foot. Its marker glides to the page that is open, and the page's row is
-// filled while the menu has the keys.
+// menuRow is the row of page P in the menu, from its top: the last two are apart from the first three.
+func menuRow(p page) int {
+	if p >= pageConfigure {
+		return 1 + int(p) + 1
+	}
+	return 1 + int(p)
+}
+
+// menu is the pages. Its marker glides to the page that is open, and the page's row is filled while the menu has the keys.
 func (m *UI) menu(h int) []string {
 	s := m.look.s
 	at := int(m.marker.pos + 0.5)
-	out := []string{""}
+	out := make([]string, max(h, menuRow(pageUpdate)+1))
 	for i, n := range pageNames {
+		p := page(i)
 		st, mark := s.Muted, " "
-		if page(i) == m.page {
+		if p == m.page {
 			if st = s.Title; m.inMenu {
 				st = s.Selected
 			}
 		}
-		if i == at {
+		if menuRow(p)-1 == at {
 			mark = s.Focus.Render(s.Glyphs.Focus)
 		}
-		out = append(out, mark+st.Render(cell(s.Glyphs, " "+n, menuW-1, false)))
+		out[menuRow(p)] = mark + st.Render(cell(s.Glyphs, " "+n, menuW-1, false))
 	}
-	foot := []string{s.Base.Render(" " + m.o.Version), s.Muted.Render(" " + m.o.Channel)}
-	for len(out)+len(foot) < h {
-		out = append(out, "")
+	// at the foot the release, whether it is signed, and the four sources' mark with the theme's name
+	signed := "not signed"
+	if m.o.Tools.Signed() {
+		signed = "signed"
 	}
-	return append(out, foot...)
+	foot := []string{s.Muted.Render(" Release"), s.Base.Render(" " + m.o.Version), s.Muted.Render(" " + signed), "",
+		" " + rule(&m.look, 4, 1, "■") + s.Muted.Render(" "+m.look.theme.Name)}
+	if h-len(foot) > menuRow(pageUpdate) {
+		copy(out[h-len(foot):], foot)
+	}
+	return out[:h]
 }
 
 // body is the open page: its job while there is one.
@@ -153,7 +172,7 @@ func (m *UI) body() []string {
 		r = nil
 	}
 	if m.page == pageMake && (r == nil || r.installer()) {
-		head := []string{m.make.rail(m, m.lay.w), ""}
+		head := append(m.firstBand(), m.make.rail(m, m.lay.w), "")
 		if r != nil {
 			return append(head, r.view(m, m.lay.h-len(head))...)
 		}
@@ -164,8 +183,24 @@ func (m *UI) body() []string {
 		return r.view(m, m.lay.h)
 	case m.page == pageImages:
 		return m.images.view(m, m.lay.h)
+	case m.page == pageConfigure:
+		return m.configure.view(m, m.lay.h)
+	case m.page == pageUpdate:
+		return m.updates.view(m, m.lay.h)
 	}
 	return m.netboot.view(m, m.lay.h)
+}
+
+// firstBand is the band over the first question, in the rows the question and its panel leave.
+func (m *UI) firstBand() []string {
+	if m.page != pageMake || m.run != nil || m.make.stage != stageMac || m.lay.w <= 0 {
+		return nil
+	}
+	natural := m.make.view(m, 1000)
+	for len(natural) > 0 && strings.TrimSpace(ansi.Strip(natural[len(natural)-1])) == "" {
+		natural = natural[:len(natural)-1]
+	}
+	return m.band(m.lay.h - 2 - len(natural) - 1)
 }
 
 // slate is the screen of a window that is too small: what to do, and what ctrl+c does.

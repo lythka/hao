@@ -39,10 +39,13 @@ type fake struct {
 	images   []engine.Image
 	noCable  bool
 	saved    chan Prefs
+	builtFor string
+	newer    *Newer // nil: asking fails
+	asked2   chan struct{}
 }
 
 func newFake() *fake {
-	f := &fake{saved: make(chan Prefs, 10), mac: engine.FakeMac(), data: engine.Data{Statement: statement, Models: map[string]string{"MacBookPro9,2": "MacBook Pro (13-inch, Mid 2012)"}}}
+	f := &fake{saved: make(chan Prefs, 10), newer: &Newer{}, mac: engine.FakeMac(), data: engine.Data{Statement: statement, Models: map[string]string{"MacBookPro9,2": "MacBook Pro (13-inch, Mid 2012)"}}}
 	f.release = &engine.Release{Version: "v0.0.1", ProvenModels: []string{"MacBookPro9,2"},
 		Downloads: []engine.Download{{Row: "ipsw_27_0", Name: "Restore.ipsw", Size: 25_595_954_706}, {Row: "installer", Name: "InstallAssistant.pkg", Size: 18_388_869_343}}}
 	for _, row := range []string{"golden_gate_userspace", "darwin27_kernel", "tahoe_kmutil", "oclp_hardware", "hao_runtime", "live_text_framework"} {
@@ -65,7 +68,7 @@ func newFake() *fake {
 }
 
 func (f *fake) Offer() Offer {
-	return Offer{Minimum: 60 * engine.GB, Sources: engine.OriginBytes(f.release)}
+	return Offer{Minimum: 60 * engine.GB, Sources: engine.OriginBytes(f.release), Need: 72e9, Minutes: 25}
 }
 
 func (f *fake) Drivers(model string) []engine.Check {
@@ -170,9 +173,12 @@ func (f *fake) small(title string) Task {
 }
 
 func (f *fake) List(context.Context) ([]engine.Image, error) { return f.images, nil }
-func (f *fake) Suggest([]engine.Image) string                { return "standard-2" }
-func (f *fake) Build(name string) Task                       { return f.small("Building " + name) }
-func (f *fake) Delete(im engine.Image) Task                  { return f.small("Deleting " + im.Name) }
+func (f *fake) Suggest([]engine.Image, engine.Choice) string { return "standard-2" }
+func (f *fake) Build(name string, mac engine.Choice) Task {
+	f.builtFor = mac.Model
+	return f.small("Building " + name)
+}
+func (f *fake) Delete(im engine.Image) Task { return f.small("Deleting " + im.Name) }
 func (f *fake) Cables(context.Context) ([]engine.Link, error) {
 	return []engine.Link{{Port: "Ethernet", Device: "en7", Active: !f.noCable}}, nil
 }
@@ -199,6 +205,24 @@ func (fakeTools) About() string    { return "## Proven on\n\n- MacBook Pro\n" }
 func (fakeTools) Licences() string { return strings.Repeat("A licence.\n", 200) }
 func (t fakeTools) Verify() Task   { return t.small("Verifying the release") }
 func (t fakeTools) Report() Task   { return t.small("Making a report") }
+func (fakeTools) Signed() bool     { return true }
+func (t fakeTools) Newer(ctx context.Context) (Newer, error) {
+	if t.asked2 != nil {
+		select {
+		case <-t.asked2:
+		case <-ctx.Done():
+			return Newer{}, ctx.Err()
+		}
+	}
+	if t.newer == nil {
+		return Newer{}, &work.Stop{What: "hao could not ask for a newer release", Why: "the server did not answer"}
+	}
+	return *t.newer, nil
+}
+func (t fakeTools) Update(n Newer) Task { return t.small("Updating to " + n.Version) }
+func (fakeTools) Kept(context.Context) ([]Place, error) {
+	return []Place{{What: "Downloads", Path: "~/Library/Caches/hao", Bytes: 44e9, Free: 812e9}, {What: "Images", Path: "/images", Free: 812e9}}, nil
+}
 
 // app runs the model as Bubble Tea would: commands in goroutines, messages one at a time. Ticks are counted, not waited for.
 type app struct {
@@ -215,7 +239,7 @@ type app struct {
 var noon = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
 func options(f *fake) Options {
-	return Options{Installer: f, Images: f, NetBoot: f, Tools: fakeTools{f}, Version: "v0.0.1", Channel: "stable", Mac: "macOS 27.2 · Apple silicon · 812 GB free", Theme: theme.Default(), Glyphs: style.TierUnicode, NoColor: true,
+	return Options{Installer: f, Images: f, NetBoot: f, Tools: fakeTools{f}, Version: "v0.0.1", Channel: "stable", This: engine.ThisMac{MacOS: "27.2", FreeBytes: 812e9}, Theme: theme.Default(), Glyphs: style.TierUnicode, NoColor: true,
 		Save: func(p Prefs) error { f.saved <- p; return nil }, Now: func() time.Time { return noon }}
 }
 

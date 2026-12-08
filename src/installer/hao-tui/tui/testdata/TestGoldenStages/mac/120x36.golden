@@ -1,36 +1,36 @@
- hao  macOS 27 for Intel Macs                                                  macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                    
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ▸ Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                 
-▌ Make installer       │                                                                                                
-  Images               │ Which Mac will run macOS 27?                                                                   
-  NetBoot              │ ▌ MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                                      
+                       │ ██                                                                                             
+▌ Make installer       │ ██▀▀▀▀▄▄  ▀▀▀▀▀▀▄▄  ▄▄▀▀▀▀▄▄    ■ Golden Gate   ■ Tahoe   ■ OCLP   ■ hao                       
+  Images               │ ██    ██  ▄▄▀▀▀▀██  ██    ██                                                                   
+  NetBoot              │ ▀▀    ▀▀  ▀▀▀▀▀▀▀▀    ▀▀▀▀       enter   Make the USB installer   about 25 minutes             
+                       │ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                                   
+  Configure            │                                                                                                
+  Update               │                                                                                                
+                       │   This Mac                                        Release                                      
+                       │   macOS 27.2 · Apple silicon                      v0.0.1                                       
+                       │   ✓ needs 72.0 of 812.0 GB free                   ✓ signed                                     
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   Image                                           Time                                         
+                       │   MacBookPro9,2 · tested                          about 25 min                                 
+                       │   ! graphics, Wi-Fi; none for audio               after 44.0 GB of downloads                   
+                       │                                                                                                
+                       │                                                                                                
+                       │ ▸ Mac    ○ Drive    ○ Plan    ○ Make    ○ Done                                                 
+                       │                                                                                                
+                       │ Which Mac will run macOS 27?                                                                   
+                       │ ▌ MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                                      
                        │   Another Intel Mac, by its Model Identifier  not tested                                       
                        │                                                                                                
                        │                                                                                                
                        │   MacBook Pro (13-inch, Mid 2012)                                             MacBookPro9,2    
                        │                                                                                                
                        │   Drivers                                                                                      
-                       │   ✓ Graphics    Intel Ivy Bridge                                                               
-                       │   ✓ Wi-Fi                                                                                      
-                       │   ✗ Audio       not supported                                                                  
+ Release               │   ✓ Graphics    Intel Ivy Bridge                                                               
+ v0.0.1                │   ✓ Wi-Fi                                                                                      
+ signed                │   ✗ Audio       not supported                                                                  
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
- v0.0.1                │                                                                                                
- stable                │                                                                                                
- ↑↓ move  •  enter choose  •  tab next pane  •  q quit  •  ? keys                                                       
+ ■■■■ hao              │                                                                                                
+ ↑↓ move     tab menu         enter choose                                                                      ? keys  

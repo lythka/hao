@@ -1,11 +1,15 @@
- hao    Make installer   Images   NetBoot                                v0.0.1 
+ hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  Install over an Ethernet cable   MacBookPro9,2   not tested on hardware yet   
+  Install over an Ethernet cable                                                
+  for MacBookPro9,2   ! not tested on hardware yet                              
+                                                                                
+    What it installs                                                            
+    ▌ The installation files                                     built there    
+      one                                                            39.2 GB    
                                                                                 
                                                                                 
-    Cable      ✓ Ethernet  connected                                            
-    Installs   The installation files  macOS is put together on the MacBook     
-               Pro                                                              
+                                                                                
+    Cable   ✓ Ethernet  connected                                               
                                                                                 
                                                                                 
                                                                                 
@@ -17,8 +21,4 @@
                                                                                 
                                                                                 
    enter   Start NetBoot                                                        
-                                                                                
-                                                                                
-                                                                                
-                                                                                
- enter start NetBoot  •  i other image  •  r look again  •  ? keys              
+ ↑↓  tab  enter start NetBoot                                           ? keys  

@@ -1,11 +1,12 @@
- hao  macOS 27 for Intel Macs                                                  macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                    
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac  MacBookPro9,2 ━━━━━━ ▸ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                  
+                       │ ✓ Mac  MacBookPro9,2    ▸ Drive    ○ Plan    ○ Make    ○ Done                                  
 ▌ Make installer       │                                                                                                
   Images               │ Which USB drive?                                                                               
   NetBoot              │ At least 60 GB. It is erased.                                                                  
                        │                                                                                                
-                       │ Plug one in, then press r.                                                                     
+  Configure            │ Plug one in, then press r.                                                                     
+  Update               │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
@@ -27,10 +28,9 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
+ Release               │                                                                                                
  v0.0.1                │                                                                                                
- stable                │                                                                                                
- r look again  •  esc back  •  tab next pane  •  q quit  •  ? keys                                                      
+ signed                │                                                                                                
+                       │                                                                                                
+ ■■■■ hao              │                                                                                                
+             tab menu                                                          esc back                         ? keys  

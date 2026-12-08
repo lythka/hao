@@ -1,4 +1,4 @@
- hao    Make installer   Images   NetBoot                                v0.0.1 
+ hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                                                                                 
                                                                                 
@@ -7,9 +7,9 @@
      │                                                                    │     
      │  Keys                                                              │     
      │                                                                    │     
-     │  ↑↓    move      tab    next pane                                  │     
-     │  enter choose    1 2 3  open a page                                │     
-     │                  ctrl+k commands                                   │     
+     │  ↑↓    move      tab    the other pane, or the menu                │     
+     │  enter choose    1-5    open a page                                │     
+     │                  ctrl+k find a setting or a page                   │     
      │                  q      quit                                       │     
      │                  ctrl+c stop and quit                              │     
      │                                                                    │     

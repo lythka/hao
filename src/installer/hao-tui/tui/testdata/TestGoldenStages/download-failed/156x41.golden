@@ -1,12 +1,12 @@
- hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                                                        
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ▸ Make ────── ○ Done                                                                     
+                       │ ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make    ○ Done                                                                                     
 ▌ Make installer       │                                                                                                                                    
   Images               │ Making the installer                                                                                              waiting for you  
   NetBoot              │                                                                                                                                    
                        │ ██████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
-                       │                                                                                                                                    
-                       │                                                                            ○  Written and checked                     hao          
+  Configure            │                                                                                                                                    
+  Update               │                                                                            ○  Written and checked                     hao          
                        │   Downloads                                           9.5 of 44.0 GB          ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
                        │   ▌ ✗ macOS 27            ━━━·····  36%   9.5 of 25.6 GB      failed                                                               
                        │     ○ macOS Tahoe                                18.4 GB                                                                           
@@ -33,9 +33,9 @@
                        │                                                                                                                                    
                        │                                                                            ○  Darwin 27 kernel                Golden Gate          
                        │                                                                               ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
+ Release               │                                                                                                                                    
+ v0.0.1                │                                                                            ○  USB drive                                            
+ signed                │                                                                               ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
                        │                                                                                                                                    
-                       │                                                                            ○  USB drive                                            
-                       │                                                                               ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
- v0.0.1                │                                                                                                                                    
- stable                │                                                                                                                                    
- ↑↓ choose  •  space try again  •  p pause all  •  x stop  •  tab next pane  •  ? keys                                                                      
+ ■■■■ hao              │                                                                                                                                    
+ ↑↓ move     tab other pane                                  space try again                                    ? keys                                      

@@ -423,7 +423,8 @@ func (f *makeFlow) options() []int {
 	return out
 }
 
-// rail is the five stages, joined, with what was chosen. A stage that is done is lit up to the next one.
+// rail is the five stages with their marks and what was chosen, apart by blank cells: a line between them would look like a
+// bar, and bars mean bytes.
 func (f *makeFlow) rail(m *UI, w int) string {
 	s, at := m.look.s, f.at(m.run)
 	chosen := map[stage]string{stageMac: f.c.Mac.Model, stageDrive: f.c.Drive.ID}
@@ -432,14 +433,7 @@ func (f *makeFlow) rail(m *UI, w int) string {
 		for i, n := range stageNames {
 			here := stage(i)
 			if i > 0 {
-				line, st := "─", s.Separator
-				if here <= at {
-					line, st = "━", s.Focus
-				}
-				if s.Glyphs.Tier < style.TierUnicode {
-					line = "-"
-				}
-				out.WriteString(st.Render(" " + strings.Repeat(line, join) + " "))
+				out.WriteString(strings.Repeat(" ", join))
 			}
 			mark, name := s.Mark(engine.Waiting), s.Muted
 			switch {
@@ -460,12 +454,12 @@ func (f *makeFlow) rail(m *UI, w int) string {
 	for _, try := range []struct {
 		answers bool
 		join    int
-	}{{true, 6}, {true, 3}, {false, 3}} {
+	}{{true, 4}, {true, 3}, {false, 3}} {
 		if row := draw(try.answers, try.join); lipgloss.Width(row) <= w {
 			return row
 		}
 	}
-	return draw(false, 1)
+	return draw(false, 2)
 }
 
 // view is the stage in H rows: the question, and beside it what the chosen answer is.

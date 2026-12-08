@@ -173,11 +173,9 @@ func (m *UI) askLeave(quits bool) {
 		return
 	}
 	m.quits = quits
-	d := &dialog.Confirm{Name: "leave", Title: "Stop and quit?", Text: m.leaveText(), Yes: "Stop and quit", No: "Keep going", Danger: true}
-	if !quits {
-		d.Title, d.Yes = "Stop now?", "Stop"
-	}
-	m.dialog.Push(d)
+	// two ways out, the smaller one under the cursor; esc keeps the job going
+	m.dialog.Push(&dialog.Confirm{Name: "leave", Title: m.run.task.Plan.Title + " is not finished", Text: m.leaveText(),
+		Yes: "Stop the job", No: "Stop and quit", On: true, Actions: true, Danger: true})
 }
 
 func (m *UI) leaveText() []string {
@@ -216,11 +214,6 @@ func (m *UI) runKey(k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "l":
 		r.showLog = !r.showLog
-		return nil
-	case "x":
-		if r.running() {
-			m.askLeave(false)
-		}
 		return nil
 	case "c":
 		if r.done && r.err != nil {
@@ -267,9 +260,6 @@ func (m *UI) runKey(k tea.KeyPressMsg) tea.Cmd {
 			r.steer(e.state() == work.Paused || e.state() == work.Failed, e.ids())
 			r.toFile(get, r.file(get)) // it stays chosen when the next one takes its place
 		}
-	case "p":
-		ids, resume := r.all(get)
-		r.steer(resume, ids)
 	}
 	return nil
 }

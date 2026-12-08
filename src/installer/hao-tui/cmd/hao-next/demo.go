@@ -49,7 +49,7 @@ func newDemo(top string, o replay.Options) (demo, error) {
 const minimum = 60 * engine.GB
 
 func (d demo) Offer() tui.Offer {
-	return tui.Offer{Minimum: minimum, Sources: engine.OriginBytes(d.release)}
+	return tui.Offer{Minimum: minimum, Sources: engine.OriginBytes(d.release), Need: engine.Peak(d.release, "", d.top), Minutes: d.data.Minutes(d.release)}
 }
 
 func (d demo) Drivers(model string) []engine.Check {
@@ -141,8 +141,8 @@ func (d demo) List(context.Context) ([]engine.Image, error) {
 	return append([]engine.Image(nil), *d.images...), nil
 }
 
-func (d demo) Suggest(have []engine.Image) string {
-	return engine.UniqueImageName(engine.SuggestImageName(false, "MacBookPro9,2", d.release.GoldenBuild), func(n string) bool {
+func (d demo) Suggest(have []engine.Image, mac engine.Choice) string {
+	return engine.UniqueImageName(engine.SuggestImageName(false, mac.Model, d.release.GoldenBuild), func(n string) bool {
 		for _, im := range have {
 			if im.Name == n {
 				return true
@@ -153,7 +153,7 @@ func (d demo) Suggest(have []engine.Image) string {
 }
 
 // Build is the installer's parts without the drive, then the image's own four (hao build-image).
-func (d demo) Build(name string) tui.Task {
+func (d demo) Build(name string, mac engine.Choice) tui.Task {
 	var layers []work.Layer
 	var steps []work.Step
 	p := work.InstallerPlan(d.release, d.data, true)
@@ -177,7 +177,7 @@ func (d demo) Build(name string) tui.Task {
 	return d.job("Building "+name, "No image is kept. Files that are already downloaded are kept for next time.", true,
 		tui.Result{Title: "The image is ready", Facts: []engine.Row{{Label: "Image", Value: name}}, Next: []string{"Put it on an installer or serve it with NetBoot, from the list of images."}},
 		func(*work.Run) error {
-			*d.images = append(*d.images, engine.Image{ImageRec: engine.ImageRec{Name: name, Path: "/Volumes/Images/" + name, Model: "MacBookPro9,2", Release: d.release.Version}, Present: true, Known: true, Bytes: 39_200_000_000})
+			*d.images = append(*d.images, engine.Image{ImageRec: engine.ImageRec{Name: name, Path: "/Volumes/Images/" + name, Model: mac.Model, Release: d.release.Version}, Present: true, Known: true, Bytes: 39_200_000_000})
 			return nil
 		}, layers, steps, sizes)
 }
@@ -230,12 +230,12 @@ func (d demo) Serve(cable engine.Link, image *engine.Image) tui.Task {
 	return t
 }
 
+// Release is what the release is made of, by the four sources' names.
 func (d demo) Release() []engine.Row {
-	r := d.release
-	return []engine.Row{{Label: "macOS", Value: d.data.MacOSName(r.GoldenBuild)},
-		{Label: "Intel parts", Value: "macOS Tahoe " + r.DonorBuild}, {Label: "OCLP", Value: r.OCLP}, {Label: "hao-runtime", Value: r.HaoRuntime},
-		{Label: "hao", Value: r.HaoPatcher},
-		{Label: "Fixes", Value: fmt.Sprint(len(r.Recipes))}, {Label: "Downloads", Value: fmt.Sprintf("%d files, each with its sha256 in the release", len(r.Downloads))}}
+	r, short := d.release, func(c string) string { return c[:min(9, len(c))] }
+	return []engine.Row{{Label: "Golden Gate", Value: d.data.MacOSName(r.GoldenBuild)}, {Label: "Tahoe", Value: "macOS 26, build " + r.DonorBuild},
+		{Label: "OCLP", Value: short(r.OCLP)}, {Label: "hao", Value: short(r.HaoPatcher) + ", runtime " + short(r.HaoRuntime)},
+		{Label: "Fixes", Value: fmt.Sprint(len(r.Recipes))}, {Label: "Downloads", Value: fmt.Sprintf("%d files, each pinned by its sha256", len(r.Downloads))}}
 }
 
 func (d demo) About() string { return engine.About(d.release, d.data) }
@@ -244,8 +244,45 @@ func (d demo) Licences() string {
 	return "The licences of the software in hao are shown here. The demo has none."
 }
 
-// tools are the demo's side of the command list. Verify there is the release's, not an image's.
-type tools struct{ demo }
+// tools are the demo's side of Configure and Update. Verify there is the release's, not an image's.
+type tools struct {
+	demo
+	newer string // what asking for a newer release answers: none, asking, fail, or a version
+}
+
+func (t tools) Signed() bool { return t.release.Signed() }
+
+// Newer answers as --newer says. Asking waits until the app stops waiting, so a picture can show it.
+func (t tools) Newer(ctx context.Context) (tui.Newer, error) {
+	switch t.newer {
+	case "", "none":
+		return tui.Newer{}, nil
+	case "asking":
+		<-ctx.Done()
+		return tui.Newer{}, ctx.Err()
+	case "fail":
+		return tui.Newer{}, &work.Stop{What: "hao could not ask for a newer release", Why: "the server did not answer"}
+	}
+	return tui.Newer{Version: t.newer}, nil
+}
+
+func (t tools) Update(n tui.Newer) tui.Task {
+	layers := []work.Layer{{ID: "get", Name: "hao " + n.Version, Source: work.Hao}}
+	steps := []work.Step{{ID: "get", Layer: "get", Name: "hao " + n.Version, Doing: "downloading it", Weight: 0.5},
+		{ID: "check", Layer: "get", Name: "Its signature", Doing: "checking it", Weight: 0.1}}
+	return t.job("Updating to "+n.Version, "This release stays as it is.", false,
+		tui.Result{Title: "hao " + n.Version + " is ready", Next: []string{"Quit hao and open it again."}}, nil, layers, steps, nil)
+}
+
+// Kept is where a Mac keeps hao's files: the download cache, and the images.
+func (t tools) Kept(context.Context) ([]tui.Place, error) {
+	var images int64
+	for _, im := range *t.images {
+		images += im.Bytes
+	}
+	return []tui.Place{{What: "Downloads", Path: "~/Library/Caches/hao", Free: 812 * engine.GB},
+		{What: "Images", Path: "/Volumes/Images", Bytes: images, Free: 812 * engine.GB}}, nil
+}
 
 func (t tools) Verify() tui.Task {
 	l, s := one("Release "+t.release.Version, "checking its files", work.Hao, 0.5)

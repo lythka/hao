@@ -1,4 +1,4 @@
- hao    Make installer   Images   NetBoot                                v0.0.1 
+ hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                                                                                 
                                                                                 
@@ -6,14 +6,14 @@
                                                                                 
      ╭────────────────────────────────────────────────────────────────────╮     
      │                                                                    │     
-     │  Stop and quit?                                                    │     
+     │  Making the installer is not finished                              │     
      │                                                                    │     
      │  Nothing is erased yet. What has been downloaded is kept for next  │     
      │  time.                                                             │     
      │                                                                    │     
-     │      Stop and quit     ▸ Keep going                                │     
+     │    ▌ Stop the job       Stop and quit                              │     
      │                                                                    │     
-     │  ←→ choose  •  enter answer  •  y stop and quit  •  n keep going   │     
+     │  ←→ choose  •  enter stop the job  •  esc keep going               │     
      │                                                                    │     
      ╰────────────────────────────────────────────────────────────────────╯     
                                                                                 

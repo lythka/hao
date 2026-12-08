@@ -12,7 +12,14 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
 )
 
-// Everything the mouse can do has a key, and the keys on the screen are what can be clicked: a click on a hint presses it.
+// Everything the mouse can do has a key, and a click does what the arrows and enter do: a click on a row moves the cursor
+// there, a second click on it is enter, and a click on a hint of the last row presses its key.
+
+// hit is a place of a pane that can be clicked, from the page's first row and column.
+type hit struct {
+	id      string
+	x, y, w int
+}
 
 // click does what is under the pointer.
 func (m *UI) click(x, y int) tea.Cmd {
@@ -26,7 +33,7 @@ func (m *UI) click(x, y int) tea.Cmd {
 		return nil
 	}
 	if y == m.h-1 {
-		if b, ok := dialog.KeyIn(m.look.s, m.footKeys(), m.w-2, x-1); ok {
+		if b, ok := footAt(m.look.s, m.footKeys(), m.w-2, x-1); ok {
 			return m.press(b)
 		}
 		return nil
@@ -47,30 +54,76 @@ func (m *UI) click(x, y int) tea.Cmd {
 		return m.make.pick(m, i)
 	case "go":
 		return m.press(dialog.Key("enter", ""))
+	case "row": // a row of a pane's list: the first click chooses it, the second is enter
+		m.toMenu(false)
+		return m.pickRow(n)
 	}
 	return nil
 }
 
-// targets are the places of the open page that can be clicked, as layers nobody sees.
+// pickRow is a click on the row ID of the open pane.
+func (m *UI) pickRow(id string) tea.Cmd {
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	switch m.page {
+	case pageConfigure:
+		if m.configure.rows.id() == id {
+			return m.configure.key(m, enter)
+		}
+		m.configure.rows.to(id)
+	case pageUpdate:
+		if m.updates.rows.id() == id {
+			return m.updates.key(m, enter)
+		}
+		m.updates.rows.to(id)
+	case pageNetBoot:
+		if m.netboot.rows.id() == id {
+			return m.netboot.key(m, enter)
+		}
+		m.netboot.rows.to(id)
+	case pageImages:
+		return m.images.pick(m, id)
+	}
+	return nil
+}
+
+// targets are the places of the screen that can be clicked, as layers nobody sees.
 func (m *UI) targets() []*lipgloss.Layer {
 	at := func(id string, x, y, w, h int) *lipgloss.Layer {
 		return lipgloss.NewLayer(lipgloss.NewStyle().Width(w).Height(h).Render("")).X(x).Y(y).ID(id)
 	}
 	l := m.lay
 	var out []*lipgloss.Layer
-	x := 1 + ansi.StringWidth("hao") + 2
+	x := 1 + ansi.StringWidth("hao") + 1
 	for i, n := range pageNames {
 		id := fmt.Sprintf("page:%d", i)
 		if l.side {
-			out = append(out, at(id, 0, top+1+i, menuW, 1))
+			out = append(out, at(id, 0, top+menuRow(page(i)), menuW, 1))
 			continue
 		}
-		out = append(out, at(id, x+1, 0, len(n)+2, 1))
-		x += len(n) + 3
+		x++
+		out = append(out, at(id, x, 0, ansi.StringWidth(n)+2, 1))
+		x += ansi.StringWidth(n) + 2
+	}
+	var hits []hit
+	switch m.page {
+	case pageConfigure:
+		_, hits = m.configure.draw(m, l.h)
+	case pageUpdate:
+		_, hits = m.updates.draw(m, l.h)
+	case pageNetBoot:
+		_, hits = m.netboot.draw(m, l.h)
+	case pageImages:
+		_, hits = m.images.draw(m, l.h)
+	}
+	if r := m.run; r != nil && r.page == m.page {
+		hits = nil
+	}
+	for _, h := range hits {
+		out = append(out, at("row:"+h.id, l.x+h.x, top+h.y, h.w, 1))
 	}
 	y := top
 	if m.page == pageMake && (m.run == nil || m.run.installer()) {
-		y += 2 // the steps
+		y += len(m.firstBand()) + 2 // the first view's band, the steps
 	}
 	switch r := m.run; {
 	case r.running() && r.page == m.page && !r.showLog:
@@ -115,6 +168,16 @@ func (m *UI) targets() []*lipgloss.Layer {
 	return out
 }
 
+// pickerHits are the rows of P as drawn from row Y and column X of the page, W wide.
+func pickerHits(p *picker, x, y, w int) []hit {
+	var out []hit
+	from, n := p.l.Paginator.GetSliceBounds(len(p.rows))
+	for i := from; i < n; i++ {
+		out = append(out, hit{p.rows[i].id, x, y + i - from, w})
+	}
+	return out
+}
+
 // press is the key of the hint B. A hint for several keys has none of its own.
 func (m *UI) press(b key.Binding) tea.Cmd {
 	if len(b.Keys()) != 1 {
@@ -132,8 +195,12 @@ func (m *UI) press(b key.Binding) tea.Cmd {
 	return m.key(tea.KeyPressMsg(k))
 }
 
-// wheel scrolls what can be scrolled: a dialog, the log, the plan.
+// wheel scrolls what can be scrolled: a dialog, the log, the plan, a pane's list.
 func (m *UI) wheel(msg tea.MouseWheelMsg) tea.Cmd {
+	by := 1
+	if msg.Button == tea.MouseWheelUp {
+		by = -1
+	}
 	switch {
 	case m.dialog.Top() != nil:
 		return m.answer(msg)
@@ -143,6 +210,10 @@ func (m *UI) wheel(msg tea.MouseWheelMsg) tea.Cmd {
 		}
 	case m.page == pageMake && m.make.stage == stagePlan:
 		m.plan, _ = m.plan.Update(msg)
+	case m.page == pageConfigure:
+		m.configure.rows.move(by)
+	case m.page == pageUpdate:
+		m.updates.rows.move(by)
 	}
 	return nil
 }

@@ -116,7 +116,8 @@ func (s snapper) run(cmd tea.Cmd) {
 // keys is one --press word as key presses: a key's name, or =TEXT.
 func keys(k string) []tea.Msg {
 	named := map[string]tea.Key{"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown},
-		"tab": {Code: tea.KeyTab}, "left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight}, "ctrl+k": {Code: 'k', Mod: tea.ModCtrl}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl}}
+		"tab": {Code: tea.KeyTab}, "shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift}, "space": {Code: tea.KeySpace, Text: " "}, "left": {Code: tea.KeyLeft},
+		"right": {Code: tea.KeyRight}, "ctrl+k": {Code: 'k', Mod: tea.ModCtrl}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl}}
 	if key, ok := named[k]; ok {
 		return []tea.Msg{tea.KeyPressMsg(key)}
 	}

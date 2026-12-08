@@ -1,6 +1,6 @@
- hao    Make installer   Images   NetBoot                                v0.0.1 
+ hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✗ Make ────── ○ Done                
+  ✓ Mac    ✓ Drive    ✓ Plan    ✗ Make    ○ Done                                
                                                                                 
                                                                                 
     Log                                                            following    
@@ -21,4 +21,4 @@
                                                                                 
                                                                                 
                                                                                 
- ↑↓ scroll  •  end newest  •  esc close the log  •  tab next pane  •  ? keys    
+ ↑↓  tab                                                 esc close      ? keys  

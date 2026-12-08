@@ -198,6 +198,18 @@ func (s Styles) OnSurface() Styles {
 	return New(t, opts...)
 }
 
+// Raised are the styles of a block on a panel, such as a tile in it: their ground is the panel's fill and their own fill
+// the overlay's, one step lighter, as a panel is on the canvas. Every role was solved for the overlay too.
+func (s Styles) Raised() Styles {
+	t := s.Tokens
+	t.BG, t.Surface = t.Surface, t.Overlay
+	opts := []Option{WithFamily(s.Family), WithGlyphs(s.Glyphs.Tier)}
+	if s.NoColor {
+		opts = append(opts, WithoutColor())
+	}
+	return New(t, opts...)
+}
+
 // OverlayContent retargets cached ANSI from canvas roles to modal roles.
 // Explicit action fills retain their own label contrast.
 func (s Styles) OverlayContent(content string, width, height int) string {

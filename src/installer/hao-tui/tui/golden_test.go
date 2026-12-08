@@ -150,6 +150,39 @@ func TestGoldenStages(t *testing.T) {
 		a.until("read", func() bool { return !a.m.images.loading })
 		both(t, a)
 	})
+	t.Run("configure", func(t *testing.T) {
+		a := start(t, newFake(), func(o *Options) { o.For = "MacBookPro9,2" })
+		a.press("4")
+		a.until("read", func() bool { return !a.m.configure.loading })
+		both(t, a)
+	})
+	t.Run("configure-theme", func(t *testing.T) {
+		a := start(t, newFake())
+		a.press("4", "down", "down")
+		a.until("read", func() bool { return !a.m.configure.loading })
+		both(t, a)
+	})
+	t.Run("update", func(t *testing.T) {
+		a := start(t, newFake())
+		a.press("5")
+		a.until("asked", func() bool { return !a.m.updates.asking })
+		both(t, a)
+	})
+	t.Run("update-newer", func(t *testing.T) {
+		f := newFake()
+		f.newer = &Newer{Version: "v0.0.2", Size: 12e6}
+		a := start(t, f)
+		a.press("5", "down")
+		a.until("asked", func() bool { return !a.m.updates.asking })
+		both(t, a)
+	})
+	t.Run("images-actions", func(t *testing.T) {
+		a := start(t, newFake())
+		a.press("2")
+		a.until("read", func() bool { return !a.m.images.loading })
+		a.press("enter")
+		both(t, a)
+	})
 	t.Run("netboot", func(t *testing.T) {
 		a := start(t, newFake())
 		a.press("3")
@@ -193,13 +226,15 @@ func TestGoldenDialogs(t *testing.T) {
 		"yes-no": func(a *app) {
 			a.m.ask(&work.Ask{Kind: work.AskYesNo, Title: "Does the MacBook Pro show 472 913?", Text: "If the digits are not the same, answer no."})
 		},
-		"commands":          func(a *app) { a.press("ctrl+k") },
-		"commands-filtered": func(a *app) { a.press("ctrl+k", "show") },
-		"theme":             func(a *app) { a.m.command("theme") },
-		"release":           func(a *app) { a.m.command("release") },
-		"licences":          func(a *app) { a.m.command("licences") },
-		"help":              func(a *app) { a.press("?") },
-		"model":             func(a *app) { a.press("down", "enter") },
+		"find":          func(a *app) { a.press("ctrl+k") },
+		"find-filtered": func(a *app) { a.press("ctrl+k", "the") },
+		"theme":         func(a *app) { a.press("4", "down", "down", "enter") },
+		"mac":           func(a *app) { a.press("4", "enter") },
+		"release":       func(a *app) { a.press("5", "enter") },
+		"licences":      func(a *app) { a.press("5", "down", "down", "down", "down", "enter") },
+		"build-mac":     func(a *app) { a.press("2"); a.until("read", func() bool { return !a.m.images.loading }); a.press("n") },
+		"help":          func(a *app) { a.press("?") },
+		"model":         func(a *app) { a.press("down", "enter") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := start(t, newFake())
@@ -238,6 +273,7 @@ func TestThemesChangeOnlyColour(t *testing.T) {
 	want := ""
 	for _, th := range theme.All() {
 		a := start(t, newFake(), func(o *Options) { o.NoColor, o.Theme = false, th })
+		a.send(tea.WindowSizeMsg{Width: 99, Height: 30}) // no menu column: its foot names the theme
 		a.m.Show(task, moments(task.Plan)["37"])
 		if got := a.screen(); want == "" {
 			want = got

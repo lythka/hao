@@ -1,8 +1,13 @@
 package tui
 
 import (
+	"fmt"
+	"io"
 	"strings"
 
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 )
@@ -106,4 +111,182 @@ func cell(g style.Glyphs, text string, w int, right bool) string {
 		return pad + text
 	}
 	return text + pad
+}
+
+// choice is a row of a pane's list: a name, and what it is set to at the right.
+type choice struct {
+	id, name, value string
+	quiet           bool // the value is a state, not a setting: it is in the quiet ink
+}
+
+// FilterValue implements list.Item.
+func (c choice) FilterValue() string { return c.name }
+
+// picker is a pane's list: Bubbles' list, drawn with the app's cursor. Only the pane with the keys shows the cursor; the
+// other shows its chosen row in bold, so there is one cursor on the screen.
+type picker struct {
+	l    list.Model
+	rows []choice
+}
+
+func newPicker(rows []choice) picker {
+	p := picker{l: list.New(nil, choiceRow{}, 40, len(rows))}
+	p.l.SetShowTitle(false)
+	p.l.SetShowHelp(false)
+	p.l.SetShowStatusBar(false)
+	p.l.SetShowPagination(false)
+	p.l.SetFilteringEnabled(false)
+	p.l.DisableQuitKeybindings()
+	p.set(rows)
+	return p
+}
+
+// set replaces the rows and keeps the cursor on the row it was on.
+func (p *picker) set(rows []choice) {
+	was := p.id()
+	p.rows = rows
+	items := make([]list.Item, len(rows))
+	at := 0
+	for i, r := range rows {
+		items[i] = r
+		if r.id == was {
+			at = i
+		}
+	}
+	p.l.SetItems(items)
+	p.l.Select(at)
+}
+
+// id is the chosen row's.
+func (p *picker) id() string {
+	if c, ok := p.l.SelectedItem().(choice); ok {
+		return c.id
+	}
+	return ""
+}
+
+func (p *picker) to(id string) {
+	for i, r := range p.rows {
+		if r.id == id {
+			p.l.Select(i)
+		}
+	}
+}
+
+func (p *picker) move(by int) {
+	p.l.Select(max(0, min(len(p.rows)-1, p.l.Index()+by)))
+}
+
+// view is the rows in W by H cells (H 0: as many as there are), the cursor shown when FOCUSED.
+func (p *picker) view(s style.Styles, w, h int, focused bool) []string {
+	if h <= 0 {
+		h = len(p.rows)
+	}
+	l := p.l
+	l.SetDelegate(choiceRow{s, focused})
+	l.SetSize(w, h)
+	return strings.Split(l.View(), "\n")
+}
+
+type choiceRow struct {
+	s       style.Styles
+	focused bool
+}
+
+func (choiceRow) Height() int                         { return 1 }
+func (choiceRow) Spacing() int                        { return 0 }
+func (choiceRow) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
+
+func (r choiceRow) Render(w io.Writer, l list.Model, i int, it list.Item) {
+	s, c := r.s, it.(choice)
+	name, value, mark := s.Base, s.Base, " "
+	if c.quiet {
+		value = s.Muted
+	}
+	if i == l.Index() {
+		name = s.Title
+		if r.focused {
+			mark = s.Focus.Render(s.Glyphs.Focus)
+		}
+	}
+	room := l.Width() - 2
+	v := ""
+	if c.value != "" && room-ansi.StringWidth(c.name)-2 >= ansi.StringWidth(c.value) {
+		v = value.Render(c.value)
+	}
+	fmt.Fprint(w, mark+" "+name.Render(cell(s.Glyphs, c.name, room-ansi.StringWidth(v), false))+v)
+}
+
+// block is a panel drawn W wide and H tall; H 0 is as tall as its content.
+type block func(w, h int) []string
+
+// pair sets a page's two panels on its grid: side by side from 100 columns of the page, both H tall; below that the
+// second under the first, reaching the last row, or left out when there are fewer than six rows for it and the first
+// reaches the last row instead. It says where the second one is: X and Y, or -1 when it is not there.
+func pair(l layout, h int, a, b block) (out []string, bx, by int) {
+	if l.right > 0 {
+		return joinBeside(fit(a(l.left, h), l.left, h, ""), b(l.right, h), l.left+gutter), l.left + gutter, 0
+	}
+	top := a(l.w, 0)
+	if rest := h - len(top) - 1; rest >= 6 {
+		return append(append(top, ""), b(l.w, rest)...), 0, len(top) + 1
+	}
+	return a(l.w, h), -1, -1
+}
+
+// tile is one fact: its label, its value, a line about it, and that line's mark ("" for none).
+type tile struct{ label, value, line, mark string }
+
+// tileRows are TILES side by side W wide, all the same width with even gaps: four to a row where each is at least
+// MINW wide, else two. It is empty when not even two fit.
+func tileRows(s style.Styles, tiles []tile, w, minW int) []string {
+	// a tile never cuts its words: fewer to a row until each has room for its longest line
+	need := minW
+	for _, t := range tiles {
+		need = max(need, 4+ansi.StringWidth(t.label), 4+ansi.StringWidth(t.value), 4+ansi.StringWidth(t.line)+2)
+	}
+	n := len(tiles)
+	for n > 1 && (w-2*(n-1))/n < need {
+		n /= 2
+	}
+	if n < 2 && len(tiles) > 1 {
+		return nil
+	}
+	ws := style.Ratio(w, 2, slicesRepeat(1, n)...)
+	var out []string
+	for i := 0; i < len(tiles); i += n {
+		var row [][]string
+		for j := 0; j < n && i+j < len(tiles); j++ {
+			t := tiles[i+j]
+			row = append(row, s.Tile(t.label, t.value, t.line, t.mark, ws[j]))
+		}
+		if i > 0 {
+			out = append(out, "")
+		}
+		out = append(out, s.Columns(2, ws[:len(row)], row...)...)
+	}
+	return out
+}
+
+func slicesRepeat(v, n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = v
+	}
+	return out
+}
+
+// words is TEXT in ST wrapped to at most W cells, without a last line of one word alone: the lines are made a little
+// shorter until the last has company.
+func words(text string, w int, st lipgloss.Style) []string {
+	w = min(w, prose)
+	lines := wrap(text, w)
+	for n := w - 1; n >= w*3/4 && len(lines) > 1 && !strings.Contains(strings.TrimSpace(lines[len(lines)-1]), " "); n-- {
+		lines = wrap(text, n)
+	}
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = st.Render(l)
+	}
+	return out
 }

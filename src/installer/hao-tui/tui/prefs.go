@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 )
 
-// Prefs are what the app keeps between runs.
+// Prefs are what the app keeps between runs: what Configure sets.
 type Prefs struct {
 	Theme  string `json:"theme"`
 	Motion *bool  `json:"motion,omitempty"`
+	Mouse  *bool  `json:"mouse,omitempty"`
+	Mac    string `json:"mac,omitempty"` // the Mac hao is set up for, by its Model Identifier
 	Glyphs string `json:"glyphs,omitempty"`
 }
 

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -22,9 +23,14 @@ const (
 	pageMake page = iota
 	pageImages
 	pageNetBoot
+	pageConfigure
+	pageUpdate
 )
 
-var pageNames = []string{"Make installer", "Images", "NetBoot"}
+var (
+	pageNames = []string{"Make installer", "Images", "NetBoot", "Configure", "Update"}
+	pageIDs   = []string{"make", "images", "netboot", "configure", "update"}
+)
 
 // look is the theme and what is made of it.
 type look struct {
@@ -45,18 +51,20 @@ type UI struct {
 	marker  *spring // the menu's
 	splash  *splash
 	dialog  dialog.Stack
-	notice  string // one line over the keys, until the next key
+	notice  string // one line in place of the keys, until the next key
 	focused bool   // the window is in front, as far as the terminal says
 	mouse   bool   // off when somebody wants to select text with it
 
-	make    makeFlow
-	images  imagesPage
-	netboot netbootPage
+	make      makeFlow
+	images    imagesPage
+	netboot   netbootPage
+	configure configurePage
+	updates   updatePage
 
 	run     *run // the running job, or the last one until it is put away
 	runs    int
 	yesno   *work.Ask // the question the "ask" dialog shows
-	quits   bool      // the open "leave" dialog leaves the app, not only the job
+	quits   bool      // stopping the job also closes the app
 	leaving bool      // the app closes when the job has ended
 
 	plan    viewport.Model
@@ -80,13 +88,18 @@ func New(ctx context.Context, o Options) *UI {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	m := &UI{o: o, ctx: ctx, marker: newSpring(0), plan: viewport.New(), clock: o.Now(), focused: true, mouse: true}
+	m := &UI{o: o, ctx: ctx, marker: newSpring(0), plan: viewport.New(), clock: o.Now(), focused: true, mouse: !o.NoMouse}
 	m.look.motion = o.Motion
+	m.configure.init()
+	m.updates.init(o.Version)
 	m.setTheme(o.Theme)
 	if o.Splash && o.Motion {
 		m.splash = newSplash()
 	}
 	m.make.init(m)
+	m.netboot.rows = newPicker(nil)
+	m.setFor(o.For)
+	m.netboot.preselect(m)
 	return m
 }
 
@@ -98,6 +111,44 @@ func (m *UI) setTheme(th theme.Theme) {
 	m.look.theme, m.look.s = th, style.New(th.Tokens, opts...)
 	m.setSpinner()
 	m.make.restyle(m)
+	m.configure.refresh(m)
+}
+
+// setFor makes MODEL the Mac hao is set up for: the first question starts on it. It can still be changed there.
+func (m *UI) setFor(model string) {
+	m.o.For = model
+	f := &m.make
+	for i, c := range f.macs {
+		if model != "" && c.Model == model && c.Kind != "other" {
+			f.mac = i
+			f.restyle(m)
+			m.configure.refresh(m)
+			return
+		}
+	}
+	for i, c := range f.macs {
+		if model != "" && c.Kind == "other" {
+			f.mac, f.typed = i, model
+		}
+	}
+	f.restyle(m)
+	m.configure.refresh(m)
+}
+
+// forMac is the Mac hao is set up for as an answer of the first question, and whether there is one.
+func (m *UI) forMac() (engine.Choice, bool) {
+	for _, c := range m.make.macs {
+		if m.o.For != "" && c.Model == m.o.For && c.Kind != "other" {
+			return c, true
+		}
+	}
+	for _, c := range m.make.macs {
+		if m.o.For != "" && c.Kind == "other" {
+			c.Model = m.o.For
+			return c, true
+		}
+	}
+	return engine.Choice{}, false
 }
 
 // setSpinner chooses the spinner's frames. Without motion it is one character, once a second: the elapsed time beside it
@@ -147,6 +198,10 @@ func (m *UI) waiting() bool {
 		return m.make.loading()
 	case m.page == pageImages:
 		return m.images.loading
+	case m.page == pageConfigure:
+		return m.configure.loading
+	case m.page == pageUpdate:
+		return m.updates.asking
 	}
 	return m.netboot.loading
 }
@@ -202,22 +257,32 @@ func (m *UI) update(msg tea.Msg) tea.Cmd {
 	case eventsMsg:
 		return m.events(msg)
 	case endedMsg:
-		return m.ended(msg)
+		r := m.run
+		cmd := m.ended(msg)
+		m.updates.ended(r)
+		return cmd
 	case askGoneMsg:
 		m.askGone(msg.ask)
 		return nil
 	case savedMsg:
 		if msg.err != nil {
-			m.notice = "The look could not be kept for next time: " + msg.err.Error()
+			m.notice = "The settings could not be kept for next time: " + msg.err.Error()
 		}
 		return nil
 	case drivesMsg, briefMsg, recheckMsg:
 		return m.make.result(m, msg)
 	case imagesMsg:
-		m.images.result(msg)
+		m.images.result(m, msg)
+		m.netboot.preselect(m)
 		return nil
 	case cablesMsg:
 		m.netboot.result(msg)
+		return nil
+	case keptMsg:
+		m.configure.result(m, msg)
+		return nil
+	case newerMsg:
+		m.updates.result(msg, m.o.Version)
 		return nil
 	case HangupMsg, tea.InterruptMsg:
 		return m.hangup()
@@ -248,7 +313,8 @@ func (m *UI) key(k tea.KeyPressMsg) tea.Cmd {
 	m.notice = ""
 	s := k.String()
 	if s == "ctrl+c" {
-		if d, ok := m.dialog.Get("leave").(*dialog.Confirm); ok && d.Waits() && m.quits {
+		if d, ok := m.dialog.Get("leave").(*dialog.Confirm); ok && d.Waits() {
+			m.quits = true // the second ctrl+c is the answer: stop and quit
 			return m.leave(true)
 		} else if ok && !d.Waits() {
 			m.leaving = true // it is stopping already: close the app too
@@ -270,25 +336,30 @@ func (m *UI) key(k tea.KeyPressMsg) tea.Cmd {
 	case "q":
 		return m.quit()
 	case "ctrl+k":
-		m.dialog.Push(m.commands())
+		m.dialog.Push(dialog.NewList("find", "Find", "go there", m.finds(), "", true))
 		return nil
 	case "?":
 		m.dialog.Push(&dialog.Help{Groups: m.fullKeys()})
 		return nil
-	case "tab", "shift+tab": // the menu, the page; a running job has two panes of its own
-		if r := m.run; r.running() && r.page == m.page && !r.showLog {
-			if !m.inMenu && r.cross(s == "tab") {
-				return nil
-			}
-			if m.inMenu {
-				r.cross(s != "tab")
-			}
+	case "tab", "shift+tab":
+		fwd := s == "tab"
+		if m.inMenu {
+			m.toMenu(false)
+			m.enterPane(fwd)
+			return nil
 		}
-		m.toMenu(!m.inMenu)
+		if !m.crossPane(fwd) {
+			m.toMenu(true)
+		}
 		return nil
-	case "1", "2", "3":
+	case "1", "2", "3", "4", "5":
 		m.toMenu(false)
 		return m.open(page(s[0] - '1'))
+	case "l":
+		if m.run != nil {
+			m.run.showLog = !m.run.showLog || m.run.page != m.page
+			return m.open(m.run.page)
+		}
 	}
 	if m.inMenu {
 		switch s {
@@ -309,8 +380,45 @@ func (m *UI) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.make.key(m, k)
 	case pageImages:
 		return m.images.key(m, k)
+	case pageConfigure:
+		return m.configure.key(m, k)
+	case pageUpdate:
+		return m.updates.key(m, k)
 	}
 	return m.netboot.key(m, k)
+}
+
+// nextPane reports a pane on the page that tab goes to before the menu.
+func (m *UI) nextPane() bool {
+	if r := m.run; r != nil && r.page == m.page {
+		get := files(&r.board)
+		return r.running() && !r.showLog && !r.inStack(get) && len(r.board.Layers()) > 0
+	}
+	return m.page == pageImages && !m.images.right && m.images.current() != nil
+}
+
+// crossPane moves to the page's other pane, forward or back, and reports false when there is none that way.
+func (m *UI) crossPane(fwd bool) bool {
+	if r := m.run; r != nil && r.page == m.page {
+		return r.running() && !r.showLog && r.cross(fwd)
+	}
+	if m.page == pageImages {
+		return m.images.cross(fwd)
+	}
+	return false
+}
+
+// enterPane gives the keys to the page from the menu: to its first pane going forward, its last going back.
+func (m *UI) enterPane(fwd bool) {
+	if r := m.run; r != nil && r.page == m.page {
+		if r.running() && !r.showLog {
+			r.cross(!fwd)
+		}
+		return
+	}
+	if m.page == pageImages {
+		m.images.cross(!fwd)
+	}
 }
 
 // toMenu gives the keys to the menu, or back to the page.
@@ -330,13 +438,21 @@ func (m *UI) toMenu(on bool) {
 // open shows a page, and reads again what it lists.
 func (m *UI) open(p page) tea.Cmd {
 	m.page = p
-	m.marker.aim(float64(p), m.look.motion)
+	at := float64(p)
+	if p >= pageConfigure {
+		at++ // the menu's gap
+	}
+	m.marker.aim(at, m.look.motion)
 	switch {
 	case m.run != nil && m.run.page == p:
 	case p == pageImages:
 		return m.images.read(m)
 	case p == pageNetBoot:
 		return tea.Batch(m.netboot.read(m), m.images.read(m))
+	case p == pageConfigure:
+		return m.configure.read(m)
+	case p == pageUpdate && m.updates.newer == nil && m.updates.err == nil:
+		return m.updates.ask(m)
 	}
 	return nil
 }
@@ -354,11 +470,7 @@ func (m *UI) answer(msg tea.Msg) tea.Cmd {
 		return tea.Batch(cmd, m.typed(d.(*dialog.Typed), act.Value))
 	case dialog.Chose:
 		m.dialog.Remove(d.ID())
-		if d.ID() == "theme" {
-			m.notice = "Theme: " + m.look.theme.Name
-			return tea.Batch(cmd, m.save())
-		}
-		return tea.Batch(cmd, m.command(act.Item))
+		return tea.Batch(cmd, m.chose(d.ID(), act.Item))
 	case dialog.Moved:
 		if d.ID() == "theme" { // the app behind the list is the preview
 			th, _ := theme.Get(act.Item)
@@ -366,6 +478,30 @@ func (m *UI) answer(msg tea.Msg) tea.Cmd {
 		}
 	}
 	return cmd
+}
+
+// chose is ITEM of the list ID.
+func (m *UI) chose(id, item string) tea.Cmd {
+	switch id {
+	case "theme":
+		m.o.Theme = m.look.theme
+		return m.save()
+	case "find":
+		return m.find(item)
+	case "mac":
+		i, _ := strconv.Atoi(item)
+		c := m.make.macs[i]
+		if c.Kind == "other" { // its name is typed, as in the first question
+			m.askModel("for", m.make.typed)
+			return nil
+		}
+		m.setFor(c.Model)
+		return m.save()
+	case "build-mac":
+		i, _ := strconv.Atoi(item)
+		m.images.askName(m, m.make.macs[i])
+	}
+	return nil
 }
 
 func (m *UI) closed(id string) tea.Cmd {
@@ -388,7 +524,8 @@ func (m *UI) closed(id string) tea.Cmd {
 
 func (m *UI) answered(id string, yes bool) tea.Cmd {
 	if id == "leave" {
-		return m.leave(yes)
+		m.quits = m.quits || !yes // the answers are "Stop the job" and "Stop and quit"
+		return m.leave(true)
 	}
 	m.dialog.Remove(id)
 	m.yesno.Yes(yes)
@@ -403,10 +540,14 @@ func (m *UI) typed(d *dialog.Typed, text string) tea.Cmd {
 	case "model":
 		m.dialog.Remove(d.ID())
 		return m.make.model(m, text)
+	case "for":
+		m.dialog.Remove(d.ID())
+		m.setFor(text)
+		return m.save()
 	}
 	m.dialog.Remove(d.ID())
 	if d.ID() == "build" {
-		return m.begin(m.o.Images.Build(text), pageImages)
+		return m.begin(m.o.Images.Build(text, m.images.buildFor), pageImages)
 	}
 	if im := m.images.current(); im != nil {
 		return m.begin(m.o.Images.Delete(*im), pageImages)
@@ -414,14 +555,27 @@ func (m *UI) typed(d *dialog.Typed, text string) tea.Cmd {
 	return nil
 }
 
-// save keeps the look for next time.
+// askModel asks for a Mac's Model Identifier in the dialog ID.
+func (m *UI) askModel(id, value string) {
+	m.dialog.Push(dialog.NewTyped(dialog.Typed{Name: id, Title: "Which Mac is it?", Label: "Model Identifier", Verb: "choose this Mac",
+		Text: []string{"On the other Mac: " + whereModel},
+		Problem: func(v string) string {
+			if !modelID(v) {
+				return "Type it as System Report shows it, for example MacBookAir5,2"
+			}
+			return ""
+		}}, value, "MacBookAir5,2"))
+}
+
+// save keeps what Configure sets for next time.
 func (m *UI) save() tea.Cmd {
 	m.o.Theme = m.look.theme
+	m.configure.refresh(m)
 	if m.o.Save == nil {
 		return nil
 	}
-	motion, save := m.look.motion, m.o.Save
-	p := Prefs{Theme: m.look.theme.ID, Motion: &motion}
+	motion, mouse, save := m.look.motion, m.mouse, m.o.Save
+	p := Prefs{Theme: m.look.theme.ID, Motion: &motion, Mouse: &mouse, Mac: m.o.For}
 	return func() tea.Msg { return savedMsg{save(p)} }
 }
 

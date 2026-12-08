@@ -1,12 +1,12 @@
- hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                                                        
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✓ Make ━━━━━━ ✓ Done                                                                     
+                       │ ✓ Mac    ✓ Drive    ✓ Plan    ✓ Make    ✓ Done                                                                                     
 ▌ Make installer       │                                                                                                                                    
   Images               │ ✓ The USB installer is ready                                                                                               10 min  
   NetBoot              │                                                                                                                                    
                        │                                                                            ✓  Written and checked                     hao          
-                       │   Next                                                                        ███████████████████████████████████████████          
-                       │                                                                                                                                    
+  Configure            │   Next                                                                        ███████████████████████████████████████████          
+  Update               │                                                                                                                                    
                        │   1. Plug it into the MacBook Pro.                                                                                                 
                        │   2. Hold the Option key while it starts.                                  ✓  Installer and Recovery          Golden Gate          
                        │   3. Choose EFI Boot.                                                         ███████████████████████████████████████████          
@@ -33,9 +33,9 @@
                        │                                                                               ███████████████████████████████████████████          
                        │                                                                                                                                    
                        │                                                                            ✓  USB drive                                            
-                       │                                                                               ███████████████████████████████████████████          
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+ Release               │                                                                               ███████████████████████████████████████████          
  v0.0.1                │                                                                                                                                    
- stable                │                                                                                                                                    
- enter make another  •  l log  •  tab next pane  •  q quit  •  ? keys                                                                                       
+ signed                │                                                                                                                                    
+                       │                                                                                                                                    
+ ■■■■ hao              │                                                                                                                                    
+             tab menu         enter make another                               esc back                         ? keys                                      

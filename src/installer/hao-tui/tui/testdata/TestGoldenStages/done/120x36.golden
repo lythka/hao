@@ -1,12 +1,12 @@
- hao  macOS 27 for Intel Macs                                                  macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                    
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✓ Make ━━━━━━ ✓ Done                                 
+                       │ ✓ Mac    ✓ Drive    ✓ Plan    ✓ Make    ✓ Done                                                 
 ▌ Make installer       │                                                                                                
   Images               │ ✓ The USB installer is ready                                                           10 min  
   NetBoot              │                                                                                                
                        │ 1. Plug it into the MacBook Pro.                                                               
-                       │ 2. Hold the Option key while it starts.                                                        
-                       │ 3. Choose EFI Boot.                                                                            
+  Configure            │ 2. Hold the Option key while it starts.                                                        
+  Update               │ 3. Choose EFI Boot.                                                                            
                        │                                                                                                
                        │   ✓  Written and checked                                                          hao          
                        │                                                                                                
@@ -28,9 +28,9 @@
                        │      ████████████████████████████████████████████████████████████████████████████████          
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
+ Release               │                                                                                                
  v0.0.1                │                                                                                                
- stable                │                                                                                                
- enter make another  •  l log  •  tab next pane  •  q quit  •  ? keys                                                   
+ signed                │                                                                                                
+                       │                                                                                                
+ ■■■■ hao              │                                                                                                
+             tab menu         enter make another                               esc back                         ? keys  

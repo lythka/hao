@@ -33,10 +33,11 @@ func fill(l *look, w int, frac float64, full, empty rune, colours ...string) str
 	return out
 }
 
-// gauge is the app's large bar, with its percentage.
+// gauge is the app's large bar, with its percentage. It is neutral, the text's colour: a colour on a bar is a source's,
+// and the whole job is no one source.
 func gauge(l *look, w int, frac float64) string {
 	full, empty := []rune(l.s.Glyphs.Fill)[0], []rune(l.s.Glyphs.Empty)[0]
-	return fill(l, w-6, frac, full, empty, l.s.Tokens.Accent, l.s.Tokens.Info) + l.s.Base.Render(cell(l.s.Glyphs, percent(frac), 6, true))
+	return fill(l, w-6, frac, full, empty, l.s.Tokens.Text) + l.s.Base.Render(cell(l.s.Glyphs, percent(frac), 6, true))
 }
 
 // thin is the bar of one thing in a list, in the colour of its source.
@@ -54,7 +55,9 @@ func thin(l *look, w int, frac float64, colour string) string {
 // percent is whole, and 100% only at the end.
 func percent(frac float64) string { return fmt.Sprintf("%d%%", int(frac*100)) }
 
-// rule is the line under the header in the colours of the four sources, drawn as far as FRAC.
+// rule is the four sources' strip, W cells, drawn as far as FRAC: the line under the header, under the wordmark, and the
+// mark at the menu's foot. It is the brand's legend of the four, and the one place their colours stand without a name
+// beside them; everywhere else a source's colour is on its own layers and bar, named.
 func rule(l *look, w int, frac float64, glyph string) string {
 	if l.s.Glyphs.Tier < style.TierUnicode {
 		glyph = "-"
@@ -68,6 +71,19 @@ func rule(l *look, w int, frac float64, glyph string) string {
 		}
 	}
 	return b.String() + strings.Repeat(" ", w-n)
+}
+
+// legend is the four sources, each its colour's swatch and its name, as far as FRAC of them.
+func legend(l *look, frac float64) string {
+	var parts []string
+	for i, n := range engine.OriginNames[:len(l.theme.Origins)] {
+		if float64(i) >= frac*float64(len(l.theme.Origins)) {
+			parts = append(parts, strings.Repeat(" ", 2+ansi.StringWidth(n)))
+			continue
+		}
+		parts = append(parts, ink(l, l.theme.Origins[i]).Render(l.s.Glyphs.Swatch)+" "+l.s.Base.Render(sentence(n)))
+	}
+	return strings.Join(parts, "   ")
 }
 
 func ink(l *look, c string) lipgloss.Style {

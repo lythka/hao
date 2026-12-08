@@ -32,10 +32,10 @@ const (
 )
 
 type flags struct {
-	top, theme, password, failAt, erase, model string
-	speed                                      float64
-	have, noColor, noMotion, noSplash          bool
-	snap                                       snapFlags
+	top, theme, password, failAt, erase, model, newer, mac string
+	speed                                                  float64
+	have, noColor, noMotion, noSplash                      bool
+	snap                                                   snapFlags
 }
 
 var exitCode int
@@ -58,6 +58,8 @@ func command() *cobra.Command {
 	p.StringVar(&f.password, "password", "hao", "the password the pretend Mac accepts; empty: it asks for none")
 	p.StringVar(&f.failAt, "fail-at", "", "the step that fails, such as make:oclp_hardware")
 	p.BoolVar(&f.have, "have", false, "every download is here already")
+	p.StringVar(&f.newer, "newer", "none", "what asking for a newer release answers: none, asking, fail, or a version such as v0.0.2")
+	p.StringVar(&f.mac, "for", "", "the Mac hao is set up for, by its Model Identifier (default: the one kept from last time)")
 	p.BoolVar(&f.noColor, "no-color", os.Getenv("NO_COLOR") != "", "no colour (also NO_COLOR=1)")
 	p.BoolVar(&f.noMotion, "no-motion", os.Getenv("HAO_REDUCED_MOTION") != "", "no springs and no splash (also HAO_REDUCED_MOTION=1)")
 	p.BoolVar(&f.noSplash, "no-splash", false, "open straight to the first question")
@@ -102,10 +104,13 @@ func (f *flags) options() (tui.Options, demo, error) {
 	if f.theme == "" {
 		f.theme = prefs.Theme
 	}
+	if f.mac == "" {
+		f.mac = prefs.Mac
+	}
 	th, _ := theme.Get(f.theme)
-	o := tui.Options{Installer: d, Images: d, NetBoot: d, Tools: tools{d}, Version: d.release.Version, Channel: d.release.Channel,
-		Mac: engine.ThisMac{MacOS: "27.2", FreeBytes: 812 * engine.GB}.Line(), Note: "demo", Theme: th, Glyphs: style.TierUnicode,
-		NoColor: f.noColor, Motion: !f.noMotion && (prefs.Motion == nil || *prefs.Motion), Splash: !f.noSplash, Now: time.Now}
+	o := tui.Options{Installer: d, Images: d, NetBoot: d, Tools: tools{d, f.newer}, Version: d.release.Version, Channel: d.release.Channel,
+		Note: "demo", This: engine.ThisMac{MacOS: "27.2", FreeBytes: 812 * engine.GB}, Theme: th, Glyphs: style.TierUnicode, NoColor: f.noColor, Motion: !f.noMotion && (prefs.Motion == nil || *prefs.Motion),
+		NoMouse: prefs.Mouse != nil && !*prefs.Mouse, For: f.mac, Splash: !f.noSplash, Now: time.Now}
 	if f.password != "" {
 		o.Note = "demo, password " + f.password
 	}

@@ -51,6 +51,8 @@ type Brief struct {
 type Offer struct {
 	Minimum int64    // the smallest drive that can be used
 	Sources [5]int64 // the bytes that are downloaded from each source (engine.OriginBytes)
+	Need    int64    // the room on this Mac the job takes at its peak (engine.Peak); 0 when it is not known
+	Minutes int      // of work after the downloads; 0 when it is not known
 }
 
 // Installer is the Make flow's side of the engine.
@@ -74,9 +76,10 @@ type Installer interface {
 // Images is the Images screen's side.
 type Images interface {
 	List(ctx context.Context) ([]engine.Image, error)
-	// Suggest is a name for a new image that none of HAVE has. It does no IO.
-	Suggest(have []engine.Image) string
-	Build(name string) Task
+	// Suggest is a name for a new image for MAC that none of HAVE has. It does no IO.
+	Suggest(have []engine.Image, mac engine.Choice) string
+	// Build makes the image NAME for MAC.
+	Build(name string, mac engine.Choice) Task
 	Verify(im engine.Image) Task
 	Delete(im engine.Image) Task
 }
@@ -89,13 +92,36 @@ type NetBoot interface {
 	Serve(cable engine.Link, image *engine.Image) Task
 }
 
-// Tools are what only the command list offers.
+// Tools are the Configure and Update panes' side.
 type Tools interface {
-	Release() []engine.Row // the release's details
+	Release() []engine.Row // what the release is made of: the four sources with their versions
 	About() string         // the rest of what there is to say about it, in Markdown
 	Licences() string
+	// Signed reports a release whose signature hao has checked. It does no IO.
+	Signed() bool
+	// Newer asks whether a release newer than this one has been published. An error is "could not ask".
+	Newer(ctx context.Context) (Newer, error)
+	// Update fetches and checks the newer release N, and puts it in this one's place.
+	Update(n Newer) Task
 	Verify() Task
 	Report() Task
+	// Kept says where images and downloads are kept on this Mac, and how much room there is.
+	Kept(ctx context.Context) ([]Place, error)
+}
+
+// Newer is the answer to whether there is a newer release. Version is "" when this one is the newest.
+type Newer struct {
+	Version string // "v0.0.2"
+	Size    int64  // what updating downloads
+	Notes   string // what is new in it, in Markdown
+}
+
+// Place is where something of hao's is kept.
+type Place struct {
+	What  string // "Downloads", "Images"
+	Path  string // "~/Library/Caches/hao"
+	Bytes int64  // what is there now; 0 when it is not known
+	Free  int64  // room left on its volume; 0 when it is not known
 }
 
 // Options are what the app is made of.
@@ -105,16 +131,18 @@ type Options struct {
 	NetBoot   NetBoot
 	Tools     Tools
 
-	Version string // the release: "v0.0.1"
-	Channel string // "beta, signed"
-	Mac     string // this Mac: "macOS 27.2 · Apple silicon · 812 GB free"
-	Note    string // said in the header: "demo"
+	Version string         // the release: "v0.0.1"
+	Channel string         // "beta"
+	Note    string         // said in the header: "demo"
+	This    engine.ThisMac // the Mac hao runs on, for the first view's tile; zero when it is not known
 	Theme   theme.Theme
 	Glyphs  style.Tier
 	NoColor bool
 	Motion  bool
+	NoMouse bool   // the mouse selects text in the terminal, not in hao
+	For     string // the Mac hao is set up for, by its Model Identifier; "" when none is
 	Splash  bool
-	Save    func(Prefs) error // keeps the look for next time; nil: it is not kept
+	Save    func(Prefs) error // keeps the choices of Configure for next time; nil: they are not kept
 	Now     func() time.Time
 }
 

@@ -55,7 +55,7 @@ func NewList(name, title, verb string, items []Item, at string, filter bool) *Li
 		d.l.SetFilterText("") // everything matches until something is typed
 		d.l.SetFilterState(list.Filtering)
 		d.l.FilterInput.Prompt = "> "
-		d.l.FilterInput.Placeholder = "type to find a command"
+		d.l.FilterInput.Placeholder = "type to find a setting or a page"
 		d.l.FilterInput.SetVirtualCursor(false)
 		d.l.FilterInput.Focus()
 	}

@@ -1,12 +1,16 @@
- hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                                                        
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                        │                                                                                                                                    
   Make installer       │   Images                                                           2       one                                                     
 ▌ Images               │                                                                                                                                    
   NetBoot              │   ▌ one                                                      39.2 GB       For       MacBookPro9,2                                 
                        │     gone                                               not connected       Size      39.2 GB                                       
-                       │                                                                            Where     /images/one                                   
-                       │                                                                            Checked   Not yet                                       
+  Configure            │     New image                                                              Where     /images/one                                   
+  Update               │                                                                            Checked   Not yet                                       
+                       │                                                                                                                                    
+                       │                                                                              Put on an installer                                   
+                       │                                                                              Verify                                                
+                       │                                                                              Delete                                                
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
@@ -29,13 +33,9 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+ Release               │                                                                                                                                    
  v0.0.1                │                                                                                                                                    
- stable                │                                                                                                                                    
- ↑↓ choose  •  enter put on an installer  •  n new  •  v verify  •  tab next pane  •  ? keys                                                                
+ signed                │                                                                                                                                    
+                       │                                                                                                                                    
+ ■■■■ hao              │                                                                                                                                    
+ ↑↓ move     tab other pane   enter open                                                                        ? keys                                      

@@ -1,6 +1,6 @@
- hao    Make installer   Images   NetBoot                                v0.0.1 
+ hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ▸ Make ────── ○ Done                
+  ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make    ○ Done                                
                                                                                 
   Making the installer                                                  paused  
                                                                                 
@@ -21,4 +21,4 @@
                                                                                 
                                                                                 
                                                                                 
- ↑↓ choose  •  space resume  •  p pause all  •  x stop  •  ? keys               
+ ↑↓  tab                                space resume                    ? keys  

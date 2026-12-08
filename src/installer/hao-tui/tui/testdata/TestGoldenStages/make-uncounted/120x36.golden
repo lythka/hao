@@ -1,12 +1,12 @@
- hao  macOS 27 for Intel Macs                                                  macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                    
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ▸ Make ────── ○ Done                                 
+                       │ ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make    ○ Done                                                 
 ▌ Make installer       │                                                                                                
   Images               │ Making the installer                                                 10 min   1 to 3 min left  
   NetBoot              │                                                                                                
                        │ ██████████████████████████████████████████████████████████████████████████░░░░░░░░░░░░░   84%  
-                       │                                                                                                
-                       │                                                                                                
+  Configure            │                                                                                                
+  Update               │                                                                                                
                        │   Downloads                                                                         44.0 GB    
                        │     ✓ macOS 27                                                          25.6 GB                
                        │     ✓ macOS Tahoe                                                       18.4 GB                
@@ -28,9 +28,9 @@
                        │   ○  Installer and Recovery                                               Golden Gate          
                        │   ○  hao-runtime                                                                  hao          
                        │   ○  Metal and Live Text                                                          hao          
-                       │   ✓  macOS 27 system                                                      Golden Gate          
-                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
-                       │ ▌ …  Intel drivers                                                              Tahoe  10 min  
- v0.0.1                │   ○  Darwin 27 kernel                                                     Golden Gate          
- stable                │   ✓  USB drive                                                                                 
- ↑↓ choose  •  x stop  •  l log  •  tab next pane  •  q quit  •  ? keys                                                 
+ Release               │   ✓  macOS 27 system                                                      Golden Gate          
+ v0.0.1                │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
+ signed                │ ▌ …  Intel drivers                                                              Tahoe  10 min  
+                       │   ○  Darwin 27 kernel                                                     Golden Gate          
+ ■■■■ hao              │   ✓  USB drive                                                                                 
+ ↑↓ move     tab menu                                                                                           ? keys  

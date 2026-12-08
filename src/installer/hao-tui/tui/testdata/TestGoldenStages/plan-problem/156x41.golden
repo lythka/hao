@@ -1,12 +1,12 @@
- hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
+ hao                                                                                                                                                        
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac  MacBookPro9,2 ━━━━━━ ✓ Drive  disk4 ━━━━━━ ▸ Plan ────── ○ Make ────── ○ Done                                               
+                       │ ✓ Mac  MacBookPro9,2    ✓ Drive  disk4    ▸ Plan    ○ Make    ○ Done                                                               
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
   NetBoot              │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                              Downloads                                    44.0 GB    
                        │     Free about 60.0 GB, then check again.                                  GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
-                       │                                                                            GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
-                       │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                       
+  Configure            │                                                                            GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTT    
+  Update               │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                       
                        │   Drivers    Graphics, Wi-Fi; none for audio                               ■ Golden Gate      25.6 GB                              
                        │   macOS      27.2.1                                                        ■ Tahoe            18.4 GB                              
                        │   Drive      disk4  SanDisk Ultra 62.0 GB, erased                                                                                  
@@ -33,9 +33,9 @@
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+ Release               │                                                                                                                                    
  v0.0.1                │                                                                                                                                    
- stable                │                                                                                                                                    
- r check again  •  esc back  •  tab next pane  •  q quit  •  ? keys                                                                                         
+ signed                │                                                                                                                                    
+                       │                                                                                                                                    
+ ■■■■ hao              │                                                                                                                                    
+             tab menu                                                          esc back                         ? keys                                      

@@ -11,15 +11,18 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 )
 
-// Confirm is a yes or no question with the two answers as buttons. The cursor starts on No: enter alone changes nothing.
+// Confirm is a question with two answers as buttons: yes or no, or two things to do (Actions). The cursor starts on No,
+// or on Yes when On is set. A yes or no question also takes y and n; one of two things to do takes only the arrows and
+// enter, and esc closes it without either.
 type Confirm struct {
 	Name    string
 	Title   string
 	Text    []string
-	Yes, No string // "Stop and quit", "Keep going"
+	Yes, No string // "Stop the job", "Stop and quit"
 	Danger  bool
+	Actions bool // the answers are two things to do, not yes and no
+	On      bool // the answer under the cursor: true is Yes
 
-	yes  bool
 	busy string
 }
 
@@ -40,13 +43,13 @@ func (d *Confirm) Update(msg tea.Msg) (Action, tea.Cmd) {
 	}
 	switch k.String() {
 	case "left", "right", "h", "l", "tab", "shift+tab":
-		d.yes = !d.yes
+		d.On = !d.On
 	case "enter":
-		return Answer{d.yes}, nil
-	case "y":
-		return Answer{true}, nil
-	case "n":
-		return Answer{false}, nil
+		return Answer{d.On}, nil
+	case "y", "n":
+		if !d.Actions {
+			return Answer{k.String() == "y"}, nil
+		}
 	case "esc":
 		return Close{}, nil
 	}
@@ -65,8 +68,8 @@ func (d *Confirm) Draw(s style.Styles, w, _ int) Content {
 		c.Lines = append(c.Lines, prose(d.busy, w, s.Base)...)
 		return c
 	}
-	yes := d.yes
-	on, off := s.Glyphs.Expand+" ", "  " // the answer under the cursor, without colour too
+	yes := d.On
+	on, off := s.Glyphs.Focus+" ", "  " // the app's cursor before the answer under it, without colour too
 	if yes {
 		on, off = off, on
 	}
@@ -77,6 +80,9 @@ func (d *Confirm) Draw(s style.Styles, w, _ int) Content {
 	f.WithWidth(w)
 	c.Lines = append(c.Lines, strings.Split(f.View(), "\n")...)
 	c.Keys = []key.Binding{Key("←→", "choose"), Key("enter", "answer"), Key("y", lower(d.Yes)), Key("n", lower(d.No))}
+	if d.Actions {
+		c.Keys = []key.Binding{Key("←→", "choose"), Key("enter", lower(map[bool]string{true: d.Yes, false: d.No}[d.On])), Key("esc", "keep going")}
+	}
 	return c
 }
 

@@ -211,20 +211,22 @@ func TestAFailureInAMiddleLayer(t *testing.T) {
 
 // everywhere opens every screen and dialog a person can be at while the installer is made.
 var everywhere = map[string]func(a *app){
-	"make":          func(*app) {},
-	"log":           func(a *app) { a.press("l") },
-	"images":        func(a *app) { a.press("2") },
-	"netboot":       func(a *app) { a.press("3") },
-	"commands":      func(a *app) { a.press("ctrl+k") },
-	"help":          func(a *app) { a.press("?") },
-	"release":       func(a *app) { a.press("ctrl+k", "release d", "enter") },
-	"licences":      func(a *app) { a.m.command("licences") },
-	"theme":         func(a *app) { a.m.command("theme") },
-	"stop question": func(a *app) { a.press("x") },
+	"make":           func(*app) {},
+	"log":            func(a *app) { a.press("l") },
+	"images":         func(a *app) { a.press("2") },
+	"netboot":        func(a *app) { a.press("3") },
+	"find":           func(a *app) { a.press("ctrl+k") },
+	"help":           func(a *app) { a.press("?") },
+	"release":        func(a *app) { a.press("ctrl+k", "this release", "enter", "enter") },
+	"licences":       func(a *app) { a.press("5", "down", "down", "down", "down", "enter") },
+	"theme":          func(a *app) { a.press("4", "down", "down", "enter") },
+	"configure":      func(a *app) { a.press("4") },
+	"update":         func(a *app) { a.press("5") },
+	"leave question": func(a *app) { a.press("q") },
 	"build name": func(a *app) {
 		a.press("2")
 		a.until("read", func() bool { return !a.m.images.loading })
-		a.press("n")
+		a.press("n", "enter")
 	},
 	"delete name": func(a *app) {
 		a.press("2")
@@ -237,16 +239,23 @@ var everywhere = map[string]func(a *app){
 func TestQuittingFromEverywhereStopsTheJobAndWaits(t *testing.T) {
 	ways := map[string]func(a *app){
 		"ctrl+c twice": func(a *app) {
+			if a.m.dialog.Get("leave") != nil { // the question is there already: ctrl+c answers it
+				a.press("ctrl+c")
+				return
+			}
 			if a.press("ctrl+c"); a.m.dialog.Get("leave") == nil || a.m.leaving {
 				a.t.Fatal("ctrl+c did not ask")
 			}
 			a.press("ctrl+c")
 		},
-		"ctrl+c and yes": func(a *app) {
-			a.press("ctrl+c")
+		"ctrl+c and stop and quit": func(a *app) {
+			open := a.m.dialog.Get("leave") != nil
+			if a.press("ctrl+c"); open {
+				return // it was the answer
+			}
 			a.send(tea.WindowSizeMsg{Width: 80, Height: 24})
-			a.wants("Nothing is erased yet")
-			a.press("y")
+			a.wants("Nothing is erased yet", "Stop the job", "Stop and quit")
+			a.press("right", "enter")
 		},
 		"closed window": func(a *app) { a.send(HangupMsg{}) },
 	}
@@ -284,7 +293,7 @@ func TestQuittingWhileTheJobAsks(t *testing.T) {
 		}
 		a.send(way)
 		if a.m.dialog.Get("leave") != nil {
-			a.press("y")
+			a.press("right", "enter")
 		}
 		a.until("the app closes", func() bool { return a.quit })
 		if !f.cleaned {
@@ -300,13 +309,15 @@ func TestQAsksOnEveryPageAndNoKeepsTheJob(t *testing.T) {
 	a.toMake()
 	for i := range pageNames {
 		a.press(fmt.Sprint(i + 1))
-		for _, no := range []string{"n", "esc", "enter"} { // enter is on "Keep going"
-			a.press("q")
-			a.wants("Stop and quit?")
-			a.press(no)
-			if a.m.dialog.Top() != nil || !a.m.run.running() {
-				t.Fatalf("%s did not keep the job", no)
-			}
+		a.press("q")
+		a.wants("is not finished", "Stop the job", "Stop and quit")
+		a.press("n", "y", "x", "p") // no letter answers it: only the arrows, enter and esc
+		if a.m.dialog.Get("leave") == nil {
+			t.Fatal("a letter closed the question")
+		}
+		a.press("esc")
+		if a.m.dialog.Top() != nil || !a.m.run.running() {
+			t.Fatal("esc did not keep the job")
 		}
 	}
 	close(f.gate)
@@ -321,7 +332,7 @@ func TestStopStaysInTheApp(t *testing.T) {
 	f.gate = make(chan struct{})
 	a := start(t, f)
 	a.toMake()
-	a.press("x", "left", "enter")
+	a.press("q", "enter") // the cursor starts on "Stop the job"
 	a.wants("Stopping. hao cleans up first")
 	a.until("stopped", func() bool { return a.m.run.done })
 	a.wants("! Stopped", "Nothing is erased yet")
@@ -348,38 +359,41 @@ func TestOneJobAtATime(t *testing.T) {
 	first := a.m.run
 	a.press("2")
 	a.until("read", func() bool { return !a.m.images.loading })
-	a.press("v")
+	a.press("enter", "down", "enter") // open the image, then Verify
 	a.wants("Making the installer is still running")
-	a.press("enter")
-	a.press("ctrl+k", "verify the", "enter")
+	a.press("ctrl+k", "verify the", "enter", "enter")
 	if a.m.run != first || !first.running() {
 		t.Fatal("a second job took the first one's place")
 	}
 }
 
 func TestImages(t *testing.T) {
-	a := start(t, newFake())
+	a := start(t, newFake(), func(o *Options) { o.For = "MacBookPro9,2" })
 	a.press("2")
 	a.until("read", func() bool { return !a.m.images.loading })
-	a.wants("one", "39.2 GB", "not connected")
+	a.wants("one", "39.2 GB", "not connected", newImage)
 	a.press("d", "on", "enter")
 	a.wants("That is not its name")
 	a.press("e", "enter")
 	a.until("deleted", func() bool { return a.m.run != nil && a.m.run.done })
-	a.press("enter", "n")
+	a.press("enter", "down", "down", "enter") // the last row builds one: first for which Mac
+	a.wants("Which Mac is the image for?")
+	a.press("enter")
 	a.wants("standard-2")
 	a.press(" x", "enter")
 	a.wants("Letters, digits")
 	a.press("backspace", "backspace", "enter")
 	a.until("built", func() bool { return a.m.run != nil && a.m.run.done })
-	if got := a.m.run.task.Plan.Title; got != "Building standard-2" {
-		t.Error(got)
+	if got := a.m.run.task.Plan.Title; got != "Building standard-2" || a.f.builtFor != "MacBookPro9,2" {
+		t.Error(got, a.f.builtFor)
 	}
 	a.press("enter")
 	a.until("read", func() bool { return !a.m.images.loading })
-	a.press("down", "enter")
-	a.wants("gone is not there")
 	a.press("up", "enter")
+	a.wants("Put on an installer", "Verify", "Delete")
+	a.press("enter")
+	a.wants("gone is not there")
+	a.press("esc", "up", "right", "enter")
 	if a.m.page != pageMake || a.m.make.c.Image == nil || a.m.make.c.Image.Name != "one" {
 		t.Fatal("the image is not on its way to an installer")
 	}
@@ -413,12 +427,16 @@ func TestNetBootAsksForTheDigits(t *testing.T) {
 	}
 }
 
-func TestCommandList(t *testing.T) {
+// ctrl+k finds a row of a pane, and goes there; what the row does is enter's, there. Configure keeps what it sets.
+func TestFindAndConfigure(t *testing.T) {
 	a := start(t, newFake())
 	was := a.m.look.theme.ID
 	a.press("ctrl+k", "zzz")
 	a.wants("Nothing is called that")
-	a.press("enter", "esc", "ctrl+k", "theme")
+	a.press("esc", "ctrl+k", "theme", "enter")
+	if a.m.page != pageConfigure || a.m.configure.rows.id() != "theme" || a.m.dialog.Top() != nil {
+		t.Fatalf("find went to %d, row %s", a.m.page, a.m.configure.rows.id())
+	}
 	a.press("enter", "down")
 	if a.m.look.theme.ID == was {
 		t.Fatal("no preview")
@@ -427,20 +445,67 @@ func TestCommandList(t *testing.T) {
 	if a.m.look.theme.ID != was || len(a.f.saved) != 0 {
 		t.Fatal("esc kept the theme")
 	}
-	a.run(a.m.command("theme"))
-	a.press("down", "enter")
+	a.press("enter", "down", "enter")
 	a.until("kept", func() bool { return len(a.f.saved) == 1 })
 	if p := <-a.f.saved; p.Theme == was {
 		t.Error("the old theme was kept")
 	}
-	a.run(a.m.command("motion"))
+	a.press("down", "enter") // motion
 	a.until("kept", func() bool { return len(a.f.saved) == 1 })
-	a.run(a.m.command("report"))
+	if p := <-a.f.saved; p.Motion == nil || !*p.Motion {
+		t.Error("motion is not on")
+	}
+	a.press("up", "up", "up", "enter") // the Mac
+	a.wants("The Mac hao is set up for")
+	a.press("enter")
+	a.until("kept", func() bool { return len(a.f.saved) == 1 })
+	if p := <-a.f.saved; p.Mac != "MacBookPro9,2" {
+		t.Errorf("the Mac kept is %q", p.Mac)
+	}
+	a.wants("Drivers", "Graphics")
+	a.press("down")
+	a.wants("~/Library/Caches/hao", "44.0 GB", "812.0 GB free")
+}
+
+// The Update pane says whether there is a newer release in each of its states, and runs the release's jobs.
+func TestUpdatePane(t *testing.T) {
+	f := newFake()
+	f.asked2 = make(chan struct{})
+	a := start(t, f)
+	a.press("5", "down")
+	a.wants("Asking whether there is one", "asking")
+	f.newer = &Newer{Version: "v0.0.2", Size: 12e6}
+	close(f.asked2)
+	a.until("answered", func() bool { return !a.m.updates.asking })
+	a.wants("v0.0.2", engine.HumanSize(12e6), "enter update")
+	a.press("enter")
+	a.until("updated", func() bool { return a.m.run != nil && a.m.run.done })
+	if a.m.run.task.Plan.Title != "Updating to v0.0.2" {
+		t.Error(a.m.run.task.Plan.Title)
+	}
+	a.press("enter")
+	f.newer, f.asked2 = nil, nil
+	a.run(a.m.updates.ask(a.m))
+	a.until("answered", func() bool { return !a.m.updates.asking })
+	a.wants("Could not ask", "The server did not answer", "enter ask again")
+	f.newer = &Newer{}
+	a.press("enter")
+	a.until("answered", func() bool { return !a.m.updates.asking })
+	a.wants("v0.0.1 is the newest")
+	a.press("up")
+	a.wants("Release", "signed", "not checked yet")
+	a.press("down", "down", "enter")
+	a.until("verified", func() bool { return a.m.run != nil && a.m.run.done })
+	a.press("enter", "up", "up")
+	a.wants("every file is right")
+	a.press("down", "down", "down", "enter")
 	a.until("made", func() bool { return a.m.run != nil && a.m.run.done })
 	a.press("enter")
 	if a.m.run != nil {
 		t.Error("the report stays on the screen")
 	}
+	a.press("down", "enter")
+	a.wants("Licences", "A licence.")
 }
 
 // Every key the footer and the key list show does something where they show it.
@@ -450,11 +515,11 @@ func TestShownKeysWork(t *testing.T) {
 	a := start(t, f)
 	a.toMake()
 	a.press("l")
-	a.wants("scroll", "newest", "close the log")
+	a.wants("scroll", "esc close")
 	a.press("esc")
-	a.wants("choose", "pause", "pause all", "x stop")
+	a.wants("move", "pause")
 	a.press("?")
-	a.wants("log", "open a page", "commands", "stop and quit")
+	a.wants("the log", "open a page", "find a setting", "stop and quit")
 }
 
 func TestResizeInTheMiddle(t *testing.T) {
@@ -481,9 +546,10 @@ func TestResizeInTheMiddle(t *testing.T) {
 func TestEveryThemeAndScreenFillsTheWindow(t *testing.T) {
 	a := start(t, newFake(), func(o *Options) { o.NoColor = false })
 	for range 18 {
-		a.run(a.m.command("theme"))
-		a.press("down", "enter")
-		a.press("1", "2", "3")
+		a.press("4")
+		a.m.configure.rows.to("theme")
+		a.press("enter", "down", "enter")
+		a.press("1", "2", "3", "4", "5")
 	}
 }
 
@@ -714,18 +780,17 @@ func TestDownloadsArePausedResumedAndTriedAgain(t *testing.T) {
 	a.until("both arrive", func() bool { return state(system) == work.Running && state(tahoe) == work.Running })
 	a.press("down", "space")
 	a.until("held", func() bool { return state(tahoe) == work.Paused })
-	a.wants("paused", "space resume", "p pause all")
+	a.wants("paused", "space resume")
 	if state(system) != work.Running {
 		t.Fatal("the other one does not go on")
 	}
-	a.press("p")
-	a.until("all held", func() bool { return state(system) == work.Paused })
-	a.wants("p resume all")
+	a.press("up", "space")
+	a.until("both held", func() bool { return state(system) == work.Paused })
 	if !a.m.run.board.Idle() || a.m.waiting() {
 		t.Error("something still turns although everything is paused")
 	}
-	a.press("p")
-	a.until("all go on", func() bool { return state(system) == work.Running && state(tahoe) == work.Running })
+	a.press("space", "down", "space")
+	a.until("both go on", func() bool { return state(system) == work.Running && state(tahoe) == work.Running })
 	f.fail = tahoe
 	close(f.gate)
 	a.until("one failed and the other is there", func() bool { return state(tahoe) == work.Failed && state(system) == work.Done })
