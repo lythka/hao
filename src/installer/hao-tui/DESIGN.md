@@ -109,7 +109,7 @@ row. The page runs from the menu's rule to two cells before the window's edge, o
 
 - **Opening** (the first step only, 6 rows): the large wordmark, its strip, the four sources with their versions.
 - **Facts** (4 rows): three or four tiles of equal width on the grid, a quiet label, a bright value, a line with its mark
-  (`factsBand`, `tile`). Under 100 columns of the page, the first two.
+  (`factsBand`, `tile`). In a window without the menu column, the first two.
 - **Work** (the rest): two panels of one height on 7 and 5 columns that reach the next band (`pair`); in one column the second under
   the first, or the first alone.
 - **Next** (3 rows): the step's one action and a line on what follows, framed from amber to red where it erases (`next`).
