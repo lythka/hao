@@ -1,4 +1,5 @@
 """Keep this command's administrator authorization current until it exits."""
+import os
 import subprocess
 import threading
 from console import Stopped
@@ -16,7 +17,15 @@ class Authorization:
         if self.thread is not None:
             self.check()
             return
-        if self.run(['sudo', '-v', '-p', prompt]).returncode:
+        if os.environ.get('HAO_APP'):
+            # The hao app runs this command behind its own screen and has asked for the password itself. A prompt here
+            # would be invisible, and reading the terminal would freeze the run (a background process group).
+            if self.run(['sudo', '-n', '-v'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL).returncode:
+                raise Stopped('This Mac did not keep the administrator authorization the app asked for.',
+                              options=['Start it again in the app and enter the password when it asks.',
+                                       'Or use the plain command: HAO_CLI=1 in front of hao.'])
+        elif self.run(['sudo', '-v', '-p', prompt]).returncode:
             raise Stopped('Administrator authorization was not given.',
                           options=['Run the same command again when you are ready.'])
         self.thread = threading.Thread(target=self.refresh, daemon=True)

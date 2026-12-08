@@ -1,0 +1,3 @@
+{"ev": "release.signature", "t": 0.013, "text": "~/Downloads/hao-v0.0.1-beta.1/release.json: signature not checked (--unsigned, a checkout)", "ok": false, "checked": false}
+{"ev": "download.plan", "t": 0.071, "files": 47, "bytes": 2385797573, "cache": "~/Library/Caches/hao"}
+{"ev": "run.end", "t": 0.073, "ok": true, "text": "dry run: nothing was prepared or served", "seconds": 0.1}

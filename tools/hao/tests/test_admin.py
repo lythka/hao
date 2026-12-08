@@ -5,6 +5,8 @@ import subprocess
 import threading
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
+import os
+from unittest import mock
 from admin import Authorization
 from console import Stopped
 
@@ -44,3 +46,19 @@ class AdminTests(unittest.TestCase):
         with Authorization(lambda *a, **k: self.fail('dry run asked')) as auth:
             pass
         self.assertIsNone(auth.thread)
+
+    def test_behind_the_app_hao_never_prompts(self):
+        # the app's screen hides a prompt, and reading the terminal from a background process group freezes the run
+        for code in (0, 1):
+            calls = []
+            def run(argv, **kw):
+                calls.append(argv)
+                self.assertIs(kw.get('stdin'), subprocess.DEVNULL)
+                return subprocess.CompletedProcess(argv, code)
+            with mock.patch.dict(os.environ, HAO_APP='1'), Authorization(run, interval=60) as auth:
+                if code:
+                    with self.assertRaisesRegex(Stopped, 'did not keep the administrator authorization'):
+                        auth.authorize('Password: ')
+                else:
+                    auth.authorize('Password: ')
+            self.assertEqual([['sudo', '-n', '-v']], calls)

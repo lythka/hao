@@ -177,6 +177,11 @@ if plutil -extract bootstrap.metal json -o /dev/null "$scratch/release.json" 2>/
     if [ -n "$bundle" ]; then member metal; else get_asset metal; fi
     metal_asset=$asset
 fi
+app_asset=
+if plutil -extract bootstrap.app json -o /dev/null "$scratch/release.json" 2>/dev/null; then
+    if [ -n "$bundle" ]; then member app; else get_asset app; fi
+    app_asset=$asset
+fi
 get_asset "python_$arch"
 python_asset=$asset
 # Re-extract verified archives; an interrupted or locally edited tree is never reused.
@@ -215,18 +220,36 @@ if [ -n "$bundle" ]; then
 fi
 cp "$scratch/release.json" "$scratch/SHA256SUMS" kit/tools/hao/
 [ "$unsigned" = true ] || cp "$scratch/release.json.sig" "$scratch/SHA256SUMS.sig" kit/tools/hao/
-# hao-VERSION/hao: this release's hao for later commands (hao report, hao doctor), with no download
+rm -f hao-app
+if [ -n "$app_asset" ]; then
+    cp "$app_asset" hao-app && chmod 755 hao-app || fail "cannot write hao-$version/hao-app"
+fi
+# hao-VERSION/hao: this release's hao for later commands (hao report, hao doctor), with no download; without a command
+# on a terminal it opens the app, as this script does
 rm -f hao
 cat > hao <<'LAUNCH' || fail "cannot write hao-$version/hao"
 #!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 PATH="$here/runtime/python/bin:$PATH"
 export PATH
+if [ "$#" = 0 ] && [ -x "$here/hao-app" ] && [ -z "${HAO_CLI:-}" ] && [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
+    f="$here/downloads/$(cat "$here/.bundle" 2>/dev/null)"
+    [ ! -f "$f" ] || { HAO_BUNDLE=$f; export HAO_BUNDLE; }
+    [ ! -d "$here/metal" ] || [ -z "$(ls -A "$here/metal")" ] || { HAO_METAL_LLVM="$here/metal"; export HAO_METAL_LLVM; }
+    exec "$here/hao-app"
+fi
 exec "$here/runtime/python/bin/python3.12" -I -B "$here/kit/tools/hao/hao" "$@"
 LAUNCH
+echo "${bundle##*/}" > .bundle    # the checked archive in downloads/, for the launcher
 chmod 755 hao
 PATH="$work/runtime/python/bin:$PATH"
 export PATH
+# Without a command the app opens, when the release has one and this is a terminal it can draw on. HAO_CLI=1 keeps
+# the plain questions.
+if [ "$#" = 0 ] && [ -x hao-app ] && [ -z "${HAO_CLI:-}" ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
+    "$work/hao-app" </dev/tty
+    exit
+fi
 [ "$#" -gt 0 ] || set -- create-installer
 "$work/runtime/python/bin/python3.12" -I -B "$work/kit/tools/hao/hao" "$@" </dev/tty
 }
