@@ -2,7 +2,8 @@
 """ledger: every file the recipes of a set declare, as one origin + ordered writes, and the chains it refuses.
 
   ledger.py SET TARGET BUILD [--json]          SET = pipeline/sets/SET.txt, TARGET = pipeline/targets/NAME.json
-  ledger.py SET TARGET BUILD --write-expected  record this set's chains in pipeline/ledger-expected.json (review it)
+  ledger.py --check                            every profile with its assemblies' target and builds; problems only
+  ledger.py --write-expected                   record every profile's chains in pipeline/ledger-expected.json (review it)
 
 Layers, lowest first: Golden Gate's own System ("apple"), the Tahoe donor roots (src/host-tools/tahoe-donors/recipes/
 intel-donors.json, "tahoe"), OCLP's hardware overlay for the target (src/host-tools/oclp-hardware/profiles/TARGET.json, and
@@ -20,11 +21,15 @@ and always refuses an edit spec whose origin kind is not the kind of the file it
 inside its own tree edits what that tree installed (no chain). An expected entry that no longer matches is refused
 too, so the list only ever shrinks as chains are collapsed.
 
-pipeline/ledger-expected.json is {"chains": {PATH: {"chain", "writers"}}}, one list for every set: a chain is
+pipeline/ledger-expected.json is {"chains": {PATH: [{"chain", "writers"}, ...]}}, one list for every set: a chain is
 expected by what it is (its path, kind and writers), not by the set it was first seen in, so any set that applies
-the same recipes passes with the same entries. An entry applies to a set when the set applies every recipe it names;
-only then can it be stale.
+the same recipes passes with the same entries. A path has one entry for each different chain the sets have on it (the
+stock and the rebuilt cache, each target's OpenCore recipe). PATH may be a pattern (fnmatch) where a file's name holds a
+build's identity (a cache UUID). An entry applies to a set when the set applies every recipe it names; only then can it
+be stale. Every entry must be some profile's chain (--check and the tests).
 """
+import fnmatch
+import glob
 import json
 import os
 import runpy
@@ -188,31 +193,73 @@ def dev_recipes(packs_dir=os.path.join(TOP, 'packs')):
     return out
 
 
+def entries_for(path, expected):
+    """EXPECTED's entries ({path or pattern: [{"chain", "writers"}]}) for PATH."""
+    return [w for p, wants in expected.items() if p == path or ('*' in p and fnmatch.fnmatchcase(path, p)) for w in wants]
+
+
+def expected_entry(e, wants, dev):
+    """The entry of WANTS the ledger entry E's chain is, or None: a dev set's chain may end in writers of opt-in packs
+    (DEV); it is then an expected chain plus those, e.g. dev-diagnostics after the end-user writers of config.plist."""
+    names = writer_names(e)
+    while True:
+        for want in wants:
+            if want == {'chain': e['chain'], 'writers': names}:
+                return want
+        if not names or names[-1] not in dev:
+            return None
+        names = names[:-1]
+
+
 def lint(ledger, expected, dev=None):
-    """Problems: refused chains not in EXPECTED ({path: {"chain", "writers"}}, shared by every set), stale expected
-    entries (only those whose recipes this set all applies), and every entry's own problems. A dev set's chain may
-    end in writers of opt-in packs (DEV, default dev_recipes()): it is then the expected chain plus those, e.g.
-    dev-diagnostics after the end-user writers of EFI/OC/config.plist."""
+    """Problems: refused chains not in EXPECTED ({path: [{"chain", "writers"}]}, shared by every set), stale expected
+    entries (only those whose recipes this set all applies), and every entry's own problems. DEV (default
+    dev_recipes()): expected_entry."""
     dev = dev_recipes() if dev is None else set(dev)
     bad = []
     for path, e in sorted(ledger.items()):
         bad += ['%s: %s' % (path, p) for p in e['problems']]
-        if e['chain']:
-            want = expected.get(path)
-            got = {'chain': e['chain'], 'writers': writer_names(e)}
-            names = got['writers']
-            while want and names and names[-1] in dev and names != want['writers']:
-                names = names[:-1]
-            if want and want.get('chain') == got['chain'] and names == want['writers']:
-                continue
-            if want != got:
-                bad.append('%s: %s by %s is not in ledger-expected.json%s' % (
-                    path, e['chain'], ' -> '.join(got['writers']), ' (expected %s)' % json.dumps(want) if want else ''))
-    for path, want in sorted(expected.items()):
-        e = ledger.get(path)
-        if applies(want, ledger) and (not e or not e['chain']):
-            bad.append('%s: listed in ledger-expected.json but no longer a chain: remove it' % path)
+        wants = entries_for(path, expected)
+        if e['chain'] and not expected_entry(e, wants, dev):
+            bad.append('%s: %s by %s is not in ledger-expected.json%s' % (
+                path, e['chain'], ' -> '.join(writer_names(e)), ' (expected %s)' % json.dumps(wants) if wants else ''))
+    chained = [p for p, e in ledger.items() if e['chain']]
+    for path, wants in sorted(expected.items()):
+        for want in wants:
+            if applies(want, ledger) and not any(p == path or fnmatch.fnmatchcase(p, path) for p in chained):
+                bad.append('%s: listed in ledger-expected.json but no longer a chain: remove it' % path)
     return bad
+
+
+def profile_ledgers(profiles=None, assemblies=None):
+    """{profile: ledger} of every pipeline/profiles file, with the target and builds of an assembly that builds it."""
+    profiles = profiles or os.path.join(TOP, 'pipeline', 'profiles')
+    assemblies = assemblies or os.path.join(TOP, 'pipeline', 'assemblies')
+    out = {}
+    for f in sorted(glob.glob(os.path.join(assemblies, '*.json'))):
+        a = read_json(f)
+        name = a.get('patch_set')
+        if name in out or not os.path.isfile(os.path.join(profiles, '%s.json' % name)):
+            continue
+        out[name] = build(os.path.join(TOP, 'pipeline', 'sets', name + '.txt'),
+                          os.path.join(TOP, 'pipeline', 'targets', a['target'] + '.json'),
+                          '%s/%s' % (a['golden_build'], a['donor_build']))
+    missing = {os.path.basename(f)[:-5] for f in glob.glob(os.path.join(profiles, '*.json'))} - set(out)
+    if missing:
+        raise ValueError('no assembly builds the profile %s' % ', '.join(sorted(missing)))
+    return out
+
+
+def unused_entries(ledgers, expected, dev=None):
+    """Expected entries that are no set's chain (LEDGERS {set: ledger})."""
+    dev = dev_recipes() if dev is None else set(dev)
+    used = []
+    for led in ledgers.values():
+        for path, e in led.items():
+            if e['chain']:
+                used.append(expected_entry(e, entries_for(path, expected), dev))
+    return ['%s: no profile has the chain %s' % (path, ' -> '.join(want['writers']))
+            for path, wants in sorted(expected.items()) for want in wants if want not in used]
 
 
 def render(ledger):
@@ -236,33 +283,48 @@ def render(ledger):
 
 
 def expected_chains(path=EXPECTED):
-    """{path: {"chain", "writers"}}: the expected chains, the same for every set."""
+    """{path: [{"chain", "writers"}]}: the expected chains, the same for every set."""
     data = read_json(path) if os.path.isfile(path) else {}
     return data.get('chains', {})
 
 
-def expected_for(setname=None, path=EXPECTED):
-    """The expected chains SETNAME is checked against: the shared list (SETNAME is kept for callers; the list is
-    keyed by chain, not by set)."""
-    return expected_chains(path)
-
-
-def write_expected(ledger, path=EXPECTED):
-    """Record LEDGER's chains in the shared list: entries about this set (applies()) are replaced by its chains;
-    entries about other sets are kept. Returns the number of chains this set has."""
-    chains = {p: w for p, w in expected_chains(path).items() if not applies(w, ledger)}
-    mine = {p: {'chain': e['chain'], 'writers': writer_names(e)} for p, e in sorted(ledger.items()) if e['chain']}
-    clash = [p for p in mine if p in chains and chains[p] != mine[p]]
-    if clash:
-        raise ValueError('another set expects a different chain for %s' % ', '.join(clash))
-    chains.update(mine)
+def write_expected(ledgers, path=EXPECTED, dev=None):
+    """Record the chains of LEDGERS ({set: ledger}, every profile's) as the whole list: one entry per different chain,
+    without the opt-in writers at a dev set's end when an end-user set has that chain; a pattern already in the list
+    stays for the paths it matches. Returns the number of entries."""
+    dev = dev_recipes() if dev is None else set(dev)
+    patterns = [p for p in expected_chains(path) if '*' in p]
+    chains = {}
+    for led in sorted(ledgers.values(), key=lambda x: sum(w['recipe'] in dev for e in x.values() for w in e['writers'])):
+        for p, e in led.items():
+            if not e['chain']:
+                continue
+            key = next((x for x in patterns if fnmatch.fnmatchcase(p, x)), p)
+            wants = chains.setdefault(key, [])
+            if not expected_entry(e, wants, dev):
+                wants.append({'chain': e['chain'], 'writers': writer_names(e)})
+    for wants in chains.values():
+        wants.sort(key=lambda w: w['writers'])
     with open(path, 'w') as f:
         f.write(json.dumps({'chains': chains}, indent=1, sort_keys=True) + '\n')
-    return len(mine)
+    return sum(len(w) for w in chains.values())
 
 
 def main(argv):
     args = [a for a in argv if not a.startswith('--')]
+    if argv in (['--check'], ['--write-expected']):
+        try:
+            ledgers = profile_ledgers()
+        except (ValueError, OSError, KeyError) as x:
+            sys.exit('ledger: %s' % x)
+        if argv == ['--write-expected']:
+            print('ledger: recorded %d expected chains of %d profiles' % (write_expected(ledgers), len(ledgers)))
+            return 0
+        expected = expected_chains()
+        bad = ['%s: %s' % (n, p) for n, led in sorted(ledgers.items()) for p in lint(led, expected)]
+        bad += unused_entries(ledgers, expected)
+        print('\n'.join(['PROBLEM: ' + b for b in bad] + ['ledger: %d profiles, %d problems' % (len(ledgers), len(bad))]))
+        return 1 if bad else 0
     if len(args) != 3:
         sys.exit(__doc__)
     setfile, target, build_name = args
@@ -271,14 +333,7 @@ def main(argv):
         ledger = build(setfile, target, build_name)
     except (ValueError, OSError, KeyError) as x:
         sys.exit('ledger: %s' % x)
-    if '--write-expected' in argv:
-        try:
-            n = write_expected(ledger)
-        except ValueError as x:
-            sys.exit('ledger: %s' % x)
-        print('ledger: recorded %d expected chains for %s' % (n, setname))
-        return 0
-    expected = expected_for(setname)
+    expected = expected_chains()
     problems = lint(ledger, expected)
     if '--json' in argv:
         print(json.dumps({'set': setname, 'files': ledger, 'problems': problems}, indent=1))
@@ -286,7 +341,7 @@ def main(argv):
         print(render(ledger))
         print('\nledger: %d declared files, %d chains (%d expected for this set), %d problems' % (
             len(ledger), sum(1 for e in ledger.values() if e['chain']),
-            sum(1 for w in expected.values() if applies(w, ledger)), len(problems)))
+            sum(1 for wants in expected.values() for w in wants if applies(w, ledger)), len(problems)))
         for p in problems:
             print('PROBLEM: %s' % p)
     return 1 if problems else 0

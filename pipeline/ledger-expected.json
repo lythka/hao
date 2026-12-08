@@ -1,105 +1,198 @@
 {
  "chains": {
-  "EFI/OC/config.plist": {
-   "chain": "chain",
-   "writers": [
-    "oclp",
-    "hao-opencore",
-    "golden-gate-live-text-service"
-   ]
-  },
-  "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib": {
-   "chain": "two-origins",
-   "writers": [
-    "oclp",
-    "golden-gate-metal-libraries",
-    "golden-gate-metal-argbuf"
-   ]
-  },
-  "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver": {
-   "chain": "chain",
-   "writers": [
-    "oclp",
-    "metalold-selectors",
-    "golden-gate-metal-framebuffer",
-    "golden-gate-metal-argbuf",
-    "golden-gate-hd4000-planes"
-   ]
-  },
-  "System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib": {
-   "chain": "superseded",
-   "writers": [
-    "oclp",
-    "golden-gate-metal-libraries"
-   ]
-  },
-  "System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib": {
-   "chain": "superseded",
-   "writers": [
-    "oclp",
-    "golden-gate-metal-libraries"
-   ]
-  },
-  "System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib": {
-   "chain": "superseded",
-   "writers": [
-    "oclp",
-    "golden-gate-metal-libraries"
-   ]
-  },
-  "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib": {
-   "chain": "superseded",
-   "writers": [
-    "oclp",
-    "golden-gate-metal-libraries"
-   ]
-  },
-  "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib": {
-   "chain": "superseded",
-   "writers": [
-    "oclp",
-    "golden-gate-metal-libraries"
-   ]
-  },
-  "System/Library/xpc/launchd.plist": {
-   "chain": "chain",
-   "writers": [
-    "apple",
-    "golden-gate-userspace",
-    "golden-gate-launchd-warm"
-   ]
-  },
-  "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01": {
-   "chain": "chain",
-   "writers": [
-    "apple",
-    "golden-gate-userspace",
-    "golden-gate-model-gates-mbp92"
-   ]
-  },
-  "usr/lib/dss_shim.dylib": {
-   "chain": "chain",
-   "writers": [
-    "apple",
-    "golden-gate-userspace",
-    "golden-gate-windowserver-filter"
-   ]
-  },
-  "usr/lib/dyld": {
-   "chain": "chain",
-   "writers": [
-    "apple",
-    "hao-runtime",
-    "golden-gate-dyld-internal"
-   ]
-  },
-  "usr/lib/libhelloblur.dylib": {
-   "chain": "chain",
-   "writers": [
-    "apple",
-    "golden-gate-hello",
-    "golden-gate-live-text-shared"
-   ]
-  }
+  "EFI/OC/config.plist": [
+   {
+    "chain": "chain",
+    "writers": [
+     "oclp",
+     "hao-opencore",
+     "golden-gate-live-text-service"
+    ]
+   }
+  ],
+  "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib": [
+   {
+    "chain": "two-origins",
+    "writers": [
+     "oclp",
+     "golden-gate-metal-libraries",
+     "golden-gate-metal-argbuf"
+    ]
+   }
+  ],
+  "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver": [
+   {
+    "chain": "chain",
+    "writers": [
+     "oclp",
+     "metalold-selectors",
+     "golden-gate-metal-framebuffer",
+     "golden-gate-metal-argbuf",
+     "golden-gate-hd4000-planes"
+    ]
+   }
+  ],
+  "System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib": [
+   {
+    "chain": "superseded",
+    "writers": [
+     "oclp",
+     "golden-gate-metal-libraries"
+    ]
+   }
+  ],
+  "System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib": [
+   {
+    "chain": "superseded",
+    "writers": [
+     "oclp",
+     "golden-gate-metal-libraries"
+    ]
+   }
+  ],
+  "System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib": [
+   {
+    "chain": "superseded",
+    "writers": [
+     "oclp",
+     "golden-gate-metal-libraries"
+    ]
+   }
+  ],
+  "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib": [
+   {
+    "chain": "superseded",
+    "writers": [
+     "oclp",
+     "golden-gate-metal-libraries"
+    ]
+   }
+  ],
+  "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib": [
+   {
+    "chain": "superseded",
+    "writers": [
+     "oclp",
+     "golden-gate-metal-libraries"
+    ]
+   }
+  ],
+  "System/Library/xpc/launchd.plist": [
+   {
+    "chain": "chain",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-launchd-warm"
+    ]
+   }
+  ],
+  "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64": [
+   {
+    "chain": "dead-edits",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-shared-cache-install"
+    ]
+   }
+  ],
+  "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01": [
+   {
+    "chain": "chain",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-model-gates-mbp92"
+    ]
+   },
+   {
+    "chain": "chain,dead-edits",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-model-gates-mbp92",
+     "golden-gate-shared-cache-install"
+    ]
+   }
+  ],
+  "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03": [
+   {
+    "chain": "dead-edits",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-shared-cache-install"
+    ]
+   }
+  ],
+  "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04": [
+   {
+    "chain": "dead-edits",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-shared-cache-install"
+    ]
+   }
+  ],
+  "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06": [
+   {
+    "chain": "dead-edits",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-shared-cache-install"
+    ]
+   }
+  ],
+  "usr/lib/dss_shim.dylib": [
+   {
+    "chain": "chain",
+    "writers": [
+     "apple",
+     "golden-gate-userspace",
+     "golden-gate-windowserver-filter"
+    ]
+   }
+  ],
+  "usr/lib/dyld": [
+   {
+    "chain": "chain",
+    "writers": [
+     "apple",
+     "hao-runtime",
+     "golden-gate-dyld-internal"
+    ]
+   },
+   {
+    "chain": "chain",
+    "writers": [
+     "apple",
+     "hao-runtime-fold-catalog",
+     "golden-gate-dyld-internal"
+    ]
+   }
+  ],
+  "usr/lib/hao/aot/*.region": [
+   {
+    "chain": "inside-tree",
+    "writers": [
+     "apple",
+     "hao-runtime-fold-catalog (tree usr/lib/hao/aot)",
+     "golden-gate-guest-region"
+    ]
+   }
+  ],
+  "usr/lib/libhelloblur.dylib": [
+   {
+    "chain": "chain",
+    "writers": [
+     "apple",
+     "golden-gate-hello",
+     "golden-gate-live-text-shared"
+    ]
+   }
+  ]
  }
 }
