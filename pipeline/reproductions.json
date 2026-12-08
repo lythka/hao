@@ -135,9 +135,9 @@
    "toolchain": "Xcode 27.2, python3.14 -I"
   },
   "metal_framebuffer": {
-   "artifact": "metal-framebuffer-20261207-a515ea4a61a9",
+   "artifact": "metal-framebuffer-20261208-53f1c0cf6529",
    "repo": "hao-patcher",
-   "commit": "ba0f26c3",
+   "commit": "931892ec",
    "result": "identical",
    "command": "src/build metal-framebuffer --check",
    "toolchain": "Xcode 27.2 (27B52), python3.14 -I"

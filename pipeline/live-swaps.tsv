@@ -316,3 +316,7 @@ e3f783abde8ed7bfd774e120a4d967d389c07566b0989309ff3d31943abb47fc	/usr/lib/hao/ao
 80279ae94844e57fd8bf3e9b4ee6fa7e41a5ffd4aa3c871db5a1723e579756e9	/usr/lib/hao/aot/a38739cc91973c3b8597c6641fdb0f57.region	dropped: temporary copy of a development family's guest region for an installed runtime that does not read /Library/Apple/usr/lib/hao/aot; the region comes from make guest-region
 7c8a150f7fc2dd7d69d23eb24f8d4b1d1275dd9fae474a8d60fc59d2e5edcbb3	/usr/lib/libmetal-framebuffer.dylib	dropped: restoration of the image's own library after a trial of the -O2 build (row metal_framebuffer)
 ec7bb8000b1d7921ec8b0cd05bc4b67a3181cd958b54e2f1fa00ecd82fc8a68b	/usr/lib/libmetal-framebuffer.dylib	row metal_framebuffer
+3feb88cfa677c4cee5fc3fd02e14e7a00d272739e521d51934753fcf61eb06de	/usr/lib/libmetal-framebuffer.dylib	row metal_framebuffer
+7c43ca4e1f8f39261d220076b0a33c241327f6c807e788e39e75a22a6f219314	/usr/lib/windowserver_filter.dylib	recipe golden-gate-windowserver-filter
+5ea64c9878f29bd9a1caa60dbc35b741aa2187240120b7c58bf7a1a1b737212a	/usr/lib/hao/libhao.dylib	dropped: hao-runtime 5bab6b94 tested live on a development family; the runtime row is re-pinned to a payload with the next family
+16a6998d4a00814141c7724d37571cb5b8f48e3ff50f4445b7f9b03ebb98345e	/usr/lib/hao/aot/1ca3c7a0540d37bfaa527f9ebaa45144.region	dropped: guest region of a development family; the region comes from make guest-region

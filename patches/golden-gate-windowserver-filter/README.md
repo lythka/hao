@@ -164,6 +164,12 @@ On a built image, `otool -L /usr/lib/dss_shim.dylib` lists `/usr/lib/windowserve
 Setup and login with no new crash report at `prepare_one_filter` or `prepare_layers_roi`.
 
 ## Validation
+Render pass wait, laptop 2026-12-07 (26B131, library 7c43ca4e and metal-framebuffer 3feb88cf in the system snapshot, one
+boot): WindowServer logs `render pass wait dropped`. With Weather's animated page open an update takes 24 ms (46 ms
+before, 12 to 15 of them in `waitUntilCompleted`; 34 ms with only the wait off) and there are 30 a second (20 before).
+Control Center, Activity Monitor, Finder, a menu, Spotlight and Weather draw; WindowServer kept its PID for an hour, no
+crash report. Weather's own sky layers went from about 19 to 15 frames a second in that setup; the cause is open.
+
 Shadow-only route, M4 host 2026-12-07 (26B131 x86_64 QuartzCore, device answering no memoryless render targets, which
 reproduces the HD 4000's glow numbers exactly; offscreen `CARenderer`, the library's source with only the process check
 stubbed): AppKit's own five-segment toolbar control draws all its labels (blank with the first version), the Control
