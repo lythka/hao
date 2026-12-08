@@ -1,0 +1,72 @@
+{
+ "schema": 1,
+ "assembly": "mbp92-26B131",
+ "python_dirs": {
+  "arm64": "py",
+  "x86_64": "py-x86_64"
+ },
+ "config": {
+  "work": "${LOCAL}/work",
+  "size_bytes": 80,
+  "name": "GG",
+  "python": "${LOCAL}/py/bin/python3.12",
+  "layout_helper": "${LOCAL}/source/golden-layout.py",
+  "pristine_script": "${LOCAL}/source/golden-pristine.sh",
+  "payload": "${KIT}/hooks/02-golden-gate-userspace/inputs/golden_gate_userspace",
+  "kernel": "${LOCAL}/hooks/01-darwin27-kernel/inputs/darwin27_kernel",
+  "kdk": "${KIT}/kdk/KDK_25.kdk",
+  "kdk_preparer": "${LOCAL}/source/kdk_intel_payload.py",
+  "fl": "${LOCAL}/source/fl",
+  "donor_tool": "${LOCAL}/source/tahoe-donors/make",
+  "donors": {
+   "native": "${KIT}/assembly-inputs/native",
+   "extensions": "${KIT}/assembly-inputs/extensions",
+   "boot": "${KIT}/assembly-inputs/boot",
+   "driverkit": "${KIT}/assembly-inputs/driverkit",
+   "recovery": "${KIT}/assembly-inputs/recovery"
+  },
+  "esp": "${LOCAL}/source/esp",
+  "hardware": {
+   "tool": "${LOCAL}/source/hardware/apply",
+   "artifact": "${KIT}/assembly-inputs/hardware"
+  },
+  "declared": "${KIT}/declared.json",
+  "hooks": [
+   {
+    "name": "darwin27-kernel",
+    "kc_hook": "${LOCAL}/hooks/01-darwin27-kernel/kc-hook.sh"
+   },
+   {
+    "name": "golden-gate-userspace",
+    "kc_hook": "${LOCAL}/hooks/02-golden-gate-userspace/kc-hook.sh"
+   },
+   {
+    "name": "selectors",
+    "kc_hook": "${LOCAL}/hooks/03-selectors/kc-hook.sh"
+   }
+  ],
+  "posts": [
+   {
+    "name": "hao-opencore",
+    "script": "${LOCAL}/post/04-hao-opencore/apply.sh",
+    "folder": "${LOCAL}/post/04-hao-opencore"
+   }
+  ],
+  "environment": {
+   "PYTHONPATH": "${LOCAL}/site",
+   "PYTHONDONTWRITEBYTECODE": "1",
+   "TMPDIR": "${LOCAL}/tmp",
+   "S": "${KIT}",
+   "OCLP": "${KIT}/oclp",
+   "HAO_TARGET_MODEL": "MacBookPro9,2",
+   "HAO_TARGET_DATA": "${KIT}/target-data.json"
+  },
+  "overlays": {
+   "plan": "${KIT}/overlay-plan.json",
+   "files": "${KIT}/overlay-files",
+   "installer": "${LOCAL}/source/golden-overlays.py",
+   "livepatch": "${LOCAL}/source/livepatch.py"
+  },
+  "cryptex_cache": "${KIT}/cryptex-cache"
+ }
+}

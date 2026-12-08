@@ -1,0 +1,1 @@
+{"media": "Fixture SSD", "size": 500000000000, "bus": "SATA", "path": "IODeviceTree:/PCI0@0/SATA@1F,2/PRT0@0/PMP@0", "partitions": ["C0DE-0002", "E5A1-0001"]}
