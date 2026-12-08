@@ -375,7 +375,7 @@ func factsBand(s style.Styles, l layout, tiles []tile) []string {
 	o := s.OnSurface()
 	for i, t := range tiles {
 		line := o.Muted.Render(t.line)
-		if t.mark != "" {
+		if t.mark != "" && t.line != "" { // a mark is never alone
 			line = t.mark + o.Base.Render(" "+t.line)
 		}
 		if ansi.StringWidth(line) > ws[i]-4 { // a tile never cuts its words: a line that does not fit is left out
