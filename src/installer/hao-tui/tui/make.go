@@ -34,6 +34,10 @@ type makeFlow struct {
 	stage stage
 	c     Choices
 
+	board work.Board // the installer before it is made
+	bytes map[work.LayerID]int64
+	stack stack
+
 	macs  []engine.Choice
 	mac   int
 	macQ  *huh.Select[int]
@@ -71,6 +75,9 @@ type (
 )
 
 func (f *makeFlow) init(m *UI) {
+	p := m.o.Installer.Preview()
+	f.board.Apply(work.Began{Plan: p.Plan})
+	f.bytes = p.Bytes
 	f.macs = m.o.Installer.Macs()
 	f.restyle(m)
 }
@@ -85,7 +92,8 @@ func (f *makeFlow) restyle(m *UI) {
 	if len(f.macs) > 0 {
 		opts := make([]huh.Option[int], len(f.macs))
 		for i, c := range f.macs {
-			opts[i] = huh.NewOption(c.Label+s.Muted.Render("  "+macNote(c)), i)
+			name, id, _ := strings.Cut(c.Label, " · ")
+			opts[i] = option(s, name, strings.TrimPrefix(id+", "+macNote(c), ", "), i)
 		}
 		f.macQ = question(s, opts, &f.mac)
 	}
@@ -93,13 +101,20 @@ func (f *makeFlow) restyle(m *UI) {
 	var opts []huh.Option[int]
 	for i, d := range f.drives {
 		if d.Refusal == "" {
-			opts = append(opts, huh.NewOption(driveName(d)+s.Muted.Render("  "+d.ID), i))
+			opts = append(opts, option(s, driveName(d), d.ID, i))
 		}
 	}
 	if len(opts) > 0 {
 		f.driveQ = question(s, opts, &f.drive)
 	}
 	f.resize(m)
+}
+
+// optionRows is the height of an answer: its name, what there is to know about it, and a blank row.
+const optionRows = 3
+
+func option(s style.Styles, name, note string, i int) huh.Option[int] {
+	return huh.NewOption(name+"\n"+s.Muted.Render(note)+"\n", i)
 }
 
 // question is a huh select used as a field: the model has its own enter and esc.
@@ -112,7 +127,7 @@ func question(s style.Styles, opts []huh.Option[int], at *int) *huh.Select[int] 
 		t := s.Huh().Theme(dark)
 		t.Focused.Base = lipgloss.NewStyle()
 		t.Focused.SelectSelector = s.Focus.SetString(s.Glyphs.Focus + " ")
-		t.Focused.SelectedOption = t.Focused.SelectedOption.Bold(true)
+		t.Focused.SelectedOption = t.Focused.SelectedOption.Bold(false)
 		return t
 	}))
 	q.Focus()
@@ -125,7 +140,7 @@ func macNote(c engine.Choice) string {
 	case "model":
 		return "tested with hao"
 	case "other":
-		return "not tested"
+		return "Not tested yet"
 	}
 	return c.Note
 }
@@ -133,7 +148,7 @@ func macNote(c engine.Choice) string {
 func (f *makeFlow) resize(m *UI) {
 	for _, q := range []*huh.Select[int]{f.macQ, f.driveQ} {
 		if q != nil && m.lay.w > 0 {
-			q.WithWidth(min(m.lay.w, 100))
+			q.WithWidth(min(m.lay.left, 100))
 		}
 	}
 	f.fillPlan(m, false)
@@ -365,47 +380,142 @@ func (f *makeFlow) keys() []key.Binding {
 	return out
 }
 
-// rail is the five stages, with a mark on those that are done and on the one the person is at.
-func (f *makeFlow) rail(m *UI) string {
-	s, at := m.look.s, f.at(m.run)
-	var out []string
-	for i, n := range stageNames {
-		switch {
-		case stage(i) < at || at == stageDone:
-			out = append(out, s.Success.Render(s.Glyphs.Check)+s.Muted.Render(" "+n))
-		case stage(i) == at && at == stageMake && m.run.done:
-			out = append(out, s.Error.Render(s.Glyphs.Cross)+s.Title.Render(" "+n))
-		case stage(i) == at:
-			out = append(out, s.Focus.Render(s.Glyphs.Expand)+s.Title.Render(" "+n))
-		default:
-			out = append(out, s.Muted.Render("  "+n))
+// pick is a click on an answer: it moves there, and a second one goes on.
+func (f *makeFlow) pick(m *UI, i int) tea.Cmd {
+	q, at := f.macQ, f.mac
+	if f.stage == stageDrive {
+		q, at = f.driveQ, 0
+		for n, d := 0, 0; d < f.drive; d++ {
+			if f.drives[d].Refusal == "" {
+				n++
+				at = n
+			}
 		}
 	}
-	return strings.Join(out, "    ")
+	if i == at {
+		return f.key(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	}
+	for ; at < i; at++ {
+		q.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	for ; at > i; at-- {
+		q.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	}
+	return nil
 }
 
-func (f *makeFlow) view(m *UI, w, h int) []string {
-	s := m.look.s
+// options are the first rows of the answers that can be chosen, from the top of the stage.
+func (f *makeFlow) options(m *UI) []int {
+	n := 0
+	switch {
+	case f.stage == stageMac:
+		n = len(f.macs)
+	case f.stage == stageDrive && f.driveQ != nil && f.scanErr == nil:
+		for _, d := range f.drives {
+			if d.Refusal == "" {
+				n++
+			}
+		}
+	}
+	out := make([]int, n)
+	for i := range out {
+		out[i] = len(f.head(m)) + i*optionRows
+	}
+	return out
+}
+
+// rail is the five stages, joined, with what was chosen. A stage that is done is lit up to the next one.
+func (f *makeFlow) rail(m *UI, w int) string {
+	s, at := m.look.s, f.at(m.run)
+	chosen := map[stage]string{stageMac: f.c.Mac.Model, stageDrive: f.c.Drive.ID}
+	draw := func(answers bool, join int) string {
+		var out strings.Builder
+		for i, n := range stageNames {
+			here := stage(i)
+			if i > 0 {
+				line, st := "─", s.Separator
+				if here <= at {
+					line, st = "━", s.Focus
+				}
+				if s.Glyphs.Tier < style.TierUnicode {
+					line = "-"
+				}
+				out.WriteString(st.Render(" " + strings.Repeat(line, join) + " "))
+			}
+			mark, name := s.Mark(engine.Waiting), s.Muted
+			switch {
+			case here < at || at == stageDone:
+				mark, name = s.Mark(engine.OK), s.Base
+			case here == at && at == stageMake && m.run.done:
+				mark, name = s.Mark(engine.Fail), s.Title
+			case here == at:
+				mark, name = s.Focus.Render(s.Glyphs.Here), s.Title
+			}
+			out.WriteString(mark + name.Render(" "+n))
+			if c := chosen[here]; answers && here < at && c != "" {
+				out.WriteString(s.Muted.Render(" " + c))
+			}
+		}
+		return out.String()
+	}
+	for _, try := range []struct {
+		answers bool
+		join    int
+	}{{true, 6}, {true, 3}, {false, 3}} {
+		if row := draw(try.answers, try.join); lipgloss.Width(row) <= w {
+			return row
+		}
+	}
+	return draw(false, 1)
+}
+
+// view is the stage in H rows: the question at the left, and at the right the installer it is about.
+func (f *makeFlow) view(m *UI, h int) []string {
+	var left []string
 	switch f.stage {
 	case stageMac:
-		out := []string{s.Title.Render("Which Mac is the installer for?"),
-			s.Muted.Render("The Mac that will run macOS 27. It does not have to be this one."), ""}
-		return append(out, f.macQ.View())
+		left = append(f.head(m), f.macQ.View())
 	case stageDrive:
-		return f.driveView(m, w)
+		left = f.driveView(m)
+	default:
+		left = f.planView(m)
 	}
-	return f.planView(m, w, h)
+	if m.lay.right == 0 {
+		return left
+	}
+	layers := f.board.Layers()
+	z := sizeStack(len(layers), m.lay.right, h)
+	return beside(m.lay, strings.Split(strings.Join(left, "\n"), "\n"), f.stack.render(&m.look, layers, z, "", func(v work.LayerView) string {
+		if n := f.bytes[v.ID]; n > 0 && f.stage == stagePlan {
+			return engine.HumanSize(n)
+		}
+		return ""
+	}))
 }
 
-func (f *makeFlow) driveView(m *UI, w int) []string {
+// head is a question and what helps to answer it.
+func (f *makeFlow) head(m *UI) []string {
 	s := m.look.s
-	out := []string{s.Title.Render("Which USB drive?"), s.Muted.Render("It will be erased. The disks inside this Mac are never listed."), ""}
+	ask, help := "Which Mac is the installer for?", "The Mac that will run macOS 27, not necessarily this one."
+	if f.stage == stageDrive {
+		ask, help = "Which USB drive?", "It will be erased. The disks inside this Mac are never listed."
+	}
+	out := []string{s.Title.Render(ask)}
+	for _, t := range wrap(help, min(m.lay.left, prose)) {
+		out = append(out, s.Muted.Render(t))
+	}
+	return append(out, "")
+}
+
+func (f *makeFlow) driveView(m *UI) []string {
+	s, w := m.look.s, min(m.lay.left, prose)
+	out := f.head(m)
 	switch {
 	case f.scanning && len(f.drives) == 0:
 		return append(out, m.spin.View()+s.Base.Render(" Looking for drives"))
 	case f.scanErr != nil:
 		out = append(out, s.Error.Render(s.Glyphs.Cross+" The drives could not be read"))
-		for _, t := range wrap(sentence(stopOf(f.scanErr).Why), min(w, 76)) {
+		for _, t := range wrap(sentence(stopOf(f.scanErr).Why), w) {
 			out = append(out, s.Base.Render(t))
 		}
 		return append(out, "", s.Base.Render("Unplug the drive, plug it in again and press r."))
@@ -422,13 +532,13 @@ func (f *makeFlow) driveView(m *UI, w int) []string {
 	}
 	if len(refused) > 0 {
 		out = append(out, "", s.Muted.Render("Cannot be used"))
-		out = append(out, columns(refused, min(w, 100), s.Base, s.Muted, s.Base)...)
+		out = append(out, style.Grid(refused, w, s.Base.PaddingRight(3), s.Muted.PaddingRight(3), s.Base)...)
 	}
 	return out
 }
 
-func (f *makeFlow) planView(m *UI, w, h int) []string {
-	s := m.look.s
+func (f *makeFlow) planView(m *UI) []string {
+	s, w := m.look.s, min(m.lay.left, prose)
 	head := s.Title.Render("Make the installer on " + driveName(f.c.Drive))
 	switch {
 	case f.checking:
@@ -436,20 +546,34 @@ func (f *makeFlow) planView(m *UI, w, h int) []string {
 	case f.briefErr != nil:
 		st := stopOf(f.briefErr)
 		out := []string{head, "", s.Error.Render(s.Glyphs.Cross + " " + sentence(st.What))}
-		for _, t := range wrap(sentence(st.Why), min(w, 76)) {
+		for _, t := range wrap(sentence(st.Why), w) {
 			out = append(out, s.Base.Render(t))
 		}
-		return append(out, steps(&m.look, st.Do, min(w, 76))...)
+		return append(out, steps(&m.look, st.Do, w)...)
 	}
-	act := s.Action.Render(" Erase " + f.c.Drive.ID + " and make the installer ")
+	act := f.action(m)
+	if m.plan.TotalLineCount() > m.plan.Height() && lipgloss.Height(act) == 1 {
+		act = spread(act, s.Muted.Render("↑↓ for the rest"), m.lay.left)
+	}
+	return []string{head, "", m.plan.View(), "", act}
+}
+
+// action is the one thing the plan asks for. Its edge runs from amber to red, as the question's does that comes next.
+func (f *makeFlow) action(m *UI) string {
+	s := m.look.s
 	if !f.ready() {
-		act = s.Error.Render(s.Glyphs.Cross+" Not ready.") + s.Base.Render(" Solve the problem above, then press r.")
+		return s.Error.Render(s.Glyphs.Cross+" Not ready.") + s.Base.Render(" Solve the problem above, then press r.")
 	}
-	more := ""
-	if m.plan.TotalLineCount() > m.plan.Height() {
-		more = s.Muted.Render("↑↓ for the rest")
+	does := "Erase " + f.c.Drive.ID + " and make the installer"
+	if m.lay.h < 30 {
+		return s.Action.Render(" " + does + " ")
 	}
-	return []string{head, m.plan.View(), spread(act, more, w)}
+	st := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 2)
+	if !s.NoColor {
+		amber, red := lipgloss.Color(s.Tokens.Warning), lipgloss.Color(s.Tokens.Error)
+		st = st.BorderForegroundBlend(amber, red, amber).BorderBackground(lipgloss.Color(s.Tokens.BG))
+	}
+	return st.Render(s.Action.Render(" enter ") + s.Title.Render("  "+does))
 }
 
 // fillPlan lays the plan's text out for the window. TOP goes back to its start.
@@ -457,11 +581,11 @@ func (f *makeFlow) fillPlan(m *UI, top bool) {
 	if f.brief == nil || m.lay.w <= 0 {
 		return
 	}
-	rows := f.planText(m, m.lay.w)
-	h := m.lay.h - 2 - 2 // the rail and its blank row; the heading and the action
-	m.plan.SetWidth(m.lay.w)
-	m.plan.SetHeight(max(1, min(h, len(rows))))
-	m.plan.SetContentLines(rows)
+	text := f.planText(m, min(m.lay.left, prose))
+	h := m.lay.h - 2 - 3 - lipgloss.Height(f.action(m)) // the rail and its blank row; the heading, two blank rows and the action
+	m.plan.SetWidth(m.lay.left)
+	m.plan.SetHeight(max(1, min(h, len(text))))
+	m.plan.SetContentLines(text)
 	if top {
 		m.plan.GotoTop()
 	}
@@ -469,17 +593,10 @@ func (f *makeFlow) fillPlan(m *UI, top bool) {
 
 func (f *makeFlow) planText(m *UI, w int) []string {
 	s, b := m.look.s, f.brief
-	tw := min(w, 76)
 	var out []string
-	gap := func() {
-		if m.lay.h >= 26 {
-			out = append(out, "")
-		}
-	}
-	gap()
 	bad, _ := problems(b.Checks)
 	for _, c := range bad {
-		for i, t := range wrap(sentence(c.Name)+": "+c.Detail+".", tw-2) {
+		for i, t := range wrap(sentence(c.Name)+": "+c.Detail+".", w-2) {
 			mark := "  "
 			if i == 0 {
 				mark = s.Mark(c.State) + " "
@@ -487,7 +604,7 @@ func (f *makeFlow) planText(m *UI, w int) []string {
 			out = append(out, mark+s.Base.Render(t))
 		}
 		if c.Fix != "" {
-			for _, t := range wrap(sentence(c.Fix)+".", tw-2) {
+			for _, t := range wrap(sentence(c.Fix)+".", w-2) {
 				out = append(out, "  "+s.Muted.Render(t))
 			}
 		}
@@ -506,29 +623,23 @@ func (f *makeFlow) planText(m *UI, w int) []string {
 	if f.c.Image != nil {
 		carries = "the image " + f.c.Image.Name
 	}
-	rows := [][]string{{"For", b.Mac}, {"Installs", cmp.Or(b.MacOS, "macOS 27") + ", from " + carries}, {"Erases", driveName(f.c.Drive) + " (" + f.c.Drive.ID + "), everything on it"},
-		{"Downloads", download}, {"Free space", fmt.Sprintf("%s needed on this Mac, %s free", engine.HumanSize(b.Need), engine.HumanSize(b.Free))}}
+	facts := []engine.Row{{Label: "For", Value: b.Mac}, {Label: "Installs", Value: cmp.Or(b.MacOS, "macOS 27") + ", from " + carries},
+		{Label: "Erases", Value: driveName(f.c.Drive) + " (" + f.c.Drive.ID + "), everything on it"}, {Label: "Downloads", Value: download},
+		{Label: "Free space", Value: fmt.Sprintf("%s needed on this Mac, %s free", engine.HumanSize(b.Need), engine.HumanSize(b.Free))}}
 	if b.Minutes > 0 {
-		rows = append(rows, []string{"Time", fmt.Sprintf("the download, then about %d minutes", b.Minutes)})
+		facts = append(facts, engine.Row{Label: "Time", Value: fmt.Sprintf("the download, then about %d minutes. You can leave it running with the lid open", b.Minutes)})
 	}
-	out = append(out, facts(s, rows, tw)...)
-	out = append(out, "")
-	if m.lay.h >= 26 {
-		out = append(out, s.Title.Render("What happens"))
-		out = append(out, steps(&m.look, []string{"You type the drive's name and your password.", "hao downloads the files and checks them.",
-			"hao erases the drive, makes the installer and reads it back to check it."}, tw)...)
-		out = append(out, s.Base.Render("You can leave it running. Keep the lid open and the drive plugged in."))
-		out = append(out, "")
+	out = append(append(out, rows(s, facts, w)...), "")
+	title, text := "Reduced security", strings.Join(strings.Fields(b.Statement), " ")
+	if head, rest, ok := strings.Cut(text, ". "); ok && len(head) < 40 { // the statement starts with its own heading
+		title, text = head, rest
 	}
-	text := strings.Join(strings.Fields(b.Statement), " ")
-	if title, rest, ok := strings.Cut(text, ". "); ok && len(title) < 40 { // the statement starts with its own heading
-		out = append(out, s.Warning.Bold(true).Render(title))
-		text = rest
+	on := s.OnSurface()
+	lines := []string{on.Warning.Bold(true).Render(s.Glyphs.Warn + " " + title)}
+	for _, t := range wrap(text, w-4) {
+		lines = append(lines, on.Base.Render(t))
 	}
-	for _, t := range wrap(text, tw) {
-		out = append(out, s.Base.Render(t))
-	}
-	return append(out, "")
+	return append(out, s.Panel("", "", lines, w, 0)...)
 }
 
 // DriveRefused is the answer of an Installer whose drive may not be erased any more. WHY is engine.Recheck's reason.

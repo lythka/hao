@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var plan = Plan{Title: "test", Layers: []Layer{{"a", "A", Hao}, {"b", "B", Tahoe}, {"empty", "E", OCLP}},
+var plan = Plan{Title: "test", Layers: []Layer{{"a", "A", Hao, ""}, {"b", "B", Tahoe, ""}, {"empty", "E", OCLP, ""}},
 	Steps: []Step{{ID: "one", Layer: "a", Name: "One", Weight: 1}, {ID: "two", Layer: "a", Name: "Two", Weight: 3}, {ID: "three", Layer: "b", Name: "Three", Weight: 4}}}
 
 // clock is a time that moves one second per reading, so tests need no wall clock.

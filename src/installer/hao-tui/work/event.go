@@ -34,6 +34,7 @@ type Layer struct {
 	ID     LayerID
 	Name   string
 	Source Source
+	Holds  string // what it is, in a few words: "From macOS Tahoe"
 }
 
 // Step is one piece of work with a start and an end. It belongs to a layer.
@@ -129,6 +130,9 @@ type Line struct {
 	At    time.Time
 }
 
+// Accepted says that the password given last was right: its question can close.
+type Accepted struct{ At time.Time }
+
 // Finished is the last event: the work has ended and cleaned up after itself. Err is nil when every step is there.
 type Finished struct {
 	Err error
@@ -140,6 +144,7 @@ func (Start) event()    {}
 func (Progress) event() {}
 func (End) event()      {}
 func (Line) event()     {}
+func (Accepted) event() {}
 func (Finished) event() {}
 func (*Ask) event()     {}
 

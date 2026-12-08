@@ -1,21 +1,21 @@
   hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────────────────────  
                                                                                                                                                             
-  ▌ Make installer       ✓ Mac    ✓ Drive    ✓ Plan    ✗ Make      Done                                                                                     
+  ▌ Make installer      ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✗ Make ────── ○ Done                                                                      
     Images                                                                                                                                                  
-    NetBoot              Making the installer  log                                                                                                          
+    NetBoot                                                                                                                                                 
+                          Making the installer                                                                                                 following    
                                                                                                                                                             
-                         11:50:30  start  Restore.ipsw: downloading and checking                                                                            
-                         11:51:00  done   Restore.ipsw (30 s)                                                                                               
-                         11:51:00  start  InstallAssistant.pkg: downloading and checking                                                                    
-                         11:51:30  done   InstallAssistant.pkg (30 s)                                                                                       
-                         11:51:30  start  The USB drive: erasing it and laying it out                                                                       
-                         11:52:00  done   The USB drive (30 s)                                                                                              
-                         11:52:00  start  hao's parts: putting them in place, each checked                                                                  
-                         11:52:30  done   hao's parts (30 s)                                                                                                
-                         11:52:30  start  macOS 27 system: reading macOS 27 out of the restore image                                                        
-                         11:53:00  done   macOS 27 system (30 s)                                                                                            
-                         12:00:00  start  Intel drivers, tools, Recovery: unpacking Tahoe                                                                   
-                         12:00:00  failed Intel drivers, tools, Recovery: Intel drivers, tools, Recovery could not be made: a file in it is damaged         
+                          11:51:00 ✓ macOS 27, 30 s                                                                                                         
+                          11:51:30 ✓ macOS Tahoe, 30 s                                                                                                      
+                          11:52:00 ✓ The USB drive, 30 s                                                                                                    
+                          11:52:30 ✓ hao's parts, 30 s                                                                                                      
+                          11:53:00 ✓ macOS 27 system, 30 s                                                                                                  
+                          12:00:00 ✗ Intel drivers, tools, Recovery: a file in it is damaged                                                                
+                                                                                                                                                            
+                                                                                                                                                            
+                                                                                                                                                            
+                                                                                                                                                            
                                                                                                                                                             
                                                                                                                                                             
                                                                                                                                                             

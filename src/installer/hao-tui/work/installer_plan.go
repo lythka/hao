@@ -23,15 +23,15 @@ const (
 
 // InstallerLayers are drawn bottom first. What each holds is layerOf and the steps below.
 var InstallerLayers = []Layer{
-	{LayerDrive, "USB drive", Tools},
-	{LayerKernel, "Darwin 27 kernel", GoldenGate},
-	{LayerDrivers, "Intel drivers", Tahoe},
-	{LayerGraphics, "Graphics, Wi-Fi, audio", OCLP},
-	{LayerSystem, "macOS 27 system", GoldenGate},
-	{LayerFixes, "Shader and Live Text fixes", Hao},
-	{LayerRuntime, "hao-runtime", Hao},
-	{LayerRecovery, "Installer and Recovery", GoldenGate},
-	{LayerWritten, "Written and checked", Hao},
+	{LayerDrive, "USB drive", Tools, "Erased, then three volumes"},
+	{LayerKernel, "Darwin 27 kernel", GoldenGate, "Apple's, in its Intel form"},
+	{LayerDrivers, "Intel drivers", Tahoe, "From macOS Tahoe"},
+	{LayerGraphics, "Graphics, Wi-Fi, audio", OCLP, "From OpenCore Legacy Patcher"},
+	{LayerSystem, "macOS 27 system", GoldenGate, "Apple's own files, unchanged"},
+	{LayerFixes, "Metal and Live Text", Hao, "Fixed for Intel graphics"},
+	{LayerRuntime, "hao-runtime", Hao, "Runs Apple silicon programs"},
+	{LayerRecovery, "Installer and Recovery", GoldenGate, "Starts your Mac and installs"},
+	{LayerWritten, "Written and checked", Hao, "Every file is read back"},
 }
 
 // The steps that are not one file or one made part.
@@ -69,6 +69,21 @@ func layerOf(rows []string) LayerID {
 	return LayerFixes
 }
 
+// downloadName is a large file in a person's words. The others keep their file's name.
+func downloadName(f engine.Download) string {
+	switch {
+	case strings.HasPrefix(f.Row, "ipsw_2"):
+		return "macOS 27"
+	case f.Row == "installer":
+		return "macOS Tahoe"
+	case f.Row == "kdk":
+		return "Apple's Kernel Debug Kit"
+	case strings.HasPrefix(f.Row, "psp_"):
+		return "OpenCore Legacy Patcher's drivers"
+	}
+	return f.Name
+}
+
 // downloadLayer puts a download in the layer it becomes: the macOS restore image fills "macOS 27 system" as it arrives.
 func downloadLayer(row string) LayerID {
 	switch engine.OriginOf(row) {
@@ -84,6 +99,10 @@ func downloadLayer(row string) LayerID {
 	return LayerRecovery // Python, the ipsw tool and the installer's packages
 }
 
+// DownloadsAtOnce is how many files arrive side by side: the two large ones of Apple's, begun first, and two places for the
+// others to pass through.
+const DownloadsAtOnce = 4
+
 // nominalRate turns a download's size into a weight in minutes: 100 Mbit/s. The time left comes from the run's own pace.
 const nominalRate = 12.5e6 * 60
 
@@ -93,7 +112,7 @@ const nominalRate = 12.5e6 * 60
 func InstallerPlan(r *engine.Release, d engine.Data, archive bool) Plan {
 	p := Plan{Title: "Making the installer", Layers: InstallerLayers}
 	for _, f := range r.Downloads {
-		p.Steps = append(p.Steps, Step{ID: GetStep(f.Name), Layer: downloadLayer(f.Row), Name: f.Name, Doing: "downloading and checking",
+		p.Steps = append(p.Steps, Step{ID: GetStep(f.Name), Layer: downloadLayer(f.Row), Name: downloadName(f), Doing: "downloading and checking",
 			Weight: float64(f.Size) / nominalRate})
 	}
 	if archive && r.Bundle != nil {

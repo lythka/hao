@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,10 @@ func newFake() *fake {
 	return f
 }
 
+func (f *fake) Preview() Preview {
+	return PreviewOf(work.InstallerPlan(f.release, f.data, false), func(work.StepID) int64 { return 20e9 })
+}
+
 func (f *fake) Macs() []engine.Choice {
 	return engine.MacChoices(f.release, f.data, engine.ThisMac{})
 }
@@ -103,6 +108,7 @@ func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(co
 				return &work.Stop{What: "the administrator password was not given", Left: "nothing was erased", Err: err}
 			}
 			if string(pw) == secret {
+				r.Accepted()
 				break
 			}
 			wrong = "that password was not accepted"
@@ -164,6 +170,7 @@ type fakeTools struct{ *fake }
 func (fakeTools) Release() []engine.Row {
 	return []engine.Row{{Label: "Release", Value: "v0.0.1"}, {Label: "macOS", Value: "macOS 27.2.1 (26B131)"}}
 }
+func (fakeTools) About() string    { return "## Proven on\n\n- MacBook Pro\n" }
 func (fakeTools) Licences() string { return strings.Repeat("A licence.\n", 200) }
 func (t fakeTools) Verify() Task   { return t.small("Verifying the release") }
 func (t fakeTools) Report() Task   { return t.small("Making a report") }
@@ -307,6 +314,11 @@ func (a *app) toPlan() {
 	a.until("the checks have answered", func() bool { return !a.m.make.checking })
 }
 
+// busy reports a step that runs.
+func busy(r *run) bool {
+	return slices.ContainsFunc(r.board.Layers(), func(v work.LayerView) bool { return len(v.Running) > 0 })
+}
+
 // toMake also confirms the drive and waits for the first step.
 func (a *app) toMake() {
 	a.t.Helper()
@@ -314,6 +326,6 @@ func (a *app) toMake() {
 	a.press("enter", "disk4", "enter")
 	a.until("the job is on the screen", func() bool { return a.m.run != nil })
 	if !a.f.password {
-		a.until("a step runs", func() bool { return a.m.run.done || a.m.run.first() != "" })
+		a.until("a step runs", func() bool { return a.m.run.done || busy(a.m.run) })
 	}
 }

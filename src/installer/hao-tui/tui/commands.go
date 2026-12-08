@@ -23,9 +23,13 @@ func (m *UI) commands() dialog.Dialog {
 	if !m.look.motion {
 		motion = "Turn motion on"
 	}
-	items = append(items, dialog.Item{ID: "release", Title: "Show release details"}, dialog.Item{ID: "verify", Title: "Verify the release"},
+	mouse := "Turn the mouse off, to select text"
+	if !m.mouse {
+		mouse = "Turn the mouse on"
+	}
+	items = append(items, dialog.Item{ID: "release", Title: "About this release"}, dialog.Item{ID: "verify", Title: "Verify the release"},
 		dialog.Item{ID: "report", Title: "Make a report for an issue"}, dialog.Item{ID: "theme", Title: "Change the theme", Hint: m.look.theme.Name},
-		dialog.Item{ID: "motion", Title: motion}, dialog.Item{ID: "licences", Title: "Show the licences"},
+		dialog.Item{ID: "motion", Title: motion}, dialog.Item{ID: "mouse", Title: mouse}, dialog.Item{ID: "licences", Title: "Show the licences"},
 		dialog.Item{ID: "keys", Title: "Show the keys", Hint: "?"}, dialog.Item{ID: "quit", Title: "Quit hao", Hint: "q"})
 	return dialog.NewList("commands", "Commands", "run it", items, "make", true)
 }
@@ -48,11 +52,7 @@ func (m *UI) command(id string) tea.Cmd {
 		}
 	case "release":
 		m.dialog.Push(&dialog.Reader{Name: "release", Title: "Release " + m.o.Version, Text: func(s style.Styles, w int) []string {
-			var rows [][]string
-			for _, r := range m.o.Tools.Release() {
-				rows = append(rows, []string{r.Label, r.Value})
-			}
-			return facts(s, rows, w)
+			return append(append(rows(s, m.o.Tools.Release(), w), ""), s.Markdown(m.o.Tools.About(), w)...)
 		}})
 	case "verify":
 		return m.begin(m.o.Tools.Verify(), m.toolPage())
@@ -72,6 +72,12 @@ func (m *UI) command(id string) tea.Cmd {
 			m.notice = "Motion is on"
 		}
 		return m.save()
+	case "mouse":
+		m.mouse = !m.mouse
+		m.notice = "The mouse selects text"
+		if m.mouse {
+			m.notice = "The mouse works in hao"
+		}
 	case "licences":
 		m.dialog.Push(&dialog.Reader{Name: "licences", Title: "Licences", Text: func(s style.Styles, w int) []string {
 			return strings.Split(s.Base.Width(w).Render(m.o.Tools.Licences()), "\n")
@@ -86,6 +92,9 @@ func (m *UI) command(id string) tea.Cmd {
 
 // toolPage is where a job from the command list is shown: the page the person is on.
 func (m *UI) toolPage() page { return m.page }
+
+// footKeys are the hints of the last row.
+func (m *UI) footKeys() []key.Binding { return append(m.pageKeys(), m.appKeys()...) }
 
 // pageKeys are the keys that do something on this page now, the most useful first.
 func (m *UI) pageKeys() []key.Binding {
@@ -110,7 +119,7 @@ func (r *run) keys() []key.Binding {
 	case !r.done:
 		return []key.Binding{log, dialog.Key("x", "stop")}
 	case r.installer() && r.err != nil:
-		return []key.Binding{dialog.Key("enter", "try again"), log}
+		return []key.Binding{dialog.Key("enter", "try again"), dialog.Key("c", "copy this"), log}
 	case r.installer():
 		return []key.Binding{dialog.Key("enter", "make another one"), log}
 	}

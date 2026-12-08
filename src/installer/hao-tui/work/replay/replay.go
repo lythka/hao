@@ -2,10 +2,13 @@
 package replay
 
 import (
+	"cmp"
 	"context"
 	_ "embed" // the recorded run
 	"encoding/json"
 	"errors"
+	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -14,7 +17,7 @@ import (
 //go:embed run-20261202.json
 var recorded []byte
 
-// DownloadRate is the pace of replayed downloads. The recorded run had every file already.
+// DownloadRate is the pace of replayed downloads, all together. The recorded run had every file already.
 const DownloadRate = 60e6
 
 // Options choose what the replayed run meets.
@@ -53,9 +56,7 @@ func (rec record) step(s work.Step, o Options) (size int64, sec float64) {
 	if !ok {
 		sec, ok = rec.Split[s.ID]
 	}
-	if !ok && s.ID.IsDownload() {
-		sec = float64(size) / DownloadRate
-	} else if !ok {
+	if !ok {
 		sec = s.Weight * 60
 	}
 	return size, sec
@@ -69,13 +70,44 @@ func Events(plan work.Plan, o Options, from time.Time, fraction float64) []work.
 	var out []work.Event
 	put := func(e work.Event) { b.Apply(e); out = append(out, e) }
 	put(work.Began{Plan: plan, At: at})
+	type file struct {
+		work.Step
+		size, done float64
+	}
+	var active, waiting []*file
+	for _, s := range downloads(plan, o) {
+		waiting = append(waiting, &file{s, float64(o.Sizes[s.ID]), 0})
+	}
+	for len(active)+len(waiting) > 0 { // a second at a time, the line shared by those that are arriving
+		for len(active) < work.DownloadsAtOnce && len(waiting) > 0 {
+			put(work.Start{Step: waiting[0].ID, At: at})
+			active, waiting = append(active, waiting[0]), waiting[1:]
+		}
+		at = at.Add(time.Second)
+		share := DownloadRate / float64(len(active))
+		active = slices.DeleteFunc(active, func(f *file) bool {
+			f.done += share
+			if f.done >= f.size || o.Have {
+				state, note := work.Done, ""
+				if o.Have {
+					state, note = work.Kept, kept
+				}
+				put(work.End{Step: f.ID, State: state, Note: note, At: at})
+				return true
+			}
+			put(work.Progress{Step: f.ID, Phase: f.Doing, Item: f.Name, Done: int64(f.done), Total: int64(f.size), Fraction: f.done / f.size, At: at})
+			return false
+		})
+		if b.Fraction() >= fraction && fraction < 1 {
+			return out
+		}
+	}
 	for _, s := range plan.Steps {
-		size, sec := rec.step(s, o)
-		put(work.Start{Step: s.ID, At: at})
-		if s.ID.IsDownload() && o.Have {
-			put(work.End{Step: s.ID, State: work.Kept, Note: kept, At: at})
+		if s.ID.IsDownload() {
 			continue
 		}
+		size, sec := rec.step(s, o)
+		put(work.Start{Step: s.ID, At: at})
 		began := at
 		for i := 1; float64(i) <= sec; i++ {
 			at = began.Add(time.Duration(i) * time.Second)
@@ -117,14 +149,29 @@ func Work(plan work.Plan, o Options) func(*work.Run) error {
 		if err := ask(r, o.Password); err != nil {
 			return err
 		}
+		var get []func(*work.Run) error
+		l := &line{speed: o.Speed}
+		for _, s := range downloads(plan, o) {
+			get = append(get, func(r *work.Run) error {
+				return r.Step(s.ID, func(ctx context.Context, p *work.Report) error {
+					if o.Have {
+						p.Keep()
+						p.Note(kept)
+						return nil
+					}
+					return l.get(ctx, p, s, o.Sizes[s.ID], s.ID == o.FailAt)
+				})
+			})
+		}
+		if err := r.Parallel(work.DownloadsAtOnce, get...); err != nil {
+			return err
+		}
 		for _, s := range plan.Steps {
+			if s.ID.IsDownload() {
+				continue
+			}
 			size, sec := rec.step(s, o)
 			err := r.Step(s.ID, func(ctx context.Context, p *work.Report) error {
-				if s.ID.IsDownload() && o.Have {
-					p.Keep()
-					p.Note(kept)
-					return nil
-				}
 				if check := o.Before[s.ID]; check != nil {
 					if err := check(ctx); err != nil {
 						return err
@@ -145,6 +192,45 @@ func Work(plan work.Plan, o Options) func(*work.Run) error {
 	}
 }
 
+// downloads are the plan's, the largest first, as work/fetch takes them.
+func downloads(plan work.Plan, o Options) []work.Step {
+	out := slices.DeleteFunc(slices.Clone(plan.Steps), func(s work.Step) bool { return !s.ID.IsDownload() })
+	slices.SortStableFunc(out, func(a, b work.Step) int { return cmp.Compare(o.Sizes[b.ID], o.Sizes[a.ID]) })
+	return out
+}
+
+// line is the replayed internet connection: DownloadRate, shared by the files that are arriving.
+type line struct {
+	speed  float64
+	active atomic.Int64
+}
+
+func (l *line) get(ctx context.Context, p *work.Report, s work.Step, size int64, fail bool) error {
+	l.active.Add(1)
+	defer l.active.Add(-1)
+	p.Item(s.Name)
+	p.Phase(s.Doing, size)
+	t := time.NewTicker(20 * time.Millisecond)
+	defer t.Stop()
+	for done, last := 0.0, time.Now(); ; {
+		select {
+		case now := <-t.C:
+			done += now.Sub(last).Seconds() * l.speed * DownloadRate / float64(l.active.Load())
+			last = now
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if fail && done >= float64(size)/2 {
+			return failure(s)
+		}
+		if done >= float64(size) {
+			p.Set(size, size)
+			return nil
+		}
+		p.Set(int64(done), size)
+	}
+}
+
 func ask(r *work.Run, want string) error {
 	wrong := ""
 	for want != "" {
@@ -157,6 +243,7 @@ func ask(r *work.Run, want string) error {
 			return err
 		}
 		if string(pw) == want {
+			r.Accepted()
 			return nil
 		}
 		wrong = "that password was not accepted"

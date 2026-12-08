@@ -1,19 +1,19 @@
   hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
                                                                                                                                                             
-    Make installer       NetBoot                                                                                                                            
-    Images               Install over an Ethernet cable, without a USB drive. Only for MacBookPro9,2.                                                       
-  ▌ NetBoot                                                                                                                                                 
-                         Cable      ✓ Ethernet                                                                                                              
-                         Installs   the installation files: macOS 27 is made on the MacBook Pro                                                             
+    Make installer      NetBoot                                                                                                                             
+    Images              Install over an Ethernet cable, without a USB drive. Only for        How it goes                                                    
+  ▌ NetBoot             MacBookPro9,2.                                                                                                                      
+                                                                                             1. Connect this Mac and the MacBook Pro with an Ethernet       
+                        Cable      ✓ Ethernet                                                   cable.                                                      
+                        Installs   The installation files: macOS 27 is made on the           2. Start NetBoot here. hao asks for your password.             
+                                   MacBook Pro                                               3. Turn the MacBook Pro on and hold the N key until a globe    
+                                                                                                appears.                                                    
+                         enter   Start NetBoot                                               4. Both Macs show six digits. Compare them and answer here.    
+                                                                                             5. Choose the disk to erase on the MacBook Pro.                
                                                                                                                                                             
-                         How it goes                                                                                                                        
-                         1. Connect this Mac and the MacBook Pro with an Ethernet cable.                                                                    
-                         2. Start NetBoot here. hao asks for your password.                                                                                 
-                         3. Turn the MacBook Pro on and hold the N key until a globe appears.                                                               
-                         4. Both Macs show six digits. Compare them and answer here.                                                                        
-                         5. Choose the disk to erase on the MacBook Pro.                                                                                    
                                                                                                                                                             
-                          Start NetBoot                                                                                                                     
+                                                                                                                                                            
                                                                                                                                                             
                                                                                                                                                             
                                                                                                                                                             

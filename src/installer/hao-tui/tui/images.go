@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"strings"
@@ -8,7 +9,6 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
@@ -149,16 +149,19 @@ func (p *imagesPage) keys() []key.Binding {
 	return out
 }
 
-func (p *imagesPage) view(m *UI, w, h int) []string {
-	s := m.look.s
-	out := []string{s.Title.Render("Images"), s.Muted.Render("Finished macOS 27 systems, ready for an installer or NetBoot."), ""}
-	tw := min(w, 100)
+func (p *imagesPage) view(m *UI, h int) []string {
+	s, lay := m.look.s, m.lay
+	out := []string{s.Title.Render("Images")}
+	for _, t := range wrap("Finished macOS 27 systems, ready for an installer or NetBoot.", min(lay.left, prose)) {
+		out = append(out, s.Muted.Render(t))
+	}
+	out = append(out, "")
 	switch {
 	case p.loading && len(p.all) == 0:
 		return append(out, m.spin.View()+s.Base.Render(" Looking for images"))
 	case p.err != nil:
 		out = append(out, s.Error.Render(s.Glyphs.Cross+" The images could not be read"))
-		for _, t := range wrap(sentence(stopOf(p.err).Why), min(w, 76)) {
+		for _, t := range wrap(sentence(stopOf(p.err).Why), min(lay.left, prose)) {
 			out = append(out, s.Base.Render(t))
 		}
 		return out
@@ -167,41 +170,46 @@ func (p *imagesPage) view(m *UI, w, h int) []string {
 	}
 	l := p.l
 	l.SetDelegate(imageRow{s})
-	l.SetSize(tw, min(len(p.all), max(1, h-len(out)-7)))
-	out = append(out, l.View(), "")
-	if im := p.current(); im != nil {
-		checked := "not checked yet"
-		if v := im.Verified; v != nil && v.OK {
-			checked = "every part was right on " + v.At.Format("2006-01-02")
-		} else if v != nil {
-			checked = "damaged: " + v.Text
-		}
-		rows := [][]string{{"For", im.Model}, {"Where", im.Path}, {"Checked", checked}}
-		if im.Release != "" {
-			rows = append(rows, []string{"Release", im.Release})
-		}
-		out = append(out, facts(s, rows, tw)...)
+	l.SetSize(lay.left, min(len(p.all)*optionRows, max(optionRows, h-len(out)-10)))
+	out = append(out, strings.Split(l.View(), "\n")...)
+	im := p.current()
+	if im == nil {
+		return out
 	}
-	return out
+	on := s.OnSurface()
+	checked := "not checked yet"
+	if v := im.Verified; v != nil && v.OK {
+		checked = "every part was right on " + v.At.Format("2006-01-02")
+	} else if v != nil {
+		checked = "damaged: " + v.Text
+	}
+	facts := []engine.Row{{Label: "For", Value: im.Model}, {Label: "Where", Value: im.Path}, {Label: "Checked", Value: checked}}
+	if im.Release != "" {
+		facts = append(facts, engine.Row{Label: "Release", Value: im.Release})
+	}
+	w := cmp.Or(lay.right, min(lay.w, prose))
+	about := s.Panel(im.Name, "", append([]string{""}, rows(on, facts, w-4)...), w, 0)
+	if lay.right == 0 {
+		return append(append(out, ""), about...)
+	}
+	return beside(lay, out, about)
 }
 
 type imageRow struct{ s style.Styles }
 
-func (imageRow) Height() int                         { return 1 }
+func (imageRow) Height() int                         { return optionRows }
 func (imageRow) Spacing() int                        { return 0 }
 func (imageRow) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
 
 func (r imageRow) Render(w io.Writer, l list.Model, i int, it list.Item) {
 	s, im := r.s, it.(imageItem)
-	st, mark := s.Base, " "
+	name, mark := s.Base, " "
 	if i == l.Index() {
-		st, mark = s.Selected, s.Focus.Render(s.Glyphs.Focus)
+		name, mark = s.Title, s.Focus.Render(s.Glyphs.Focus)
 	}
-	size := engine.HumanSize(im.Bytes)
+	note := engine.HumanSize(im.Bytes)
 	if !im.Present {
-		size = "not there"
+		note = "Not there: connect the drive it is on"
 	}
-	name := s.Glyphs.Truncate(im.Name, l.Width()-16)
-	gap := l.Width() - 3 - ansi.StringWidth(name) - ansi.StringWidth(size)
-	fmt.Fprint(w, mark+st.Render(" "+name+strings.Repeat(" ", max(1, gap))+size+" "))
+	fmt.Fprint(w, mark+" "+name.Render(s.Glyphs.Truncate(im.Name, l.Width()-2))+"\n  "+s.Muted.Render(s.Glyphs.Truncate(note, l.Width()-2))+"\n")
 }

@@ -85,9 +85,10 @@ func lower(s string) string {
 	return string(unicode.ToLower(r)) + s[n:]
 }
 
-// sentence starts S with a capital letter, but for hao's own name.
+// sentence starts S with a capital letter, but for names, versions and file names that have none.
 func sentence(s string) string {
-	if strings.HasPrefix(s, "hao") {
+	first, _, _ := strings.Cut(s, " ")
+	if s == "" || strings.HasPrefix(s, "hao") || strings.HasPrefix(s, "macOS") || strings.ContainsAny(first, "0123456789/._") {
 		return s
 	}
 	r, n := utf8.DecodeRuneInString(s)

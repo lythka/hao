@@ -22,6 +22,7 @@ type Glyphs struct {
 	Tier Tier
 
 	Focus     string // marks the focused pane, field, or row
+	Here      string // the step of several a person is at
 	Check     string
 	Cross     string
 	Warn      string
@@ -43,19 +44,19 @@ type Glyphs struct {
 func GlyphsFor(t Tier) Glyphs {
 	switch t {
 	case TierUnicode:
-		return Glyphs{Tier: t, Focus: "▌", Check: "✓", Cross: "✗", Warn: "!", Pending: "○", Bullet: "•",
+		return Glyphs{Tier: t, Focus: "▌", Here: "●", Check: "✓", Cross: "✗", Warn: "!", Pending: "○", Bullet: "•",
 			Expand: "▸", Collapse: "▾", Ellipsis: "…", Separator: " • ", Rule: "─", FieldRule: "▔", VRule: "│",
 			Fill: "█", Empty: "░", Ramp: []string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}}
 	case TierNerd:
-		return Glyphs{Tier: t, Focus: "▌", Check: "", Cross: "", Warn: "", Pending: "", Bullet: "",
+		return Glyphs{Tier: t, Focus: "▌", Here: "●", Check: "", Cross: "", Warn: "", Pending: "", Bullet: "",
 			Expand: "", Collapse: "", Ellipsis: "…", Separator: " • ", Rule: "─", FieldRule: "▔", VRule: "│",
 			Fill: "█", Empty: "░", Ramp: []string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}}
 	case TierBox:
-		return Glyphs{Tier: t, Focus: ">", Check: "+", Cross: "x", Warn: "!", Pending: "o", Bullet: "*",
+		return Glyphs{Tier: t, Focus: ">", Here: "@", Check: "+", Cross: "x", Warn: "!", Pending: "o", Bullet: "*",
 			Expand: "+", Collapse: "-", Ellipsis: "~", Separator: " | ", Rule: "─", FieldRule: "─", VRule: "│",
 			Fill: "#", Empty: "-", Ramp: []string{" ", ".", ":", "-", "=", "+", "*", "#", "#"}}
 	default:
-		return Glyphs{Tier: t, Focus: ">", Check: "+", Cross: "x", Warn: "!", Pending: "o", Bullet: "*",
+		return Glyphs{Tier: t, Focus: ">", Here: "@", Check: "+", Cross: "x", Warn: "!", Pending: "o", Bullet: "*",
 			Expand: "+", Collapse: "-", Ellipsis: "~", Separator: " | ", Rule: "-", FieldRule: "-", VRule: "|",
 			Fill: "#", Empty: "-", Ramp: []string{" ", ".", ":", "-", "=", "+", "*", "#", "#"}}
 	}

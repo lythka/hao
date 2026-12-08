@@ -34,16 +34,18 @@ type look struct {
 
 // UI is the app's only model. It owns the screen, the dialogs and the one job.
 type UI struct {
-	o      Options
-	ctx    context.Context
-	look   look
-	w, h   int
-	lay    layout
-	page   page
-	marker *spring // the menu's
-	splash *splash
-	dialog dialog.Stack
-	notice string // one line over the keys, until the next key
+	o       Options
+	ctx     context.Context
+	look    look
+	w, h    int
+	lay     layout
+	page    page
+	marker  *spring // the menu's
+	splash  *splash
+	dialog  dialog.Stack
+	notice  string // one line over the keys, until the next key
+	focused bool   // the window is in front, as far as the terminal says
+	mouse   bool   // off when somebody wants to select text with it
 
 	make    makeFlow
 	images  imagesPage
@@ -76,7 +78,7 @@ func New(ctx context.Context, o Options) *UI {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	m := &UI{o: o, ctx: ctx, marker: newSpring(0), plan: viewport.New(), clock: o.Now()}
+	m := &UI{o: o, ctx: ctx, marker: newSpring(0), plan: viewport.New(), clock: o.Now(), focused: true, mouse: true}
 	m.look.motion = o.Motion
 	m.setTheme(o.Theme)
 	if o.Splash && o.Motion {
@@ -219,6 +221,19 @@ func (m *UI) update(msg tea.Msg) tea.Cmd {
 		return m.hangup()
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case tea.MouseClickMsg:
+		if msg.Button != tea.MouseLeft {
+			return nil
+		}
+		m.notice = ""
+		return m.click(msg.X, msg.Y)
+	case tea.MouseWheelMsg:
+		return m.wheel(msg)
+	case tea.MouseMsg:
+		return nil
+	case tea.FocusMsg, tea.BlurMsg:
+		_, m.focused = msg.(tea.FocusMsg)
+		return nil
 	}
 	if m.dialog.Top() != nil { // a paste, or a message of the dialog's own control
 		return m.answer(msg)

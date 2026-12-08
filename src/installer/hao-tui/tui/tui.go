@@ -47,8 +47,27 @@ type Brief struct {
 	Target     work.Target    // the drive as it is now: what is confirmed, and compared before it is erased
 }
 
+// Preview is what the stack shows while the questions are asked: the layers, and what is downloaded for each.
+type Preview struct {
+	Plan  work.Plan
+	Bytes map[work.LayerID]int64
+}
+
+// PreviewOf counts the downloads of PLAN in their layers. SIZE is a step's bytes.
+func PreviewOf(plan work.Plan, size func(work.StepID) int64) Preview {
+	p := Preview{plan, map[work.LayerID]int64{}}
+	for _, s := range plan.Steps {
+		if s.ID.IsDownload() {
+			p.Bytes[s.Layer] += size(s.ID)
+		}
+	}
+	return p
+}
+
 // Installer is the Make flow's side of the engine.
 type Installer interface {
+	// Preview is the installer before it is made. It does no IO.
+	Preview() Preview
 	// Macs are the answers to the first question. It does no IO.
 	Macs() []engine.Choice
 	// Drives are the external drives, each with the reason it cannot be used.
@@ -82,6 +101,7 @@ type NetBoot interface {
 // Tools are what only the command list offers.
 type Tools interface {
 	Release() []engine.Row // the release's details
+	About() string         // the rest of what there is to say about it, in Markdown
 	Licences() string
 	Verify() Task
 	Report() Task

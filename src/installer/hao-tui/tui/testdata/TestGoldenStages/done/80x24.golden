@@ -1,22 +1,22 @@
   hao   ▌Make installer    Images    NetBoot                            v0.0.1  
-                                                                                
-  ✓ Mac    ✓ Drive    ✓ Plan    ✓ Make    ✓ Done                                
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
+  ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✓ Make ━━━━━━ ✓ Done                
                                                                                 
   ✓ The USB installer is ready                                                  
-                                                                                
-  ✓  Written and checked ████████████████████████████████ hao   done            
-  ✓  Installer and Recovery █████████████████████ Golden Gate   done            
-  ✓  hao-runtime ████████████████████████████████████████ hao   done            
-  ✓  Shader and Live Text fixes █████████████████████████ hao   done            
-  ✓  macOS 27 system ████████████████████████████ Golden Gate   done            
-  ✓  Graphics, Wi-Fi, audio ████████████████████████████ OCLP   done            
-  ✓  Intel drivers ████████████████████████████████████ Tahoe   done            
-  ✓  Darwin 27 kernel ███████████████████████████ Golden Gate   done            
-  ✓  USB drive ███████████████████████████████████████████████  done            
                                                                                 
   1. Plug it into the MacBook Pro.                                              
   2. Hold the Option key while it starts.                                       
   3. Choose EFI Boot.                                                           
+                                                                                
+  ██████████████████████  ✓ Written and checked                  2 min          
+  ██████████████████████  ✓ Installer and Recovery               1 min          
+  ██████████████████████  ✓ hao-runtime                          1 min          
+  ██████████████████████  ✓ Metal and Live Text                   30 s          
+  ██████████████████████  ✓ macOS 27 system                      1 min          
+  ██████████████████████  ✓ Graphics, Wi-Fi, audio                30 s          
+  ██████████████████████  ✓ Intel drivers                        1 min          
+  ██████████████████████  ✓ Darwin 27 kernel                      30 s          
+  ██████████████████████  ✓ USB drive                             30 s          
                                                                                 
                                                                                 
                                                                                 

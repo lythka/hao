@@ -31,6 +31,31 @@ func (s Styles) Ground(str string, w, h int, bg string) string {
 	return buf.Render()
 }
 
+// Dim is a W by H screen STR with every colour most of the way to the canvas: what is behind a dialog stays where it is and
+// does not ask to be read.
+func (s Styles) Dim(str string, w, h int) string {
+	buf := uv.NewScreenBuffer(w, h)
+	uv.NewStyledString(str).Draw(buf, buf.Bounds())
+	ground, known := lipgloss.Color(s.Tokens.BG), map[color.Color]color.Color{}
+	faint := func(c color.Color) color.Color {
+		if c == nil {
+			return nil
+		}
+		if _, ok := known[c]; !ok {
+			known[c] = lipgloss.Blend1D(11, c, ground)[8]
+		}
+		return known[c]
+	}
+	for y := range h {
+		for x := range w {
+			if cell := buf.CellAt(x, y); cell != nil && cell.Width > 0 {
+				cell.Style.Fg, cell.Style.Bg, cell.Style.Attrs = faint(cell.Style.Fg), faint(cell.Style.Bg), 0
+			}
+		}
+	}
+	return buf.Render()
+}
+
 // GroundLine is Ground for one row on the canvas.
 func (s Styles) GroundLine(str string, w int) string {
 	return strings.TrimSuffix(s.Ground(str, w, 1, s.Tokens.BG), "\n")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -200,7 +201,7 @@ func TestAFailureInAMiddleLayer(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {156, 41}} {
 		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		a.wants("✗ Older Intel graphics, Wi-Fi, audio could not be made", "A file in it is damaged.", "Now: the USB drive is erased and holds no installer.",
-			"1. Try again: what is done is kept", "2. Make a report if it fails again", "✗  Graphics, Wi-Fi, audio", "✓  USB drive")
+			"1. Try again: what is done is kept", "2. Make a report if it fails again", "✗ Graphics, Wi-Fi, audio", "✓ USB drive")
 	}
 	if o := a.m.Outcome(); o.Err == nil || o.Stopped {
 		t.Errorf("%+v", o)
@@ -359,7 +360,7 @@ func TestImages(t *testing.T) {
 	a := start(t, newFake())
 	a.press("tab")
 	a.until("read", func() bool { return !a.m.images.loading })
-	a.wants("one", "39.2 GB", "not there")
+	a.wants("one", "39.2 GB", "Not there")
 	a.press("d", "on", "enter")
 	a.wants("That is not its name")
 	a.press("e", "enter")
@@ -405,7 +406,7 @@ func TestNetBootAsksForTheDigits(t *testing.T) {
 	a.press("shift+tab")
 	a.until("read", func() bool { return !a.m.netboot.loading })
 	a.press("enter")
-	a.wants("No cable found")
+	a.wants("None found")
 	if a.m.run != nil {
 		t.Error("it serves without a cable")
 	}
@@ -570,13 +571,13 @@ func TestLogFollowsAndIsBounded(t *testing.T) {
 	if len(g.lines) != maxLog || !strings.Contains(last(), fmt.Sprintf("line %d", maxLog+49)) {
 		t.Fatal(last())
 	}
-	g.key(tea.KeyPressMsg(named["up"]), 10)
+	g.key("up", 10)
 	before := fmt.Sprintf("line %d", maxLog+48)
 	g.add(noon, work.Info, "newer")
 	if s := last(); !strings.Contains(s, before) || strings.Contains(s, "newer\n") || !strings.Contains(s, "2 newer lines below") {
 		t.Fatalf("what was read moved away:\n%s", s)
 	}
-	g.key(tea.KeyPressMsg(named["end"]), 10)
+	g.key("end", 10)
 	if !strings.Contains(last(), "newer") {
 		t.Fatal("end does not follow again")
 	}
@@ -587,7 +588,7 @@ func TestPlainOutput(t *testing.T) {
 	var w strings.Builder
 	o := Plain(t.Context(), &w, f.small("Job"))
 	lines := strings.Split(strings.TrimSpace(w.String()), "\n")
-	if o.Err != nil || !strings.HasSuffix(lines[0], "start  one: working") || !strings.Contains(lines[1], "done   one") || lines[2] != "The USB installer is ready." {
+	if o.Err != nil || len(lines) < 2 || !strings.HasSuffix(lines[0], " one, 0 s") || lines[1] != "The USB installer is ready." {
 		t.Errorf("%v\n%s", o.Err, w.String())
 	}
 	if strings.Contains(w.String(), "\x1b") {
@@ -607,6 +608,11 @@ func TestPlainOutput(t *testing.T) {
 }
 
 func TestWords(t *testing.T) {
+	for in, want := range map[string]string{"the download": "The download", "v0.0.1": "v0.0.1", "fd83bda09": "fd83bda09", "macOS 27": "macOS 27", "hao": "hao", "": "", "/Volumes/x": "/Volumes/x"} {
+		if got := sentence(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
 	for d, want := range map[time.Duration]string{0: "0 s", 45 * time.Second: "45 s", 577 * time.Second: "9 min 37 s", 50 * time.Minute: "50 min", 65 * time.Minute: "1 h 5 min"} {
 		if got := span(d); got != want {
 			t.Errorf("%s: %q", d, got)
@@ -618,6 +624,81 @@ func TestWords(t *testing.T) {
 	}{{9_500_000_000, 25_600_000_000, "9.5 of 25.6 GB"}, {500_000_000, 25_600_000_000, "0.5 of 25.6 GB"}, {3_000_000, 800_000_000, "3 of 800 MB"}, {10, 5_000_000, "10 bytes of 5 MB"}} {
 		if got := amount(c.done, c.total); got != c.want {
 			t.Errorf("%q, want %q", got, c.want)
+		}
+	}
+}
+
+// find is the place of TEXT on the screen.
+func (a *app) find(text string) (x, y int) {
+	a.t.Helper()
+	for y, row := range strings.Split(a.screen(), "\n") {
+		if at := strings.Index(row, text); at >= 0 {
+			return ansi.StringWidth(row[:at]), y
+		}
+	}
+	a.t.Fatalf("%q is not on the screen:\n%s", text, a.screen())
+	return 0, 0
+}
+
+func (a *app) click(text string) {
+	a.t.Helper()
+	x, y := a.find(text)
+	a.send(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+}
+
+func TestTheMouseDoesWhatTheKeysDo(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {156, 41}, {214, 47}} {
+		a := start(t, newFake())
+		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		a.until("drives", func() bool { return !a.m.make.scanning })
+		a.click("Images")
+		if a.m.page != pageImages {
+			t.Fatalf("%v: a click on the menu opened page %d", size, a.m.page)
+		}
+		a.click("Make installer")
+		a.click("Another Intel Mac") // moves there
+		if a.m.make.mac != len(a.m.make.macs)-1 || a.m.dialog.Top() != nil {
+			t.Fatalf("%v: a click on an answer chose %d", size, a.m.make.mac)
+		}
+		a.click("MacBookPro9,2")
+		a.click("MacBookPro9,2") // and a second click goes on
+		a.until("drives", func() bool { return a.m.make.stage == stageDrive && !a.m.make.scanning })
+		a.click("choose") // the hint of a key is the key
+		a.until("the plan", func() bool { return a.m.make.brief != nil })
+		a.click("and make the installer")
+		a.wants("Erase disk4?")
+		a.click("go back")
+		if a.m.dialog.Top() != nil {
+			t.Fatalf("%v: the dialog's hint did nothing", size)
+		}
+	}
+}
+
+func TestAFailureCanBeCopied(t *testing.T) {
+	f := newFake()
+	f.fail = work.MakeStep("oclp_hardware")
+	a := start(t, f)
+	a.toMake()
+	a.until("failed", func() bool { return a.m.run.done })
+	text := a.m.run.text()
+	if !strings.Contains(text, "a file in it is damaged") && !strings.Contains(text, "A file in it is damaged") || strings.Contains(text, "\x1b") {
+		t.Error(text)
+	}
+	a.press("c")
+	a.wants("Copied what went wrong")
+}
+
+func TestEachThingIsInTheLogOnce(t *testing.T) {
+	a := start(t, newFake())
+	a.toMake()
+	a.until("done", func() bool { return a.m.run.done })
+	seen := map[string]int{}
+	for _, x := range a.m.run.log.lines {
+		seen[x.done]++
+	}
+	for _, s := range a.m.run.board.Steps("") {
+		if seen[s.Name] != 1 {
+			t.Errorf("%s is in the log %d times", s.Name, seen[s.Name])
 		}
 	}
 }

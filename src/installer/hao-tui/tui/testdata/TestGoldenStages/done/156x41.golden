@@ -1,35 +1,35 @@
   hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
                                                                                                                                                             
-  ▌ Make installer       ✓ Mac    ✓ Drive    ✓ Plan    ✓ Make    ✓ Done                                                                                     
+  ▌ Make installer      ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✓ Make ━━━━━━ ✓ Done                                                                      
     Images                                                                                                                                                  
-    NetBoot              ✓ The USB installer is ready                                                                                                       
+    NetBoot             ✓ The USB installer is ready                                       █████████████████████  ✓ Written and checked              2 min  
+                                                                                           █████████████████████    Every file is read back                 
+                        1. Plug it into the MacBook Pro.                                                                                                    
+                        2. Hold the Option key while it starts.                            █████████████████████  ✓ Installer and Recovery           1 min  
+                        3. Choose EFI Boot.                                                █████████████████████    Starts your Mac and installs            
                                                                                                                                                             
-                                                                                         1. Plug it into the MacBook Pro.                                   
-                         ✓  Written and checked ██████████████████████████████████ hao   2. Hold the Option key while it starts.                            
-                                                                                         3. Choose EFI Boot.                                                
+                                                                                           █████████████████████  ✓ hao-runtime                      1 min  
+                                                                                           █████████████████████    Runs Apple silicon programs             
                                                                                                                                                             
-                         ✓  Installer and Recovery ███████████████████████ Golden Gate                                                                      
+                                                                                           █████████████████████  ✓ Metal and Live Text               30 s  
+                                                                                           █████████████████████    Fixed for Intel graphics                
                                                                                                                                                             
+                                                                                           █████████████████████  ✓ macOS 27 system                  1 min  
+                                                                                           █████████████████████    Apple's own files, unchanged            
                                                                                                                                                             
-                         ✓  hao-runtime ██████████████████████████████████████████ hao                                                                      
+                                                                                           █████████████████████  ✓ Graphics, Wi-Fi, audio            30 s  
+                                                                                           █████████████████████    From OpenCore Legacy Patcher            
                                                                                                                                                             
+                                                                                           █████████████████████  ✓ Intel drivers                    1 min  
+                                                                                           █████████████████████    From macOS Tahoe                        
                                                                                                                                                             
-                         ✓  Shader and Live Text fixes ███████████████████████████ hao                                                                      
+                                                                                           █████████████████████  ✓ Darwin 27 kernel                  30 s  
+                                                                                           █████████████████████    Apple's, in its Intel form              
                                                                                                                                                             
+                                                                                           █████████████████████  ✓ USB drive                         30 s  
+                                                                                           █████████████████████    Erased, then three volumes              
                                                                                                                                                             
-                         ✓  macOS 27 system ██████████████████████████████ Golden Gate                                                                      
-                                                                                                                                                            
-                                                                                                                                                            
-                         ✓  Graphics, Wi-Fi, audio ██████████████████████████████ OCLP                                                                      
-                                                                                                                                                            
-                                                                                                                                                            
-                         ✓  Intel drivers ██████████████████████████████████████ Tahoe                                                                      
-                                                                                                                                                            
-                                                                                                                                                            
-                         ✓  Darwin 27 kernel █████████████████████████████ Golden Gate                                                                      
-                                                                                                                                                            
-                                                                                                                                                            
-                         ✓  USB drive █████████████████████████████████████████████████                                                                     
                                                                                                                                                             
                                                                                                                                                             
                                                                                                                                                             

@@ -1,21 +1,21 @@
-  hao   ▌Make installer    Images    NetBoot                            v0.0.1  
-                                                                                
-  ✓ Mac    ✓ Drive    ✓ Plan    ▸ Make      Done                                
+  hao   ▌Make installer    Images    NetBoot              84%  1 to 3 min left  
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━────────────  
+  ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ● Make ────── ○ Done                
                                                                                 
   Making the installer                                                          
                                                                                 
-     Written and checked ································ hao                   
-     Installer and Recovery ····················· Golden Gate                   
-     hao-runtime ██████·································· hao   1 of 2 parts    
-     Shader and Live Text fixes ························· hao                   
-  ✓  macOS 27 system ████████████████████████████ Golden Gate   done            
-     Graphics, Wi-Fi, audio ···························· OCLP                   
-  …  Intel drivers ████████████████████████████████████ Tahoe   9 min 37 s      
-     Darwin 27 kernel ··························· Golden Gate                   
-  ✓  USB drive ███████████████████████████████████████████████  done            
+  … Intel drivers, tools, Recovery                                              
+  Unpacking Tahoe, running for 9 min 37 s                                       
                                                                                 
-  Intel drivers, tools, Recovery: unpacking Tahoe                               
-  running for 9 min 37 s, 1 to 3 min left                                       
+  ░░░░░░░░░░░░░░░░░░░░░░    Written and checked                                 
+  ░░░░░░░░░░░░░░░░░░░░░░    Installer and Recovery                              
+  ███████░░░░░░░░░░░░░░░    hao-runtime                                         
+  ░░░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                                 
+  ██████████████████████  ✓ macOS 27 system                      1 min          
+  ░░░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio                              
+  █████████████████████░  … Intel drivers                       10 min          
+  ░░░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                                    
+  ██████████████████████  ✓ USB drive                             30 s          
                                                                                 
                                                                                 
                                                                                 

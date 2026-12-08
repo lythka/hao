@@ -62,9 +62,7 @@ func TestGoldenStack(t *testing.T) {
 					a := start(t, newFake(), func(o *Options) { o.NoColor = plain })
 					a.m.Show(task, events)
 					r := a.m.run
-					out := r.stack.render(&a.m.look, r.board.Layers(), stackSize{w: 44, rows: rows}, "*", func(v work.LayerView) []string {
-						return []string{state(&r.board, v, noon)}
-					})
+					out := r.stack.render(&a.m.look, r.board.Layers(), sizeStack(len(r.board.Layers()), 60, rows*len(r.board.Layers())), "*", much(&r.board, noon))
 					golden.RequireEqual(t, strings.Join(out, "\n"))
 				})
 			}
@@ -79,7 +77,7 @@ func TestUncountedWorkHasNoPercentage(t *testing.T) {
 	a.m.Show(task, moments(task.Plan)["uncounted"])
 	before := a.m.run.board.Fraction()
 	a.m.clock = noon.Add(time.Hour)
-	if a.shows("%") || a.m.run.board.Fraction() != before || !a.m.waiting() {
+	if much(&a.m.run.board, a.m.clock)(a.m.run.board.Layers()[2]) == "0%" || a.m.run.board.Fraction() != before || !a.m.waiting() {
 		t.Error(a.screen())
 	}
 	a.wants("running for 1 h 9 min")

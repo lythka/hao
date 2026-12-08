@@ -16,37 +16,44 @@ Make screen. The old packages `app` and `ui` follow an older note and go when `t
   how long, how secure, what is erased. Type the drive's name; give the password. *Make*: the stack fills from the sources.
   *Done*: the same stack, full and still, and how to start the MacBook Pro from the drive.
 - **First view.** Make installer, at its first question, with the answer most people need already under the cursor.
-- **Form.** A menu of three (Make installer, Images, NetBoot) and one region. A wizard rail over that region. Everything
-  rarely needed is in the command list (ctrl+k). Questions that stop the work are dialogs on one stack.
+- **Form.** A menu of three (Make installer, Images, NetBoot) and a page of two columns: at the left what the person does, at the
+  right the thing it is about. On Make installer that is the installer itself, from the first question to the end. A rail of
+  five steps is over it. Everything rarely needed is in the command list (ctrl+k). Questions that stop the work are dialogs on
+  one stack; the page behind one is dimmed.
 - **Seed.** `theme/seeds.go`, dark only. Unicode glyphs with an ASCII tier. Rounded edges for dialogs; no other frames.
 
-Mode is Operate everywhere but the splash. One rule of the design language is overridden: the wordmark carries a gradient. It
-is the only gradient, and nothing is hatched.
+Calm is the rule: one idea on a screen, few words, nothing that moves or is coloured without a reason. Three things carry the
+identity. **The splash**, once. **The line** under the header in the four sources' colours, which is the whole job's progress on
+every page while one runs. **The stack.** Mode is Operate everywhere but the splash. One rule of the design language is
+overridden: the wordmark carries a gradient, and the edge of what erases something runs from amber to red. Nothing else does.
 
 ## The Make screen
 
-The first layer (the drive) is at the bottom, the last (written and checked) on top, as the installer is made.
+The first layer (the drive) is at the bottom, the last (written and checked) on top, as the installer is made. The stack is there
+from the first question: empty, then with what is downloaded for each layer in the plan, then filling. It never moves.
 
-- A brick is its layer: its name on the left, its source's name on the right, in its source's colour. What is not there yet
-  is the same colour, dark, so the whole sandwich can be read at the first second.
-- The filled part is the layer's fraction from `work.Board`, and nothing else. A running step without a byte count adds
-  nothing to the fill: the layer shows a spinner and how long it has run.
-- Words sit beside the running brick when the window is wide enough, under the stack otherwise: what runs, how much of how
-  much, how fast, and the time left as a range. When the job ends, the same place says how it ended. The stack never moves.
-- Bricks are one to four rows tall, by the window's height. A half row separates bricks of two rows or more. In one-row
-  stacks a brick over one of the same source is a shade darker, so two layers stay two.
+- A layer is a block of its source's colour, and beside it its name and what it is. No word is ever on a colour. What is not
+  there yet is the same colour, dark, so the whole sandwich can be read at the first second.
+- Those words do not change while the layer is made. Only the fill, the mark and one short value at the right do.
+- The filled part is the layer's fraction from `work.Board`, and nothing else. A running step without a byte count adds nothing to
+  the fill: the layer shows a spinner and how long it has run.
+- The left column says what runs now, up to four things side by side, each with its bar, how much of how much and how fast; under
+  it, what is finished. A thing is there once, when it has ended. Small downloads are one line together. When the job ends, the
+  same column says how, and what to do.
+- Blocks are one to four rows tall, by the window's height, with half a row between them from two rows on. In one-row stacks a
+  block over one of the same source is a shade darker, so two layers stay two.
 
-| State | Mark | Brick | Words |
+| State | Mark | Block | Value |
 | --- | --- | --- | --- |
-| waiting | none | dark | none, or how many of its parts are ready |
-| running, counted | ▸ | fills | a percentage; what, how much, how fast |
+| waiting | none | dark, or what is there of it | in the plan its download, otherwise none |
+| running, counted | ▸ | fills | a percentage |
 | running, not counted | spinner | keeps what it has | how long it has run |
 | done | ✓ | full | how long it took |
-| kept | ✓ | full | already here |
-| failed | ✗ | what it had, with the mark | what failed, why, what state things are in, what to do |
+| kept | ✓ | full | here |
+| failed | ✗ | what it had | failed |
 | stopped | ! | what it had | stopped |
 
-Without colour the filled part is drawn with `█` and the rest with `·`; every state also has its mark and its word.
+Without colour the filled part is drawn with `█` and the rest with `░`; every state also has its mark and its word.
 
 ## States of the other screens
 
@@ -66,37 +73,40 @@ Without colour the filled part is drawn with `█` and the rest with `·`; every
 
 | Part | Used for |
 | --- | --- |
-| bubbletea | one model, `tui.UI`; the window title, the terminal's own progress and status, the real cursor |
-| bubbles `help`, `key` | every key hint and the key list; a key that does nothing now is disabled and not shown |
+| bubbletea | one model, `tui.UI`; the window title, the terminal's own progress and status, the real cursor, the mouse, the clipboard, whether the window is in front (a job that ends behind others sends a notification) |
+| bubbles `progress` | every bar: the line under the header, each running step, each row of each block |
+| bubbles `help`, `key` | every key hint and the key list; a key that does nothing now is not shown. A hint can be clicked: it presses its key |
 | bubbles `list` | the command list, the themes and the images |
 | bubbles `textinput` | the drive's name, the password, a Model Identifier, an image's name |
-| bubbles `viewport` | the log, the plan when the window is short, release details, licences |
+| bubbles `viewport` | the plan when the window is short, the release, the licences |
 | bubbles `spinner` | the one spinner |
 | huh `Select`, `Confirm` | the Mac and drive questions; yes or no |
-| lipgloss | layout, tables, dialogs composed over the screen, `StyleRanges` for the bricks |
-| harmonica | the two springs: the menu's marker and the filling of layers, both with damping 1.0 |
+| glamour | what there is to read about the release, in the theme's colours |
+| log | the log's lines |
+| lipgloss | layout; `table` for labels and values; `list` for things to do in order; layers for dialogs and for what can be clicked; blended edges for what erases something |
+| harmonica | the springs: the splash, the menu's marker and the filling of layers, all with damping 1.0 |
+| ultraviolet | the cell buffer that grounds and dims a screen |
 
 Drawn by hand, and why:
 
-- **The bricks.** bubbles `progress` cannot carry a label inside the bar and moves in whole cells. A brick is a row of text
-  with `lipgloss.StyleRanges` over it and one of `▏▎▍▌▋▊▉` at its edge.
-- **The wordmark and the splash.** There is no Charm part for a logo.
+- **The wordmark.** There is no Charm part for a logo.
 - **The menu and the rail.** Three and five words. A list would add filtering, paging and a second focus.
 - **huh `Form` is not used.** It ends by sending itself messages, which would reach whatever dialog is on top by then. The
   fields are used directly, and the model reads the answer on enter.
-- **bubbles `progress` is not used.** The stack is the progress display.
-- **No mouse.** With mouse reporting on, text in the window can no longer be selected, and an error message is what people copy.
+
+The mouse can be turned off in the command list, to select text. A failure is copied with `c`.
 
 ## Motion
 
-The splash once (under a second, any key skips it), the menu's marker, the filling of layers, one spinner while uncounted work
-runs. Ticks are scheduled only while one of these moves. `HAO_REDUCED_MOTION=1` or *Turn motion off*: values change at once,
-there is no splash, and the elapsed time still counts, once a second.
+The splash once (1.6 seconds, any key skips it), the menu's marker, the filling of layers, one spinner while uncounted work runs.
+Ticks are scheduled only while one of these moves. `HAO_REDUCED_MOTION=1` or *Turn motion off*: values change at once, there is no
+splash, and the elapsed time still counts, once a second.
 
 ## Sizes
 
-From 100 columns the menu is a column at the left; under that it is a row in the header. The frame is at most 168 columns wide
-and sits in the middle of a wider window. Prose wraps at 76 columns. Checked from 80×24 to 378×70.
+From 100 columns the menu is a column at the left; under that it is a row in the header. A page has its two columns from 130
+columns on; under that a running job has the stack under its words, and the questions are alone. The frame is at most 168 columns
+wide and sits in the middle of a wider window. Prose wraps at 72 columns. Checked from 80×24 to 378×70.
 
 ## Words
 

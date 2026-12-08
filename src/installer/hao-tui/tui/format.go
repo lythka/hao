@@ -87,34 +87,36 @@ func pace(v work.StepView, now time.Time) string {
 	return s
 }
 
-// line is an event as one line of words, for the log and for plain output. OK is false for events that are not one.
+// line is an event as one line of words, for the log and for plain output. A step has one, when it has ended. OK is false for
+// events that have none.
 func line(b *work.Board, e work.Event) (text string, at time.Time, level work.Level, ok bool) {
 	switch e := e.(type) {
-	case work.Start:
-		v := b.Step(e.Step)
-		return "start  " + strings.TrimSuffix(v.Name+": "+v.Doing, ": "), e.At, work.Info, true
 	case work.End:
 		v := b.Step(e.Step)
-		text = fmt.Sprintf("%-6s %s", e.State, v.Name)
+		text = v.Name
+		switch {
+		case e.State == work.Done:
+			text += ", " + span(v.End.Sub(v.Start))
+		case e.State == work.Failed && e.Err != nil:
+			st := stopOf(e.Err)
+			return text + ": " + cmp.Or(st.Why, st.What), e.At, work.Error, true
+		case e.State == work.Stopped:
+			return text + ", stopped", e.At, work.Warn, true
+		}
 		if e.Note != "" {
 			text += ", " + e.Note
 		}
-		if e.State == work.Done {
-			text += " (" + span(v.End.Sub(v.Start)) + ")"
-		}
-		if e.Err != nil && e.State == work.Failed {
-			return text + ": " + e.Err.Error(), e.At, work.Error, true
-		}
 		return text, e.At, work.Info, true
 	case work.Line:
-		return "       " + e.Text, e.At, e.Level, true
+		return e.Text, e.At, e.Level, true
 	}
 	return "", time.Time{}, 0, false
 }
 
-// sentence starts S with a capital letter, but for hao's own name.
+// sentence starts S with a capital letter, but for names, versions and file names that have none.
 func sentence(s string) string {
-	if strings.HasPrefix(s, "hao") {
+	first, _, _ := strings.Cut(s, " ")
+	if s == "" || strings.HasPrefix(s, "hao") || strings.HasPrefix(s, "macOS") || strings.ContainsAny(first, "0123456789/._") {
 		return s
 	}
 	r, n := utf8.DecodeRuneInString(s)

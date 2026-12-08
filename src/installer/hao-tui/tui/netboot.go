@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"cmp"
+
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
@@ -92,32 +94,40 @@ func (p *netbootPage) keys(m *UI) []key.Binding {
 	return append(out, dialog.Key("r", "look again"))
 }
 
-func (p *netbootPage) view(m *UI, w, _ int) []string {
-	s := m.look.s
-	tw := min(w, 76)
-	out := []string{s.Title.Render("NetBoot"), s.Muted.Render("Install over an Ethernet cable, without a USB drive. Only for " + netbootMac + "."), ""}
+func (p *netbootPage) view(m *UI) []string {
+	s, lay := m.look.s, m.lay
+	w := min(lay.left, prose)
+	out := []string{s.Title.Render("NetBoot")}
+	for _, t := range wrap("Install over an Ethernet cable, without a USB drive. Only for "+netbootMac+".", w) {
+		out = append(out, s.Muted.Render(t))
+	}
 	cable := ""
 	switch c := p.live(); {
 	case p.loading && len(p.cables) == 0:
-		cable = m.spin.View() + s.Base.Render(" Looking for a cable")
+		cable = m.spin.View() + " Looking for a cable"
 	case p.err != nil:
-		cable = s.Error.Render(s.Glyphs.Cross + " The network ports could not be read. Press r.")
+		cable = s.Glyphs.Cross + " The network ports could not be read. Press r."
 	case c == nil:
-		cable = s.Warning.Render(s.Glyphs.Warn) + s.Base.Render(" No cable found. Connect the two Macs, then press r.")
+		cable = s.Glyphs.Warn + " None found. Connect the two Macs, then press r."
 	default:
-		cable = s.Success.Render(s.Glyphs.Check) + s.Base.Render(" "+c.Port)
+		cable = s.Glyphs.Check + " " + c.Port
 	}
 	what := "the installation files: macOS 27 is made on the MacBook Pro"
 	if im := p.offer(m); im != nil {
 		what = im.Name
 	}
-	out = append(out, facts(s, [][]string{{"Cable", cable}, {"Installs", what}}, tw)...)
-	out = append(out, "", s.Title.Render("How it goes"))
-	out = append(out, steps(&m.look, []string{"Connect this Mac and the MacBook Pro with an Ethernet cable.", "Start NetBoot here. hao asks for your password.",
-		"Turn the MacBook Pro on and hold the N key until a globe appears.", "Both Macs show six digits. Compare them and answer here.",
-		"Choose the disk to erase on the MacBook Pro."}, tw)...)
+	out = append(append(out, ""), rows(s, []engine.Row{{Label: "Cable", Value: cable}, {Label: "Installs", Value: what}}, w)...)
 	if p.live() != nil && !p.loading {
-		out = append(out, "", s.Action.Render(" Start NetBoot "))
+		out = append(out, "", s.Action.Render(" enter ")+s.Title.Render("  Start NetBoot"))
 	}
-	return out
+	on := m.look
+	on.s = s.OnSurface()
+	pw := cmp.Or(lay.right, w)
+	how := s.Panel("How it goes", "", append([]string{""}, steps(&on, []string{"Connect this Mac and the MacBook Pro with an Ethernet cable.", "Start NetBoot here. hao asks for your password.",
+		"Turn the MacBook Pro on and hold the N key until a globe appears.", "Both Macs show six digits. Compare them and answer here.",
+		"Choose the disk to erase on the MacBook Pro."}, pw-4)...), pw, 0)
+	if lay.right == 0 {
+		return append(append(out, ""), how...)
+	}
+	return beside(lay, out, how)
 }

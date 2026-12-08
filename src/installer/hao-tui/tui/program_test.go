@@ -33,7 +33,7 @@ func TestRunWaitsForTheJob(t *testing.T) {
 						return tea.BatchMsg{ui.begin(f.Make(Choices{}, work.Target{}), pageMake)}
 					}
 				case eventsMsg:
-					if !ui.leaving && len(ui.run.board.Steps("")) > 0 && ui.run.first() == "" {
+					if !ui.leaving && len(ui.run.board.Steps("")) > 0 && !busy(ui.run) {
 						end(ui)
 					}
 				}

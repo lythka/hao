@@ -5,7 +5,6 @@ import (
 	_ "embed" // the demo's release
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
@@ -45,6 +44,10 @@ func newDemo(top string, o replay.Options) (demo, error) {
 }
 
 const minimum = 60 * engine.GB
+
+func (d demo) Preview() tui.Preview {
+	return tui.PreviewOf(work.InstallerPlan(d.release, d.data, true), func(id work.StepID) int64 { return d.run.Sizes[id] })
+}
 
 func (d demo) Macs() []engine.Choice { return engine.MacChoices(d.release, d.data, engine.ThisMac{}) }
 
@@ -218,11 +221,13 @@ func (d demo) Serve(cable engine.Link, image *engine.Image) tui.Task {
 
 func (d demo) Release() []engine.Row {
 	r := d.release
-	return []engine.Row{{Label: "Release", Value: r.Version}, {Label: "macOS", Value: d.data.MacOSName(r.GoldenBuild)},
+	return []engine.Row{{Label: "macOS", Value: d.data.MacOSName(r.GoldenBuild)},
 		{Label: "Intel parts", Value: "macOS Tahoe " + r.DonorBuild}, {Label: "OCLP", Value: r.OCLP}, {Label: "hao-runtime", Value: r.HaoRuntime},
-		{Label: "hao", Value: r.HaoPatcher}, {Label: "Proven on", Value: strings.Join(r.ProvenModels, ", ")},
+		{Label: "hao", Value: r.HaoPatcher},
 		{Label: "Fixes", Value: fmt.Sprint(len(r.Recipes))}, {Label: "Downloads", Value: fmt.Sprintf("%d files, each with its sha256 in the release", len(r.Downloads))}}
 }
+
+func (d demo) About() string { return engine.About(d.release, d.data) }
 
 func (d demo) Licences() string {
 	return "The licences of the software in hao are shown here. The demo has none."

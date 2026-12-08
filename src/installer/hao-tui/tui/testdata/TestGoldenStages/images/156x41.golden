@@ -1,14 +1,14 @@
   hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
                                                                                                                                                             
-    Make installer       Images                                                                                                                             
-  ▌ Images               Finished macOS 27 systems, ready for an installer or NetBoot.                                                                      
+    Make installer      Images                                                                                                                              
+  ▌ Images              Finished macOS 27 systems, ready for an installer or NetBoot.        one                                                            
     NetBoot                                                                                                                                                 
-                         ▌ one                                                                                       39.2 GB                                
-                           gone                                                                                    not there                                
-                                                                                                                                                            
-                         For       MacBookPro9,2                                                                                                            
-                         Where     /images/one                                                                                                              
-                         Checked   not checked yet                                                                                                          
+                        ▌ one                                                                For       MacBookPro9,2                                        
+                          39.2 GB                                                            Where     /images/one                                          
+                                                                                             Checked   Not checked yet                                      
+                          gone                                                                                                                              
+                          Not there: connect the drive it is on                                                                                             
                                                                                                                                                             
                                                                                                                                                             
                                                                                                                                                             

@@ -5,17 +5,39 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
-// Plain runs T without a screen: one line when a step starts and one when it ends, for a pipe. A question cannot be answered
+// Plain runs T without a screen, for a pipe: one line for each step when it has ended, and one before that for a step that
+// takes long. A question cannot be answered
 // there, so it is closed, and the job says what that means. It returns when the job has ended and cleaned up.
 func Plain(ctx context.Context, w io.Writer, t Task) Outcome {
 	job := work.Begin(ctx, t.Plan, t.Work)
 	var b work.Board
-	for batch := range job.Events() {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	told, events := map[work.StepID]bool{}, job.Events()
+	for events != nil {
+		var batch []work.Event
+		select {
+		case now := <-tick.C:
+			for _, v := range b.Steps("") {
+				if v.State == work.Running && now.Sub(v.Start) >= 10*time.Second && !told[v.ID] {
+					told[v.ID] = true
+					fmt.Fprintln(w, now.Format("15:04:05")+" "+strings.TrimSuffix(v.Name+": "+v.Doing, ": ")+" now")
+				}
+			}
+			continue
+		case got, ok := <-events:
+			if !ok {
+				events = nil
+			}
+			batch = got
+		}
 		for _, e := range batch {
 			if a, ok := e.(*work.Ask); ok {
 				fmt.Fprintln(w, "         "+a.Title+": hao cannot ask for it in a pipe")

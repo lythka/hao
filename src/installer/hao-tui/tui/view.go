@@ -17,6 +17,10 @@ func (m *UI) View() tea.View {
 	v.AltScreen = true
 	v.Cursor = cursor
 	v.WindowTitle = "hao"
+	v.ReportFocus = true // a job that ends, or asks, while the window is behind others says so
+	if m.mouse {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	if !m.look.s.NoColor {
 		v.BackgroundColor = lipgloss.Color(m.look.s.Tokens.BG)
 	}
@@ -54,16 +58,17 @@ func (m *UI) render() (string, *tea.Cursor) {
 	l := m.lay
 	body := fit(m.body(), l.w, l.h, s.Glyphs.Ellipsis)
 	if l.side {
-		body = joinBeside(fit(m.menu(), menuW, l.h, ""), body, menuW)
+		body = joinBeside(fit(m.menu(), menuW-1, l.h, ""), body, menuW)
 	}
 	foot := ""
 	if m.dialog.Top() == nil {
-		foot = dialog.Keys(s, append(m.pageKeys(), m.appKeys()...), l.frame-4)
+		foot = dialog.Keys(s, m.footKeys(), l.inner())
 	}
-	rows := append([]string{m.header(), ""}, body...)
-	rows = append(rows, s.Info.Render(ansi.Truncate(m.notice, l.frame-4, s.Glyphs.Ellipsis)), foot)
-	if m.dialog.Top() != nil && !l.side { // a dialog covers nearly all of a narrow window; the rest would be scraps of words
-		rows = nil
+	rows := []string{m.header(), sources(&m.look, l.inner(), m.far())}
+	rows = append(append(rows, make([]string, l.top-len(rows))...), body...)
+	rows = append(rows, s.Info.Render(ansi.Truncate(m.notice, l.inner(), s.Glyphs.Ellipsis)), foot)
+	if m.dialog.Top() != nil && !l.side && s.NoColor { // nothing can be dimmed: the rest would be scraps of words
+		rows = rows[:2]
 	}
 	pad := strings.Repeat(" ", l.x+2)
 	for i := range rows {
@@ -72,12 +77,27 @@ func (m *UI) render() (string, *tea.Cursor) {
 	return m.dialog.Draw(s.Ground(strings.Join(rows, "\n"), m.w, m.h, s.Tokens.BG), s, m.w, m.h)
 }
 
+// far is how much of the line under the header is filled: the whole job while it runs, and all of it otherwise.
+func (m *UI) far() float64 {
+	if m.run == nil || m.run.done && m.run.err == nil {
+		return 1
+	}
+	return m.run.board.Fraction()
+}
+
 func (m *UI) header() string {
 	s := m.look.s
 	name := smallName(&m.look)
 	right := s.Muted.Render(strings.TrimSpace(m.o.Version + "  " + m.o.Note))
+	if m.run.running() {
+		how := span(m.clock.Sub(m.run.board.Began)) + " so far"
+		if t := left(&m.run.board, m.clock); t != "" {
+			how = t
+		}
+		right = s.Title.Render(fmt.Sprintf("%d%%", int(m.run.board.Fraction()*100))) + s.Base.Render("  "+how)
+	}
 	if m.lay.side {
-		return spread(name+s.Muted.Render("  macOS 27 for Intel Macs"), right, m.lay.frame-4)
+		return spread(name+s.Muted.Render("  macOS 27 for Intel Macs"), right, m.lay.inner())
 	}
 	for i, n := range pageNames {
 		st, mark := s.Muted, " "
@@ -86,7 +106,7 @@ func (m *UI) header() string {
 		}
 		name += "   " + mark + st.Render(n) + m.working(page(i))
 	}
-	return spread(name, right, m.lay.frame-4)
+	return spread(name, right, m.lay.inner())
 }
 
 // menu is the three pages. Its marker glides to the one that is open.
@@ -115,20 +135,26 @@ func (m *UI) working(p page) string {
 	return " " + m.spin.View()
 }
 
+// body is the open page: its job while there is one.
 func (m *UI) body() []string {
-	if r := m.run; r != nil && r.page == m.page {
-		if r.installer() {
-			return append([]string{m.make.rail(m), ""}, r.view(m, m.lay.w, m.lay.h-2)...)
+	r := m.run
+	if r != nil && r.page != m.page {
+		r = nil
+	}
+	if m.page == pageMake && (r == nil || r.installer()) {
+		rail, h := m.make.rail(m, m.lay.w), m.lay.h-2
+		if r != nil {
+			return append([]string{rail, ""}, r.view(m, h)...)
 		}
-		return r.view(m, m.lay.w, m.lay.h)
+		return append([]string{rail, ""}, m.make.view(m, h)...)
 	}
-	switch m.page {
-	case pageMake:
-		return append([]string{m.make.rail(m), ""}, m.make.view(m, m.lay.w, m.lay.h-2)...)
-	case pageImages:
-		return m.images.view(m, m.lay.w, m.lay.h)
+	switch {
+	case r != nil:
+		return r.view(m, m.lay.h)
+	case m.page == pageImages:
+		return m.images.view(m, m.lay.h)
 	}
-	return m.netboot.view(m, m.lay.w, m.lay.h)
+	return m.netboot.view(m)
 }
 
 // slate is the screen of a window that is too small: what to do, and what ctrl+c does.

@@ -63,11 +63,15 @@ func (r *Run) ask(ctx context.Context, a *Ask) (answer, error) {
 	}
 }
 
-// Password asks for the administrator password. WHY is what it is for; WRONG why the last one was not accepted.
+// Password asks for the administrator password. WHY is what it is for; WRONG why the last one was not accepted. Whoever asks
+// calls Accepted when it was right.
 func (r *Run) Password(ctx context.Context, why, wrong string) ([]byte, error) {
 	v, err := r.ask(ctx, &Ask{Kind: AskPassword, Title: "Administrator password", Text: why, Wrong: wrong})
 	return v.secret, err
 }
+
+// Accepted closes the password's question.
+func (r *Run) Accepted() { r.job.put(Accepted{At: r.job.now()}) }
 
 // Confirm asks a yes or no question.
 func (r *Run) Confirm(ctx context.Context, title, text string) (bool, error) {

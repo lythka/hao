@@ -5,8 +5,6 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // The smallest window every screen fits whole.
@@ -16,28 +14,52 @@ const (
 	maxFrame = 168 // a wider window gets a margin on both sides
 	menuW    = 22
 	sideFrom = 100 // columns from which the menu is at the left
+	pairFrom = 104 // columns of a page from which it has two
+	gutter   = 4   // between those two
+	airFrom  = 30  // rows from which there is a blank row over the page
 )
 
 // layout is where things are, from the window's size alone.
 type layout struct {
-	fits    bool
-	side    bool // the menu is a column at the left
-	x       int  // the frame's margin
-	frame   int  // its width
-	w, h    int  // the page's region
-	footerY int
+	fits        bool
+	side        bool // the menu is a column at the left
+	x           int  // the frame's margin
+	frame       int  // its width
+	top         int  // the page's first row
+	w, h        int  // the page's region
+	left, right int  // its two columns: what the person does, and what is made; right is 0 when there is only one
 }
 
-// newLayout: a header row, a blank row, the page, a row for the notice and a row for the keys. Two columns stay free at
-// each side.
+// newLayout: the header and the sources' line, the page, a row for the notice and one for the keys. Two columns stay free
+// at each side.
 func newLayout(w, h int) layout {
-	l := layout{fits: w >= minW && h >= minH, side: w >= sideFrom, frame: min(w, maxFrame), footerY: h - 1}
+	l := layout{fits: w >= minW && h >= minH, side: w >= sideFrom, frame: min(w, maxFrame), top: 2}
+	if h >= airFrom {
+		l.top++
+	}
 	l.x = (w - l.frame) / 2
-	l.w, l.h = l.frame-4, h-4
+	l.w, l.h = l.frame-4, h-l.top-2
 	if l.side {
 		l.w -= menuW
 	}
+	l.left = l.w
+	if l.w >= pairFrom {
+		l.right = min(maxStack, (l.w-gutter)/2)
+		l.left = l.w - gutter - l.right
+	}
 	return l
+}
+
+// inner is the frame without its free columns.
+func (l layout) inner() int { return l.frame - 4 }
+
+// pageX is the page's first column in the window.
+func (l layout) pageX() int { return l.x + 2 + l.inner() - l.w }
+
+// beside sets a page's two columns next to each other.
+func beside(l layout, left, right []string) []string {
+	n := max(len(left), len(right))
+	return joinBeside(fit(left, l.left, n, ""), right, l.left+gutter)
 }
 
 // fit makes ROWS exactly W by H cells: a longer row is cut with a mark, missing ones are blank.
@@ -101,20 +123,4 @@ func columns(rows [][]string, w int, styles ...lipgloss.Style) []string {
 		}
 	}
 	return out
-}
-
-// facts are labels and values.
-func facts(s style.Styles, rows [][]string, w int) []string { return columns(rows, w, s.Muted, s.Base) }
-
-// stateStyle is the colour of a layer's short state.
-func stateStyle(l *look, v work.LayerView) lipgloss.Style {
-	switch v.State {
-	case work.Running:
-		return l.s.Title
-	case work.Failed:
-		return l.s.Error
-	case work.Stopped:
-		return l.s.Warning
-	}
-	return l.s.Muted
 }

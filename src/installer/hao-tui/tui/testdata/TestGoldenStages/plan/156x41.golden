@@ -1,34 +1,34 @@
   hao  macOS 27 for Intel Macs                                                                                                                      v0.0.1  
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  
                                                                                                                                                             
-  ▌ Make installer       ✓ Mac    ✓ Drive    ▸ Plan      Make      Done                                                                                     
+  ▌ Make installer      ✓ Mac MacBookPro9,2 ━━━━━━ ✓ Drive disk4 ━━━━━━ ● Plan ────── ○ Make ────── ○ Done                                                  
     Images                                                                                                                                                  
-    NetBoot              Make the installer on SanDisk Ultra, 62.0 GB                                                                                       
+    NetBoot             Make the installer on SanDisk Ultra, 62.0 GB                       ░░░░░░░░░░░░░░░░░░░░░    Written and checked                     
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Every file is read back                 
+                        For          MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                        
+                        Installs     macOS 27.2.1, from the installation files             ░░░░░░░░░░░░░░░░░░░░░    Installer and Recovery                  
+                        Erases       SanDisk Ultra, 62.0 GB (disk4), everything on it      ░░░░░░░░░░░░░░░░░░░░░    Starts your Mac and installs            
+                        Downloads    44.0 GB in 2 files, each checked                                                                                       
+                        Free space   72.0 GB needed on this Mac, 812.0 GB free             ░░░░░░░░░░░░░░░░░░░░░    hao-runtime                             
+                        Time         The download, then about 25 minutes. You can leave    ░░░░░░░░░░░░░░░░░░░░░    Runs Apple silicon programs             
+                                     it running with the lid open                                                                                           
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Metal and Live Text                     
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Fixed for Intel graphics                
+                          ! Reduced security                                                                                                                
+                          It is not as secure as macOS on a supported Mac. Secure          ░░░░░░░░░░░░░░░░░░░░░    macOS 27 system                20.0 GB  
+                          Boot is off. Install it only on a Mac that holds nothing         ░░░░░░░░░░░░░░░░░░░░░    Apple's own files, unchanged            
+                          you need to protect.                                                                                                              
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Graphics, Wi-Fi, audio                  
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    From OpenCore Legacy Patcher            
+                        ╭───────────────────────────────────────────────╮                                                                                   
+                        │   enter   Erase disk4 and make the installer  │                  ░░░░░░░░░░░░░░░░░░░░░    Intel drivers                  20.0 GB  
+                        ╰───────────────────────────────────────────────╯                  ░░░░░░░░░░░░░░░░░░░░░    From macOS Tahoe                        
                                                                                                                                                             
-                         For          MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                       
-                         Installs     macOS 27.2.1, from the installation files                                                                             
-                         Erases       SanDisk Ultra, 62.0 GB (disk4), everything on it                                                                      
-                         Downloads    44.0 GB in 2 files, each checked                                                                                      
-                         Free space   72.0 GB needed on this Mac, 812.0 GB free                                                                             
-                         Time         the download, then about 25 minutes                                                                                   
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Darwin 27 kernel                        
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Apple's, in its Intel form              
                                                                                                                                                             
-                         What happens                                                                                                                       
-                         1. You type the drive's name and your password.                                                                                    
-                         2. hao downloads the files and checks them.                                                                                        
-                         3. hao erases the drive, makes the installer and reads it back to check it.                                                        
-                         You can leave it running. Keep the lid open and the drive plugged in.                                                              
-                                                                                                                                                            
-                         Reduced security                                                                                                                   
-                         It is not as secure as macOS on a supported Mac. Secure Boot is off. Install                                                       
-                         it only on a Mac that holds nothing you need to protect.                                                                           
-                                                                                                                                                            
-                          Erase disk4 and make the installer                                                                                                
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
-                                                                                                                                                            
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    USB drive                               
+                                                                                           ░░░░░░░░░░░░░░░░░░░░░    Erased, then three volumes              
                                                                                                                                                             
                                                                                                                                                             
                                                                                                                                                             

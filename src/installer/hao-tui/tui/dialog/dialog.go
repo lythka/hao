@@ -92,11 +92,33 @@ func (st *Stack) Get(id string) Dialog {
 // Draw lays the top dialog over BASE, a W by H screen. Only the top one is drawn: two boxes over each other are harder to
 // read than one, and the one under it comes back when the top one closes.
 func (st *Stack) Draw(base string, s style.Styles, w, h int) (string, *tea.Cursor) {
-	d := st.Top()
-	if d == nil {
+	if st.Top() == nil {
 		return base, nil
 	}
-	const edge, pad, above = 1, 2, 1 // the box: an edge, two columns and one row of padding
+	b := st.place(s, w, h)
+	return s.ComposeAt(base, b.box, w, h, b.x, b.y), b.Cursor
+}
+
+// KeyAt is the hint of the top dialog at a place of the window.
+func (st *Stack) KeyAt(s style.Styles, w, h, x, y int) (key.Binding, bool) {
+	b := st.place(s, w, h)
+	if y != b.y+lipgloss.Height(b.box)-1-edge-above {
+		return key.Binding{}, false
+	}
+	return KeyIn(s.OnOverlay(), b.Keys, b.inner, x-b.x-edge-pad)
+}
+
+const edge, pad, above = 1, 2, 1 // the box: an edge, two columns and one row of padding
+
+type placed struct {
+	Content
+	box         string
+	x, y, inner int
+}
+
+// place draws the top dialog's box and says where it is.
+func (st *Stack) place(s style.Styles, w, h int) placed {
+	d := st.Top()
 	room := w - 2 - 2*(edge+pad)
 	o := s.OnOverlay()
 	c := d.Draw(o, min(room, 100), h-2-2*(edge+above)-4) // the title and the keys, each with a blank row
@@ -104,7 +126,7 @@ func (st *Stack) Draw(base string, s style.Styles, w, h int) (string, *tea.Curso
 	lines := append(append([]string{}, c.Lines...), "", Keys(o, c.Keys, inner))
 	var colour []string
 	if c.Danger {
-		colour = []string{s.Tokens.Warning}
+		colour = []string{s.Tokens.Warning, s.Tokens.Error, s.Tokens.Warning}
 	}
 	title := ansi.Truncate(c.Title, inner, s.Glyphs.Ellipsis)
 	box := s.Dialog(title, lines, inner+2*(edge+pad), colour...)
@@ -114,20 +136,41 @@ func (st *Stack) Draw(base string, s style.Styles, w, h int) (string, *tea.Curso
 		c.Cursor.Y += y + edge + above + 2
 		c.Cursor.Color = o.Focus.GetForeground()
 	}
-	return s.ComposeAt(base, box, w, h, x, y), c.Cursor
+	return placed{c, box, x, y, inner}
 }
 
 // Keys is a row of key hints, whole ones only: the last go first when the row is too short.
 func Keys(s style.Styles, keys []key.Binding, w int) string {
+	row, _ := hints(s, keys, w)
+	return row
+}
+
+// hints is the row of KEYS that fits W cells, and how many of them it has.
+func hints(s style.Styles, keys []key.Binding, w int) (string, int) {
 	h := help.New()
 	h.ShortSeparator = "   "
 	h.Styles = help.Styles{ShortKey: s.Key, ShortDesc: s.Hint, ShortSeparator: s.Base, FullKey: s.Key, FullDesc: s.Base, FullSeparator: s.Base}
 	for n := len(keys); n > 0; n-- {
 		if row := h.ShortHelpView(keys[:n]); ansi.StringWidth(row) <= w {
-			return row
+			return row, n
 		}
 	}
-	return ""
+	return "", 0
+}
+
+// KeyIn is the hint at column X of the row Keys draws.
+func KeyIn(s style.Styles, keys []key.Binding, w, x int) (key.Binding, bool) {
+	_, n := hints(s, keys, w)
+	from := 0
+	for i := range n {
+		row, _ := hints(s, keys[:i+1], w)
+		if to := ansi.StringWidth(row); x >= from && x < to {
+			return keys[i], true
+		} else {
+			from = to + 3
+		}
+	}
+	return key.Binding{}, false
 }
 
 // Key is a binding with the words the hints show.
