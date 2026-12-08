@@ -287,11 +287,11 @@ func (r *run) kill() {
 
 // started reports whether something of the worker's group is still there once the worker itself is gone.
 func (r *run) started() bool {
-	for range 10 {
+	for range 25 {
 		if err := syscall.Kill(-r.pid, 0); errors.Is(err, syscall.ESRCH) {
 			return false
 		}
-		time.Sleep(10 * time.Millisecond) // a program that has ended and is not buried yet
+		time.Sleep(20 * time.Millisecond) // a program that has ended and is not buried yet
 	}
 	return true
 }
@@ -351,7 +351,7 @@ func (r *run) follow(ctx context.Context) {
 		}
 		r.kill()
 	}
-	stopping, gone, heardAll := false, false, false
+	stopping, gone, heardAll, left := false, false, false, false
 	done := ctx.Done()
 	for !gone || !heardAll {
 		select {
@@ -363,10 +363,12 @@ func (r *run) follow(ctx context.Context) {
 					breaks(fault("message", "a line of more than %d bytes", MaxLine))
 				}
 			case r.broke == nil:
-				if t := r.w.Trace; t != nil && t.Each != nil {
-					t.Each(string(h.line))
+				if t := r.w.Trace; t != nil {
+					r.lines = append(r.lines, string(h.line))
+					if t.Each != nil {
+						t.Each(string(h.line))
+					}
 				}
-				r.lines = append(r.lines, string(h.line))
 				had := r.c.End != nil
 				if f := r.take(h.line); f != nil {
 					breaks(f)
@@ -384,9 +386,7 @@ func (r *run) follow(ctx context.Context) {
 			_ = err
 			if r.started() {
 				r.kill()
-				if !stopping && r.broke == nil {
-					r.broke = fault("left-running", "something it started was still running when it ended")
-				}
+				left = true // said once its last messages are read: what they break comes first
 			}
 			arm(2*time.Second, "held")
 		case <-done:
@@ -411,6 +411,9 @@ func (r *run) follow(ctx context.Context) {
 			}
 			why = ""
 		}
+	}
+	if left && !stopping && r.broke == nil {
+		r.broke = fault("left-running", "something it started was still running when it ended")
 	}
 	r.in.Close()
 	r.msgs.Close()
