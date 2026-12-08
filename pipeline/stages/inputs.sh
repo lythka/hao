@@ -3,6 +3,7 @@
 # virtiofs (use a new SHARE per run: the guest's virtiofs view caches files that change in place).
 #   SHARE/pristine      payload.yaa, links.txt, firmlinks_payload (unpack), sys/data lists, firmlinks + root_uuid metadata, tools
 #   SHARE/oclp    OCLP source at commit OCLP (git archive of $OCLP_REPO) + the Universal-Binaries.dmg it expects
+#                 (not in a kit, KIT_ONLY: the assembly installs the oclp_hardware row made from it and never opens it)
 #   SHARE/kdk     the build's KDK, expanded (System/Library/Extensions + SystemVersion.plist)
 #   SHARE/py SHARE/py-x86_64 SHARE/site   arm64 and x86_64 CPython + the site-packages OCLP imports (universal)
 #   SHARE/patches.txt   the set's image patches that apply to this target and build (pipeline/patches.py plan)
@@ -59,7 +60,9 @@ if [[ ! -d $OCLP_REPO/.git && ! -f $OCLP_REPO/HEAD ]] || ! command -v git >/dev/
 else
     git -C $OCLP_REPO archive $OCLP | tar -x -C $SHARE/oclp; OCLP_FULL=$(git -C $OCLP_REPO rev-parse $OCLP)
 fi
-stage $COMMON psp_$($L psp $SHARE/oclp) $SHARE/oclp/Universal-Binaries.dmg
+# KIT_ONLY (golden-run --stage-kit): a kit goes onto a USB drive and nothing that assembles from it opens this image
+# (854 MB); MANIFEST.txt below still names its version, from OCLP's source.
+[[ -n ${KIT_ONLY:-} ]] || stage $COMMON psp_$($L psp $SHARE/oclp) $SHARE/oclp/Universal-Binaries.dmg
 
 KDK=$($L kdk-name $KDKDMG)
 W=$(mktemp -d $V/kdk-x.XXXXXX); mkdir $W/m
