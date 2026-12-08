@@ -1,0 +1,16 @@
+# The files of the generic image's base EFI partition (26B131, kit record of 2026-12-02)
+EFI/BOOT/.contentVisibility
+EFI/BOOT/BOOTx64.efi
+EFI/OC/Drivers/HfsPlus.efi
+EFI/OC/Drivers/OpenRuntime.efi
+EFI/OC/Drivers/apfs_aligned.efi
+EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext/Contents/Info.plist
+EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext/Contents/MacOS/AppleIntelCPUPowerManagement
+EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext/Contents/Info.plist
+EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext/Contents/MacOS/AppleIntelCPUPowerManagementClient
+EFI/OC/Kexts/Lilu.kext/Contents/Info.plist
+EFI/OC/Kexts/Lilu.kext/Contents/MacOS/Lilu
+EFI/OC/Kexts/VirtualSMC.kext/Contents/Info.plist
+EFI/OC/Kexts/VirtualSMC.kext/Contents/MacOS/VirtualSMC
+EFI/OC/OpenCore.efi
+EFI/OC/config.plist

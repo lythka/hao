@@ -1,8 +1,8 @@
 # opencore-mbp92
 
-The MacBookPro9,2's part of the image's OpenCore configuration (pack `mbp92`): its early Tahoe display and wired-network
-kexts and the codeless kext that keeps its Bluetooth HID-proxy devices off the HID dext. Split out of [hao-opencore](../hao-opencore/README.md) (r67) unchanged; it runs just before that recipe, on the
-EFI partition that `pipeline/stages/build-efi.py` made from OCLP's model data.
+The MacBookPro9,2's part of the image's OpenCore (pack `mbp92`): the base EFI partition that OCLP's build for this model
+gives, and its early Tahoe display and wired-network kexts. Its script runs just before
+[hao-opencore](../hao-opencore/README.md).
 
 ## How it works
 
@@ -14,24 +14,29 @@ kernel discard the collection's copy while other drivers still call into it.
 
 On every recorded build all three are in a collection, so this step adds nothing.
 
-`src/hid_proxy.py` then writes `HIDProxyKernelMatch.kext` (its only file, Contents/Info.plist, is
-`src/HIDProxyKernelMatch-Info.plist`) to `EFI/OC/Kexts` and adds it to
-`Kernel.Add` (fixes #79). At boot the BCM20702 Bluetooth controller shows two HID-proxy devices (05ac:820a keyboard,
-05ac:820b mouse) that leave when Bluetooth switches to HCI mode. The AppleUserHIDDrivers dext matched them (its USB HID
-personalities have IOProbeScore 1), and their termination never completed: on every recorded 26B131 and 25G241 boot
-ioreg shows both `inactive, busy 2` under the BRCM20702 hub, and EHC1 busy for the whole boot. EHCI's change to power
-state Off (`AppleUSB20HostController::lowerOnePowerStateTo(0)`) waits, re-checking each second, until every device on
-the bus has terminated, so a wake that powered EHCI off hung there and panicked after 180 s ("Wake transition timed
-out ... IOUSBHostFamily"). The kext's two personalities (IOProbeScore 10000, the device ids, configuration 1,
-interface 0) give both to the kernel's `IOUSBHostHIDDevice`, which the Boot collection already links.
+## The base EFI partition
+
+`pipeline/stages/build-efi.py` makes it on the build Mac from the pinned OCLP source (row `oclp_source`) with the settings
+of the target's `efi_build`, and the `boot-and-esp` layer copies it to the partition before any recipe. `patch.json`
+`files` declares every file of it (entries with `"layer": "boot-and-esp"`, each with what it is for): OpenCore, its
+drivers, tools and pictures, the PCI table and each kext. `build-efi.py` changes three things in what OCLP made, and
+[edits/config.json](edits/config.json) declares the two in the configuration:
+
+- every OpenCore binary is the pinned OpenCore release's (row `opencore_release`), not the one OCLP bundles;
+- `#Revision` names the OCLP source and the OpenCore release;
+- `Misc.BlessOverride` loses the standard Windows path, which OpenCore finds by itself.
+
+Why each setting of the configuration is on is in hao-opencore's `src/config-reasons.json` and this target's
+`platform_data`. Four things on the partition do nothing: the RSRHelper, KDKlessWorkaround and I210 Ethernet kexts, which
+hao-opencore turns off, and RestrictEvents' debug symbols with two `.DS_Store` files from OCLP's archives. They stay
+because hao keeps the rest of the partition as OCLP makes it.
 
 ## Verify
 
 - `python3.14 -I -B -m unittest discover -s patches/opencore-mbp92/tests`.
 - The build log prints `Tahoe driver already supplied by collection or EFI:` for each of the three, or
-  `Early Tahoe injection:` with the kext's version and sha256; then `HID proxy: HIDProxyKernelMatch.kext in Kernel.Add`.
-- On the Mac: `ioreg -p IOUSB -w0 | grep -E 'EHC1|1d1811|1d1812'` shows no `inactive` device and EHC1 `busy 0`;
-  EHC1 powered off and on through its `UsbForcePower` property, and a sleep and wake, both complete.
+  `Early Tahoe injection:` with the kext's version and sha256.
+- `python3.14 -I -B -m unittest discover -s pipeline/tests -k base_layers`: every file of a recorded partition is declared.
 
 ## Validation
 

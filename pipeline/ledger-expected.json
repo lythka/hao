@@ -5,6 +5,15 @@
     "chain": "chain",
     "writers": [
      "oclp",
+     "opencore-generic",
+     "hao-opencore"
+    ]
+   },
+   {
+    "chain": "chain",
+    "writers": [
+     "oclp",
+     "opencore-mbp92",
      "hao-opencore",
      "golden-gate-live-text-service"
     ]

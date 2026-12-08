@@ -7,9 +7,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 
 ## 1. Installable
 
-63 patches: 60 installable, 3 undeclared (files not declared), 0 with a row missing.
-
-Undeclared: opencore-generic, opencore-mbp92, opencore-user.
+63 patches: 63 installable, 0 undeclared (files not declared), 0 with a row missing.
 
 | Patch | Digest | Status | Stage | Installable | Sets | Rows (sha256, artifact, source commit) |
 |---|---|---|---|---|---|---|
@@ -53,15 +51,15 @@ Undeclared: opencore-generic, opencore-mbp92, opencore-user.
 | golden-gate-wifi-compat | 4af8cf5259ce | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | io80211_compat c0558983 io80211_compat.dylib (hao-patcher e20a3c31); wifip2p_compat 20822cf1 wifip2p_compat.dylib (hao-patcher 9e30dace) |
 | golden-gate-windowserver-filter | ff9265854cca | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | windowserver_filter_shim 7c43ca4e windowserver_filter.dylib |
 | hao-command | b4f019d782f3 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
-| hao-opencore | c050ebc7eb57 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime d4442478 payload; kernel_repair_efi 6536d493 kernel-repairs-26B131-r45; kernel_repair_binding dbee7b9b binding (hao-patcher 4889d829); intel_commpage_abi 9e389c17 commpage_abi.hpp |
+| hao-opencore | 71d1e1dee8ab | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime d4442478 payload; kernel_repair_efi 6536d493 kernel-repairs-26B131-r45; kernel_repair_binding dbee7b9b binding (hao-patcher 4889d829); intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 2bc201c5b457 | product | oclp-hook | yes | blank, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime d4442478 payload |
 | hao-runtime-fold | e6ad51c66028 | product | oclp-hook | yes | - | hao_runtime_fold ecb04933 payload |
 | hao-runtime-fold-catalog | 8a4d7e56513c | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | hao_runtime_fold_catalog aa9b30fe payload |
 | metal-compiler-compat | 3ad289f593ed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
 | metalold-selectors | 45852a7d18ea | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
-| opencore-generic | 2e872aa6fb13 | experiment | post | undeclared | dev-generic, generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
-| opencore-mbp92 | 66849840b56e | product | post | undeclared | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
-| opencore-user | 2c92554db555 | experiment | post | undeclared | - | - |
+| opencore-generic | b32d8f3eead0 | experiment | post | yes | dev-generic, generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
+| opencore-mbp92 | 90c62f9101f3 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
+| opencore-user | c57a4679473d | experiment | post | yes | - | - |
 | rec-audio | d418603817c4 | product | recovery | yes | dev-recovery, recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-bluetooth-input | 9ef7959fabad | product | recovery | yes | dev-recovery, recovery | rec_btpower 461e3044 btpower (hao-patcher e593a6a9); kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-brightness-keys | e14472267c9b | product | recovery | yes | dev-recovery, recovery | rec_brightkeys d87ba003 brightkeys (hao-patcher e593a6a9) |
@@ -354,8 +352,8 @@ Undeclared: opencore-generic, opencore-mbp92, opencore-user.
   - `usr/local/lib/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
   - `usr/local/lib/hao/hao`/ (folder): from every file under it from hao
   - `private/var/log/hao`: from hao
-- **hao-opencore** c050ebc7eb57
-  - `EFI/OC/config.plist`: edited (5 edits) from OCLP · OCLP's OpenCore config.plist for the target's model, as pipeline/stages/build-efi.py generates it
+- **hao-opencore** 71d1e1dee8ab
+  - `EFI/OC/config.plist`: edited (8 edits) from OCLP · OCLP's OpenCore config.plist for the target's model, as pipeline/stages/build-efi.py generates it
   - `EFI/OC/Kexts/IntelCommpage.kext`/ (folder): from every file under it from hao · IntelCommpage.kext
   - `EFI/OC/Kexts/HaoExec.kext`/ (folder): from every file under it from hao · HaoExec.kext (row hao_runtime)
   - `EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec`: edited (1 edit) from hao · HaoExec.kext's executable (row hao_runtime)
@@ -410,6 +408,52 @@ Undeclared: opencore-generic, opencore-mbp92, opencore-user.
 - **metalold-selectors** 45852a7d18ea
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `usr/lib/libmetalold-selectors.dylib`: from hao (row metalold_selectors)
+- **opencore-generic** b32d8f3eead0
+  - `EFI/OC/config.plist`: edited (7 edits) from OCLP · the OpenCore config.plist tested on OVMF
+  - `EFI/OC/Kexts/VirtualSMC.kext`/ (folder): from every file under it from hao · Acidanthera VirtualSMC 1.3.8
+  - `EFI/OC/Kexts/Lilu.kext`/ (folder): from every file under it from OCLP · Acidanthera Lilu 1.7.2
+  - `EFI/OC/Kexts/CryptexFixup.kext`/ (folder): from every file under it from OCLP · Acidanthera CryptexFixup 1.0.5
+  - `EFI/BOOT`/ (folder): from every file under it from OCLP (row qemu_reference_efi)
+  - `EFI/OC/OpenCore.efi`: from OCLP (row opencore_release)
+  - `EFI/OC/Drivers`/ (folder): from every file under it from OCLP (row qemu_reference_efi)
+  - `EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext`/ (folder): from every file under it from OCLP (row qemu_reference_efi)
+  - `EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext`/ (folder): from every file under it from OCLP (row qemu_reference_efi)
+- **opencore-mbp92** 90c62f9101f3
+  - `EFI/OC/config.plist`: edited (3 edits) from OCLP · OCLP's OpenCore config.plist for MacBookPro9,2
+  - `EFI/OC/OpenCore.efi`: from OCLP (row opencore_release)
+  - `EFI/OC/Drivers`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Tools`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/ACPI/SSDT-PCI.aml`: from OCLP (row oclp_source)
+  - `EFI/OC/Resources`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/.contentFlavour`: from OCLP (row oclp_source)
+  - `EFI/OC/.contentVisibility`: from OCLP (row oclp_source)
+  - `<ESP>/System/Library/CoreServices`/ (folder): from every file under it from OCLP (row opencore_release)
+  - `EFI/OC/Kexts/AMFIPass.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/AirPortBrcmNIC-Tahoe.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/AirportBrcmFixup.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/AppleUSBMultitouch.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/AppleUSBTopCase.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/BlueToolFixup.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/CatalinaIntelI210Ethernet.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/CryptexFixup.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/ECM-Override.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/IO80211FamilyLegacy.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/IOSkywalkFamily.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/KDKlessWorkaround.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/Lilu.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/RSRHelper.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/RestrictEvents.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/RestrictEvents.kext.dSYM`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/USB-Map-Tahoe.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/USB-Map.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+- **opencore-user** c57a4679473d
+  - `EFI/OC/config.plist`: edited (2 edits) from OCLP · the machine's own OpenCore config.plist
+  - `EFI/OC/config-yours.plist`: from hao
+  - `EFI/OC/Kexts/Lilu.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/CryptexFixup.kext`/ (folder): from every file under it from OCLP (row oclp_source)
+  - `EFI/OC/Kexts/AMFIPass.kext`/ (folder): from every file under it from OCLP (row oclp_source)
 - **rec-audio** d418603817c4
   - `EFI/OC/Kexts/IOAudioFamily.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
   - `EFI/OC/Kexts/AppleHDA.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)

@@ -4,7 +4,7 @@
  "origin": {
   "kind": "oclp",
   "name": "OCLP's OpenCore config.plist for the target's model, as pipeline/stages/build-efi.py generates it",
-  "note": "in the image's EFI partition, not in the System volume. Not declared here (no edit kind for it yet): the HaoExec.kext entry appended to Kernel.Add (plist.set cannot append), the Kernel.Patch that keeps AMFI's dyld environment policy for hardened programs (src/amfi_dyld.py binds it to the linked BootKC, as kc.bind does the repairs), and RSRHelper, KDKlessWorkaround and CatalinaIntelI210Ethernet set Enabled false in Kernel.Add (an edit by bundle name, which plist.set's index keys cannot say). The boot-args value is the end-user one; dev-diagnostics (pack dev) adds the measurement switches in dev images"
+  "note": "in the image's EFI partition, not in the System volume; the base and what build-efi.py changes in it are declared by the target's own recipe (opencore-mbp92, opencore-generic, opencore-user). The boot-args value is the end-user one; dev-diagnostics (pack dev) adds the measurement switches in dev images"
  },
  "applied_by": "installer",
  "edits": [
@@ -22,6 +22,56 @@
    },
    "reason": "the Darwin 27 kernel starts on Ivy Bridge: the kernel repairs in Kernel.Patch (on 26B131: early VM range initialization, ascending early kernel-map bounds, the bootstrap physical-page alias code and its registration call) and the IntelCommpage.kext Kernel.Add entry, computed by src/kernel/kc-binder from the BootKC this image links",
    "evidence": "apply.sh runs src/kc_bind.py on the image's BootKernelExtensions.kc, which refuses unless kc-binder's config.plist is byte-identical to the recorded kernel_repair_efi repairs src/repair_binding.py binds to that BootKC (or, when those refuse it, unless IntelCommpage's compiled addresses hold for it); src/repairs.py installs the result. tests/test_kc_bind.py (HAO_OPENCORE_BOOT_KC and the row variables) proves the bytes on the recorded 26B131 collections"
+  },
+  {
+   "id": "amfi-dyld-policy",
+   "kind": "op",
+   "op": "opencore.kernel-patch",
+   "args": {
+    "tool": "patches/hao-opencore/src/amfi_dyld.py",
+    "identifier": "com.apple.driver.AppleMobileFileIntegrity",
+    "comment": "hao: hardened programs keep the dyld environment policy (AMFI)",
+    "kernel_collection": "System/Library/KernelCollections/BootKernelExtensions.kc"
+   },
+   "reason": "a hardened program keeps DYLD_* variables out as on a Mac with SIP on: with SIP's filesystem bit allowed AMFI treats no program as hardened, so dyld honoured DYLD_INSERT_LIBRARIES in hardened platform programs",
+   "evidence": "src/amfi_dyld.py finds the one site in the linked BootKC's AMFI, refuses unless it calls hardeningEnabled(), and writes Find and Replace for that kernel version; tests/test_amfi_dyld.py; the build record keeps amfi-dyld.json with the bytes"
+  },
+  {
+   "id": "haoexec-kext",
+   "kind": "op",
+   "op": "opencore.kernel-add",
+   "args": {
+    "tool": "patches/hao-opencore/apply.sh",
+    "bundles": [
+     "HaoExec.kext"
+    ],
+    "entry": {
+     "Arch": "x86_64",
+     "BundlePath": "HaoExec.kext",
+     "Comment": "hao: route unprepared arm64-only executables, UUID-bound",
+     "Enabled": true,
+     "ExecutablePath": "Contents/MacOS/HaoExec",
+     "PlistPath": "Contents/Info.plist",
+     "MinKernel": "27.0.0",
+     "MaxKernel": "27.99.99"
+    }
+   },
+   "reason": "the kernel starts an arm64-only program through hao-runtime; the entry goes last in Kernel.Add, and the kext stays inactive on any kernel but the one it is stamped for"
+  },
+  {
+   "id": "unneeded-oclp-kexts",
+   "kind": "op",
+   "op": "opencore.kernel-add",
+   "args": {
+    "tool": "patches/hao-opencore/apply.sh",
+    "bundles": [
+     "RSRHelper.kext",
+     "KDKlessWorkaround.kext",
+     "CatalinaIntelI210Ethernet.kext"
+    ],
+    "enabled": false
+   },
+   "reason": "OCLP kexts this image does not need stay in the EFI partition but are not loaded: QEMU showed the image boots without the first two, and this Mac's wired Ethernet is not an I210 (leftover-settings audit, 2026-11-17)"
   },
   {
    "id": "no-opencore-log",

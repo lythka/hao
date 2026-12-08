@@ -7,7 +7,9 @@
    "row:hao_runtime",
    "row:kernel_repair_efi",
    "row:kernel_repair_binding",
-   "row:intel_commpage_abi"
+   "row:intel_commpage_abi",
+   "System/Library/KernelCollections/BootKernelExtensions.kc",
+   "usr/lib/dyld"
   ],
   "writes": [
    "EFI/OC/config.plist",
