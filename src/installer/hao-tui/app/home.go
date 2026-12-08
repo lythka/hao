@@ -31,7 +31,7 @@ var homeActions = []struct {
 	screen          int
 }{
 	{"enter", "Make the USB installer", "erases only after you type the drive's name", ScreenInstaller},
-	{"i", "Choose what the image contains", "packs, extras, the Mac it is for", ScreenImage},
+	{"i", "Choose the Mac", "and see what its image contains", ScreenImage},
 	{"c", "Check this Mac", "macOS, space, downloads, network", ScreenCheck},
 	{"r", "See what the release installs", "packs, recipes, every file and its sha256", ScreenRelease},
 }
