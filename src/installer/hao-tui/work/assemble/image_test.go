@@ -8,10 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
-// The first three layers on a real image file, with the real hdiutil and diskutil and no root: HAO_ASSEMBLE_IMAGE=DIR makes
+// The first three layers on a real image file in the builder VM, with the real hdiutil and diskutil: HAO_ASSEMBLE_IMAGE=DIR makes
 // an image (8 GB, sparse: it takes what is written) and a small source image in DIR, attaches them, and detaches them at the end. It touches no other
 // disk: every device it names comes from its own hdiutil attach, checked against the image file. Without root it gets as
 // far as an ordinary account can; what it reaches is logged.
@@ -19,6 +21,11 @@ func TestTheFirstLayersOnARealImage(t *testing.T) {
 	dir := os.Getenv("HAO_ASSEMBLE_IMAGE")
 	if dir == "" {
 		t.Skip("set HAO_ASSEMBLE_IMAGE to a folder for the image files")
+	}
+	// Changes to APFS volumes belong in the builder VM. On a Mac that people use, a failed -groupWith left the image's
+	// container busy until a restart (2026-12-08, macOS 27).
+	if v, err := unix.SysctlUint32("kern.hv_vmm_present"); err != nil || v != 1 {
+		t.Fatal("this test changes APFS volumes: it runs only in the builder VM")
 	}
 	dir, err := os.MkdirTemp(dir, "image-test-")
 	must(t, err)
@@ -34,7 +41,7 @@ func TestTheFirstLayersOnARealImage(t *testing.T) {
 		filepath.Join(payload, "filesystem.dmg")).CombinedOutput(); err != nil {
 		t.Fatalf("hdiutil create: %s%v", out, err)
 	}
-	c := fixtureConfig(t, dir).with("payload", payload).with("size_bytes", 8<<30) // sparse; diskutil makes an EFI partition only on a disk of some size.with("hooks", []any{}).with("posts", []any{})
+	c := fixtureConfig(t, dir).with("payload", payload).with("size_bytes", 8<<30) // sparse; diskutil makes an EFI partition only on a disk of some size
 	b := &Build{Config: c, Runner: logged{t}, CheckKit: Unchecked("a test"), Source: "test", layers: map[string]layerFunc{}}
 	reached := "nothing"
 	for _, l := range Layers {
