@@ -30,7 +30,7 @@ it. Apps not opened there are not covered. To find misses, harvest a boot of an 
 `src/cache/seeds/seeds compare PACK HARVEST`; each new or changed file is a miss for the next pack.
 
 ## Declared files
-`patch.json` `files` lists the 118 regular files of `data.tar`, all whole files from row `shader_caches_golden_gate` (no edit
+`patch.json` `files` lists the 198 regular files of `data.tar`, all whole files from row `shader_caches_golden_gate` (no edit
 specs): the system accounts' Metal trees under `private/var/folders/zz/` and the per-user trees under
 `PerUserSeed/metal/`. `tests/test_edits.py` derives the list from the artifact manifest; it is exact for this row's artifact and goes stale when the row changes. Not declared: folders and their owners, and
 the per-account copy golden-gate-user-seed makes at run time (its path holds the account's uid and cache-folder hash).
@@ -46,6 +46,7 @@ trees with their owners (0, 88, 248, 92); MTLCompilerService CPU during Setup's 
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r17; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r20 2026-12-08 A new pack (198 files, 118 before): adds Weather, Finder, Notification Center, Photos, Music, Font Book, Activity Monitor, the wallpaper agent and more System Settings pages, and newer records of the apps already there. Not yet installed by an image.
 - r19 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r18 2026-11-22 Validated r17 on hardware (Validation). Nothing it installs changes.
 - r17 2026-11-17 The system accounts' Metal cache files (46, under private/var/folders) are declared `"content": "seed"`: Metal appends to them on first GPU use, so `hao verify` checks their presence, mode and owner, not their bytes. The PerUserSeed copies are unchanged sources. Declaration only; nothing installed changes.
