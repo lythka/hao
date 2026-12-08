@@ -197,6 +197,24 @@ class MakeOnMac(unittest.TestCase):
         self.row('darwin27_kernel', self.d / 'kernel' / 'out' / 'kernel', None)
         return payload
 
+    def test_the_folder_the_app_wrote_to_the_drive_is_read_there(self):
+        payload = self.userspace_row()
+        place = self.d / 'USB drive' / 'kit/hooks/01-x/inputs/golden_gate_userspace'; place.parent.mkdir(parents=True)
+        payload.rename(place); payload.symlink_to(place)          # work/write's LinkFrom
+        place = Path(os.path.realpath(place))
+        with mock.patch.dict(os.environ, KIT_IN_PLACE=str(place)):
+            r = self.run_()
+            self.assertEqual(r.input('golden_gate_userspace'), place)
+            self.assertEqual(r.private, [], 'nothing is copied')
+            r.close()
+            self.assertTrue((place / 'filesystem.dmg').exists())
+            place.chmod(0o775)
+            with self.assertRaisesRegex(M['Failed'], 'only this user can write'):
+                self.run_().input('golden_gate_userspace')
+            place.chmod(0o755)
+        with mock.patch.dict(os.environ, KIT_IN_PLACE=str(place.parent)), self.assertRaises((M['Failed'], OSError)):
+            self.run_().input('golden_gate_userspace')            # only that very folder
+
     def test_images_are_mounted_from_a_checked_copy_of_the_userspace_row(self):
         payload = self.userspace_row()
         r = self.run_()
