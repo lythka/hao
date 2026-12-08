@@ -1070,7 +1070,7 @@ int discover_fixed_enum_case(const void *type, const void *value, fixed_enum_cas
     have = type && mpenum_type(type, &row);
 #endif
     int r = fixed_case(type, type ? enum_facts_of(type) : NULL, value, out, have ? &row : NULL);
-    if (enum_check() && out) {
+    if (enum_check() && type && value && out) {   /* fixed_case writes no output without them */
         fixed_enum_case again;
         if (fixed_case(type, NULL, value, &again, have ? &row : NULL) != r || memcmp(&again, out, sizeof again))
             enum_check_failed("fixed multi-payload case", type);
