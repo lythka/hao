@@ -48,7 +48,7 @@ func newDemo(top string, o replay.Options) (demo, error) {
 const minimum = 60 * engine.GB
 
 func (d demo) Offer() tui.Offer {
-	return tui.Offer{Minimum: minimum, Sources: engine.OriginBytes(d.release), Need: engine.Peak(d.release, "", d.top), Minutes: d.data.Minutes(d.release)}
+	return tui.Offer{Minimum: minimum, Writes: engine.OnDrive(d.release, d.top), Sources: engine.OriginBytes(d.release), Need: engine.Peak(d.release, "", d.top), Minutes: d.data.Minutes(d.release)}
 }
 
 func (d demo) Drivers(model string) []engine.Check {

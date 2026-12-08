@@ -143,6 +143,27 @@ func Peak(r *Release, cache, top string) int64 {
 	return int64((p.MacPeak + p.Margin) * 1e9)
 }
 
+// OnDrive is what the installer takes on the USB drive, in bytes: macOS 27's images, the rest of the installation files, hao and
+// the volume it starts from (space-plan.json, measured). 0 when it is not known.
+func OnDrive(r *Release, top string) int64 {
+	var d struct {
+		M      map[string]float64 `json:"measured"`
+		Images float64            `json:"images_gb"`
+		Boot   float64            `json:"boot_partition_gb"`
+	}
+	b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "space-plan.json"))
+	if r == nil || err != nil || json.Unmarshal(b, &d) != nil || d.M == nil {
+		return 0
+	}
+	images := d.Images
+	for _, m := range r.MadeOnMac {
+		if m.Row == "golden_gate_userspace" && m.Size > 0 {
+			images = float64(m.Size) / 1e9
+		}
+	}
+	return int64((images + d.M["kit_rest_drive_gb"] + d.M["hao_folder_gb"] + d.Boot) * 1e9)
+}
+
 // PlanSpace ports space.plan's Mac column; ok is false when space-plan.json is missing.
 func PlanSpace(r *Release, cache, top string) (SpacePlan, bool) {
 	var p SpacePlan

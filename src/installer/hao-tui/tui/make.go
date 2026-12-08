@@ -736,9 +736,9 @@ func (f *makeFlow) drivePanel(m *UI) panelFn {
 		if f.driveQ != nil && f.drive < len(f.drives) && f.scanErr == nil {
 			d := f.drives[f.drive]
 			this = []string{s.Muted.Render("This drive")}
-			if d.Bytes > 0 && f.offer.Minimum > 0 && f.offer.Minimum <= d.Bytes {
-				this = append(this, gauge(on, inner, float64(f.offer.Minimum)/float64(d.Bytes)),
-					s.Muted.Render("the installer needs ")+s.Title.Render(size(f.offer.Minimum))+s.Muted.Render(" of its ")+s.Title.Render(size(d.Bytes)), "")
+			if n := f.offer.Writes; n > 0 && n <= d.Bytes {
+				this = append(this, gauge(on, inner, float64(n)/float64(d.Bytes)),
+					s.Muted.Render("the installer takes about ")+s.Title.Render(size(n))+s.Muted.Render(" of its ")+s.Title.Render(size(d.Bytes)), "")
 			}
 			becomes = append([][2]string{{"Drive", d.ID + "  " + d.Media}}, becomes...)
 		}

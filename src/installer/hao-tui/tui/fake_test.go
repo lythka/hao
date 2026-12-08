@@ -73,7 +73,7 @@ func newFake() *fake {
 }
 
 func (f *fake) Offer() Offer {
-	return Offer{Minimum: 60 * engine.GB, Sources: engine.OriginBytes(f.release), Need: 72e9, Minutes: 25}
+	return Offer{Minimum: 60 * engine.GB, Writes: 29e9, Sources: engine.OriginBytes(f.release), Need: 72e9, Minutes: 25}
 }
 
 func (f *fake) Drivers(model string) []engine.Check {

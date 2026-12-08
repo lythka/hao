@@ -41,7 +41,7 @@ type maker struct {
 func newMaker(h installer.Hao, r *engine.Release, mac engine.ThisMac, image string) *maker {
 	d := engine.LoadData(h.Top)
 	return &maker{hao: h, release: r, data: d, mac: mac, catalog: engine.LoadCatalog(h.Top, r), models: engine.LoadModels(h.Top), image: image,
-		offer: tui.Offer{Minimum: minimum, Sources: engine.OriginBytes(r), Need: engine.Peak(r, h.Fetch.Cache, h.Top), Minutes: d.Minutes(r)}}
+		offer: tui.Offer{Minimum: minimum, Writes: engine.OnDrive(r, h.Top), Sources: engine.OriginBytes(r), Need: engine.Peak(r, h.Fetch.Cache, h.Top), Minutes: d.Minutes(r)}}
 }
 
 func (m *maker) Offer() tui.Offer { return m.offer }

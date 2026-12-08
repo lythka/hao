@@ -51,6 +51,7 @@ type Brief struct {
 // Offer is what the questions show before anything is checked.
 type Offer struct {
 	Minimum int64    // the smallest drive that can be used
+	Writes  int64    // what the installer takes on the drive; 0 when it is not known
 	Sources [5]int64 // the bytes that are downloaded from each source (engine.OriginBytes)
 	Need    int64    // the room on this Mac the job takes at its peak (engine.Peak); 0 when it is not known
 	Minutes int      // of work after the downloads; 0 when it is not known
