@@ -20,6 +20,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kdk"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/oclp"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
@@ -53,6 +54,7 @@ type job struct {
 	row    write.Row     // what they must be
 	apple  *apple27.Maker
 	rows   []string // rows that wait for files this Mac makes
+	kdk    string   // Apple's Kernel Debug Kit, expanded: the two tools that read it are told
 }
 
 // Make is the job for T, the drive the person confirmed. With T.Image set the installer goes into that new file, T.Expect.Size
@@ -321,16 +323,28 @@ func (j *job) tool(ctx context.Context, rep *work.Report, what string, argv ...s
 	if j.images != nil {
 		env = append(env, "KIT_IN_PLACE="+j.images.Dir)
 	}
+	if j.kdk != "" {
+		env = append(env, "KDK_EXPANDED="+j.kdk)
+	}
 	argv = append([]string{j.Python, "-I", "-B", filepath.Join(j.Top, argv[0])}, argv[1:]...)
 	return failed(ctx, what, program.Run(ctx, rep, program.Command{Argv: argv, Dir: j.Top, Env: env}))
 }
 
 // kit puts the installation files together. The images are links to the drive in it.
 func (j *job) kit(ctx context.Context, rep *work.Report) error {
-	rep.Phases(2)
+	rep.Phases(4) // Finish has one, Expand two
 	if err := place.Finish(ctx, rep, j.tree, j.rows); err != nil {
 		return err
 	}
+	image, pin, err := j.input("kdk")
+	if err != nil {
+		return err
+	}
+	out := filepath.Join(j.dir, "kdk")
+	if err := kdk.Expand(ctx, rep, kdk.Config{Image: image, Pin: pin, Work: j.dir, Out: out}); err != nil {
+		return failed(ctx, "the Kernel Debug Kit could not be used", err)
+	}
+	j.kdk = out
 	rep.Phase("collecting", 0)
 	return j.tool(ctx, rep, "the installation files could not be put together", "pipeline/golden-run", j.assembly, "--stage-kit", "--link-on-target",
 		"--no-cryptex-cache", "--work", filepath.Join(j.dir, "stage"), "--record", filepath.Join(j.dir, "record"))

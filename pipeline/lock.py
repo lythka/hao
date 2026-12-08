@@ -15,6 +15,7 @@
                                   files' times and exits 1. State: store/.verify-store.json
   lock.py target TARGET KEY       a value from targets/<model>.json (dotted KEY; objects print as JSON)
   lock.py kdk-name DMG            Kernel_Debug_Kit_26.7.2_build_25G330.dmg -> KDK_26.7.2_25G330.kdk
+  lock.py expanded-kdk DIR DMG    DIR (KDK_EXPANDED) is DMG's kit expanded, this user's alone; prints its real path
   lock.py psp OCLP_SOURCE         the PatcherSupportPkg version an OCLP source tree expects
   lock.py key STORE LOCKS ITEM... a 12-hex cache key over ITEMs;
                                   LOCKS = lock folders, ':'-separated, searched in order for a row
@@ -603,6 +604,50 @@ def kdk_name(dmg):
     return 'KDK_%s_%s.kdk' % m.groups()
 
 
+def expanded_kdk(folder, dmg):
+    """FOLDER (KDK_EXPANDED: the Kernel Debug Kit DMG expanded already, by the hao app) checked before stages/inputs.sh
+    or the Recovery's overlay reads it in place of expanding DMG: a real folder of this user's with nothing but
+    System/Library/Extensions and System/Library/CoreServices/SystemVersion.plist, no entry of it another user's or
+    writable by another user, no access control entry on it, and its version and build the ones DMG is named for.
+    Returns its real path."""
+    import plistlib
+    m = re.fullmatch(r'KDK_([\d.]+)_(\w+)\.kdk', kdk_name(dmg))
+    bad = lambda why: sys.exit('KDK_EXPANDED: %s %s' % (folder, why))
+    if not os.path.isabs(folder) or os.path.islink(folder) or not os.path.isdir(folder):
+        bad('is not a folder given by its whole path')
+    source_check('KDK_EXPANDED', 'kdk', folder)
+    top = os.path.realpath(folder)
+    mine = {0, os.geteuid()} | ({int(os.environ['SUDO_UID'])} if os.environ.get('SUDO_UID', '').isdigit() else set())
+    if ignores_owners(top):
+        mine.add(UNKNOWN_UID)
+    if _has_acl(top):
+        bad('has an access control entry')
+    for d, dirs, files in os.walk(top):
+        for e in [d] + [os.path.join(d, f) for f in files] + [os.path.join(d, x) for x in dirs if os.path.islink(os.path.join(d, x))]:
+            st = os.lstat(e)
+            if st.st_uid not in mine:
+                bad('holds %s, which belongs to another user (uid %d)' % (os.path.relpath(e, top), st.st_uid))
+            if not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
+                bad('holds %s, which is not a file, folder or link' % os.path.relpath(e, top))
+            if not stat.S_ISLNK(st.st_mode) and st.st_mode & 0o022:
+                bad('holds %s, which others can write' % os.path.relpath(e, top))
+    library = os.path.join(top, 'System', 'Library')
+    version = os.path.join(library, 'CoreServices', 'SystemVersion.plist')
+    if (os.listdir(top) != ['System'] or os.listdir(os.path.dirname(library)) != ['Library']
+            or sorted(os.listdir(library)) != ['CoreServices', 'Extensions']
+            or os.listdir(os.path.dirname(version)) != ['SystemVersion.plist'] or os.path.islink(version)
+            or os.path.islink(os.path.join(library, 'Extensions')) or not os.listdir(os.path.join(library, 'Extensions'))):
+        bad('is not System/Library/Extensions and System/Library/CoreServices/SystemVersion.plist alone')
+    try:
+        with open(version, 'rb') as f:
+            v = plistlib.load(f)
+    except Exception as x:
+        bad('has a SystemVersion.plist that cannot be read (%s)' % x)
+    if (v.get('ProductVersion'), v.get('ProductBuildVersion')) != m.groups():
+        bad('is the kit of %s (%s), not of %s (%s)' % (v.get('ProductVersion'), v.get('ProductBuildVersion'), *m.groups()))
+    return top
+
+
 def psp(src):
     text = open(os.path.join(src, 'opencore_legacy_patcher/constants.py')).read()
     return re.search(r'patcher_support_pkg_version:\s*str\s*=\s*"([^"]+)"', text).group(1)
@@ -685,5 +730,5 @@ def verify_store(*argv):
 
 if __name__ == '__main__':
     cmd, args = sys.argv[1], sys.argv[2:]
-    print({'path': path, 'take': take, 'take-tree': take_tree, 'stage': stage, 'where': where, 'hash': row_sha256, 'seal': seal, 'target': target, 'kdk-name': kdk_name, 'psp': psp, 'key': key, 'key-lines': key_lines,
+    print({'path': path, 'take': take, 'take-tree': take_tree, 'stage': stage, 'where': where, 'hash': row_sha256, 'seal': seal, 'target': target, 'kdk-name': kdk_name, 'expanded-kdk': expanded_kdk, 'psp': psp, 'key': key, 'key-lines': key_lines,
            'verify-store': verify_store}[cmd](*args))

@@ -64,13 +64,22 @@ fi
 # (854 MB); MANIFEST.txt below still names its version, from OCLP's source.
 [[ -n ${KIT_ONLY:-} ]] || stage $COMMON psp_$($L psp $SHARE/oclp) $SHARE/oclp/Universal-Binaries.dmg
 
+# KDK_EXPANDED (the hao app, which expands the checked kit itself: a Recovery has no pkgutil) is the kit's
+# System/Library/Extensions and SystemVersion.plist in a folder of this user's alone, for this very kit (lock.py
+# expanded-kdk checks both); without it the kit is expanded here.
 KDK=$($L kdk-name $KDKDMG)
-W=$(mktemp -d $V/kdk-x.XXXXXX); mkdir $W/m
-hdiutil attach -readonly -nobrowse -mountpoint $W/m $KDKDMG >/dev/null
-pkgutil --expand-full $W/m/KernelDebugKit.pkg $W/x >/dev/null; hdiutil detach $W/m >/dev/null
+W=$(mktemp -d $V/kdk-x.XXXXXX)
+if [[ -n ${KDK_EXPANDED:-} ]]; then
+    X=$($L expanded-kdk $KDK_EXPANDED $KDKDMG)
+else
+    mkdir $W/m
+    hdiutil attach -readonly -nobrowse -mountpoint $W/m $KDKDMG >/dev/null
+    pkgutil --expand-full $W/m/KernelDebugKit.pkg $W/x >/dev/null; hdiutil detach $W/m >/dev/null
+    X=$W/x/KDK.pkg/Payload
+fi
 K=$SHARE/kdk/$KDK; mkdir -p $K/System/Library/CoreServices
-ditto $W/x/KDK.pkg/Payload/System/Library/Extensions $K/System/Library/Extensions
-cp $W/x/KDK.pkg/Payload/System/Library/CoreServices/SystemVersion.plist $K/System/Library/CoreServices/
+ditto $X/System/Library/Extensions $K/System/Library/Extensions
+cp $X/System/Library/CoreServices/SystemVersion.plist $K/System/Library/CoreServices/
 rm -rf $W
 
 # Both CPythons: SHARE/py (arm64) and SHARE/py-x86_64; the assembly copies the one for the Mac it runs on to its py/.
