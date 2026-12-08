@@ -20,6 +20,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/oclp"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pysite"
@@ -236,6 +237,8 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		return func(ctx context.Context, rep *work.Report) error {
 			return pysite.Make(ctx, rep, pysite.Config{Top: j.Top, Tree: j.tree, Work: j.dir, Commit: j.record.HaoCommit})
 		}
+	case rows[0] == oclp.Row:
+		return j.oclp
 	case slices.Contains(tahoe.Rows, rows[0]):
 		return j.tahoe
 	}
@@ -282,6 +285,18 @@ func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	return tahoe.Make(ctx, rep, c)
+}
+
+func (j *job) oclp(ctx context.Context, rep *work.Report) error {
+	c := oclp.Config{Top: j.Top, Tree: j.tree, Work: j.dir, Commit: j.record.HaoCommit}
+	var err error
+	if c.Image, c.ImagePin, err = j.input("psp_2.0.5"); err != nil {
+		return err
+	}
+	if c.Source, c.SourcePin, err = j.input("oclp_source"); err != nil {
+		return err
+	}
+	return oclp.Make(ctx, rep, c)
 }
 
 // makeOnMac makes ROWS with the Python that still does.
