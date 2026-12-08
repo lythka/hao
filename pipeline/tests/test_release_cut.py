@@ -142,23 +142,22 @@ class Classes(unittest.TestCase):
                 self.assertIn('golden_gate_installer_art', made)
             self.assertEqual([r for r in made if R['no_step'](r)], [], assembly.name)
 
-    def test_the_ipsw_pins_name_the_basesystem_image_beside_the_userspace_row(self):
-        import hashlib
-        from unittest import mock
+    def test_a_made_row_has_the_size_of_the_files_its_sha256_covers(self):
         with tempfile.TemporaryDirectory() as d:
-            d = Path(d)
-            (d / 'pipeline').symlink_to(TOP / 'pipeline')
-            (d / 'store/cache/pins').mkdir(parents=True)
-            (d / 'store/cache/pins/D.json').write_text(json.dumps({'members': {}}))
-            lock, payload, bs = d / 'lock', d / 'payload', d / 'bs.dmg'
-            lock.mkdir(); payload.mkdir(); bs.write_bytes(b'base system')
-            (payload / 'userspace.json').write_text(json.dumps({'components': {'os': {'size': 1, 'sha256': 'a'}}}))
-            want = hashlib.sha256(b'base system').hexdigest()
-            (lock / 'golden_gate_basesystem').write_text('%s %s\n' % (want, bs))
-            with mock.patch.dict(R['stream_pins'].__globals__, TOP=d):
-                pins = R['stream_pins']('ipsw', None, 'D', {'golden_gate_userspace': (lock, ('-', str(payload)))})
-            self.assertEqual(pins['images'], {'os': {'size': 1, 'sha256': 'a'},
-                                              'basesystem': {'size': 11, 'sha256': want}})
+            lock, payload = Path(d) / 'lock', Path(d) / 'payload'
+            lock.mkdir(); (payload / 'sub').mkdir(parents=True)
+            (payload / 'os.dmg').write_bytes(b'12345')
+            (payload / 'sub/b').write_bytes(b'12')
+            (payload / 'record.json').write_bytes(b'not counted')
+            (payload / 'link').symlink_to('os.dmg')
+            (lock / 'images').write_text('# hash: without record.json\n- %s\n' % payload)
+            self.assertEqual(R['made_size']((lock, ('-', str(payload))), 'images'), 7)
+            (lock / 'one').write_text('- %s\n' % (payload / 'os.dmg'))
+            self.assertEqual(R['made_size']((lock, ('-', str(payload / 'os.dmg'))), 'one'), 5)
+
+    def test_no_download_is_read_by_range(self):
+        for row, e in R['classes']().items():
+            self.assertNotIn('stream', e, row)
 
     def test_every_row_of_the_assembly_is_classified(self):
         data = R['classes']()

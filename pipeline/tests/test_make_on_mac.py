@@ -1,4 +1,4 @@
-"""pipeline/make-on-mac: a local download is used only with its row's sha256 (and keeps the release's pins), the first
+"""pipeline/make-on-mac: a local download is used only with its row's sha256, the first
 failed producer or output check stops the run, and the runtime tool is the archive's or an explicit flag's."""
 import hashlib
 import io
@@ -22,9 +22,6 @@ class MakeOnMac(unittest.TestCase):
         self.work = self.d / 'work'; self.work.mkdir()
         self.ipsw = self.d / 'x.ipsw'; self.ipsw.write_bytes(b'ipsw bytes')
         self.row('ipsw_27_0', self.ipsw, b'ipsw bytes')
-        self.pins = {'members': {'a': {'size': 1, 'sha256': '0' * 64}}}
-        self.release = {'downloads': [{'row': 'ipsw_27_0', 'stream': True, 'url': 'https://example.invalid/x.ipsw',
-                                       'pins': self.pins}]}
 
     def test_runtime_variants_complete_their_own_payload(self):
         import types
@@ -50,32 +47,9 @@ class MakeOnMac(unittest.TestCase):
     def run_(self, release=None):
         return M['Run']([self.lock], self.work, io.StringIO(), False, release)
 
-    def stream(self, release=None):
-        with redirect_stdout(io.StringIO()):
-            return self.run_(release).stream('ipsw_27_0')
-
-    def test_local_file_with_the_rows_sha256_keeps_the_pins(self):
-        src, extra = self.stream(self.release)
-        self.assertNotEqual(src, self.ipsw)
-        self.assertEqual(src.read_bytes(), b'ipsw bytes')
-        self.assertEqual(extra[0], '--pins')
-        self.assertEqual(json.loads(Path(extra[1]).read_text()), self.pins)
-        src, extra = self.stream()
-        self.assertEqual((src.read_bytes(), extra), (b'ipsw bytes', []))
-
-    def test_pins_are_kept_for_a_download_that_is_not_streamed(self):
-        release = {'downloads': [dict(self.release['downloads'][0], stream=False)]}
-        src, extra = self.stream(release)
-        self.assertEqual(src.read_bytes(), b'ipsw bytes')
-        self.assertEqual(json.loads(Path(extra[1]).read_text()), self.pins)
-        self.ipsw.write_bytes(b'other bytes')
-        with self.assertRaises(M['Failed']):
-            self.stream(release)      # never by its URL: only a streamed download is read by range
-
     def test_the_producer_reads_the_checked_snapshot_not_the_local_path(self):
-        r = self.run_(self.release)
-        with redirect_stdout(io.StringIO()):
-            src, extra = r.stream('ipsw_27_0')
+        r = self.run_()
+        src = r.input('ipsw_27_0')
         with open(self.ipsw, 'r+b') as f:      # whoever can write the local file changes it after the check
             f.write(b'evil')
         self.assertEqual(self.ipsw.read_bytes(), b'evil bytes')
@@ -87,11 +61,11 @@ class MakeOnMac(unittest.TestCase):
         self.assertFalse(src.parent.exists())
 
     def test_a_snapshot_is_copied_where_no_clone_can_be_made(self):
-        r = self.run_(self.release)
+        r = self.run_()
         g = M['Run'].snapshot.__globals__
         failed = mock.Mock(return_value=mock.Mock(returncode=1))
-        with mock.patch.dict(g, subprocess=mock.Mock(run=failed)), redirect_stdout(io.StringIO()):
-            src, extra = r.stream('ipsw_27_0')
+        with mock.patch.dict(g, subprocess=mock.Mock(run=failed)):
+            src = r.input('ipsw_27_0')
         self.assertTrue(failed.called)
         self.assertEqual(src.read_bytes(), b'ipsw bytes')
         r.close()
@@ -107,9 +81,8 @@ class MakeOnMac(unittest.TestCase):
         os.chmod(self.d, 0o777)
         try:
             self.assertFalse(M['private_base'](work), 'a folder above that others can write')
-            r = self.run_(self.release)
-            with redirect_stdout(io.StringIO()):
-                src, extra = r.stream('ipsw_27_0')
+            r = self.run_()
+            src = r.input('ipsw_27_0')
             self.assertFalse(src.is_relative_to(self.d))
             self.assertTrue(src.is_relative_to(os.path.realpath(tempfile.gettempdir())) or
                             src.is_relative_to(tempfile.gettempdir()))
@@ -117,31 +90,15 @@ class MakeOnMac(unittest.TestCase):
         finally:
             os.chmod(self.d, 0o700)
 
-    def test_changed_local_file_is_not_used(self):
-        self.ipsw.write_bytes(b'other bytes')
-        src, extra = self.stream(self.release)
-        self.assertEqual(src, 'https://example.invalid/x.ipsw')
-        self.assertEqual(extra[0], '--pins')
-        with self.assertRaises(M['Failed']):
-            self.stream()
-
-    def test_local_file_of_a_row_without_sha256_is_not_used(self):
-        self.row('ipsw_27_0', self.ipsw, None)
-        with self.assertRaises(M['Failed']):
-            self.stream()
-        self.assertEqual(self.stream(self.release)[0], 'https://example.invalid/x.ipsw')
-
     def test_a_folder_named_through_a_link_is_never_checked_or_used_by_that_name(self):
         real = Path(os.path.realpath(self.work))
         self.assertFalse(M['private_base'](Path('relative')))
         alias = self.d / 'alias'
         alias.symlink_to(real)
         self.assertFalse(M['private_base'](alias), 'a link is not a folder')
-        r = M['Run']([self.lock], alias, io.StringIO(), False, self.release)
-        with redirect_stdout(io.StringIO()):
-            src, extra = r.stream('ipsw_27_0')
+        r = M['Run']([self.lock], alias, io.StringIO(), False)
+        src = r.input('ipsw_27_0')
         self.assertEqual(os.path.realpath(src), str(src), 'the path handed on has no link in it')
-        self.assertEqual(os.path.realpath(extra[1]), str(extra[1]), 'nor the pins')
         self.assertTrue(src.is_relative_to(real))
         elsewhere = self.d / 'elsewhere'
         (elsewhere / src.parent.name).mkdir(parents=True)
@@ -223,7 +180,7 @@ class MakeOnMac(unittest.TestCase):
     def test_the_userspace_copy_goes_on_its_drive_when_that_is_private(self):
         self.userspace_row()
         drive = self.d / 'drive'; drive.mkdir(mode=0o700)
-        r = M['Run']([self.lock], self.work, io.StringIO(), False, self.release, drive)
+        r = M['Run']([self.lock], self.work, io.StringIO(), False, None, drive)
         got = r.input('golden_gate_userspace')
         self.assertTrue(got.is_relative_to(os.path.realpath(drive)))
         self.assertEqual((got / 'filesystem.dmg').read_bytes(), b'system image')
@@ -235,9 +192,8 @@ class MakeOnMac(unittest.TestCase):
         acl = lambda p: [l for l in subprocess.run(['/bin/ls', '-lde', str(p)], capture_output=True,
                                                   text=True).stdout.splitlines()[1:] if l.strip()[:1].isdigit()]
         self.assertTrue(acl(self.ipsw))
-        r = self.run_(self.release)
-        with redirect_stdout(io.StringIO()):
-            src, extra = r.stream('ipsw_27_0')
+        r = self.run_()
+        src = r.input('ipsw_27_0')
         self.assertEqual((acl(src), acl(src.parent)), ([], []))
         r.close()
 
@@ -313,7 +269,6 @@ class MakeOnMac(unittest.TestCase):
         import types
         calls = []
         r = types.SimpleNamespace(input=lambda row: self.d / ('input-' + row), work=self.work, dry=True,
-                                  stream=lambda row: ('ipsw-of-' + row, ['--pins', 'p.json']),
                                   sh=lambda *cmd, **k: calls.append([str(c) for c in cmd]))
         self.row('golden_gate_basesystem', self.d / 'bs.dmg', None)
         self.row('golden_gate_installer_art', self.d / 'art.tar', None)
@@ -326,8 +281,7 @@ class MakeOnMac(unittest.TestCase):
         stream, art = calls
         self.assertIn('pipeline/unpack/ipsw-stream', stream)
         self.assertEqual(stream[stream.index('--roles') + 1], 'basesystem')
-        self.assertEqual(stream[stream.index('--ipsw') + 1], 'ipsw-of-ipsw_27_0')
-        self.assertIn('--pins', stream)
+        self.assertEqual(stream[stream.index('--ipsw') + 1], str(self.d / 'input-ipsw_27_0'))
         self.assertEqual(art[-3:], ['pipeline/unpack/installer-art', str(self.d / 'input-golden_gate_basesystem'),
                                     str(self.d / 'art.tar')])
         self.assertIn('golden_gate_installer_art', M['step_rows']())
@@ -335,7 +289,7 @@ class MakeOnMac(unittest.TestCase):
     def test_ipsw_stream_refuses_an_unknown_role(self):
         import subprocess, sys
         p = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline/unpack/ipsw-stream'), '--ipsw', 'x.ipsw',
-                            '--board', 'j293ap', '--out', str(self.d / 'out'), '--trust-local', '--roles', 'kernel'],
+                            '--board', 'j293ap', '--out', str(self.d / 'out'), '--roles', 'kernel'],
                            capture_output=True, text=True)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn('--roles', p.stderr)

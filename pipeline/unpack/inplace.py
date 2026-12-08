@@ -1,10 +1,10 @@
 #!/usr/bin/env python3.14
-"""inplace.py: read a macOS InstallAssistant.pkg in place, from disk or by URL, and extract only selected items.
+"""inplace.py: read a local macOS InstallAssistant.pkg in place and extract only selected items.
 
 The flat package stores SharedSupport.dmg uncompressed, and that image's volume uses raw
 UDIF chunks, so every byte of the asset zip inside it sits at a computable offset of the
-.pkg. This reads the zip directly from the .pkg: no SharedSupport.dmg copy, no attach, and over
-HTTP(S) only the byte ranges it needs (ranged.py).
+.pkg. This reads the zip directly from the .pkg: no SharedSupport.dmg copy, no attach.
+The caller has checked the package by its whole sha256 (make-on-mac: the input row).
 
   inplace.py members PKG                         list the asset zip's members
   inplace.py cat PKG MEMBER [OUT]                copy one member (stdout or OUT)
@@ -14,49 +14,54 @@ HTTP(S) only the byte ranges it needs (ranged.py).
   inplace.py verify PKG                          check SharedSupport.dmg against the TOC SHA-1 (whole local file)
   inplace.py signature PKG                       Apple's signature over the package TOC (its RSA signature and
                                                  certificate chain to Apple Root CA; a few KB read)
-  inplace.py pins PKG MEMBER...                  {"toc_sha256", "members": {MEMBER: {size, sha256}}} of a local copy
-
-PKG is a path or an http(s) URL. --pins FILE (any command) checks every member read against the release's pins and
-the TOC against its toc_sha256, and refuses an unpinned member; a URL is read only with --pins.
 """
 import hashlib, io, lzma, os, plistlib, re, struct, subprocess, sys, tempfile, zipfile, zlib
 import xml.etree.ElementTree as ET
 from concurrent.futures import ProcessPoolExecutor
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ranged  # noqa: E402
-
 ASSET_DIR = 'com_apple_MobileAsset_MacSoftwareUpdate'
 SECTOR = 512
 
 
-def source(pkg):
-    return pkg if isinstance(pkg, ranged.Source) else ranged.open_source(pkg)
+class Refused(SystemExit):
+    """A package that is not what it must be: nothing of it is used."""
 
 
-def xar_toc(src, toc_sha256=None):
-    """(TOC element, heap start, compressed TOC bytes). The TOC's own SHA-1 (first bytes of the heap) must match it,
-    and with TOC_SHA256 (a release pin) the compressed TOC must hash to that."""
+class Source:
+    """The package file, read at any offset."""
+    def __init__(self, path):
+        self.f = open(path, 'rb')
+        self.size = os.fstat(self.f.fileno()).st_size
+
+    @classmethod
+    def of(cls, pkg):
+        return pkg if isinstance(pkg, cls) else cls(pkg)
+
+    def read_at(self, off, n):
+        self.f.seek(off)
+        return self.f.read(n)
+
+
+def xar_toc(src):
+    """(TOC element, heap start, compressed TOC bytes). The TOC's own SHA-1 (first bytes of the heap) must match it."""
     head = src.read_at(0, 28)
     magic, hsize, _, tcomp, _, _ = struct.unpack('>IHHQQI', head)
     if magic != 0x78617221:
-        raise ranged.PinError('not a xar package')
+        raise Refused('not a xar package')
     comp = src.read_at(hsize, tcomp)
-    if toc_sha256 is not None and hashlib.sha256(comp).hexdigest() != toc_sha256:
-        raise ranged.PinError('package TOC: sha256 %s; pinned %s' % (hashlib.sha256(comp).hexdigest(), toc_sha256))
     toc = ET.fromstring(zlib.decompress(comp)).find('toc')
     ck = toc.find('checksum')
     if ck is None or ck.get('style') != 'sha1':
-        raise ranged.PinError('package TOC has no SHA-1 checksum')
+        raise Refused('package TOC has no SHA-1 checksum')
     stored = src.read_at(hsize + tcomp + int(ck.findtext('offset')), int(ck.findtext('size')))
     if hashlib.sha1(comp).digest() != stored:
-        raise ranged.PinError('package TOC does not match its checksum')
+        raise Refused('package TOC does not match its checksum')
     return toc, hsize + tcomp, comp
 
 
-def xar_member(pkg, name='SharedSupport.dmg', toc_sha256=None):
-    src = source(pkg)
-    toc, heap, _ = xar_toc(src, toc_sha256)
+def xar_member(pkg, name='SharedSupport.dmg'):
+    src = Source.of(pkg)
+    toc, heap, _ = xar_toc(src)
     for f in toc.iter('file'):
         if f.findtext('name') != name or f.find('data') is None:
             continue
@@ -70,21 +75,20 @@ def xar_member(pkg, name='SharedSupport.dmg', toc_sha256=None):
     raise SystemExit('%s not found in the package' % name)
 
 
-def check_signature(pkg, toc_sha256=None):
+def check_signature(pkg):
     """Apple's signature of the package: the RSA signature in the heap over the TOC's SHA-1, by the first certificate
     of the TOC, whose chain (the TOC's other certificates) must end at an Apple Root CA of this Mac's system roots
-    (openssl verify). This is what pkgutil checks first; pkgutil itself also hashes every member whole, which a
-    ranged read cannot, so the members read are checked against the release's pins instead. Returns the signer's
-    subject; raises PinError otherwise."""
+    (openssl verify). This is what pkgutil checks first; pkgutil itself also hashes every member whole;
+    here the caller has checked the whole file's sha256. Returns the signer's subject; raises Refused otherwise."""
     import base64, textwrap
-    src = source(pkg)
-    toc, heap, comp = xar_toc(src, toc_sha256)
+    src = Source.of(pkg)
+    toc, heap, comp = xar_toc(src)
     sig = toc.find('signature')
     if sig is None or sig.get('style') != 'RSA':
-        raise ranged.PinError('the package carries no RSA signature')
+        raise Refused('the package carries no RSA signature')
     certs = [c.text.replace('\n', '').strip() for c in sig.iter('{http://www.w3.org/2000/09/xmldsig#}X509Certificate')]
     if len(certs) < 2:
-        raise ranged.PinError('the package signature has no certificate chain')
+        raise Refused('the package signature has no certificate chain')
 
     def run(*cmd):
         return subprocess.run(list(cmd), capture_output=True, text=True, cwd=d)
@@ -105,17 +109,17 @@ def check_signature(pkg, toc_sha256=None):
             f.write(roots.stdout)
         chain = run('/usr/bin/openssl', 'verify', '-CAfile', 'roots.pem', '-untrusted', 'chain.pem', 'cert0.pem')
         if chain.returncode or chain.stdout.strip() != 'cert0.pem: OK':
-            raise ranged.PinError('the package signer does not chain to Apple Root CA: %s' % ' '.join(
+            raise Refused('the package signer does not chain to Apple Root CA: %s' % ' '.join(
                 (chain.stdout + chain.stderr).split())[:300])
         subject = run('/usr/bin/openssl', 'x509', '-in', 'cert0.pem', '-noout', '-subject').stdout.strip()
         if '/O=Apple Inc.' not in subject:
-            raise ranged.PinError('the package is signed by %s, not Apple' % subject)
+            raise Refused('the package is signed by %s, not Apple' % subject)
         with open(os.path.join(d, 'pub.pem'), 'w') as f:
             f.write(run('/usr/bin/openssl', 'x509', '-in', 'cert0.pem', '-pubkey', '-noout').stdout)
         v = run('/usr/bin/openssl', 'pkeyutl', '-verify', '-pubin', '-inkey', 'pub.pem', '-sigfile', 'sig.bin',
                 '-in', 'digest.bin', '-pkeyopt', 'digest:sha1')
         if v.returncode or 'Signature Verified Successfully' not in v.stdout:
-            raise ranged.PinError('the package signature does not match its TOC')
+            raise Refused('the package signature does not match its TOC')
     return subject
 
 
@@ -245,20 +249,11 @@ class ForkFile(io.RawIOBase):
         return len(data)
 
 
-def open_zip(pkg, toc_sha256=None):
-    src = source(pkg)
-    m = xar_member(src, toc_sha256=toc_sha256); hfs = HFS(Partition(src, m['start'], m['length']))
+def open_zip(pkg):
+    src = Source.of(pkg)
+    m = xar_member(src); hfs = HFS(Partition(src, m['start'], m['length']))
     name, fork = hfs.find_file(ASSET_DIR, '.zip')
     return name, zipfile.ZipFile(io.BufferedReader(ForkFile(hfs, fork), 1 << 20))
-
-
-def load_pins(path):
-    """(Pins over the asset zip's members, the TOC pin) from a pins file, or unchecked for None."""
-    if not path:
-        return ranged.Pins(None, 'installer member'), None
-    import json
-    doc = json.load(open(path))
-    return ranged.Pins(doc['members'], 'installer member'), doc['toc_sha256']
 
 
 def pbzx_bytes(stream):
@@ -278,12 +273,10 @@ _ZIP = {}
 
 
 def _decode_member(args):
-    pkg, member, pins_path = args
+    pkg, member = args
     if pkg not in _ZIP:                    # one zip per worker process: the TOC, UDIF and HFS are read once
-        pins, toc = load_pins(pins_path)
-        _ZIP[pkg] = (open_zip(pkg, toc)[1], pins)
-    z, pins = _ZIP[pkg]
-    with pins.open(z, member) as s:
+        _ZIP[pkg] = open_zip(pkg)[1]
+    with _ZIP[pkg].open(member) as s:
         return pbzx_bytes(s)
 
 
@@ -301,19 +294,19 @@ def decode_window():
     return max(2, min(10, mem // (3 << 30)))
 
 
-def payload(pkg, include_list, out_aa, pins_path=None, window=None):
+def payload(pkg, include_list, out_aa, window=None):
     window = window or decode_window()
-    _, z = open_zip(pkg, load_pins(pins_path)[1])
+    _, z = open_zip(pkg)
     members = payload_members(z)
     conv = subprocess.Popen(['/usr/bin/aa', 'convert', '-a', 'raw', '-include-path-list', include_list,
                              '-o', out_aa], stdin=subprocess.PIPE)
     with ProcessPoolExecutor(max_workers=window) as ex:
-        futures = [ex.submit(_decode_member, (pkg, m, pins_path)) for m in members[:window]]
+        futures = [ex.submit(_decode_member, (pkg, m)) for m in members[:window]]
         nxt = window
         for i in range(len(members)):
             conv.stdin.write(futures[i].result()); futures[i] = None
             if nxt < len(members):
-                futures.append(ex.submit(_decode_member, (pkg, members[nxt], pins_path))); nxt += 1
+                futures.append(ex.submit(_decode_member, (pkg, members[nxt]))); nxt += 1
             print('payload chunk %d/%d' % (i + 1, len(members)), file=sys.stderr, flush=True)
     conv.stdin.close()
     if conv.wait():
@@ -322,15 +315,9 @@ def payload(pkg, include_list, out_aa, pins_path=None, window=None):
 
 def main():
     argv = sys.argv[1:]
-    pins_path = None
-    if '--pins' in argv:
-        i = argv.index('--pins'); pins_path = argv[i + 1]; del argv[i:i + 2]
     cmd, pkg = argv[0], argv[1]
-    if pkg.startswith(('http://', 'https://')) and not pins_path:
-        raise SystemExit('inplace.py: a URL is read only with --pins')
-    pins, toc_pin = load_pins(pins_path)
     if cmd == 'verify':
-        m = xar_member(pkg, toc_sha256=toc_pin); algo, want = m['checksum']; h = hashlib.new(algo.replace('-', ''))
+        m = xar_member(pkg); algo, want = m['checksum']; h = hashlib.new(algo.replace('-', ''))
         with open(pkg, 'rb') as f:
             f.seek(m['start']); left = m['length']
             while left:
@@ -338,29 +325,23 @@ def main():
         print('SharedSupport.dmg', algo, h.hexdigest(), 'OK' if h.hexdigest() == want else 'MISMATCH (TOC %s)' % want)
         sys.exit(0 if h.hexdigest() == want else 1)
     if cmd == 'signature':
-        print(check_signature(pkg, toc_pin))
+        print(check_signature(pkg))
         return
     if cmd == 'payload':
-        payload(pkg, argv[2], argv[3], pins_path)
+        payload(pkg, argv[2], argv[3])
         return
-    name, z = open_zip(pkg, toc_pin)
+    name, z = open_zip(pkg)
     if cmd == 'members':
         print('#', name)
         for i in z.infolist():
             print('%d\t%d\t%s' % (i.file_size, i.compress_type, i.filename))
-    elif cmd == 'pins':
-        import json
-        src = source(pkg); toc_sha = hashlib.sha256(xar_toc(src)[2]).hexdigest()
-        members = argv[2:] or [n for n in z.namelist() if not n.endswith('/')]
-        print(json.dumps(dict(toc_sha256=toc_sha, members=ranged.pins_for(z, members, 'installer member')),
-                         indent=1, sort_keys=True))
     elif cmd == 'cat':
         out = open(argv[3], 'xb') if len(argv) > 3 else sys.stdout.buffer
-        with pins.open(z, argv[2]) as s:
+        with z.open(argv[2]) as s:
             while chunk := s.read(16 << 20):
                 out.write(chunk)
     elif cmd == 'pbzx':
-        with pins.open(z, argv[2]) as s:
+        with z.open(argv[2]) as s:
             data = pbzx_bytes(s)
         with open(argv[3], 'xb') as o:
             o.write(data)

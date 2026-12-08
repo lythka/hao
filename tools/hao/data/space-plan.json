@@ -1,5 +1,5 @@
 {
- "note": "What making the USB installer keeps on disk, by stage (tools/hao/src/space.py). GB, measured on 26B131 / 25G342, 2026-11-16 (the donor pass peak: 25.9 GB in the Tahoe VM rerun), except where 'estimate' says so. Downloads and our assets come from release.json; the userspace images from its IPSW pins. kit_stage_mac_gb: the staged kit, 7.3 GB in builder's 2026-11-16 22:30 proof; removed after the write unless --keep-kit.",
+ "note": "What making the USB installer keeps on disk, by stage (tools/hao/src/space.py). GB, measured on 26B131 / 25G342, 2026-11-16 (the donor pass peak: 25.9 GB in the Tahoe VM rerun), except where 'estimate' says so. Downloads (Apple's IPSW and installer too, whole) and our assets come from release.json, and so do the sizes of the IPSW's disk images (made_on_mac); images_gb is for a release that does not give it. kit_stage_mac_gb: the staged kit, 7.3 GB in builder's 2026-11-16 22:30 proof; removed after the write unless --keep-kit.",
  "measured": {
   "place_unpack_gb": 1.4,
   "made_small_gb": 0.6,
@@ -11,13 +11,12 @@
   "kit_stage_mac_gb": 7.3,
   "kit_rest_drive_gb": 3.0,
   "hao_folder_gb": 0.2,
-  "scratch_gb": 2.0,
-  "ipsw_read_gb": 19.4,
-  "installer_read_gb": 15.2
+  "scratch_gb": 2.0
  },
  "estimate": [
   "metallib_work_gb"
  ],
+ "images_gb": 23.7,
  "boot_partition_gb": 1.8,
  "margin_gb": 3.0,
  "drive_free_fraction": 0.96,

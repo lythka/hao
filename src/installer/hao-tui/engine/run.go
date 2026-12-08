@@ -103,10 +103,8 @@ func (d Demo) Run(ctx context.Context, job Job, emit func(Ev)) error {
 	var total int64
 	if r != nil {
 		for _, dl := range r.Downloads {
-			if !bool(dl.Stream) {
-				files = append(files, dl)
-				total += dl.Size
-			}
+			files = append(files, dl)
+			total += dl.Size
 		}
 	}
 	var done int64

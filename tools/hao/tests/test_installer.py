@@ -1107,6 +1107,8 @@ class SpaceVolumes(unittest.TestCase):
         self.assertNotIn('/Volumes/Big', bad[0])
         # with room on both, it goes on; the cache's volume needs only the downloads
         self.assertEqual(self.run_check([('/Volumes/Big', 2), ('/', 1)], {1: 30, 2: 7}), [])
+        # the downloads are copied into the store from another volume (no clones): its volume needs the whole peak
+        self.assertEqual(len(self.run_check([('/Volumes/Big', 2), ('/', 1)], {1: 27, 2: 500})), 1)
 
 
 if __name__ == '__main__':

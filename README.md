@@ -112,12 +112,12 @@ Use hao-patcher only on a **dedicated test Mac** whose contents you can lose.
 
 | You need | |
 |---|---|
-| A Mac to make the installer | Intel or Apple silicon, macOS 13 or newer, about 26 GB free; not one already running hao |
+| A Mac to make the installer | Intel or Apple silicon, macOS 13 or newer, about 73 GB free; not one already running hao |
 | A USB drive | 64 GB or larger; it is erased |
 
 1. In Terminal, run `curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh`. Choose the
    MacBook Pro and the USB drive, confirm, and enter your password once. Making the installer takes about 25 minutes
-   after the downloads (more than 20 GB).
+   after the downloads (about 48 GB).
 2. Plug the USB drive into the MacBook Pro, hold Option while it starts, and choose **EFI Boot**. The installer opens
    automatically.
 3. Choose the internal disk and confirm. Installing, including rebuilding the shared cache for this Mac, takes several

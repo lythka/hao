@@ -448,7 +448,6 @@
   },
   "ipsw_27_0": {
    "class": "download",
-   "stream": "ipsw",
    "name": "UniversalMac_27.2.1_26B131_Restore.ipsw",
    "url": "https://updates.cdn-apple.com/2026FallFCS/c202a724-db7e-4d56-917b-110aa0226507/UniversalMac_27.2.1_26B131_Restore.ipsw",
    "sha256": "233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f",
@@ -456,7 +455,6 @@
   },
   "installer": {
    "class": "download",
-   "stream": "installer",
    "name": "InstallAssistant-25G342.pkg",
    "url": "https://swcdn.apple.com/content/downloads/02/21/142-54128-A_OWMUBNYT6S/xlorkwl2msc8dgn34ayr8dk2jm8xka68z3/InstallAssistant.pkg",
    "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",

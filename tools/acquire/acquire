@@ -15,8 +15,7 @@ An entry without a URL, a sha256 that is not 64 lower-case hex digits, a name wi
 https, http or file is refused before anything is written. DIR, DIR/sha256 and DIR/partial (the last two never links)
 must be folders owned by the user running acquire (root under sudo) and not writable by group or others; a partial or
 cached file is opened without following links and must be a regular file of ours, and the open file that is hashed is
-the one moved into place. A partial is kept for resuming only when the download stopped; wrong bytes are removed. A download marked "stream" (the IPSW, the installer) is not fetched: the producers
-read only the members they need from its URL, each checked against the release's "pins" (pipeline/unpack/ranged.py).
+the one moved into place. A partial is kept for resuming only when the download stopped; wrong bytes are removed.
 
 The release's bootstrap (the asset with "role": "bootstrap", the `hao` the README's command runs) is not fetched.
 
@@ -458,9 +457,6 @@ def fetch(rows, cache, *, only=None, on_event=None):
         for row in rows:
             if only and row['name'] not in only:
                 continue
-            if row.get('stream'):
-                emit({'ev': 'streamed', 'name': row['name'], 'size': row['size']})
-                continue
             fd = open_cached(row['sha256'], sdir)
             if fd is not None:
                 try:
@@ -513,8 +509,6 @@ def printer(level):
             return
         if k == 'reused':
             print('  %-40s already here, sha256 ok' % ev['name'])
-        elif k == 'streamed':
-            print('  %-40s not downloaded: read by range when the rows are made' % ev['name'])
         elif k == 'fetch':
             print('  %-40s %s' % (ev['name'], ev['url']))
         elif k == 'unpack':
@@ -552,7 +546,7 @@ def main():
             level = 'json' if a.log == 'json' else 'quiet' if a.quiet else 'steps'
             fetch(rows, a.cache, only=set(a.only or []), on_event=printer(level))
         elif a.action == 'verify':
-            bad = [r['name'] for r in rows if not r.get('stream') and not intact(a.cache, r)]
+            bad = [r['name'] for r in rows if not intact(a.cache, r)]
             for n in bad:
                 print('missing or damaged: %s' % n)
             if bad:

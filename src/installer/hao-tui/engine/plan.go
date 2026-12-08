@@ -91,7 +91,7 @@ func Plan(r *Release, d Data, c Choice, drive Drive, cache string) []Row {
 
 // Missing counts the release's downloads not yet in CACHE/sha256/<hex>, and their bytes.
 func Missing(r *Release, cache string) (files int, bytes int64) {
-	// As space.to_fetch: each download that is not streamed and each asset but the bootstrap, present when
+	// As space.to_fetch: each download and each asset but the bootstrap, present when
 	// CACHE/sha256/SHA256 holds it at its pinned size; assets that come out of the bundle need the bundle once.
 	here := func(sha string, size int64) bool {
 		if sha == "" || cache == "" {
@@ -102,7 +102,7 @@ func Missing(r *Release, cache string) (files int, bytes int64) {
 	}
 	needBundle := false
 	for _, dl := range r.Downloads {
-		if bool(dl.Stream) || here(dl.SHA256, dl.Size) {
+		if here(dl.SHA256, dl.Size) {
 			continue
 		}
 		files++

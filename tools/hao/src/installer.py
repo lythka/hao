@@ -697,7 +697,7 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None, label='
         raise Stopped('release.json is damaged: %s' % x, why='every file must be pinned by URL, size and sha256',
                       options=['run the install command again: it downloads the release again'],
                       untouched='nothing was downloaded or written')
-    total = sum(r['size'] for r in rows if not r.get('stream'))   # a streamed one is read by range, not downloaded
+    total = sum(r['size'] for r in rows)
     c.event('download.plan', files=len(rows), bytes=total, cache=str(cache))
     if dry_run:
         # what is still to fetch, counted as the plan counts it (space.to_fetch): a bundle member needs its bundle
@@ -722,9 +722,6 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None, label='
             c.event('fetch.progress', **{x: y for x, y in ev.items() if x != 'ev'})
             return
         c.event('fetch.' + k, **{x: y for x, y in ev.items() if x != 'ev'})
-        if k == 'streamed':
-            c.item('%s %-44s %s' % (c.paint.origin(origin_of(by_name.get(ev['name'], {})), 6), ev['name'],
-                                    'read by range when the rows are made'), 'files', ok=True)
         if k in ('ok', 'reused'):
             # the release archive is not a row: its bytes are counted through its members
             done[ev['name']] = by_name[ev['name']]['size'] if ev['name'] in by_name else 0
@@ -852,8 +849,8 @@ def existing(folder):
 def space_problems(p, cache, drive_bytes, usage=shutil.disk_usage, stat=os.stat):
     """SPACE.problems for every volume this Mac's share lands on, not only the download cache's: the store (the rows
     made here and make-on-mac's work trees), the staged kit (BUILD.BUILDS) and the temporary folder (the Recovery's
-    private copy). The cache's volume needs the downloads; the others the rest of the peak (all of it when the cache is
-    on the same volume). --cache moves only the downloads."""
+    private copy). The cache's volume needs the downloads. The store's volume needs the whole peak, also when the cache is
+    on another one: pipeline/place then copies the downloads into the store, where on one volume it clones them."""
     folders = [existing(cache), existing(TOP / 'store'), existing(BUILD.BUILDS), existing(tempfile.gettempdir())]
     devs = {}
     for f in folders:
@@ -863,7 +860,7 @@ def space_problems(p, cache, drive_bytes, usage=shutil.disk_usage, stat=os.stat)
     work_devs = (stat(folders[1]).st_dev, stat(folders[2]).st_dev)
     out = []
     for i, (dev, folder) in enumerate(devs.items()):
-        if len(devs) == 1:
+        if len(devs) == 1 or dev == work_devs[0]:
             share = p
         elif dev == cache_dev and dev not in work_devs:
             share = dict(p, mac_peak=downloads)
@@ -918,7 +915,7 @@ def check_private(release_path, untouched=UNTOUCHED):
 
 def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOUCHED):
     """place + make-on-mac: the rows the release does not ship, made here from Apple's files (the IPSW and the
-    installer read by range), the userspace images straight onto the drive (USERSPACE_ON; None: in the store). The
+    installer, downloaded whole), the userspace images straight onto the drive (USERSPACE_ON; None: in the store). The
     plan's check has run, so the maintainers' disk floor (pipeline/diskguard.py) is not applied. build-image from a
     release runs it too (builder.release_inputs)."""
     if run is None:
