@@ -245,6 +245,9 @@ func (r *run) downloadsPanel(m *UI, on *look, get []entry, w, h, tall int) ([]st
 	}
 	airy := 1+3*len(get) <= room
 	rows, of := downloadRows(on, z, r.row(get), w-4, !inStack && !m.inMenu, airy, m.spin.View(), m.clock)
+	if len(rows) > room && len(rows) > 1 && of[1] == "" { // no room: the row under the heading goes first
+		rows, of = slices.Delete(rows, 1, 2), slices.Delete(of, 1, 2)
+	}
 	if len(rows) > room { // the chosen row stays in sight
 		at := max(0, slices.Index(of, r.row(get)))
 		from := max(0, min(at-room/2, len(rows)-room))
