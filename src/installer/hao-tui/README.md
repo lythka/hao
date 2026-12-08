@@ -35,6 +35,19 @@ go build -o hao-tui ./cmd/hao-tui && codesign -s - hao-tui
 `--accessible` (or `ACCESSIBLE=1`) asks huh's plain questions for screen readers. `HAO_THEME=id` picks a theme for one run, `HAO_REDUCED_MOTION=1` turns motion off, `HAO_DEMO_TICK=35ms` speeds the
 demo build up for recordings. The choice made in the app is kept in `~/Library/Application Support/hao/tui.json`.
 
+## The new app
+
+`tui`, `tui/dialog` and `cmd/hao-next` are the app that replaces `app`, `ui` and `cmd/hao-tui`: one model over one job of
+package `work`. DESIGN.md is its design. Until the engine is joined to it, `hao-next` runs it on a pretend Mac with a
+replayed run and touches nothing.
+
+```sh
+go run ./cmd/hao-next --speed 60                       # the app; the pretend Mac's password is hao
+go run ./cmd/hao-next --snapshot 156x41 --at 0.35      # one frame; --no-color, --press enter,enter, --fail-at make:oclp_hardware
+go run ./cmd/hao-next make disk4 --erase disk4 --model MacBookPro9,2 --password "" | cat
+go test ./tui -run Golden -update                      # write the golden files again, then read the difference
+```
+
 ## Layout
 
 | Package | What it holds |

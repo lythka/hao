@@ -46,7 +46,7 @@ The first layer (the drive) is at the bottom, the last (written and checked) on 
 | failed | ✗ | what it had, with the mark | what failed, why, what state things are in, what to do |
 | stopped | ! | what it had | stopped |
 
-Without colour the filled part is drawn with `█` and the rest with `─`; every state also has its mark and its word.
+Without colour the filled part is drawn with `█` and the rest with `·`; every state also has its mark and its word.
 
 ## States of the other screens
 
