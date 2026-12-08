@@ -117,9 +117,13 @@ func (m *UI) makeFacts(r *run) []tile {
 		took = span(r.board.At.Sub(r.board.Began))
 	}
 	drive := tile{"Drive", f.c.Drive.ID, driveName(f.c.Drive), ""}
+	ready := tile{"Installer", "ready", "on " + f.c.Drive.ID, on.Mark(engine.OK)}
+	if f.c.Drive.ID == "" { // a job shown without the questions before it
+		drive, ready.line = tile{"Drive", "the USB drive", "", ""}, ""
+	}
 	switch {
 	case r != nil && r.err == nil:
-		return []tile{{"Installer", "ready", "on " + f.c.Drive.ID, on.Mark(engine.OK)}, drive, {"Took", took, "from erase to written", ""}, release}
+		return []tile{ready, drive, {"Took", took, "from erase to written", ""}, release}
 	case r != nil && r.stopped():
 		return []tile{{"Installer", "stopped", "nothing more is done", on.Mark(engine.Warn)}, drive, {"Ran", took, "", ""}, release}
 	case r != nil:

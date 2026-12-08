@@ -4,8 +4,8 @@
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
   NetBoot              │   Installer                        Drive                            Ran                             Release                        
-                       │   failed                                                            10 min                          v0.0.1                         
-  Configure            │   ✗ what is done is kept            0.0 GB                                                          ✓ signed                       
+                       │   failed                           the USB drive                    10 min                          v0.0.1                         
+  Configure            │   ✗ what is done is kept                                                                            ✓ signed                       
   Update               │                                                                                                                                    
                        │ ✗ Intel drivers, tools, Recovery could not be made                                                                         10 min  
                        │                                                                                                                                    

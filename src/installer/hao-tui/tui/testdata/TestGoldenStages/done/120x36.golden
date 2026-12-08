@@ -4,8 +4,8 @@
 ▌ Make installer       │                                                                                                
   Images               │                                                                                                
   NetBoot              │   Installer               Drive                   Took                   Release               
-                       │   ready                                           10 min                 v0.0.1                
-  Configure            │   ✓ on                     0.0 GB                                        ✓ signed              
+                       │   ready                   the USB drive           10 min                 v0.0.1                
+  Configure            │   ✓                                                                      ✓ signed              
   Update               │                                                                                                
                        │ ✓ The USB installer is ready                                                           10 min  
                        │                                                                                                
