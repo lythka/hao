@@ -1,6 +1,4 @@
-# Metal framebuffer adapter made by src/shims/metal-framebuffer/metal-framebuffer (at 789a8c7d); the
-# same command gives these bytes with Xcode 27.2. Against f8ff3547 only the internal argument and variable names differ.
+# Metal framebuffer adapter made by src/build metal-framebuffer (Xcode 27.2). 2026-12-07: built with -O2, the same
+# source as the artifact before it (be8c1574, which the target reproduced byte for byte without the flag).
 # hash: release-files  (lock.py scope(): the published files plus the made-on-Mac ones, release-classes.json)
-# fe579412: lowering always uses the stack's own libLLVM (no METAL_FRAMEBUFFER_LLVM override); the same command at fe579412 gives
-# the same libmetal-framebuffer.dylib (artifact built at be8c1574, the same source before it was rebased).
-107a877df184c3ada696b58d34cc64a67a31cf61860453e3b97423db5375f7d1 store/artifacts/metal-framebuffer-26B131-20261117-be8c1574
+979cb93d2a1e5c62c17c0e4db2d60c74b32c84e13f0b0b792b09d98825a5088c store/artifacts/metal-framebuffer-20261207-d47930375698

@@ -11,7 +11,7 @@ _executable = None
 
 def build_native(output):
     command = ['xcrun', 'clang++', '-std=c++17', '-arch', 'x86_64',
-               '-mmacosx-version-min=13.0', '-fobjc-arc', '-Wall', '-Wextra', '-Werror',
+               '-mmacosx-version-min=13.0', '-O2', '-fobjc-arc', '-Wall', '-Wextra', '-Werror',
                '-framework', 'Foundation', str(HERE/'src/lower-cli.mm'),
                str(HERE/'src/lower.cpp'), '-o', str(output)]
     subprocess.run(command, check=True, capture_output=True)

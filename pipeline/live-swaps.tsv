@@ -312,3 +312,4 @@ c1120d147af02f182620b6eef497d1fcec57bee753673ed01a666cdfccfc66f4	/System/Volumes
 d9efd8411c6e95e0a9b09841803de2f36941d3a0ff5f0dd4444e6653540e6825	/usr/lib/hao/aot/87a6a7262df334c0a7bec9e840725f57.region	dropped: region of the development family 87A6A726 for sandboxed programs; the pinned region of the production family replaces it
 fbd9db4858c175c64ad4f656542d36f12d425834f6d3548bfb9c4e2a4f872d52	/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64*	recipe golden-gate-shared-cache-install
 e3f783abde8ed7bfd774e120a4d967d389c07566b0989309ff3d31943abb47fc	/usr/lib/hao/aot/7d8ca5b2e66332ca902a5235699daf6c.region	row swift_guest_region_26B131
+7831da34f499ee25f8e59be169748fa5da5b453acda9dbc97675eb78278d17ca	/usr/lib/libmetal-framebuffer.dylib	row metal_framebuffer
