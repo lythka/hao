@@ -389,7 +389,17 @@ func (p *imagesPage) about(m *UI, on *look, w, level int) (lines []string, acts,
 			return nil, -1, 0
 		}
 		lines = append([]string{""}, words("An image is macOS 27 already put together for one Mac. An installer or NetBoot that carries one installs in minutes.", w, on.s.Base)...)
-		return append(append(lines, ""), steps(on, []string{"Choose the Mac it is for", "Give it a name", "hao builds it and lists it here"}, min(w, prose))...), -1, 0
+		lines = append(append(lines, ""), steps(on, []string{"Choose the Mac it is for", "Give it a name", "hao builds it and lists it here"}, min(w, prose))...)
+		var macs [][]string
+		for _, c := range m.make.macs {
+			if c.Kind != "other" {
+				macs = append(macs, []string{c.Label, macNote(c)})
+			}
+		}
+		if len(macs) > 0 {
+			lines = append(append(lines, "", on.s.Muted.Render("It can be built for")), style.Grid(macs, w, on.s.Title.PaddingRight(2), on.s.Muted)...)
+		}
+		return lines, -1, 0
 	}
 	lines = []string{""}
 	if level < 2 {
