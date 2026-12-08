@@ -7,6 +7,14 @@ recipe's files (the recovery pack's overlay, which `installer-boot/prepare` inst
 the installer drive or fetches it from the NetBoot server for Install macOS Golden Gate (rec-reinstall), which is all
 the user sees; its messages go to `/private/var/log/hao-installer-session.log`, which `hao report` includes.
 
+The same tar holds two files for the USB installer itself, which `hao create-installer` writes (`tools/hao/src/stick.py`)
+and this recipe declares: `HaoLoading.efi`, the driver that says the installer is loading while OpenCore reads the
+Recovery (switched on by [rec-opencore](../rec-opencore/README.md)), and the drive's icon.
+
 ## Verify
 `python3.14 -I -B -m unittest discover -s patches/rec-installer-startup/tests` checks the declaration and that every
 member is in the pinned tar when the row is present.
+
+## Validation
+
+Host tests only: no hardware boot is recorded for this recipe yet.

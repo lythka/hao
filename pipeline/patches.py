@@ -1391,6 +1391,9 @@ def target_step_problems(d, p):
 STEP_READS = os.path.join(TOP, 'pipeline', 'step-reads.json')
 STEP_ORDER = {'oclp-hook': 0, 'post': 1}       # layer 7 (recipes) before layer 9 (posts), each in set order
 BEFORE_RECIPES_LAYERS = ('golden-system', 'golden-finalize', 'boot-and-esp', 'hardware')
+# What may install a "files" entry with "layer": those, and hao create-installer (tools/hao/src/stick.py) for the USB
+# installer's own partitions.
+FILE_LAYERS = BEFORE_RECIPES_LAYERS + ('create-installer',)
 
 
 def step_reads_allow_problems(allow):
@@ -1841,11 +1844,11 @@ def file_problems(d, p):
             layer = f.get('layer')
             if layer is not None:
                 o = f.get('origin') if isinstance(f.get('origin'), dict) else {}
-                if layer not in BEFORE_RECIPES_LAYERS or set(f) - {'path', 'origin', 'tree', 'install', 'layer'} or \
+                if layer not in FILE_LAYERS or set(f) - {'path', 'origin', 'tree', 'install', 'layer'} or \
                         set(o) - {'kind', 'name', 'row', 'note'} or not str(o.get('note', '')).strip():
                     bad.append('files: %s: "layer" (%s) says which layer before the recipes installs it; it goes with '
                                '{"path", "origin": {"kind", "row", "name", "note" (what it is for)}, "tree", "install"}'
-                               % (f.get('path'), ', '.join(BEFORE_RECIPES_LAYERS)))
+                               % (f.get('path'), ', '.join(FILE_LAYERS)))
                 elif 'row' in o and not row_known(o['row']):
                     bad.append('files: %s: origin row %s is no file under pipeline/inputs' % (f.get('path'), o['row']))
             src = f.get('source')

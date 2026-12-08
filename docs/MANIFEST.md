@@ -7,7 +7,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 
 ## 1. Installable
 
-63 patches: 63 installable, 0 undeclared (files not declared), 0 with a row missing.
+64 patches: 64 installable, 0 undeclared (files not declared), 0 with a row missing.
 
 | Patch | Digest | Status | Stage | Installable | Sets | Rows (sha256, artifact, source commit) |
 |---|---|---|---|---|---|---|
@@ -65,8 +65,9 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 | rec-brightness-keys | e14472267c9b | product | recovery | yes | dev-recovery, recovery | rec_brightkeys d87ba003 brightkeys (hao-patcher e593a6a9) |
 | rec-dev-ssh | 434ff118de33 | dev | recovery | yes | dev-recovery | test_host_key 474bf917 ssh_host_ed25519_key; test_authorized_key 8522212b mbp92_test.pub |
 | rec-display-ethernet | f4a5ded4f4c7 | product | recovery | yes | dev-recovery, recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
-| rec-installer-startup | 7e9c9a50994e | product | recovery | yes | dev-recovery, recovery | installer_boot 132f49bd installer-boot.tar (hao-patcher 8aeb7a95) |
+| rec-installer-startup | 3a208f0da080 | product | recovery | yes | dev-recovery, recovery | installer_boot 132f49bd installer-boot.tar (hao-patcher 8aeb7a95) |
 | rec-language-list | e2fe7a06d6b8 | product | recovery | yes | dev-recovery, recovery | rec_lcwrap f3122d83 lcwrap (hao-patcher e593a6a9); rec_lcfast 28dae2ac lcfast.dylib (hao-patcher e593a6a9) |
+| rec-opencore | 326022ff4c19 | product | recovery | yes | dev-recovery, recovery | - |
 | rec-power | 8c2404bf5d6f | product | recovery | yes | dev-recovery, recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | dev-recovery, recovery | - |
 | rec-python | 230342a9708d | product | recovery | yes | dev-recovery, recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
@@ -479,13 +480,18 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `EFI/OC/Kexts/AppleIntelFramebufferCapri.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
   - `EFI/OC/Kexts/AppleIntelHD4000Graphics.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
   - `EFI/OC/Kexts/AppleBCM5701Ethernet.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
-- **rec-installer-startup** 7e9c9a50994e
+- **rec-installer-startup** 3a208f0da080
   - `System/Library/CoreServices/hao-installer/session.sh`: from hao (row installer_boot)
   - `System/Library/LaunchAgents/org.hao.installer.plist`: from hao (row installer_boot)
+  - `EFI/OC/Drivers/HaoLoading.efi`: from hao (row installer_boot)
+  - `<ESP>/.VolumeIcon.icns`: from hao (row installer_boot)
 - **rec-language-list** e2fe7a06d6b8
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser`: from hao (row rec_lcwrap)
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser.real`: from Tahoe donor · Language Chooser
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib`: from hao (row rec_lcfast)
+- **rec-opencore** 326022ff4c19
+  - `EFI/OC/config.plist`: edited (17 edits) from OCLP · the target's OpenCore config.plist, as its image has it before hao-opencore
+  - `EFI/BOOT/BOOTX64.EFI`: from OCLP
 - **rec-power** 8c2404bf5d6f
   - `usr/local/ssdtools/power.sh`: from hao
   - `System/Library/LaunchDaemons/local.power.plist`: from hao

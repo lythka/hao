@@ -21,7 +21,7 @@ def entries(p):
         path, origin, inst = f['path'], f.get('origin'), f.get('install') or {}
         if 'edits' in f:
             continue                                   # the kernel collection, rebuilt by recovery.sh
-        if path.startswith('EFI/'):
+        if f.get('layer') or path.startswith('EFI/'):
             continue                                   # the installer's EFI partition (OpenCore adds the kexts), not the BaseSystem
         if f.get('tree') and origin.get('row') and not f.get('unpack'):   # a folder of a row, merged (ditto) at DEST
             rest.append(('tree', path, 'inputs/%s/%s' % (origin['row'], f.get('source') or ''), ''))

@@ -1,0 +1,256 @@
+{
+ "format": 1,
+ "path": "EFI/OC/config.plist",
+ "origin": {
+  "kind": "oclp",
+  "name": "the target's OpenCore config.plist, as its image has it before hao-opencore",
+  "note": "on the USB installer's EFI partition, or in EFI/BOOT of the NetBoot Recovery's disk image"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "unsigned-recovery",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.Security.DmgLoading"
+    ],
+    "value": "Any"
+   },
+   "reason": "OpenCore starts the Recovery although hao changed its disk image"
+  },
+  {
+   "id": "scan-policy",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.Security.ScanPolicy"
+    ],
+    "value": 2049
+   },
+   "reason": "OpenCore looks only at Basic Data partitions, where the Recovery is, so it never offers a system on the Mac's own disk"
+  },
+  {
+   "id": "bless-override",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.BlessOverride"
+    ],
+    "value": [
+     "\\com.apple.recovery.boot\\"
+    ]
+   },
+   "reason": "OpenCore finds the Recovery in its folder on the installer's partition"
+  },
+  {
+   "id": "no-firmware-entry",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.Boot.LauncherOption"
+    ],
+    "value": "Disabled"
+   },
+   "reason": "the installer adds no boot entry to the Mac's firmware"
+  },
+  {
+   "id": "show-the-recovery",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.Boot.HideAuxiliary"
+    ],
+    "value": false
+   },
+   "reason": "OpenCore counts a Recovery as auxiliary and would hide it"
+  },
+  {
+   "id": "no-boot-variable-routing",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "UEFI.Quirks.RequestBootVarRouting"
+    ],
+    "value": false
+   },
+   "reason": "the Mac's own startup disk choice stays as it is"
+  },
+  {
+   "id": "no-autopkg",
+   "kind": "op",
+   "op": "opencore.kernel-add",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "bundles": [
+     "AutoPkgInstaller.kext"
+    ],
+    "enabled": false,
+    "when": "the base has it"
+   },
+   "reason": "OCLP's installer of its own application does not run in hao's Recovery"
+  },
+  {
+   "id": "boot-args",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "NVRAM.Add.7C436110-AB2A-4BBB-A880-FE41995C9F82.boot-args"
+    ],
+    "value_from": "the base's arguments and amfi=0x80; on the generic installer also -lilubetaall"
+   },
+   "reason": "the Recovery's changed programs start (amfi=0x80), and Lilu's plug-ins load on the generic installer, whose window never draws without them"
+  },
+  {
+   "id": "generic-identity",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "PlatformInfo.Generic.SystemSerialNumber",
+     "PlatformInfo.Generic.MLB",
+     "PlatformInfo.Generic.SystemUUID",
+     "PlatformInfo.Generic.ROM"
+    ],
+    "value_from": "random values made for this USB installer, never a real Mac's",
+    "when": "generic installer with a blank identity"
+   },
+   "reason": "macOS needs a machine identity, and the tracked base has none"
+  },
+  {
+   "id": "no-vmm-spoof",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "NVRAM.Add.4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102.revpatch"
+    ],
+    "value_from": "the base's value without sbvmm",
+    "when": "the base has revpatch"
+   },
+   "reason": "RestrictEvents' sbvmm, for software updates of an installed system, has no use in the Recovery"
+  },
+  {
+   "id": "startup-progress",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "NVRAM.Add.4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14",
+     "NVRAM.Delete.4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14"
+    ],
+    "value_from": "the base's without IASInstallPhaseList, IASCurrentInstallPhase and, in Add, DefaultBackgroundColor"
+   },
+   "reason": "the Recovery shows one progress bar of its own (rec-progress-phase) and its own background, not what OCLP sets for an installed system's update"
+  },
+  {
+   "id": "even-progress-bar",
+   "kind": "op",
+   "op": "opencore.kernel-patch",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "identifier": "kernel",
+    "comment": "netrec: even boot progress bar (vc_progressmeter_task incr[])"
+   },
+   "reason": "the progress bar under the Apple logo moves evenly while the Recovery starts; only for the Recovery's Darwin 25 kernel (MinKernel 25.0.0, MaxKernel 25.99.99)",
+   "evidence": "the eight step sizes of vc_progressmeter_task (10271027 00200010 00088001 80014000) each become 65535"
+  },
+  {
+   "id": "picker",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.Boot.ShowPicker",
+     "Misc.Boot.Timeout"
+    ],
+    "value_from": "no picker with the startup files (HaoLoading.efi shows the message), else the picker for 5 s",
+    "when": "the USB installer (the NetBoot Recovery has no picker)"
+   },
+   "reason": "the Recovery starts by itself; without the startup files OpenCore's picker shows for 5 seconds, so the Mac never looks frozen"
+  },
+  {
+   "id": "loading-message",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.Boot.PickerMode",
+     "UEFI.Output.InitialMode",
+     "UEFI.Drivers"
+    ],
+    "value_from": "Builtin; Text; HaoLoading.efi added first",
+    "when": "the installer has its startup files (row installer_boot)"
+   },
+   "reason": "the Mac shows that the installer is loading while OpenCore reads the Recovery (HaoLoading.efi, first in the driver list); Escape still opens the built-in picker"
+  },
+  {
+   "id": "no-tools",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.Tools",
+     "UEFI.Drivers"
+    ],
+    "value_from": "each tool, and the ResetNvramEntry.efi driver, with Enabled false",
+    "when": "the USB installer (the NetBoot Recovery has no picker)"
+   },
+   "reason": "the Recovery is the only thing to start: OpenCore's tools and its NVRAM reset entry are off"
+  },
+  {
+   "id": "log",
+   "kind": "op",
+   "op": "opencore.set",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "keys": [
+     "Misc.Debug.Target"
+    ],
+    "value_from": "0, or 0x41 (a log file on the installer) when hao is asked for one",
+    "when": "the USB installer (the NetBoot Recovery has no picker)"
+   },
+   "reason": "no OpenCore log: writing it through the firmware lengthens the pause after EFI Boot"
+  },
+  {
+   "id": "recovery-kexts",
+   "kind": "op",
+   "op": "opencore.kernel-add",
+   "args": {
+    "tool": "tools/hao/src/stick.py",
+    "bundles": [
+     "the kexts of the recovery recipes' kexts.txt, in set order"
+    ],
+    "entry": {
+     "Arch": "x86_64",
+     "Enabled": true,
+     "MinKernel": "",
+     "MaxKernel": "",
+     "PlistPath": "Contents/Info.plist"
+    }
+   },
+   "reason": "the Recovery gets its display, sound, network and Bluetooth drivers from OpenCore, so its kernel collection is not rebuilt; each recipe (rec-display-ethernet, rec-audio, rec-wifi, rec-bluetooth-input) declares its kexts"
+  }
+ ],
+ "sign": null
+}
