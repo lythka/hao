@@ -1,3 +1,2 @@
-# src/build witness-template: where the linked witness runtime (runtime.o 69fdde3f, provider header v3, base bias)
-# holds code and data addresses. Was ca9c8dd9.
+# src/build witness-template: where the linked witness runtime (runtime.o 69fdde3f) holds code and data addresses
 83ad5ba83abdbb44a8209c6fadc0ddca10f2d1838e5c52381f860c25de19d87f store/artifacts/witness-template-20261208-a724f05c264a/witness-template.json

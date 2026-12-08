@@ -1,0 +1,3 @@
+# That partition's native replay in a Mac Catalyst process against the stock 26B131 cache 262FA161 on an
+# x86_64 Mac, run to the end (REPLAY_CONTINUE).
+8a3faeb9d23cbc0a3b8204b3bcfa1047e3484a31a1c8b32c844474ce9ac1c88e store/artifacts/swift-catalog-inputs-26B131-20261208b/replay-maccatalyst.jsonl

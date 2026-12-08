@@ -1,4 +1,4 @@
 # The Swift metadata catalog make metadata-expand wrote for the 26B131 cache: the 11-20 expansion (a03c51e1's
 # catalog 722085c0, retained byte for byte) plus the census requests (swift_catalog_census_requests), constructed
 # natively (swift_catalog_census_capture). src/build cache-builder filters it into swift_metadata_catalog.
-d51188cdade5fa3060da1de47f272433d6f0b22a1eda791f44871ac6e9cf7e9f store/artifacts/swift-catalog-inputs-26B131-20261207d-closure1/expanded-catalog.json
+58c513042d1dc49f05dd77b3f8f3121ca22b94bc0966c63ae7bfbaab59154e8d store/artifacts/swift-catalog-inputs-26B131-20261208b/expanded-catalog.json

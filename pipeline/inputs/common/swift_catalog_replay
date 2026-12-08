@@ -1,3 +1,3 @@
 # That layout's native replay against the stock 26B131 cache 262FA161 on an x86_64 Mac, run to the end
 # (REPLAY_CONTINUE); make swift-filter drops its identity failures and everything that refers to them.
-3daa3cf6d70ee87e23be73096f34413104c4df0c931e3876b9828bff66797f90 store/artifacts/swift-catalog-inputs-26B131-20261207d-closure1/replay.jsonl
+e3e3a1230e682473d922eff2c31a7e211f259ed583eeafee7a6eae71c8fc180f store/artifacts/swift-catalog-inputs-26B131-20261208b/replay.jsonl

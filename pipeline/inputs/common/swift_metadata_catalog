@@ -1,4 +1,3 @@
-# src/build cache-builder makes these bytes again (swift-catalog.bin, CATALOG-FORMAT.md: the deterministic binary
-# form of the JSON catalog make swift-filter makes from the rows swift_catalog_expanded, swift_catalog_allocation
-# and swift_catalog_replay; that JSON, c96b1fca as gzip, stays a private build output)
-5bcb70e49290b5d945c2c3fbc2a8047dc7e23cbbbe681a6260145ac5f9caf39b store/artifacts/cache-builder-20261207-a583303f7b5e/swift-catalog.bin
+# src/build cache-builder makes these bytes again (swift-catalog.bin, the binary form of the JSON catalog
+# make swift-filter makes from the rows swift_catalog_expanded, swift_catalog_allocation and swift_catalog_replay)
+40da1057d38d39ea59ae1d07730ef8e54361d2bd0d837c144cf0fd248ed0fdd1 store/artifacts/cache-builder-20261208-4a9ae396dc4b/swift-catalog.bin
