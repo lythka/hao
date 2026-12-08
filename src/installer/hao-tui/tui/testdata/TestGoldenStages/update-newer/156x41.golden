@@ -6,33 +6,33 @@
   NetBoot              │   ✓ signed                                    verify it below                            ! ready to update                         
                        │                                                                                                                                    
   Configure            │                                                                                                                                    
-▌ Update               │   This release                                                                What v0.0.1 is made of                               
+▌ Update               │   This release                                                                The image for MacBookPro9,2     41.4 GB, to scale    
                        │                                                                                                                                    
-                       │     This release                                                  v0.0.1      Release   v0.0.1                                     
-                       │     what it is made of, proven on and its notes                               macOS     macOS 27.2.1 (26B131)                      
+                       │     This release                                                  v0.0.1          Three quarters is Golden Gate itself. The        
+                       │     what it is made of, proven on and its notes                                   kernel that starts it all is 21 MB.              
                        │                                                                                                                                    
-                       │   ▌ Newer release                                                 v0.0.2                                                           
-                       │     a release published after this one                                                                                             
+                       │   ▌ Newer release                                                 v0.0.2           First-start caches                   1.2 GB     
+                       │     a release published after this one                                             Programs, apps and data             23.8 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │     Verify the release                                                            █████████████████████████████████████████████    
+                       │     every file against its sha256, and the signature                              █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │     Make a report for an issue                                                    █████████████████████████████████████████████    
+                       │     a text file without names or serial numbers                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │     Licences                                                                      █████████████████████████████████████████████    
+                       │     of the software hao is made of                                                 hao-runtime                          3.9 GB     
+                       │                                                                                    Intel frameworks                     7.4 GB     
+                       │   Release    v0.0.2                                                               █████████████████████████████████████████████    
+                       │   Download   12 MB                                                                █████████████████████████████████████████████    
+                       │                                                                                    Intel drivers                        3.1 GB     
+                       │                                                                                   ██████████████████████████████████████ ██ ███    
+                       │                                                                                   Graphics, kernel and OpenCore          526 MB    
+                       │                                                                                    Recovery                             1.5 GB     
                        │                                                                                                                                    
-                       │     Verify the release                                                                                                             
-                       │     every file against its sha256, and the signature                                                                               
-                       │                                                                                                                                    
-                       │     Make a report for an issue                                                                                                     
-                       │     a text file without names or serial numbers                                                                                    
-                       │                                                                                                                                    
-                       │     Licences                                                                                                                       
-                       │     of the software hao is made of                                                                                                 
-                       │                                                                                                                                    
-                       │   Release    v0.0.2                                                                                                                
-                       │   Download   12 MB                                                                                                                 
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+                       │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    

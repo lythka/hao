@@ -243,22 +243,25 @@ func (p *picker) view(s style.Styles, w, h int, focused bool) []string {
 	return strings.Split(l.View(), "\n")[:h]
 }
 
-// fitted is the list and LINES under it in a panel's H rows (0: all of them): the lines go first when there is no room,
-// then the line under each row, so every row stays on the screen.
+// fitted is the list and LINES under it in a panel's H rows (0: all of them): the line under each row goes first when
+// there is no room, then LINES, which say more about the chosen row; every row stays on the screen.
 // STRIDE is the rows each of them takes, as drawn.
 func (p *picker) fitted(s style.Styles, w, h int, focused bool, lines []string) (out []string, stride int) {
 	room := h - 4 // the panel's edges, its title and a blank row
 	if h <= 0 || p.rowsH()+1+len(lines) <= room {
 		return append(append(p.view(s, w, 0, focused), ""), lines...), p.stride()
 	}
-	if p.rowsH() <= room {
-		return p.view(s, w, 0, focused), p.stride()
-	}
 	q := *p
 	q.rows = make([]choice, len(p.rows))
 	for i, r := range p.rows {
 		r.about = ""
 		q.rows[i] = r
+	}
+	switch {
+	case len(lines) > 0 && len(q.rows)+1+len(lines) <= room:
+		return append(append(q.view(s, w, 0, focused), ""), lines...), 1
+	case p.rowsH() <= room:
+		return p.view(s, w, 0, focused), p.stride()
 	}
 	return q.view(s, w, min(room, len(q.rows)), focused), 1
 }

@@ -1,20 +1,20 @@
  hao   Make installer   Images   NetBoot   Configure   Update            v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                                                                                 
-    Cable                                  Installs                             
-    Ethernet                               the installation files               
-    ✓ connected                            built on the MacBook Pro             
-                                                                                
-                                                                                
     What it installs                                                            
                                                                                 
     ▌ The installation files                                     built there    
+      the MacBook Pro builds macOS 27 from them                                 
+                                                                                
       one                                                            39.2 GB    
+      an image: macOS 27 already put together for MacBookPro9,2                 
                                                                                 
-                                                                                
-                                                                                
-                                                                                
-                                                                                
+    How it goes                                                                 
+    1. Connect the two Macs with an Ethernet cable.                             
+    2. Press enter here and give your password.                                 
+    3. Restart the MacBook Pro and hold N until a globe appears.                
+    4. Compare the six digits on both Macs.                                     
+    5. Choose the disk on the MacBook Pro.                                      
                                                                                 
                                                                                 
                                                                                 
