@@ -24,6 +24,17 @@ FAMILY = {'generic-value': 1, 'generic-class': 1, 'protocol-witness': 2, 'metaty
 # Parameter packs (hao-runtime docs/swift-metadata.md, "Parameter packs"): answer no lookup, so they need no key depending on the app; an entry holding
 # one is graph version 3.
 PACKS = {'metadata-pack', 'witness-pack'}
+
+
+def pack_outside_generic(row, records):
+    """Does a record that is neither generic metadata nor a pack name a parameter pack (an owned pack record or a pack
+    count in its key or pointers)? The runtime admits pack arguments only in a generic record's key, laid out by its
+    signature (hao-runtime swmd_pack.c hao_swmd_pack_free): any other record naming one makes the whole entry invalid."""
+    if FAMILY.get(row['record_kind']) in (1, 4):
+        return False
+    refs = row['key'] + [p['ref'] for p in row['pointers']]
+    return any('count' in r or ('owned' in r and r['owned'] in records and records[r['owned']]['record_kind'] in PACKS)
+               for r in refs)
 # include/hao/swmd_graph.h reference kinds
 GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR, COUNT = 2, 3, 4, 5, 6, 7, 8, 9
 # include/hao/swmd_graph.h entry features (the header word after the relocation count; 0 before features existed),
@@ -47,6 +58,8 @@ REASONS = {
     'unnamed cache object': 'a reference to an object of the capture\'s cache that no native catalog row names',
     'catalog record not installed': 'a native catalog record this family does not install',
     'pack not named': 'a parameter pack no carried record names',
+    'pack outside generic metadata': 'a witness table or other non-generic record keyed by or pointing to a '
+                                     'parameter pack (the runtime admits packs only in generic metadata keys)',
     'dependent': 'it owns a record that is left out',
 }
 
@@ -126,6 +139,8 @@ def left_out_report(records, selected, own_guest, guest_key, installed, packs, c
             root = 'classes off'
         elif kind not in PACKS and not guest_key(rid):
             root = 'native key'
+        elif pack_outside_generic(row, records):
+            root = 'pack outside generic metadata'
         if root:
             return root, [item(('record', rid), record_identity(row, root))]
         reasons, found = [], []
@@ -256,6 +271,8 @@ def entry(catalog, decode, base, installed, packs=False, classes=False, native_c
         if row['record_kind'] not in PACKS and not guest_key(key):
             return False
         if row['record_kind'] == 'generic-class' and not classes:
+            return False
+        if pack_outside_generic(row, records):
             return False
         # An owned reference with an addend (a class record's metaclass chained into its superclass record) has no
         # graph form: the runtime's object references name an object's address point only.

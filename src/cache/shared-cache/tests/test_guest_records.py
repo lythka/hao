@@ -222,6 +222,25 @@ class GuestRecordTests(unittest.TestCase):
         none, _, report = self.build(catalog(pack, tup, unused), packs=False)
         self.assertEqual((none, report['selected']), (None, 0))
 
+    def test_a_witness_table_naming_a_pack_is_left_out_with_what_owns_it(self):
+        # The runtime admits pack arguments only in a generic record's key (hao-runtime swmd_pack.c
+        # hao_swmd_pack_free): a witness table keyed by a witness-table pack (a conditional conformance over a
+        # parameter pack) would make the whole entry invalid. It and what owns it are left out; the rest is carried.
+        allocator = dict(IMAGE, executable=True)
+        pack = record('p', 'witness-pack', [allocator, GUEST], [dict(offset=8, ref=GUEST)],
+                      data=struct.pack('<2Q', 1, 0))
+        pack.update(metadata_offset=0, type_arguments=0)
+        table = record('w', 'protocol-witness', [dict(GUEST, offset=0x300), dict(owned='p')],
+                       [dict(offset=8, ref=dict(owned='p'))])
+        owner = record('o', 'generic-value', [dict(GUEST, offset=0x400), GUEST], [dict(offset=8, ref=dict(owned='w'))])
+        counted = record('c', 'protocol-witness', [dict(GUEST, offset=0x500), dict(count=1)])
+        fine = record('f', 'generic-value', [IMAGE, GUEST])
+        blob, _, report = self.build(catalog(pack, table, owner, counted, fine))
+        self.assertEqual(report['selected'], 1)                             # only the plain generic record
+        self.assertEqual(report['left_out_by_reason'].get('pack outside generic metadata'), 2)
+        self.assertEqual(report['left_out_by_reason'].get('dependent'), 1)
+        self.assertIsNotNone(blob)
+
     def test_pack_exporters_follow_the_argument_layout(self):
         from dyld_rebuild.swift_abi import export
         reference = lambda p, executable=False: dict(owned=p) if p & 1 else dict(at=p, executable=executable)
