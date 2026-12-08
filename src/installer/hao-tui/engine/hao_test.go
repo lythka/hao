@@ -47,14 +47,14 @@ func TestEthernetOnTheDemoMac(t *testing.T) {
 	}
 }
 
-// What a release downloads leaves out the files read in place (Apple's restore image, the Tahoe installer).
-func TestOriginBytesLeaveOutStreamedFiles(t *testing.T) {
+// Apple's restore image and the Tahoe installer are downloaded whole and counted like every other file.
+func TestOriginBytes(t *testing.T) {
 	r := &Release{Downloads: []Download{
-		{Row: "ipsw_27_0", Size: 25 * GB, Stream: true}, {Row: "installer", Size: 18 * GB, Stream: true},
+		{Row: "ipsw_27_0", Size: 25 * GB}, {Row: "installer", Size: 18 * GB},
 		{Row: "kdk", Size: GB}, {Row: "psp_2.0.5", Size: GB / 2},
 	}}
 	b := OriginBytes(r)
-	if b[OriginGoldenGate] != 0 || b[OriginTahoe] != GB || b[OriginOCLP] != GB/2 || len(Streamed(r)) != 2 {
-		t.Fatalf("%v, streamed %d", b, len(Streamed(r)))
+	if b[OriginGoldenGate] != 25*GB || b[OriginTahoe] != 19*GB || b[OriginOCLP] != GB/2 {
+		t.Fatalf("%v", b)
 	}
 }

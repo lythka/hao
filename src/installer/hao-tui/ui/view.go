@@ -210,7 +210,7 @@ func (m *Model) driveRows(w, h int) []string {
 }
 
 // sources is the release's downloads by source, as a bar of cells in the sources' colours and its legend: what the
-// installer fetches (files read in place are not counted).
+// installer fetches.
 func (m *Model) sources(w int) []string {
 	o := m.s.OnSurface()
 	b := engine.OriginBytes(m.o.Release)
@@ -245,14 +245,6 @@ func (m *Model) sources(w int) []string {
 		}
 	}
 	out = append(out, style.Grid(legend, w, lipgloss.NewStyle().Width(16), o.Muted)...)
-	if st := engine.Streamed(m.o.Release); len(st) > 0 {
-		var names []string
-		for _, d := range st {
-			names = append(names, d.Name)
-		}
-		out = append(out, "", lipgloss.NewStyle().Foreground(m.origin(0)).Background(lipgloss.Color(m.s.Tokens.Surface)).Render("■ ")+
-			o.Muted.Width(w-2).Render("Read in place, only the parts the build needs: "+strings.Join(names, ", ")))
-	}
 	return out
 }
 

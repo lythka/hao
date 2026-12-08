@@ -25,7 +25,7 @@ from pathlib import Path
 DEVELOPER = ('HAO_LAUNCHER', 'HAO_LOGS', 'HAO_RECORD', 'HAO_ANYWHERE', 'HAO_STICK', 'HAO_DISK_FLOOR_GB',
              'HAO_NO_RICH', 'HAO_PALETTE', 'HAO_SSDINSTALL', 'HAO_FL')
 # kept through a root run (never in DEVELOPER): they only choose where the pinned downloads come from, and every byte
-# from the mirror is checked against the release's size and sha256 (tools/acquire, pipeline/unpack/ranged.py), so a
+# from the mirror is checked against the release's size and sha256 (tools/acquire), so a
 # root create-installer does not quietly go to the origin instead
 KEPT = ('HAO_MIRROR', 'HAO_MIRROR_STRICT')
 SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'

@@ -12,10 +12,9 @@ import stick  # noqa: E402
 GB = 10 ** 9
 RELEASE = {'downloads': [
     {'row': 'kdk', 'size': int(1.2 * GB), 'sha256': 'a' * 64},
-    {'row': 'ipsw_27_0', 'size': 25 * GB, 'sha256': 'b' * 64, 'stream': 'ipsw',
-     'pins': {'images': {'filesystem': {'size': 14 * GB}, 'rosetta': {'size': int(6.5 * GB)},
-                         'os': {'size': int(2.9 * GB)}}}},
-    {'row': 'installer', 'size': 18 * GB, 'sha256': 'c' * 64, 'stream': 'installer'}],
+    {'row': 'ipsw_27_0', 'size': 25 * GB, 'sha256': 'b' * 64},
+    {'row': 'installer', 'size': 18 * GB, 'sha256': 'c' * 64}],
+    'made_on_mac': [{'row': 'golden_gate_userspace', 'size': int(23.4 * GB)}],
     'assets': [{'row': 'x', 'size': int(0.5 * GB), 'sha256': 'd' * 64}]}
 
 
@@ -54,18 +53,22 @@ class Plan(unittest.TestCase):
         self.assertTrue(any('On the target' in line for line in space.lines(rebuilt)))
         self.assertFalse(any('On the target' in line for line in space.lines(stock)))
 
-    def test_streamed_downloads_are_not_stored_and_the_images_go_to_the_drive(self):
+    def test_apples_files_are_stored_whole_and_the_images_go_to_the_drive(self):
         p = space.plan(RELEASE)
-        self.assertAlmostEqual(p['download'], 1.7, places=1)          # the IPSW and the installer are not fetched
+        self.assertAlmostEqual(p['download'], 44.7, places=1)         # the IPSW and the installer too
         self.assertAlmostEqual(p['stages'][2][2], 23.4, places=1)       # images on the drive, not on this Mac
-        self.assertLess(p['mac_peak'], 25)
+        m = space.load()['measured']
+        self.assertAlmostEqual(p['mac_peak'], 44.7 + m['place_unpack_gb'] + m['made_small_gb'] + m['donor_tree_gb'] +
+                               m['donor_rows_gb'] + m['donor_scratch_gb'] + m['scratch_gb'], places=6)
+        older = dict(RELEASE, made_on_mac=[{'row': 'golden_gate_userspace'}])     # no size: the 26B131 images
+        self.assertAlmostEqual(space.plan(older)['stages'][2][2], space.load()['images_gb'])
         self.assertEqual(space.drive_size_gb(p), 64)          # never below what create-installer accepts
         self.assertIn('(a 64 GB drive or larger)', space.lines(p)[-1])
 
     def test_refusals(self):
         p = space.plan(RELEASE)
         self.assertEqual(space.problems(p, 100 * GB, 64 * GB), [])
-        self.assertIn('this Mac has', space.problems(p, 10 * GB)[0])
+        self.assertIn('this Mac has', space.problems(p, 60 * GB)[0])
         self.assertIn('USB drive holds', space.problems(p, 100 * GB, 16 * GB)[0])
 
     def test_already_downloaded_files_are_not_fetched_again(self):
@@ -74,13 +77,13 @@ class Plan(unittest.TestCase):
             size = next(x['size'] for x in RELEASE['downloads'] + RELEASE.get('assets', []) if x['sha256'] == 'a' * 64)
             with open(Path(d) / 'sha256' / ('a' * 64), 'wb') as f:
                 f.truncate(size)                                   # held at its pinned size
-            self.assertAlmostEqual(space.plan(RELEASE, d)['download'], 0.5, places=1)
+            self.assertAlmostEqual(space.plan(RELEASE, d)['download'], 43.5, places=1)
             (Path(d) / 'sha256' / ('a' * 64)).write_bytes(b'')     # a wrong size is not held
-            self.assertGreater(space.plan(RELEASE, d)['download'], 0.5)
+            self.assertGreater(space.plan(RELEASE, d)['download'], 43.5)
 
     def test_a_missing_bundle_member_needs_the_bundle_once(self):
         # 12-03: the plan said "nothing" with one small member missing; the run then needed the 150 MB bundle
-        rel = {'downloads': [{'sha256': 'd' * 64, 'size': 10, 'stream': True}],
+        rel = {'downloads': [],
                'bundle': {'file': 'hao-v1.tar', 'sha256': 'b' * 64, 'size': 150 * 10 ** 6},
                'assets': [{'file': 'm1', 'sha256': '1' * 64, 'size': 5, 'bundle': 'hao-v1.tar'},
                           {'file': 'm2', 'sha256': '2' * 64, 'size': 5, 'bundle': 'hao-v1.tar'},
@@ -90,7 +93,7 @@ class Plan(unittest.TestCase):
             self.assertEqual(space.to_fetch(rel, d), (1, 150 * 10 ** 6))      # the bundle, not its members
             for sha, size in (('1' * 64, 5), ('2' * 64, 5)):
                 (Path(d) / 'sha256' / sha).write_bytes(b'x' * size)
-            self.assertEqual(space.to_fetch(rel, d), (0, 0))                  # streamed and bootstrap never counted
+            self.assertEqual(space.to_fetch(rel, d), (0, 0))                  # the bootstrap is never counted
             self.assertEqual(space.plan(rel, d)['download_files'], 0)
 
 

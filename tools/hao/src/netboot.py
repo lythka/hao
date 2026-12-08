@@ -20,8 +20,7 @@ this Mac, and then serves one install:
                                    -> the download cache, every file the release pins downloaded first by
                                    installer.download (the step create-installer runs): the installer sets
                                    HAO_MIRROR=http://SERVER:PORT/files/mirror and checks each file by its sha256, so
-                                   a direct cable, which has no internet, is enough. A row the release streams (read
-                                   by range, never downloaded) still comes from the internet.
+                                   a direct cable, which has no internet, is enough.
 
 The server is src/installer/netboot/netboot-server.py, run in the foreground as root (DHCP, TFTP and BPF need it)
 for this one install: --once stops it when the MacBook Pro reports a verified install; Ctrl-C stops it sooner. It is

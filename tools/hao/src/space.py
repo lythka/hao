@@ -1,10 +1,10 @@
 """The disk space making the USB installer needs, stage by stage (`hao create-installer --plan`; owner, 2026-11-16:
 "figure out what the minimum required space at any given time is").
 
-At each stage, what must exist on this Mac and on the USB drive: the downloads and our assets (sizes from release.json),
-the IPSW's disk images, streamed straight onto the drive (release.json's IPSW pins), and the rows made on this Mac
-(sizes measured, tools/hao/data/space-plan.json). The IPSW and the installer are read by range, never stored. Each
-work tree is deleted once the rows made from it check. The peak is the largest stage; create-installer refuses before
+At each stage, what must exist on this Mac and on the USB drive: the downloads and our assets (sizes from release.json;
+Apple's IPSW and installer, whole, are most of them), the IPSW's disk images, written straight onto the drive (the sizes
+release.json gives their rows), and the rows made on this Mac (sizes measured, tools/hao/data/space-plan.json).
+Each work tree is deleted once the rows made from it check. The peak is the largest stage; create-installer refuses before
 writing anything when this Mac's free space or the drive is smaller.
 """
 import json
@@ -19,8 +19,8 @@ def load():
 
 
 def to_fetch(release, cache=None):
-    """(files, bytes) still to download for RELEASE into CACHE, as acquire fetches them: each download that is not
-    streamed and each asset but the bootstrap, present when CACHE/sha256/SHA256 holds it at its pinned size; an asset
+    """(files, bytes) still to download for RELEASE into CACHE, as acquire fetches them: each download and each
+    asset but the bootstrap, present when CACHE/sha256/SHA256 holds it at its pinned size; an asset
     that comes out of the release's bundle needs the whole bundle once (12-03: a dry run said "nothing" while one
     member was missing, and the real run then needed the 150 MB bundle)."""
     def here(x):
@@ -28,8 +28,7 @@ def to_fetch(release, cache=None):
         return bool(p) and p.is_file() and p.stat().st_size == x.get('size')
     bundle = release.get('bundle') or {}
     files, size, need_bundle = 0, 0, False
-    for x in [x for x in release.get('downloads', []) if not x.get('stream')] + \
-            [a for a in release.get('assets', []) if a.get('role') != 'bootstrap']:
+    for x in release.get('downloads', []) + [a for a in release.get('assets', []) if a.get('role') != 'bootstrap']:
         if here(x):
             continue
         if x.get('bundle') and x.get('bundle') == bundle.get('file'):
@@ -41,37 +40,40 @@ def to_fetch(release, cache=None):
     return files, size
 
 
+IMAGES = ('golden_gate_userspace', 'golden_gate_basesystem')       # the rows that are the IPSW's disk images
+
+
+def images_gb(release, data):
+    """The IPSW's disk images, as RELEASE gives their rows' sizes; a release that does not: the 26B131 images. With
+    BaseSystem, which stays on this Mac, the drive's peak is the 56 GB that was measured (plan(), the kit stage)."""
+    return sum(x.get('size') or 0 for x in release.get('made_on_mac', [])
+               if isinstance(x, dict) and x.get('row') in IMAGES) / GB or data['images_gb']
+
+
 def plan(release, cache=None, data=None):
-    """{'stages': [(name, mac GB, drive GB, what)], 'mac_peak', 'drive_need', 'download', 'read_by_range'}."""
+    """{'stages': [(name, mac GB, drive GB, what)], 'mac_peak', 'drive_need', 'download'}."""
     d = data or load()
     m = d['measured']
-    downloads = [x for x in release.get('downloads', []) if not x.get('stream')]
-    streamed = [x for x in release.get('downloads', []) if x.get('stream')]
-    assets = release.get('assets', [])
 
     fetch_files, fetch_bytes = to_fetch(release, cache)
     fetched = fetch_bytes / GB
-    kept = sum(x['size'] for x in downloads + assets) / GB
-    images = 0.0
-    for x in streamed:
-        images += sum(i['size'] for i in (x.get('pins') or {}).get('images', {}).values()) / GB
-    images = images or 23.7                      # a release without IPSW pins: the 26B131 images
-    read = m['ipsw_read_gb'] + m['installer_read_gb'] if streamed else 0.0
+    kept = sum(x['size'] for x in release.get('downloads', []) + release.get('assets', [])) / GB
+    images = images_gb(release, d)
     stages = []
     mac = kept
-    stages.append(('download', mac, 0.0, 'Apple\'s small files, OCLP, OpenCore, Python, our assets (%.1f GB to fetch)'
+    stages.append(('download', mac, 0.0, 'Apple\'s IPSW and installer, OCLP, OpenCore, Python, our assets (%.1f GB to fetch)'
                    % fetched))
     mac += m['place_unpack_gb']
     stages.append(('place', mac, 0.0, 'our assets unpacked where the rows read them; the rest APFS clones'))
     drive = images
-    stages.append(('userspace', mac + m['scratch_gb'], drive, 'the IPSW\'s System, Rosetta and cryptex images; each '
-                   'encrypted one is checked on the drive, then decrypted onto it'))
+    stages.append(('userspace', mac + m['scratch_gb'], drive, 'the IPSW\'s System, Rosetta and cryptex images, '
+                   'decrypted straight onto the drive'))
     mac += m['made_small_gb']
     stages.append(('IPSW rows', mac + m['metallib_work_gb'], drive, 'kernel, Metal libraries (from the images on the '
                    'drive), OCLP hardware, Python packages'))
     stages.append(('donors', mac + m['donor_tree_gb'] + m['donor_rows_gb'] + m['donor_scratch_gb'] + m['scratch_gb'],
                    drive,
-                   'one x86_64 pass over the installer, read by range; its tree is deleted after'))
+                   'one x86_64 pass over the installer; its tree is deleted after'))
     mac += m['donor_rows_gb']
     # pipeline/stages/inputs.sh stages a row on the drive (KIT_ON_DRIVE) as a checked copy beside it (lock.py stage:
     # cp -c). HAO is Mac OS Extended, which has no clones: cp copies, so the images are on the drive twice until the
@@ -88,7 +90,8 @@ def plan(release, cache=None, data=None):
     stages.append(('after', mac, drive, 'the staged kit removed from this Mac (--keep-kit keeps it); downloads and '
                    'made rows kept for the next run'))
     return dict(stages=stages, mac_peak=max(s[1] for s in stages), drive_need=max(s[2] for s in stages),
-                download=fetched, download_files=fetch_files, download_bytes=fetch_bytes, read_by_range=read, margin=d['margin_gb'], drive_fraction=d['drive_free_fraction'],
+                download=fetched, download_files=fetch_files, download_bytes=fetch_bytes, margin=d['margin_gb'],
+                drive_fraction=d['drive_free_fraction'],
                 install_cache_rebuild=bool(release.get('install_cache_rebuild')))
 
 
@@ -142,7 +145,7 @@ def build_drive(release=None, image_bytes=None, cache_rebuild=CACHE_REBUILD, dat
         installer = plan(release, data=d)['drive_need']
     else:
         m = d['measured']
-        installer = 23.7 + m['kit_rest_drive_gb'] + m['hao_folder_gb'] + d['boot_partition_gb']
+        installer = d['images_gb'] + m['kit_rest_drive_gb'] + m['hao_folder_gb'] + d['boot_partition_gb']
     parts = [('installer', installer, 'OpenCore, the Recovery, hao and the kit, as on the USB installer'),
              ('efi', b['efi_gb'], 'the EFI partition every GPT disk has'),
              ('image', image, 'the macOS 27 image built on the drive' + (', with room to rebuild the shared cache in it'
@@ -185,8 +188,8 @@ def lines(p):
     for name, mac, drive, what in p['stages']:
         out.append('%-10s %6.1f GB %5.1f GB  %s' % (name, mac, drive, what))
     out.append('peak: %.1f GB on this Mac (plus a %.0f GB margin), %.1f GB on the USB drive (a %d GB drive or larger); '
-               '%.1f GB downloaded, %.1f GB read by range from Apple\'s IPSW and installer'
-               % (p['mac_peak'], p['margin'], p['drive_need'], drive_size_gb(p), p['download'], p['read_by_range']))
+               '%.1f GB to download'
+               % (p['mac_peak'], p['margin'], p['drive_need'], drive_size_gb(p), p['download']))
     if p.get('install_cache_rebuild'):
         out.append('On the target during install: shared-cache rebuild needs 55 GB free scratch space; '
                    'this can take several hours on the target Mac.')

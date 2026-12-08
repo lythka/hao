@@ -9,15 +9,10 @@ build checks it (lock.py: its sha256). A row already in place and matching is le
 read-only (never written) and detached again. The first producer that fails, or row that does not check after it,
 stops the run. Exit 0 when every row checks; 1 names the rows that do not.
 
-A download the release marks "stream" (the IPSW, the installer) is not in the store: its producer reads only the
-members it needs from its URL, each checked against the release's pins (pipeline/unpack/ranged.py); a local row
-file is used instead when it is there and has the row's sha256: a private snapshot of it is checked and read, and
-the release's pins still apply to it. With HAO_MIRROR
-set, the producers read a streamed download from the local mirror by the whole file's sha256 (the IPSW's from its
-pins' "ipsw_sha256", the installer's from --installer-sha256; pipeline/unpack/ranged.py). --userspace-on DIR writes
-golden_gate_userspace's 23 GB of disk images into DIR (the USB drive) and links the row's artifact folder to it. The
-Tahoe donors are made in one x86_64 pass, and
-each work tree is deleted as soon as the rows made from it check (--keep keeps them).
+Every input a producer reads, Apple's IPSW and installer too, is a private snapshot of its row's file, checked by its
+whole sha256 (Run.input). --userspace-on DIR writes golden_gate_userspace's 23 GB of disk images into DIR (the USB
+drive) and links the row's artifact folder to it. The Tahoe donors are made in one x86_64 pass, and each work tree is
+deleted as soon as the rows made from it check (--keep keeps them).
 """
 import argparse, contextlib, hashlib, json, os, runpy, shutil, stat, subprocess, sys, tarfile, tempfile, time, zlib
 from pathlib import Path
@@ -76,35 +71,6 @@ class Run:
         self.runtime_tool = runtime_tool
         self.mounts, self.private, self.inputs = {}, [], {}
         self.cache = None       # the download cache (--cache), for archive_tool
-
-    def stream(self, row):
-        """(source, extra arguments) for a download row: a private snapshot of its local file (snapshot()) when it is
-        in place and has the row's sha256, else (a release download marked "stream") its URL. The release's member
-        pins, written to a private_folder(), are passed for either whenever the release has them."""
-        entry = next((d for d in self.release.get('downloads', []) if d['row'] == row), None)
-        try:
-            local = path(self.fs, row)
-        except Failed:
-            local = None
-        extra = []
-        if entry and entry.get('pins'):
-            pins = self.private_folder() / ('%s-pins.json' % row)     # never through a name a link may move
-            pins.write_text(json.dumps(entry['pins']))
-            extra = ['--pins', pins]
-        if local is not None and local.exists():
-            want = lock.rows(str(find(self.fs, row)))[row][0]
-            if want != '-' and self.dry:
-                return local, extra
-            if want != '-' and local.is_file():
-                try:
-                    return self.snapshot(local, want), extra
-                except Failed as e:
-                    print('  %s: %s; not used' % (row, e), flush=True)
-            else:
-                print('  %s: %s has no sha256 in its row; not used' % (row, local), flush=True)
-        if extra and entry.get('stream'):
-            return entry['url'], extra
-        raise Failed('no checked input for row %s' % row)
 
     def private_folder(self, near=None):
         """A new folder of this user's for checked copies, in NEAR (the drive the source is on, so files clone), the
@@ -471,7 +437,7 @@ def weights(path=None):
 def run_steps(todo, fs, made, only=(), dry=False, weigh=None):
     """Make each (rows, function) of TODO whose rows are wanted and not in place, in order; the first producer that
     fails or row that does not check after it stops the rest. The rows that failed. With HAO_EVENTS=1 it tells hao
-    how far it is (build.row), counted in the reference minutes of WEIGH (weights()): a 37 GB IPSW stream is not one
+    how far it is (build.row), counted in the reference minutes of WEIGH (weights()): 23 GB of images is not one
     step in twenty, and a row already in place takes no time at all."""
     w = weigh or weights()
     cost = lambda rows: sum(w['rows'].get(x, w['default']) for x in rows)
@@ -549,6 +515,7 @@ def steps(r, fs, a):
     P = lambda row: path(fs, row)
 
     I = r.input        # an input row a producer reads: a checked private copy (Run.input)
+    pinned = lambda row: lock.rows(str(find(fs, row)))[row][0]       # what I(row) checked it against
     userspace = lambda: I('golden_gate_userspace')   # its payload folder, a checked private copy (Run.input)
     root = lambda: r.mount(userspace() / 'filesystem.dmg', 'system')
     donor = TOP / 'store/inputs' / a['donor_build']
@@ -557,28 +524,23 @@ def steps(r, fs, a):
         out = artifact(P('golden_gate_userspace'))
         if (out.exists() or out.is_symlink()) and not r.dry:
             out.unlink() if out.is_symlink() else shutil.rmtree(out)
-        ipsw, extra = r.stream('ipsw_27_0')
         made = out
         if r.userspace_on:                     # the images go onto the drive; the row's folder links to them
             made = Path(r.userspace_on) / out.name
             if made.exists() and not r.dry:
                 shutil.rmtree(made)
-        if extra or r.userspace_on:            # streamed members (pipeline/unpack/ipsw-stream): no .aea kept
-            r.sh(*PY, 'pipeline/unpack/ipsw-stream', '--ipsw', ipsw, '--board', 'j293ap', '--out', made,
-                 *(extra or ['--trust-local']))
-        else:
-            r.sh(*PY, 'src/host-tools/userspace-payload/userspace-payload', '--ipsw', ipsw, '--board', 'j293ap', '--out', out)
+        r.sh(*PY, 'pipeline/unpack/ipsw-stream', '--ipsw', I('ipsw_27_0'), '--ipsw-sha256', pinned('ipsw_27_0'),
+             '--board', 'j293ap', '--out', made)
         if made != out and not r.dry:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.symlink_to(made)
 
     def gg_basesystem():
-        # the same streamed, pinned path as the userspace images (one decrypt path: ipsw fw aea -k, /usr/bin/aea)
+        # the same path as the userspace images (one decrypt path: ipsw fw aea -k, /usr/bin/aea)
         out = P('golden_gate_basesystem')
-        ipsw, extra = r.stream('ipsw_27_0')
         made = Path(tempfile.mkdtemp(prefix='basesystem-', dir=r.work)) / 'out' if not r.dry else r.work / 'basesystem'
-        r.sh(*PY, 'pipeline/unpack/ipsw-stream', '--ipsw', ipsw, '--board', 'j293ap', '--out', made,
-             '--roles', 'basesystem', *(extra or ['--trust-local']))
+        r.sh(*PY, 'pipeline/unpack/ipsw-stream', '--ipsw', I('ipsw_27_0'), '--board', 'j293ap', '--out', made,
+             '--roles', 'basesystem')
         if not r.dry:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.unlink(missing_ok=True)
@@ -622,7 +584,7 @@ def steps(r, fs, a):
              '--virtualsmc', I('virtualsmc_release'))
 
     def donors():
-        """One x86_64 pass of donor-inputs over the installer (by URL when the release streams it), target-first
+        """One x86_64 pass of donor-inputs over the installer, target-first
         (the Golden Gate System and Rosetta cache decide which Tahoe roots are needed); then the build tool, the OS
         cache and the BaseSystem rows are cloned out of it, the five donor roles made from it, and it is deleted."""
         rosetta = r.mount(userspace() / 'rosetta.dmg', 'rosetta')
@@ -632,13 +594,9 @@ def steps(r, fs, a):
         d = donor / ('minimal-' + a['golden_build'])
         if d.exists() and not r.dry:
             shutil.rmtree(d)
-        installer, extra = r.stream('installer')
-        if extra:
-            entry = next(x for x in r.release['downloads'] if x['row'] == 'installer')
-            extra = extra + ['--installer-sha256', entry['sha256']]
-        r.sh(*PY, 'pipeline/unpack/donor-inputs', installer, d, '--requirements',
-             'src/host-tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
-             '--target-system', root(), '--target-cache-images', images, *extra)
+        r.sh(*PY, 'pipeline/unpack/donor-inputs', I('installer'), d, '--installer-sha256', pinned('installer'),
+             '--requirements', 'src/host-tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
+             '--target-system', root(), '--target-cache-images', images)
         for row, src in (('tahoe_kmutil', d / 'tree/usr/bin/kmutil'),
                          ('tahoe_basesystem', d / 'out/BaseSystem-x86_64.dmg')):
             if not checks(fs, row):

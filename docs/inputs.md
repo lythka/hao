@@ -41,9 +41,8 @@ A local mirror can serve every download by its SHA256. Set `HAO_MIRROR` to its U
 
 - `hao fetch`, `hao create-installer` and `tools/acquire` fetch whole files from there before their own URLs;
   no proxy variable applies to the mirror.
-- The IPSW and the installer, which are read by byte range (`pipeline/unpack/ranged.py`, `ipsw-stream`,
-  `donor-inputs`), are read from there by the whole file's SHA256 (the mirror answers `Range` with 206).
-- Every check stays the same: sizes and SHA256s of whole files, member pins of ranged reads.
+- That is every file, Apple's IPSW and installer too. A stopped download resumes (the mirror answers `Range` with 206).
+- Every check stays the same: the sizes and SHA256s of whole files.
 - A miss prints one line, `mirror miss NAME SHA256`, and the origin is used. With `HAO_MIRROR_STRICT=1` a miss
   is an error naming the file and its SHA256, and the origin is never tried.
 - A root run keeps both variables (`sudo HAO_MIRROR=URL ./hao create-installer`).

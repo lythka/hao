@@ -29,37 +29,20 @@ func OriginOf(row string) int {
 }
 
 // OriginBytes is how many bytes a release downloads from each origin: downloads by row, and hao's own files (the
-// bundle, which carries the assets, or the assets and runtime archives when there is no bundle). A streamed file
-// (Apple's restore image, the Tahoe installer) is read in place for the parts the build needs and never downloaded
-// whole, so it is not counted: Streamed lists those.
+// bundle, which carries the assets, or the assets and runtime archives when there is no bundle).
 func OriginBytes(r *Release) [5]int64 {
 	var out [5]int64
 	if r == nil {
 		return out
 	}
 	for _, d := range r.Downloads {
-		if !bool(d.Stream) {
-			out[OriginOf(d.Row)] += d.Size
-		}
+		out[OriginOf(d.Row)] += d.Size
 	}
 	if r.Bundle != nil {
 		out[OriginHao] += r.Bundle.Size
 	} else {
 		for _, a := range append(append([]Asset{}, r.Assets...), r.Archives...) {
 			out[OriginHao] += a.Size
-		}
-	}
-	return out
-}
-
-// Streamed is the release's files that are read in place by range, not downloaded.
-func Streamed(r *Release) []Download {
-	var out []Download
-	if r != nil {
-		for _, d := range r.Downloads {
-			if bool(d.Stream) {
-				out = append(out, d)
-			}
 		}
 	}
 	return out

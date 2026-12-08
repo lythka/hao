@@ -54,7 +54,7 @@ python3.14 -I tools/hao/hao build-image ../image --model MacBookPro9,2 --assembl
 - `place` puts each where its input row reads it and checks it. It ends by listing what is still missing: the
   rows in the release's `made_on_mac` and the harvested caches. The harvested ones are optional and the build
   skips them (Optional cache recipes, below).
-- `make-on-mac` makes the made-on-Mac rows from Apple's files (it streams what it needs from the IPSW) and checks each
+- `make-on-mac` makes the made-on-Mac rows from Apple's files (the IPSW and the installer, downloaded whole) and checks each
   against its row; `create-installer` runs the same `place` and `make-on-mac`. It needs the release's pinned Metal
   tools: set `HAO_METAL_LLVM` to the unpacked `metal_llvm` folder, as `sh hao` does.
 - `build-image` needs the release's `assembly`: without it, it takes the target's default assembly.

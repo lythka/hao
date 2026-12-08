@@ -33,7 +33,7 @@ between the two Macs. The MacBook Pro's internal disk (110 GB or more) is erased
 
 ### Or: a USB installer
 
-You need another Mac (as above, with about 26 GB free) and a USB drive of at least 64 GB. Both the USB drive and the
+You need another Mac (as above, with about 73 GB free) and a USB drive of at least 64 GB. Both the USB drive and the
 MacBook Pro's internal disk are erased.
 
 1. In Terminal on the other Mac, run:
@@ -44,7 +44,7 @@ MacBook Pro's internal disk are erased.
 
    hao checks the release's signatures and every download, then asks which Mac and which USB drive to use. Type the
    drive's name to confirm and enter your password once. Making the USB installer takes about 25 minutes after the
-   downloads (more than 20 GB).
+   downloads (about 48 GB).
 2. Plug the USB drive into the MacBook Pro, hold Option while it starts, and choose **EFI Boot**.
 3. The installer opens by itself. Choose **Install macOS Golden Gate**, agree to the licence, choose the internal disk
    and click Install. Keep the Mac on power: installing, including rebuilding the system's shared cache for this Mac,

@@ -31,11 +31,10 @@ class MirrorList(unittest.TestCase):
     def run_tool(self, *args):
         return subprocess.run([sys.executable, '-I', str(TOOL), *map(str, args)], capture_output=True, text=True)
 
-    def test_a_release_lists_downloads_and_streamed_files_sorted_once(self):
+    def test_a_release_lists_downloads_sorted_once(self):
         p = self.release([
             {'row': 'kdk', 'name': 'kdk.dmg', 'url': 'https://e/kdk.dmg', 'size': 10, 'sha256': h('b')},
-            {'row': 'ipsw_27_0', 'name': IPSW['name'], 'url': IPSW['url'], 'size': 30, 'sha256': IPSW['sha256'],
-             'stream': 'ipsw', 'pins': {'members': {}}},
+            {'row': 'ipsw_27_0', 'name': IPSW['name'], 'url': IPSW['url'], 'size': 30, 'sha256': IPSW['sha256']},
             {'row': 'tool', 'name': 'a tool.tar.gz', 'url': 'https://e/t.tgz', 'size': 20, 'sha256': h('a')},
             {'row': 'tool2', 'name': 'again.tar.gz', 'url': 'https://e/t.tgz', 'size': 20, 'sha256': h('a')}])
         r = self.run_tool(p)
@@ -52,7 +51,7 @@ class MirrorList(unittest.TestCase):
 
     def test_a_url_that_holds_another_file_is_not_printed(self):
         p = self.release([{'row': 'ipsw_27_0', 'name': 'UniversalMac_27.0_26A428_Restore.ipsw', 'url': IPSW['url'],
-                           'size': 99, 'sha256': h('c'), 'stream': 'ipsw'}])
+                           'size': 99, 'sha256': h('c')}])
         r = self.run_tool(p)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout, '%s 99 ? UniversalMac_27.0_26A428_Restore.ipsw\n%s 1 https://x/ours.tar ours.tar\n'
