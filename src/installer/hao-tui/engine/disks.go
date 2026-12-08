@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -70,13 +71,22 @@ func describe(ctx context.Context, h Host, name string) (Dict, []string, error) 
 	if err != nil {
 		return nil, nil, err
 	}
+	containers, err := containersOn(ctx, h, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return info, containers, nil
+}
+
+// containersOn are the APFS containers whose physical stores are partitions of NAME.
+func containersOn(ctx context.Context, h Host, name string) ([]string, error) {
 	// Without this list a disk whose container runs this Mac looks like any other: no list, no answer.
 	apfs, err := plistOf(ctx, h, "diskutil", "apfs", "list", "-plist")
 	if err == nil && apfs["Containers"] == nil {
 		err = errors.New("diskutil apfs list names no containers")
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var containers []string
 	for _, c := range apfs.List("Containers") {
@@ -88,7 +98,7 @@ func describe(ctx context.Context, h Host, name string) (Dict, []string, error) 
 			}
 		}
 	}
-	return info, containers, nil
+	return containers, nil
 }
 
 // Refusal is the first reason DISK may not be erased under POLICY, or "" when it may. sources are folders whose
@@ -245,6 +255,12 @@ func Recheck(ctx context.Context, h Host, disk string, expected Identity, policy
 	if why := Refusal(ctx, h, disk, policy, minimum, sources...); why != "" {
 		return why
 	}
+	return IdentityRefusal(ctx, h, disk, expected)
+}
+
+// IdentityRefusal is why the disk at DISK's number is not the one with identity EXPECTED, or "". Recheck ends with it; a
+// caller that has to ask again later, right before it erases, asks only this.
+func IdentityRefusal(ctx context.Context, h Host, disk string, expected Identity) string {
 	now, err := IdentityOf(ctx, h, disk)
 	if err != nil {
 		return "the disk could not be read; reconnect it and try again"
@@ -269,4 +285,40 @@ func Recheck(ctx context.Context, h Host, disk string, expected Identity, policy
 		return "it is not the disk that was confirmed (" + strings.Join(changed, ", ") + " changed): was it unplugged or swapped?"
 	}
 	return ""
+}
+
+// OnDisk reports whether DEVICE is one of NAMES or a slice of one.
+func OnDisk(device string, names ...string) bool { return on(device, names) }
+
+// Containers are the APFS containers whose physical stores are partitions of DISK: what has to be unmounted with it.
+func Containers(ctx context.Context, h Host, disk string) ([]string, error) {
+	return containersOn(ctx, h, Normalize(disk))
+}
+
+var imageDevice = regexp.MustCompile(`^/dev/disk[0-9]{1,4}(s[0-9]{1,4})*$`)
+
+// ImageDevices are the devices `hdiutil info -plist` (INFO) lists for the image file IMAGE, without /dev/; none when it is
+// not attached. This and not what attach said decides which devices hao touches: a number can have gone to another image
+// since.
+func ImageDevices(info Dict, image string) []string {
+	var devs []string
+	for _, i := range info.List("images") {
+		row := AsDict(i)
+		if resolvedPath(row.Str("image-path")) != resolvedPath(image) {
+			continue
+		}
+		for _, e := range row.List("system-entities") {
+			if dev := AsDict(e).Str("dev-entry"); imageDevice.MatchString(dev) {
+				devs = append(devs, strings.TrimPrefix(dev, "/dev/"))
+			}
+		}
+	}
+	return devs
+}
+
+func resolvedPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
 }

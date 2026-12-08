@@ -372,23 +372,8 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// devicesOf are the devices hdiutil lists for the image file IMAGE, none when it is not attached. This and not what attach
-// said decides which devices hao touches: a number can have gone to another image since.
-func devicesOf(info engine.Dict, image string) []string {
-	var devs []string
-	for _, i := range info.List("images") {
-		row := engine.AsDict(i)
-		if resolved(row.Str("image-path")) != resolved(image) {
-			continue
-		}
-		for _, e := range row.List("system-entities") {
-			if dev := engine.AsDict(e).Str("dev-entry"); anyDevice.MatchString(dev) {
-				devs = append(devs, strings.TrimPrefix(dev, "/dev/"))
-			}
-		}
-	}
-	return devs
-}
+// devicesOf are the devices hdiutil lists for the image file IMAGE, none when it is not attached (engine.ImageDevices).
+func devicesOf(info engine.Dict, image string) []string { return engine.ImageDevices(info, image) }
 
 func resolved(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {

@@ -1,0 +1,430 @@
+package assemble
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The Go assembler and golden-image.py get the same configuration and the same answers of diskutil, hdiutil, bless and
+// the rest, and the commands they start are compared: the same programs with the same arguments in the same order, the
+// same capture of their output, and for every program of the kit the same environment. testdata/python-commands.json is
+// what golden-image.py does, recorded with the fakes of its own tests (testdata/record.py); the fakes here are their
+// ports (world_test.go).
+//
+// The assembler has to leave an equivalent and correct system, not repeat Python's commands: where it starts other
+// commands, the difference is in the one list below, with the reason it leaves the same volumes. Anything else that
+// differs fails the test.
+
+// difference is one place where the Go assembler starts other commands than golden-image.py.
+type difference struct {
+	name string
+	// python are consecutive commands of golden-image.py this stands for; none: commands only the Go assembler starts.
+	python []string
+	// golang are the commands the Go assembler may start in their place, any number of times and in any order.
+	golang []string
+	// must are the ones that have to be there, in this order; with exact they are all of it.
+	must   []string
+	exact  bool
+	reason string
+}
+
+// A pattern is a command line; * stands for any run of characters.
+var differences = []difference{
+	{
+		name:   "the image is asked for by its file",
+		golang: []string{"hdiutil info -plist"},
+		reason: "After hdiutil attach, and before every change to the System, the list of attached images has to name this very " +
+			"file for the disk (engine.ImageDevices, the rule of work/root). golden-layout.py asks the same inside its own process.",
+	},
+	{
+		name:   "a volume is checked before this program writes to it",
+		golang: []string{"diskutil info -plist <root>*/mnt/*"},
+		reason: "Before os.Root is opened on a volume, diskutil is asked what is mounted at its mount point: the device and the " +
+			"volume UUID this build made. Python joins paths to the mount point and asks nothing.",
+	},
+	{
+		name:   "the System copy is this program's",
+		python: []string{"sh /staged/pristine.sh system *"},
+		golang: []string{
+			"diskutil info -plist /", "diskutil info -plist disk70", "diskutil apfs list -plist disk71", "diskutil apfs list -plist disk1",
+			"diskutil info -plist disk71s2",
+			"hdiutil attach -readonly -nobrowse -owners on -mountpoint <root>*/work/filesystem /staged/golden-payload/filesystem.dmg",
+			"diskutil enableOwnership <root>*/work/mnt/system",
+			"ditto --rsrc --extattr --acl <root>*/work/filesystem/* <root>*/work/mnt/system/*",
+			"ls -lde <root>*/work/filesystem*", "ls -lde <root>*/work/mnt/system*", "chmod -h +a# *",
+			"hdiutil detach <root>*/work/filesystem",
+		},
+		must: []string{
+			"hdiutil attach -readonly -nobrowse -owners on -mountpoint <root>*/work/filesystem /staged/golden-payload/filesystem.dmg",
+			"diskutil enableOwnership <root>*/work/mnt/system",
+			"ditto --rsrc --extattr --acl <root>*/work/filesystem/System <root>*/work/mnt/system/System",
+			"hdiutil detach <root>*/work/filesystem",
+		},
+		reason: "golden-pristine.sh system and golden-layout.py check-system, copy-system and copy-altlink are in this program: " +
+			"the same hdiutil attach, enableOwnership and one ditto per ordinary subtree, the same reads of the container before " +
+			"and after (diskutil info, apfs list, hdiutil info), then the detach. Owners, modes, attributes, times and flags of " +
+			"the folders above firmlink anchors, the anchors and the links are set with system calls instead of ctypes; an access " +
+			"list is read with ls -lde and set with chmod -h +a#, because Go without C has no call that reads one.",
+	},
+	{
+		name: "Data is grouped by diskutil",
+		python: []string{"diskutil apfs list -plist", "diskutil apfs addVolume disk71 APFS Golden - Data -role D -nomount", "diskutil apfs list -plist",
+			"/staged/python -I /staged/layout.py group *"},
+		golang: []string{
+			"diskutil info -plist /", "diskutil info -plist disk70", "diskutil apfs list -plist disk71", "diskutil apfs list -plist disk1",
+			"diskutil info -plist disk71s2", "diskutil info -plist disk71s3", "diskutil apfs list -plist",
+			"diskutil apfs addVolume disk71 APFS Golden - Data -role D -groupWith disk71s2 -nomount",
+		},
+		must: []string{"diskutil apfs list -plist", "diskutil apfs addVolume disk71 APFS Golden - Data -role D -groupWith disk71s2 -nomount",
+			"diskutil apfs list -plist", "diskutil info -plist disk71s3"},
+		reason: "golden-layout.py group adds an ungrouped Data volume and groups the pair with the private call " +
+			"APFSContainerVolumeGroupAdd, which Go without C cannot make. diskutil apfs addVolume -groupWith makes Data in the " +
+			"group in one step. The checks are the same and stricter in one point: the group's UUID has to be Data's, or the " +
+			"build stops. To be shown in the builder VM; Build.Group takes a helper in its place.",
+	},
+	{
+		name:   "finalize is this program's",
+		python: []string{"sh /staged/pristine.sh finalize *"},
+		golang: []string{
+			"diskutil enableOwnership <root>*/work/mnt/data",
+			"ditto --rsrc --extattr --acl <root>*/work/mnt/system/System/Library/Templates/Data <root>*/work/mnt/data",
+			"/staged/fl set <root>*/work/mnt/system/* *",
+			"/staged/python -I -c * /staged/kdk-preparer.py /staged/kdk/System/Library/Extensions <root>*/work/kdk/kdk-intel",
+			"chown -R root:wheel <root>*/work/kdk/kdk-intel",
+			"ditto --rsrc --extattr --acl <root>*/work/kdk/kdk-intel <root>*/work/mnt/system/System/Library/Extensions",
+			"sync",
+		},
+		must: []string{
+			"diskutil enableOwnership <root>*/work/mnt/data",
+			"ditto --rsrc --extattr --acl <root>*/work/mnt/system/System/Library/Templates/Data <root>*/work/mnt/data",
+			"/staged/python -I -c * /staged/kdk-preparer.py /staged/kdk/System/Library/Extensions <root>*/work/kdk/kdk-intel",
+			"chown -R root:wheel <root>*/work/kdk/kdk-intel",
+			"ditto --rsrc --extattr --acl <root>*/work/kdk/kdk-intel <root>*/work/mnt/system/System/Library/Extensions",
+			"sync",
+		},
+		reason: "golden-pristine.sh finalize is in this program, with the commands the script starts, in its order: the Data " +
+			"template, fl set for each firmlink (or the list for the target's finish), the pinned KDK preparer, chown and ditto " +
+			"of its output, sync. Tahoe's extensions and native roots (tahoe-donors/make install-extensions, install-native) and " +
+			"the kernel file (install -o root -g wheel -m 644) are written by this program through os.Root, each file compared " +
+			"with its sha256 while it is copied. The scratch folder is WORK/kdk, not a mktemp folder.",
+	},
+	{
+		name:   "Preboot and Recovery files are installed by this program",
+		python: []string{"/staged/python -I /staged/tahoe-donors/make install-role *"},
+		reason: "tahoe-donors/make install-role is in this program (installDonor): the same entries in the same order, owners, " +
+			"modes, attributes and flags from the manifest, through os.Root opened on the group's folder.",
+	},
+	{
+		name:   "the disk's identity is engine's",
+		python: []string{"diskutil info -plist disk70", "diskutil list -plist disk70"},
+		golang: []string{"diskutil info -plist disk70", "diskutil apfs list -plist", "diskutil list -plist disk70"},
+		must:   []string{"diskutil info -plist disk70", "diskutil apfs list -plist", "diskutil list -plist disk70"},
+		exact:  true,
+		reason: "engine.IdentityOf, the one copy of the rule, also reads the APFS containers (its describe): one read more, the " +
+			"same identity. The USB installer's behaviour is not changed for it.",
+	},
+}
+
+// Differences that are no commands, and so not in the list above:
+//
+//   - macOS's own tools get a fixed environment (PATH of the system folders, LC_ALL=C) and are started by their whole
+//     path; golden-image.py gives every command its whole environment and finds it on PATH. Programs and scripts of the
+//     kit get exactly Python's environment: that is compared below.
+//   - A recipe nothing would install, and a cache rebuild out of place, are refused before the disk is touched, not when
+//     their layer is reached.
+//   - A disk target without the identity the person confirmed is refused; golden-image.py takes one.
+//   - build.json is also written after every step (golden-image.py: at the two cache steps and at the end).
+
+func pattern(p string) *regexp.Regexp {
+	return regexp.MustCompile("^" + strings.ReplaceAll(regexp.QuoteMeta(p), `\*`, ".*") + "$")
+}
+
+func matches(patterns []string, line string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool { return pattern(p).MatchString(line) })
+}
+
+type pythonRun struct {
+	commands     []recorded
+	record       *object
+	config       *object
+	failed       bool
+	environments []map[string]string
+}
+
+func pythonScenario(t *testing.T, o *object) pythonRun {
+	t.Helper()
+	var envs []map[string]string
+	for _, e := range o.list("environments") {
+		m := map[string]string{}
+		for _, k := range e.(*object).keys {
+			m[k] = e.(*object).str(k)
+		}
+		envs = append(envs, m)
+	}
+	run := pythonRun{record: o.obj("record"), config: o.obj("config"), failed: o.get("error") != nil, environments: envs}
+	for _, c := range o.list("commands") {
+		row := c.(*object)
+		var argv []string
+		for _, a := range row.list("command") {
+			argv = append(argv, a.(string))
+		}
+		capture, _ := row.get("capture").(bool)
+		n, _ := row.get("environment").(interface{ Int64() (int64, error) }).Int64()
+		run.commands = append(run.commands, recorded{Argv: argv, Capture: capture, Env: envs[n]})
+	}
+	return run
+}
+
+// compareCommands walks both lists. It returns how often each difference was used.
+func compareCommands(t *testing.T, python, golang []recorded, root string) map[string]int {
+	t.Helper()
+	normal := func(s string) string { return strings.ReplaceAll(s, root, "<root>") }
+	line := func(c recorded) string { return normal(strings.Join(c.Argv, " ")) }
+	used := map[string]int{}
+	i, j := 0, 0
+	fail := func(format string, args ...any) {
+		t.Helper()
+		var around []string
+		for k := max(0, j-6); k < min(len(golang), j+4); k++ {
+			around = append(around, fmt.Sprintf("  go %d: %s", k, line(golang[k])))
+		}
+		t.Fatalf("%s\n%s", fmt.Sprintf(format, args...), strings.Join(around, "\n"))
+	}
+	skipOnly := func() bool { // a command only the Go assembler starts
+		for _, d := range differences {
+			if len(d.python) == 0 && j < len(golang) && matches(d.golang, line(golang[j])) {
+				used[d.name]++
+				j++
+				return true
+			}
+		}
+		return false
+	}
+next:
+	for i < len(python) {
+		for _, d := range differences {
+			if len(d.python) == 0 || i+len(d.python) > len(python) {
+				continue
+			}
+			whole := true
+			for k, p := range d.python {
+				whole = whole && pattern(p).MatchString(line(python[i+k]))
+			}
+			if !whole {
+				continue
+			}
+			must := 0
+			for j < len(golang) && !(d.exact && must == len(d.must)) {
+				l := line(golang[j])
+				if matches(d.golang, l) {
+					if must < len(d.must) && pattern(d.must[must]).MatchString(l) {
+						must++
+					}
+					if golang[j].Env != nil { // a program of the kit, started in place of Python's: with its environment
+						if want := python[i].Env; !reflect.DeepEqual(normalEnv(golang[j].Env, root), want) {
+							fail("%s: the environment of %q differs from the one golden-image.py gives %q", d.name, l, line(python[i]))
+						}
+					}
+					j++
+				} else if !skipOnly() {
+					break
+				}
+			}
+			if must != len(d.must) {
+				fail("%s: %q is missing, or out of order, where golden-image.py runs %q", d.name, d.must[must], line(python[i]))
+			}
+			used[d.name]++
+			i += len(d.python)
+			continue next
+		}
+		if j < len(golang) && line(python[i]) == line(golang[j]) {
+			if python[i].Capture != golang[j].Capture {
+				fail("%q: golden-image.py captures %v, the Go assembler %v", line(python[i]), python[i].Capture, golang[j].Capture)
+			}
+			if golang[j].Env != nil && !reflect.DeepEqual(normalEnv(golang[j].Env, root), python[i].Env) {
+				fail("%q: the environment differs:\n  python %v\n  go     %v", line(python[i]), python[i].Env, normalEnv(golang[j].Env, root))
+			}
+			if kitProgram(python[i].Argv) != (golang[j].Env != nil) {
+				fail("%q: a program of the kit gets the recipes' environment, one of macOS's tools never", line(python[i]))
+			}
+			i++
+			j++
+			continue
+		}
+		if skipOnly() {
+			continue
+		}
+		if j < len(golang) {
+			fail("golden-image.py command %d is %q; the Go assembler starts %q", i, line(python[i]), line(golang[j]))
+		}
+		fail("golden-image.py command %d is %q; the Go assembler starts nothing more", i, line(python[i]))
+	}
+	for j < len(golang) {
+		if !skipOnly() {
+			fail("the Go assembler also starts %q", line(golang[j]))
+		}
+	}
+	return used
+}
+
+// kitProgram reports a command that is a program or script of the kit: a script run by sh, or something under /staged.
+func kitProgram(argv []string) bool {
+	return (argv[0] == "sh" && len(argv) > 1) || strings.HasPrefix(argv[0], "/staged/")
+}
+
+func normalEnv(env map[string]string, root string) map[string]string {
+	out := map[string]string{}
+	for k, v := range env {
+		out[k] = strings.ReplaceAll(v, root, "<root>")
+	}
+	return out
+}
+
+// goScenario is how a scenario of testdata/record.py is set up here: the same as there.
+type goScenario struct {
+	world  func(w *world, c *Config)
+	second bool // a failed run and the run that goes on from it
+	after  bool
+}
+
+var goScenarios = map[string]goScenario{
+	"full":              {},
+	"displaced-preboot": {world: func(w *world, _ *Config) { w.displacePreboot = true }},
+	"hardware-failure": {world: func(w *world, c *Config) {
+		w.fail = func(a []string) bool { return slices.Contains(a, c.Hardware.Tool) }
+	}},
+	"unmount-failure": {world: func(w *world, c *Config) {
+		w.fail = func(a []string) bool { return strings.Join(a, " ") == "diskutil unmount "+c.Work+"/mnt/data" }
+	}},
+	"overlays":      {},
+	"finish":        {},
+	"no-hardware":   {},
+	"opencore-post": {},
+	"cache":         {},
+	"resume-boot-and-esp": {second: true, world: func(w *world, _ *Config) {
+		w.fail = func(a []string) bool { return a[0] == "ditto" && strings.HasSuffix(a[len(a)-1], "/mnt/esp") }
+	}},
+	"resume-after-snapshot": {second: true, after: true, world: func(w *world, _ *Config) {
+		w.fail = func(a []string) bool { return slices.Contains(a, "/staged/posts/second/apply.sh") }
+	}},
+	"disk": {world: func(w *world, _ *Config) { w.disk = newDiskFake() }},
+}
+
+func scenarioConfig(t *testing.T, python *object, root string) *Config {
+	t.Helper()
+	raw := mapStrings(python, false, func(s string) string { return strings.ReplaceAll(s, "<root>", root) })
+	c, err := ParseConfig(dumps(raw, -1, false))
+	must(t, err)
+	return c
+}
+
+// summary is what of a build record has to be the same from both assemblers.
+func summary(record *object, root string) string {
+	r := mapStrings(record, false, func(s string) string { return strings.ReplaceAll(s, root, "<root>") }).(*object)
+	steps := []any{}
+	for _, s := range r.list("steps") {
+		row := s.(*object)
+		steps = append(steps, newObject().set("name", row.str("name")).set("complete", complete(row)).set("reused", row.get("reused") == true))
+	}
+	out := newObject().set("status", r.str("status")).set("failed", r.has("error")).set("steps", steps)
+	for _, k := range []string{"volumes", "group_uuid", "snapshot", "owners_fixed", "manifests", "attached_device", "target", "finish", "configuration"} {
+		out.set(k, r.get(k))
+	}
+	if resumed := r.obj("resumed"); resumed != nil {
+		out.set("resumed", resumed)
+	}
+	return string(dumps(out, 1, true))
+}
+
+func TestTheSameCommandsAsGoldenImagePy(t *testing.T) {
+	data, err := os.ReadFile("testdata/python-commands.json")
+	must(t, err)
+	v, err := decodeJSON(data)
+	must(t, err)
+	recorded := v.(*object)
+	if len(recorded.keys) != len(goScenarios) {
+		t.Fatalf("testdata has %d scenarios, this test %d", len(recorded.keys), len(goScenarios))
+	}
+	used := map[string]int{}
+	for _, name := range recorded.keys {
+		t.Run(name, func(t *testing.T) {
+			s := goScenarios[name]
+			python := pythonScenario(t, recorded.obj(name))
+			root := t.TempDir()
+			c := scenarioConfig(t, python.config, root)
+			if c.Overlays != nil { // the plan record.py wrote for this scenario
+				must(t, os.WriteFile(c.Overlays.Plan, []byte(`{"format": 1, "steps": [
+					{"name": "darwin27-kernel", "mode": "hook", "files": []}, {"name": "golden-gate-userspace", "mode": "hook", "files": []},
+					{"name": "hao", "mode": "overlay", "files": [], "step": {"script": "src/kc-hook.sh"}}, {"name": "selectors", "mode": "overlay", "files": []},
+					{"name": "metal", "mode": "hook", "files": []}, {"name": "esp", "mode": "overlay", "files": []}]}`), 0o644))
+			}
+			kernel := c.Kernel
+			makeDonors(t, c)
+			if c.Kernel != kernel {
+				t.Fatalf("the kernel is at %s here and at %s there", c.Kernel, kernel)
+			}
+			b, w := worldBuild(t, c)
+			if s.world != nil {
+				s.world(w, c)
+			}
+			err := began(t, b)
+			if (err != nil) != python.failed {
+				t.Fatalf("golden-image.py failed: %v; the Go assembler: %v", python.failed, err)
+			}
+			for k, n := range compareCommands(t, python.commands, w.calls, root) {
+				used[k] += n
+			}
+			if got, want := summary(readRecord(t, c), root), summary(python.record, "<root>"); got != want {
+				t.Errorf("the build records differ\n--- go\n%s\n--- python\n%s", got, want)
+			}
+			if !s.second {
+				return
+			}
+			again := pythonScenario(t, recorded.obj(name).obj("resumed"))
+			c2 := scenarioConfig(t, again.config, root).with("image", filepath.Join(root, "b/target.img"))
+			prior, err := ReadPrior(c.Work)
+			must(t, err)
+			w.fail, w.calls, w.config = nil, nil, c2.with("image", c.Image) // the failed run's image is the one attached
+			b2, _ := worldBuild(t, c2)
+			b2.Runner, b2.Prior, b2.AfterSnapshot = answering{w}, prior, s.after
+			if err := began(t, b2); err != nil {
+				t.Fatalf("the run that goes on: %v", err)
+			}
+			for k, n := range compareCommands(t, again.commands, w.calls, root) {
+				used[k] += n
+			}
+			if got, want := summary(readRecord(t, c2), root), summary(again.record, "<root>"); got != want {
+				t.Errorf("the records of the run that went on differ\n--- go\n%s\n--- python\n%s", got, want)
+			}
+		})
+	}
+	for _, d := range differences {
+		if used[d.name] == 0 && !t.Failed() {
+			t.Errorf("the difference %q was never met: take it off the list", d.name)
+		}
+	}
+}
+
+// testdata/python-commands.json is what golden-image.py does now.
+func TestThePythonRecordIsCurrent(t *testing.T) {
+	python, err := exec.LookPath("python3.14")
+	if err != nil {
+		t.Skip("no python3.14 on this Mac: the record cannot be made again")
+	}
+	if out, err := exec.Command(python, "-I", "-B", "testdata/record.py", "--check").CombinedOutput(); err != nil {
+		t.Fatalf("%s%v", out, err)
+	}
+	if out, err := exec.Command(python, "-I", "-B", "testdata/record_kit.py").CombinedOutput(); err != nil {
+		t.Fatalf("%s%v", out, err)
+	}
+	if out, _ := exec.Command("git", "status", "--porcelain", "testdata/kit").Output(); len(out) > 0 {
+		t.Fatalf("pipeline/kit.py now renders other bytes than testdata/kit has:\n%s", out)
+	}
+}

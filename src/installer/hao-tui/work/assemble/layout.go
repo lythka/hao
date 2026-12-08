@@ -1,0 +1,784 @@
+package assemble
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+)
+
+// The first three layers: the partition map and the System volume, the macOS 27 System copied into it while it is the only
+// volume, then Data in one group with it and the other volumes (golden-image.py create, system, group_volumes;
+// golden-pristine.sh system; golden-layout.py).
+
+func init() {
+	layerFuncs["layout"] = (*assembler).create
+	layerFuncs["golden-system"] = (*assembler).system
+	layerFuncs["group-volumes"] = (*assembler).groupVolumes
+	defaultGroup = GroupWithDiskutil
+}
+
+// create erases the target and leaves one APFS container with the System volume, mounted.
+func (a *assembler) create(ctx context.Context, _ *work.Report) error {
+	if err := a.target.prepare(ctx, a.cmd); err != nil {
+		return err
+	}
+	if err := partition(ctx, a.cmd, a.target, a.config.Name); err != nil {
+		return err
+	}
+	info, err := a.containerInfo(ctx)
+	if err != nil {
+		return err
+	}
+	a.container = info.Str("ContainerReference")
+	if len(info.List("Volumes")) != 1 {
+		return errors.New("new image must initially contain only its System volume")
+	}
+	placeholder := engine.AsDict(info.List("Volumes")[0]).Str("DeviceIdentifier")
+	if err := a.cmd.run(ctx, "diskutil", "unmount", placeholder); err != nil {
+		return err
+	}
+	// APFS rejects promoting an ordinary volume to System (-69599): the System volume is made with its role, and the
+	// one partitionDisk made goes.
+	if err := a.plainVolume(ctx, "system", a.config.Name, "S"); err != nil {
+		return err
+	}
+	if err := a.cmd.run(ctx, "diskutil", "apfs", "deleteVolume", placeholder); err != nil {
+		return err
+	}
+	return a.mount(ctx, "system")
+}
+
+// volumeState is one volume of the target's container.
+type volumeState struct{ uuid, group, role string }
+
+// topologyState is the target's container as every change to the System is bound to it.
+type topologyState struct {
+	container, system string
+	volumes           map[string]volumeState
+}
+
+func (s topologyState) ungrouped() bool {
+	for _, v := range s.volumes {
+		if v.group != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func (s topologyState) equal(o topologyState) bool {
+	if s.container != o.container || s.system != o.system || len(s.volumes) != len(o.volumes) {
+		return false
+	}
+	for k, v := range s.volumes {
+		if o.volumes[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// boundContainer binds a change to CONTAINER on the build's target, never the running system: for an image, the container
+// and its one store are devices of that very file, attached writable exactly once; for a disk, the store is a partition
+// of that physical whole disk and the running system has no store on it. It returns the container as diskutil lists it.
+func (a *assembler) boundContainer(ctx context.Context, container string) (engine.Dict, error) {
+	binding := a.target.binding()
+	disk := ""
+	if a.target.Kind() == "disk" {
+		disk = strings.TrimPrefix(binding, "/dev/")
+		info, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", disk)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Bool("WholeDisk") || info.Str("VirtualOrPhysical") == "Virtual" {
+			return nil, errors.New("target disk must be a physical whole disk")
+		}
+	} else if st, err := os.Stat(binding); err != nil || !st.Mode().IsRegular() {
+		return nil, errors.New("image must be a regular file")
+	}
+	running, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", "/")
+	if err != nil {
+		return nil, err
+	}
+	if container == running.Str("APFSContainerReference") {
+		return nil, errors.New("refusing the maintenance container")
+	}
+	if disk != "" && engine.OnDisk(running.Str("DeviceIdentifier"), disk) {
+		return nil, errors.New("refusing the disk of the running system")
+	}
+	list, err := a.cmd.plist(ctx, "diskutil", "apfs", "list", "-plist", container)
+	if err != nil {
+		return nil, err
+	}
+	if len(list.List("Containers")) != 1 {
+		return nil, errors.New("ambiguous container")
+	}
+	listing := engine.AsDict(list.List("Containers")[0])
+	stores := listing.List("PhysicalStores")
+	if len(stores) != 1 {
+		return nil, errors.New("expected one physical store")
+	}
+	store := engine.AsDict(stores[0]).Str("DeviceIdentifier")
+	if disk == "" {
+		info, err := a.cmd.plist(ctx, "hdiutil", "info", "-plist")
+		if err != nil {
+			return nil, err
+		}
+		attached := 0
+		for _, i := range info.List("images") {
+			if row := engine.AsDict(i); samePath(row.Str("image-path"), binding) {
+				attached++
+				if !row.Bool("writeable") {
+					attached = 2
+				}
+			}
+		}
+		if attached != 1 {
+			return nil, errors.New("image is not attached writable exactly once")
+		}
+		devices := engine.ImageDevices(info, binding)
+		if !slices.Contains(devices, container) || !slices.Contains(devices, store) {
+			return nil, errors.New("container/store do not belong to the explicit image")
+		}
+		return listing, nil
+	}
+	if !engine.OnDisk(store, disk) || store == disk {
+		return nil, errors.New("container/store do not belong to the explicit disk")
+	}
+	if c := running.Str("APFSContainerReference"); c != "" { // the running System's own stores, when it is APFS
+		own, err := a.cmd.plist(ctx, "diskutil", "apfs", "list", "-plist", c)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range own.List("Containers") {
+			for _, s := range engine.AsDict(row).List("PhysicalStores") {
+				if engine.OnDisk(engine.AsDict(s).Str("DeviceIdentifier"), disk) {
+					return nil, errors.New("refusing the disk of the running system")
+				}
+			}
+		}
+	}
+	return listing, nil
+}
+
+func samePath(a, b string) bool {
+	resolve := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return filepath.Clean(p)
+	}
+	return resolve(a) == resolve(b)
+}
+
+// topology reads the target's container through the mounted System: the System volume alone, or with DATA exactly the
+// pair, with the roles System and Data, on the bound container, no snapshot mounted, and Data not mounted.
+func (a *assembler) topology(ctx context.Context, data string) (topologyState, error) {
+	var none topologyState
+	mount := a.mounts["system"]
+	real, err := filepath.EvalSymlinks(mount)
+	if err != nil {
+		return none, err
+	}
+	if real == "/" || real == "/System/Volumes/Data" {
+		return none, errors.New("refusing the running root")
+	}
+	info, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", mount)
+	if err != nil {
+		return none, err
+	}
+	system, container := info.Str("DeviceIdentifier"), info.Str("APFSContainerReference")
+	if at := info.Str("MountPoint"); at == "" || !samePath(at, mount) || info.Bool("APFSSnapshot") || system == "" || container == "" {
+		return none, errors.New("System must be its writable volume mount")
+	}
+	listing, err := a.boundContainer(ctx, container)
+	if err != nil {
+		return none, err
+	}
+	wanted := map[string]string{system: "System"}
+	if data != "" {
+		wanted[data] = "Data"
+	}
+	volumes := volumeIDs(listing)
+	if len(volumes) != len(wanted) {
+		return none, errors.New("expected sole System, or only the explicit System/Data pair")
+	}
+	state := topologyState{container: container, system: system, volumes: map[string]volumeState{}}
+	for _, device := range slices.Sorted(mapKeys(wanted)) {
+		role := wanted[device]
+		listed, ok := volumes[device]
+		if !ok {
+			return none, errors.New("expected sole System, or only the explicit System/Data pair")
+		}
+		if roles := listed.List("Roles"); len(roles) != 1 || roles[0] != role {
+			return none, errors.New("incorrect APFS volume role")
+		}
+		row, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", device)
+		if err != nil {
+			return none, err
+		}
+		if row.Str("APFSContainerReference") != container || row.Bool("APFSSnapshot") {
+			return none, errors.New("volume identity changed")
+		}
+		if device == data && row.Str("MountPoint") != "" {
+			return none, errors.New("Data must be unmounted during grouping")
+		}
+		state.volumes[device] = volumeState{uuid: strings.ToUpper(row.Str("VolumeUUID")), group: row.Str("APFSVolumeGroupID"), role: role}
+	}
+	return state, nil
+}
+
+// system copies the macOS 27 System from the build's filesystem.dmg while the System volume is the only one, and gives the
+// OS cryptex link its protected attribute.
+func (a *assembler) system(ctx context.Context, rep *work.Report) (err error) {
+	state, err := a.topology(ctx, "")
+	if err != nil {
+		return err
+	}
+	if !state.ungrouped() {
+		return errors.New("System must be ungrouped")
+	}
+	source := filepath.Join(a.work, "filesystem")
+	if err := os.Mkdir(source, 0o755); err != nil {
+		return err
+	}
+	image := filepath.Join(a.config.Payload, "filesystem.dmg")
+	if err := a.cmd.run(ctx, "hdiutil", "attach", "-readonly", "-nobrowse", "-owners", "on", "-mountpoint", source, image); err != nil {
+		return err
+	}
+	defer func() { // also after a stop: the source is let go, and its folder goes only when it is
+		_, derr := a.cmd.call(context.WithoutCancel(ctx), Call{Argv: []string{"hdiutil", "detach", source}, Limit: unmountLimit})
+		if derr == nil {
+			derr = os.Remove(source)
+		}
+		if err == nil {
+			err = derr
+		}
+	}()
+	if err := a.cmd.run(ctx, "diskutil", "enableOwnership", a.mounts["system"]); err != nil {
+		return err
+	}
+	src, err := os.OpenRoot(source)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	if state, err = a.topology(ctx, ""); err != nil {
+		return err
+	}
+	if !state.ungrouped() {
+		return errors.New("System must be sole and ungrouped")
+	}
+	progress, err := a.copyProgress(rep, source)
+	if err != nil {
+		return err
+	}
+	found, err := a.copySystemTree(ctx, src, dst, source, a.mounts["system"], progress)
+	if err != nil {
+		return err
+	}
+	// the check before the seal reads it
+	if err := os.WriteFile(filepath.Join(a.work, "set-id.json"), setIDJSON(found), 0o644); err != nil {
+		return err
+	}
+	return a.copyAltlink(ctx, src, dst)
+}
+
+// firmlinkPaths are the firmlink anchors usr/share/firmlinks of ROOT declares, without their first slash, each checked:
+// an absolute path in the volume and a relative one in Data, neither with "..".
+func firmlinkPaths(root *os.Root) ([]string, error) {
+	f, err := openPlain(root, "usr/share/firmlinks")
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := readAll(f, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	var anchors []string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			return nil, errors.New("invalid firmlink line: " + line)
+		}
+		original, target := fields[0], fields[1]
+		if !strings.HasPrefix(original, "/") || original == "/" || path.Clean(original) != original || slices.Contains(strings.Split(original, "/"), "..") {
+			return nil, errors.New("invalid firmlink source: " + original)
+		}
+		if strings.HasPrefix(target, "/") || target == "." || path.Clean(target) != target || slices.Contains(strings.Split(target, "/"), "..") {
+			return nil, errors.New("invalid firmlink target: " + target)
+		}
+		if rel := original[1:]; !slices.Contains(anchors, rel) {
+			anchors = append(anchors, rel)
+		}
+	}
+	return anchors, nil
+}
+
+// copySystemTree copies SRC to DST: ordinary subtrees whole, with ditto, and only the declared, empty firmlink anchors
+// and the folders above them one by one, with their metadata but not what makes an anchor a firmlink. Set-ID modes are
+// put back after each ditto. It returns the source's set-ID files.
+func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTop, dstTop string, progress *copyProgress) ([]setID, error) {
+	anchors, err := firmlinkPaths(src)
+	if err != nil {
+		return nil, err
+	}
+	var found []setID
+	var visit func(rel string) error
+	visit = func(rel string) error {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		name := rel
+		if name == "" {
+			name = "."
+		}
+		info, err := src.Lstat(name)
+		if err != nil {
+			return err
+		}
+		above := rel == "" || slices.ContainsFunc(anchors, func(anchor string) bool { return strings.HasPrefix(anchor, rel+"/") })
+		switch {
+		case slices.Contains(anchors, rel):
+			if !info.IsDir() {
+				return errors.New("firmlink anchor is not a directory: " + rel)
+			}
+			if names, err := dirNames(src, name); err != nil || len(names) > 0 {
+				return errors.Join(err, errors.New("firmlink anchor has source contents: "+rel))
+			}
+			if err := dst.MkdirAll(name, 0o755); err != nil {
+				return err
+			}
+			return a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, true)
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := src.Readlink(name)
+			if err != nil {
+				return err
+			}
+			if err := dst.Symlink(target, name); err != nil {
+				return err
+			}
+			if err := a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false); err != nil {
+				return err
+			}
+			progress.complete(rel)
+			return nil
+		case above:
+			if !info.IsDir() {
+				return errors.New("firmlink ancestor is not a directory: " + rel)
+			}
+			if err := dst.MkdirAll(name, 0o755); err != nil {
+				return err
+			}
+			names, err := dirNames(src, name)
+			if err != nil {
+				return err
+			}
+			for _, child := range names {
+				if err := visit(path.Join(rel, child)); err != nil {
+					return err
+				}
+			}
+			// a folder's protections and times after everything in it
+			return a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false)
+		}
+		argv := []string{"ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, rel), filepath.Join(dstTop, rel)}
+		if progress != nil {
+			argv = slices.Insert(argv, 1, "-V")
+			err = a.cmd.lines(ctx, func(line string) { progress.line(line, rel) }, argv...)
+		} else {
+			err = a.cmd.run(ctx, argv...)
+		}
+		if err != nil {
+			return err
+		}
+		progress.subtree(rel)
+		ids, err := restoreSetID(ctx, src, dst, rel)
+		found = append(found, ids...)
+		return err
+	}
+	if err := visit(""); err != nil {
+		return nil, err
+	}
+	return found, nil
+}
+
+func dirNames(root *os.Root, name string) ([]string, error) {
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(-1)
+	slices.Sort(names)
+	return names, err
+}
+
+// copyProgress counts the System copy in bytes: ditto's lines of finished files, and the kit's list of the source's files
+// with their sizes (hard links once). Without that list the copy has no total, and so no fraction.
+type copyProgress struct {
+	rep       *work.Report
+	source    string
+	entries   map[string][2]int64 // name: hard link group, size
+	seen      map[string]bool
+	groups    map[int64]bool
+	ambiguous []string
+	done      int64
+	total     int64
+}
+
+var sha256Text = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// copyProgress reads the kit's inventory of the System image, when it has one, checked as golden-layout.py checks it.
+func (a *assembler) copyProgress(rep *work.Report, source string) (*copyProgress, error) {
+	c := a.config
+	if c.CopyInventory == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(c.CopyInventory)
+	if err != nil {
+		return nil, err
+	}
+	v, err := decodeJSON(data)
+	record, _ := v.(*object)
+	bad := func(why string) (*copyProgress, error) { return nil, errors.New(why) }
+	if n, _ := record.get("format").(json.Number); err != nil || record == nil || n.String() != "1" {
+		return bad("invalid copy inventory format")
+	}
+	if !sha256Text.MatchString(c.CopySHA256) || record.str("image_sha256") != c.CopySHA256 {
+		return bad("copy inventory image differs")
+	}
+	entries := record.obj("entries")
+	if entries == nil {
+		return bad("missing copy inventory entries")
+	}
+	p := &copyProgress{rep: rep, source: source, entries: map[string][2]int64{}, seen: map[string]bool{}, groups: map[int64]bool{}}
+	sizes := map[int64]int64{}
+	for _, name := range entries.keys {
+		pair, _ := entries.vals[name].([]any)
+		if name == "" || strings.HasPrefix(name, "/") || slices.ContainsFunc(strings.Split(name, "/"), func(s string) bool { return s == "" || s == "." || s == ".." }) {
+			return bad("invalid copy inventory path")
+		}
+		if len(pair) != 2 {
+			return bad("invalid copy inventory entry")
+		}
+		var n [2]int64
+		for i := range n {
+			num, ok := pair[i].(json.Number)
+			if n[i], err = num.Int64(); !ok || err != nil || n[i] < 0 {
+				return bad("invalid copy inventory entry")
+			}
+		}
+		if size, ok := sizes[n[0]]; ok && size != n[1] {
+			return bad("conflicting copy inventory hardlink")
+		}
+		sizes[n[0]] = n[1]
+		p.entries[name] = n
+		if strings.ContainsAny(name, "\n\r") || !utf8Clean(name) {
+			p.ambiguous = append(p.ambiguous, name)
+		}
+	}
+	for _, size := range sizes {
+		p.total += size
+	}
+	files, _ := record.get("files").(json.Number)
+	total, _ := record.get("bytes").(json.Number)
+	if files.String() != fmt.Sprint(len(p.entries)) || total.String() != fmt.Sprint(p.total) {
+		return bad("copy inventory totals differ")
+	}
+	rep.Phase("copying", p.total)
+	return p, nil
+}
+
+func utf8Clean(s string) bool { return !strings.ContainsRune(s, '�') }
+
+// complete counts NAME once, and its bytes once for all its hard links.
+func (p *copyProgress) complete(name string) {
+	if p == nil {
+		return
+	}
+	entry, ok := p.entries[name]
+	if !ok || p.seen[name] {
+		return
+	}
+	p.seen[name] = true
+	if !p.groups[entry[0]] {
+		p.groups[entry[0]] = true
+		p.done += entry[1]
+		p.rep.Set(p.done, p.total)
+	}
+}
+
+var dittoDone = regexp.MustCompile(`^(?:([0-9]+) bytes for |cloned |linked )(.*)$`)
+
+// line reads one line of ditto -V copying REL. Only its lines of finished files count, and none below a name that could
+// forge one: such a subtree is counted when its whole copy has succeeded.
+func (p *copyProgress) line(text, rel string) {
+	m := dittoDone.FindStringSubmatch(text)
+	if m == nil || slices.ContainsFunc(p.ambiguous, func(n string) bool { return n == rel || strings.HasPrefix(n, rel+"/") }) {
+		return
+	}
+	name := m[2]
+	switch {
+	case strings.HasPrefix(name, "./"):
+		name = path.Join(rel, name[2:])
+	case name == filepath.Join(p.source, rel):
+		name = rel
+	default:
+		return
+	}
+	entry, ok := p.entries[name]
+	if !ok || (m[1] != "" && m[1] != fmt.Sprint(entry[1])) {
+		return
+	}
+	p.complete(name)
+}
+
+func (p *copyProgress) subtree(rel string) {
+	if p == nil {
+		return
+	}
+	for name := range p.entries {
+		if name == rel || strings.HasPrefix(name, rel+"/") {
+			p.complete(name)
+		}
+	}
+}
+
+// The link every macOS System has to its OS cryptex, and the attribute that makes it one.
+const altPath = "System/Cryptexes/OS"
+
+// altName is a variable for the tests: only root can set this attribute.
+var altName = "com.apple.fs.altlink"
+
+// altlinkState is the cryptex link as it is: grouping must not change it.
+type altlinkState struct {
+	inode, device uint64
+	target, value string
+}
+
+func altlink(root *os.Root) (altlinkState, error) {
+	n, err := nodeAt(root, altPath)
+	if err != nil {
+		return altlinkState{}, err
+	}
+	defer n.Close()
+	st, err := n.lstat()
+	if err != nil {
+		return altlinkState{}, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFLNK {
+		return altlinkState{}, errors.New("OS cryptex path must be a symlink")
+	}
+	target, err := root.Readlink(altPath)
+	if err != nil {
+		return altlinkState{}, err
+	}
+	value, err := n.xattr(altName)
+	if err != nil {
+		return altlinkState{}, err
+	}
+	return altlinkState{inode: st.Ino, device: uint64(st.Dev), target: target, value: hex.EncodeToString(value)}, nil
+}
+
+// copyAltlink gives the System's OS cryptex link the target and the attribute the source's has. An attribute that is there
+// is never replaced: it has to be the same. The container is read before and after and must not have changed.
+func (a *assembler) copyAltlink(ctx context.Context, src, dst *os.Root) error {
+	from, err := nodeAt(src, altPath)
+	if err != nil {
+		return err
+	}
+	defer from.Close()
+	target, err := src.Readlink(altPath)
+	if err != nil {
+		return err
+	}
+	value, err := from.xattr(altName)
+	if err != nil {
+		return fmt.Errorf("the source's OS cryptex link has no %s: %w", altName, err)
+	}
+	state, err := a.topology(ctx, "")
+	if err != nil {
+		return err
+	}
+	if !state.ungrouped() {
+		return errors.New("System must be sole and ungrouped")
+	}
+	if err := dst.MkdirAll(path.Dir(altPath), 0o755); err != nil {
+		return err
+	}
+	if _, err := dst.Lstat(altPath); errors.Is(err, fs.ErrNotExist) {
+		if err := dst.Symlink(target, altPath); err != nil {
+			return err
+		}
+	}
+	if got, err := dst.Readlink(altPath); err != nil || got != target {
+		return errors.New("existing OS link differs")
+	}
+	to, err := nodeAt(dst, altPath)
+	if err != nil {
+		return err
+	}
+	defer to.Close()
+	current, err := to.xattr(altName)
+	switch {
+	case errors.Is(err, unix.ENOATTR): // only this: a read that was refused is never taken for a missing attribute
+		if err := to.setxattr(altName, value, true); err != nil {
+			return fmt.Errorf("the OS cryptex link's %s could not be set: %w", altName, err)
+		}
+	case err != nil:
+		return err
+	case string(current) != string(value):
+		return errors.New("existing OS altlink differs")
+	}
+	now, err := altlink(dst)
+	if err != nil {
+		return err
+	}
+	if now.target != target || now.value != hex.EncodeToString(value) {
+		return errors.New("altlink readback differs")
+	}
+	again, err := a.topology(ctx, "")
+	if err != nil {
+		return err
+	}
+	if !again.equal(state) {
+		return errors.New("System topology changed during seed")
+	}
+	return nil
+}
+
+// GroupWithDiskutil adds Data with diskutil's own -groupWith. golden-layout.py groups an existing pair with a private call
+// (APFSContainerVolumeGroupAdd), which Go without C cannot make.
+func GroupWithDiskutil(ctx context.Context, tool func(context.Context, ...string) error, q GroupRequest) error {
+	return tool(ctx, "diskutil", "apfs", "addVolume", q.Container, "APFS", q.Name, "-role", "D", "-groupWith", q.System, "-nomount")
+}
+
+var volumeDevice = regexp.MustCompile(`^(disk[0-9]+)s([0-9]+)$`)
+
+// groupData makes the Data volume in one group with System, with every check of golden-layout.py group around the one
+// change: before it the System alone and in no group; after it exactly one new volume, the pair with the roles System
+// and Data, Data unmounted, the System's UUID unchanged, both in the group whose UUID is Data's, and the OS cryptex link
+// unchanged (inode, target, bytes).
+func (a *assembler) groupData(ctx context.Context) error {
+	before, err := a.topology(ctx, "")
+	if err != nil {
+		return err
+	}
+	if !before.ungrouped() {
+		return errors.New("pair must be ungrouped")
+	}
+	dst, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	original, err := altlink(dst)
+	if err != nil {
+		return err
+	}
+	request := GroupRequest{Container: before.container, System: before.system, Name: a.config.Name + " - Data"}
+	if err := a.addVolume(ctx, "data", func() error { return a.build.Group(ctx, a.cmd.run, request) }); err != nil {
+		return err
+	}
+	data := a.devices["data"]
+	for _, device := range []string{before.system, data} {
+		if m := volumeDevice.FindStringSubmatch(device); m == nil || m[1] != before.container {
+			return errors.New("volume index outside explicit container")
+		}
+	}
+	after, err := a.topology(ctx, data)
+	if err != nil {
+		return err
+	}
+	expected := after.volumes[data].uuid
+	wanted := topologyState{container: before.container, system: before.system, volumes: map[string]volumeState{
+		before.system: {uuid: before.volumes[before.system].uuid, group: expected, role: "System"},
+		data:          {uuid: expected, group: expected, role: "Data"},
+	}}
+	if expected == "" || !upperGroups(after).equal(wanted) {
+		return fmt.Errorf("group/volume readback differs: the group's UUID has to be Data's (%s); System is in %q, Data in %q",
+			expected, after.volumes[before.system].group, after.volumes[data].group)
+	}
+	now, err := altlink(dst)
+	if err != nil {
+		return err
+	}
+	if now != original {
+		return errors.New("altlink inode, target or bytes changed during grouping")
+	}
+	a.group = expected
+	return nil
+}
+
+func upperGroups(s topologyState) topologyState {
+	out := topologyState{container: s.container, system: s.system, volumes: map[string]volumeState{}}
+	for k, v := range s.volumes {
+		v.group = strings.ToUpper(v.group)
+		out.volumes[k] = v
+	}
+	return out
+}
+
+// groupVolumes makes Data in a group with System, then Preboot, Recovery and VM, mounts them and the ESP, and writes the
+// volumes' UUIDs where the recipes read them.
+func (a *assembler) groupVolumes(ctx context.Context, _ *work.Report) error {
+	if err := a.groupData(ctx); err != nil {
+		return err
+	}
+	if err := a.mount(ctx, "data"); err != nil {
+		return err
+	}
+	for _, v := range []struct{ key, name, role string }{{"preboot", "Preboot", "B"}, {"recovery", "Recovery", "R"}, {"vm", "VM", "V"}} {
+		if err := a.plainVolume(ctx, v.key, v.name, v.role); err != nil {
+			return err
+		}
+	}
+	for _, key := range []string{"preboot", "recovery"} {
+		if err := a.mount(ctx, key); err != nil {
+			return err
+		}
+	}
+	a.setDevice("esp", espDevice(a.target))
+	if err := a.mount(ctx, "esp"); err != nil {
+		return err
+	}
+	text := ""
+	for _, v := range uuidVariables {
+		info, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", a.devices[v.key])
+		if err != nil {
+			return err
+		}
+		uuid := info.Str("VolumeUUID")
+		if uuid == "" || (a.uuids[v.key] != "" && !strings.EqualFold(uuid, a.uuids[v.key])) {
+			return fmt.Errorf("the %s volume's UUID is %q now and was %q when it was made", v.key, uuid, a.uuids[v.key])
+		}
+		a.uuids[v.key] = uuid
+		a.environment[v.variable] = uuid
+		text += v.variable + "=" + shellQuote(uuid) + "\n"
+	}
+	a.environment["GRP"] = a.group
+	text += "GRP=" + shellQuote(a.group) + "\nNAME=" + shellQuote(a.config.Name) + "\n"
+	return os.WriteFile(filepath.Join(a.work, "uuids.env"), []byte(text), 0o644)
+}

@@ -1,0 +1,67 @@
+{
+  "work": "/Volumes/Work/hao/work",
+  "size_bytes": 80,
+  "name": "GG",
+  "python": "/Volumes/Work/hao/py/bin/python3.12",
+  "layout_helper": "/Volumes/Work/hao/source/golden-layout.py",
+  "pristine_script": "/Volumes/Work/hao/source/golden-pristine.sh",
+  "payload": "/Volumes/HAO/kit/hooks/02-golden-gate-userspace/inputs/golden_gate_userspace",
+  "kernel": "/Volumes/Work/hao/hooks/01-darwin27-kernel/inputs/darwin27_kernel",
+  "kdk": "/Volumes/HAO/kit/kdk/KDK_25.kdk",
+  "kdk_preparer": "/Volumes/Work/hao/source/kdk_intel_payload.py",
+  "fl": "/Volumes/Work/hao/source/fl",
+  "donor_tool": "/Volumes/Work/hao/source/tahoe-donors/make",
+  "donors": {
+    "native": "/Volumes/HAO/kit/assembly-inputs/native",
+    "extensions": "/Volumes/HAO/kit/assembly-inputs/extensions",
+    "boot": "/Volumes/HAO/kit/assembly-inputs/boot",
+    "driverkit": "/Volumes/HAO/kit/assembly-inputs/driverkit",
+    "recovery": "/Volumes/HAO/kit/assembly-inputs/recovery"
+  },
+  "esp": "/Volumes/Work/hao/source/esp",
+  "hardware": {
+    "tool": "/Volumes/Work/hao/source/hardware/apply",
+    "artifact": "/Volumes/HAO/kit/assembly-inputs/hardware"
+  },
+  "declared": "/Volumes/HAO/kit/declared.json",
+  "hooks": [
+    {
+      "name": "darwin27-kernel",
+      "kc_hook": "/Volumes/Work/hao/hooks/01-darwin27-kernel/kc-hook.sh"
+    },
+    {
+      "name": "golden-gate-userspace",
+      "kc_hook": "/Volumes/Work/hao/hooks/02-golden-gate-userspace/kc-hook.sh"
+    },
+    {
+      "name": "selectors",
+      "kc_hook": "/Volumes/Work/hao/hooks/03-selectors/kc-hook.sh"
+    }
+  ],
+  "posts": [
+    {
+      "name": "hao-opencore",
+      "script": "/Volumes/Work/hao/post/04-hao-opencore/apply.sh",
+      "folder": "/Volumes/Work/hao/post/04-hao-opencore"
+    }
+  ],
+  "environment": {
+    "PYTHONPATH": "/Volumes/Work/hao/site",
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "TMPDIR": "/Volumes/Work/hao/tmp",
+    "S": "/Volumes/HAO/kit",
+    "OCLP": "/Volumes/HAO/kit/oclp",
+    "HAO_TARGET_MODEL": "MacBookPro9,2",
+    "HAO_TARGET_DATA": "/Volumes/HAO/kit/target-data.json"
+  },
+  "overlays": {
+    "plan": "/Volumes/HAO/kit/overlay-plan.json",
+    "files": "/Volumes/HAO/kit/overlay-files",
+    "installer": "/Volumes/Work/hao/source/golden-overlays.py",
+    "livepatch": "/Volumes/Work/hao/source/livepatch.py"
+  },
+  "cryptex_cache": "/Volumes/HAO/kit/cryptex-cache",
+  "disk": "/dev/disk9",
+  "confirm_disk": "disk9",
+  "disk_policy": "external"
+}
