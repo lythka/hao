@@ -1,2 +1,2 @@
 # HD 4000 Metal shader caches of 26B131, all from one laptop capture of 2026-12-08 after every Metal cache folder was emptied (runtime 5bab6b94, metal-framebuffer 931892ec): 49 apps opened, Weather with clear, cloudy, day and night skies, Maps, Control Center, twelve System Settings pages. 8,959 records; 58 damaged by copying a running system left out. Setup Assistant, the language chooser and the login prompt did not run, so their records are missing.
-58529ca62a68d7fa53124428cdcd8e328ddb200455c82741e0caad2b726b0aa7 store/artifacts/shader-caches-26B131-20261208-0591c50f2cf2
+4edb43ec08e8631a90bb0d3921717a09edb9acea53eaabce1edb75c7da5440d2 store/artifacts/shader-caches-26B131-20261208-c1442952ba93
