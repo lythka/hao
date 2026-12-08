@@ -199,6 +199,14 @@ class MakeTest(unittest.TestCase):
             sums = (self.made(kind) / 'SHA256SUMS').read_text()
             self.assertIn('build.json', sums)
 
+    def test_shaders_only_makes_no_other_pack(self):
+        h = Fixture(self.d)
+        (self.d / 'out').mkdir()
+        r = run(h.path, '--out', self.d / 'out', '--shaders-only')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([p.name.startswith('shader-caches-') for p in (self.d / 'out').iterdir()], [True])
+        self.assertNotIn('icon_caches_golden_gate', r.stdout)
+
     def test_system_module_cache_recorded_elsewhere_refused(self):
         h, r = self.build(system_pcm_path='/var/folders/1w/kdhd3ny95wgcvpl9r1l1lv5h0000gn/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780')
         self.assertNotEqual(r.returncode, 0)
