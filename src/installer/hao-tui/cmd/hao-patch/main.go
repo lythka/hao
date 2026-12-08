@@ -226,7 +226,7 @@ func makeCmd() *cobra.Command {
 	var path, target, holds, why, input string
 	var sources, reasons []string
 	var opt mk.DiffOptions
-	var metallib bool
+	var dump string
 	cmd := &cobra.Command{Use: "make", Short: "make a splice: how a file is put together from one or more sources", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			began := time.Now()
@@ -259,12 +259,7 @@ func makeCmd() *cobra.Command {
 			}
 			defer done()
 			p.Target = mk.Bytes("output", out)
-			if metallib {
-				p.Pieces, err = mk.DiffMetallib(cmd.Context(), maps, out, opt)
-			} else {
-				p.Pieces, err = mk.Diff(cmd.Context(), maps, out, opt)
-			}
-			if err != nil {
+			if p.Pieces, err = mk.Diff(cmd.Context(), maps, out, opt); err != nil {
 				return err
 			}
 			found := time.Since(began)
@@ -272,8 +267,11 @@ func makeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			e, err := b.Add(cmd.Context(), p)
-			if err != nil {
+			if dump != "" {
+				b.Operations = func(_ patch.Entry, raw []byte) { err = errors.Join(err, os.WriteFile(dump, raw, 0o644)) }
+			}
+			e, err2 := b.Add(cmd.Context(), p)
+			if err = errors.Join(err, err2); err != nil {
 				return err
 			}
 			sum, size, err := writePack(b, a.pack)
@@ -300,7 +298,7 @@ func makeCmd() *cobra.Command {
 	f.IntVar(&opt.Seed, "seed", 0, "bytes that must be equal to begin a copy (8 to 16)")
 	f.IntVar(&opt.Min, "min", 0, "the shortest copy worth an operation")
 	f.IntVar(&opt.Table, "table", 0, "the most table entries")
-	f.BoolVar(&metallib, "metallib", false, "the files are Metal libraries: match entry by entry")
+	f.StringVar(&dump, "operations", "", "also write the operations here as they are before deflate, for measuring compressors")
 	for _, name := range []string{"path", "target", "source", "reason", "holds"} {
 		_ = cmd.MarkFlagRequired(name)
 	}

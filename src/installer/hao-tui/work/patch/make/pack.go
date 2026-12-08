@@ -67,6 +67,9 @@ type Builder struct {
 	scope   string
 	entries []patch.Entry
 	bodies  [][]byte
+	// Operations, when set, is given the operations of each added patch before they are deflated, for measuring
+	// what another compressor would make of them.
+	Operations func(e patch.Entry, raw []byte)
 }
 
 // NewBuilder begins a pack for SCOPE: patch.ScopeRelease or patch.ScopeLocal.
@@ -211,6 +214,9 @@ func (b *Builder) Add(ctx context.Context, p Patch) (patch.Entry, error) {
 		if err := prove(ctx, b.scope, e, body, p.Sources); err != nil {
 			return e, fmt.Errorf("%s: the patch that was made does not make the file: %w", p.Path, err)
 		}
+	}
+	if b.Operations != nil && raw.Len() > 0 {
+		b.Operations(e, raw.Bytes())
 	}
 	b.entries, b.bodies = append(b.entries, e), append(b.bodies, body)
 	return e, nil

@@ -198,8 +198,3 @@ func MapFile(path string) ([]byte, func() error, error) {
 	}
 	return data, func() error { return unix.Munmap(data) }, nil
 }
-
-// DiffMetallib is Diff for now; a splitter by entry comes with the measurements.
-func DiffMetallib(ctx context.Context, sources [][]byte, target []byte, opt DiffOptions) ([]Piece, error) {
-	return Diff(ctx, sources, target, opt)
-}
