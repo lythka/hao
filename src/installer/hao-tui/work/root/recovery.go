@@ -299,7 +299,12 @@ func (r *recovery) install(ctx context.Context, dir, image string, overlays int)
 	if err != nil {
 		return err
 	}
-	if _, err := r.run.Run(ctx, "diskutil", "apfs", "resizeContainer", store, "0"); err != nil {
+	// macOS sometimes refuses this on an image it has only just attached (-69606, seen under load) and does it a moment later.
+	err = settled(ctx, sleep, func() error {
+		_, err := r.run.Run(ctx, "diskutil", "apfs", "resizeContainer", store, "0")
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	system, err := r.one(ctx, image, "its system volume", func(i engine.Dict) bool { return i.Str("VolumeName") == recoveryVolume })
