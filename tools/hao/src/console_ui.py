@@ -65,6 +65,7 @@ SGR_8 = {'ok': '32', 'bad': '1;31', 'warn': '33', 'bar': '1', 'bold': '1', 'dim'
          'apple': '90', 'tahoe': '34', 'oclp': '35', 'hao': '36'}
 ORIGINS = {'apple': 'Apple', 'tahoe': 'Tahoe', 'oclp': 'OCLP', 'hao': 'hao'}
 ANSI = re.compile(r'\033\[[0-9;]*m')
+CONTROL = re.compile(r'\033\[[0-9;?]*[A-Za-z]')     # any control sequence: colours, cursor moves, modes
 ERASED = re.compile(r'([Ee]verything on (?:it|\S+(?: [^.?]*?)?) will be erased|will be erased)')
 
 
@@ -262,7 +263,7 @@ def bar(fraction, width, utf=True):
 
 
 def plain(text):
-    return ANSI.sub('', text) if isinstance(text, str) else text
+    return CONTROL.sub('', text) if isinstance(text, str) else text
 
 
 def level_of(a):
@@ -325,18 +326,47 @@ class PlainSurface:
 
     def stop(self):
         self.c._clear_live()
+        self.c._end_sync()
 
     def release(self, task):
         self.c._clear_live()
+        self.c._end_sync()
 
     def pause(self):
         self.c._clear_live()
+        self.c._end_sync()
 
     def resume(self):
         self.c._draw_live()
 
     def save(self, path):
         return False
+
+
+SYNC_BEGIN, SYNC_END = '\033[?2026h', '\033[?2026l'    # synchronized output (DEC mode 2026)
+
+
+def synced(env):
+    """Whether frames are sent as synchronized updates: the terminal shows a whole frame or none, so a redraw never
+    shows its erased lines (iTerm2, Ghostty, kitty, WezTerm, foot, Windows Terminal; others ignore the mode).
+    HAO_NO_SYNC=1 turns it off."""
+    return not env.get('HAO_NO_SYNC') and env.get('TERM') not in ('dumb', 'linux')
+
+
+class Synced:
+    """A stream whose every write is one synchronized update: Rich writes each frame (erase, then the new lines) with
+    one write, which a buffered stdout splits into 8 KB pieces the terminal would paint one by one."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        if text:
+            self.stream.write(SYNC_BEGIN + text + SYNC_END)
+        return len(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
 
 
 class RichSurface:
@@ -352,7 +382,8 @@ class RichSurface:
         # Rich reads TERM, NO_COLOR and the rest from os.environ unless told otherwise; it gets the console's own
         # environment, so a Console given an environment draws as that environment says (TERM=dumb or NO_COLOR
         # inherited by the process no longer turns the live region or the colours off behind the console's back).
-        self.rc = RichConsole(file=c.out, force_terminal=True, color_system='truecolor', highlight=False, markup=False,
+        self.rc = RichConsole(file=Synced(c.out) if synced(c.env) else c.out, force_terminal=True,
+                              color_system='truecolor', highlight=False, markup=False,
                               emoji=False, soft_wrap=False, width=c.width(), _environ=c.env)
         import io
         self.rec = RichConsole(file=io.StringIO(), force_terminal=True, color_system='256', highlight=False,
@@ -369,8 +400,23 @@ class RichSurface:
             return
         self.show(self.Text.from_ansi(text), soft_wrap=not getattr(self.c, 'wrap', False))
 
+    def sized(self):
+        """Rich's width set to the window's now. When the window got narrower under a live frame, the terminal has
+        rewrapped that frame's full-width lines: Rich is told how many rows it now takes, so it erases all of them."""
+        w = self.c.width()
+        old = self.rc.width
+        if w != old:
+            render = getattr(self.live, '_live_render', None) if self.live is not None else None
+            shape = getattr(render, '_shape', None)
+            if shape and w < old:
+                render._shape = (w, shape[1] * -(-shape[0] // max(1, w)))
+            self.rc.width = w
+            if self.rec is not None:
+                self.rec.width = w
+
     def show(self, renderable, **kw):
         kw.setdefault('soft_wrap', False)       # blocks wrap inside their borders; plain lines pass soft_wrap=True
+        self.sized()
         self.rc.print(renderable, **kw)
         if self.rec is not None:
             self.rec.print(renderable, **kw)
@@ -380,6 +426,7 @@ class RichSurface:
         from rich.console import Group
         parts = []
         task = self.c.live
+        self.sized()
         if task is not None:
             if getattr(task, 'on_tick', None):
                 try:
@@ -387,6 +434,15 @@ class RichSurface:
                 except Exception:
                     task.on_tick = None
             task.frame = int(time.monotonic() / TICK)
+            if getattr(task, 'dashboard', None) and self.c.wide():
+                try:
+                    board = task.dashboard()      # the wide Build screen; a fault in it falls back to the lines below
+                except Exception:
+                    board, task.dashboard = None, None
+                if board is not None:
+                    return board
+            for row in getattr(self.c, 'deferred', None) or ():     # a window made narrow: the dashboard's finished
+                parts.append(self.Text.from_ansi(row, no_wrap=True))  # steps show here until they are printed above
             if getattr(task, 'caption', None):
                 parts.append(self.Text.from_ansi(task.caption, overflow='fold'))
             if getattr(task, 'description', None):
@@ -498,7 +554,9 @@ class Console:
         self.ok = self.paint('ok', '✓' if self.utf else 'ok')
         self.bad = self.paint('bad', '✗' if self.utf else 'FAILED')
         self.animate = level != 'json' and (animate_for(self.out, env) if colour is None else colour)
-        self.width = lambda: min(100, shutil.get_terminal_size((100, 24)).columns)
+        # the window's size, read each time (a window made wider or narrower reflows); prose and cards cap their own
+        self.width = lambda: shutil.get_terminal_size((100, 24)).columns
+        self.height = lambda: shutil.get_terminal_size((100, 24)).lines
         self.live = None          # the Task whose line is being redrawn, if any
         self.lock = threading.RLock()
         self.heartbeat = HEARTBEAT
@@ -513,6 +571,29 @@ class Console:
         modules = rich_modules(e) if self.animate else None
         self.surface = RichSurface(self, modules, record=bool(e.get('HAO_RECORD'))) if modules else PlainSurface(self)
         self.record = e.get('HAO_RECORD')
+        self.deferred = []            # finished build steps the wide dashboard shows; printed when it goes
+        import dashboard
+        self.term = dashboard.Terminal(self)
+
+    def prose(self):
+        """How wide a paragraph's lines are: the window's, up to 100 columns."""
+        import dashboard
+        return min(self.width(), dashboard.PROSE_MAX)
+
+    def wide(self):
+        """Whether the wide layout is drawn now (dashboard.wide)."""
+        import dashboard
+        return dashboard.wide(self)
+
+    def card_width(self):
+        import dashboard
+        return dashboard.card_width(self)
+
+    def flush_deferred(self):
+        """Print the finished steps the dashboard was showing, in order (they stay in the scrollback)."""
+        lines, self.deferred = self.deferred, []
+        for line in lines:
+            self.print(line, 'steps')
 
     # -- plumbing
     @property
@@ -532,12 +613,14 @@ class Console:
     def print(self, text='', level='steps'):
         if self.hide and text and plain(text).startswith(self.hide):
             return
+        if getattr(self, 'deferred', None) and not self.wide():
+            self.flush_deferred()
         if self.at(level) and not self.muted:
             with self.lock:
                 if isinstance(self.surface, PlainSurface):
                     self._clear_live()
                     if getattr(self, 'wrap', False):
-                        text = hang(text, self.width())
+                        text = hang(text, self.prose())
                     if getattr(self, 'stamp', False) and plain(text).strip():
                         # piped to a file or a program: a log, each line with the time it was written, never wrapped
                         now = time.strftime('%H:%M:%S')
@@ -546,7 +629,7 @@ class Console:
                     print(self.paint.erased(text), file=self.out, flush=True)
                     self._draw_live()
                 else:
-                    self.surface.line(self.paint.erased(hang(text, min(self.width(), 80))))
+                    self.surface.line(self.paint.erased(hang(text, self.prose() if self.wide() else min(self.width(), 80))))
 
     @property
     def rich(self):
@@ -560,6 +643,8 @@ class Console:
         """End the live region (before a question, a report on stderr, the last line)."""
         if getattr(self, 'surface', None) is not None:
             self.surface.stop()
+        if getattr(self, 'deferred', None):
+            self.flush_deferred()
 
     def block(self, renderable, plain_lines=(), level='steps'):
         """A Rich block (rule, panel, table, tree) on a Rich terminal, else PLAIN_LINES as ordinary lines."""
@@ -585,6 +670,9 @@ class Console:
     def _clear_live(self):
         rows = getattr(self, '_live_rows', 0)
         if self.animate and rows:
+            if synced(self.env) and not getattr(self, '_sync_open', False):
+                self.out.write(SYNC_BEGIN)          # closed by the draw that follows (_draw_live) or by _end_sync
+                self._sync_open = True
             self.out.write('\r\033[K')
             for _ in range(rows - 1):
                 self.out.write('\033[1A\r\033[K')
@@ -601,7 +689,16 @@ class Console:
                 lines.extend(textwrap.wrap(plain(part), width=max(1, self.width() - 1), replace_whitespace=False))
             self.out.write('\n'.join(lines))
             self._live_rows = len(lines)
+            self._end_sync()
             self.out.flush()
+        else:
+            self._end_sync()
+
+    def _end_sync(self):
+        if getattr(self, '_sync_open', False):
+            self.out.write(SYNC_END)
+            self.out.flush()
+            self._sync_open = False
 
     def col(self):
         """The check column, moved left on a narrow terminal so a line with its time still fits."""
@@ -648,7 +745,9 @@ class Console:
                 from rich.rule import Rule
                 from rich.text import Text
                 label = Text.from_ansi(self.paint('bold', head) + ('  ' + note_text if note_text else ''))
-                self.block(Rule(label, align='left', style=self.style('dim'), characters='─'))
+                from rich.constrain import Constrain
+                self.block(Constrain(Rule(label, align='left', style=self.style('dim'), characters='─'),
+                                     self.card_width() if self.wide() else min(self.width(), 100)))
                 return
             if self.gap and self.index > 1:
                 self.print('')
@@ -675,7 +774,7 @@ class Console:
         if self.level != 'json':
             if getattr(self, 'wrap', False):
                 import textwrap
-                text = textwrap.fill(plain(text), width=max(1, self.width() - 9), replace_whitespace=False)
+                text = textwrap.fill(plain(text), width=max(1, self.prose() - 9), replace_whitespace=False)
             with self.lock:
                 if isinstance(self.surface, PlainSurface):
                     self._clear_live()
@@ -695,7 +794,7 @@ class Console:
             from rich.panel import Panel
             from rich.text import Text
             self.block(Panel(Text.from_ansi(self.paint.erased(question)), title=Text(' Erase ', style=self.style('warn')),
-                             title_align='left', border_style=self.style('warn'), width=min(self.width(), 80),
+                             title_align='left', border_style=self.style('warn'), width=self.card_width(),
                              padding=(1, 2)))
         elif self.level != 'json' or given is None:
             if self.level != 'json':
@@ -723,6 +822,13 @@ class Console:
         self.event('run.end', ok=True, text=text, seconds=round(took, 1), **fields)
         self.footer = None
         self.close()
+        self.term.finished(True, plain(card['title'] if card else text).strip(' ✓'), took)
+        if card and self.rich and self.at('steps') and self.wide():
+            import dashboard
+            self.block(dashboard.done_card(self, card))
+            for line in more[:len(more) - len(card.get('plain') or ())]:
+                self.print(self.paint('dim', line), 'quiet')
+            return
         if card and self.rich and self.at('steps'):
             from rich.console import Group
             from rich.panel import Panel
@@ -792,11 +898,12 @@ class Console:
             return
         self.footer = None
         self.close()
+        self.term.finished(False, 'stopped: ' + (x.what or ''), self.clock() - self.started)
         w, s = self.err, self.paint_err
 
         def emit(text, file=w):
             if getattr(self, 'wrap', False):
-                text = hang(text, self.width())
+                text = hang(text, self.prose())
             print(text, file=file)
         import safety as SAFE                  # the report quotes paths, device names and backend errors: shown as text
         x.what, x.why, x.cause, x.untouched, x.log = (SAFE.text(v) if v else v
@@ -861,8 +968,16 @@ class Console:
             parts += [Text(''), Text('What you can do', style='bold'), todo]
         if x.log:
             parts += [Text(''), Text('Full log  %s' % x.log, style=rich_style(s.codes['dim']))]
-        panel = Panel(Group(*parts), title=Text(' Stopped ', style=bad), title_align='left', border_style=bad,
-                      padding=(1, 2))
+        if self.wide():
+            import dashboard
+            body = dashboard.stopped_body(self, s, x, self.reasons(x, untouched),
+                                          lambda o: COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)),
+                                                                self.sentence(o)))
+            panel = Panel(body, title=Text(' Stopped ', style=bad), title_align='left', border_style=bad,
+                          padding=(1, 3), width=self.card_width())
+        else:
+            panel = Panel(Group(*parts), title=Text(' Stopped ', style=bad), title_align='left', border_style=bad,
+                          padding=(1, 2), width=min(self.width(), 100))
         RichConsole(file=self.err, force_terminal=True, color_system='truecolor', highlight=False, markup=False,
                     emoji=False, width=self.width(), _environ=self.env).print(panel)
         if self.rich and self.rich.rec is not None:
@@ -932,7 +1047,7 @@ class Task:
             f = min(1.0, self.done / float(self.total)) if self.total else 0
             at = getattr(self, 'bar_at', c.bar_column)
             line = at_column(line, at) if len(plain(line)) < at else line + ' '
-            width = getattr(self, 'width', None) or c.bar_width
+            width = getattr(self, 'width', None) or (40 if c.wide() else c.bar_width)
             if c.animate:          # one width for every bar: room for "357.3 / 357.3 MB", the check and the time
                 width = max(6, min(width, c.width() - max(len(plain(line)), getattr(self, 'bar_at', c.bar_column)) - 26))
             line += c.paint('bar', bar(f, width, utf)) + ' ' + self.count()
@@ -1015,6 +1130,8 @@ class Task:
                 c.live = None
                 if c.animate:
                     c.surface.release(self)
+            if getattr(c, 'deferred', None):
+                c.flush_deferred()
             if self.shown:
                 if c.animate:
                     c.surface.line(c.paint.erased(line))

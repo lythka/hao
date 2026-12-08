@@ -82,8 +82,9 @@ it as an image bundle, the one format every way of installing reads: a drive, or
 for `create-installer`: it asks for your password once, before the long work, and uses it only for the step that needs
 it (assembling the image); everything else runs as you. It asks first:
 
-1. Which patch set: MacBookPro9,2 (MacBook Pro 13-inch, Mid 2012) or generic (software graphics, for other Intel
-   Macs).
+1. Which patch set: MacBookPro9,2 (MacBook Pro 13-inch, Mid 2012), generic (software graphics, for virtual machines
+   and non-Apple PCs), or another Intel Mac by its Model Identifier (`--model`; [composed](layout.md#composed-targets),
+   not proven).
 2. Where the image goes: this Mac's disk (the `hao-images` folder in your home folder), a mounted external drive,
    or, in the installer, the installer's own drive. On a drive, its working files and downloads go on that drive too.
 3. For MacBookPro9,2 on a build Mac: whether to install it on the MacBook Pro over an Ethernet cable when it is built
@@ -111,6 +112,8 @@ it writes the image.
 For developers, `hao build-image REPO` builds in the arm64 builder VM and commits the image to the image repository
 REPO (`--model`, `--profile NAME`, `--assembly`, `--assets DIR`, `--export FILE`); `--here` builds on this Mac
 without the VM, and `--here --bundle` makes the bundle folder REPO. See [Building an image](building.md).
+`--profile blank` builds the [blank image](layout.md#blank-image), the OS layer every image shares; it starts no
+machine by itself, so `install` and `create-installer` refuse it.
 
 Example: `curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh -s -- build-image --target mbp92 --dry-run`
 
@@ -185,7 +188,11 @@ says so, and the checksums are the only check.
 It asks:
 
 1. Which Mac the installer is for: a proven model (the first is the default), this Mac (on an Intel Mac), a profile
-   file from `hao detect`, or the generic image when the release carries one.
+   file from `hao detect`, the generic image when the release carries one, or another Intel Mac by its Model
+   Identifier. A Mac without a reviewed target gets one [composed](layout.md#composed-targets) from OCLP's model data:
+   its own OpenCore build, and the hardware support this release has an overlay for (the other Ivy Bridge Macs get the
+   MacBookPro9,2's; others get software graphics and Ethernet, each named on screen). It is not proven, so it needs
+   `--unproven`. A CPU without SSE4.2 and POPCNT is refused (exit 5) before anything is written.
 2. Which USB drive to use. Only external drives are listed; one too small, or one holding hao's own files, is listed
    with the reason and cannot be chosen.
 3. The drive's name, typed, before it is erased; then your password, once.
@@ -197,7 +204,7 @@ what to do on the Intel Mac.
 | Option | |
 |---|---|
 | `/dev/diskN` | the USB drive (asked when left out) |
-| `--model MODEL` | the Mac to build for, for example `MacBookPro9,2` |
+| `--model MODEL` | the Mac to build for, for example `MacBookPro9,2`; another Intel Mac in OCLP's model table is composed |
 | `--profile FILE` | a profile from `hao detect`, for a Mac that is not a proven model; or an image by name: `generic` (software graphics, a test baseline) |
 | `--unproven` | go on with a Mac hao has not proven (without it, exit 5); kept in the install record |
 | `--dry-run` | ask the questions and show the plan; write nothing |
@@ -207,6 +214,8 @@ what to do on the Intel Mac.
 | `--cache DIR` | where downloads are kept (default `~/Library/Caches/hao`) |
 | `--minimum-bytes N` | the smallest USB drive accepted |
 | `--keep-kit` | keep the prepared installation files on this Mac (default: removed once the USB installer is written and checked) |
+| `--opencore EFI` | your own OpenCore EFI folder (a PC, or a Mac with its own OpenCore): shows what hao adds to it (kexts, boot arguments, SIP, two settings) and that your ACPI, SSDTs, device properties, SMBIOS, Booter and UEFI sections stay as they are; then the image is [blank](layout.md#blank-image) with your OpenCore as its start-up files, and the USB installer starts with it too. Your boot arguments are kept, hao's added after them (`opencore-user`). Its SMBIOS model names the machine; not proven, so `--unproven`. What other machines needed in their config: [own-opencore.md](own-opencore.md) |
+| `--opencore ESP.tar` | (developers) the USB installer's EFI partition from this tar instead of the kit's |
 | `--with-image` | an SSD that holds the installer and the macOS 27 image (below) |
 | `--shared-cache rebuilt\|stock` | with `--with-image`: [which shared cache](#the-shared-cache); asked when not given |
 | `--bundle DIR` | an image `hao build-image` made: put on the drive instead of the installation files; with `--netboot`, below |
@@ -265,7 +274,9 @@ Runs on: the installer. The installer's window starts it for you; this is the sa
 /Volumes/HAO/install [/dev/diskN] [--dry-run] [--resume FOLDER] [--no-restart]
 ```
 
-Checks this Mac against the release, asks which disk, and needs `ERASE` typed. Then it installs in the eight steps
+Checks this Mac against the release, asks which disk, and needs `ERASE` typed. A Mac without a reviewed target is
+composed again from what `hao detect` finds; when it differs from the Mac the installer was made for (model, board id,
+OCLP patch sets), install stops (exit 5) before anything is written. Then it installs in the eight steps
 the [install guide](install.md#during-installation) lists, and ends with the time it took and the log.
 
 | Option | |
@@ -500,12 +511,21 @@ These are listed by `hao help --all` and run anywhere; most of them read a hao c
 ### hao detect
 
 ```sh
-hao detect [--out FILE]
+hao detect [--out FILE] [--compose DIR]
+hao detect --model MODEL --compose DIR
 ```
 
 Read only. Run on the Intel Mac (in its installer or an installed macOS): its model, board id and devices, the OCLP
 patch sets they need and the packs that follow, written as a profile file (default `hao-profile-MODEL-DATE.json` in
-this folder) for `--profile` on the Mac that makes the installer.
+this folder) for `--profile` on the Mac that makes the installer. It also prints the verdict for this release: proven,
+composed (hao can build it, not proven), with hardware left out (each item named), not a Mac hao has data for (the
+generic image or your own OpenCore), or not supported (the CPU), with what works and what does not.
+
+`--compose DIR` also writes this Mac's build target, `DIR/targets/NAME.json` and its OCLP profile `DIR/oclp/NAME.json`,
+composed from OCLP's model table (`src/host-tools/oclp-hardware/models.json`) and the packs it detects, and says how
+far hao supports it: proven (the MacBookPro9,2: its reviewed target, byte for byte), composed, partial (hardware no
+pack covers is left out: a GPU then runs in software, Wi-Fi stays off), generic (a PC or VM) or unsupported (a CPU
+without SSE4.2 and POPCNT). `--model MODEL` composes without the Mac. [Design](design/generalize.md).
 
 ### hao fetch
 

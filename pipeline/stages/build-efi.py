@@ -9,6 +9,12 @@ The target's "efi_build" says which base:
   EFI/BOOT/BOOTx64.efi and EFI/OC with OpenCore.efi, Drivers, Kexts and its config.plist), copied as
   src/kernel/foundation vm_esp.py copies it, its *.efi replaced by the release's, its apfs_aligned.efi loaded as
   vm_esp.py loads it. No OCLP configuration is generated; "settings" is refused.
+- "base": "user" (a composed target for a machine with its own OpenCore, hao create-installer --opencore EFI): the
+  user's EFI folder ("folder", the one holding OC/), its *.efi replaced by the release's, and only what macOS 27 needs
+  merged into its config.plist (tools/hao/src/byo_opencore.py: Lilu, CryptexFixup and AMFIPass from the pinned OCLP
+  source's payloads when the user has none, boot arguments, SIP, two settings); their ACPI, Booter, DeviceProperties,
+  PlatformInfo and UEFI sections stay byte for byte. Their configuration as it was is kept beside it
+  (EFI/OC/config-yours.plist) for opencore-user, which restores their boot arguments after hao-opencore.
 The set's post recipes then complete the ESP (opencore-<model>, hao-opencore).
 """
 import argparse
@@ -28,8 +34,10 @@ import types
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = {'sip_status', 'secure_status', 'serial_settings', 'opencore_debug',
             'showpicker', 'oc_timeout', 'disable_mediaanalysisd', 'boot_efi'}
-BASES = ('oclp', 'qemu_reference')
+BASES = ('oclp', 'qemu_reference', 'user')
 REFERENCE_KEYS = {'base', 'comment'}
+USER_KEYS = {'base', 'comment', 'folder'}
+YOURS = 'EFI/OC/config-yours.plist'     # the user's configuration as it was, for opencore-user
 
 
 def base_of(recipe, name):
@@ -39,6 +47,8 @@ def base_of(recipe, name):
     base = recipe['efi_build'].get('base', 'oclp')
     if base not in BASES:
         raise ValueError('target %s: unknown "efi_build" base %r (known: %s)' % (name, base, ', '.join(BASES)))
+    if base == 'user' and (set(recipe['efi_build']) - USER_KEYS or not recipe['efi_build'].get('folder')):
+        raise ValueError('target %s: "efi_build" base user takes "folder" (the EFI folder) and nothing else' % name)
     if base == 'qemu_reference' and set(recipe['efi_build']) - REFERENCE_KEYS:
         raise ValueError('target %s: "efi_build" base qemu_reference takes no %s' % (
             name, ', '.join(sorted(set(recipe['efi_build']) - REFERENCE_KEYS))))
@@ -97,6 +107,55 @@ def build_reference(recipe, target, opencore, selected, reference, out):
                 scope='base EFI; image-specific hao additions are applied during image assembly')
 
 
+def payload_kext(source, bundle):
+    """The pinned OCLP source's RELEASE zip of BUNDLE (payloads/Kexts/Acidanthera/NAME-vX-RELEASE.zip), the same file
+    OCLP's own builds take."""
+    name = bundle[:-len('.kext')]
+    found = sorted((Path(source)/'payloads/Kexts/Acidanthera').glob(name + '-v*-RELEASE.zip'))
+    if len(found) != 1:
+        raise ValueError('the OCLP source has %d RELEASE zips of %s' % (len(found), bundle))
+    return found[0]
+
+
+def build_user(recipe, target, opencore, selected, source, out):
+    """Base user: the user's EFI folder with only what macOS 27 needs merged in (see the module docstring)."""
+    folder = Path(recipe['efi_build']['folder']).expanduser().resolve()
+    efi = folder if (folder/'OC/config.plist').is_file() else folder/'EFI'
+    if not (efi/'OC/config.plist').is_file():
+        raise ValueError('target %s: %s holds no OC/config.plist' % (target.stem, folder))
+    merge = runpy.run_path(str(ROOT/'tools/hao/src/byo_opencore.py'))
+    # -crypt_force_avx always: a composed target's CPU flags are often assumed, not probed (a Skylake read as
+    # lacking AVX2 restarted on every boot), and a CPU without AVX2 never reads it (byo_opencore.plan does the same)
+    avx2 = True
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='efi-build-', dir=out.parent) as temporary:
+        tree = Path(temporary)/'esp'
+        shutil.copytree(efi, tree/'EFI', ignore=shutil.ignore_patterns('.DS_Store', '._*'))
+        replaced = release_binaries(tree, opencore)
+        user = plistlib.loads((tree/'EFI/OC/config.plist').read_bytes())
+        merged, changes, later = merge['merge'](user, avx2, top=ROOT)
+        added = []
+        for k in merge['rules']()['kexts']:
+            if k.get('at_install') or (tree/'EFI/OC/Kexts'/k['bundle']).exists():
+                continue
+            with zipfile.ZipFile(payload_kext(source, k['bundle'])) as z:
+                members = [m for m in z.namelist() if m.startswith(k['bundle'] + '/')]
+                if not members:
+                    raise ValueError('%s holds no %s' % (payload_kext(source, k['bundle']).name, k['bundle']))
+                z.extractall(tree/'EFI/OC/Kexts', members)
+            added.append(k['bundle'])
+        (tree/YOURS).write_bytes(plistlib.dumps(user))
+        (tree/'EFI/OC/config.plist').write_bytes(plistlib.dumps(merged))
+        shutil.copytree(tree, out)
+    return dict(schema=1, operation='user-base-efi', model=recipe.get('model'), folder=str(folder),
+                opencore_version=selected[1], opencore_variant=selected[2],
+                opencore_archive_sha256=hashlib.sha256(opencore.read_bytes()).hexdigest(), replaced=replaced,
+                kexts_added=added, changes=changes, at_install=later,
+                builder_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                target_sha256=hashlib.sha256(target.read_bytes()).hexdigest(), files=files_of(out),
+                scope='base EFI: the user\'s own OpenCore with what macOS 27 needs; hao-opencore binds the rest')
+
+
 def build(source, site, target, revision, opencore, out, reference=None):
     target, out = Path(target), Path(out).resolve()
     opencore=Path(opencore)
@@ -108,6 +167,8 @@ def build(source, site, target, revision, opencore, out, reference=None):
         raise ValueError('EFI output must be new')
     if base == 'qemu_reference':
         return build_reference(recipe, target, opencore, selected, reference, out)
+    if base == 'user':
+        return build_user(recipe, target, opencore, selected, source, out)
     if reference is not None:
         raise ValueError('target %s: --reference is for "efi_build" base qemu_reference only' % target.stem)
     source = Path(source).resolve()

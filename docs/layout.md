@@ -101,6 +101,8 @@ hardware overlay and no model OpenCore. Every image is blank plus one platform:
 | Platform | What it adds to blank | Where it goes | Example |
 |---|---|---|---|
 | none (a VM or PC) | pack `generic`: an identity-free OpenCore with VirtualSMC and a generated SMBIOS; the Language Chooser without Metal | ESP and Data only (posts) | `generic` |
+| a PC with its own OpenCore | its OpenCore, with only what macOS 27 needs merged in (`hao create-installer --opencore EFI`) | ESP only | composed |
+| a Mac with no OCLP patch set (Tahoe-native, 2017 and later) | OCLP's OpenCore build for the model | ESP only | composed |
 | a Mac with OCLP patch sets | OCLP's hardware overlay for them, the packs they detect, and OCLP's OpenCore for the model | System, linked into the kernel collections | `mbp92` |
 
 Why this is the line (each point is a test in `pipeline/tests/test_blank.py`):
@@ -117,6 +119,45 @@ Why this is the line (each point is a test in `pipeline/tests/test_blank.py`):
 
 Blank does not start any machine by itself: it has no SMBIOS, SMC or board of a machine. `hao build-image --profile
 blank` makes it; `install`, `create-installer` and `build-disk` refuse it (exit 5) and ask for the machine instead.
+How a machine's platform is chosen: [Composed targets](#composed-targets).
+
+## Composed targets
+
+A Mac without a reviewed target (`pipeline/targets/*.json`) gets one composed from OCLP's model table
+(`src/host-tools/oclp-hardware/models.json`) by `tools/hao/src/compose.py`; the MacBookPro9,2 always keeps its reviewed
+target byte for byte (`tools/hao/tests/test_compose.py`, class `Golden`).
+
+1. **Compose**: board id, stock GPUs, CPU generation (or the probed CPU's features) and the OCLP hardware items with
+   the patch sets OCLP selects. An item is kept only when packs cover all of its patch sets.
+2. **Fit to this release** (`compose.fit`): an OCLP hardware overlay is an input row made for one patch-set list, and
+   this release has the rows of its reviewed targets. A composed target keeps its patch sets only when a reviewed
+   target's OCLP profile has the same ones with the same file operations (the other Ivy Bridge Macs share the 9,2's
+   overlay and packs, without the 9,2's model pack). Otherwise every OCLP item is left out and the Mac gets blank:
+   software graphics, Ethernet, no patched audio, each named on screen.
+3. **Refuse** (exit 5, before anything is erased): a CPU without SSSE3, SSE4.1, SSE4.2 and POPCNT (the hao runtime's
+   minimum; probed when hao runs on that Mac, else what its CPU generation guarantees). A machine whose firmware is not
+   Apple's, or a model OCLP does not know, gets the choice of the generic image or its own OpenCore.
+4. **Write** (`compose.materialize`) into `pipeline/composed/NAME/` (git-ignored, copied with hao onto the USB
+   installer): `targets/NAME.json`, `oclp/NAME.json` beside it, `profiles/NAME.json` (its set: blank plus what it
+   detects) and `assemblies/NAME-GOLDEN.json`, the base assembly (`blank-GOLDEN`, or the reviewed target's whose
+   overlay it shares) with `"target_file"`, `"patch_set"` as paths relative to that folder and `"composed"` saying
+   what it came from. patches.py, the ledger and golden-run read it as they read `pipeline/targets`.
+
+**Its own OpenCore** (`create-installer --opencore EFI`, `compose.compose_own`): a PC, or a Mac with a hand-made
+OpenCore, is composed as `own-MODEL` (MODEL from its SMBIOS): blank, `efi_build` base `user` (their EFI folder, the
+release's OpenCore binaries, only what macOS 27 needs merged in, their original kept as `EFI/OC/config-yours.plist`) and
+the opt-in pack `user-opencore`, whose `opencore-user` gives their boot arguments and NVRAM Delete keys back after
+hao-opencore and checks that their protected sections are unchanged.
+
+**Unreviewed OpenCore elements.** hao-opencore refuses an OpenCore element without a recorded reason and a kext without
+a pinned source. A reviewed target carries its model's in `platform_data`; for a composed target golden-run adds, to
+the kit's target data, a reason naming the source (OCLP's build for that model, or the user's own OpenCore: "composed
+target, not reviewed") for each element of the base ESP build-efi made, and pins the files it wrote
+(`golden-run` `unreviewed_base`).
+
+A composed target is never a release profile's: it is unproven until its model has a boot proof, so `install` and
+`create-installer` need `--unproven` for it, as for any unproven Mac. `hao install` composes the Mac it runs on again
+and stops when it differs from the platform the installer was made for.
 
 ## What a new Mac or GPU adds
 

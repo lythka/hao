@@ -1,0 +1,31 @@
+{
+ "format": 1,
+ "about": "What hao merges into a user's own OpenCore configuration (hao create-installer --opencore EFI; docs/design/generalize.md, piece 2): only what macOS 27 itself needs on an Intel machine. The user's ACPI, DeviceProperties, PlatformInfo (SMBIOS), Booter and UEFI sections, kernel emulation and blocks, and every kext and quirk not named here stay as they are. Reasons come from patches/hao-opencore and patches/opencore-generic (src/config-reasons.json).",
+ "protected": ["ACPI", "Booter", "DeviceProperties", "PlatformInfo", "UEFI", "Kernel.Block", "Kernel.Emulate", "Kernel.Force"],
+ "kexts": [
+  {"bundle": "Lilu.kext", "executable": "Contents/MacOS/Lilu", "keep_user": true, "after": null,
+   "reason": "the plug-in host for CryptexFixup; loads on Darwin 27 with -lilubetaall"},
+  {"bundle": "CryptexFixup.kext", "executable": "Contents/MacOS/CryptexFixup", "keep_user": true, "after": "Lilu.kext",
+   "reason": "without it APFS requires the root hash of the image's modified OS cryptex, the graft fails (graftdmg 80) and the boot stops before userspace"},
+  {"bundle": "AMFIPass.kext", "executable": "Contents/MacOS/AMFIPass", "keep_user": true, "after": "Lilu.kext",
+   "reason": "lets AMFI accept the image's ad hoc signed System files, with amfi_get_out_of_my_way=1"},
+  {"bundle": "IntelCommpage.kext", "executable": "Contents/MacOS/IntelCommpage", "keep_user": false, "at_install": true,
+   "reason": "Intel commpage and the Tahoe AMFI, Sandbox, EndpointSecurity and IOSurface adapters for the Darwin 27 kernel; its entry and the kernel repairs are bound to the kernel collection hao install links"},
+  {"bundle": "HaoExec.kext", "executable": "Contents/MacOS/HaoExec", "keep_user": false, "at_install": true,
+   "min_kernel": "27.0.0", "max_kernel": "27.99.99",
+   "reason": "starts ARM-only programs through hao-runtime; stamped with the identity of the kernel collection hao install links"}
+ ],
+ "kernel_patches_at_install": [
+  "Initialize early VM range before reservation",
+  "Pass early kernel-map reservation bounds in ascending order",
+  "Preserve bootstrap physical-page aliases: code",
+  "Preserve bootstrap physical-page aliases: registration",
+  "hao: hardened programs keep the dyld environment policy (AMFI)"
+ ],
+ "kernel_quirks": {"DisableLinkeditJettison": {"value": true, "reason": "the kernel keeps __LINKEDIT so Lilu and its plug-ins can resolve symbols"}},
+ "security": {"SecureBootModel": {"value": "Disabled", "reason": "Apple Secure Boot off: required for the modified kernel collection and System"}},
+ "csr_active_config": {"value": "03080000", "reason": "SIP 0x803 (untrusted kexts, unrestricted filesystem, unauthenticated root): the image installs modified System files and third-party kexts. A value that already allows these bits is kept"},
+ "boot_args_from": "patches/hao-opencore/edits/config.json",
+ "boot_args_avx2": {"arg": "-crypt_force_avx", "reason": "CryptexFixup does nothing on a CPU with AVX2 (Haswell and newer, AMD Ryzen) unless it is set"},
+ "nvram_delete": ["boot-args", "csr-active-config"]
+}

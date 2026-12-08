@@ -36,6 +36,7 @@ import tempfile
 
 from console import Stopped, human_size
 import builder as BUILD
+import compose as COMPOSE
 import detect as DETECT
 import disks as DISKS
 import doctor as DOCTOR
@@ -153,6 +154,8 @@ def proven_models(release):
 
 
 GENERIC_LABEL = 'the generic image: software graphics, no GPU acceleration; a test baseline'
+OTHER_LABEL = ('Another Intel Mac, by its Model Identifier (composed from OCLP\'s model data: not proven, try it and '
+               'report)')
 
 
 def ask_mac(a, c, host, release):
@@ -160,7 +163,8 @@ def ask_mac(a, c, host, release):
     an image profile name (the generic image)."""
     generic = BUILD.generic_profiles(release)
     a.generic_offer = generic[0] if generic else None
-    if getattr(a, 'model', None) or getattr(a, 'profile', None) or getattr(a, 'profile_data', None) is not None:
+    if getattr(a, 'model', None) or getattr(a, 'profile', None) or getattr(a, 'profile_data', None) is not None or \
+            getattr(a, 'opencore_folder', None):
         return
     choices = []
     for model in proven_models(release):
@@ -176,15 +180,22 @@ def ask_mac(a, c, host, release):
                         ('profile', None)))
     if a.generic_offer:
         choices.append(('A virtual machine or a non-Apple PC (not a Mac): ' + GENERIC_LABEL, ('generic', a.generic_offer)))
+    choices.append((OTHER_LABEL, ('other', None)))
     kind, model = choose(c, 'mac', 'Which Mac is the installer for?', choices,
                          hint='Your Mac\'s model: Apple menu > About This Mac > More Info > System Report')
     if kind == 'model':
         a.model = model
+    elif kind == 'other':
+        a.model = _answer(c, 'Model Identifier (for example MacBookAir5,2): ')
+        c.event('answer', key='model', model=a.model)
     elif kind == 'generic':
         a.profile = model
     elif kind == 'detect':
         profile = DETECT.profile(DETECT.facts(host))
         profile['target'], _ = DETECT.target_for_model(profile['model'])
+        if not profile['target'] and COMPOSE.compose(detected=profile)['support'] != 'generic':
+            a.profile_data = profile        # a Mac in OCLP's model table: composed (BUILD.mac), or refused there
+            return
         if not profile['target'] and a.generic_offer and getattr(a, 'unproven', False):
             # the generic image is for virtual machines and non-Apple PCs; on a Mac only with --unproven
             pick = choose(c, 'generic', 'This Mac (%s) is not a model this release can install on. Make the generic '
@@ -250,7 +261,8 @@ def profile_release(a, path, release, cache):
     profiles = release.get('profiles') or {}
     if len(profiles) < 2:
         return path, release
-    name = BUILD.image_profile(a) or next((n for n, p in profiles.items() if p.get('assembly') == a.assembly), None)
+    name = BUILD.image_profile(a) or getattr(a, 'release_profile', None) or \
+        next((n for n, p in profiles.items() if p.get('assembly') == a.assembly), None)
     if name is None:
         return path, release
     view = release_view(release, name)
@@ -548,7 +560,7 @@ def recovery_overlay(c, asm, source, work, host=None):
                           untouched=NOT_TOUCHED)
         kdk = expand_kdk(asm, Path(work) / 'kdk')
         with contextlib.redirect_stdout(__import__('io').StringIO()):
-            target = TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')
+            target = BUILD.target_file(asm)
             packs = recovery_packs(target)
             report, _ = mat['run'](str(recovery_set(packs, Path(work) / 'recovery-set.txt')), str(target),
                                    asm['donor_build'], str(out), packs=packs, base_root=str(base),
@@ -686,12 +698,17 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None, label='
                       options=['run the install command again: it downloads the release again'],
                       untouched='nothing was downloaded or written')
     total = sum(r['size'] for r in rows if not r.get('stream'))   # a streamed one is read by range, not downloaded
-    have = [r for r in rows if acquire['final_path'](cache, r).is_file() and
-            acquire['final_path'](cache, r).stat().st_size == r['size']] if dry_run else []
     c.event('download.plan', files=len(rows), bytes=total, cache=str(cache))
     if dry_run:
+        # what is still to fetch, counted as the plan counts it (space.to_fetch): a bundle member needs its bundle
+        try:
+            need, need_bytes = SPACE.to_fetch(json.loads(Path(release_path).read_text()), cache)
+        except (OSError, ValueError):
+            need, need_bytes = None, None
         c.item('%d files, %s, each checked by size and sha256%s' % (
-            len(rows), human_size(total), ', %d already downloaded' % len(have) if have else ''))
+            len(rows), human_size(total),
+            '' if need is None else ', all already on this Mac' if not need else
+            ', %d to download (%s)' % (need, human_size(need_bytes))))
         return rows
     done = {}
     by_name = {r['name']: r for r in rows}
@@ -780,8 +797,10 @@ def plan_card(c, profile, asm, groups, info, image, release, cache):
         try:
             sp = SPACE.plan(release, cache)
             rows.append(('This Mac', '%.1f GB at the peak, given back at the end' % sp['mac_peak']))
-            if sp.get('download', 0) >= 0.05:
-                rows.append(('Download', '%.1f GB, each file checked against the release' % sp['download']))
+            if sp.get('download_files'):
+                rows.append(('Download', '%d %s, %s, each checked against the release' % (
+                    sp['download_files'], 'file' if sp['download_files'] == 1 else 'files',
+                    human_size(sp['download_bytes']))))
             else:
                 rows.append(('Download', 'nothing: every file is already on this Mac, checked'))
         except Exception:           # the space check that follows stops with the reason
@@ -801,6 +820,11 @@ def plan_card(c, profile, asm, groups, info, image, release, cache):
         for k, v in rows:
             grid.add_row(k, Text.from_ansi(v))
         statement = BUILD.show_statement(c, shown=False)      # owner O-2: in the card, before the erase question
+        if c.wide():
+            import dashboard
+            c.statement_shown = True
+            c.block(dashboard.plan_card(c, rows, statement))
+            return
         grid.add_row('', '')
         grid.add_row('Security', Text(statement))
         c.statement_shown = True
@@ -937,12 +961,9 @@ def start_header(c, release):
     import console_ui
     version = (release or {}).get('version') or getattr(c, 'release', None) or ''
     right = '%s for Intel Macs' % BUILD.macos_name((release or {}).get('golden_build'))
-    width = min(c.width(), 80) - 2
+    width = c.card_width() - 2
     title = '%s %s' % (c.paint('bold', 'hao'), c.paint('hao', version))
     pad = max(2, width - len('hao ' + version) - len(right))
-    c.print('', 'quiet')
-    c.print('  %s%s%s' % (title, ' ' * pad, c.paint('dim', right)), 'quiet')
-    c.print('  ' + c.paint('dim', ('─' if c.utf else '-') * (width - 2)), 'quiet')
     check = getattr(c, 'release_check', None) or {}
     rows = []
     if release is not None and version:
@@ -956,6 +977,15 @@ def start_header(c, release):
     notes = [r for r in getattr(c, 'preflight', None) or () if r['state'] == 'warn']
     rows.append(('This Mac', this_mac() + (' · %d note%s (hao doctor)' % (len(notes), '' if len(notes) == 1 else 's')
                                            if notes else ''), not notes))
+    if c.wide() and c.at('quiet'):
+        import dashboard
+        c.print('', 'quiet')
+        c.block(dashboard.header_block(c, version, right, rows), level='quiet')
+        c.print('', 'quiet')
+        return
+    c.print('', 'quiet')
+    c.print('  %s%s%s' % (title, ' ' * pad, c.paint('dim', right)), 'quiet')
+    c.print('  ' + c.paint('dim', ('─' if c.utf else '-') * (width - 2)), 'quiet')
     for label, text, ok in rows:
         line = '  %s %s' % (c.paint('dim', '%-10s' % label), text)
         if ok and len(console_ui.plain(line)) <= width - 1:
@@ -1017,7 +1047,25 @@ def drop_image(a, host):
         pass
 
 
+def own_opencore(a, c):
+    """create-installer --opencore EFI_FOLDER: the user's own OpenCore with what macOS 27 needs merged in
+    (src/byo_opencore.py), shown first. The image is then blank with that OpenCore as its ESP base (a composed target:
+    build-efi base user, pack user-opencore), and the USB installer starts with it too; the kernel repairs and two
+    kexts are bound when hao install links the kernel (hao-opencore), and opencore-user gives their boot arguments
+    back (docs/layout.md, Composed targets)."""
+    import byo_opencore as BYO
+    try:
+        p = BYO.plan(a.opencore)
+    except BYO.MergeError as x:
+        raise Stopped(str(x), untouched='nothing was downloaded or written', code=5) from None
+    BYO.show(c, p)
+    c.event('opencore.merge', config=p['config'], changes=len(p['changes']), at_install=len(p['at_install']))
+    a.opencore_folder, a.opencore = str(Path(a.opencore).expanduser().resolve()), None   # not the stick's ESP file
+
+
 def _create_installer(a, c, host, acquire=None):
+    if getattr(a, 'opencore', None) and Path(a.opencore).expanduser().is_dir():
+        own_opencore(a, c)
     release_path = Path(getattr(a, 'release', None) or TOP / 'tools' / 'hao' / 'release.json')
     cache = Path(getattr(a, 'cache', None) or BUILD.BUILDS.parent)
     minimum = getattr(a, 'minimum_bytes', None) or MINIMUM_BYTES
@@ -1044,6 +1092,13 @@ def _create_installer(a, c, host, acquire=None):
                         size_gb=room['size'], shared_cache=None if form == 'chosen' else form)
         return 0
     preflight(c, release, cache)
+    if release is not None and not release.get('installer') and not getattr(a, 'kit', None):
+        # 12-03: a release without its installer Recovery stopped 8 minutes in, after the password: say it at once
+        raise Stopped('this release cannot make a USB installer: it carries no installer Recovery',
+                      cause='release.json has no "installer" entry (the Recovery recipes and the rows they need)',
+                      untouched='nothing was downloaded or written',
+                      options=['use a release that names its installer (cut by pipeline/release-cut from an assembly '
+                               'with an "installer")'])
     start_header(c, release)
     image = getattr(a, 'image', None)
     if image and not a.dry_run and os.path.lexists(Path(image).expanduser()):
@@ -1075,6 +1130,10 @@ def _create_installer(a, c, host, acquire=None):
         if release is None and not getattr(a, 'kit', None):
             raise no_release(release_path)
     ask_mac(a, c, host, release)
+    if not BUILD.image_profile(a) and not getattr(a, 'kit', None) and (
+            getattr(a, 'model', None) or getattr(a, 'profile', None) or getattr(a, 'profile_data', None) is not None
+            or getattr(a, 'opencore_folder', None)):
+        BUILD.mac(a)            # a Mac without a reviewed target is composed here: it names its own assembly
     if release and not getattr(a, 'assembly', None):
         a.assembly = release_assembly(release, BUILD.image_profile(a))
     if getattr(a, 'kit', None) and not getattr(a, 'assembly', None):
@@ -1188,6 +1247,10 @@ def _create_installer(a, c, host, acquire=None):
     if not a.dry_run:
         c.event('step.start', step=STEPS[2], index=3, of=3)
         c.build_task = c.task('[3/3] Build', 'quiet')
+        # what the wide dashboard's header names: the Mac, the macOS it gets, the volume whose free space it shows
+        c.target_model = BUILD.model_name(BUILD.shown_model(profile))
+        c.macos_line = BUILD.macos_name(asm['golden_build'])
+        c.space_path = str(existing(cache))
         # the last build step's origin: the drive by its name (an image file by its file name)
         c.build_task.drive_label = (Path(str(info.get('MediaName'))).name if image else
                                     str(info.get('MediaName') or DISKS.label(info)))[:20]
@@ -1211,7 +1274,7 @@ def _create_installer(a, c, host, acquire=None):
     a.kit_dir = kit
     basesystem, opencore = stick_inputs(a, asm)
     record = dict(created=datetime.datetime.now().isoformat(timespec='seconds'), model=profile['model'],
-                  target=asm['target'], assembly=path.stem, golden_build=asm['golden_build'],
+                  target=asm['target'], assembly=BUILD.assembly_ref(path), golden_build=asm['golden_build'],
                   donor_build=asm['donor_build'], basesystem=Path(basesystem).name,
                   hao_commit=BUILD.release_of()[1],      # the install record names it (a dev drive has no git)
                   unproven=list(getattr(a, 'unproven_reasons', None) or []),   # its install launcher passes --unproven
@@ -1413,7 +1476,7 @@ def opencore_input(a, asm):
     if getattr(a, 'opencore', None):
         return Path(a.opencore).expanduser().resolve()
     try:
-        return lock_path(TOP / 'pipeline' / 'targets' / (asm['target'] + '.json'), 'esp')
+        return lock_path(BUILD.target_file(asm), 'esp')
     except Stopped:
         return None
 

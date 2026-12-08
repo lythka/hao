@@ -71,8 +71,27 @@ class Plan(unittest.TestCase):
     def test_already_downloaded_files_are_not_fetched_again(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'sha256').mkdir()
-            (Path(d) / 'sha256' / ('a' * 64)).write_bytes(b'')
+            size = next(x['size'] for x in RELEASE['downloads'] + RELEASE.get('assets', []) if x['sha256'] == 'a' * 64)
+            with open(Path(d) / 'sha256' / ('a' * 64), 'wb') as f:
+                f.truncate(size)                                   # held at its pinned size
             self.assertAlmostEqual(space.plan(RELEASE, d)['download'], 0.5, places=1)
+            (Path(d) / 'sha256' / ('a' * 64)).write_bytes(b'')     # a wrong size is not held
+            self.assertGreater(space.plan(RELEASE, d)['download'], 0.5)
+
+    def test_a_missing_bundle_member_needs_the_bundle_once(self):
+        # 12-03: the plan said "nothing" with one small member missing; the run then needed the 150 MB bundle
+        rel = {'downloads': [{'sha256': 'd' * 64, 'size': 10, 'stream': True}],
+               'bundle': {'file': 'hao-v1.tar', 'sha256': 'b' * 64, 'size': 150 * 10 ** 6},
+               'assets': [{'file': 'm1', 'sha256': '1' * 64, 'size': 5, 'bundle': 'hao-v1.tar'},
+                          {'file': 'm2', 'sha256': '2' * 64, 'size': 5, 'bundle': 'hao-v1.tar'},
+                          {'file': 'hao', 'sha256': '9' * 64, 'size': 7, 'role': 'bootstrap'}]}
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'sha256').mkdir()
+            self.assertEqual(space.to_fetch(rel, d), (1, 150 * 10 ** 6))      # the bundle, not its members
+            for sha, size in (('1' * 64, 5), ('2' * 64, 5)):
+                (Path(d) / 'sha256' / sha).write_bytes(b'x' * size)
+            self.assertEqual(space.to_fetch(rel, d), (0, 0))                  # streamed and bootstrap never counted
+            self.assertEqual(space.plan(rel, d)['download_files'], 0)
 
 
 class DriveFirst(unittest.TestCase):

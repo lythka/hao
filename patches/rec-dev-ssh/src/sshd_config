@@ -1,0 +1,14 @@
+# rec-dev-ssh (dev sticks only): root by the developer's key, no passwords. The Recovery has sshd but no ssh-keygen,
+# so the host key comes with the stick (row test_host_key). Its system volume is read only and /private/var is RAM.
+Port 22
+HostKey /usr/local/hao-dev-ssh/ssh_host_ed25519_key
+AuthorizedKeysFile /usr/local/hao-dev-ssh/authorized_keys
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+UseDNS no
+StrictModes no
+PidFile /tmp/hao-dev-sshd.pid
+Subsystem sftp /usr/libexec/sftp-server

@@ -15,5 +15,10 @@
     "recovery": "tahoe_recovery_donors"
   },
   "workspace_size_bytes": 171798691840,
-  "repo": "store/images/blank-26B131"
+  "repo": "store/images/blank-26B131",
+  "installer": {
+    "patch_set": "recovery",
+    "build": "25G342",
+    "base": "tahoe_basesystem"
+  }
 }

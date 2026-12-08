@@ -573,10 +573,14 @@ def step_row(c, mark, label, origin, kind='', when='', style=''):
 
 
 def show_step(c, mark, st, when, ok=None):
-    """A finished, kept or failed step as its own line above the live region (and an event)."""
+    """A finished, kept or failed step as its own line above the live region (and an event). While the wide dashboard
+    shows every step, the line waits (Console.deferred) and is printed when the dashboard goes."""
     import console_ui as console
     row = step_row(c, mark, st['label'], st['origin'], st.get('kind', ''), when)
     c.event('build.step.shown', text=console.plain(row).strip(), ok=ok, rows=list(st.get('rows') or ()))
+    if getattr(getattr(c, 'live', None), 'dashboard', None) and c.wide() and c.at('steps') and not c.muted:
+        c.deferred.append(row)
+        return
     c.print(row, 'steps')
 
 
@@ -605,7 +609,8 @@ def plan_mark(c, est, key, state, seconds=None, origin=None):
                 est['sub'] = None
             if state == 'done':
                 import console_ui as console
-                show_step(c, c.ok, st, console.elapsed(seconds or 0), ok=True)
+                st['took'] = console.elapsed(seconds or 0)
+                show_step(c, c.ok, st, st['took'], ok=True)
             return st
     return None
 
@@ -622,6 +627,9 @@ class InstallerBuild:
         self.estimate = self.task.build_estimate
         self.task.bar_at, self.task.width = 15, 12
         self.task.on_tick = lambda: self.draw(refresh=False)
+        if phase != 'startup':
+            import dashboard
+            self.task.dashboard = lambda: dashboard.dashboard(self)     # the wide layout's Build screen
 
     def start(self):
         self.task.total = None
@@ -717,6 +725,12 @@ class InstallerBuild:
             label = ''
         # the time left first: on a narrow terminal the line is cut at its end, so the step's name gives way
         fields = dict(done=completed, total=total, tail=(left + label).rstrip(' ·'))
+        term = getattr(self.r.c, 'term', None)
+        if term is not None and total:          # the window title and the tab's bar follow the build at every width
+            pct = int(100 * min(1.0, completed / float(total)))
+            term.set_title('hao · Build %d%%%s' % (pct, (' · ' + left.rstrip(' ·')) if left.strip(' ·') and
+                                                   'estimating' not in left else ''))
+            term.progress(completed / float(total))
         if refresh:
             self.task.update(**fields)
         else:
@@ -751,6 +765,10 @@ class InstallerBuild:
         if not isinstance(done, (int, float)) or not isinstance(total, (int, float)) or total <= 0:
             return
         self.estimate['sub'] = (done, total, unit)
+        if unit == 'bytes':                       # the running step's byte rate, for the wide dashboard
+            import dashboard
+            key = next((st['key'] for st in self.estimate.get('plan') or () if st.get('state') == 'running'), None)
+            self.estimate.setdefault('rates', dashboard.Rates()).add(key, self.r.c.clock(), done)
         if self.estimate['total']:
             self.estimate['fraction'] = max(self.estimate['fraction'], min(.99, max(0, done / total)))
             self.draw()

@@ -365,9 +365,26 @@ def collect_cache_family(recipe, share, store, record, keep=CACHE_FAMILY_KEEP):
 TARGET_DATA='target-data.json'     # in the kit: the target's platform_data, which hooks read at HAO_TARGET_DATA
 
 
+def target_path(recipe):
+    """The target file of the assembly RECIPE: pipeline/targets/TARGET.json, or a composed target's "target_file"
+    (made absolute by composed_paths when the assembly is read)."""
+    return Path(recipe['target_file']) if recipe.get('target_file') else TOP/'pipeline/targets'/(recipe['target']+'.json')
+
+
+def composed_paths(recipe, recipe_path):
+    """RECIPE with a composed target's "target_file" and a profile-file "patch_set" (both relative to the assembly's
+    folder, as hao's compose writes them: docs/layout.md, Composed targets) made absolute."""
+    out=dict(recipe)
+    if out.get('target_file'):
+        out['target_file']=str((Path(recipe_path).parent/out['target_file']).resolve())
+    if str(out.get('patch_set','')).endswith('.json'):
+        out['patch_set']=str((Path(recipe_path).parent/out['patch_set']).resolve())
+    return out
+
+
 def target_of(recipe):
     """(model, platform_data) of the assembly RECIPE's target, pipeline/targets/TARGET.json."""
-    t=json.loads((TOP/'pipeline/targets'/(recipe['target']+'.json')).read_text())
+    t=json.loads(target_path(recipe).read_text())
     data=t.get('platform_data',{})
     if not isinstance(t.get('model'),str) or not t['model'] or not isinstance(data,dict):
         raise ValueError('target %s needs a "model" and an object "platform_data" (or none)'%recipe['target'])
@@ -376,7 +393,7 @@ def target_of(recipe):
 
 def target_json(recipe):
     """pipeline/targets/TARGET.json of the assembly RECIPE, parsed."""
-    return json.loads((TOP/'pipeline/targets'/(recipe['target']+'.json')).read_text())
+    return json.loads(target_path(recipe).read_text())
 
 
 def hardware_overlay(recipe, inputs=True):
@@ -388,7 +405,7 @@ def hardware_overlay(recipe, inputs=True):
     alone decides, unchecked; run checks before staging). An assembly without a target (test fixtures) keeps it."""
     if 'target' not in recipe:
         return True
-    patchsets=runpy.run_path(str(TOP/'pipeline/patches.py'))['oclp_patchsets'](TOP/'pipeline/targets'/(recipe['target']+'.json'))
+    patchsets=runpy.run_path(str(TOP/'pipeline/patches.py'))['oclp_patchsets'](target_path(recipe))
     named='hardware' in recipe.get('inputs',{})
     if not inputs:
         return bool(patchsets)
@@ -423,9 +440,51 @@ def efi_build_of(recipe):
     raise ValueError('target %s has no "efi_build": stages/build-efi.py cannot make its ESP' % recipe['target'])
 
 
-def stage_target(recipe, share):
-    """Write the target's platform_data into the kit (SHARE/target-data.json); the model goes in the environment."""
-    write(share/TARGET_DATA,target_of(recipe)[1])
+def unreviewed_base(recipe, esp):
+    """For a composed target (docs/layout.md, Composed targets), what hao-opencore's check (config_reasons.py: every
+    element of the image's OpenCore has a recorded reason, every enabled kext a pinned source) needs about the base ESP
+    build-efi made in ESP, which no one has reviewed: OCLP's OpenCore build for a model hao has no proof on, or the
+    user's own OpenCore. Each element without a reason gets one naming that source, each enabled kext without
+    provenance the files build-efi wrote. {} for a reviewed target: its model's reasons are reviewed, in its
+    platform_data."""
+    t=target_json(recipe)
+    config=Path(esp)/'EFI/OC/config.plist'
+    if not t.get('composed') or not config.is_file():
+        return {}
+    import plistlib
+    reasons=runpy.run_path(str(TOP/'patches/hao-opencore/src/config_reasons.py'))
+    data=t.get('platform_data',{})
+    with open(config,'rb') as f:
+        c=plistlib.load(f)
+    user=t.get('efi_build',{}).get('base')=='user'
+    source=('your own OpenCore (create-installer --opencore), kept as it is' if user else
+            'OCLP\'s OpenCore build for %s (pinned OCLP source)'%t['model'])
+    known=reasons['load_reasons'](data=data)
+    added={e:'%s: composed target, not reviewed'%source for e in reasons['elements'](c) if e not in known}
+    pinned=dict(json.loads((TOP/'patches/hao-opencore/src/kext-provenance.json').read_text()),
+                **data.get('kext_provenance',{}))
+    kexts={}
+    for k in c.get('Kernel',{}).get('Add',[]):
+        name=k.get('BundlePath','').split('/Contents/')[0]
+        folder=Path(esp)/'EFI/OC/Kexts'/name
+        if not k.get('Enabled') or not name or name in pinned or name in kexts or not folder.is_dir():
+            continue
+        kexts[name]=dict(kind='user' if user else 'oclp-generated',source=source,
+                         files={str(f.relative_to(folder)):hashlib.sha256(f.read_bytes()).hexdigest()
+                                for f in sorted(folder.rglob('*')) if f.is_file()})
+    out={}
+    if added:out['opencore_reasons']=dict(data.get('opencore_reasons',{}),**added)
+    if kexts:out['kext_provenance']=dict(data.get('kext_provenance',{}),**kexts)
+    return out
+
+
+def stage_target(recipe, share, esp=None):
+    """Write the target's platform_data into the kit (SHARE/target-data.json); the model goes in the environment. For
+    a composed target, with what its unreviewed base ESP (ESP, build-efi's) adds (unreviewed_base)."""
+    data=target_of(recipe)[1]
+    if esp is not None and 'target' in recipe:
+        data=dict(data,**unreviewed_base(recipe,esp))
+    write(share/TARGET_DATA,data)
 
 
 def target_environment(recipe, kit_root):
@@ -591,7 +650,7 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
     before=results();started=time.monotonic()
     packs=set_packs(share)
     report,ledger=materialize['run'](runpy.run_path(str(TOP/'pipeline/patches.py'))['set_path'](recipe['patch_set']),
-                                     str(TOP/'pipeline/targets'/(recipe['target']+'.json')),recipe['donor_build'],
+                                     str(target_path(recipe)),recipe['donor_build'],
                                      str(out),str(store),str(system),packs=packs,golden=recipe['golden_build'],
                                      builds={n:share/'hooks'/f/'build' for _,n,f in set_order(share)
                                              if (share/'hooks'/f/'build').is_dir()})   # origin "build": inputs.sh's make.sh output
@@ -786,7 +845,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
     """Stage the kit (WORK/share) and assemble it in a builder VM clone; KIT_ONLY stops after staging (no VM, no
     builder lock, no repository): the kit is then assembled by pipeline/stages/golden-assemble.sh elsewhere. PREVIOUS:
     (record folder, build.json) of the build to plan incrementally from (golden-run --from)."""
-    recipe_path = Path(recipe_path).resolve(); recipe=json.loads(recipe_path.read_text())
+    recipe_path = Path(recipe_path).resolve(); recipe=composed_paths(json.loads(recipe_path.read_text()),recipe_path)
     overlays=overlays or dict(system=None,store=TOP/'store/cache/edit-engine-store',hooks=[])
     if recipe['schema'] != 1:
         raise ValueError('unsupported Golden assembly recipe')
@@ -838,7 +897,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             golden_lock=pipeline/'inputs/golden'/recipe['golden_build']
             def lock_of(row):
                 return next(d for d in (golden_lock,build_lock,common) if (d/row).is_file())
-            command(['zsh',pipeline/'stages/inputs.sh',share,pipeline/'targets'/(recipe['target']+'.json'),
+            command(['zsh',pipeline/'stages/inputs.sh',share,target_path(recipe),
                      build_lock,common,recipe['oclp'],runpy.run_path(str(TOP/'pipeline/patches.py'))['set_path'](recipe['patch_set']),'golden-first'])
             set_order(share)  # refuse a set whose order is not its run order before any further staging
             # Which optional patches (e.g. harvested caches) ran or were skipped, and why.
@@ -888,7 +947,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                 return lockrows['stage'](str(lock_of(row)),row,str(out/Path(lockrows['where'](str(lock_of(row)),row)).name))
             command([share/KIT['python_dir']()/'bin/python3.12','-I',pipeline/'stages/build-efi.py',
                      '--source',share/'oclp','--site',share/'site',
-                     '--target',pipeline/'targets'/(recipe['target']+'.json'),
+                     '--target',target_path(recipe),
                      '--revision',recipe['oclp'],'--opencore',checked_row(opencore_row),
                      '--out',source/'esp','--record',record/'base-efi.json']
                     +(['--reference',checked_row(reference_row)] if reference_row else []))
@@ -906,7 +965,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                     base=cache_base or (repository if repository and (repository/'work/disk.img').is_file() else None)
                     host_thread=start_host_family(recipe,share,store/'cache/shared-cache',found,base,work,command)
             family=bool(state.get('cache_family'))
-            stage_target(recipe,share)   # HAO_TARGET_DATA of every hook and post
+            stage_target(recipe,share,source/'esp')   # HAO_TARGET_DATA of every hook and post
             config=guest_config(recipe,share,local,overlays=bool(overlays),cryptex_cache=cryptex_cache,cache_family=family)
             copy_digest=stage_copy_inventory(share,config,command)
             config.update(copy_inventory=GUEST+'/copy-inventory.json',copy_image_sha256=copy_digest)
@@ -1160,7 +1219,7 @@ def planned_set(recipe, skip):
     with tempfile.TemporaryDirectory(prefix='golden-resume-plan-') as folder:
         out=subprocess.run([sys.executable,'-I',TOP/'pipeline/patches.py','plan',
                             runpy.run_path(str(TOP/'pipeline/patches.py'))['set_path'](recipe['patch_set']),
-                            TOP/'pipeline/targets'/(recipe['target']+'.json'),
+                            target_path(recipe),
                             '%s/%s'%(recipe['golden_build'],recipe['donor_build']),
                             '--locks','%s:%s:%s'%(golden,inputs/recipe['donor_build'],inputs/'common'),
                             *[a for g in skip for a in ('--skip-optional',g)],'--record',Path(folder)/'optional.json'],

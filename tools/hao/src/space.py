@@ -18,6 +18,29 @@ def load():
     return json.loads(DATA.read_text())
 
 
+def to_fetch(release, cache=None):
+    """(files, bytes) still to download for RELEASE into CACHE, as acquire fetches them: each download that is not
+    streamed and each asset but the bootstrap, present when CACHE/sha256/SHA256 holds it at its pinned size; an asset
+    that comes out of the release's bundle needs the whole bundle once (12-03: a dry run said "nothing" while one
+    member was missing, and the real run then needed the 150 MB bundle)."""
+    def here(x):
+        p = Path(cache) / 'sha256' / str(x.get('sha256')) if cache is not None else None
+        return bool(p) and p.is_file() and p.stat().st_size == x.get('size')
+    bundle = release.get('bundle') or {}
+    files, size, need_bundle = 0, 0, False
+    for x in [x for x in release.get('downloads', []) if not x.get('stream')] + \
+            [a for a in release.get('assets', []) if a.get('role') != 'bootstrap']:
+        if here(x):
+            continue
+        if x.get('bundle') and x.get('bundle') == bundle.get('file'):
+            need_bundle = True                                   # it comes out of the bundle: counted once, below
+            continue
+        files, size = files + 1, size + int(x.get('size') or 0)
+    if need_bundle and not here(bundle):
+        files, size = files + 1, size + int(bundle.get('size') or 0)
+    return files, size
+
+
 def plan(release, cache=None, data=None):
     """{'stages': [(name, mac GB, drive GB, what)], 'mac_peak', 'drive_need', 'download', 'read_by_range'}."""
     d = data or load()
@@ -26,9 +49,8 @@ def plan(release, cache=None, data=None):
     streamed = [x for x in release.get('downloads', []) if x.get('stream')]
     assets = release.get('assets', [])
 
-    def here(x):
-        return cache is not None and (Path(cache) / 'sha256' / x['sha256']).is_file()
-    fetched = sum(x['size'] for x in downloads + assets if not here(x)) / GB
+    fetch_files, fetch_bytes = to_fetch(release, cache)
+    fetched = fetch_bytes / GB
     kept = sum(x['size'] for x in downloads + assets) / GB
     images = 0.0
     for x in streamed:
@@ -66,7 +88,7 @@ def plan(release, cache=None, data=None):
     stages.append(('after', mac, drive, 'the staged kit removed from this Mac (--keep-kit keeps it); downloads and '
                    'made rows kept for the next run'))
     return dict(stages=stages, mac_peak=max(s[1] for s in stages), drive_need=max(s[2] for s in stages),
-                download=fetched, read_by_range=read, margin=d['margin_gb'], drive_fraction=d['drive_free_fraction'],
+                download=fetched, download_files=fetch_files, download_bytes=fetch_bytes, read_by_range=read, margin=d['margin_gb'], drive_fraction=d['drive_free_fraction'],
                 install_cache_rebuild=bool(release.get('install_cache_rebuild')))
 
 

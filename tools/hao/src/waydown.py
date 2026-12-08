@@ -261,8 +261,8 @@ def finish_system(c, host, sysm, fl=None):
 REPORT_WORDS = 'Start the installer again; if it stops here again, save a report for developers.'
 
 
-def data_volume(host, disk):
-    """The device of the Data volume (APFS role Data) in the container on DISK, or None."""
+def data_volume(host, disk, role='Data'):
+    """The device of the Data volume (APFS role ROLE) in the container on DISK, or None."""
     try:
         listing = plistlib.loads(host.run(['diskutil', 'apfs', 'list', '-plist'], check=False).stdout or b'')
     except ValueError:
@@ -271,9 +271,14 @@ def data_volume(host, disk):
         stores = [s.get('DeviceIdentifier', '') for s in row.get('PhysicalStores', [])]
         if any(s == disk or s.startswith(disk + 's') for s in stores):
             for v in row.get('Volumes', []):
-                if 'Data' in (v.get('Roles') or []):
+                if role in (v.get('Roles') or []):
                     return v.get('DeviceIdentifier')
     return None
+
+
+def system_volume(host, disk):
+    """The device of the System volume (APFS role System) in the container on DISK, or None."""
+    return data_volume(host, disk, 'System')
 
 
 def write_install_record(c, host, disk, record):
@@ -342,6 +347,47 @@ def set_startup_disk(c, host, disk, bootstrap=BOOTSTRAP, fallback=FALLBACK):
         c.warning('the start-up disk was not set (bless on /dev/%s failed): choose it in the Option picker' % esp)
         return False
     c.item('start-up disk  OpenCore on /dev/%s' % esp, 'steps', ok=True)
+    if os.path.exists('%s/%s' % (mount, YOURS)):
+        opencore_default(c, host, disk, mount)
+    return True
+
+
+YOURS = 'EFI/OC/config-yours.plist'     # build-efi base user's copy of the user's config: an own OpenCore
+
+
+def opencore_default(c, host, disk, esp_mount):
+    """An own OpenCore (a PC, Surface Book 1 12-03): make macOS its default entry, or its picker counts down to the
+    first entry it lists (the USB installer while it is plugged in). bless --setBoot on the new System volume, as a Mac
+    sets its startup disk; only when the config has RequestBootVarRouting, which keeps the value in OpenCore's own NVRAM
+    space: without it bless would name the APFS volume to the firmware itself, and a Mac's firmware would then start it
+    without OpenCore. A warning, not a stop: the picker still lists macOS. Returns True when set."""
+    try:
+        config = plistlib.loads(Path('%s/EFI/OC/config.plist' % esp_mount).read_bytes())
+    except (OSError, ValueError):
+        config = {}
+    if not ((config.get('UEFI') or {}).get('Quirks') or {}).get('RequestBootVarRouting'):
+        c.item('OpenCore default  yours (RequestBootVarRouting is off): choose macOS in its picker', 'steps', ok=True)
+        return False
+    dev = system_volume(host, disk)
+    mount, mounted_here = None, False
+    if dev:
+        info = lambda: plistlib.loads(host.run(['diskutil', 'info', '-plist', dev], check=False).stdout or b'{}')
+        try:
+            mount = info().get('MountPoint')
+            if not mount:
+                host.run(['diskutil', 'mount', dev], check=False)
+                mount, mounted_here = info().get('MountPoint'), True
+        except ValueError:
+            mount = None
+    r = host.run(['bless', '--mount', mount, '--setBoot'], check=False) if mount else None
+    if mounted_here:
+        host.run(['diskutil', 'unmount', dev], check=False)
+    ok = bool(r and r.returncode == 0)
+    c.event('opencore-default', disk=disk, volume=dev, ok=ok)
+    if not ok:
+        c.warning('OpenCore\'s default entry was not set: choose macOS in its picker')
+        return False
+    c.item('OpenCore default  macOS (/dev/%s)' % dev, 'steps', ok=True)
     return True
 
 

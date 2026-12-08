@@ -1,0 +1,7 @@
+{
+ "pack": "user-opencore",
+ "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": [], "writes": [], "why": "Gives back what hao-opencore sets whole in the user's own OpenCore (made on the target by build-efi base user, their original kept as EFI/OC/config-yours.plist): their boot arguments first with hao's added, their NVRAM Delete keys, and refuses unless their ACPI, Booter, DeviceProperties, PlatformInfo, UEFI and Kernel Block/Emulate/Force sections are still byte for byte theirs."},
+ "status": "experiment",
+ "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+}

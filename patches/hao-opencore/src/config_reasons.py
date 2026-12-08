@@ -90,14 +90,30 @@ def missing(config, reasons, data=None):
             or (reasons[e].startswith(GENERIC_ONLY) and not generic)]
 
 
-def provenance_problems(config, kexts, provenance):
+YOURS = 'config-yours.plist'     # the user's own configuration, kept by build-efi (base user) for opencore-user
+
+
+def users_own(config_path):
+    """The elements of the user's own OpenCore configuration (EFI/OC/config-yours.plist beside CONFIG, which build-efi
+    keeps when the target's ESP is the user's: create-installer --opencore), or an empty set. Those are the user's
+    choices for their machine (its Booter and kernel quirks, its kexts): they need no reason recorded in hao and no
+    kext provenance; everything hao itself adds is still checked (owner 12-03: a Surface Book install stopped on its
+    own quirks)."""
+    yours = Path(config_path).parent / YOURS
+    if not yours.is_file():
+        return set()
+    with open(yours, 'rb') as f:
+        return set(elements(plistlib.load(f)))
+
+
+def provenance_problems(config, kexts, provenance, own=()):
     """Why an enabled kext's bundle is not the one kext-provenance.json pins: every enabled top-level bundle must be
     listed; a third-party one ("oclp-payload", "oclp-generated") must hold exactly the pinned files with the pinned
     sha256 (traced to upstream OCLP 3.0.0-rc.5 and, where one exists, the Acidanthera release). hao's own kexts
     ("hao") are bound or stamped per image and checked by kc_bind.py and repairs.py instead."""
     bad = []
     bundles = sorted({k['BundlePath'].split('/Contents/')[0] for k in config.get('Kernel', {}).get('Add', [])
-                      if k.get('Enabled')})
+                      if k.get('Enabled') and 'kext:' + k['BundlePath'] not in own})
     for name in bundles:
         entry = provenance.get(name)
         if entry is None:
@@ -130,7 +146,8 @@ def main():
         print('\n'.join(elements(config)))
         return 0
     reasons = load_reasons(args.reasons, data)
-    lacking = missing(config, reasons, data)
+    own = users_own(args.config)
+    lacking = [e for e in missing(config, reasons, data) if e not in own]
     if lacking:
         print('config-reasons: no recorded reason (patches/hao-opencore/src/config-reasons.json), or a generic-image-only'
               ' element in a model image, for:', file=sys.stderr)
@@ -138,13 +155,14 @@ def main():
         return 1
     if args.kexts:
         provenance = dict(json.loads(args.provenance.read_text()), **data.get('kext_provenance', {}))
-        bad = provenance_problems(config, args.kexts, provenance)
+        bad = provenance_problems(config, args.kexts, provenance, own)
         if bad:
             print('config-reasons: kexts whose source is not the pinned upstream one:', file=sys.stderr)
             print('\n'.join('  ' + b for b in bad), file=sys.stderr)
             return 1
-    untraced = sum(1 for e in elements(config) if reasons[e].startswith('UNTRACED:'))
-    print(f'config-reasons: every element of {args.config.name} has a reason ({untraced} untraced, under test)')
+    untraced = sum(1 for e in elements(config) if e in reasons and reasons[e].startswith('UNTRACED:'))
+    print(f'config-reasons: every element of {args.config.name} has a reason ({untraced} untraced, under test)'
+          + (f'; {len(own)} are the user\'s own ({YOURS})' if own else ''))
     return 0
 
 

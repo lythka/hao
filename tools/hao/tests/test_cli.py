@@ -24,6 +24,9 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 TOP = TOOL.parents[1]
+# targets hao composes for a Mac without a reviewed one go to a temporary folder, never the checkout's pipeline/composed
+_COMPOSED = tempfile.TemporaryDirectory(prefix='hao-composed-test-')
+os.environ['HAO_COMPOSED'] = _COMPOSED.name
 sys.path.insert(0, str(TOOL / 'src'))
 import console_ui as CON   # noqa: E402
 import detect as DETECT  # noqa: E402
@@ -53,6 +56,28 @@ DISKS_INFO = {
                   TotalSize=16 * 10**9, MediaName='Small Stick'),
     'disk4s1': dict(WholeDisk=False, Internal=False),
 }
+
+
+class ConfirmEarly(unittest.TestCase):
+    """Owner 12-03: hao install ran its three-minute drive check before saying the --confirm word was wrong."""
+
+    def test_a_wrong_word_stops_before_anything_runs(self):
+        import builder as B
+        a = argparse.Namespace(confirm='disk0', kit='/nonexistent/kit', dry_run=False, disk='disk0')
+        with mock.patch.object(B, 'check_drive', side_effect=AssertionError('the drive check ran')):
+            with self.assertRaises(B.Stopped) as x:
+                B.install(a, None, None)
+        self.assertIn('--confirm disk0', x.exception.what)
+        self.assertEqual(x.exception.code, 2)
+        self.assertIn('give --confirm ERASE or --confirm RESUME', x.exception.options)
+
+    def test_the_right_words_pass(self):
+        import builder as B
+        for word in ('ERASE', 'RESUME'):
+            B.confirm_given_early(argparse.Namespace(confirm=word), ('ERASE', 'RESUME'))
+        B.confirm_given_early(argparse.Namespace(confirm=None), ('ERASE', 'RESUME'))
+        with self.assertRaises(B.Stopped):
+            B.confirm_given_early(argparse.Namespace(confirm='disk5'), ('disk4',))
 
 
 class FakeMac:
@@ -965,6 +990,40 @@ class BuilderTest(unittest.TestCase):
         listing = plistlib.dumps({'AllDisksAndPartitions': [{'Partitions': []}]})
         self.assertFalse(BUILD.set_startup_disk(c, host, 'disk0'))    # no EFI partition: a warning, not a stop
 
+    def test_an_own_opencore_starts_macos_by_default(self):
+        esp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(esp))
+        (esp / 'EFI' / 'OC').mkdir(parents=True)
+        (esp / 'EFI' / 'BOOT').mkdir()
+        (esp / 'EFI' / 'BOOT' / 'BOOTX64.EFI').write_bytes(b'')
+        (esp / 'EFI' / 'OC' / 'config-yours.plist').write_bytes(plistlib.dumps({}))
+        listing = plistlib.dumps({'AllDisksAndPartitions': [{'Partitions': [
+            {'DeviceIdentifier': 'disk0s1', 'Content': 'EFI'}, {'DeviceIdentifier': 'disk0s2', 'Content': 'Apple_APFS'}]}]})
+        apfs = plistlib.dumps({'Containers': [{'PhysicalStores': [{'DeviceIdentifier': 'disk0s2'}], 'Volumes': [
+            {'DeviceIdentifier': 'disk1s1', 'Roles': ['Data']}, {'DeviceIdentifier': 'disk1s2', 'Roles': ['System']}]}]})
+
+        class Host:
+            def __init__(self):
+                self.calls = []
+            def run(self, argv, check=True, timeout=120):
+                argv = [str(x) for x in argv]
+                self.calls.append(argv)
+                out = (listing if argv[:2] == ['diskutil', 'list'] else apfs if argv[:3] == ['diskutil', 'apfs', 'list']
+                       else plistlib.dumps({'MountPoint': '/Volumes/macOS' if argv[-1] == 'disk1s2' else str(esp)})
+                       if argv[:2] == ['diskutil', 'info'] else b'')
+                return subprocess.CompletedProcess(argv, 0, out, b'')
+        for routing, want in ((True, ['bless', '--mount', '/Volumes/macOS', '--setBoot']), (False, None)):
+            (esp / 'EFI' / 'OC' / 'config.plist').write_bytes(plistlib.dumps(
+                {'UEFI': {'Quirks': {'RequestBootVarRouting': routing}}}))
+            host = Host()
+            c, out = console('steps')
+            self.assertTrue(BUILD.set_startup_disk(c, host, 'disk0'))
+            blessed = [x for x in host.calls if x[0] == 'bless']
+            # OpenCore first; then macOS as its default, only with routing (never the APFS volume to the firmware)
+            self.assertEqual(blessed, [['bless', '--mount', str(esp), '--file', '%s/EFI/BOOT/BOOTX64.EFI' % esp,
+                                        '--setBoot']] + ([want] if want else []))
+            self.assertIn('OpenCore default', out.getvalue())
+
     def test_no_restart_when_the_start_up_disk_was_not_set(self):
         host = FakeMac(root_device='disk9s1', **self.RELAXED)
         with tempfile.TemporaryDirectory() as d:
@@ -1091,6 +1150,34 @@ class BuilderTest(unittest.TestCase):
             mount2 = Path(d) / 'HAO2'; mount2.mkdir()
             STICK.write_kit(mount2, kit, top, record={'assembly': 'a1', 'unproven': []})
             self.assertNotIn('--unproven', (mount2 / 'install').read_text())
+
+    def test_a_composed_target_outside_hao_goes_onto_the_stick(self):
+        # 12-03: with HAO_COMPOSED outside the checkout the launcher named this Mac's folder and the composed target
+        # stayed behind; on the Surface Book the install found no assembly and refused the machine
+        sys.path.insert(0, str(TOOL / 'src'))
+        import stick as STICK
+        with tempfile.TemporaryDirectory() as d:
+            kit = Path(d) / 'kit'; kit.mkdir(); (kit / 'kit.json').write_text('{}')
+            top = Path(d) / 'top'; (top / 'tools/hao').mkdir(parents=True); (top / 'tools/hao/hao').write_text('')
+            own = Path(d) / 'elsewhere' / 'composed' / 'own-pc-1'
+            for sub, name in (('assemblies', 'own-pc-1-26B131.json'), ('targets', 'own-pc-1.json'),
+                              ('profiles', 'own-pc-1.json'), ('oclp', 'own-pc-1.json')):
+                (own / sub).mkdir(parents=True)
+                (own / sub / name).write_text('{"from": "%s"}' % sub)
+            mount = Path(d) / 'HAO'; mount.mkdir()
+            rec = STICK.write_kit(mount, kit, top, record={'assembly': str(own / 'assemblies/own-pc-1-26B131.json'),
+                                                           'unproven': ['x']})
+            launcher = (mount / 'install').read_text()
+            self.assertIn('--assembly pipeline/composed/own-pc-1/assemblies/own-pc-1-26B131.json --unproven', launcher)
+            self.assertNotIn(d, launcher)                            # no host path on the drive
+            self.assertEqual(rec['assembly'], 'pipeline/composed/own-pc-1/assemblies/own-pc-1-26B131.json')
+            for sub in ('assemblies', 'targets', 'profiles', 'oclp'):
+                self.assertTrue(list((mount / 'hao/pipeline/composed/own-pc-1' / sub).glob('*.json')), sub)
+            manifest = json.loads((mount / 'manifest.json').read_text())
+            files = manifest.get('files', manifest)
+            self.assertIn('hao/pipeline/composed/own-pc-1/targets/own-pc-1.json', files)   # checked like the rest
+            with self.assertRaises(STICK.StickError):
+                STICK.carry_composed(str(Path(d) / 'nowhere.json'), mount / 'hao')
 
     def test_a_fresh_stick_passes_the_installs_own_check(self):
         # a new JHFS+ volume's root is group-writable (drwxrwxr-x); the Recovery's hao install refuses it

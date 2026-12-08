@@ -31,6 +31,7 @@ golden-gate-native-identities      # Apple originals of the native programs the 
 opencore-mbp92                     # MacBookPro9,2 early Tahoe display/Ethernet kexts in OpenCore's Kernel.Add (none on recorded builds); split out of hao-opencore, right before it (the model's config first; with no kext to add the config is the same)
 opencore-generic                   # generic model (VMs, non-Apple PCs): SMBIOS iMac20,1, VirtualSMC, the QEMU reference's firmware quirks; right before hao-opencore
 hao-opencore                       # OpenCore: kernel repairs bound to this image's BootKC, IntelCommpage, HaoExec, boot-args
+opencore-user                      # a machine's own OpenCore (pack user-opencore): their boot-args and NVRAM Delete keys back, their protected sections checked; right after hao-opencore, which sets both whole
 golden-gate-live-text-service      # Live Text 3/3: drop RestrictEvents' revblock=media so mediaanalysisd (Photos' Live Text service) starts; after hao-opencore; needs the runtime
 golden-gate-user-seed              # seed.zsh daemon: copies PerUserSeed (is/, metal/, fonts/) into each new account before its apps start. Before the three seeds below, which fill PerUserSeed
 golden-gate-user-template          # first-login containers, chronod widget descriptors and Reminders stores in /Library/User Template (copied into each new account); before any account exists
