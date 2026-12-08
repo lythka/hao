@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed" // the demo's release
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
@@ -239,13 +238,7 @@ func (d demo) Serve(cable engine.Link, image *engine.Image) tui.Task {
 	return t
 }
 
-// Release is what the release is made of, by the four sources' names.
-func (d demo) Release() []engine.Row {
-	r, short := d.release, func(c string) string { return c[:min(9, len(c))] }
-	return []engine.Row{{Label: "Golden Gate", Value: d.data.MacOSName(r.GoldenBuild)}, {Label: "Tahoe", Value: "macOS 26 (" + r.DonorBuild + ")"},
-		{Label: "OCLP", Value: short(r.OCLP)}, {Label: "hao", Value: short(r.HaoPatcher)}, {Label: "hao-runtime", Value: short(r.HaoRuntime)},
-		{Label: "Fixes", Value: fmt.Sprint(len(r.Recipes))}, {Label: "Downloads", Value: fmt.Sprintf("%d files, pinned by sha256", len(r.Downloads))}}
-}
+func (d demo) Release() []engine.Row { return engine.Contents(d.release, d.data) }
 
 func (d demo) About() string { return engine.About(d.release, d.data) }
 

@@ -331,6 +331,48 @@ func TestFilesMadeOnThisMac(t *testing.T) {
 	}
 }
 
+// finish runs Finish as a job.
+func (h *hao) finish(waiting ...string) error {
+	h.t.Helper()
+	tree, err := OpenTree(h.top, "test")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return work.Begin(context.Background(), work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: work.StepKit, Layer: "l"}}},
+		func(run *work.Run) error {
+			return run.Step(work.StepKit, func(ctx context.Context, rep *work.Report) error { return Finish(ctx, rep, tree, waiting) })
+		}).Wait()
+}
+
+func TestFinishCompletesWhatWaited(t *testing.T) {
+	h := newHao(t)
+	h.classes["argbuf"] = map[string]any{"made_on_mac_files": []any{map[string]any{"path": "real", "from_row": "src", "path_in_row": "a/real"}}}
+	h.classes["stubs"] = map[string]any{"made_on_mac_files": []any{map[string]any{"path": "stub", "from_row": "src", "producer": "tools/embed"}}}
+	h.file("assets", "argbuf", archive(t, false, member{name: "ours", body: "ours"}), map[string]any{"format": "tar"})
+	h.file("assets", "stubs", archive(t, false, member{name: "x", body: "x"}), map[string]any{"format": "tar"})
+	h.row("common", "argbuf", folderRow(t, map[string]string{"ours": "ours", "real": "made"})+" store/argbuf\n")
+	h.row("common", "stubs", folderRow(t, map[string]string{"x": "x", "stub": "made"})+" store/stubs\n")
+	h.row("common", "src", folderRow(t, map[string]string{"a/real": "made"})+" store/src\n")
+	out, err := h.place()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.finish(out.Waiting...); err == nil || !strings.Contains(err.Error(), "argbuf") {
+		t.Errorf("finished without the row it is copied from: %v", err)
+	}
+	write(t, h.store("src/a/real"), []byte("made"), 0o644)
+	if err := h.finish(out.Waiting...); err == nil || !strings.Contains(err.Error(), "stubs") || strings.Contains(err.Error(), "argbuf") {
+		t.Errorf("the producer's file is not there: %v", err)
+	}
+	write(t, h.store("stubs/stub"), []byte("made"), 0o644)
+	if err := h.finish(out.Waiting...); err != nil {
+		t.Error(err)
+	}
+	if out, err = h.place(); err != nil || len(out.Waiting) > 0 {
+		t.Errorf("%+v, %v", out, err)
+	}
+}
+
 func TestAStoppedRunLeavesNothing(t *testing.T) {
 	h := newHao(t)
 	h.file("assets", "shim", archive(t, false, member{name: "ok", body: "ok"}), map[string]any{"format": "tar"})

@@ -201,12 +201,15 @@ func (s *process) drop() { s.in.Close() }
 // allow waits until the helper is there, and answers sudo when it asks. AGAIN: sudo gave up after some minutes while the
 // person had not answered yet. The answer is in TYPED now and goes to a new sudo.
 func (s *process) allow(run *work.Run, why string, typed *[]byte) (c *wire, again bool, err error) {
-	ctx, wrong := run.Context(), ""
+	ctx, wrong, given := run.Context(), "", false
 	for {
 		select {
 		case c := <-s.hello:
 			if c.version != protocol {
 				return nil, false, notStarted("hao was changed while it was open", nil)
+			}
+			if given {
+				run.Accepted()
 			}
 			return c, false, nil
 		case <-s.asks:
@@ -235,7 +238,7 @@ func (s *process) allow(run *work.Run, why string, typed *[]byte) (c *wire, agai
 				return nil, true, nil
 			}
 			wipe(*typed)
-			*typed, wrong = nil, "That password was not accepted."
+			*typed, wrong, given = nil, "That password was not accepted.", true
 		case <-s.ended:
 			select {
 			case <-s.asks: // it asked and gave up before this loop came round: the person is asked all the same

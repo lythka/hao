@@ -140,6 +140,7 @@ type person struct {
 	before  func(n int)
 	asked   []*work.Ask
 	said    []string
+	let     int // how often the password was accepted
 	wait    chan struct{}
 }
 
@@ -164,6 +165,9 @@ func (p *person) follow(j *work.Job) {
 						a.Answer([]byte(p.answers[n]))
 					}
 				} else {
+					if _, ok := e.(work.Accepted); ok {
+						p.let++
+					}
 					p.said = append(p.said, fmt.Sprintf("%+v", e))
 					if l, ok := e.(work.End); ok && l.Err != nil {
 						p.said = append(p.said, everything(l.Err))

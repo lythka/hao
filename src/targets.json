@@ -1851,16 +1851,15 @@
    "group": "installer",
    "dir": "src/installer/hao-tui",
    "arch": "arm64 and x86_64",
-   "note": "the hao app (Go, Bubble Tea): the questions, the plan and the progress of hao's own commands; the release's bootstrap starts it. Go 1.27.4 exactly; the modules are checked against go.sum; licenses.txt is made by the folder's licenses script",
+   "note": "the hao app (Go, Bubble Tea): the installer's job and its screens, one program; the release's bootstrap starts it. Go 1.27.4 exactly; the modules are checked against go.sum; licenses.txt is made by the folder's licenses script",
    "sources": [
     "go.mod",
     "go.sum",
     "cmd",
-    "app",
     "engine",
     "style",
     "theme",
-    "ui",
+    "tui",
     "work"
    ],
    "outputs": [
@@ -1887,7 +1886,7 @@
      "-s -w -buildid=",
      "-o",
      "{out}/hao-app.arm64",
-     "./cmd/hao-tui"
+     "./cmd/hao-app"
     ],
     [
      "env",
@@ -1906,7 +1905,7 @@
      "-s -w -buildid=",
      "-o",
      "{out}/hao-app.x86_64",
-     "./cmd/hao-tui"
+     "./cmd/hao-app"
     ],
     [
      "lipo",

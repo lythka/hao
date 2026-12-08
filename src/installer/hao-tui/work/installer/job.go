@@ -1,0 +1,448 @@
+package installer
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/tahoe"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
+)
+
+const userspace = "golden_gate_userspace" // the row of macOS 27's images, the one that is made on the drive
+
+// bootMB is the size of the volume the installer starts from. The drive is laid out before its Recovery and its OpenCore are
+// made, so it is for the largest there can be: stick.py's boot_mb of BASESYSTEM_MAX_BYTES and OPENCORE_MAX_BYTES.
+const bootMB = 1600*102/100 + 64 + 256
+
+const (
+	erased  = "the USB drive is erased and holds no installer"
+	tryMake = "Make the installer again. The downloads and the parts that are made are kept."
+)
+
+// job is one installer being made.
+type job struct {
+	*Order
+	run    *work.Run
+	target work.Target
+	dir    string // everything that is not kept: removed when the job ends
+	tree   *place.Tree
+	admin  work.Privileged
+	drive  *write.Drive
+	images *write.Images // macOS 27's images, in their place on the drive
+	row    write.Row     // what they must be
+	apple  *apple27.Maker
+	rows   []string // rows that wait for files this Mac makes
+}
+
+// Make is the job for T, the drive the person confirmed. With T.Image set the installer goes into that new file, T.Expect.Size
+// bytes long, and no drive is touched.
+func (o *Order) Make(t work.Target) func(*work.Run) error {
+	return func(run *work.Run) error { return (&job{Order: o, run: run, target: t}).make() }
+}
+
+func (j *job) make() error {
+	if err := j.prepare(); err != nil {
+		return err
+	}
+	if err := fetch.All(j.run, j.set, j.Fetch); err != nil { // nothing is erased before every file is here
+		return err
+	}
+	type step struct {
+		id work.StepID
+		fn func(context.Context, *work.Report) error
+	}
+	steps := []step{{work.StepErase, j.erase}, {work.StepPlace, j.place}}
+	for _, p := range work.Parts(j.Release.Made(), j.Data) {
+		steps = append(steps, step{p.ID, j.part(p.Rows)})
+	}
+	steps = append(steps, step{work.StepKit, j.kit}, step{work.StepRecovery, j.recovery}, step{work.StepBoot, j.boot},
+		step{work.StepWrite, j.write}, step{work.StepVerify, j.verify})
+	for _, s := range steps {
+		if err := j.run.Step(s.id, s.fn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// prepare is everything that can be refused before the downloads: the password is asked while the person is there.
+func (j *job) prepare() error {
+	tmp := filepath.Join(j.Top, "store", "tmp")
+	err := os.MkdirAll(tmp, 0o755)
+	if err == nil {
+		j.dir, err = os.MkdirTemp(tmp, "installer-") // on the rows' volume: what is made there is moved into place
+	}
+	if err != nil {
+		return &work.Stop{What: "hao has no folder to work in", Why: err.Error(), Left: untouched, Err: err, Do: []string{"check the folder hao is in, then try again"}}
+	}
+	j.run.Undo("removing hao's work files", func(ctx context.Context) error { return errors.Join(detach(ctx, j.dir), removeAll(j.dir)) })
+	j.awake()
+	python, err := j.python()
+	if err != nil {
+		return err
+	}
+	j.admin, err = root.Start(j.run, "hao erases the drive and prepares its startup files",
+		root.Files{Python: python, Livepatch: filepath.Join(j.Top, "tools/hao/src/livepatch.py")})
+	return err
+}
+
+// awake keeps this Mac from sleeping while the job runs. The display may sleep.
+func (j *job) awake() {
+	cmd := exec.Command("/usr/bin/caffeinate", "-ims", "-w", strconv.Itoa(os.Getpid()))
+	if cmd.Start() == nil {
+		j.run.Undo("letting this Mac sleep again", func(context.Context) error {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return nil
+		})
+	}
+}
+
+func (j *job) erase(ctx context.Context, rep *work.Report) (err error) {
+	if image := j.target.Image; image != "" {
+		minimum := j.target.Minimum
+		if j.target, err = root.AttachImage(rep.Run(), image, j.target.Expect.Size); err != nil {
+			return err
+		}
+		j.target.Minimum = minimum
+	}
+	vols, err := j.admin.Erase(ctx, j.target, bootMB)
+	if err != nil {
+		return err
+	}
+	if j.drive, err = write.Open(ctx, j.Host, j.target.Disk, vols); err != nil {
+		return err
+	}
+	// Before an unfinished image file is detached, and when a fault ends the job: Close twice is nothing.
+	j.run.Undo("letting go of the USB drive", func(context.Context) error { _ = j.drive.Close(); return nil })
+	return nil
+}
+
+func (j *job) place(ctx context.Context, rep *work.Report) (err error) {
+	rep.Phases(4) // Unpack has two, and All
+	if err := fetch.Unpack(ctx, rep, j.set, j.Fetch); err != nil {
+		return err
+	}
+	got, err := place.All(ctx, rep, j.Top, j.view, j.Fetch.Cache)
+	if err != nil {
+		return err
+	}
+	j.rows = got.Waiting
+	if j.tree, err = place.OpenTree(j.Top, j.Release.Assembly); err != nil {
+		return broken("hao's list of parts could not be read", err)
+	}
+	if j.row, err = write.ReadRow(filepath.Join(j.Top, "pipeline/inputs/golden", j.record.GoldenBuild, userspace)); err != nil {
+		return broken("hao's list of parts could not be read", err)
+	}
+	ipsw, ipswPin, err := j.input("ipsw_27_0")
+	if err != nil {
+		return err
+	}
+	tool, toolPin, err := j.input("ipsw_tool")
+	if err != nil {
+		return err
+	}
+	j.apple = apple27.New(apple27.Config{IPSW: ipsw, IPSWPin: ipswPin, Tool: tool, ToolPin: toolPin, Work: j.dir, Commit: j.record.HaoCommit})
+	j.run.Undo("closing Apple's restore image", func(context.Context) error { return j.apple.Close() })
+	return nil
+}
+
+// input is where row NAME is, or will be, and what it must be.
+func (j *job) input(name string) (string, apple27.Pin, error) {
+	row, ok := j.tree.Find(name)
+	if !ok || len(row.SHA256) != 64 {
+		return "", apple27.Pin{}, broken("a part of the installer is not known", fmt.Errorf("hao has no checksum for %s", name))
+	}
+	pin := apple27.Pin{SHA256: row.SHA256}
+	for _, m := range j.Release.MadeOnMac {
+		if m.Row == name {
+			pin.Size = m.Size
+		}
+	}
+	for _, d := range j.Release.Downloads {
+		if d.Row == name {
+			pin.Size = d.Size
+		}
+	}
+	return row.Path, pin, nil
+}
+
+// part is the step that makes ROWS.
+func (j *job) part(rows []string) func(context.Context, *work.Report) error {
+	made := func(fn func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error) func(context.Context, *work.Report) error {
+		return func(ctx context.Context, rep *work.Report) error {
+			out, pin, err := j.input(rows[0])
+			if err != nil {
+				return err
+			}
+			return fn(ctx, rep, out, pin)
+		}
+	}
+	switch {
+	case rows[0] == userspace:
+		return made(j.userspace)
+	case rows[0] == "golden_gate_basesystem":
+		return made(func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error {
+			return j.apple.BaseSystem(ctx, rep, out, pin)
+		})
+	case rows[0] == "golden_gate_installer_art":
+		return made(func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error {
+			base, _, err := j.input("golden_gate_basesystem")
+			if err != nil {
+				return err
+			}
+			return j.apple.InstallerArt(ctx, rep, base, out, pin)
+		})
+	case rows[0] == "darwin27_kernel":
+		return made(func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error {
+			return j.apple.Kernel(ctx, rep, filepath.Join(j.images.Dir, "filesystem.dmg"), out, pin)
+		})
+	case slices.Contains(tahoe.Rows, rows[0]):
+		return j.tahoe
+	}
+	return func(ctx context.Context, rep *work.Report) error { return j.makeOnMac(ctx, rep, rows) }
+}
+
+// userspace writes macOS 27's images to their place on the drive, where everything that reads them finds them.
+func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin apple27.Pin) error {
+	argv := []string{j.Python, "-I", "-B", filepath.Join(j.Top, "pipeline/patches.py"), "plan", j.recipes, j.mac,
+		j.record.GoldenBuild + "/" + j.record.DonorBuild, "--locks", strings.Join([]string{filepath.Join(j.Top, "pipeline/inputs/golden", j.record.GoldenBuild),
+			filepath.Join(j.Top, "pipeline/inputs", j.record.DonorBuild), filepath.Join(j.Top, "pipeline/inputs/common")}, ":")}
+	for _, g := range j.skip {
+		argv = append(argv, "--skip-optional", g)
+	}
+	plan, err := j.Host.Run(ctx, argv...)
+	if err != nil {
+		return failed(ctx, "the installer's parts could not be listed", err)
+	}
+	if j.images, err = j.drive.Images(ctx, plan, userspace); err != nil {
+		return err
+	}
+	if err := j.apple.Userspace(ctx, rep, j.images.Dir, pin); err != nil {
+		return err
+	}
+	if err := j.images.Flush(ctx); err != nil {
+		return err
+	}
+	if err := j.images.LinkFrom(row); err != nil {
+		return failed(ctx, "the macOS 27 images could not be used", err)
+	}
+	return nil
+}
+
+func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
+	c := tahoe.Config{Top: j.Top, Tree: j.tree, Images: j.images.Dir, Python: j.Python, Work: j.dir, Commit: j.record.HaoCommit}
+	var err error
+	if c.Package, c.PackagePin, err = j.input("installer"); err != nil {
+		return err
+	}
+	if c.KDK, _, err = j.input("kdk"); err != nil {
+		return err
+	}
+	if c.Tool, c.ToolPin, err = j.input("ipsw_tool"); err != nil {
+		return err
+	}
+	return tahoe.Make(ctx, rep, c)
+}
+
+// makeOnMac makes ROWS with the Python that still does.
+func (j *job) makeOnMac(ctx context.Context, rep *work.Report, rows []string) error {
+	release := filepath.Join(j.dir, "release.json")
+	if err := os.WriteFile(release, j.view, 0o600); err != nil {
+		return failed(ctx, "a part could not be made", err)
+	}
+	dir := filepath.Join(j.dir, "make-"+rows[0])
+	argv := []string{"pipeline/make-on-mac", release, "--cache", j.Fetch.Cache, "--work", dir}
+	for _, r := range rows {
+		argv = append(argv, "--only", r)
+	}
+	err := j.tool(ctx, rep, "a part could not be made: "+strings.ReplaceAll(rows[0], "_", " "), argv...)
+	return errors.Join(err, removeAll(dir))
+}
+
+// tool runs one of hao's Python tools, its path in the hao folder first. WHAT is what failed, when it does not say so itself.
+func (j *job) tool(ctx context.Context, rep *work.Report, what string, argv ...string) error {
+	env := []string{"PATH=" + filepath.Dir(j.Python) + ":" + os.Getenv("PATH"), // the shell scripts' python3 is this one
+		"HAO_DISK_FLOOR_GB=" + cmp.Or(os.Getenv("HAO_DISK_FLOOR_GB"), "1")} // the space was checked; the floor is for a developer's Mac
+	if j.images != nil {
+		env = append(env, "KIT_IN_PLACE="+j.images.Dir)
+	}
+	argv = append([]string{j.Python, "-I", "-B", filepath.Join(j.Top, argv[0])}, argv[1:]...)
+	return failed(ctx, what, program.Run(ctx, rep, program.Command{Argv: argv, Dir: j.Top, Env: env}))
+}
+
+// kit puts the installation files together. The images are links to the drive in it.
+func (j *job) kit(ctx context.Context, rep *work.Report) error {
+	rep.Phases(2)
+	if err := place.Finish(ctx, rep, j.tree, j.rows); err != nil {
+		return err
+	}
+	rep.Phase("collecting", 0)
+	return j.tool(ctx, rep, "the installation files could not be put together", "pipeline/golden-run", j.assembly, "--stage-kit", "--link-on-target",
+		"--no-cryptex-cache", "--work", filepath.Join(j.dir, "stage"), "--record", filepath.Join(j.dir, "record"))
+}
+
+func (j *job) share() string { return filepath.Join(j.dir, "stage", "share") }
+
+// extras is what the Recovery gets besides Apple's files (tools/hao/src/recovery.py).
+type extras struct {
+	Overlays []string
+	Kexts    string
+	Order    []string
+}
+
+func (j *job) extras() (x extras, err error) {
+	b, err := os.ReadFile(filepath.Join(j.dir, "recovery", "recovery.json"))
+	if err == nil {
+		err = json.Unmarshal(b, &x)
+	}
+	return x, err
+}
+
+func (j *job) prepared() string { return filepath.Join(j.dir, "BaseSystem.dmg") }
+
+func (j *job) recovery(ctx context.Context, rep *work.Report) error {
+	const what = "the installer's Recovery could not be prepared"
+	base, _, err := j.input("tahoe_basesystem")
+	if err != nil {
+		return err
+	}
+	if err := j.tool(ctx, rep, what, "tools/hao/src/recovery.py", j.assembly, base, filepath.Join(j.dir, "recovery")); err != nil {
+		return err
+	}
+	x, err := j.extras()
+	if err != nil {
+		return failed(ctx, what, err)
+	}
+	return j.admin.Recovery(ctx, work.RecoveryRequest{BaseSystem: base, Overlays: x.Overlays, Out: j.prepared()}, rep)
+}
+
+func (j *job) boot(ctx context.Context, rep *work.Report) error {
+	startup, _, err := j.input("installer_boot")
+	if err != nil {
+		return err
+	}
+	x, err := j.extras()
+	if err != nil {
+		return failed(ctx, "the startup files could not be written to the USB drive", err)
+	}
+	b := write.Boot{OpenCore: filepath.Join(j.share(), "assembly-source", "esp"), Recovery: j.prepared(), Startup: startup}
+	if x.Kexts != "" {
+		b.Kexts = &write.Kexts{Overlay: x.Kexts, Order: x.Order}
+	}
+	return j.drive.WriteBoot(ctx, rep, b)
+}
+
+func (j *job) write(ctx context.Context, rep *work.Report) error {
+	startup, _, err := j.input("installer_boot")
+	if err != nil {
+		return err
+	}
+	base, _, err := j.input("tahoe_basesystem")
+	if err != nil {
+		return err
+	}
+	r := j.record
+	r.Created, r.BaseSystem = time.Now().Format("2006-01-02T15:04:05"), filepath.Base(base)
+	return j.drive.WriteKit(ctx, rep, write.Kit{Staged: j.share(), Rows: []write.Row{j.row}, Hao: j.Top, Release: j.Signed.Path, Startup: startup, Record: r})
+}
+
+func (j *job) verify(ctx context.Context, rep *work.Report) error {
+	if err := j.drive.Verify(ctx, rep); err != nil {
+		return err
+	}
+	if err := j.drive.Close(); err != nil {
+		return failed(ctx, "the USB drive could not be closed", err)
+	}
+	err := j.admin.Eject(ctx, j.target)
+	if err != nil && j.target.Image == "" && ctx.Err() == nil { // the installer is whole and checked: the person can do this
+		rep.Log(work.Warn, err.Error())
+		rep.Note("checked; eject it in the Finder before you unplug it")
+		return nil
+	}
+	return err
+}
+
+// failed is ERR as a person sees it, after the drive was erased: the job's own end, a Stop as it is, or WHAT.
+func failed(ctx context.Context, what string, err error) error {
+	var s *work.Stop
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return context.Cause(ctx)
+	case errors.As(err, &s):
+		if s.Left == "" || strings.Contains(s.Left, "was not touched") { // hao's tools do not know that it was erased before them
+			s.Left = erased
+		}
+		if len(s.Do) == 0 {
+			s.Do = []string{tryMake}
+		}
+		return err
+	}
+	why := err.Error()
+	var f *program.Failed
+	if errors.As(err, &f) && f.Line != "" {
+		why = f.Line
+	}
+	return &work.Stop{What: what, Why: why, Left: erased, Do: []string{tryMake}, Err: err}
+}
+
+// detach lets go of the disk images that are mounted in DIR: a tool that was killed could not do it.
+func detach(ctx context.Context, dir string) error {
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	n, err := unix.Getfsstat(nil, unix.MNT_NOWAIT)
+	if err != nil {
+		return err
+	}
+	all := make([]unix.Statfs_t, n+8)
+	if n, err = unix.Getfsstat(all, unix.MNT_NOWAIT); err != nil {
+		return err
+	}
+	var errs []error
+	for _, v := range all[:n] {
+		if at := unix.ByteSliceToString(v.Mntonname[:]); strings.HasPrefix(at, dir+"/") {
+			if out, err := exec.CommandContext(ctx, "/usr/bin/hdiutil", "detach", "-force", at).CombinedOutput(); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w: %s", at, err, out))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeAll removes DIR, also folders its tools made read-only.
+func removeAll(dir string) error {
+	err := os.RemoveAll(dir)
+	if err == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if d != nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}

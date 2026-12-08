@@ -189,6 +189,48 @@ func All(ctx context.Context, rep *work.Report, top string, release []byte, cach
 	return out, failed(problems)
 }
 
+// Finish completes the rows that were WAITING when All ran, now that this Mac has made what they waited for: the files that
+// are plain copies out of other rows are put in, and every row is checked. It has one counted phase.
+func Finish(ctx context.Context, rep *work.Report, t *Tree, waiting []string) error {
+	var rows []Row
+	var total int64
+	for _, name := range waiting {
+		row, ok := t.Find(name)
+		if !ok {
+			return failed([]error{fmt.Errorf("%s: no input row of that name", name)})
+		}
+		rows = append(rows, row)
+		total += row.size()
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	rep.Phase("completing", total)
+	var problems []error
+	for _, row := range rows {
+		rep.Item(row.Name)
+		err := row.Check(ctx, rep.Add)
+		if err != nil && ctx.Err() == nil {
+			var n int
+			if n, err = t.copyMade(ctx, t.classes[row.Name].Made, row); err == nil {
+				err = row.Check(ctx, func(int64) {})
+			}
+			if err != nil && n == 0 {
+				err = fmt.Errorf("%w; nothing on this Mac completes it", err)
+			}
+		}
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if err != nil {
+			rep.Log(work.Error, err.Error())
+			problems = append(problems, fmt.Errorf("%s: %w", row.Name, err))
+		}
+	}
+	rep.Item("")
+	return failed(problems)
+}
+
 func labels(made []madeFile) string {
 	var out []string
 	for _, m := range made {

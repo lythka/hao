@@ -161,7 +161,9 @@ func InstallerPlan(r *engine.Release, d engine.Data, archive bool) Plan {
 	p.Steps = append(p.Steps,
 		Step{ID: StepErase, Layer: LayerDrive, Name: "USB drive", Doing: "erasing", Weight: 0.5},
 		Step{ID: StepPlace, Layer: LayerRuntime, Name: "hao's parts", Doing: "unpacking", Weight: 0.5})
-	p.Steps = append(p.Steps, madeSteps(r.Made(), d)...)
+	for _, m := range Parts(r.Made(), d) {
+		p.Steps = append(p.Steps, m.Step)
+	}
 	p.Steps = append(p.Steps,
 		Step{ID: StepKit, Layer: LayerDrive, Name: "Installation files", Doing: "collecting", Weight: max(d.Weights.Kit, 1)},
 		Step{ID: StepRecovery, Layer: LayerRecovery, Name: "Recovery", Doing: "adding drivers", Weight: 2},
@@ -171,11 +173,17 @@ func InstallerPlan(r *engine.Release, d engine.Data, archive bool) Plan {
 	return p
 }
 
-// madeSteps are the parts that make ROWS, in the order they are made (build-steps.json), each once.
-func madeSteps(rows []string, d engine.Data) []Step {
-	var out []Step
+// Part is what one step makes on this Mac: rows of pipeline/inputs.
+type Part struct {
+	Step
+	Rows []string
+}
+
+// Parts are the parts that make ROWS, in the order they are made (build-steps.json), each once.
+func Parts(rows []string, d engine.Data) []Part {
+	var out []Part
 	add := func(st engine.BuildStep, has []string) {
-		out = append(out, Step{ID: MakeStep(has[0]), Layer: layerOf(has), Name: st.Label, Doing: cmp.Or(st.Doing, "making it"), Weight: max(d.Cost(has), 0.05)})
+		out = append(out, Part{Step{ID: MakeStep(has[0]), Layer: layerOf(has), Name: st.Label, Doing: cmp.Or(st.Doing, "making it"), Weight: max(d.Cost(has), 0.05)}, has})
 	}
 	left := slices.Clone(rows)
 	for _, st := range d.Steps {

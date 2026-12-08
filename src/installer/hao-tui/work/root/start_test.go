@@ -61,6 +61,13 @@ func TestThePassword(t *testing.T) {
 			if len(p.asked) != len(c.wrong) {
 				t.Fatalf("asked %d times, not %d", len(p.asked), len(c.wrong))
 			}
+			want := 0 // the app closes its question on this: only for a password that was right
+			if c.what == "" && len(c.answers) > 0 {
+				want = 1
+			}
+			if p.let != want {
+				t.Errorf("accepted %d times, not %d", p.let, want)
+			}
 			for i, a := range p.asked {
 				if a.Kind != work.AskPassword || a.Wrong != c.wrong[i] || a.Text != "to erase the drive" {
 					t.Errorf("question %d: %+v", i, a)

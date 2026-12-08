@@ -35,3 +35,11 @@ func About(r *Release, d Data) string {
 	b.WriteString("## Check it yourself\n\nThe release pins every download by its sha256. *Verify the release* in the command list checks them, and the release's signature.\n")
 	return b.String()
 }
+
+// Contents is what the release is made of, by the four sources' names.
+func Contents(r *Release, d Data) []Row {
+	short := func(c string) string { return c[:min(9, len(c))] }
+	return []Row{{"Golden Gate", d.MacOSName(r.GoldenBuild)}, {"Tahoe", "macOS 26 (" + r.DonorBuild + ")"}, {"OCLP", short(r.OCLP)},
+		{"hao", short(r.HaoPatcher)}, {"hao-runtime", short(r.HaoRuntime)}, {"Fixes", fmt.Sprint(len(r.Recipes))},
+		{"Downloads", fmt.Sprintf("%d files, pinned by sha256", len(r.Downloads))}}
+}

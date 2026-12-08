@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.14
 """licenses: the licence texts of everything linked into the hao app, for both architectures, as one file.
 
-  licenses          rewrite cmd/hao-tui/licenses.txt (the app prints it: hao-tui licenses)
+  licenses          rewrite cmd/hao-app/licenses.txt (the app prints it: hao-app licenses)
   licenses --check  exit 1 when it is not what go.mod's modules give
 
 Needs Go and the module cache (go mod download); run it after a change of dependencies. A module without a licence
@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / 'cmd/hao-tui/licenses.txt'
+OUT = HERE / 'cmd/hao-app/licenses.txt'
 NAME = re.compile(r'(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)', re.I)
 
 
@@ -28,7 +28,7 @@ def text():
     modules = set()
     for arch in ('arm64', 'x86_64'):
         out = go('list', '-deps', '-f', '{{with .Module}}{{if not .Main}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}{{end}}',
-                 './cmd/hao-tui', arch={'x86_64': 'amd64'}.get(arch, arch))
+                 './cmd/hao-app', arch={'x86_64': 'amd64'}.get(arch, arch))
         modules |= {tuple(l.split('\t')) for l in out.splitlines() if l}
     root = Path(go('env', 'GOROOT').strip())
     root = root if (root / 'LICENSE').is_file() else root.parent     # Homebrew keeps Go's own beside libexec
