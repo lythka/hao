@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
 func fullBuild(t *testing.T) (*Build, *world, *Config) {
@@ -430,8 +431,8 @@ func TestOnlyUnknownOwnersChange(t *testing.T) {
 	root, err := os.OpenRoot(dir)
 	must(t, err)
 	var calls []string
-	n, err := fixedOwners(context.Background(), root, func(n node, uid, gid int) error {
-		st, _ := n.lstat()
+	n, err := fixedOwners(context.Background(), root, func(n vol.Node, uid, gid int) error {
+		st, _ := n.Lstat()
 		for name := range map[string]bool{"Ext/A.kext": true, "Ext/A.kext/Contents/Info.plist": true, "Ext/B": true, "Ext/C": true, "link": true} {
 			if lstat(t, dir, name).Ino == st.Ino {
 				calls = append(calls, name+" "+itoa(uid)+" "+itoa(gid))

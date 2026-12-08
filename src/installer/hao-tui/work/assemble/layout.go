@@ -18,6 +18,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
 // The first three layers: the partition map and the System volume, the macOS 27 System copied into it while it is the only
@@ -305,12 +306,12 @@ func (a *assembler) system(ctx context.Context, rep *work.Report) (err error) {
 // firmlinkPaths are the firmlink anchors usr/share/firmlinks of ROOT declares, without their first slash, each checked:
 // an absolute path in the volume and a relative one in Data, neither with "..".
 func firmlinkPaths(root *os.Root) ([]string, error) {
-	f, err := openPlain(root, "usr/share/firmlinks")
+	f, err := vol.OpenPlain(root, "usr/share/firmlinks")
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	data, err := readAll(f, 1<<20)
+	data, err := vol.ReadAll(f, 1<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -580,12 +581,12 @@ type altlinkState struct {
 }
 
 func altlink(root *os.Root) (altlinkState, error) {
-	n, err := nodeAt(root, altPath)
+	n, err := vol.At(root, altPath)
 	if err != nil {
 		return altlinkState{}, err
 	}
 	defer n.Close()
-	st, err := n.lstat()
+	st, err := n.Lstat()
 	if err != nil {
 		return altlinkState{}, err
 	}
@@ -596,7 +597,7 @@ func altlink(root *os.Root) (altlinkState, error) {
 	if err != nil {
 		return altlinkState{}, err
 	}
-	value, err := n.xattr(altName)
+	value, err := n.Xattr(altName)
 	if err != nil {
 		return altlinkState{}, err
 	}
@@ -606,7 +607,7 @@ func altlink(root *os.Root) (altlinkState, error) {
 // copyAltlink gives the System's OS cryptex link the target and the attribute the source's has. An attribute that is there
 // is never replaced: it has to be the same. The container is read before and after and must not have changed.
 func (a *assembler) copyAltlink(ctx context.Context, src, dst *os.Root) error {
-	from, err := nodeAt(src, altPath)
+	from, err := vol.At(src, altPath)
 	if err != nil {
 		return err
 	}
@@ -615,7 +616,7 @@ func (a *assembler) copyAltlink(ctx context.Context, src, dst *os.Root) error {
 	if err != nil {
 		return err
 	}
-	value, err := from.xattr(altName)
+	value, err := from.Xattr(altName)
 	if err != nil {
 		return fmt.Errorf("the source's OS cryptex link has no %s: %w", altName, err)
 	}
@@ -637,15 +638,15 @@ func (a *assembler) copyAltlink(ctx context.Context, src, dst *os.Root) error {
 	if got, err := dst.Readlink(altPath); err != nil || got != target {
 		return errors.New("existing OS link differs")
 	}
-	to, err := nodeAt(dst, altPath)
+	to, err := vol.At(dst, altPath)
 	if err != nil {
 		return err
 	}
 	defer to.Close()
-	current, err := to.xattr(altName)
+	current, err := to.Xattr(altName)
 	switch {
 	case errors.Is(err, unix.ENOATTR): // only this: a read that was refused is never taken for a missing attribute
-		if err := to.setxattr(altName, value, true); err != nil {
+		if err := to.Setxattr(altName, value, true); err != nil {
 			return fmt.Errorf("the OS cryptex link's %s could not be set: %w", altName, err)
 		}
 	case err != nil:
