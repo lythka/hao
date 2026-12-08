@@ -1,0 +1,11 @@
+{
+ "source": "create-installer of v0.0.0-beta.107 on an Apple silicon Mac, 2 December 2026, into an image file, with every download already there (create-installer-20261202-181402.log and -183838.log). Seconds are the log's; bytes are the totals it reported; for the writing and reading back they are what the drive holds (tools/hao/data/space-plan.json, measured). The log did not separate erasing, the startup files, the writing and the reading back: their seconds are a split of what was left of the run.",
+ "measured": {
+  "place": 6, "make:golden_gate_userspace": 56, "make:golden_gate_basesystem": 8, "make:golden_gate_installer_art": 3,
+  "make:darwin27_kernel": 20, "make:python_site": 1, "make:oclp_hardware": 36, "make:tahoe_kmutil": 577, "make:tahoe_kc_builder": 2,
+  "make:hello_metallib_golden_gate": 244, "make:metal_quad_runtime_golden_gate": 2, "make:hao_runtime": 54,
+  "make:hao_runtime_fold_catalog": 60, "make:live_text_framework": 246, "make:metal_compiler_compat": 1, "kit": 115, "recovery": 39
+ },
+ "split": {"erase": 8, "write-boot": 6, "write-kit": 21, "verify": 21},
+ "bytes": {"make:golden_gate_userspace": 37413191680, "make:golden_gate_basesystem": 3117857792, "write-boot": 1800000000, "write-kit": 3200000000, "verify": 28700000000}
+}

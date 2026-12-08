@@ -1,0 +1,162 @@
+// Package work does hao's jobs on this Mac (making the USB installer, building an image, serving NetBoot) and reports
+// its own progress as typed events. It has no screen code: the app, the plain output and the tests fold the same events
+// into the same Board.
+package work
+
+import (
+	"time"
+)
+
+// Source is where a part of macOS comes from; the app gives each its colour.
+type Source uint8
+
+// The sources, in the app's order.
+const (
+	GoldenGate Source = iota // macOS 27
+	Tahoe                    // macOS 26, for what 27 dropped on Intel
+	OCLP                     // OpenCore Legacy Patcher and OpenCore
+	Hao                      // hao's own fixes and hao-runtime
+	Tools                    // tools, and the drive itself
+)
+
+func (s Source) String() string {
+	return [...]string{"Golden Gate", "Tahoe", "OCLP", "hao", "tools"}[s]
+}
+
+// LayerID names a layer of the stack; StepID a step of the job.
+type (
+	LayerID string
+	StepID  string
+)
+
+// Layer is one layer of the stack the app draws, bottom first.
+type Layer struct {
+	ID     LayerID
+	Name   string
+	Source Source
+}
+
+// Step is one piece of work with a start and an end. It belongs to a layer.
+type Step struct {
+	ID    StepID
+	Layer LayerID
+	Name  string // "Intel drivers, tools, Recovery"
+	Doing string // what it does while it runs, one line
+	// Weight is how long the step takes compared with the others, in minutes on the reference Mac. It decides how much
+	// of its layer a finished step fills and the estimate of the time left; it is never shown as progress.
+	Weight float64
+}
+
+// Plan is a whole job: its layers, and its steps in the order they are likely to run.
+type Plan struct {
+	Title  string
+	Layers []Layer
+	Steps  []Step
+}
+
+// State is how far a step or a layer is.
+type State uint8
+
+// The states.
+const (
+	Waiting State = iota
+	Running
+	Done
+	Kept    // done by an earlier run: checked and used as it is
+	Failed  // it stopped with an error
+	Stopped // the user stopped the job while it ran
+)
+
+// Ended reports a state that does not change any more.
+func (s State) Ended() bool { return s >= Done }
+
+// OK reports a finished step whose result is there.
+func (s State) OK() bool { return s == Done || s == Kept }
+
+func (s State) String() string {
+	return [...]string{"waiting", "running", "done", "kept", "failed", "stopped"}[s]
+}
+
+// Event is something the job says. The types below are all there are.
+type Event interface{ event() }
+
+// Began is the first event: the plan.
+type Began struct {
+	Plan Plan
+	At   time.Time
+}
+
+// Start is a step's beginning. Run.Step sends it; nothing else does.
+type Start struct {
+	Step StepID
+	At   time.Time
+}
+
+// Progress is how far the running step is. Only the newest one of a step is delivered.
+type Progress struct {
+	Step        StepID
+	Phase       string // "downloading", "checking"; empty when the step has one phase
+	Item        string // the file or part it is on
+	Done, Total int64  // bytes of this phase; Total 0: not known, and then there is no fraction
+	Fraction    float64
+	At          time.Time
+}
+
+// End is a step's end: Done, Kept, Failed or Stopped. Run.Step sends it, always.
+type End struct {
+	Step  StepID
+	State State
+	Note  string // what it made: "19 files, each checked"
+	Err   error
+	At    time.Time
+}
+
+// Level is how much a log line matters.
+type Level uint8
+
+// The levels.
+const (
+	Info Level = iota
+	Warn
+	Error
+)
+
+// Line is one line of the log.
+type Line struct {
+	Step  StepID // empty: the job itself
+	Level Level
+	Text  string
+	At    time.Time
+}
+
+// Finished is the last event: the work has ended and cleaned up after itself. Err is nil when every step is there.
+type Finished struct {
+	Err error
+	At  time.Time
+}
+
+func (Began) event()    {}
+func (Start) event()    {}
+func (Progress) event() {}
+func (End) event()      {}
+func (Line) event()     {}
+func (Finished) event() {}
+func (*Ask) event()     {}
+
+// Stop is a failure in a person's words. Why and Left may be empty.
+type Stop struct {
+	What string   // what failed: "the USB drive could not be erased"
+	Why  string   // why, when it is known and useful
+	Left string   // the state things are in: "nothing was erased", "the drive is erased and holds no installer"
+	Do   []string // what to do now, the best first
+	Err  error    // the cause, for the log and the report
+}
+
+func (s *Stop) Error() string {
+	if s.Why != "" {
+		return s.What + ": " + s.Why
+	}
+	return s.What
+}
+
+func (s *Stop) Unwrap() error { return s.Err }

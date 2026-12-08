@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // Release is the part of release.json the installer reads (pipeline/release-cut writes it).
@@ -62,6 +64,11 @@ type Asset struct {
 	Commit string `json:"commit"`
 	Role   string `json:"role"`   // "bootstrap": fetched by the installer itself
 	Bundle string `json:"bundle"` // the release bundle this asset comes out of
+	// Completed is what this Mac adds to the asset from Apple's own files; an entry with a producer is made, one without
+	// is copied from another part.
+	Completed []struct {
+		Producer string `json:"producer"`
+	} `json:"completed_on_mac"`
 }
 
 // Download is one file the release fetches, checked by its sha256.
@@ -120,6 +127,23 @@ func (r *Release) UseShared(cache string) {
 	}
 }
 
+// Made is every row this Mac makes: the parts made whole, and the release's own parts it completes from Apple's files, as
+// pipeline/make-on-mac counts them.
+func (r *Release) Made() []string {
+	var out []string
+	for _, m := range r.MadeOnMac {
+		out = append(out, m.Row)
+	}
+	for _, a := range r.Assets {
+		for _, c := range a.Completed {
+			if c.Producer != "" && !slices.Contains(out, a.Row) {
+				out = append(out, a.Row)
+			}
+		}
+	}
+	return out
+}
+
 // Fixes is how many fixes CHOICE gets (the plan's Fixes row), as builder.recipes_by_pack counts them: one per
 // recipe in the set, the release's own or, for a generic image, that profile's.
 func (r *Release) Fixes(c Choice) int {
@@ -155,6 +179,39 @@ type Data struct {
 		Write   float64            `json:"write"`
 	}
 	Statement string
+	Steps     []BuildStep
+}
+
+// BuildStep is one part hao makes on this Mac (tools/hao/data/build-steps.json): the rows it makes, its plain name, and
+// what it is doing while it runs.
+type BuildStep struct {
+	Rows  []string `json:"rows"`
+	Label string   `json:"label"`
+	Doing string   `json:"doing"`
+}
+
+// Step is the part that makes any of ROWS; an unnamed one is called by its first row.
+func (d Data) Step(rows []string) BuildStep {
+	for _, st := range d.Steps {
+		for _, r := range st.Rows {
+			if slices.Contains(rows, r) {
+				return st
+			}
+		}
+	}
+	return BuildStep{Rows: rows, Label: strings.ReplaceAll(strings.Join(rows[:min(1, len(rows))], ""), "_", " ")}
+}
+
+// Cost is how long making ROWS takes on the reference Mac, in minutes (pipeline/build-weights.json).
+func (d Data) Cost(rows []string) (n float64) {
+	for _, r := range rows {
+		if v, ok := d.Weights.Rows[r]; ok {
+			n += v
+		} else {
+			n += d.Weights.Default
+		}
+	}
+	return n
 }
 
 // LoadData reads the data files under TOP, the root of a hao tree.
@@ -171,6 +228,13 @@ func LoadData(top string) Data {
 	if b, err := os.ReadFile(filepath.Join(top, "pipeline", "build-weights.json")); err == nil {
 		_ = json.Unmarshal(b, &d.Weights)
 	}
+	var steps struct {
+		Steps []BuildStep `json:"steps"`
+	}
+	if b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "build-steps.json")); err == nil {
+		_ = json.Unmarshal(b, &steps)
+	}
+	d.Steps = steps.Steps
 	if b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "security-statement.txt")); err == nil {
 		d.Statement = string(b)
 	}

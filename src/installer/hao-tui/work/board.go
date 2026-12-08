@@ -1,0 +1,184 @@
+package work
+
+import (
+	"time"
+)
+
+// Board is a job as its events tell it: what the app draws, what plain output prints and what tests check. It is the one
+// place events are folded.
+type Board struct {
+	Plan     Plan
+	Began    time.Time
+	Finished bool
+	Err      error
+	At       time.Time // the newest event
+	steps    map[StepID]*StepView
+}
+
+// StepView is one step now.
+type StepView struct {
+	Step
+	State       State
+	Phase, Item string
+	Done, Total int64
+	Fraction    float64 // 0 to 1 of the step, from bytes; 0 while nothing is countable
+	Rate        float64 // bytes per second in this phase
+	Note        string
+	Err         error
+	Start, End  time.Time
+	rateAt      time.Time
+	rateDone    int64
+}
+
+// Counted reports a running step with a real fraction to show.
+func (v StepView) Counted() bool { return v.State == Running && v.Total > 0 }
+
+// LayerView is one layer now.
+type LayerView struct {
+	Layer
+	State    State
+	Fraction float64    // finished steps by weight, plus the real fraction of running ones
+	Running  []StepView // what is running in it
+}
+
+// Apply folds one event in.
+func (b *Board) Apply(e Event) {
+	switch e := e.(type) {
+	case Began:
+		*b = Board{Plan: e.Plan, Began: e.At, At: e.At, steps: map[StepID]*StepView{}}
+		for _, s := range e.Plan.Steps {
+			b.steps[s.ID] = &StepView{Step: s}
+		}
+	case Start:
+		if v := b.step(e.Step, e.At); v != nil {
+			v.State, v.Start = Running, e.At
+		}
+	case Progress:
+		v := b.step(e.Step, e.At)
+		if v == nil || v.State.Ended() {
+			return
+		}
+		if e.Phase != v.Phase || e.Done < v.rateDone || v.rateAt.IsZero() {
+			v.Rate, v.rateAt, v.rateDone = 0, e.At, e.Done
+		} else if dt := e.At.Sub(v.rateAt).Seconds(); dt >= 0.5 { // smoothed over a few seconds, so it can be read
+			now := float64(e.Done-v.rateDone) / dt
+			if v.Rate == 0 {
+				v.Rate = now
+			} else {
+				v.Rate += (now - v.Rate) * min(1, dt/3)
+			}
+			v.rateAt, v.rateDone = e.At, e.Done
+		}
+		v.Phase, v.Item, v.Done, v.Total, v.Fraction = e.Phase, e.Item, e.Done, e.Total, e.Fraction
+	case End:
+		if v := b.step(e.Step, e.At); v != nil {
+			v.State, v.Note, v.Err, v.End = e.State, e.Note, e.Err, e.At
+			if e.State.OK() {
+				v.Fraction = 1
+			}
+		}
+	case Line:
+		b.At = e.At
+	case Finished:
+		b.Finished, b.Err, b.At = true, e.Err, e.At
+	}
+}
+
+func (b *Board) step(id StepID, at time.Time) *StepView {
+	b.At = at
+	return b.steps[id]
+}
+
+// Step is the step ID now.
+func (b *Board) Step(id StepID) StepView {
+	if v := b.steps[id]; v != nil {
+		return *v
+	}
+	return StepView{}
+}
+
+// Steps are the steps of a layer, in plan order; LAYER "" is all of them.
+func (b *Board) Steps(layer LayerID) []StepView {
+	var out []StepView
+	for _, s := range b.Plan.Steps {
+		if layer == "" || s.Layer == layer {
+			out = append(out, *b.steps[s.ID])
+		}
+	}
+	return out
+}
+
+// Layers are the layers that have steps, bottom first. An empty layer is not drawn.
+func (b *Board) Layers() []LayerView {
+	var out []LayerView
+	for _, l := range b.Plan.Layers {
+		steps := b.Steps(l.ID)
+		if len(steps) == 0 {
+			continue
+		}
+		v := LayerView{Layer: l, Fraction: filled(steps), State: Done}
+		kept := true
+		for _, s := range steps {
+			kept = kept && s.State == Kept
+			if s.State == Running {
+				v.Running = append(v.Running, s)
+			}
+		}
+		for _, s := range steps { // the state that matters most wins
+			switch {
+			case s.State == Failed:
+				v.State = Failed
+			case s.State == Stopped && v.State != Failed:
+				v.State = Stopped
+			case s.State == Running && v.State != Failed && v.State != Stopped:
+				v.State = Running
+			case s.State == Waiting && v.State == Done:
+				v.State = Waiting
+			}
+		}
+		if kept {
+			v.State = Kept
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func filled(steps []StepView) float64 {
+	var have, all float64
+	for _, s := range steps {
+		w := max(s.Weight, 0.01)
+		all += w
+		have += w * s.Fraction
+	}
+	if all == 0 {
+		return 0
+	}
+	return have / all
+}
+
+// Fraction is the whole job, by the steps' weights.
+func (b *Board) Fraction() float64 { return filled(b.Steps("")) }
+
+// Left is the time left as a range from this run's own pace, and false while there is too little to go on. Steps an
+// earlier run did are not work, so they do not count.
+func (b *Board) Left(now time.Time) (lo, hi time.Duration, ok bool) {
+	var have, all float64
+	for _, s := range b.Steps("") {
+		if s.State == Kept {
+			continue
+		}
+		w := max(s.Weight, 0.01)
+		all += w
+		have += w * s.Fraction
+	}
+	el := now.Sub(b.Began)
+	if b.Finished || all == 0 || have/all < 0.03 || el < 20*time.Second {
+		return 0, 0, false
+	}
+	f := have / all
+	rest := el.Seconds() * (1 - f) / f
+	spread := 0.15 + 0.35*(1-f) // wide at first, narrowing as the run goes
+	sec := func(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
+	return sec(rest * (1 - spread)), sec(rest * (1 + spread)), true
+}
