@@ -34,7 +34,11 @@
     "row": {"type": "string"}, "name": {"type": "string"},
     "url": {"type": "string", "pattern": "^https://"},
     "size": {"type": "integer", "minimum": 0},
-    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "contains": {"type": "object", "required": ["name", "size", "sha256"],
+     "description": "the one file in this package that is read: it may be kept instead of the package",
+     "properties": {"name": {"type": "string", "pattern": "^[^/]+$"}, "size": {"type": "integer", "minimum": 0},
+      "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}}}},
   "assets": {"type": "array", "items": {
    "type": "object", "required": ["row", "file", "url", "size", "sha256", "commit", "format"],
    "properties": {

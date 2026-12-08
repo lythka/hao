@@ -789,6 +789,9 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
             if problem:
                 problems.append(problem)
                 continue
+            if stage and item.get('contains') and (bad := contained(hit[1][1], item['contains'])):   # a real cut
+                problems.append('%s: %s' % (row, bad))
+                continue
             downloads.append(item)
         elif kind == 'ours':
             record, detail = classify(row, hit)
@@ -1115,8 +1118,29 @@ def download_item(row, hit, entry):
         return None, '%s: the download is not here to size (%s)' % (row, path)
     if not origin_holds(entry, hit[1][0]):
         return None, '%s: its url holds sha256 %s, not the row\'s %s' % (row, entry['sha256'], hit[1][0])
-    return {'row': row, 'name': entry['name'], 'url': entry['url'], 'size': os.path.getsize(path),
-            'sha256': hit[1][0], 'reason': entry['reason']}, None
+    item = {'row': row, 'name': entry['name'], 'url': entry['url'], 'size': os.path.getsize(path),
+            'sha256': hit[1][0], 'reason': entry['reason']}
+    if entry.get('contains'):
+        item['contains'] = entry['contains']
+    return item, None
+
+
+def contained(path, want):
+    """Why the package at PATH does not hold the file WANT ({name, sha256, size}: a download's "contains"), or None. The
+    Mac that makes the installer keeps that file and deletes the package, so it is checked here, read out of the package
+    without unpacking it (25 s for SharedSupport.dmg)."""
+    h, n = hashlib.sha256(), 0
+    with subprocess.Popen(['/usr/bin/tar', '-xOf', str(path), want['name']], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as p:
+        while block := p.stdout.read(1 << 22):
+            h.update(block)
+            n += len(block)
+    if p.returncode:
+        return 'it holds no %s' % want['name']
+    if (n, h.hexdigest()) != (want['size'], want['sha256']):
+        return 'its %s is %d bytes, sha256 %s; the class says %d, %s' % (want['name'], n, h.hexdigest(), want['size'],
+                                                                        want['sha256'])
+    return None
 
 
 def made_size(hit, row):

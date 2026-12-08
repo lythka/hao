@@ -78,6 +78,15 @@ type Download struct {
 	URL    string `json:"url"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
+	// Contains is the one file in this package that is read. It may be kept instead of the package; nil: there is none.
+	Contains *Contained `json:"contains"`
+}
+
+// Contained is a file inside a download, with its own pin.
+type Contained struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 // MadeOnMac is one row the user's Mac makes from Apple's own files.

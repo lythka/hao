@@ -1,4 +1,5 @@
 """pipeline/mirror-list: what a release needs from a local mirror, one `SHA256 SIZE ORIGIN_URL NAME` line per file."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -83,6 +84,27 @@ class MirrorList(unittest.TestCase):
         self.assertIn('url holds sha256 %s' % IPSW['sha256'], problem)
         item, problem = R['download_item']('ipsw_27_0', (None, (IPSW['sha256'], f.name)), IPSW)
         self.assertEqual((problem, item['size'], item['url']), (None, 1, IPSW['url']))
+
+    def test_the_file_a_package_contains_is_pinned_and_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'Inside.dmg').write_bytes(b'image')
+            pkg = Path(d) / 'a.pkg'
+            subprocess.run(['/usr/bin/xar', '-cf', str(pkg), '--compression', 'none', 'Inside.dmg'], cwd=d, check=True)
+            want = dict(name='Inside.dmg', size=5, sha256=hashlib.sha256(b'image').hexdigest())
+            self.assertIsNone(R['contained'](pkg, want))
+            self.assertIn('5 bytes', R['contained'](pkg, dict(want, sha256=h('c'))))
+            self.assertIn('5 bytes', R['contained'](pkg, dict(want, size=6)))
+            self.assertIn('holds no Other.dmg', R['contained'](pkg, dict(want, name='Other.dmg')))
+            item, _ = R['download_item']('installer', (None, (h('a'), str(pkg))),
+                                         dict(name='a.pkg', url='https://x', sha256=h('a'), reason='r', contains=want))
+            self.assertEqual(item['contains'], want)
+
+    def test_what_a_download_contains_is_a_whole_pin(self):
+        for row, e in CLASSES.items():
+            if 'contains' in e:
+                self.assertEqual((e['class'], sorted(e['contains'])), ('download', ['name', 'sha256', 'size']), row)
+                self.assertRegex(e['contains']['sha256'], r'^[0-9a-f]{64}$', row)
+                self.assertEqual(os.path.basename(e['contains']['name']), e['contains']['name'], row)
 
     def test_class_entries_name_a_valid_origin_sha256(self):
         for row, e in CLASSES.items():

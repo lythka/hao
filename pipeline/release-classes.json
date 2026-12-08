@@ -458,6 +458,7 @@
    "name": "InstallAssistant-25G342.pkg",
    "url": "https://swcdn.apple.com/content/downloads/02/21/142-54128-A_OWMUBNYT6S/xlorkwl2msc8dgn34ayr8dk2jm8xka68z3/InstallAssistant.pkg",
    "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",
+   "contains": {"name": "SharedSupport.dmg", "sha256": "c621a5067b95395910c78ec47075dd00cf50849d763bff93e0da9c72b4cc7001", "size": 18370927876},
    "reason": "Apple's macOS 26.7.3 (25G342) InstallAssistant.pkg, catalog product 142-54128 (Apple's software update catalog; size checked)"
   },
   "kdk": {
