@@ -50,6 +50,8 @@
 # hold on each, and the walk, row and table lines must be exactly the expected ones.
 #   OUT=dir [LIB=build] tests/host/swiftlayout.sh   (Apple silicon host: the arm64 program runs natively)
 set -eu
+# A TEST_SWITCHES build answers every enum layout question again without its kept facts (Enum.c) and aborts on a difference.
+export HAO_SV_ENUM_CHECK=1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 LIB=$(cd "${LIB:-${B:-$repo/build}}" && pwd)

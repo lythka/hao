@@ -10,6 +10,8 @@ int common_leaf_value(const void *type, const void *value);
 /* swift_getTypeByMangledNameInContext2(name, n, desc, args), remembered per (name, args or desc). */
 const void *resolve_type_name(const char *name, size_t n, const void *desc, const void *const *args);
 void resolve_names_fork_child(void);
+/* Enum.c: the layout facts lock, reset in a fork child */
+void hao_sv_enum_facts_fork_child(void);
 /* -1: no byte-XI Optional proof; 1: outer none; 0: payload must be walked.
  * Recognizing none never reads its inactive payload or certifies a live one. */
 int common_byte_optional_case(const void *type, const void *value);

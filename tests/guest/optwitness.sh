@@ -11,6 +11,8 @@
 # admitted as carriers (swiftvalue.c storage_element), their nils converted at that final destruction.
 #   OUT=dir HAO=/abs/build/hao [T=60] tests/guest/optwitness.sh
 set -u
+# A TEST_SWITCHES build answers every enum layout question again without its kept facts (Enum.c) and aborts on a difference.
+export HAO_SV_ENUM_CHECK=1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-optwitness)}

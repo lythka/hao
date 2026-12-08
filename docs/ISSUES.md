@@ -9534,3 +9534,46 @@ cases with the System root, kernel collection and sandbox profile supplied
 completed the 233 entries as 231 PASS, one existing XFAIL and one expected
 Rosetta SKIP. No new correctness failure was observed; no independent review
 or release acceptance is claimed.
+
+## Enum layouts are proved once per type (2026-12-07)
+
+Cause: every value of an enum that crossed the native boundary had its
+type's layout proved again. `discover_fixed_enum_case` tried the tag-byte,
+native spare-bit and guest spare-bit layouts on each value (the native one
+injects every case through the type's value witnesses), and
+`discover_enum_case`, `tag_byte_layout` and the inhabitant helpers each
+rescanned the descriptor and looked up every payload case. Weather made
+about 158,000 such scans per measured trial; Control Center about 118,000
+single-payload questions per Wi-Fi expansion, of which only the
+single-payload ones were memoized (two separate memos).
+
+Change (`src/swiftvalue/Enum.c`): Swift decides an enum's layout once per
+type (IRGen's EnumImplStrategy, the runtime's layout at metadata
+completion), and hao now keeps its proofs the same way. One scan per
+(metadata, walk memo generation) records the case table: each case's
+payload metadata, indirect cases, the box, the empty-case count and the
+largest payload. Each layout (single payload, runtime multi-payload, tag
+byte boxed and direct, native spare bits for the type's own table row,
+guest spare bits) is a slot of that record, proved on first use and kept as
+"does not apply" or as its parameters (tags, tag offset, masks, spare and
+tag bits). A value is read from the record and its own bytes, so its active
+case is read afresh each time. A case whose type does not resolve keeps
+nothing, so the question is asked again; the generation moves with the
+images. Records come from an mmap arena and are published lock-free. The
+single-payload memos (including the any-image one from the Weather trial)
+are now the single-payload slot.
+
+Tests: the test switch `HAO_SV_ENUM_CHECK` answers every enum layout
+question again without facts and aborts on any difference; the enum and
+Swift-value tests (`host/svfieldops`, `host/swiftlayout`, `guest/svmpenum`,
+`guest/optwitness`, `guest/svindirect`, `guest/svdeep`) set it, and with it
+every Swift-value entry of `tests/check.list` passed (29 PASS, 1 existing
+XFAIL). A planted fault in the facts path was reported by the switch
+(single-payload and fixed multi-payload questions) before the tests'
+own output comparisons. `VALUE_PROFILE=1` builds with
+`HAO_METADATA_COUNT=1` report, per layout, records made, answers from
+records and answers without one (unresolved), with the time spent proving.
+
+Limitations: facts are per process; the first question about each type
+still pays for its proof (precomputing them into the region is not done).
+Whether this changes Weather's city-switch time is measured separately.

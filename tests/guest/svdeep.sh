@@ -10,6 +10,8 @@
 # (depth 32, 4096 bytes) or "guest-defined fields past the walk's bound" (depth 16, 32 ranges).
 #   OUT=dir HAO=/abs/build-ts/hao [T=120] tests/guest/svdeep.sh
 set -u
+# A TEST_SWITCHES build answers every enum layout question again without its kept facts (Enum.c) and aborts on a difference.
+export HAO_SV_ENUM_CHECK=1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-svdeep)}
