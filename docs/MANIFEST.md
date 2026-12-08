@@ -41,7 +41,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-metal27 | 500e94f28303 | dev | oclp-hook | yes | - | metal27_installed 83a18c54 metal27-installed-20261201-0c000aac7677 (hao-patcher b98a0d65) |
 | golden-gate-model-gates-mbp92 | f2303334641c | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | golden-gate-native-identities | b1d597e78c2d | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | golden_gate_userspace 060bd378 payload |
-| golden-gate-shader-caches | 623e8eef9558 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | shader_caches_golden_gate df2b309a shader-caches-26B131-20261208-1a4e2459b67c |
+| golden-gate-shader-caches | e42c0b7c7e7c | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | shader_caches_golden_gate 58529ca6 shader-caches-26B131-20261208-0591c50f2cf2 |
 | golden-gate-shared-cache | b8367f34a0ba | product | oclp-hook | yes | - | rebuilt_cache 22489f4a rebuilt-cache-fold-in-26B131-20261118-5aacad92 |
 | golden-gate-shared-cache-catalog | 988c025d9bfd | experiment | oclp-hook | yes | - | rebuilt_cache_catalog bdc91744 rebuilt-cache-fold-in-witness-26B131-20261120 |
 | golden-gate-shared-cache-install | 8c4cc1db04a3 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder 641ad135 cache-builder.tar.gz; swift_metadata_catalog 5bcb70e4 swift-catalog.bin |
@@ -200,9 +200,9 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter`: from Apple
   - `usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist`: from Apple
   - `usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources`: from Apple
-- **golden-gate-shader-caches** 623e8eef9558
-  - 152 files under `Library/Application Support/PerUserSeed/metal/`, from hao (row shader_caches_golden_gate)
-  - 46 files under `private/var/folders/zz/`, from hao (row shader_caches_golden_gate)
+- **golden-gate-shader-caches** e42c0b7c7e7c
+  - 136 files under `Library/Application Support/PerUserSeed/metal/`, from hao (row shader_caches_golden_gate)
+  - 11 files under `private/var/folders/zz/`, from hao (row shader_caches_golden_gate)
 - **golden-gate-shared-cache** b8367f34a0ba
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01`: from hao
@@ -704,7 +704,7 @@ Image 8fb92d5, pushed 2026-11-14 10:11:23 (built 2026-11-14 09:13 from d970c5b3,
 - row oclp_hardware 8598a8f5 is in no image yet (images have b8d2c7e4).
 - row rebuilt_cache 22489f4a is in no image yet (images have a8a847b6).
 - row rebuilt_cache_catalog bdc91744 is in no image yet (images have d56244ea).
-- row shader_caches_golden_gate df2b309a is in no image yet (images have e2d206dc).
+- row shader_caches_golden_gate 58529ca6 is in no image yet (images have e2d206dc).
 - row tahoe_boot_donors cc52dedc is in no image yet (images have 02a2dd2a, 12e52f5a, 2bef5543).
 - row user_template_golden_gate 7db2a762 is in no image yet (images have 4e8121b7).
 - row windowserver_filter_shim 7c43ca4e is in no image yet (images have 6cc11d3b).
