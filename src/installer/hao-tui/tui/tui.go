@@ -14,8 +14,9 @@ import (
 
 // Task is a job that is ready to begin, and the words around it. Making one does no IO: the IO is in Work.
 type Task struct {
-	Plan work.Plan
-	Work func(*work.Run) error
+	Plan  work.Plan
+	Image *Image // the image the job makes, for the stack; nil: its plan's layers, in order
+	Work  func(*work.Run) error
 	// Leaves says what stopping the job now would leave behind. The question before leaving shows it.
 	Leaves func(*work.Board) string
 	Done   Result
@@ -63,6 +64,9 @@ type Installer interface {
 	Macs() []engine.Choice
 	// Drivers are the parts of a Mac and whether the release has drivers for them; none for a model nobody knows. It does no IO.
 	Drivers(model string) []engine.Check
+	// Image is the image an installer for MODEL carries: its layers, their words and sizes where they were measured, and
+	// what the Mac makes itself. It does no IO.
+	Image(model string) Image
 	// Drives are the external drives, each with the reason it cannot be used.
 	Drives(ctx context.Context) ([]engine.Drive, error)
 	// Brief checks this Mac and the drive, and says what making the installer takes.

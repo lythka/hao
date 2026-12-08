@@ -7,30 +7,30 @@
                        │   failed                  the USB drive           10 min                 v0.0.1                
   Configure            │                                                                          ✓ signed              
   Update               │                                                                                                
-                       │ ✗ Intel drivers, tools, Recovery could not be made                                     10 min  
+                       │ ✗ Intel drivers could not be made                                                      10 min  
                        │                                                                                                
-                       │ A file in it is damaged.                                                                       
-                       │ Now: the USB drive is erased and holds no installer.                                           
                        │                                                                                                
-                       │ 1. Try again: what is done is kept.                                                            
-                       │ 2. Make a report if it fails again.                                                            
+                       │   A file in it is damaged.                                                                     
+                       │   Now: the USB drive is erased and holds no installer.                                         
                        │                                                                                                
-                       │   ○  Written and checked                                                          hao          
-                       │   ○  Installer and Recovery                                               Golden Gate          
-                       │   ○  hao-runtime                                                                  hao          
-                       │   ○  Metal and Live Text                                                          hao          
-                       │   ✓  macOS 27 system                                                      Golden Gate          
-                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
-                       │   ✗  Intel drivers                                                              Tahoe          
-                       │   ○  Darwin 27 kernel                                                     Golden Gate          
-                       │   ✓  USB drive                                                                                 
+                       │   1. Try again: what is done is kept.                                                          
+                       │   2. Make a report if it fails again.                                                          
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │                                                                                                
+                       │   The image for MacBookPro9,2                                                                  
+                       │       ▒▒▒▒▒▒▒▒▒ █████████ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒ ███▒▒▒▒▒ ████████ ████████    
+                       │       ✗ Intel drivers  failed                                                                  
+                       │        ✓ USB drive                                                                  erased     
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │  enter   try again   what is done is kept                                                      
  ■■■■ hao              │                                                                                                
- tab menu  enter try again  esc back                                                                             ? keys 
+ tab menu  enter try again  esc back  v by size                                                                  ? keys 

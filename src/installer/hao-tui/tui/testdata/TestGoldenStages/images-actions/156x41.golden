@@ -12,28 +12,28 @@
                        │   812.0 GB free                    v0.0.1                           MacBookPro9,2                   about 25 min                   
                        │   ✓ needs 72.0 GB                  ✓ signed                         ! none for audio                44.0 GB to download            
                        │                                                                                                                                    
-                       │ Which Mac will run macOS 27?                                                                                                       
-                       │ ▌ MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                     MacBook Pro (13-inch, Mid 2012)     MacBookPro9,2    
-                       │   Another Intel Mac, by its Model Identifier  not tested                                                                           
-                       │                                                                               Drivers                                              
-                       │                                                                               ✓ Graphics    Intel Ivy Bridge                       
-                       │                                                                               ✓ Wi-Fi                                              
-                       │                                                                               ✗ Audio       not supported                          
+                       │                                                                                                                                    
+                       │   This Mac                      Release                       For                           Time                                   
+                       │   812.0 GB free                 v0.0.1                        MacBookPro9,2                 about 25 min                           
+                       │   ✓ needs 72.0 GB               ✓ signed                      ! none for audio              44.0 GB to download                    
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
+                       │   Which Mac will run macOS 27?                                          The image for MacBookPro9,2                     41.4 GB    
+                       │   ▌ MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                         █ █ █ ███ █ ███████ ████ ████████████████████████ █    
+                       │     Another Intel Mac, by its Model Identifier                                                                                     
+                       │                                                                                                                                    
+                       │   Model Identifier                                                                                                                 
+                       │   On the Mac it is for: Apple menu, About This Mac, More Info,                                                                     
+                       │   System Report.                                                                                                                   
+                       │                                                                                                                                    
+                       │   Tested                                                                                                                           
+                       │   hao was installed and started on this model, and its parts                                                                       
+                       │   were checked.                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+                       │  enter   choose this Mac                                                                                                           
+                       │ Next: the USB drive.                                                                                                               
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │  enter   choose this Mac   then the USB drive                                                                                      

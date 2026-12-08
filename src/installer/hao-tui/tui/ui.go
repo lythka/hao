@@ -186,7 +186,7 @@ func (m *UI) ticks() tea.Cmd {
 }
 
 func (m *UI) animating() bool {
-	return m.splash != nil || m.look.motion && (m.marker.moving() || m.run != nil && m.run.stack.moving())
+	return m.splash != nil || m.look.motion && (m.marker.moving() || m.make.anim.moving() || m.run != nil && m.run.stack.moving())
 }
 
 // waiting reports work on the screen that nothing counts.
@@ -241,6 +241,7 @@ func (m *UI) update(msg tea.Msg) tea.Cmd {
 			m.splash = nil
 		}
 		m.marker.step()
+		m.make.anim.step()
 		if m.run != nil {
 			m.run.stack.step()
 		}
@@ -585,9 +586,9 @@ func (m *UI) Outcome() Outcome { return m.outcome }
 // Show puts T on the screen as EVENTS tell it, without a job: for pictures of a moment in a run.
 func (m *UI) Show(t Task, events []work.Event) {
 	m.runs++
-	m.run = &run{id: m.runs, page: m.page, task: t}
+	m.run = &run{id: m.runs, page: m.page, task: t, part: -1}
 	m.events(eventsMsg{m.runs, events})
-	m.run.stack.set(m.run.board.Layers(), false)
+	m.run.settle(false)
 	if m.run.board.Finished {
 		m.ended(endedMsg{m.runs, m.run.board.Err})
 	}

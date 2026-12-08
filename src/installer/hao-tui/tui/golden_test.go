@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,16 +54,18 @@ func TestGoldenStack(t *testing.T) {
 	task := newFake().Make(Choices{}, work.Target{})
 	for name, events := range moments(task.Plan) {
 		for _, plain := range []bool{false, true} {
-			for _, rows := range []int{1, 3} {
+			for _, v := range []view{bySize, byOrder} {
 				look := name
 				if plain {
 					look += "-no-colour"
 				}
-				t.Run(fmt.Sprintf("%s-%d-rows", look, rows), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s-%s", look, strings.ReplaceAll(v.name(), " ", "-")), func(t *testing.T) {
 					a := start(t, newFake(), func(o *Options) { o.NoColor = plain })
 					a.m.Show(task, events)
 					r := a.m.run
-					out := r.stack.render(&a.m.look, r.board.Layers(), 60, rows*len(r.board.Layers()), 2, "*", noon)
+					sc := r.scene(a.m)
+					sc.v, sc.spin, sc.now, sc.at = v, "*", noon, 2
+					out, _ := r.stack.render(&a.m.look, sc, 60, 40)
 					golden.RequireEqual(t, strings.Join(out, "\n"))
 				})
 			}
@@ -77,9 +80,13 @@ func TestUncountedWorkHasNoPercentage(t *testing.T) {
 	a.m.Show(task, moments(task.Plan)["uncounted"])
 	before := a.m.run.board.Fraction()
 	a.m.clock = noon.Add(time.Hour)
-	if v := a.m.run.board.Layers()[2]; strings.Contains(value(&a.m.look, v, a.m.clock), "%") || a.m.run.board.Fraction() != before || !a.m.waiting() {
+	ks := a.m.run.bricks()
+	k := ks[slices.IndexFunc(ks, func(k brick) bool { return k.ID == work.LayerDrivers })]
+	if k.cond != condMaking || strings.Contains(ansi.Strip(k.styledWord(&a.m.look, a.m.clock)), "%") || a.m.run.board.Fraction() != before || !a.m.waiting() {
 		t.Error(a.screen())
 	}
+	a.send(tea.WindowSizeMsg{Width: 156, Height: 41})
+	a.press("right")
 	a.wants("1 h 9 min")
 }
 

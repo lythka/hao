@@ -3,39 +3,39 @@
                        │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ▸ Make ──── ○ Done                                                                             
 ▌ Make installer       │                                                                                                                                    
   Images               │ Making the installer                                                                                                       paused  
-  NetBoot              │                                                                                                                                    
-                       │ ██████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
+  NetBoot              │ ██████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
+                       │                                                                                                                                    
   Configure            │                                                                                                                                    
-  Update               │                                                                               ○  Written and checked                  hao          
-                       │   Downloads                                               9.5 of 44.0 GB         ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
-                       │   ▌ ‖ macOS 27              ━━━━······  36%   9.5 of 25.6 GB      paused                                                           
-                       │     ○ macOS Tahoe                                    18.4 GB                                                                       
-                       │                                                                               ○  Installer and Recovery       Golden Gate          
-                       │                                                                                  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
+  Update               │     Downloads                                         9.5 of 44 GB      The image for MacBookPro9,2           41.4 GB, to scale    
+                       │   ▌ ‖ Golden Gate  27.2.1               9.5 of 25.6 GB      paused                                                                 
+                       │       ━━━━━━━━━━━━━━━━━━━━··································   36%          Three quarters is Golden Gate itself. The kernel       
+                       │     ○ Tahoe  26.7.3                            18.4 GB                      that starts it all is 21 MB. Click a layer for what    
+                       │                                                                             is in it.                                              
                        │                                                                                                                                    
-                       │   macOS 27                                                 ■ Golden Gate      ○  hao-runtime                          hao          
-                       │                                                                                  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
-                       │   Apple's restore image for Apple silicon Macs. The system and its                                                                 
-                       │   installer come out of it.                                                                                                        
-                       │                                                                               ○  Metal and Live Text                  hao          
-                       │   File      Restore.ipsw                                                         ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
-                       │   Part of   macOS 27 system                                                                                                        
-                       │                                                                               ‖  macOS 27 system              Golden Gate     35%  
-                       │                                                                                  ██████████████░░░░░░░░░░░░░░░░░░░░░░░░░░          
+                       │                                                                              ✓ First-start caches                       1.2 GB     
+                       │   Golden Gate  27.2.1                                                        ‖ Programs, apps and data                 23.8 GB     
+                       │                                                                             ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   Apple's restore image of macOS 27 for Apple silicon Macs. The             ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   system comes out of it.                                                   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │                                                                             ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   Becomes                                                                   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   ■ Programs, apps and data                                                 ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │     ARM-only code from Apple, down to launchd, the first program            ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │     to start                                                                ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │   ■ Intel frameworks                                                        ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │     Intel code Apple ships in Golden Gate for Rosetta, run                   ○ hao-runtime                              3.9 GB     
+                       │     directly by the CPU                                                     ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒    
+                       │   ■ Darwin 27 kernel                                                         ‖ Intel frameworks                         7.4 GB     
+                       │     Apple's own Intel kernel from macOS 27, file unchanged                  ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │                                                                             ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    
+                       │                                                                              ○ Intel drivers                            3.1 GB     
+                       │                                                                             ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒ ▒░ ███    
+                       │                                                                               Graphics, kernel and OpenCore              526 MB    
+                       │                                                                              ○ Recovery                                 1.5 GB     
+                       │                                                                              ○ USB drive                          to be erased     
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                               ○  Graphics, Wi-Fi, audio              OCLP          
-                       │                                                                                  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
-                       │                                                                                                                                    
-                       │                                                                               ○  Intel drivers                      Tahoe          
-                       │                                                                                  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                               ○  Darwin 27 kernel             Golden Gate          
-                       │                                                                                  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
-                       │                                                                                                                                    
-                       │                                                                               ○  USB drive                                         
-                       │                                                                                  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          
-                       │                                                                                                                                    
+                       │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
+                       │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
+                       │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
  ■■■■ hao              │                                                                                                                                    
- ↑↓ move  tab other pane  space resume                                                                                                               ? keys 
+ ↑↓ choose  tab other pane  enter details  space resume  v by order                                                                                  ? keys 

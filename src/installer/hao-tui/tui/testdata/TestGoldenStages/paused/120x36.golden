@@ -3,34 +3,34 @@
                        │ ✓ Mac ──── ✓ Drive ──── ✓ Plan ──── ▸ Make ──── ○ Done                                         
 ▌ Make installer       │                                                                                                
   Images               │ Making the installer                                                                   paused  
-  NetBoot              │                                                                                                
-                       │ ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
+  NetBoot              │ ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   17%  
+                       │                                                                                                
   Configure            │                                                                                                
-  Update               │                                                                                                
-                       │   Downloads                                                                  9.5 of 44.0 GB    
-                       │   ▌ ‖ macOS 27                   ━━━━━━━━━···············  36%   9.5 of 25.6 GB      paused    
-                       │     ○ macOS Tahoe                                                       18.4 GB                
+  Update               │     Downloads                                                                  9.5 of 44 GB    
+                       │   ▌ ‖ Golden Gate  27.2.1                                        9.5 of 25.6 GB      paused    
+                       │       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━··················································   36%    
+                       │     ○ Tahoe  26.7.3                                                     18.4 GB                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │   macOS 27                                                                    ■ Golden Gate    
+                       │   Golden Gate  27.2.1                                                                          
                        │                                                                                                
-                       │   Apple's restore image for Apple silicon Macs. The system and its                             
-                       │   installer come out of it.                                                                    
+                       │   Apple's restore image of macOS 27 for Apple silicon Macs. The system                         
+                       │   comes out of it.                                                                             
                        │                                                                                                
-                       │   File      Restore.ipsw                                                                       
-                       │   Part of   macOS 27 system                                                                    
+                       │   Becomes                                                                                      
+                       │   ■ Programs, apps and data                                                                    
+                       │     ARM-only code from Apple, down to launchd, the first program to start                      
+                       │   ■ Intel frameworks                                                                           
+                       │     Intel code Apple ships in Golden Gate for Rosetta, run directly by the CPU                 
+                       │   ■ Darwin 27 kernel                                                                           
+                       │     Apple's own Intel kernel from macOS 27, file unchanged                                     
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   The image for MacBookPro9,2                                                       41.4 GB    
+                       │       ░░░ █ ░ ░░░░░ ▒ ▒▒▒▒▒░░░░░░░░ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░ ██    
+                       │        ○ USB drive                                                            to be erased     
                        │                                                                                                
-                       │   ○  Written and checked                                                          hao          
-                       │   ○  Installer and Recovery                                               Golden Gate          
-                       │   ○  hao-runtime                                                                  hao          
-                       │   ○  Metal and Live Text                                                          hao          
-                       │   ‖  macOS 27 system                                                      Golden Gate     35%  
-                       │   ○  Graphics, Wi-Fi, audio                                                      OCLP          
-                       │   ○  Intel drivers                                                              Tahoe          
-                       │   ○  Darwin 27 kernel                                                     Golden Gate          
- ■■■■ hao              │   ○  USB drive                                                                                 
- ↑↓ move  tab other pane  space resume                                                                           ? keys 
+ ■■■■ hao              │                                                                                                
+ ↑↓ choose  tab other pane  enter details  space resume  v by order                                              ? keys 

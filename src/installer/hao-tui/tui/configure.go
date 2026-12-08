@@ -260,7 +260,7 @@ func macGets(m *UI, on *look, c engine.Choice, w int) []string {
 	if len(parts) == 0 {
 		return para(macNote(c)+". hao knows no drivers for this Mac by its name; the installer finds what it can.", w, on.s.Base)
 	}
-	return append([]string{on.s.Muted.Render("Drivers")}, drivers(on, parts, w)...)
+	return append([]string{on.s.Muted.Render("Drivers")}, covered(on, parts, w)...)
 }
 
 // places are where the downloads and the images are: a tile for each, its path bright, how much is there and the room

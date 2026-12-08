@@ -180,6 +180,7 @@ type Data struct {
 	}
 	Statement string
 	Steps     []BuildStep
+	Images    []ImageSizes // measured images, for the stack's sizes (tools/hao/data/image-layers.json)
 }
 
 // BuildStep is one part hao makes on this Mac (tools/hao/data/build-steps.json): the rows it makes, its plain name, and
@@ -238,6 +239,7 @@ func LoadData(top string) Data {
 	if b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "security-statement.txt")); err == nil {
 		d.Statement = string(b)
 	}
+	d.Images = readImages(top)
 	return d
 }
 

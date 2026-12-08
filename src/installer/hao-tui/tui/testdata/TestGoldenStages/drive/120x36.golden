@@ -7,30 +7,30 @@
                        │   MacBookPro9,2           at least 60.0 GB        44.0 GB                v0.0.1                
   Configure            │   ! none for audio        ! it is erased                                 ✓ signed              
   Update               │                                                                                                
-                       │ Which USB drive?                                                                               
-                       │ At least 60 GB. It is erased.                                                                  
-                       │ ▌ disk4  SanDisk Ultra 62.0 GB                                                                 
                        │                                                                                                
-                       │ Cannot be used                                                                                 
-                       │ ✗ disk3  Disk Image 100.0 GB                   virtual (disk image / RAM disk)                 
-                       │ ✗ disk6  Small Stick 16.0 GB                   too small: 16.0 GB available; 60.0 GB required  
+                       │   For                                            Drive                                         
+                       │   MacBookPro9,2                                  at least 60 GB                                
+                       │   ✓ tested                                       ! it is erased                                
                        │                                                                                                
                        │                                                                                                
-                       │   disk4                                                                       SanDisk Ultra    
                        │                                                                                                
-                       │   ████████████████████████████████████████████████████████████████████████████████░░░   96%    
-                       │   The installer needs 60.0 of 62.0 GB                                                          
+                       │   Which USB drive?                                                                             
+                       │   ▌ disk4  SanDisk Ultra  62 GB                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   The image for MacBookPro9,2                                                       41.4 GB    
+                       │       ███ █ █ █████ █ █████████████ ███████ ████████████████████████████████████████████ ██    
+                       │        disk4  SanDisk Ultra  62 GB                                                             
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
+                       │  enter   choose disk4                                                                          
+                       │ Next: what it takes, before anything is erased.                                                
                        │                                                                                                
                        │                                                                                                
                        │  enter   use this drive   then hao checks this Mac and the drive                               
  ■■■■ hao              │                                                                                                
- ↑↓ move  tab menu  enter choose  esc back                                                                       ? keys 
+ ↑↓ move  tab menu  enter choose  esc back  v by order                                                           ? keys 

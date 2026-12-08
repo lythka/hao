@@ -4,163 +4,319 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2/list"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
-// rooms is where the parts of a job are, from the page's size: the downloads, what is said about the chosen thing, and the
-// stack. A height of 0 is a part that is not there.
-type rooms struct {
-	head                int // rows over them
-	files, about, stack int
-	panel               bool // the downloads and the words are in panels
+// The job on its page: how far the whole job is, over everything; then panels on one grid that fill the window. At the
+// left the downloads, or how the job ended, and under them what the chosen thing is; at the right the stack. In one column
+// they are under each other, the stack at the foot.
+
+// place is where something that can be clicked is on the run's rows: a row of the downloads or a layer of the stack.
+type place struct {
+	id      string // "row:ID" or "layer:I"
+	x, y, w int
 }
 
-// rooms divides H rows. Where not everything fits, the cursor's side is there.
-func (r *run) rooms(lay layout, h, get int, inStack bool) rooms {
-	z := rooms{head: 4}
-	h -= z.head
-	n := len(r.board.Layers())
-	const words = 7 // what a thing is and its facts; a panel's title and edges are four more
-	files := 0
-	if get > 0 {
-		files = get + 1
+// image is the image the job makes: the task's, or its plan's layers without words.
+func (r *run) image() *Image {
+	if r.task.Image != nil {
+		return r.task.Image
 	}
-	if lay.right > 0 {
-		z.panel = true
-		if z.stack, _ = stackH(n, h); z.stack < 12 {
-			z.stack = min(h, 12)
+	return &Image{Layers: r.board.Plan.Layers}
+}
+
+// bricks are the image's layers now, top first.
+func (r *run) bricks() []brick { return bricks(r.image(), &r.board) }
+
+// parts are the chosen layer's parts.
+func (r *run) parts(ks []brick) []engine.PartWords {
+	if len(ks) == 0 {
+		return nil
+	}
+	w, _ := r.image().words(ks[r.layer(ks)].ID)
+	return w.Parts
+}
+
+// stage is where the job is in the Make flow's steps: Make, or Done once it has ended.
+func (r *run) stage() stage {
+	if r.done {
+		return stageDone
+	}
+	return stageMake
+}
+
+// views are the readings the stack has now, and the one it shows.
+func (r *run) views() (can []view, now view) {
+	im := r.image()
+	can = []view{byOrder}
+	if im.sized() {
+		can = []view{bySize, byOrder}
+	}
+	if r.done && r.err == nil && len(im.Words.Steps) > 0 {
+		can = append(can, byBuild)
+	}
+	def := byOrder
+	switch {
+	case r.done && r.err == nil:
+		def = bySize
+	case !r.done && !allHere(files(&r.board)):
+		def = bySize // while bytes arrive: what they become, to scale
+	}
+	return can, r.pick.of(r.stage(), def, can)
+}
+
+// allHere reports that every download is here.
+func allHere(get []entry) bool {
+	for _, e := range get {
+		if !e.state().OK() {
+			return false
 		}
-		z.files = min(files+2, z.stack-words-4)
-		z.about = z.stack - z.files - 1
-		if files == 0 || z.files < 4 {
-			z.files, z.about = 0, z.stack
+	}
+	return true
+}
+
+// settle aims the stack at the board as it is now.
+func (r *run) settle(motion bool) {
+	ks := r.bricks()
+	_, v := r.views()
+	rail := -1
+	if v == byOrder {
+		rail = lit(ks)
+	}
+	r.stack.way = ""
+	if parts := r.parts(ks); r.inStack(files(&r.board)) && r.part >= 0 && r.part < len(parts) {
+		r.stack.way = parts[r.part].Key
+	}
+	r.stack.aim(ks, v, rail, r.build, motion)
+}
+
+// scene is the stack as the job shows it.
+func (r *run) scene(m *UI) scene {
+	ks := r.bricks()
+	_, v := r.views()
+	at := -1
+	if r.inStack(files(&r.board)) && !m.inMenu {
+		at = r.layer(ks)
+	}
+	sc := scene{im: r.image(), ks: ks, v: v, at: at, choose: true, step: r.build, spin: m.spin.View(), now: m.clock}
+	if r.installer() {
+		st, word := plateState(&r.board)
+		d := sc.im.Drive
+		sc.plate = plate{mark: stateMarkOf(&m.look, st, m.spin.View()), name: cmp.Or(d.ID, "USB drive"), rest: driveWords(d), word: word}
+		if r.done && r.err == nil { // the drive goes to the Mac it is for: that Mac stands under the image
+			name, line := sc.im.mac()
+			sc.plate = plate{name: name, rest: line}
 		}
-		return z
 	}
-	if rest := h - (files + 2 + 1) - (words + 4 + 1); rest >= n { // all of them, in panels
-		z.panel, z.files, z.about = true, files+2, words+4
-		z.stack, _ = stackH(n, min(rest, 3*n))
-		z.about = min(h-z.files-z.stack-2, 24)
-		return z
-	}
-	if rest := h - (files + 1) - (words + 1); rest >= n {
-		z.files, z.about = files, words
-		z.stack, _ = stackH(n, rest)
-		return z
-	}
-	if inStack || files == 0 {
-		z.stack, _ = stackH(n, n)
-		z.about = h - z.stack - 1
-		return z
-	}
-	z.files = min(files, h-4)
-	z.about = h - z.files - 1
-	return z
+	return sc
 }
 
-// parts are what the job shows now, and where.
-func (r *run) parts(lay layout, h int) (get []entry, layers []work.LayerView, inStack bool, z rooms) {
-	get, layers = files(&r.board), r.board.Layers()
-	inStack = r.inStack(get)
-	return get, layers, inStack, r.rooms(lay, h, len(get), inStack)
+// stateMarkOf is a step's state in one cell.
+func stateMarkOf(l *look, st work.State, spin string) string {
+	s, g := l.s, l.s.Glyphs
+	switch st {
+	case work.Running:
+		return spin
+	case work.Done, work.Kept:
+		return s.Success.Render(g.Check)
+	case work.Failed:
+		return s.Error.Render(g.Cross)
+	case work.Stopped, work.Paused:
+		return s.Warning.Render(g.Warn)
+	}
+	return s.Muted.Render(g.Pending)
 }
 
-// view is the job in the page's region, H rows high: how far it is, the downloads, what the chosen thing is, and the installer as
-// it grows.
+// view is the job in the page's region, H rows high.
 func (r *run) view(m *UI, h int) []string {
+	rows, _ := r.compose(m, h)
+	return rows
+}
+
+// gutterCols is the canvas between the two columns.
+const gutterCols = 3
+
+// compose is the job in H rows, and the places in it that can be clicked.
+func (r *run) compose(m *UI, h int) ([]string, []place) {
 	l, lay := &m.look, m.lay
 	if r.showLog {
-		return r.log.view(l, "Log", lay.w, h)
+		return r.log.view(l, "Log", lay.w, h), nil
 	}
-	get, layers, inStack, z := r.parts(lay, h)
-	spin := m.spin.View()
-	out := []string{spread(r.heading(l), l.s.Muted.Render(r.time(m)), lay.w), ""}
-	if r.done && lay.right == 0 { // one column: how it ended, and the installer as far as it is
-		out = append(out, r.ending(l, lay.w)...)
-		return append(append(out, ""), r.stack.render(l, layers, lay.w, min(h-len(out)-1, 3*len(layers)), -1, spin, m.clock)...)
+	if r.done && r.err == nil && r.installer() { // the bands of Done: its facts, the next steps beside the stack, the next action
+		sc := r.scene(m)
+		left := func(w, h int) ([]string, []place) { return r.leftPanels(m, surface(l), w, h) }
+		right := func(w, h int) ([]string, []place) { return stackPanel(l, &r.stack, sc, nil, w, h) }
+		return bands(l, lay.w, h, r.doneTiles(m), left, right, nextBand(l, l.s.Action.Render(" enter ")+l.s.Base.Render("  make another installer"), ""))
 	}
+	out := []string{spread(r.heading(l), r.time(m), lay.w)}
 	if r.done {
-		title, on := "", surface(l)
-		words := r.ending(on, lay.left-4)
-		if r.err == nil && len(r.task.Done.Next) > 0 {
-			title, words = "Next", append([]string{""}, words...)
+		out = append(out, "")
+	} else {
+		out = append(out, gauge(l, lay.w, r.board.Fraction()), "")
+	}
+	body := h - len(out)
+	on := surface(l)
+	sc := r.scene(m)
+	var places []place
+	// stackPanel is the stack in a panel W by H at X, Y, and Build it's step under it.
+	stackPanel := func(w, h, x, y int) []string {
+		rows, ps := stackPanel(l, &r.stack, sc, nil, w, h)
+		for _, p := range ps {
+			places = append(places, place{p.id, x + p.x, y + p.y, p.w})
 		}
-		rows, _ := stackH(len(layers), h-len(out))
-		return append(out, beside(lay, l.s.Panel(title, "", words, lay.left, 0), r.stack.render(l, layers, lay.right, rows, -1, spin, m.clock), h)...)
+		return rows
 	}
-	out = append(out, gauge(l, lay.w, r.board.Fraction()), "")
-	on, w := l, lay.left
-	if z.panel {
-		on, w = surface(l), lay.left-4
-	}
-
-	var left []string
-	if z.files > 0 {
-		rows, _ := fileRows(on, get, r.file(get), w, z.fileRows(), !inStack && !m.inMenu, spin, m.clock)
-		if z.panel {
-			rows = l.s.Panel("", "", rows, lay.left, z.files)
+	if lay.w >= pairFrom {
+		ws := cols12(lay.w, 7, 5)
+		left, ps := r.leftPanels(m, on, ws[0], body)
+		for _, p := range ps {
+			places = append(places, place{p.id, p.x, p.y + len(out), p.w})
 		}
-		left = append(left, rows...)
+		right := stackPanel(ws[1], body, ws[0]+gridGap, len(out))
+		return append(out, joinBeside(fit(left, ws[0], body, ""), right, ws[0]+gridGap)...), places
 	}
+	// One column: the stack at the foot takes what it needs, the panels the rest.
+	stackH := narrowStack(body)
+	left, ps := r.leftPanels(m, on, lay.w, body-stackH-1)
+	for _, p := range ps {
+		places = append(places, place{p.id, p.x, p.y + len(out), p.w})
+	}
+	out = append(out, fit(left, lay.w, body-stackH-1, "")...)
+	out = append(out, "")
+	return append(out, stackPanel(lay.w, stackH, 0, len(out))...), places
+}
 
-	title, source, words := "", work.Tools, []string(nil)
+// leftPanels are the job's left column, W by H: the downloads or how the job ended, then what the chosen thing is.
+func (r *run) leftPanels(m *UI, on *look, w, h int) ([]string, []place) {
+	l := &m.look
+	inner := w - 4
+	get := versioned(files(&r.board), r.image())
+	ks := r.bricks()
+	inStack := r.inStack(get)
+	var top []string
+	var places []place
 	switch {
-	case inStack && len(layers) > 0:
-		v := layers[r.layer(layers)]
-		title, source, words = v.Name, v.Source, aboutLayer(on, &r.board, v, w, z.words(), spin, m.clock)
+	case r.done && r.err == nil:
+		top = r.donePanels(m, on, w)
+	case r.done:
+		top = l.s.Panel("", "", r.ending(on, inner), w, 0)
 	case len(get) > 0:
-		e := get[r.file(get)]
-		title, source, words = e.name, sourceOf(e.steps[0]), aboutFile(on, e, layers, w)
-	}
-	switch {
-	case z.panel && title == "":
-		words = l.s.Panel("", "", words, lay.left, z.about)
-	case z.panel:
-		meta := ink(on, origin(l, int(source))).Render(l.s.Glyphs.Swatch) + on.s.Muted.Render(" "+sentence(source.String()))
-		words = l.s.Panel(title, meta, append([]string{""}, words...), lay.left, z.about)
-	default:
-		words = fit(words, w, max(z.about, 0), "")
-	}
-	if len(left) > 0 {
-		left = append(left, "")
-	}
-	left = append(left, words...)
-
-	at := -1
-	if inStack && !m.inMenu {
-		at = r.layer(layers)
-	}
-	if lay.right > 0 {
-		return append(out, beside(lay, left, r.stack.render(l, layers, lay.right, z.stack, at, spin, m.clock), h)...)
-	}
-	if bricks := r.stack.render(l, layers, lay.w, z.stack, at, spin, m.clock); len(bricks) > 0 {
-		if z.files == 0 { // the stack takes the place of the downloads
-			return append(append(append(out, bricks...), ""), left...)
+		z := r.listing(get)
+		rows, of := downloadRows(on, z, r.row(get), inner, !inStack && !m.inMenu, m.spin.View(), m.clock)
+		room := max(3, h*3/5-2)
+		if h < 14 { // no room for what the chosen one is: the downloads have it all
+			room = h - 2
 		}
-		left = append(append(left, ""), bricks...)
+		if len(rows) > room { // the chosen row stays in sight
+			at := max(0, slices.Index(of, r.row(get)))
+			from := max(0, min(at-room/2, len(rows)-room))
+			rows, of = rows[from:from+room], of[from:from+room]
+		}
+		for i, id := range of {
+			if i == 0 || of[i-1] != id {
+				places = append(places, place{"row:" + id, 0, 1 + i, w})
+			}
+		}
+		top = l.s.Panel("", "", rows, w, 0)
 	}
-	return append(out, left...)
+	room := h - len(top)
+	if len(top) > 0 {
+		room--
+	}
+	if room < 6 {
+		return top, places
+	}
+	head, b := r.explain(m, on, get, ks, inStack, inner)
+	lines, cut := b.fit(room - 2 - 2)
+	if cut {
+		lines = append(lines, "", on.s.Muted.Render("enter shows all of it"))
+	}
+	say := l.s.Panel("", "", append([]string{head, ""}, lines...), w, room)
+	if len(top) > 0 {
+		top = append(top, "")
+	}
+	return append(top, say...), places
 }
 
-// fileRows and words are the rows inside the two.
-func (z rooms) fileRows() int {
-	if z.panel {
-		return z.files - 2
+// explain is what the panel says about the chosen thing: a layer of the stack, or a row of the downloads.
+func (r *run) explain(m *UI, on *look, get []entry, ks []brick, inStack bool, w int) (string, blocks) {
+	s := on.s
+	im := r.image()
+	if inStack || len(get) == 0 || r.done {
+		if len(ks) == 0 {
+			return "", nil
+		}
+		return layerSay(on, im, ks[r.layer(ks)], r.part, false, stripLook{r.stack.frames, m.look.motion}, w, m.spin.View(), m.clock)
 	}
-	return z.files
+	z := r.listing(get)
+	switch id := r.row(get); id {
+	case rowHead:
+		var total int64
+		for _, e := range get {
+			_, t := e.bytes()
+			total += t
+		}
+		head := headline(s, "Downloads", "", s.Title.Render(size(total)), w)
+		return head, blocks{para("Each file is checked against the release before it is used.", w, s.Base), downloads(on, m.make.offer.Sources, w)}
+	case rowFold:
+		var lines []string
+		for _, e := range z.folded {
+			_, t := e.bytes()
+			lines = append(lines, spread(s.Success.Render(s.Glyphs.Check)+" "+s.Base.Render(e.name), s.Muted.Render(size(t)), w))
+		}
+		return headline(s, fmt.Sprintf("%d files here", len(z.folded)), "", "", w), blocks{lines}
+	default:
+		e, ok := byID(get, id)
+		if !ok {
+			return "", nil
+		}
+		return fileSay(on, r.board.Plan, im, e, r.details, w)
+	}
 }
 
-func (z rooms) words() int {
-	if z.panel {
-		return z.about - 4
+// donePanels are what is next once the installer is made, set large.
+func (r *run) donePanels(m *UI, on *look, w int) []string {
+	next := steps(on, r.task.Done.Next, min(w-4, prose))
+	var big []string
+	for i, t := range next { // a row between the steps: they are what the person does now
+		if i > 0 && !strings.HasPrefix(ansiStrip(t), " ") {
+			big = append(big, "")
+		}
+		big = append(big, t)
 	}
-	return z.about
+	return m.look.s.Panel("", "", append([]string{on.s.Title.Render("Next"), ""}, big...), w, 0)
 }
 
-// heading is what the job is, or how it ended.
+// doneTiles are the facts of an installer that was made.
+func (r *run) doneTiles(m *UI) []tile {
+	on := surface(&m.look)
+	ok := on.s.Mark(engine.OK)
+	out := []tile{{"Installer", "ready", "read back and checked", ok}}
+	if d := r.image().Drive; d.ID != "" {
+		out = append(out, tile{"Drive", d.ID, driveWords(d), ""})
+	}
+	out = append(out, tile{"Took", ran(r.board.At.Sub(r.board.Began)), "from the first download", ""})
+	return append(out, tile{"Release", m.o.Version, m.o.Channel, ""})
+}
+
+// spreadEven divides W into N equal widths with GAP between them; the last takes what is left over.
+func spreadEven(w, n, gap int) []int {
+	out := make([]int, n)
+	each := (w - gap*(n-1)) / n
+	for i := range out {
+		out[i] = each
+	}
+	out[n-1] += w - gap*(n-1) - each*n
+	return out
+}
+
+// heading is what the job is, or how it ended. A layer that could not be made is called by its own name.
 func (r *run) heading(l *look) string {
 	g := l.s.Glyphs
 	switch {
@@ -171,25 +327,43 @@ func (r *run) heading(l *look) string {
 	case r.stopped():
 		return l.s.Warning.Render(g.Warn) + l.s.Title.Render(" Stopped")
 	}
-	return l.s.Error.Render(g.Cross+" ") + l.s.Title.Render(sentence(stopOf(r.err).What))
+	return l.s.Error.Render(g.Cross+" ") + l.s.Title.Render(sentence(r.what()))
 }
 
-// time is how long the job has run and has left.
+// what is what failed, with the layer's own name where the step's stood.
+func (r *run) what() string {
+	what := stopOf(r.err).What
+	for _, v := range r.board.Steps("") {
+		if v.State != work.Failed || v.ID.IsDownload() {
+			continue
+		}
+		for _, ly := range r.board.Plan.Layers {
+			if ly.ID == v.Layer && imageLayer(ly) {
+				if rest, ok := strings.CutPrefix(what, v.Name); ok {
+					return r.image().short(ly) + rest
+				}
+			}
+		}
+	}
+	return what
+}
+
+// time is how long the job has run and has left: "8 min · 10 to 22 min left".
 func (r *run) time(m *UI) string {
-	b := &r.board
-	ran := span(m.clock.Sub(b.Began))
+	s, b := m.look.s, &r.board
 	switch {
 	case r.done:
-		return span(b.At.Sub(b.Began))
+		return s.Title.Render(ran(b.At.Sub(b.Began)))
 	case b.Idle() && r.failed():
-		return "waiting for you"
+		return s.Warning.Render("waiting for you")
 	case b.Idle():
-		return "paused"
+		return s.Warning.Render("paused")
 	}
+	out := s.Title.Render(ran(m.clock.Sub(b.Began)))
 	if t := left(b, m.clock); t != "" {
-		return ran + "   " + t
+		out += s.Muted.Render(" · ") + s.Base.Render(t)
 	}
-	return ran
+	return out
 }
 
 // failed reports a step that waits to be tried again.
@@ -256,7 +430,7 @@ func steps(l *look, texts []string, w int) []string {
 		in = 0
 	}
 	for i, t := range texts {
-		items[i] = strings.Join(wrap(sentence(strings.TrimSuffix(t, "."))+".", w-in), "\n")
+		items[i] = strings.Join(even(sentence(strings.TrimSuffix(t, "."))+".", w-in), "\n")
 	}
 	if in == 0 {
 		return strings.Split(l.s.Base.Render(items[0].(string)), "\n")
@@ -273,4 +447,13 @@ func stopOf(err error) *work.Stop {
 	}
 	text, _, _ := strings.Cut(err.Error(), "\n")
 	return &work.Stop{What: "hao could not finish", Why: text, Do: []string{"press l to read the log", "make a report in Update and send it to us"}, Err: err}
+}
+
+// rows are labels and values in two columns, the values bright.
+func rows(s style.Styles, rs []engine.Row, w int) []string {
+	var out [][2]string
+	for _, f := range rs {
+		out = append(out, [2]string{f.Label, sentence(f.Value)})
+	}
+	return facts(s, out, w)
 }

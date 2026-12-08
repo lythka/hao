@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"reflect"
@@ -20,6 +21,9 @@ import (
 )
 
 const secret = "correct horse"
+
+// measured are the hao tree's measured images (tools/hao/data/image-layers.json): the stack's words and sizes.
+var measured = engine.LoadData("../../../..").Images
 
 const statement = "Reduced security. It is not as secure as macOS on a supported Mac. Secure Boot is off.\nInstall it only on a Mac that holds nothing you need to protect."
 
@@ -45,7 +49,8 @@ type fake struct {
 }
 
 func newFake() *fake {
-	f := &fake{saved: make(chan Prefs, 10), newer: &Newer{}, mac: engine.FakeMac(), data: engine.Data{Statement: statement, Models: map[string]string{"MacBookPro9,2": "MacBook Pro (13-inch, Mid 2012)"}}}
+	f := &fake{saved: make(chan Prefs, 10), newer: &Newer{}, mac: engine.FakeMac(), data: engine.Data{Statement: statement, Models: map[string]string{"MacBookPro9,2": "MacBook Pro (13-inch, Mid 2012)"},
+		Images: measured}}
 	f.release = &engine.Release{Version: "v0.0.1", ProvenModels: []string{"MacBookPro9,2"},
 		Downloads: []engine.Download{{Row: "ipsw_27_0", Name: "Restore.ipsw", Size: 25_595_954_706}, {Row: "installer", Name: "InstallAssistant.pkg", Size: 18_388_869_343}}}
 	for _, row := range []string{"golden_gate_userspace", "darwin27_kernel", "tahoe_kmutil", "oclp_hardware", "hao_runtime", "live_text_framework"} {
@@ -78,6 +83,12 @@ func (f *fake) Drivers(model string) []engine.Check {
 	return []engine.Check{{Name: "Graphics", State: engine.OK, Detail: "Intel Ivy Bridge"}, {Name: "Wi-Fi", State: engine.OK}, {Name: "Audio", State: engine.Fail, Detail: "not supported"}}
 }
 
+func (f *fake) Image(model string) Image {
+	words, _ := f.data.Sizes(model, "26B131")
+	return Image{Model: model, Mac: f.data.ModelName(model), Layers: work.InstallerPlan(f.release, f.data, false).Layers, Words: words,
+		Later: []work.LayerID{work.LayerFrameworks}, Versions: [4]string{"27.2.1", "26.7.3"}}
+}
+
 func (f *fake) Macs() []engine.Choice {
 	return engine.MacChoices(f.release, f.data, engine.ThisMac{})
 }
@@ -99,13 +110,17 @@ func (f *fake) Recheck(ctx context.Context, t work.Target) error {
 	return nil
 }
 
-func (f *fake) Make(_ Choices, t work.Target) Task {
-	return f.task(work.InstallerPlan(f.release, f.data, false), InstallerLeaves, func(ctx context.Context, id work.StepID) error {
+func (f *fake) Make(c Choices, t work.Target) Task {
+	task := f.task(work.InstallerPlan(f.release, f.data, false), InstallerLeaves, func(ctx context.Context, id work.StepID) error {
 		if id == work.StepErase {
 			return f.Recheck(ctx, t)
 		}
 		return nil
 	})
+	im := f.Image(cmp.Or(c.Mac.Model, "MacBookPro9,2"))
+	im.Drive = c.Drive
+	task.Image = &im
+	return task
 }
 
 var ready = Result{Title: "The USB installer is ready", Next: []string{"Plug it into the MacBook Pro.", "Hold the Option key while it starts.", "Choose EFI Boot."}}

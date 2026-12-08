@@ -4,38 +4,38 @@
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
   NetBoot              │   Download                         Space                            Time                            Release                        
-                       │   44.0 GB                          needs 72.0 of 812.0 GB           about 25 min                    v0.0.1                         
+                       │   44.0 GB                          needs 72 of 812 GB               about 25 min                    v0.0.1                         
   Configure            │   2 files                          ✓ free on this Mac               after the download              ✓ signed                       
   Update               │                                                                                                                                    
                        │                                                                                                                                    
-                       │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                                 Downloads                                 44.0 GB    
-                       │     Free about 60.0 GB, then check again.                                     GGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTT    
-                       │                                                                               GGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTT    
-                       │   For        MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                                                       
-                       │   Drivers    Graphics, Wi-Fi; none for audio                                  ■ Golden Gate      25.6 GB                           
-                       │   macOS      27.2.1                                                           ■ Tahoe            18.4 GB                           
-                       │   Drive      disk4  SanDisk Ultra 62.0 GB, erased                                                                                  
-                       │   Download   44.0 GB, 2 files                                                                                                      
-                       │   Space      Needs 72.0 of 812.0 GB free                                                                                           
-                       │   Time       The download, then about 25 minutes; keep the lid open                                                                
-                       │                                                                                                                                    
-                       │   ! Reduced security                                                                                                               
-                       │   It is not as secure as macOS on a supported Mac. Secure Boot is off.                                                             
-                       │   Install it only on a Mac that holds nothing you need to protect.                                                                 
+                       │   Download                      Space                         Time                          Release                                
+                       │   44 GB                         72 GB                         25 min                        v0.0.1                                 
+                       │   2 files, each checked         ✗ of 812 GB free              after the download            stable                                 
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
+                       │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                           The image for MacBookPro9,2           41.4 GB, to scale    
+                       │     Free about 60.0 GB, then check again.                                                                                          
+                       │                                                                              First-start caches                         1.2 GB     
+                       │   ! Reduced security                                                         Programs, apps and data                   23.8 GB     
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot              ███████████████████████████████████████████████████    
+                       │   is off. Install it only on a Mac that holds nothing you need              ███████████████████████████████████████████████████    
+                       │   to protect.                                                               ███████████████████████████████████████████████████    
+                       │                                                                              hao-runtime                                3.9 GB     
+                       │   What is downloaded                                         44 GB           Intel frameworks                           7.4 GB     
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTT           Intel drivers                              3.1 GB     
+                       │                                                                             ████████████████████████████████████████████ ██ ███    
+                       │   ■ Golden Gate    25.6 GB                                                  Graphics, kernel and OpenCore                526 MB    
+                       │   ■ Tahoe          18.4 GB                                                   Recovery                                   1.5 GB     
+                       │                                                                                                                                    
+                       │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
+                       │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
+                       │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+                       │ ✗ Not ready. Solve the problem above, then press r.                                                                                
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │ ✗ Not ready. Solve the problem above, then press r.                                                                                
  ■■■■ hao              │                                                                                                                                    
- tab menu  esc back                                                                                                                                  ? keys 
+ tab menu  esc back  v by order                                                                                                                      ? keys 
