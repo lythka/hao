@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -69,15 +70,21 @@ func describe(ctx context.Context, h Host, name string) (Dict, []string, error) 
 	if err != nil {
 		return nil, nil, err
 	}
+	// Without this list a disk whose container runs this Mac looks like any other: no list, no answer.
+	apfs, err := plistOf(ctx, h, "diskutil", "apfs", "list", "-plist")
+	if err == nil && apfs["Containers"] == nil {
+		err = errors.New("diskutil apfs list names no containers")
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	var containers []string
-	if apfs, err := plistOf(ctx, h, "diskutil", "apfs", "list", "-plist"); err == nil {
-		for _, c := range apfs.List("Containers") {
-			row := AsDict(c)
-			for _, s := range row.List("PhysicalStores") {
-				if strings.HasPrefix(AsDict(s).Str("DeviceIdentifier"), name+"s") {
-					containers = append(containers, row.Str("ContainerReference"))
-					break
-				}
+	for _, c := range apfs.List("Containers") {
+		row := AsDict(c)
+		for _, s := range row.List("PhysicalStores") {
+			if strings.HasPrefix(AsDict(s).Str("DeviceIdentifier"), name+"s") {
+				containers = append(containers, row.Str("ContainerReference"))
+				break
 			}
 		}
 	}
@@ -85,7 +92,8 @@ func describe(ctx context.Context, h Host, name string) (Dict, []string, error) 
 }
 
 // Refusal is the first reason DISK may not be erased under POLICY, or "" when it may. sources are folders whose
-// drive must not be erased (the installer's own kit when it runs from a drive).
+// drive must not be erased (the installer's own kit when it runs from a drive). A question macOS does not answer is a
+// reason too.
 func Refusal(ctx context.Context, h Host, disk string, policy Policy, minimum int64, sources ...string) string {
 	name := Normalize(disk)
 	if !wholeDisk.MatchString(name) {
@@ -120,7 +128,11 @@ func Refusal(ctx context.Context, h Host, disk string, policy Policy, minimum in
 		}
 	}
 	names := append([]string{name}, containers...)
-	if root, err := plistOf(ctx, h, "diskutil", "info", "-plist", "/"); err == nil && on(root.Str("DeviceIdentifier"), names) {
+	root, err := plistOf(ctx, h, "diskutil", "info", "-plist", "/")
+	if err != nil || root.Str("DeviceIdentifier") == "" {
+		return "macOS did not say which disk it runs from; try again"
+	}
+	if on(root.Str("DeviceIdentifier"), names) {
 		return "holds the running system"
 	}
 	size := sizeOf(info)
@@ -129,12 +141,13 @@ func Refusal(ctx context.Context, h Host, disk string, policy Policy, minimum in
 	}
 	if len(sources) > 0 {
 		out, err := h.Run(ctx, append([]string{"df", "-P"}, sources...)...)
-		if err == nil {
-			lines := strings.Split(string(out), "\n")
-			for _, line := range lines[min(1, len(lines)):] {
-				if f := strings.Fields(line); len(f) > 0 && strings.HasPrefix(f[0], "/dev/") && on(f[0], names) {
-					return "this is the drive the installer is running from"
-				}
+		if err != nil {
+			return "macOS did not say which drive hao's files are on; try again"
+		}
+		lines := strings.Split(string(out), "\n")
+		for _, line := range lines[min(1, len(lines)):] {
+			if f := strings.Fields(line); len(f) > 0 && strings.HasPrefix(f[0], "/dev/") && on(f[0], names) {
+				return "this is the drive the installer is running from"
 			}
 		}
 	}
@@ -203,19 +216,24 @@ func IdentityOf(ctx context.Context, h Host, disk string) (Identity, error) {
 		return Identity{}, fmt.Errorf("/dev/%s: diskutil names no device path for it: hao cannot tell it from another disk", name)
 	}
 	id := Identity{Media: strings.TrimSpace(info.Str("MediaName")), Bus: info.Str("BusProtocol"), Path: path, Size: sizeOf(info)}
-	if list, err := plistOf(ctx, h, "diskutil", "list", "-plist", name); err == nil {
-		if all := list.List("AllDisksAndPartitions"); len(all) > 0 {
-			for _, p := range AsDict(all[0]).List("Partitions") {
-				pd := AsDict(p)
-				u := pd.Str("DiskUUID")
-				if u == "" {
-					u = pd.Str("VolumeUUID")
-				}
-				if u == "" {
-					u = strings.TrimPrefix(pd.Str("DeviceIdentifier"), name)
-				}
-				id.Partitions = append(id.Partitions, u)
+	if u := info.Str("VolumeUUID"); u != "" { // one volume on the whole disk: the list below names no partition
+		id.Partitions = append(id.Partitions, u)
+	}
+	list, err := plistOf(ctx, h, "diskutil", "list", "-plist", name)
+	if err != nil {
+		return Identity{}, err
+	}
+	if all := list.List("AllDisksAndPartitions"); len(all) > 0 {
+		for _, p := range AsDict(all[0]).List("Partitions") {
+			pd := AsDict(p)
+			u := pd.Str("DiskUUID")
+			if u == "" {
+				u = pd.Str("VolumeUUID")
 			}
+			if u == "" {
+				u = strings.TrimPrefix(pd.Str("DeviceIdentifier"), name)
+			}
+			id.Partitions = append(id.Partitions, u)
 		}
 	}
 	slices.Sort(id.Partitions)
