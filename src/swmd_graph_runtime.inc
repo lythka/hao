@@ -136,7 +136,7 @@ static bool graph_memory(uintptr_t address, size_t size, vm_prot_t protection)
  * dyld's lock for dlsym inside Swift's allocation. No thread-local state. */
 typedef struct {
     const struct mach_header_64 *(*containing)(const void *);
-    uintptr_t empty_cache, native_witnesses, unknown_witnesses;   /* class records */
+    uintptr_t empty_cache, native_witnesses, unknown_witnesses, root_class;   /* class records */
     uintptr_t constructors[5];      /* tuple, function, existential, metatype, Objective-C class wrapper */
 } graph_symbol_set;
 static graph_symbol_set graph_symbol_values;
@@ -150,6 +150,7 @@ static void graph_symbol_resolve(void)
     s->empty_cache=(uintptr_t)dlsym(RTLD_DEFAULT,"_objc_empty_cache");
     s->native_witnesses=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBoWV");
     s->unknown_witnesses=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBOWV");
+    s->root_class=(uintptr_t)dlsym(RTLD_DEFAULT,"OBJC_CLASS_$__TtCs12_SwiftObject");
     for (unsigned i=0;i<5;i++) s->constructors[i]=(uintptr_t)dlsym(RTLD_DEFAULT,constructors[i]);
 }
 static const graph_symbol_set *graph_symbols(void)
@@ -360,7 +361,7 @@ static unsigned graph_class_shape(graph_placement *p, unsigned index, const uint
             !graph_fixed_guest_type(p->context,raw[i],p->late)) return GR_GUEST_TYPE;
     const uint8_t *begin=p->storage+o->data_offset;
     hao_swmd_class_env env={graph_class_readable,graph_class_static,p,s->empty_cache,s->native_witnesses,
-                            s->unknown_witnesses,graph_class_writable};
+                            s->unknown_witnesses,s->root_class,graph_class_writable};
     const char *why=hao_swmd_class_check((uintptr_t)(begin+o->address_point),o->address_point,
                                          o->data_size-o->address_point,p->keys[o->key_start],raw,o->key_count-1,&env);
     if (why) HAO_LOG(2,"swmd graph: class record %u refused: %s\n",index,why);

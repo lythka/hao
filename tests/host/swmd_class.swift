@@ -110,13 +110,20 @@ open class DerivedGeneric<T>: Holder<T> {}
 open class ObjCAncestor<T>: NSObject {}
 open class ResilientAncestor<T>: JSONDecoder, @unchecked Sendable {}
 public actor GenericActor<T> { public init() {} }
-open class RootGeneric<T> { public init() {} }
+// No superclass of its own: Swift's root object class.
+open class RootGeneric<T> {
+    public var small: Int8 = 3
+    public var value: T?
+    public init() { value = nil }
+    open func count() -> Int { 1 }
+    deinit { SwmdBase.deinits += 1 }
+}
 
 /// Instantiations requested in Swift (for the refused kinds, so the C side compares
 /// against what the runtime built).
 @_cdecl("swmd_class_refused") public func refusedKinds(_ out: UnsafeMutablePointer<UnsafeRawPointer>) -> Int32 {
     let types: [AnyClass] = [DerivedGeneric<Point>.self, ObjCAncestor<Point>.self,
-                             ResilientAncestor<Point>.self, GenericActor<Point>.self, RootGeneric<Point>.self]
+                             ResilientAncestor<Point>.self]
     for i in types.indices { out[i] = unsafeBitCast(types[i], to: UnsafeRawPointer.self) }
     return Int32(types.count)
 }
@@ -206,5 +213,28 @@ open class RootGeneric<T> { public init() {} }
     hold()
     check(token == nil, "deinit releases fields")
     print("fields: \(failures == 0 ? "ok" : "\(failures) failures") \(names.joined(separator: " ")) \(class_getInstanceSize(cls))")
+    return failures
+}
+
+/// The uses of RootGeneric<Point> (no superclass), ordinary or on a published record.
+@_cdecl("swmd_class_root") public func rootExercise(_ expect: UnsafeRawPointer?) -> Int32 {
+    var failures: Int32 = 0
+    func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); failures += 1 } }
+    final class Sub: RootGeneric<Point> { override func count() -> Int { super.count() + 1 } }
+    let before = SwmdBase.deinits
+    func use() {
+        let a = RootGeneric<Point>(), b: RootGeneric<Point> = Sub()
+        if let expect { check(unsafeBitCast(type(of: a) as AnyClass, to: UnsafeRawPointer.self) == expect, "RootGeneric<Point> is the record") }
+        a.value = Point(x: 5, y: 6); a.small = -7
+        check(a.value == Point(x: 5, y: 6) && a.small == -7 && b.value == nil && b.small == 3, "fields")
+        check(a.count() == 1 && b.count() == 2 && b is Sub && !(a is Sub), "dispatch and casts")
+        let object = a as AnyObject
+        check(object.isKind(of: RootGeneric<Point>.self) && !object.isKind(of: RootGeneric<Int>.self), "isKind(of:)")
+        check(String(describing: class_getSuperclass(type(of: a))!).contains("SwiftObject"), "Objective-C superclass")
+        check(Mirror(reflecting: a).children.map { $0.label ?? "" } == ["small", "value"], "Mirror")
+    }
+    use()
+    check(SwmdBase.deinits == before + 2, "deinit")
+    print("root: \(failures == 0 ? "ok" : "\(failures) failures") \(class_getInstanceSize(RootGeneric<Point>.self)) \(NSStringFromClass(RootGeneric<Point>.self))")
     return failures
 }

@@ -336,8 +336,9 @@ field types' sizes are the capture's, as a value record's are (the entry is boun
 to the app and the cache). Completion also stores the offset of a field no
 argument moves into that field's global variable; registration does the same
 where the global differs. Classes with async or dynamic methods, run-time
-metadata initialization, a resilient, generic, Objective-C or missing superclass
-(actors among them) are refused. The
+metadata initialization, or a resilient, generic or Objective-C superclass are
+refused. A class that names no superclass (actors among them) has Swift's root
+object class, and its fields start after the heap object header. The
 superclass must be static metadata in an image the process loaded. The runtime
 symbols the check compares are resolved as one set by launch admission before
 the first-request hook is stored, never on a requesting thread (owners of

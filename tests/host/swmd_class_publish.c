@@ -91,7 +91,8 @@ __attribute__((constructor)) static void publish(void)
     FILE *f = fopen(path, "r");
     if (!f) { perror(path); exit(3); }
     hao_swmd_class_env env = {readable, static_class, NULL, (uintptr_t)dlsym(RTLD_DEFAULT, "_objc_empty_cache"),
-                              (uintptr_t)dlsym(RTLD_DEFAULT, "$sBoWV"), (uintptr_t)dlsym(RTLD_DEFAULT, "$sBOWV"), writable};
+                              (uintptr_t)dlsym(RTLD_DEFAULT, "$sBoWV"), (uintptr_t)dlsym(RTLD_DEFAULT, "$sBOWV"),
+                              (uintptr_t)dlsym(RTLD_DEFAULT, "OBJC_CLASS_$__TtCs12_SwiftObject"), writable};
     char line[4096], expect[256] = "";
     uint8_t *block = NULL; size_t size = 0, before = 0; unsigned keys = 0; char name[1024] = "";
     while (fgets(line, sizeof line, f)) {

@@ -256,19 +256,23 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
     uintptr_t destroy = relative(l.pattern + 12), ivar_destroyer = relative(l.pattern + 16);
     if (!destroy || m[-2] != destroy) return "class destroyer differs from its pattern";
     if (m[-1] != e->native_witnesses && m[-1] != e->unknown_witnesses) return "class value witnesses are not a class's";
-    /* Superclass: the one the descriptor names, static, Swift metadata. */
-    uintptr_t super_descriptor;
-    if ((why = superclass_descriptor(e, descriptor, &super_descriptor))) return why;
-    uintptr_t super = m[1];
+    /* Superclass: the one the descriptor names, static, Swift metadata; or,
+     * for a class that names none, Swift's root object class, which is an
+     * Objective-C class: no Swift members, and instances start with the heap
+     * object header (initClassFieldOffsetVector). */
+    uintptr_t super_descriptor = 0, super = m[1];
+    bool root = e->root_class && !relative(descriptor + 20);
+    if (root && super != e->root_class) return "root class's superclass is not Swift's object class";
+    if (!root && (why = superclass_descriptor(e, descriptor, &super_descriptor))) return why;
     if (!super || !can(e, super, 8 * HEADER) || !e->static_class(e->ctx, super)) return "superclass is not static metadata";
     const uintptr_t *s = (const void *)super;
-    if (!(s[4] & 2) || s[8] != super_descriptor) return "superclass differs from the one the descriptor names";
+    if (!root && (!(s[4] & 2) || s[8] != super_descriptor)) return "superclass differs from the one the descriptor names";
     if (!can(e, s[0], 8) || !word(s[0])) return "superclass metaclass unreadable";
-    uint32_t super_bounds = (uint32_t)s[7], super_point = (uint32_t)(s[7] >> 32);
+    uint32_t super_bounds = root ? 0 : (uint32_t)s[7], super_point = root ? 0 : (uint32_t)(s[7] >> 32);
     if (super_point % 8 || super_bounds % 8 || super_bounds < super_point ||
         (super_bounds - super_point) / 8 > l.positive) return "superclass bounds exceed the class's";
     size_t super_positive = (super_bounds - super_point) / 8;
-    if (!can(e, super, 8 * super_positive)) return "superclass members unreadable";
+    if (super_positive && !can(e, super, 8 * super_positive)) return "superclass members unreadable";
     /* Header. */
     if (m[0] != metaclass) return "class isa is not its own metaclass";
     if (m[2] != e->empty_cache || m[3]) return "class method cache is not empty";
@@ -283,8 +287,8 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
      * the address point (the pattern's instance prefix rounded up to the
      * superclass's alignment, initializeClassMetadataFromPattern); its alignment
      * is the largest of the superclass's and the fields'. */
-    uint32_t super_size = (uint32_t)s[6], super_instance_point = (uint32_t)(s[5] >> 32);
-    uint64_t align = (uint16_t)(s[6] >> 32);
+    uint32_t super_size = root ? 16 : (uint32_t)s[6], super_instance_point = root ? 0 : (uint32_t)(s[5] >> 32);
+    uint64_t align = root ? 7 : (uint16_t)(s[6] >> 32);
     if (super_size < super_instance_point) return "superclass instance size is below its address point";
     uint64_t start = super_size - super_instance_point, template_start = TEMPLATE(ro_at, RO_FLAGS) >> 32;
     if (template_start > start) start = template_start;
@@ -302,7 +306,7 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
         (uint16_t)(m[6] >> 32) != align || (m[6] >> 48))
         return "instance size, alignment or address point differs from Swift's completion";
     /* Supported now: the superclass's address point (no own prefix). */
-    if ((m[5] >> 32) != (s[5] >> 32)) return "instance address point differs from the superclass";
+    if ((m[5] >> 32) != super_instance_point) return "instance address point differs from the superclass";
     if (m[7] != (8u * ((uint64_t)l.negative + l.positive) | (uint64_t)(8u * l.negative) << 32))
         return "class size or address point differs from its bounds";
     if (m[8] != descriptor) return "class description differs from its key";

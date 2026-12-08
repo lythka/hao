@@ -15,8 +15,9 @@
  *   - isa the record's own metaclass, data word its own RO data with the
  *     Swift bit, empty method caches, RO names null (named lazily);
  *   - the superclass the descriptor names (a symbolic reference to a
- *     non-generic class descriptor), present as static metadata, with the
- *     metaclass chained to its metaclass and root metaclass;
+ *     non-generic class descriptor), present as static metadata, or Swift's
+ *     root object class when it names none, with the metaclass chained to its
+ *     metaclass and root metaclass;
  *   - every member word: the superclass's words, then this class's own
  *     vtable entries and overrides, then the key arguments;
  *   - the instance layout Swift's completion computes
@@ -51,6 +52,7 @@ typedef struct {
     uintptr_t empty_cache;             /* &_objc_empty_cache */
     uintptr_t native_witnesses;        /* &$sBoWV: value witnesses of a native Swift class */
     uintptr_t unknown_witnesses;       /* &$sBOWV: of a class that may have Objective-C ancestry */
+    uintptr_t root_class;              /* optional: Swift's object class, superclass of a class that names none */
     bool (*writable)(void *ctx, uintptr_t address, size_t length);   /* optional: data registration may store to */
 } hao_swmd_class_env;
 

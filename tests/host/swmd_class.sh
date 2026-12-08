@@ -18,6 +18,6 @@ env $PUB "$D/test_swmd_class" --race 2>"$T/race.log" || { cat "$T/race.log"; ech
 ordinary=$("$D/test_swmd_class" --exercise)
 published=$(env $PUB "$D/test_swmd_class" --exercise 2>"$T/publish.log") || {
     cat "$T/publish.log"; echo "FAIL: exercise on published records"; exit 1; }
-[ "$(grep -c 'checked, registered and published' "$T/publish.log")" = 5 ] || { cat "$T/publish.log"; echo "FAIL: not every record published"; exit 1; }
+[ "$(grep -c 'checked, registered and published' "$T/publish.log")" = 6 ] || { cat "$T/publish.log"; echo "FAIL: not every record published"; exit 1; }
 [ "$ordinary" = "$published" ] || { echo "FAIL: ordinary '$ordinary' vs published '$published'"; exit 1; }
 echo "PASS swmd_class: published records used ($published)"

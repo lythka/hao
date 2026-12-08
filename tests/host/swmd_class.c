@@ -37,7 +37,7 @@ typedef struct { const void *value; uintptr_t state; } response;
 typedef response __attribute__((swiftcall)) generic_fn(uintptr_t, const void *const *, const void *);
 extern const void *swmd_class_point(void), *swmd_class_mode(void), *swmd_class_item(void);
 extern int swmd_class_exercise(const void *, const void *, const void *);
-extern int swmd_class_holder(const void *), swmd_class_fields(const void *);
+extern int swmd_class_holder(const void *), swmd_class_fields(const void *), swmd_class_root(const void *);
 extern int swmd_class_refused(const void **);
 extern char *swmd_class_mangled(const void *);
 extern const void *swift_conformsToProtocol(const void *, const void *);
@@ -69,7 +69,8 @@ static bool static_class(void *ctx, uintptr_t metadata)
 static hao_swmd_class_env env(void)
 {
     return (hao_swmd_class_env){readable, static_class, NULL, (uintptr_t)dlsym(RTLD_DEFAULT, "_objc_empty_cache"),
-                                (uintptr_t)dlsym(RTLD_DEFAULT, "$sBoWV"), (uintptr_t)dlsym(RTLD_DEFAULT, "$sBOWV")};
+                                (uintptr_t)dlsym(RTLD_DEFAULT, "$sBoWV"), (uintptr_t)dlsym(RTLD_DEFAULT, "$sBOWV"),
+                                (uintptr_t)dlsym(RTLD_DEFAULT, "OBJC_CLASS_$__TtCs12_SwiftObject"), NULL};
 }
 
 typedef struct {
@@ -247,7 +248,7 @@ static void mutants(const record *r, uintptr_t copy)
     CHECK(!check(r, copy, r->before, r->after), "%s: a mutant was not restored", r->name);
 }
 
-enum { RECORDS = 5, CHECKED = 7 };     /* the first RECORDS are also published and raced */
+enum { RECORDS = 6, CHECKED = RECORDS + 3 };     /* the first RECORDS are also published and raced */
 static void records(record *out)
 {
     const void *hashable = dlsym(RTLD_DEFAULT, "$sSHMp");
@@ -260,6 +261,7 @@ static void records(record *out)
                       .arguments = {item, point, swift_conformsToProtocol(item, hashable)}, .keys = 3};
     out[3] = (record){.name = "Holder<Point>", .descriptor_symbol = "$s9SwmdClass6HolderCMn", .arguments = {point}, .keys = 1};
     out[4] = (record){.name = "Fields<Point>", .descriptor_symbol = "$s9SwmdClass6FieldsCMn", .arguments = {point}, .keys = 1};
+    out[5] = (record){.name = "RootGeneric<Point>", .descriptor_symbol = "$s9SwmdClass11RootGenericCMn", .arguments = {point}, .keys = 1};
 }
 /* More classes with stored properties. Fields: some before and after one whose
  * layout is the argument's, an empty one. */
@@ -268,6 +270,7 @@ static void stored(record *out)
     const void *point = swmd_class_point();
     out[0] = (record){.name = "Stored<Point>", .descriptor_symbol = "$s9SwmdClass6StoredCMn", .arguments = {point}, .keys = 1};
     out[1] = (record){.name = "Fields<Mode>", .descriptor_symbol = "$s9SwmdClass6FieldsCMn", .arguments = {swmd_class_mode()}, .keys = 1};
+    out[2] = (record){.name = "GenericActor<Point>", .descriptor_symbol = "$s9SwmdClass12GenericActorCMn", .arguments = {point}, .keys = 1};
 }
 
 /* Instantiations of the kinds phase 1 refuses, as Swift built them: each must
@@ -277,14 +280,13 @@ static void refused(void)
     static const char *const expect[][2] = {
         {"DerivedGeneric<Point>", "superclass is not a plain symbolic reference"},
         {"ObjCAncestor<Point>", "superclass is not a plain symbolic reference"},
-        {"ResilientAncestor<Point>", "class bounds depend on run time"}, {"GenericActor<Point>", "superclass name"},
-        {"RootGeneric<Point>", "superclass name"},
+        {"ResilientAncestor<Point>", "class bounds depend on run time"},
     };
     const void *types[8];
     int n = swmd_class_refused(types);
-    CHECK(n == 5, "refused kinds: %d", n);
+    CHECK(n == 3, "refused kinds: %d", n);
     const void *point = swmd_class_point();
-    for (int i = 0; i < n && i < 5; i++) {
+    for (int i = 0; i < n && i < 3; i++) {
         record r = {.name = expect[i][0], .arguments = {point}, .keys = 1};
         r.metadata = (uintptr_t)types[i];
         r.descriptor = ((const uintptr_t *)types[i])[8];
@@ -341,7 +343,7 @@ static void *racer(void *arg)
 static void expected(const void **expect)
 {
     const char *e = getenv("SWMD_CLASS_EXPECT");
-    if (e) sscanf(e, "%p,%p,%p,%p,%p", &expect[0], &expect[1], &expect[2], &expect[3], &expect[4]);
+    if (e) sscanf(e, "%p,%p,%p,%p,%p,%p", &expect[0], &expect[1], &expect[2], &expect[3], &expect[4], &expect[5]);
 }
 static int race(void)
 {
@@ -361,7 +363,7 @@ static int race(void)
         const uintptr_t *m = one;
         CHECK(class_getSuperclass(c) == (Class)(void *)m[1], "%s: Objective-C superclass", racing[i].name);
         const char *name = class_getName(c);
-        static const char *const names[RECORDS] = {"ContiguousArrayStorage", "SetStorage", "DictionaryStorage", "Holder", "Fields"};
+        static const char *const names[RECORDS] = {"ContiguousArrayStorage", "SetStorage", "DictionaryStorage", "Holder", "Fields", "RootGeneric"};
         CHECK(name && strstr(name, names[i]), "%s: Objective-C name %s", racing[i].name, name ? name : "(null)");
         SEL selector = i < 3 ? count : probe;
         CHECK(class_respondsToSelector(c, selector), "%s: no -%s", racing[i].name, sel_getName(selector));
@@ -387,7 +389,7 @@ int main(int argc, char **argv)
         const void *expect[RECORDS] = {0};
         expected(expect);
         int collections = swmd_class_exercise(expect[0], expect[1], expect[2]);
-        return (collections | swmd_class_holder(expect[3]) | swmd_class_fields(expect[4])) != 0;
+        return (collections | swmd_class_holder(expect[3]) | swmd_class_fields(expect[4]) | swmd_class_root(expect[5])) != 0;
     }
     record r[CHECKED]; records(r); stored(r + RECORDS);
     for (int i = 0; i < CHECKED; i++) {
