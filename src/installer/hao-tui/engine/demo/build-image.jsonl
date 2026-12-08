@@ -1,0 +1,27 @@
+{"ev": "release.signature", "t": 0.18, "text": "~/Downloads/hao-v0.0.1-beta.1/release.json: signature not checked (--unsigned, a checkout)", "ok": false, "checked": false}
+{"ev": "shared-cache", "t": 0.184, "choice": "rebuilt", "assembly": "mbp92-26B131-beta-v0.0.1"}
+{"ev": "run.start", "t": 0.279, "text": "hao build-image  macOS 27 26B131 for MacBookPro9,2  (proven model \u2713)", "command": "build-image", "assembly": "mbp92-26B131-beta-v0.0.1", "model": "MacBookPro9,2", "packs": ["base", "mbp92", "audio-modern", "intel-hd4000", "metal-3802", "wifi-broadcom-modern"]}
+{"ev": "detect", "t": 0.279, "profile": {"format": 1, "model": "MacBookPro9,2", "board_id": "Mac-6F01561E16C75D06", "machine": "x86_64", "oclp_patchsets": ["Metal 3802 Common", "Metal 3802 .metallibs Tahoe", "Big Sur GVA", "Monterey OpenCL", "Big Sur OpenCL", "Tahoe Graphics", "Intel Ivy Bridge", "Modern Wireless Common", "Modern Audio"], "patchsets_source": "hao app composer", "packs": ["base", "mbp92", "audio-modern", "intel-hd4000", "metal-3802", "wifi-broadcom-modern"], "proven": {"audio-modern": true, "base": true, "intel-hd4000": true, "mbp92": true, "metal-3802": true, "wifi-broadcom-modern": true}, "proven_model": true, "notes": [], "from": "composer", "gpu": [], "wifi": [], "audio": [], "matched": [], "gpu_name": "Intel Ivy Bridge", "target": "mbp92"}}
+{"ev": "inputs.release", "t": 0.28, "text": "inputs  release v0.0.1-beta.1: 21 downloads, 27 of our files, 16 made on this Mac", "ok": null, "release": "~/Downloads/hao-v0.0.1-beta.1/release.json", "cache": "~/Library/Caches/hao", "made_on_mac": 16}
+{"ev": "download.plan", "t": 0.284, "files": 47, "bytes": 2385797573, "cache": "~/Library/Caches/hao"}
+{"ev": "inputs.make", "t": 0.285, "text": "make  darwin27_kernel                    tools/kernel-foundation make kernel", "ok": null, "row": "darwin27_kernel"}
+{"ev": "inputs.make", "t": 0.285, "text": "make  tahoe_kmutil                       pipeline/unpack/donor-inputs", "ok": null, "row": "tahoe_kmutil"}
+{"ev": "inputs.make", "t": 0.285, "text": "make  tahoe_kc_builder                   pipeline/unpack/kc-builder", "ok": null, "row": "tahoe_kc_builder"}
+{"ev": "inputs.make", "t": 0.285, "text": "make  golden_gate_userspace              patches/golden-gate-userspace/build", "ok": null, "row": "golden_gate_userspace"}
+{"ev": "inputs.make", "t": 0.285, "text": "make  metallib_repairs_golden_gate       cache/metallib make (profiles/metallib-repairs-26B131.txt)", "ok": null, "row": "metallib_repairs_golden_gate"}
+{"ev": "inputs.make", "t": 0.285, "text": "make  metal_quad_runtime_golden_gate     cache/metallib make runtime-build", "ok": null, "row": "metal_quad_runtime_golden_gate"}
+{"ev": "inputs.make", "t": 0.285, "text": "make  hello_metallib_golden_gate         cache/metallib (profiles/hello-golden-gate.txt)", "ok": null, "row": "hello_metallib_golden_gate"}
+{"ev": "inputs.make", "t": 0.285, "text": "make  tahoe_native_donors                tools/tahoe-donors from pipeline/unpack/donor-inputs", "ok": null, "row": "tahoe_native_donors"}
+{"ev": "inputs.make", "t": 0.286, "text": "make  tahoe_extensions_donors            tools/tahoe-donors from pipeline/unpack/donor-inputs", "ok": null, "row": "tahoe_extensions_donors"}
+{"ev": "inputs.make", "t": 0.286, "text": "make  tahoe_boot_donors                  tools/tahoe-donors from pipeline/unpack/donor-inputs", "ok": null, "row": "tahoe_boot_donors"}
+{"ev": "inputs.make", "t": 0.286, "text": "make  tahoe_driverkit_donors             tools/tahoe-donors from pipeline/unpack/donor-inputs", "ok": null, "row": "tahoe_driverkit_donors"}
+{"ev": "inputs.make", "t": 0.286, "text": "make  tahoe_recovery_donors              tools/tahoe-donors from pipeline/unpack/donor-inputs", "ok": null, "row": "tahoe_recovery_donors"}
+{"ev": "inputs.make", "t": 0.286, "text": "make  oclp_hardware                      tools/oclp-hardware (OCLP at the assembly's commit)", "ok": null, "row": "oclp_hardware"}
+{"ev": "inputs.make", "t": 0.286, "text": "make  python_site                        pipeline/python-site make", "ok": null, "row": "python_site"}
+{"ev": "inputs.make", "t": 0.286, "text": "make  tahoe_basesystem                   pipeline/unpack/donor-inputs", "ok": null, "row": "tahoe_basesystem"}
+{"ev": "inputs.make", "t": 0.286, "text": "make  tahoe_os_cache_x86_64h             pipeline/unpack/unpack-installer", "ok": null, "row": "tahoe_os_cache_x86_64h"}
+{"ev": "step.start", "t": 0.286, "step": "Prepare the kit", "index": 1, "of": 4, "plan": true}
+{"ev": "step.start", "t": 0.286, "step": "Assemble the image on this Mac", "index": 2, "of": 4, "plan": true}
+{"ev": "step.start", "t": 0.286, "step": "Keep the reusable parts", "index": 3, "of": 4, "plan": true}
+{"ev": "step.start", "t": 0.286, "step": "Make the image bundle", "index": 4, "of": 4, "plan": true}
+{"ev": "run.end", "t": 0.286, "ok": true, "text": "dry run: nothing built; the bundle would be Home/hao-images/standard-MacBookPro9.2-26B131", "seconds": 0.3}

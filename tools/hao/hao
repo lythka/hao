@@ -1285,6 +1285,8 @@ def main():
     q.add_argument('--target', choices=BUILD.PATCH_SETS, help='the patch set (pipeline/targets): asked when not given')
     q.add_argument('--to', help='the folder the image bundle goes in: this Mac, an external drive or the installer\'s '
                                 'own drive (create-installer --with-image); asked when not given')
+    q.add_argument('--name', dest='image_name', help='the image bundle\'s folder name (default macOS27-BUILD-TARGET); '
+                   'letters, digits and . _ , + - only, as the NetBoot server offers it')
     q.add_argument('--deliver', choices=['netboot', 'none'],
                    help='MacBookPro9,2 only: serve the bundle at once (create-installer --netboot --bundle), or not; '
                         'asked when not given')
@@ -1336,8 +1338,8 @@ def main():
                       if FD.checkout(REPO) else ''))
     q.add_argument('--folder', help=dev('(developers) write only the USB installer\'s HAO contents (hao, the kit, install, '
                    'report, manifest) into a new folder, for a volume made elsewhere; no root, no drive'))
-    q.add_argument('--image', help=dev('(developers) write a raw USB installer image FILE instead of a drive; no root '
-                                       'needed'))
+    q.add_argument('--image', help=dev('(developers) write a raw USB installer image FILE instead of a drive; the '
+                                       'password is asked once, to prepare the installer\'s startup files'))
     q.add_argument('--prelinked', action='store_true',
                    help=dev('(development) the kit must carry prelinked kernel collections; by default it carries none '
                             'and hao install links them as root on the target Mac'))

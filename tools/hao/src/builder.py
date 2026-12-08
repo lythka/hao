@@ -1013,6 +1013,20 @@ def bundle_name(target, golden_build):
     return 'macOS27-%s-%s' % (golden_build, target)
 
 
+def given_bundle_name(a):
+    """build-image --name: the bundle folder's name the user chose (the hao app names each image it keeps, so one
+    Mac can have several), checked against the NetBoot server's rule for a bundle's id before anything runs; None
+    when not given."""
+    name = getattr(a, 'image_name', None)
+    if not isinstance(name, str):
+        return None
+    if not (BUNDLE_NAME.match(name) and name[0].isalnum() and len(name) <= 100):
+        raise Stopped('--name %s: an image\'s name has letters, digits and . _ , + - only, starts with a letter or '
+                      'digit and is at most 100 long' % name, code=2, options=['choose another name'],
+                      untouched='nothing was built')
+    return name
+
+
 def external_volumes(host):
     """[(label, path)] of the mounted volumes on external disks (diskutil info: not Internal), for the destination."""
     out = []
@@ -1095,6 +1109,7 @@ def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=Non
     """build-image without REPO: ask (ask_image), then build here into DESTINATION/NAME as a bundle. Its inputs:
     --inputs-from or --assets, else a release download's own (release_inputs), else (a checkout) the checkout's
     store."""
+    named = given_bundle_name(a)                  # a wrong name stops before the questions and the downloads
     ask_image(a, c, host)
     a.out_given = False
     # the recommended install (MacBookPro9,2): asked with the other questions, before the hours of work; once the
@@ -1110,7 +1125,7 @@ def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=Non
     inputs_from(a, c)
     if isinstance(getattr(a, 'assets', None), str):
         use_assets(a, c, path)
-    a.out = str(a.to / bundle_name(a.target_name or asm['target'], asm['golden_build']))
+    a.out = str(a.to / (named or bundle_name(a.target_name or asm['target'], asm['golden_build'])))
     a.here, a.bundle = True, True
     if not getattr(a, 'work', None) and a.to != HOME_IMAGES:
         a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))

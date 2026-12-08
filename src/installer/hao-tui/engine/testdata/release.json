@@ -1,0 +1,283 @@
+{
+ "contract_version": 3,
+ "release": "v0.0.0-beta.201",
+ "version": "v0.0.0-beta.201",
+ "channel": "beta",
+ "prerelease": true,
+ "unvalidated": [
+  "profile generic: golden-gate-userspace 6dd1613c1a48 is unproven (no owner waiver in pipeline/release-waivers.json)",
+  "profile generic: hao-runtime 5089a0e9ef21 is unproven (no owner waiver in pipeline/release-waivers.json)"
+ ],
+ "proven_models": [
+  "MacBookPro9,2"
+ ],
+ "assembly": "generic-26B131",
+ "golden_build": "26B131",
+ "donor_build": "25G342",
+ "oclp": "fd83bda09",
+ "hao_patcher": "616d5e7be5315969b7a5a81c5e1c2a2f30086dd8",
+ "hao_runtime": "5277488223fffc73a5a88ccdbd0d2121ad4150a2",
+ "hao_runtime_archives": [
+  {
+   "row": "hao_runtime",
+   "file": "hao-runtime-26B131-5277488223ff-public.tar.gz",
+   "size": 4657023,
+   "sha256": "62b5144f1f881d5f688ec5b60e9c5de9e074c49578610ef07fbca0b247c50a92",
+   "commit": "5277488223fffc73a5a88ccdbd0d2121ad4150a2"
+  }
+ ],
+ "downloads": [
+  {
+   "row": "python_x86_64",
+   "name": "cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz",
+   "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260924/cpython-3.12.14%2B20260924-x86_64-apple-darwin-install_only.tar.gz",
+   "size": 24837706,
+   "sha256": "0d6a4a299908123f00bc844df737603f047ff9eba14fda6cad83f3cf3cb3a2af",
+   "reason": "python-build-standalone CPython 3.12.14 x86_64 (third-party; size checked)"
+  },
+  {
+   "row": "kdk",
+   "name": "Kernel_Debug_Kit_26.7.3_build_25G342.dmg",
+   "url": "https://github.com/dortania/KdkSupportPkg/releases/download/25G342/Kernel_Debug_Kit_26.7.3_build_25G342.dmg",
+   "size": 1181028172,
+   "sha256": "219f27c7e039b6ab3426496e0d5852d55a31d00b3d3984d855cba04377c5dba0",
+   "reason": "Apple's Kernel Debug Kit 25G342 as mirrored by KdkSupportPkg (size checked)"
+  }
+ ],
+ "assets": [
+  {
+   "row": "display_state_shim",
+   "file": "dss_shim.dylib",
+   "url": "https://github.com/lythka/hao-patcher/releases/download/v0.0.0-beta.201/hao-v0.0.0-beta.201.tar",
+   "size": 14320,
+   "sha256": "187c53cd08ac6ab27ece99fb1fdd8d154e7153b5d85f7e0dffdc0ba876c8d636",
+   "commit": "3c2811d1333973bc65d7954e86c07afaa38f73c3",
+   "repo": "hao-patcher",
+   "format": "file",
+   "reason": "x86_64 dylib compiled from src/shims/display-state (our source), ad hoc signed",
+   "bundle": "hao-v0.0.0-beta.201.tar"
+  },
+  {
+   "row": "corewifi_compat",
+   "file": "corewifi_compat.dylib",
+   "url": "https://github.com/lythka/hao-patcher/releases/download/v0.0.0-beta.201/hao-v0.0.0-beta.201.tar",
+   "size": 20688,
+   "sha256": "ce944f715e31d8eec567f811c2b903be3bdb99b8a870bccb63b5a3b5b67c708b",
+   "commit": "14c17328de6883344ffdeef2ebaef98a9ca8a3f7",
+   "repo": "hao-patcher",
+   "format": "file",
+   "reason": "x86_64 dylib compiled from src/shims/corewifi (our source), ad hoc signed",
+   "bundle": "hao-v0.0.0-beta.201.tar"
+  }
+ ],
+ "sources": [
+  {
+   "row": "netboot_booter_source",
+   "for": "netboot_booter",
+   "file": "ipxe-v2.0.0-source.tar",
+   "url": "https://github.com/lythka/hao-patcher/releases/download/v0.0.0-beta.201/ipxe-v2.0.0-source.tar",
+   "size": 23429120,
+   "sha256": "9a8f85ac8a9da3e9e354150f0af6b21d813855c02218310d38a7e63aaccdf353",
+   "commit": "b98a0d655ebc9441117214df408f9bcc1e1bed35",
+   "repo": "hao-patcher",
+   "licence": "GPL-2.0",
+   "reason": "The NetBoot booter's corresponding source (GPL-2.0): every file of iPXE v2.0.0 at its pinned commit, with our patches, embedded script, build script and notice (src/installer/netboot/ipxe/source-tar.py); published beside the booter in release.json \"sources\", never fetched by hao"
+  }
+ ],
+ "made_on_mac": [
+  {
+   "row": "darwin27_kernel",
+   "producer": "src/kernel/foundation/kernel-foundation kernel",
+   "inputs": [
+    "ipsw_27_0"
+   ],
+   "reason": "Apple's x86_64 Darwin 27 kernel taken from the 27.2.1 IPSW"
+  },
+  {
+   "row": "tahoe_kmutil",
+   "producer": "pipeline/unpack/donor-inputs",
+   "inputs": [
+    "installer",
+    "ripatch"
+   ],
+   "reason": "Apple's Tahoe kmutil binary extracted from the installer (release-cut's store path calls it a download; it is not one)"
+  }
+ ],
+ "harvested": [
+  "font_registry_golden_gate",
+  "icon_caches_golden_gate"
+ ],
+ "expected": {},
+ "state": "complete",
+ "unproven": true,
+ "target": "generic",
+ "patch_set": "generic",
+ "digest_format": 2,
+ "recipes": {
+  "darwin27-kernel": "b7d4faf42d49f67fc39f6780bb5aed88af28d6065374fbd7202146e04b0366b5",
+  "golden-gate-userspace": "6dd1613c1a482ad7666bbd271f023e1a20889fea18d3e92961356104927bb0e0",
+  "hao-runtime": "5089a0e9ef2153b79e578071b05e087dc6d41c9a8fef4518e14d3827841e543a"
+ },
+ "dev_only_recipes": [
+  "golden-gate-font-registry",
+  "golden-gate-icon-caches"
+ ],
+ "packs": {
+  "audio-modern": {
+   "phase": "installer",
+   "recipes": []
+  },
+  "base": {
+   "phase": "installer",
+   "recipes": [
+    "darwin27-kernel",
+    "golden-gate-userspace"
+   ]
+  },
+  "dev": {
+   "phase": "installer",
+   "recipes": [
+    "dev-access",
+    "dev-capture"
+   ]
+  },
+  "generic": {
+   "phase": "installer",
+   "recipes": [
+    "opencore-generic",
+    "generic-skip-hello"
+   ]
+  },
+  "intel-hd4000": {
+   "phase": "installer",
+   "recipes": [
+    "golden-gate-av1-encoder-x86",
+    "metalold-selectors"
+   ]
+  },
+  "mbp92": {
+   "phase": "installer",
+   "recipes": [
+    "golden-gate-model-gates-mbp92",
+    "opencore-mbp92"
+   ]
+  },
+  "metal-3802": {
+   "phase": "live-capable",
+   "recipes": [
+    "golden-gate-metal-libraries",
+    "golden-gate-hello"
+   ]
+  },
+  "metal-3802-extras": {
+   "phase": "installer",
+   "recipes": []
+  },
+  "metal27": {
+   "phase": "live-capable",
+   "recipes": [
+    "golden-gate-metal27"
+   ]
+  },
+  "os-extras": {
+   "phase": "installer",
+   "recipes": [
+    "golden-gate-appstore-slices"
+   ]
+  },
+  "recovery": {
+   "phase": "installer",
+   "recipes": [
+    "rec-installer-startup",
+    "rec-language-list"
+   ]
+  },
+  "recovery-mbp92": {
+   "phase": "installer",
+   "recipes": [
+    "rec-audio",
+    "rec-bluetooth-input"
+   ]
+  },
+  "user-opencore": {
+   "phase": "installer",
+   "recipes": [
+    "opencore-user"
+   ]
+  },
+  "wifi-broadcom-modern": {
+   "phase": "live-capable",
+   "recipes": [
+    "golden-gate-wifi-compat"
+   ]
+  }
+ },
+ "in_checkout": [
+  {
+   "row": "display_install_helper",
+   "path": "patches/golden-gate-windowserver-filter/src/install_dss.py",
+   "reason": "patches/golden-gate-windowserver-filter/src/install_dss.py, a tracked file of hao-patcher at the release commit"
+  }
+ ],
+ "pending": [],
+ "notes": [],
+ "archive_format": "tar: POSIX pax, entries sorted by path, folders before their contents, mtime 0, uid and gid 0, no user or group names, mode 0755 for folders and executables and 0644 otherwise, symbolic links kept, no extended attributes, no compression; paths relative to the row's folder",
+ "profiles": {
+  "generic": {
+   "assembly": "generic-26B131",
+   "target": "generic",
+   "patch_set": "generic",
+   "recipes": {
+    "darwin27-kernel": "b7d4faf42d49f67fc39f6780bb5aed88af28d6065374fbd7202146e04b0366b5",
+    "golden-gate-userspace": "6dd1613c1a482ad7666bbd271f023e1a20889fea18d3e92961356104927bb0e0",
+    "hao-runtime": "5089a0e9ef2153b79e578071b05e087dc6d41c9a8fef4518e14d3827841e543a"
+   },
+   "dev_only_recipes": [
+    "golden-gate-font-registry",
+    "golden-gate-icon-caches"
+   ],
+   "proven_models": [],
+   "install_cache_rebuild": false,
+   "rows": [
+    "codeid_carrier",
+    "corespotlight_compat_shim"
+   ],
+   "harvested": [
+    "font_registry_golden_gate",
+    "icon_caches_golden_gate"
+   ]
+  }
+ },
+ "bundle": {
+  "file": "hao-v0.0.0-beta.201.tar",
+  "url": "https://github.com/lythka/hao-patcher/releases/download/v0.0.0-beta.201/hao-v0.0.0-beta.201.tar",
+  "size": 149760000,
+  "sha256": "2aabb7e0bfff543f2904ede8f470854ec95e485c866e53d25b1eb56c73600a2a",
+  "format": "tar",
+  "members": [
+   "codeid_carrier.tar",
+   "commpage_abi.hpp"
+  ]
+ },
+ "bootstrap": {
+  "python_arm64": {
+   "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260924/cpython-3.12.14%2B20260924-aarch64-apple-darwin-install_only.tar.gz",
+   "sha256": "9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277",
+   "size": 25153879,
+   "file": "cpython-3.12.14+20260924-aarch64-apple-darwin-install_only.tar.gz"
+  },
+  "python_x86_64": {
+   "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260924/cpython-3.12.14%2B20260924-x86_64-apple-darwin-install_only.tar.gz",
+   "sha256": "0d6a4a299908123f00bc844df737603f047ff9eba14fda6cad83f3cf3cb3a2af",
+   "size": 24837706,
+   "file": "cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz"
+  },
+  "kit": {
+   "url": "https://github.com/lythka/hao-patcher/releases/download/v0.0.0-beta.201/hao-v0.0.0-beta.201.tar",
+   "sha256": "e025cddb782daa037eb1d364d9c4ac0f79a25c364c7a8d9ae6bcf809290aabfb",
+   "size": 2431394,
+   "file": "hao-kit-v0.0.0-beta.201.tar.gz"
+  }
+ },
+ "unsigned": true
+}

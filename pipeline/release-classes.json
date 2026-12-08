@@ -866,6 +866,12 @@
    "class": "private-input",
    "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
    "reason": "JSON of the Swift metadata WallpaperAgent built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "hao_app": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build hao-app",
+   "reason": "The hao app, compiled from src/installer/hao-tui (our source) with the Go modules go.sum pins, for both architectures, ad hoc signed; `hao-app licenses` prints the licences of what is linked in. No Apple files."
   }
  }
 }

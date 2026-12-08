@@ -385,6 +385,7 @@ def release_rows(assembly):
     tables = [(f, lock['rows'](str(f))) for f in folders if f.is_dir()]
     out = list(rows_for(assembly))
     names = list(assets['FIXED']) + ['opencore_' + a.get('opencore', 'release')]
+    names.append('hao_app')                        # the app the bootstrap starts (src/installer/hao-tui)
     names += installer_rows(assembly)
     cache_rebuild = cache_rebuild_config(assembly)
     if cache_rebuild:
@@ -977,7 +978,7 @@ def add_builder_assets(rel, stage):
     """The release's own files, added to an already classified release REL in STAGE: the builder kit (made by
     pipeline/builder-kit.py from the release commit), the bundle hao-VERSION.tar holding every asset of ours (each
     member keeps its own size and sha256; its url becomes the bundle's), the bootstrap `hao` made from that commit's
-    pipeline/bootstrap.sh, and release.json "bootstrap" (the pins the bootstrap reads: kit, LLVM, both Pythons)."""
+    pipeline/bootstrap.sh, and release.json "bootstrap" (the pins the bootstrap reads: kit, LLVM, the app, both Pythons)."""
     kit_tool = runpy.run_path(str(Path(__file__).resolve().parent / 'builder-kit.py'))
     version, commit = rel['version'], rel['hao_patcher']
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', version):
@@ -1008,6 +1009,7 @@ def add_builder_assets(rel, stage):
         row = next(x for x in rel['downloads'] if x['row'] == 'python_' + arch)
         pins[row['row']] = dict({k: row[k] for k in ('url', 'sha256', 'size')}, file=row['name'])
     metal = next((x for x in rel['assets'] if x['row'] == 'metal_llvm'), None)
+    app = next((x for x in rel['assets'] if x['row'] == 'hao_app'), None)
     rel['assets'].append(kit_row)
     members = sorted((x for x in rel['assets'] if x['url'].startswith(prefix)), key=lambda x: x['file'])
     bundle = folder / (kit_tool['BUNDLE'] % version)
@@ -1020,6 +1022,8 @@ def add_builder_assets(rel, stage):
     pins['kit'] = dict({k: kit_row[k] for k in ('url', 'sha256', 'size')}, file=kit_row['file'])
     if metal:
         pins['metal'] = dict({k: metal[k] for k in ('url', 'sha256', 'size')}, file=metal['file'])
+    if app:
+        pins['app'] = dict({k: app[k] for k in ('url', 'sha256', 'size')}, file=app['file'])
     rel['bootstrap'] = pins
     key = show('tools/hao/data/release-keys.pub').strip()
     if '\n' in key:

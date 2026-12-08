@@ -1,0 +1,10 @@
+{"ev": "doctor.check", "t": 0.089, "name": "python", "state": "ok", "detail": "Python 3.14.10", "fix": null}
+{"ev": "doctor.check", "t": 0.089, "name": "python", "state": "ok", "detail": "the build tools run /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14", "fix": null}
+{"ev": "doctor.check", "t": 0.089, "name": "xcode", "state": "ok", "detail": "Xcode 27.2", "fix": null}
+{"ev": "doctor.check", "t": 0.089, "name": "macos", "state": "ok", "detail": "macOS 27.2.1", "fix": null}
+{"ev": "doctor.check", "t": 0.089, "name": "signature", "state": "warn", "detail": "no release.json beside hao: no signature to check", "fix": null}
+{"ev": "doctor.check", "t": 0.089, "name": "disk", "state": "warn", "detail": "no release.json beside hao: the space needed is not known", "fix": null}
+{"ev": "doctor.check", "t": 0.089, "name": "urls", "state": "warn", "detail": "no release.json downloads to check", "fix": null}
+{"ev": "doctor.check", "t": 0.089, "name": "mirror", "state": "warn", "detail": "no release.json downloads to check", "fix": null}
+{"ev": "doctor.check", "t": 0.089, "name": "apple-mirror", "state": "skip", "detail": "mirror: not set (files download from their publishers)", "fix": null}
+{"ev": "run.end", "t": 0.089, "ok": true, "text": "this Mac is ready for create-installer", "seconds": 0.1}

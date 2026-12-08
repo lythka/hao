@@ -100,6 +100,51 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(launcher.stat().st_mode & 0o777, 0o755)
         self.assertIn('kit/tools/hao/hao', launcher.read_text())
 
+    def app_release(self):
+        """The fixture release with an app that says it ran; a Python that says hao ran, with its arguments."""
+        self.python = self.archive('python.tar.gz', {'python/bin/python3.12': b'#!/bin/sh\n[ "$3" != -c ] || exit 0\necho "HAO $*"\n'})
+        app = self.mirror / 'hao-app'
+        app.write_text('#!/bin/sh\necho "APP args=$# stdin=$([ -t 0 ] && echo tty) kit=$(ls kit/tools/hao/release.json)"\n')
+        self.manifest['bootstrap'] = {'kit': self.kit, 'python_arm64': self.python,
+                                      'app': dict(url='https://fixture.invalid/hao-app', size=app.stat().st_size,
+                                                  sha256=hashlib.sha256(app.read_bytes()).hexdigest())}
+        self.sign()
+
+    def on_terminal(self, *argv, **env):
+        r = subprocess.run(['/usr/bin/script', '-q', '/dev/null', *map(str, argv)], cwd=self.root, capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL, start_new_session=True,
+                           env=dict(os.environ, TERM='xterm-256color', **env))
+        return r.stdout + r.stderr
+
+    def test_without_a_command_the_app_opens_with_the_release_it_came_with(self):
+        self.app_release()
+        out = self.on_terminal('/bin/sh', self.script)
+        self.assertIn('APP args=0 stdin=tty kit=kit/tools/hao/release.json', out)
+        self.assertNotIn('HAO ', out)
+        work = self.root / 'hao-fixture'
+        self.assertEqual((work / 'hao-app').stat().st_mode & 0o777, 0o755)
+        # the launcher it leaves does the same, and runs hao for a command
+        self.assertIn('HAO ', self.on_terminal(work / 'hao', 'doctor'))
+
+    def test_a_command_the_plain_questions_and_a_dumb_terminal_stay_with_hao(self):
+        self.app_release()
+        for argv, env, want in ((['doctor'], {}, 'hao doctor'), ([], {'HAO_CLI': '1'}, 'hao create-installer'),
+                                ([], {'TERM': 'dumb'}, 'hao create-installer')):
+            env = dict(env)
+            term = env.pop('TERM', 'xterm-256color')
+            r = subprocess.run(['/usr/bin/script', '-q', '/dev/null', '/bin/sh', str(self.script), *argv], cwd=self.root,
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL, start_new_session=True,
+                               env=dict(os.environ, TERM=term, **env))
+            self.assertIn(want, r.stdout, (argv, env, r.stdout))
+            self.assertNotIn('APP ', r.stdout)
+
+    def test_an_app_that_is_not_the_releases_is_refused(self):
+        self.app_release()
+        (self.mirror / 'hao-app').write_text('#!/bin/sh\necho "APP changed"\n')
+        out = self.on_terminal('/bin/sh', self.script)
+        self.assertIn('did not match the release', out)
+        self.assertNotIn('APP changed', out)
+
     def test_bad_signature(self):
         (self.mirror / 'release.json').write_text('{}')
         result = self.run_bootstrap()

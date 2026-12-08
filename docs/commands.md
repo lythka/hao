@@ -11,7 +11,7 @@ commands for where it runs, with the hao and macOS versions; `hao help --all` ad
 
 | Where | How you run it |
 |---|---|
-| The release download, on the build Mac | `curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao \| sh` runs `create-installer`; `... \| sh -s -- COMMAND` (or `sh hao COMMAND` with the file saved as `hao`) runs any other command. hao works in a folder `hao-vX.Y.Z` in the folder you run it from and brings its own Python and tools. |
+| The release download, on the build Mac | `curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao \| sh` opens the hao app (make the installer, build and keep images, NetBoot, checks); with `HAO_CLI=1` before `sh`, or on a terminal it cannot draw on, it runs `create-installer` with plain questions; `... \| sh -s -- COMMAND` (or `sh hao COMMAND` with the file saved as `hao`) runs any other command. hao works in a folder `hao-vX.Y.Z` in the folder you run it from and brings its own Python and tools. |
 | The installer, on its `HAO` volume | `/Volumes/HAO/hao`, with two launchers beside it: `/Volumes/HAO/install` (`hao install`) and `/Volumes/HAO/report` (`hao report`). The installer's window runs them for you. |
 | The installed Mac | `/usr/local/bin/hao`, put there by the image's [hao-command](../patches/hao-command/README.md) recipe: the same hao as the installer's, with its own Python (macOS 27 has no working `python3`). |
 

@@ -1846,6 +1846,83 @@
     "swift_metadata_catalog"
    ],
    "function": "src/cache/shared-cache/package-user-inputs:target"
+  },
+  "hao-app": {
+   "group": "installer",
+   "dir": "src/installer/hao-tui",
+   "arch": "arm64 and x86_64",
+   "note": "the hao app (Go, Bubble Tea): the questions, the plan and the progress of hao's own commands; the release's bootstrap starts it. Go 1.27.4 exactly; the modules are checked against go.sum; licenses.txt is made by the folder's licenses script",
+   "sources": [
+    "go.mod",
+    "go.sum",
+    "cmd",
+    "app",
+    "engine",
+    "style",
+    "theme",
+    "ui"
+   ],
+   "outputs": [
+    "hao-app"
+   ],
+   "rows": [
+    "hao_app"
+   ],
+   "steps": [
+    [
+     "env",
+     "GOTOOLCHAIN=go1.27.4",
+     "GOOS=darwin",
+     "GOARCH=arm64",
+     "CGO_ENABLED=0",
+     "GOFLAGS=-mod=readonly",
+     "go",
+     "-C",
+     "{dir}",
+     "build",
+     "-trimpath",
+     "-buildvcs=false",
+     "-ldflags",
+     "-s -w -buildid=",
+     "-o",
+     "{out}/hao-app.arm64",
+     "./cmd/hao-tui"
+    ],
+    [
+     "env",
+     "GOTOOLCHAIN=go1.27.4",
+     "GOOS=darwin",
+     "GOARCH=amd64",
+     "CGO_ENABLED=0",
+     "GOFLAGS=-mod=readonly",
+     "go",
+     "-C",
+     "{dir}",
+     "build",
+     "-trimpath",
+     "-buildvcs=false",
+     "-ldflags",
+     "-s -w -buildid=",
+     "-o",
+     "{out}/hao-app.x86_64",
+     "./cmd/hao-tui"
+    ],
+    [
+     "lipo",
+     "-create",
+     "-output",
+     "{out}/hao-app",
+     "{out}/hao-app.arm64",
+     "{out}/hao-app.x86_64"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "dev.hao.app",
+    "files": [
+     "hao-app"
+    ]
+   }
   }
  }
 }

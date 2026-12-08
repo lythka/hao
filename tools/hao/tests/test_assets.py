@@ -344,6 +344,16 @@ class BuildImageAsks(unittest.TestCase):
         self.assertRegex(name, BUILD.BUNDLE_NAME)
         self.assertEqual({'mbp92'}, BUILD.NETBOOT_TARGETS)          # generic never gets NetBoot
 
+    def test_a_given_name_names_the_bundle_by_the_servers_rule(self):
+        self.assertIsNone(BUILD.given_bundle_name(mock.Mock(image_name=None)))
+        self.assertIsNone(BUILD.given_bundle_name(mock.Mock()))                 # not given (a Mock attribute)
+        for name in ('dev-MacBookPro9.2-26B131', 'standard-MacBookPro9.2-26B131.new', 'a,b+c_d'):
+            self.assertEqual(name, BUILD.given_bundle_name(mock.Mock(image_name=name)))
+        for name in ('', '-x', 'has space', 'a/b', 'x' * 101):
+            with self.assertRaises(BUILD.Stopped) as x:
+                BUILD.given_bundle_name(mock.Mock(image_name=name))
+            self.assertEqual(2, x.exception.code)
+
     def test_the_installers_recovery_leaves_nothing_to_the_finish(self):
         with tempfile.TemporaryDirectory() as d:
             ran = []
