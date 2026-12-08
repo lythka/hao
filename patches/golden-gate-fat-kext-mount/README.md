@@ -37,3 +37,7 @@ script. They are seeds: the owner of the Mac can edit or remove them.
 On the image: `log show --last boot --predicate 'process == "diskarbitrationd"' | grep Skipping` prints nothing.
 `diskutil mount` of a FAT or exFAT volume returns at once, `mount` shows `msdos` or `exfat`, and
 `kmutil showloaded | grep -E 'msdos|exfat'` lists the kext. fskitd stays in state `S`.
+
+## Validation
+
+No hardware boot is recorded for this recipe; the release notes list FAT drives as checked in a virtual machine only.

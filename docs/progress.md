@@ -90,16 +90,30 @@ folder's own tool when it starts from Apple's files); a few Python helpers that 
 | CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [src/shims/corespotlight](../src/shims/corespotlight) |
 | Control Center transitions that a late step overwrote (details after a click away, no closing fade) | `golden-gate-control-center-guards`, `golden-gate-native-identities` | [patches/golden-gate-control-center-guards](../patches/golden-gate-control-center-guards) |
 | Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [src/shims/display-state](../src/shims/display-state) |
-| Userspace, Wi-Fi, Wi-Fi peer-to-peer and pre-login audio adapters | `golden-gate-userspace` | [patches/golden-gate-userspace](../patches/golden-gate-userspace), [tools/audiomxd-fix](../tools/audiomxd-fix) |
+| Userspace and pre-login audio adapters | `golden-gate-userspace` | [patches/golden-gate-userspace](../patches/golden-gate-userspace), [tools/audiomxd-fix](../tools/audiomxd-fix) |
+| Wi-Fi and Wi-Fi peer-to-peer adapters | `golden-gate-wifi-compat` | [patches/golden-gate-wifi-compat](../patches/golden-gate-wifi-compat) |
+| OCLP's drivers and libraries: Metal, HD 4000, Broadcom Wi-Fi, built-in sound | `oclp-metal-3802`, `oclp-intel-hd4000`, `oclp-wireless-modern`, `oclp-audio-modern` | [src/host-tools/oclp-hardware](../src/host-tools/oclp-hardware) |
+| The EFI partition and OpenCore for each target | `opencore-mbp92`, `opencore-generic`, `hao-opencore`; `opencore-user` for a machine's own OpenCore | [pipeline/stages/build-efi.py](../pipeline/stages/build-efi.py) |
 | Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [src/host-tools/tahoe-donors](../src/host-tools/tahoe-donors), [src/shims/corewifi](../src/shims/corewifi) |
-| ARM-only programs | `hao-runtime`, `hao-opencore` | [hao-runtime](https://github.com/lythka/hao-runtime) payload |
+| ARM-only programs | `hao-runtime` (`hao-runtime-fold-catalog` with the rebuilt shared cache), `hao-opencore` | [hao-runtime](https://github.com/lythka/hao-runtime) payload |
 | Apple code identity of hao and re-signed programs | `golden-gate-userspace` (carrier in Security), `golden-gate-native-identities` | [src/shims/codeid](../src/shims/codeid), hao-runtime `libhao_codeid` |
 | Boot time: no failing Aux KC build; kernel-manager helper and, before Setup, Setup's system service started early | `hao-opencore` (`auxKCAtBoot=false`), `golden-gate-launchd-warm` | [patches/golden-gate-launchd-warm](../patches/golden-gate-launchd-warm) |
 | Live Text (Vision text recognition) | `metal-compiler-compat`, `golden-gate-live-text-shared`, `golden-gate-live-text-service` | [src/metal/live-text](../src/metal/live-text), [src/cache/metallib](../src/cache/metallib) |
 | Metal argument buffers and ASTC textures (HD 4000) | `golden-gate-metal-argbuf` | [src/shims/argbuf](../src/shims/argbuf) |
 | On-disk Metal libraries without the internal-build flag | `golden-gate-dyld-internal`, `hao-opencore` | [patches/golden-gate-dyld-internal](../patches/golden-gate-dyld-internal) |
 | First login: account template and per-account caches | `golden-gate-user-template`, `golden-gate-user-seed` | [src/cache/seeds](../src/cache/seeds) |
-| macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld) | laptop test only | [src/metal/adapter](../src/metal/adapter) |
+| Shared cache rebuilt for this Mac, with prebuilt Swift metadata | `golden-gate-shared-cache-install`, `golden-gate-guest-region` | [src/cache/shared-cache](../src/cache/shared-cache) |
+| Planar video and photo textures on the HD 4000 | `golden-gate-hd4000-planes` | [src/shims/hd4000-planes](../src/shims/hd4000-planes) |
+| AV1 encoding for ARM-only programs | `golden-gate-av1-encoder-x86` | [patches/golden-gate-av1-encoder-x86](../patches/golden-gate-av1-encoder-x86) |
+| Sidecar, AirPlay to Mac and Continuity Camera not refused by model | `golden-gate-model-gates-mbp92` | [patches/golden-gate-model-gates-mbp92](../patches/golden-gate-model-gates-mbp92) |
+| Caches made ahead of the first start: fonts, icons, shaders | `golden-gate-font-registry`, `golden-gate-icon-caches`, `golden-gate-shader-caches` | [src/cache/seeds](../src/cache/seeds) |
+| Deep sleep off; updates never on their own; services this Mac cannot run off | `golden-gate-deep-sleep-off`, `golden-gate-update-policy`, `golden-gate-unsupported-daemons` | [patches/golden-gate-deep-sleep-off](../patches/golden-gate-deep-sleep-off), [patches/golden-gate-update-policy](../patches/golden-gate-update-policy), [patches/golden-gate-unsupported-daemons](../patches/golden-gate-unsupported-daemons) |
+| MS-DOS (FAT) and exFAT drives mount | `golden-gate-fat-kext-mount` | [patches/golden-gate-fat-kext-mount](../patches/golden-gate-fat-kext-mount) |
+| The first language screen without a Metal GPU (generic image) | `generic-skip-hello` | [patches/generic-skip-hello](../patches/generic-skip-hello) |
+| The `hao` command on the Mac | `hao-command` | [tools/hao](../tools/hao) |
+| The installer's Recovery: display, sound, network, Wi-Fi, keyboards and their keys | `rec-display-ethernet`, `rec-audio`, `rec-wifi`, `rec-wifi-autojoin`, `rec-bluetooth-input`, `rec-brightness-keys` | [src/recovery](../src/recovery) |
+| The installer's Recovery: OpenCore, start, language list, progress, sleep, Startup Disk, Python and Install macOS Golden Gate | `rec-opencore`, `rec-installer-startup`, `rec-language-list`, `rec-progress-phase`, `rec-power`, `rec-startup-guard`, `rec-python`, `rec-reinstall` | [src/recovery](../src/recovery), [src/installer/installer-boot](../src/installer/installer-boot) |
+| macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld) | `golden-gate-metal27` (opt-in, in no image) | [src/metal/adapter](../src/metal/adapter) |
 
 [patches/README.md](../patches/README.md) describes the recipe format; `pipeline/patches.py tracker` lists every
 recipe with its digest, stage and proof.

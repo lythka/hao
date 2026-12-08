@@ -29,3 +29,7 @@ a click, Return and Space changed nothing; QEMU NAT networking (DEP answered) ch
 
 - `python3.14 -I -B -m unittest discover -s patches/generic-skip-hello/tests`: the daemon file and the declaration.
 - A first boot of the generic image with NVRAM `prev-lang:kbd` cleared shows Language Chooser's language list.
+
+## Validation
+
+No boot of an image with this recipe is recorded.

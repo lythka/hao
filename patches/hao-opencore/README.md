@@ -6,7 +6,8 @@ arguments below. A model's own drivers and settings are its model pack's (for ex
 [opencore-mbp92](../opencore-mbp92/README.md), which runs just before this recipe); the reasons for its
 model-generated kexts (USB map, ECM override) and their provenance are its target's `platform_data`
 (`opencore_reasons`, `kext_provenance`), so nothing here names a model. It writes the end-user configuration: no OpenCore log
-and no measurement switches. Dev sets add those with `dev-diagnostics` (pack `dev`).
+and no measurement switches. A dev build adds those with `dev-diagnostics` (pack `dev`), which no
+profile names today.
 
 ## How it works
 

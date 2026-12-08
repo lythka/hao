@@ -5,16 +5,18 @@ Apple's Recovery has only the safe-boot HID drivers in its kernel collection and
 Stage `recovery`.
 
 ## How it works
-- `AppleHIDKeyboard.kext`, `AppleHIDMouse.kext`, `IOBluetoothHIDDriver.kext` and
-  `AppleBluetoothMultitouch.kext` are copied whole from the root-patched System; `kexts.txt` adds the HID and multitouch drivers to
-  the rebuilt kernel collection (see [rec-display-ethernet](../rec-display-ethernet/README.md)).
+- Six of Tahoe's HID, Bluetooth and multitouch kexts (`IOHIDEventDriver`, `AppleHIDKeyboard`, `AppleHIDMouse`,
+  `IOBluetoothHIDDriver`, `AppleMultitouchDriver`, `AppleBluetoothMultitouch`) go on the installer's EFI partition, and
+  OpenCore loads them into the Recovery it starts, in the order of `kexts.txt`.
 - `btpower` (`src/recovery/btpower/btpower.c`, LaunchDaemon `local.btpower`, once at boot) calls
   `IOBluetoothPreferenceSetControllerPowerState(1)` until the controller is on, for at most 60 s. This needs the
   Bluetooth TCC allowance, granted by the ad-hoc entitlements in `src/recovery/btpower/bt.entitlements` (the Recovery boots with
   `amfi=0x80`). Pairing is Apple's cable pairing: connect the Magic Keyboard, Mouse or Trackpad once by cable.
-- `make.sh` builds `btpower` for x86_64 at every Recovery build and signs it with the entitlements.
 
-Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: the four kext bundles, `btpower` and its LaunchDaemon plist as whole files, and the kernel collection in [`edits/kc.json`](edits/kc.json), a `kc.link` declaration); [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order: the kexts copied whole from the root-patched System, `btpower` from make.sh's `build/` (0755) and the plist from `src/` (0644), root:wheel; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists and the kernel collection against `kexts.txt`. No byte edits, so no real-input test.
+Declared in `patch.json` `files`: the six bundles, whole, under `EFI/OC/Kexts`, and `btpower` and its LaunchDaemon plist
+in the Recovery. `hao create-installer` copies the kexts (`tools/hao/src/stick.py` `add_kexts`) and adds their OpenCore
+entries, which [rec-opencore](../rec-opencore/README.md) declares; [`tests/test_edits.py`](tests/test_edits.py) checks the
+declaration against `kexts.txt`.
 
 ## Verify
 `/var/log/btpower.log` in the Recovery reads `btpower: controller on`; a Magic Keyboard connected by cable pairs.
@@ -25,7 +27,7 @@ python3.14 -I -B -m unittest discover -s patches/rec-bluetooth-input/tests
 ```
 
 ## Validation
-NEEDS VALIDATION: `btpower` builds and the drivers enter the kernel collection; input devices have not been tested in
+NEEDS VALIDATION: `btpower` builds; input devices have not been tested in
 a booted Recovery built from this repository.
 
 ## Revisions

@@ -109,5 +109,17 @@ class Hardware(unittest.TestCase):
             self.assertEqual(uncovered(paths, self.files[self.pack_of(e['patch'])]), [], e['patch'])
 
 
+class FixTable(unittest.TestCase):
+    def test_every_shipping_recipe_is_in_the_fix_table(self):
+        table = (TOP / 'docs/progress.md').read_text().split('## Fixes', 1)[1]
+        ships = set(P['names'](str(TOP / 'pipeline/sets/recovery.txt')))
+        for f in (TOP / 'pipeline/profiles').glob('*.json'):
+            if json.loads(f.read_text()).get('release'):
+                ships.update(P['generate'](str(f)))
+        self.assertEqual(sorted(n for n in ships if '`%s`' % n not in table), [])
+        named = set(__import__('re').findall(r'`((?:golden-gate|oclp|rec|opencore|hao|generic)-[a-z0-9-]+)`', table))
+        self.assertEqual(sorted(n for n in named if not (TOP / 'patches' / n).is_dir()), [])
+
+
 if __name__ == '__main__':
     unittest.main()
