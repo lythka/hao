@@ -15,6 +15,13 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
+// What OCLP installs in the fixture: a framework it merges, a file it overwrites.
+const (
+	metalFramework = "System/Library/Frameworks/Metal.framework"
+	metal          = metalFramework + "/Versions/A/Metal"
+	overwritten    = "System/Library/PrivateFrameworks/X.framework/Resources/default.metallib"
+)
+
 // fixture is a small hao tree in a temporary folder.
 type fixture struct {
 	t    *testing.T
@@ -35,9 +42,11 @@ func newFixture(t *testing.T) *fixture {
 		"oclp_hardware_profile": map[string]any{"cpu": map[string]any{"flags": []string{"AVX1.0"}, "leafs": []string{"RDRAND"}}},
 		"platform_data":         map[string]any{"model_gates": true}})
 	f.json("src/host-tools/oclp-hardware/profiles/m.json", map[string]any{"patchset_order": []string{"Intel Ivy Bridge"},
-		"entries": []any{}})
+		"entries": []any{
+			map[string]any{"destination": "/" + metalFramework, "operation": "Merge System Volume", "patch": "Metal 3802 Common"},
+			map[string]any{"destination": "/" + overwritten, "operation": "Overwrite System Volume", "patch": "Metal 3802 .metallibs Tahoe"}}})
 	f.json("src/host-tools/tahoe-donors/recipes/intel-donors.json", map[string]any{"system_roots": []string{"usr/tahoe"},
-		"extensions_roots": []string{"System/Library/Extensions/Tahoe.kext"}})
+		"extensions_roots": []string{"System/Library/Extensions"}})
 	if f.tree, err = Open(top); err != nil {
 		t.Fatal(err)
 	}

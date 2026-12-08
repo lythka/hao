@@ -347,20 +347,20 @@ func (t *Tree) targetFile(spec pyjson.Object, base string) string {
 	return t.TargetPath(str(get(spec, "target")))
 }
 
-// facts are what "requires" is checked against on a target.
-type facts struct {
+// targetInfo is what "requires" is checked against on a target.
+type targetInfo struct {
 	model    any
 	cpu, gpu []string
 	firmware any
 }
 
-func targetFacts(target pyjson.Object) facts {
+func targetFacts(target pyjson.Object) targetInfo {
 	f := get(target, "facts")
 	cpu := get(f, "cpu")
 	if has(target, "oclp_hardware_profile") {
 		cpu = get(get(target, "oclp_hardware_profile"), "cpu")
 	}
-	out := facts{model: get(target, "model"), gpu: strs(get(f, "gpu")), firmware: get(f, "firmware")}
+	out := targetInfo{model: get(target, "model"), gpu: strs(get(f, "gpu")), firmware: get(f, "firmware")}
 	for _, x := range append(strs(get(cpu, "flags")), strs(get(cpu, "leafs"))...) {
 		out.cpu = append(out.cpu, strings.ToLower(x))
 	}
@@ -368,7 +368,7 @@ func targetFacts(target pyjson.Object) facts {
 }
 
 // unmet is why REQ is not met on F with the two builds (nothing: it is). An unknown fact never meets a requirement.
-func unmet(req any, f facts, osBuild, donor any) ([]string, error) {
+func unmet(req any, f targetInfo, osBuild, donor any) ([]string, error) {
 	for _, k := range []string{"os", "donor", "gpu", "firmware", "cpu"} {
 		if !has(req, k) {
 			return nil, fmt.Errorf("'%s'", k) // Python's KeyError
