@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/style"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
@@ -85,7 +86,9 @@ func (p *imagesPage) result(m *UI, msg imagesMsg) {
 	}
 	p.read1 = true
 	p.l.Select(max(0, min(at, len(rows)-1)))
-	p.acts = newPicker([]choice{{id: "put", name: "Put on an installer"}, {id: "verify", name: "Verify"}, {id: "delete", name: "Delete"}})
+	p.acts = newPicker([]choice{{id: "put", name: "Put on an installer", about: "the installer carries it and installs it whole"},
+		{id: "verify", name: "Verify", about: "every part against its sha256; nothing is changed"},
+		{id: "delete", name: "Delete", about: "you type its name first; installers made from it keep working"}})
 	if p.current() == nil {
 		p.right = false
 	}
@@ -277,7 +280,7 @@ func (p *imagesPage) next() next {
 		then := map[string]string{"put": "the installer carries it", "verify": "every part against its sha256", "delete": "you type its name first"}[p.acts.id()]
 		return next{does: strings.ToLower(p.acts.rows[p.acts.l.Index()].name), then: then, erases: p.acts.id() == "delete"}
 	case p.current() != nil:
-		return next{does: "put on an installer", then: "verify or delete it at the right"}
+		return next{does: "put on an installer", then: "verify or delete it under the list"}
 	case p.loading && len(p.all) == 0:
 		return next{}
 	}
@@ -307,7 +310,7 @@ func (p *imagesPage) tiles(m *UI) []tile {
 	}
 	out := []tile{count, {"Space", engine.HumanSize(bytes), "on the connected drives", ""}}
 	if im := p.current(); im != nil {
-		check := tile{"Checked", "not yet", "verify it at the right", ""}
+		check := tile{"Checked", "not yet", "verify it under the list", ""}
 		if v := im.Verified; v != nil && v.OK {
 			check = tile{"Checked", v.At.Format("2006-01-02"), "every part is right", on.Mark(engine.OK)}
 		} else if v != nil {
@@ -318,8 +321,108 @@ func (p *imagesPage) tiles(m *UI) []tile {
 	return out
 }
 
-// draw is the page in H rows, and where its rows can be clicked: the facts, the work band (the images; the chosen one and
-// what can be done with it), the next band.
+// mac is the Mac whose image the stack draws: the chosen image's, or the one hao is set up for.
+func (p *imagesPage) mac(m *UI) engine.Choice {
+	im := p.current()
+	if im == nil || im.Model == "" {
+		return m.shownMac()
+	}
+	for _, c := range m.make.macs {
+		if c.Model == im.Model && c.Kind != "other" {
+			return c
+		}
+	}
+	return engine.Choice{Model: im.Model}
+}
+
+// pathLines is PATH in lines of at most W cells, broken after a slash; a name longer than a line goes on over the next,
+// so nothing of it is cut.
+func pathLines(path string, w int) []string {
+	w = max(8, w)
+	var out []string
+	cur := ""
+	for _, seg := range strings.SplitAfter(path, "/") {
+		if cur != "" && ansi.StringWidth(cur+seg) > w {
+			out, cur = append(out, cur), ""
+		}
+		for ansi.StringWidth(seg) > w {
+			head := ansi.Cut(seg, 0, w)
+			out, seg = append(out, head), strings.TrimPrefix(seg, head)
+		}
+		cur += seg
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// labelled are rows of a quiet label and its bright lines, the labels in one column.
+func labelled(s style.Styles, rows [][]string, w int) []string {
+	lw := 0
+	for _, r := range rows {
+		lw = max(lw, ansi.StringWidth(r[0])+3)
+	}
+	var out []string
+	for _, r := range rows {
+		for i, v := range r[1:] {
+			label := ""
+			if i == 0 {
+				label = r[0]
+			}
+			out = append(out, s.Muted.Render(cell(s.Glyphs, label, lw, false))+s.Title.Render(v))
+		}
+	}
+	return out
+}
+
+// about is what is under the list in its panel, W wide, with a blank row first: the chosen image's facts and what can be
+// done with it, or what a new image is. LEVEL leaves things out where rows are short: 1 the line under each action, 2 the
+// facts, 3 everything. ACTS is the first action's row in it (-1: none) and STRIDE the rows each takes.
+func (p *imagesPage) about(m *UI, on *look, w, level int) (lines []string, acts, stride int) {
+	if level >= 3 {
+		return nil, -1, 0
+	}
+	im := p.current()
+	if im == nil {
+		if level > 0 {
+			return nil, -1, 0
+		}
+		lines = append([]string{""}, words("An image is macOS 27 already put together for one Mac. An installer or NetBoot that carries one installs in minutes.", w, on.s.Base)...)
+		return append(append(lines, ""), steps(on, []string{"Choose the Mac it is for", "Give it a name", "hao builds it and lists it here"}, min(w, prose))...), -1, 0
+	}
+	lines = []string{""}
+	if level < 2 {
+		lw := len("Release") + 3
+		size := engine.HumanSize(im.Bytes)
+		if !im.Present {
+			size = "not connected"
+		}
+		rows := [][]string{{"Size", size}, append([]string{"Where"}, pathLines(im.Path, w-lw)...)}
+		if im.Release != "" {
+			rows = append(rows, []string{"Release", im.Release})
+		}
+		if !im.Built.IsZero() {
+			rows = append(rows, []string{"Built", im.Built.Format("2006-01-02")})
+		}
+		if len(im.Packs) > 0 {
+			rows = append(rows, append([]string{"Packs"}, wrap(strings.Join(im.Packs, "  "), w-lw)...))
+		}
+		lines = append(append(lines, labelled(on.s, rows, w)...), "")
+	}
+	list := p.acts
+	if level > 0 { // without the line under each
+		list.rows = make([]choice, len(p.acts.rows))
+		for i, r := range p.acts.rows {
+			r.about = ""
+			list.rows[i] = r
+		}
+	}
+	return append(lines, list.view(on.s, w, 0, p.right && !m.inMenu)...), len(lines), list.stride()
+}
+
+// draw is the page in H rows, and where its rows can be clicked: the facts, the work band (the images, the chosen one
+// and what can be done with it; at the right the image for its Mac, as the stack draws it), the next band.
 func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 	s, l, on := m.look.s, m.lay, surface(&m.look)
 	var facts []string
@@ -327,7 +430,9 @@ func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 		facts = factsBand(s, l, p.tiles(m))
 	}
 	nx := p.next()
-	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), 10)
+	bare := 4 + len(p.l.Items())
+	whole, _, _ := p.about(m, on, l.w-4, 1) // the stack goes before the line under each action does not
+	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), workLeast(l, h, nx.there(), bare, bare+len(whole)))
 	if f == 0 {
 		facts = nil
 	}
@@ -341,7 +446,7 @@ func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 	}
 	var hits []hit
 	left := func(w, h int) []string {
-		hits = hits[:0] // pair may draw it twice
+		hits = hits[:0] // it may be drawn twice
 		panel := func(lines ...string) []string { return s.Panel("Images", "", append([]string{""}, lines...), w, h) }
 		switch {
 		case p.loading && len(p.all) == 0:
@@ -352,6 +457,10 @@ func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 		ll := p.l
 		ll.SetDelegate(imageRow{on.s, !p.right && !m.inMenu})
 		rows := len(ll.Items())
+		under, acts, stride := p.about(m, on, w-4, 0)
+		for level := 1; h > 0 && rows+len(under) > h-4 && level <= 3; level++ { // every image stays before what is said of one
+			under, acts, stride = p.about(m, on, w-4, level)
+		}
 		if h > 0 {
 			rows = max(1, min(rows, h-4))
 		}
@@ -360,28 +469,15 @@ func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 		for i := from; i < to; i++ {
 			hits = append(hits, hit{strconv.Itoa(i), 0, y + 3 + i - from, w, 1})
 		}
-		return s.Panel("Images", fmt.Sprint(len(p.all)), append([]string{""}, strings.Split(ll.View(), "\n")...), w, h)
-	}
-	acts := 0 // the actions' first row in the right panel
-	right := func(w, h int) []string {
-		im := p.current()
-		if im == nil {
-			return s.Panel(newImage, "", append([]string{""}, words("An image is macOS 27 already put together for one Mac. An installer or NetBoot that carries one installs in minutes.", w-4, on.s.Base)...), w, h)
-		}
-		facts := []engine.Row{{Label: "Size", Value: engine.HumanSize(im.Bytes)}, {Label: "Where", Value: im.Path}}
-		if !im.Present {
-			facts[0].Value = "not connected"
-		}
-		lines := append(append([]string{""}, rows(on.s, facts, w-4)...), "")
-		acts = 2 + len(lines)
-		return s.Panel(im.Name, "", append(lines, p.acts.view(on.s, w-4, 3, p.right && !m.inMenu)...), w, h)
-	}
-	work, ax, ay := pair(l, wk, left, right)
-	if acts > 0 && ax >= 0 {
 		for i, r := range p.acts.rows {
-			hits = append(hits, hit{"act:" + r.id, ax, y + ay + acts + i, l.about(), 1})
+			if acts >= 0 {
+				hits = append(hits, hit{"act:" + r.id, 0, y + 3 + rows + acts + i*stride, w, max(1, stride-1)})
+			}
 		}
+		return s.Panel("Images", fmt.Sprint(len(p.all)), append(append([]string{""}, strings.Split(ll.View(), "\n")...), under...), w, h)
 	}
+	right := func(w, h int) []string { return imagePanel(m, p.mac(m), nil, w, h) }
+	work, _, _ := workPair(l, wk, bare, bare+len(whole), left, right)
 	return column(h, facts, work, nb), hits
 }
 

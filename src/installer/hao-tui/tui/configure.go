@@ -7,6 +7,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/theme"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui/dialog"
@@ -191,6 +192,9 @@ func (p *configurePage) tiles(m *UI) []tile {
 	for _, k := range p.kept {
 		if k.What == "Downloads" {
 			files = tile{"Files", k.Path, engine.HumanSize(k.Free) + " free", ""}
+			if _, w := m.lay.span(0, grid/3); ansi.StringWidth(k.Path) > w-4 { // a path is never cut: it is whole under Files
+				files = tile{"Files", engine.HumanSize(k.Free) + " free", "", ""}
+			}
 		}
 	}
 	th := m.look.theme
@@ -368,7 +372,11 @@ func (p *configurePage) places(m *UI, on *look, w int) []string {
 	out := tileRows(m.look.s.Raised(), tiles, w, 24)
 	if out == nil {
 		for _, t := range tiles {
-			out = append(out, on.s.Muted.Render(t.label), on.s.Title.Render(t.value), on.s.Base.Render(t.status), "")
+			out = append(out, on.s.Muted.Render(t.label))
+			for _, line := range pathLines(t.value, w) {
+				out = append(out, on.s.Title.Render(line))
+			}
+			out = append(out, on.s.Base.Render(t.status), "")
 		}
 	}
 	return out

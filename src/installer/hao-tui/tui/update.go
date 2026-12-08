@@ -333,7 +333,8 @@ func (p *updatePage) madeOf(m *UI, w, h int) []string {
 	return imagePanel(m, m.shownMac(), foot, w, h)
 }
 
-// sourceRows are the four sources, a row each: its colour, its name and its version as the release says it. None when the release names no version: the stack's own legend has the names.
+// sourceRows are the four sources, a row each: its colour, its name and its version as the release says it. None when
+// the release names no version: the stack's own legend has the names.
 func sourceRows(m *UI, on *look, w int) []string {
 	versions := map[string]string{}
 	for _, r := range m.o.Tools.Release() {

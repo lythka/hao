@@ -6,33 +6,33 @@
 ▌ NetBoot              │   ✓ connected                                 built on the MacBook Pro                   ! not tested on hardware yet              
                        │                                                                                                                                    
   Configure            │                                                                                                                                    
-  Update               │   What it installs                                                            How it goes                                          
+  Update               │   What it installs                                                            The image for MacBookPro9,2     41.4 GB, to scale    
                        │                                                                                                                                    
-                       │   ▌ The installation files                                   built there      1. Connect the two Macs with an Ethernet cable.      
-                       │     one                                                          39.2 GB      2. Press enter here and give your password.          
-                       │                                                                               3. Restart the MacBook Pro and hold N until a        
-                       │                                                                                  globe appears.                                    
-                       │                                                                               4. Compare the six digits on both Macs.              
-                       │                                                                               5. Choose the disk on the MacBook Pro.               
+                       │   ▌ The installation files                                   built there          Three quarters is Golden Gate itself. The        
+                       │     the MacBook Pro builds macOS 27 from them                                     kernel that starts it all is 21 MB.              
                        │                                                                                                                                    
+                       │     one                                                          39.2 GB           First-start caches                   1.2 GB     
+                       │     an image: macOS 27 already put together for MacBookPro9,2                      Programs, apps and data             23.8 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │   How it goes                                                                     █████████████████████████████████████████████    
+                       │   1. Connect the two Macs with an Ethernet cable.                                 █████████████████████████████████████████████    
+                       │   2. Press enter here and give your password.                                     █████████████████████████████████████████████    
+                       │   3. Restart the MacBook Pro and hold N until a globe appears.                    █████████████████████████████████████████████    
+                       │   4. Compare the six digits on both Macs.                                         █████████████████████████████████████████████    
+                       │   5. Choose the disk on the MacBook Pro.                                          █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │   NetBoot is made for MacBookPro9,2 only.                                          hao-runtime                          3.9 GB     
+                       │                                                                                    Intel frameworks                     7.4 GB     
+                       │   Wired ports of this Mac                                                         █████████████████████████████████████████████    
+                       │   Ethernet                en7                    ✓ connected                      █████████████████████████████████████████████    
+                       │                                                                                    Intel drivers                        3.1 GB     
+                       │                                                                                   ██████████████████████████████████████ ██ ███    
+                       │                                                                                   Graphics, kernel and OpenCore          526 MB    
+                       │                                                                                    Recovery                             1.5 GB     
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
+                       │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
