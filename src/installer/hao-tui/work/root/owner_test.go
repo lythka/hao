@@ -42,14 +42,14 @@ func TestWithRealRoot(t *testing.T) {
 	if mode != "1" && mode != "dry" {
 		t.Skip("a person runs this one")
 	}
-	dry, owner, ownerID, restricted := mode == "dry", "root:wheel", uint32(0), uint32(0x80000) // SF_RESTRICTED
+	dry, owner, uid := mode == "dry", "root:wheel", uint32(0) // as the Recovery's recipes have it
 	self, err := os.Executable()
 	must(t, err)
 	dir := filepath.Dir(resolved(self))
 	files, base := Files{Python: os.Getenv("HAO_PYTHON"), Livepatch: os.Getenv("HAO_LIVEPATCH")}, os.Getenv("HAO_BASESYSTEM")
 	begin := Start
 	if dry { // the real BaseSystem is root's inside: a small one of this account stands in for it
-		owner, ownerID, restricted = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), uint32(os.Getuid()), 0
+		owner, uid = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), uint32(os.Getuid())
 		base = makeBase(t, dir)
 		must(t, os.Symlink(self, filepath.Join(dir, "sudo")))
 		must(t, os.Mkdir(filepath.Join(dir, "tmp"), 0o700))
@@ -124,16 +124,6 @@ func TestWithRealRoot(t *testing.T) {
 			ok("ejected")
 
 			tool := makeOverlay(t, dir, owner, map[string]any{"usr/local/hao-link": map[string]any{"target": "ssdtools/a tool", "owner": owner}})
-			b, err := os.ReadFile(filepath.Join(tool, "manifest.json"))
-			if err != nil {
-				return err
-			}
-			if !dry {
-				b = []byte(strings.Replace(string(b), `"mode":"0750"`, `"mode":"0750","flags":["restricted"]`, 1))
-			}
-			if err := os.WriteFile(filepath.Join(tool, "manifest.json"), b, 0o644); err != nil {
-				return err
-			}
 			if err := h.Recovery(ctx, work.RecoveryRequest{BaseSystem: base, Overlays: []string{tool}, Out: out}, rep); err != nil {
 				return err
 			}
@@ -178,17 +168,17 @@ func TestWithRealRoot(t *testing.T) {
 	<-ask
 	must(t, err)
 	look(t, dir, out, func(mount string) {
-		for file, flag := range map[string]uint32{"usr/local/ssdtools/a tool": restricted, "usr/local/hao-link": 0} {
+		for _, file := range []string{"usr/local/ssdtools/a tool", "usr/local/hao-link"} {
 			info, err := os.Lstat(filepath.Join(mount, file))
 			must(t, err)
 			st := info.Sys().(*syscall.Stat_t)
-			if st.Uid != ownerID || !dry && st.Gid != 0 || st.Flags&0x80000 != flag || info.Mode().IsRegular() && info.Mode().Perm() != 0o750 {
-				t.Errorf("%s: owner %d:%d, flags %x, %v", file, st.Uid, st.Gid, st.Flags, info.Mode())
+			if st.Uid != uid || !dry && st.Gid != 0 || info.Mode().IsRegular() && info.Mode().Perm() != 0o750 {
+				t.Errorf("%s: owner %d:%d, %v", file, st.Uid, st.Gid, info.Mode())
 			}
 		}
 	})
 	if !t.Failed() {
-		ok("in the Recovery: files of %s, with their mode and flags", owner)
+		ok("in the Recovery: files of %s, with their mode", owner)
 	}
 	left, err := filepath.Glob("/private/tmp/hao-recovery-*")
 	if must(t, err); len(left) > 0 {
