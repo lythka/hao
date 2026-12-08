@@ -282,7 +282,7 @@ func (a *assembler) root(ctx context.Context, key string) (*os.Root, error) {
 		if a.uuids[key] == "" || !strings.EqualFold(info.Str("VolumeUUID"), a.uuids[key]) {
 			return nil, fmt.Errorf("%s is not the %s volume this build made (its UUID is %s, not %s)", device, key, info.Str("VolumeUUID"), a.uuids[key])
 		}
-		if info.Str("MountPoint") != a.mounts[key] {
+		if at := info.Str("MountPoint"); at == "" || !samePath(at, a.mounts[key]) {
 			return nil, fmt.Errorf("the %s volume is mounted at %q, not where this build mounted it", key, info.Str("MountPoint"))
 		}
 	}
