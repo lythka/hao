@@ -29,6 +29,16 @@ FB_LLVM_API(DECL)
 static std::once_flag llvmOnce;
 static std::string llvmError;
 static char variantsKey;
+// Variants by content: RenderBox and VFX hand the same shader to new pipelines as new MTLFunction objects, so the
+// per-object variants alone miss and every pipeline paid the LLVM parse, print and regex scans again. Keyed by device, name, stage, sample class and the AIR's SHA-256; an
+// unchanged function is recorded as NSNull and the caller's own object is returned.
+static NSMutableDictionary *contentVariants;
+static NSString *contentKey(id<MTLFunction> function,NSData *air,bool vertex,NSNumber *samples) {
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];CC_SHA256(air.bytes,(CC_LONG)air.length,hash);
+    NSMutableString *key=[NSMutableString stringWithFormat:@"%p|%@|%d|%@|",(__bridge void *)function.device,function.name,vertex,samples];
+    for(unsigned i=0;i<sizeof(hash);i++)[key appendFormat:@"%02x",hash[i]];
+    return key;
+}
 static void loadLLVM() {
     // Always the legacy stack's own library: no path from the environment.
     const char *path="/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/libLLVM.dylib";
@@ -86,6 +96,14 @@ static id<MTLFunction> transform(id<MTLFunction> function,NSUInteger samples,boo
             std::call_once(llvmOnce,loadLLVM);if(!llvmError.empty())throw std::runtime_error(llvmError);
             NSData *data=((id(*)(id,SEL))objc_msgSend)(function,selector);
             if(!data.length)throw std::runtime_error("Fragment AIR is unavailable");
+            NSString *content=contentKey(function,data,vertex,key);
+            id known=nil;
+            @synchronized([NSNull null]) {known=contentVariants[content];}
+            if(known) {
+                if(!variants) {variants=[NSMutableDictionary new];objc_setAssociatedObject(function,&variantsKey,variants,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
+                variants[key]=known;
+                return known==NSNull.null?function:known;
+            }
             Module original;original.context=LContextCreate();
             Ref buffer=LCreateMemoryBufferWithMemoryRangeCopy((const char *)data.bytes,data.length,"framebuffer");char *message=nullptr;
             int status=LParseBitcodeInContext(original.context,buffer,&original.module,&message);LDisposeMemoryBuffer(buffer);check(status,message,"Cannot parse fragment AIR");
@@ -110,6 +128,7 @@ static id<MTLFunction> transform(id<MTLFunction> function,NSUInteger samples,boo
             if(!variants) {variants=[NSMutableDictionary new];objc_setAssociatedObject(function,&variantsKey,variants,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
             // Do not retain the original function through its own associated dictionary.
             variants[key]=result==function?(id)NSNull.null:result;
+            @synchronized([NSNull null]) {if(!contentVariants)contentVariants=[NSMutableDictionary new];contentVariants[content]=variants[key];}
             return result;
         } catch(const std::exception &e) {
             if(error)*error=[NSError errorWithDomain:@"FramebufferLowering" code:1 userInfo:@{NSLocalizedDescriptionKey:@(e.what())}];return nil;
