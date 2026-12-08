@@ -41,9 +41,11 @@ func (p *configurePage) refresh(m *UI) {
 			kept = k.Path
 		}
 	}
-	p.rows.set([]choice{{id: "mac", name: "Mac", value: mac}, {id: "kept", name: "Files", value: kept, quiet: true},
-		{id: "theme", name: "Theme", value: m.look.theme.Name}, {id: "motion", name: "Motion", value: onOff(m.look.motion)},
-		{id: "mouse", name: "Mouse", value: onOff(m.mouse)}})
+	p.rows.set([]choice{{id: "mac", name: "Mac", value: mac, about: "the Mac that runs macOS 27; every page starts with it"},
+		{id: "kept", name: "Files", value: kept, quiet: true, about: "where the downloads and the images are kept"},
+		{id: "theme", name: "Theme", value: m.look.theme.Name, about: "the colours of hao; dark, every one of them"},
+		{id: "motion", name: "Motion", value: onOff(m.look.motion), about: "the splash, the menu's marker, layers that fill"},
+		{id: "mouse", name: "Mouse", value: onOff(m.mouse), about: "a click does what the arrows and enter do"}})
 }
 
 func onOff(on bool) string {
@@ -155,10 +157,11 @@ func (p *configurePage) draw(m *UI, h int) ([]string, []hit) {
 	if f == 0 {
 		facts = nil
 	}
+	stride := 0
 	left := func(w, h int) []string {
-		o := s.OnSurface()
-		lines := append(append([]string{""}, p.rows.view(o, w-4, len(p.rows.rows), !m.inMenu)...), "")
-		return s.Panel("Settings", "", append(lines, p.about(m, w-4)...), w, h)
+		var rows []string
+		rows, stride = p.rows.fitted(s.OnSurface(), w-4, h, !m.inMenu, p.about(m, w-4))
+		return s.Panel("Settings", "", append([]string{""}, rows...), w, h)
 	}
 	work, _, _ := pair(l, wk, left, func(w, h int) []string { return p.gets(m, w, h) })
 	var nb []string
@@ -169,7 +172,7 @@ func (p *configurePage) draw(m *UI, h int) ([]string, []hit) {
 	if facts != nil {
 		y = f + 1
 	}
-	return column(h, facts, work, nb), pickerHits(&p.rows, 0, y+3, l.left)
+	return column(h, facts, work, nb), pickerHits(&p.rows, 0, y+3, l.left, stride)
 }
 
 // tiles are what Configure sets, as facts: the Mac, where the files are, the theme.
@@ -216,9 +219,9 @@ func (p *configurePage) about(m *UI, w int) []string {
 	switch p.rows.id() {
 	case "mac":
 		if _, ok := m.forMac(); !ok {
-			return words("Choose the Mac that will run macOS 27. Make installer, Images and NetBoot start with it, and each can still choose another.", in, on.s.Base)
+			return words("No Mac is chosen yet. Make installer, Images and NetBoot start with the one chosen here, and each can still choose another.", in, on.s.Base)
 		}
-		return words("Make installer, Images and NetBoot start with this Mac, and each can still choose another.", in, on.s.Base)
+		return words("Make installer, Images and NetBoot start with it, and each can still choose another.", in, on.s.Base)
 	case "kept":
 		return p.places(m, on, w)
 	case "theme":
@@ -229,9 +232,9 @@ func (p *configurePage) about(m *UI, w int) []string {
 		}
 		return append(append(lines, ""), colours(on, th, in)...)
 	case "motion":
-		return words("The splash, the menu's marker, layers that fill and one spinner on running work. Off: every value changes at once, and the time still counts.", in, on.s.Base)
+		return words("Off: every value changes at once, there is no splash, and the time still counts.", in, on.s.Base)
 	}
-	return words("On: a click does what the arrows and enter do. Off: the mouse selects text in the terminal, to copy it.", in, on.s.Base)
+	return words("Off: the mouse selects text in the terminal, to copy it.", in, on.s.Base)
 }
 
 // gets is the work band's right panel: what the Mac hao is set up for gets, W by H.

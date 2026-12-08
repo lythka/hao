@@ -170,7 +170,8 @@ func cell(g style.Glyphs, text string, w int, right bool) string {
 // choice is a row of a pane's list: a name, and what it is set to at the right.
 type choice struct {
 	id, name, value string
-	quiet           bool // the value is a state, not a setting: it is in the quiet ink
+	quiet           bool   // the value is a state, not a setting: it is in the quiet ink
+	about           string // a line under it, quiet: what it is; a picker whose rows have one leaves a row between them
 }
 
 // FilterValue implements list.Item.
@@ -234,21 +235,73 @@ func (p *picker) move(by int) {
 // view is the rows in W by H cells (H 0: as many as there are), the cursor shown when FOCUSED.
 func (p *picker) view(s style.Styles, w, h int, focused bool) []string {
 	if h <= 0 {
-		h = len(p.rows)
+		h = p.rowsH()
 	}
 	l := p.l
-	l.SetDelegate(choiceRow{s, focused})
-	l.SetSize(w, h)
-	return strings.Split(l.View(), "\n")
+	l.SetDelegate(choiceRow{s, focused, p.tall()})
+	l.SetSize(w, h+p.stride()-1) // Bubbles counts the row after the last one too
+	return strings.Split(l.View(), "\n")[:h]
+}
+
+// fitted is the list and LINES under it in a panel's H rows (0: all of them): the lines go first when there is no room,
+// then the line under each row, so every row stays on the screen.
+// STRIDE is the rows each of them takes, as drawn.
+func (p *picker) fitted(s style.Styles, w, h int, focused bool, lines []string) (out []string, stride int) {
+	room := h - 4 // the panel's edges, its title and a blank row
+	if h <= 0 || p.rowsH()+1+len(lines) <= room {
+		return append(append(p.view(s, w, 0, focused), ""), lines...), p.stride()
+	}
+	if p.rowsH() <= room {
+		return p.view(s, w, 0, focused), p.stride()
+	}
+	q := *p
+	q.rows = make([]choice, len(p.rows))
+	for i, r := range p.rows {
+		r.about = ""
+		q.rows[i] = r
+	}
+	return q.view(s, w, min(room, len(q.rows)), focused), 1
+}
+
+// tall reports rows with a line under each.
+func (p *picker) tall() bool { return len(p.rows) > 0 && p.rows[0].about != "" }
+
+// rowsH is how many rows the list takes.
+func (p *picker) rowsH() int {
+	if p.tall() {
+		return 3*len(p.rows) - 1
+	}
+	return len(p.rows)
+}
+
+// stride is how many rows one of them takes, with the row between.
+func (p *picker) stride() int {
+	if p.tall() {
+		return 3
+	}
+	return 1
 }
 
 type choiceRow struct {
 	s       style.Styles
 	focused bool
+	tall    bool
 }
 
-func (choiceRow) Height() int                         { return 1 }
-func (choiceRow) Spacing() int                        { return 0 }
+func (r choiceRow) Height() int {
+	if r.tall {
+		return 2
+	}
+	return 1
+}
+
+func (r choiceRow) Spacing() int {
+	if r.tall {
+		return 1
+	}
+	return 0
+}
+
 func (choiceRow) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
 
 func (r choiceRow) Render(w io.Writer, l list.Model, i int, it list.Item) {
@@ -269,6 +322,13 @@ func (r choiceRow) Render(w io.Writer, l list.Model, i int, it list.Item) {
 		v = value.Render(c.value)
 	}
 	fmt.Fprint(w, mark+" "+name.Render(cell(s.Glyphs, c.name, room-ansi.StringWidth(v), false))+v)
+	if r.tall {
+		about := ""
+		if ansi.StringWidth(c.about) <= room { // a line that does not fit whole is left out, not cut
+			about = c.about
+		}
+		fmt.Fprint(w, "\n  "+s.Muted.Render(about))
+	}
 }
 
 // block is a panel drawn W wide and H tall; H 0 is as tall as its content.

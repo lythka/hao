@@ -713,6 +713,19 @@ func (a *app) click(text string) {
 	a.send(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
 }
 
+// clickLast clicks the last place of TEXT on the screen: a row of a list under tiles that name the same thing.
+func (a *app) clickLast(text string) {
+	a.t.Helper()
+	rows := strings.Split(a.screen(), "\n")
+	for y := len(rows) - 1; y >= 0; y-- {
+		if at := strings.LastIndex(rows[y], text); at >= 0 {
+			a.send(tea.MouseClickMsg{X: ansi.StringWidth(rows[y][:at]) + 1, Y: y, Button: tea.MouseLeft})
+			return
+		}
+	}
+	a.t.Fatalf("%q is not on the screen", text)
+}
+
 func TestTheMouseDoesWhatTheKeysDo(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {156, 41}, {214, 47}} {
 		a := start(t, newFake())
@@ -871,6 +884,34 @@ func TestEverythingInTheJobIsExplained(t *testing.T) {
 		a.m.run.toLayer(a.m.run.board.Layers(), i)
 		if v.About == "" || !a.shows(v.About[:20]) {
 			t.Errorf("%s is not explained:\n%s", v.Name, a.screen())
+		}
+	}
+}
+
+// In Configure and Update a click chooses a row and a second click is enter, at every size; the last row's ? is a key too.
+func TestClicksInThePanes(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {144, 40}, {214, 47}} {
+		a := start(t, newFake())
+		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		a.press("4")
+		a.clickLast("Theme")
+		if a.m.configure.rows.id() != "theme" {
+			t.Fatalf("%v: a click chose %s", size, a.m.configure.rows.id())
+		}
+		a.clickLast("Theme")
+		if a.m.dialog.Get("theme") == nil {
+			t.Fatalf("%v: a second click did not open the themes", size)
+		}
+		a.press("esc", "5")
+		a.click("Licences")
+		a.click("Licences")
+		if a.m.dialog.Get("licences") == nil {
+			t.Fatalf("%v: no licences", size)
+		}
+		a.press("esc")
+		a.click("? keys")
+		if a.m.dialog.Get(dialog.HelpID) == nil {
+			t.Fatalf("%v: ? in the last row is not a key", size)
 		}
 	}
 }

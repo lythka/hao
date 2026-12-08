@@ -358,7 +358,7 @@ func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 		ll.SetSize(w-4, rows)
 		from, to := ll.Paginator.GetSliceBounds(len(ll.Items()))
 		for i := from; i < to; i++ {
-			hits = append(hits, hit{strconv.Itoa(i), 0, y + 3 + i - from, w})
+			hits = append(hits, hit{strconv.Itoa(i), 0, y + 3 + i - from, w, 1})
 		}
 		return s.Panel("Images", fmt.Sprint(len(p.all)), append([]string{""}, strings.Split(ll.View(), "\n")...), w, h)
 	}
@@ -379,7 +379,7 @@ func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 	work, ax, ay := pair(l, wk, left, right)
 	if acts > 0 && ax >= 0 {
 		for i, r := range p.acts.rows {
-			hits = append(hits, hit{"act:" + r.id, ax, y + ay + acts + i, l.about()})
+			hits = append(hits, hit{"act:" + r.id, ax, y + ay + acts + i, l.about(), 1})
 		}
 	}
 	return column(h, facts, work, nb), hits

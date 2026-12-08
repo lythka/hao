@@ -219,7 +219,7 @@ func (m *UI) firstTiles() []tile {
 		get += n
 	}
 	if n := f.offer.Minutes; n > 0 {
-		out = append(out, tile{"Time", fmt.Sprintf("about %d min", n), engine.HumanSize(get) + " to download first", ""})
+		out = append(out, tile{"Time", fmt.Sprintf("about %d min", n), engine.HumanSize(get) + " to download", ""})
 	}
 	return out
 }

@@ -46,9 +46,11 @@ func (p *updatePage) init(version string) {
 
 // refresh says again what the rows are set to.
 func (p *updatePage) refresh(version string) {
-	p.rows.set([]choice{{id: rowRelease, name: "This release", value: version}, {id: rowNewer, name: "Newer release", value: p.newerWord(),
-		quiet: p.newer == nil || p.newer.Version == ""}, {id: rowVerify, name: "Verify the release"},
-		{id: rowReport, name: "Make a report for an issue"}, {id: rowLicences, name: "Licences"}})
+	p.rows.set([]choice{{id: rowRelease, name: "This release", value: version, about: "what it is made of, proven on and its notes"},
+		{id: rowNewer, name: "Newer release", value: p.newerWord(), quiet: p.newer == nil || p.newer.Version == "", about: "a release published after this one"},
+		{id: rowVerify, name: "Verify the release", about: "every file against its sha256, and the signature"},
+		{id: rowReport, name: "Make a report for an issue", about: "a text file without names or serial numbers"},
+		{id: rowLicences, name: "Licences", about: "of the software hao is made of"}})
 }
 
 // ask asks whether there is a newer release.
@@ -187,10 +189,11 @@ func (p *updatePage) draw(m *UI, h int) ([]string, []hit) {
 	if f == 0 {
 		facts = nil
 	}
+	stride := 0
 	left := func(w, h int) []string {
-		o := s.OnSurface()
-		lines := append(append([]string{""}, p.rows.view(o, w-4, len(p.rows.rows), !m.inMenu)...), "")
-		return s.Panel("This release", "", append(lines, p.about(m, w-4, facts == nil)...), w, h)
+		var rows []string
+		rows, stride = p.rows.fitted(s.OnSurface(), w-4, h, !m.inMenu, p.about(m, w-4, facts == nil))
+		return s.Panel("This release", "", append([]string{""}, rows...), w, h)
 	}
 	work, _, _ := pair(l, wk, left, func(w, h int) []string {
 		return s.Panel("What "+m.o.Version+" is made of", "", append([]string{""}, madeOf(m, surface(&m.look), w-4)...), w, h)
@@ -203,7 +206,7 @@ func (p *updatePage) draw(m *UI, h int) ([]string, []hit) {
 	if facts != nil {
 		y = f + 1
 	}
-	return column(h, facts, work, nb), pickerHits(&p.rows, 0, y+3, l.left)
+	return column(h, facts, work, nb), pickerHits(&p.rows, 0, y+3, l.left, stride)
 }
 
 // next is enter on the chosen row, and what follows it.
@@ -293,7 +296,7 @@ func (p *updatePage) about(m *UI, w int, facts bool) []string {
 		}
 		return lines
 	case rowVerify:
-		lines := words("Reads every file of the release, compares it with its sha256 and checks the signature. Nothing is changed.", in, on.s.Base)
+		lines := words("Nothing is changed. A file that differs is named, with what to do.", in, on.s.Base)
 		if p.whole != "" {
 			mark := on.s.Mark(engine.OK)
 			if p.broken {
@@ -303,9 +306,9 @@ func (p *updatePage) about(m *UI, w int, facts bool) []string {
 		}
 		return lines
 	case rowReport:
-		return words("A text file to attach to an issue on GitHub: what this Mac is, what hao did and what went wrong. Names and serial numbers are left out.", in, on.s.Base)
+		return words("Attach it to an issue on GitHub. It says what this Mac is, what hao did and what went wrong.", in, on.s.Base)
 	}
-	return words("The licences of the software hao is made of, each with its source.", in, on.s.Base)
+	return words("Each with the software it covers and where its source is.", in, on.s.Base)
 }
 
 // madeOf is what the release is made of.

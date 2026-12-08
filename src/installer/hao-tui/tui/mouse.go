@@ -19,6 +19,7 @@ import (
 type hit struct {
 	id      string
 	x, y, w int
+	h       int // rows; 0 is one
 }
 
 // click does what is under the pointer.
@@ -119,7 +120,7 @@ func (m *UI) targets() []*lipgloss.Layer {
 		hits = nil
 	}
 	for _, h := range hits {
-		out = append(out, at("row:"+h.id, l.x+h.x, top+h.y, h.w, 1))
+		out = append(out, at("row:"+h.id, l.x+h.x, top+h.y, h.w, max(1, h.h)))
 	}
 	y := top
 	if m.page == pageMake && (m.run == nil || m.run.installer()) {
@@ -164,12 +165,16 @@ func (m *UI) targets() []*lipgloss.Layer {
 	return out
 }
 
-// pickerHits are the rows of P as drawn from row Y and column X of the page, W wide.
-func pickerHits(p *picker, x, y, w int) []hit {
+// pickerHits are the rows of P as drawn from row Y and column X of the page, W wide, each STRIDE rows (0: as P draws
+// them by itself).
+func pickerHits(p *picker, x, y, w int, stride ...int) []hit {
 	var out []hit
-	from, n := p.l.Paginator.GetSliceBounds(len(p.rows))
-	for i := from; i < n; i++ {
-		out = append(out, hit{p.rows[i].id, x, y + i - from, w})
+	step := p.stride()
+	if len(stride) > 0 && stride[0] > 0 {
+		step = stride[0]
+	}
+	for i, r := range p.rows { // a pane's list is drawn whole (picker.fitted)
+		out = append(out, hit{r.id, x, y + i*step, w, max(1, step-1)}) // the row and the line under it
 	}
 	return out
 }

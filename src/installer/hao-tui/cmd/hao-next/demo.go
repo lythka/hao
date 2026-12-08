@@ -235,7 +235,7 @@ func (d demo) Release() []engine.Row {
 	r, short := d.release, func(c string) string { return c[:min(9, len(c))] }
 	return []engine.Row{{Label: "Golden Gate", Value: d.data.MacOSName(r.GoldenBuild)}, {Label: "Tahoe", Value: "macOS 26 (" + r.DonorBuild + ")"},
 		{Label: "OCLP", Value: short(r.OCLP)}, {Label: "hao", Value: short(r.HaoPatcher)}, {Label: "hao-runtime", Value: short(r.HaoRuntime)},
-		{Label: "Fixes", Value: fmt.Sprint(len(r.Recipes))}, {Label: "Downloads", Value: fmt.Sprintf("%d files, each pinned by its sha256", len(r.Downloads))}}
+		{Label: "Fixes", Value: fmt.Sprint(len(r.Recipes))}, {Label: "Downloads", Value: fmt.Sprintf("%d files, pinned by sha256", len(r.Downloads))}}
 }
 
 func (d demo) About() string { return engine.About(d.release, d.data) }

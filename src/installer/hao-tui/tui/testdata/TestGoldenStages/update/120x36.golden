@@ -9,19 +9,19 @@
 ▌ Update               │   This release                                                                                 
                        │                                                                                                
                        │   ▌ This release                                                                     v0.0.1    
+                       │     what it is made of, proven on and its notes                                                
+                       │                                                                                                
                        │     Newer release                                                                      none    
+                       │     a release published after this one                                                         
+                       │                                                                                                
                        │     Verify the release                                                                         
+                       │     every file against its sha256, and the signature                                           
+                       │                                                                                                
                        │     Make a report for an issue                                                                 
+                       │     a text file without names or serial numbers                                                
+                       │                                                                                                
                        │     Licences                                                                                   
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │                                                                                                
-                       │   What v0.0.1 is made of                                                                       
-                       │                                                                                                
-                       │   Release   v0.0.1                                                                             
-                       │   macOS     macOS 27.2.1 (26B131)                                                              
-                       │                                                                                                
+                       │     of the software hao is made of                                                             
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
