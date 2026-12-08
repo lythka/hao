@@ -6,7 +6,8 @@
   NetBoot              │   ✓ tested                        812.0 GB free                  hao's own                     
                        │                                                                                                
 ▌ Configure            │                                                                                                
-  Update               │   Settings                                                                                     
+  Update               │                                                                                                
+                       │   Settings                                                                                     
                        │                                                                                                
                        │   ▌ Mac                                                                       MacBookPro9,2    
                        │     Files                                                              ~/Library/Caches/hao    
@@ -16,7 +17,6 @@
                        │                                                                                                
                        │   Make installer, Images and NetBoot start with it, and each can still                         
                        │   choose another.                                                                              
-                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

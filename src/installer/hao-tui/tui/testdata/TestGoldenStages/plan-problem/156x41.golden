@@ -8,6 +8,7 @@
   Configure            │   2 files                          ✓ of 812 GB free                 after the download              ✓ signed                       
   Update               │                                                                                                                                    
                        │                                                                                                                                    
+                       │                                                                                                                                    
                        │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                                 The image for MacBookPro9,2     41.4 GB, to scale    
                        │     Free about 60.0 GB, then check again.                                                                                          
                        │                                                                                   Three quarters is Golden Gate itself. The        
@@ -21,8 +22,7 @@
                        │   ■ Golden Gate    25.6 GB                                                        █████████████████████████████████████████████    
                        │   ■ Tahoe          18.4 GB                                                        █████████████████████████████████████████████    
                        │                                                                                   █████████████████████████████████████████████    
-                       │   2 files, each checked against the release                                       █████████████████████████████████████████████    
-                       │                                                                                    hao-runtime                          3.9 GB     
+                       │   2 files, each checked against the release                                        hao-runtime                          3.9 GB     
                        │                                                                                    Intel frameworks                     7.4 GB     
                        │                                                                                   █████████████████████████████████████████████    
                        │                                                                                    Intel drivers                        3.1 GB     

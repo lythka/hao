@@ -184,46 +184,79 @@ func (r *run) leftPanels(m *UI, on *look, w, h int) ([]string, []place) {
 		}
 		top = l.s.Panel("", "", body, w, 0)
 	case len(get) > 0:
-		z := r.listing(get)
-		room := max(3, h*3/5-2)
-		if h < 14 { // no room for what the chosen one is: the downloads have it all
-			room = h - 2
-		}
-		rows, of := downloadRows(on, z, r.row(get), inner, !inStack && !m.inMenu, true, m.spin.View(), m.clock)
-		if len(rows) > room { // a list with a row between two, where there is room for it
-			rows, of = downloadRows(on, z, r.row(get), inner, !inStack && !m.inMenu, false, m.spin.View(), m.clock)
-		}
-		if len(rows) > room { // the chosen row stays in sight
-			at := max(0, slices.Index(of, r.row(get)))
-			from := max(0, min(at-room/2, len(rows)-room))
-			rows, of = rows[from:from+room], of[from:from+room]
-		}
-		for i, id := range of {
-			if id != "" && (i == 0 || of[i-1] != id) {
-				places = append(places, place{"row:" + id, 0, 1 + i, w})
-			}
-		}
-		top = l.s.Panel("", "", rows, w, 0)
+		top, places = r.downloadsPanel(m, on, get, w, h, 0)
 	}
 	room := h - len(top)
 	if len(top) > 0 {
 		room--
 	}
-	if room < 6 {
-		return top, places
+	downloading := len(get) > 0 && !r.done
+	if downloading && room < 6 && r.listing(get).done { // every download is here: its one row gives way to what is made now
+		top, places, room = nil, nil, h
 	}
-	head, b := r.explain(m, on, get, ks, inStack, inner)
-	lines, cut := b.fit(room - 2 - 2)
-	if cut { // the row that says so, and a blank one over it, are counted; it is not said over nothing
-		if short, _ := b.fit(room - 2 - 2 - 2); len(short) > 0 {
-			lines = append(short, "", on.s.Muted.Render("enter shows all of it"))
+	var lines []string
+	head, b := "", blocks(nil)
+	if room >= 6 {
+		var cut bool
+		head, b = r.explain(m, on, get, ks, inStack, inner)
+		lines, cut = b.fit(room - 2 - 2)
+		if cut { // the row that says so, and a blank one over it, are counted; it is not said over nothing
+			if short, _ := b.fit(room - 2 - 2 - 2); len(short) > 0 {
+				lines = append(short, "", on.s.Muted.Render("enter shows all of it"))
+			}
 		}
+	}
+	switch {
+	case downloading && (room < 6 || len(lines) == 0 && len(b) > 0):
+		// no room for what the chosen one is, and a title over nothing says nothing: the downloads have every row
+		return r.downloadsPanel(m, on, get, w, h, h)
+	case room < 6: // the one panel reaches the band's last row
+		return fitPanel(l.s, top, w, h), places
 	}
 	say := l.s.Panel("", "", append([]string{head, ""}, lines...), w, room)
 	if len(top) > 0 {
 		top = append(top, "")
 	}
 	return append(top, say...), places
+}
+
+// fitPanel is PANEL, drawn W wide, made H rows high: rows of its surface are added before its last one.
+func fitPanel(s style.Styles, panel []string, w, h int) []string {
+	if len(panel) < 2 || len(panel) >= h {
+		return panel
+	}
+	blank := s.Panel("", "", nil, w, 3)[1]
+	out := slices.Clone(panel[:len(panel)-1])
+	for len(out) < h-1 {
+		out = append(out, blank)
+	}
+	return append(out, panel[len(panel)-1])
+}
+
+// downloadsPanel is the downloads' panel W wide in a column of H rows, and where its rows are: as tall as its rows, or
+// TALL rows when that is not 0. The rows are a list with a row between two where every download of the job would fit
+// that way, so the list is set one way from the job's first moment to its last and only folds.
+func (r *run) downloadsPanel(m *UI, on *look, get []entry, w, h, tall int) ([]string, []place) {
+	inStack := r.inStack(get)
+	z := r.listing(get)
+	room := max(3, h*3/5-2)
+	if h < 14 || tall > 0 { // no room for what the chosen one is: the downloads have it all
+		room = h - 2
+	}
+	airy := 1+3*len(get) <= room
+	rows, of := downloadRows(on, z, r.row(get), w-4, !inStack && !m.inMenu, airy, m.spin.View(), m.clock)
+	if len(rows) > room { // the chosen row stays in sight
+		at := max(0, slices.Index(of, r.row(get)))
+		from := max(0, min(at-room/2, len(rows)-room))
+		rows, of = rows[from:from+room], of[from:from+room]
+	}
+	var places []place
+	for i, id := range of {
+		if id != "" && (i == 0 || of[i-1] != id) {
+			places = append(places, place{"row:" + id, 0, 1 + i, w})
+		}
+	}
+	return m.look.s.Panel("", "", rows, w, tall), places
 }
 
 // explain is what the panel says about the chosen thing: a layer of the stack, or a row of the downloads.

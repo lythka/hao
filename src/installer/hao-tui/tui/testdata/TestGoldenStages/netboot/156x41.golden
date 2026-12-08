@@ -6,7 +6,8 @@
 ▌ NetBoot              │   ✓ connected                                 built on the MacBook Pro                   ! not tested on hardware yet              
                        │                                                                                                                                    
   Configure            │                                                                                                                                    
-  Update               │   What it installs                                                            The image for MacBookPro9,2     41.4 GB, to scale    
+  Update               │                                                                                                                                    
+                       │   What it installs                                                            The image for MacBookPro9,2     41.4 GB, to scale    
                        │                                                                                                                                    
                        │   ▌ The installation files                                   built there          Three quarters is Golden Gate itself. The        
                        │     the MacBook Pro builds macOS 27 from them                                     kernel that starts it all is 21 MB.              
@@ -24,8 +25,7 @@
                        │   NetBoot is made for MacBookPro9,2 only.                                          hao-runtime                          3.9 GB     
                        │                                                                                    Intel frameworks                     7.4 GB     
                        │   Wired ports of this Mac                                                         █████████████████████████████████████████████    
-                       │   Ethernet                en7                    ✓ connected                      █████████████████████████████████████████████    
-                       │                                                                                    Intel drivers                        3.1 GB     
+                       │   Ethernet                en7                    ✓ connected                       Intel drivers                        3.1 GB     
                        │                                                                                   ██████████████████████████████████████ ██ ███    
                        │                                                                                   Graphics, kernel and OpenCore          526 MB    
                        │                                                                                    Recovery                             1.5 GB     

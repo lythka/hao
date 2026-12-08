@@ -236,12 +236,19 @@ func (m *UI) makeBands() (o, f, wk, n int) {
 		r = nil
 	}
 	facts, more := len(factsBand(m.look.s, m.lay, m.makeFacts(r))) > 0, m.makeNext(r).there()
+	least := 12
+	if m.lay.right == 0 { // in one column the stack's strip is under the step's panel: the panel keeps its twelve rows
+		least += narrowStack(0) + 1
+	}
+	if _, _, _, n := bandRows(m.lay.h-2, false, facts, more, least); more && n == 0 {
+		least = 12 // not at the action's cost
+	}
 	if m.make.stage == stageMac && r == nil {
-		if o, f, wk, n = bandRows(m.lay.h, true, facts, more, 12); o > 0 {
+		if o, f, wk, n = bandRows(m.lay.h, true, facts, more, least); o > 0 {
 			return o, f, wk, n
 		}
 	}
-	_, f, wk, n = bandRows(m.lay.h-2, false, facts, more, 12) // the rail, and a blank row
+	_, f, wk, n = bandRows(m.lay.h-2, false, facts, more, least) // the rail, and a blank row
 	return 0, f, wk, n
 }
 

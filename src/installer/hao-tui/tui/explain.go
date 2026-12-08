@@ -43,6 +43,17 @@ func (b blocks) fit(h int) (out []string, cut bool) {
 	return out, false
 }
 
+// richest is the one of VS, each a way to say the same with less, that fills most of H rows; the first of equals.
+func richest(h int, vs ...blocks) []string {
+	var best []string
+	for _, v := range vs {
+		if out, _ := v.fit(h); len(out) > len(best) {
+			best = out
+		}
+	}
+	return best
+}
+
 // all is every block.
 func (b blocks) all() []string {
 	out, _ := b.fit(1 << 20)

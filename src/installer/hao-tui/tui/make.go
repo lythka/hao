@@ -634,14 +634,16 @@ func (f *makeFlow) macPanel(m *UI) panelFn {
 			append([]string{s.Muted.Render("Model Identifier")}, para("On the Mac it is for: "+whereModel, inner, s.Base)...),
 			append([]string{s.Muted.Render(sentence(macNote(c)))}, para(sure, inner, s.Base)...),
 		}
+		short := blocks{para(sure, inner, s.Base)} // a panel too low for a group: how sure hao is, without its heading
 		if parts := m.o.Installer.Drivers(cmp.Or(c.Model, f.typed)); len(parts) > 0 {
 			if bad, _ := problems(parts); len(bad) > 0 { // a part without a driver is what is kept where there is little room
 				b = append(blocks{covered(on, parts, inner)}, b...)
+				short = blocks{covered(on, bad, inner)[1:]}
 			} else {
 				b = append(b, covered(on, parts, inner))
 			}
 		}
-		more, _ := b.fit(h - 2 - len(lines) - 1)
+		more := richest(h-2-len(lines)-1, b, short)
 		return m.look.s.Panel("", "", append(append(lines, ""), spaced(more, h-2-len(lines)-1)...), w, h), places
 	}
 }
@@ -715,7 +717,8 @@ func (f *makeFlow) drivePanel(m *UI) panelFn {
 				}
 			}
 		}
-		b := blocks{} // why a drive cannot be used first: where there is little room, that is what is kept
+		b := blocks{}          // why a drive cannot be used first: where there is little room, that is what is kept
+		var less, least blocks // the same with less, for a panel too low for all of it
 		refused := [][]string{{"", s.Muted.Render("Drive"), s.Muted.Render("Name"), s.Muted.Render("Size"), s.Muted.Render("Why")}}
 		for _, d := range f.drives {
 			if d.Refusal != "" {
@@ -726,26 +729,35 @@ func (f *makeFlow) drivePanel(m *UI) panelFn {
 			b = append(b, append([]string{s.Muted.Render("Cannot be used")}, style.Grid(refused, inner, lipgloss.NewStyle().Width(2),
 				s.Base.Width(8), s.Base.PaddingRight(2), s.Base.Align(lipgloss.Right).PaddingRight(3), s.Muted)...))
 		}
-		if f.driveQ != nil && f.drive < len(f.drives) && f.scanErr == nil { // the chosen drive, and what happens to it
+		// what a drive becomes and what follows; with a drive chosen, how much of it the installer takes
+		becomes := [][2]string{{"Becomes", "HAOBOOT: OpenCore and the Recovery"},
+			{"", "HAO: hao and the installation files"}, {"Erased", "only after you type its name"}}
+		this := []string{s.Muted.Render("The drive")}
+		if f.driveQ != nil && f.drive < len(f.drives) && f.scanErr == nil {
 			d := f.drives[f.drive]
-			this := []string{s.Muted.Render("This drive")}
-			if d.Bytes > 0 && f.offer.Minimum > 0 && f.offer.Minimum <= d.Bytes { // how much of it the installer takes
+			this = []string{s.Muted.Render("This drive")}
+			if d.Bytes > 0 && f.offer.Minimum > 0 && f.offer.Minimum <= d.Bytes {
 				this = append(this, gauge(on, inner, float64(f.offer.Minimum)/float64(d.Bytes)),
 					s.Muted.Render("the installer needs ")+s.Title.Render(size(f.offer.Minimum))+s.Muted.Render(" of its ")+s.Title.Render(size(d.Bytes)), "")
 			}
-			b = append(b, append(this, facts(s, [][2]string{{"Drive", d.ID + "  " + d.Media},
-				{"Becomes", "HAOBOOT: OpenCore and the Recovery"},
-				{"", "HAO: hao and the installation files"}, {"Erased", "only after you type its name"}}, inner)...))
+			becomes = append([][2]string{{"Drive", d.ID + "  " + d.Media}}, becomes...)
+		}
+		if f.scanErr == nil && !(f.scanning && len(f.drives) == 0) {
 			var get int64
 			for _, n := range f.offer.Sources {
 				get += n
 			}
-			b = append(b, append([]string{s.Muted.Render("Then")}, facts(s, [][2]string{
+			then := append([]string{s.Muted.Render("Then")}, facts(s, [][2]string{
 				{"Plan", "hao checks this Mac and the drive"},
 				{"Make", size(get) + " downloaded and checked, then the drive is erased and written"},
-				{"Done", "the drive starts " + cmp.Or(f.c.Mac.Model, "the other Mac")}}, inner)...))
+				{"Done", "the drive starts " + cmp.Or(f.c.Mac.Model, "the other Mac")}}, inner)...)
+			// without the bar and the drive's own row, which the question has; then without what follows; then alone
+			bare := facts(s, becomes[len(becomes)-3:], inner)
+			less = append(slices.Clone(b), bare, then)
+			least = blocks{bare}
+			b = append(b, append(this, facts(s, becomes, inner)...), then)
 		}
-		more, _ := b.fit(h - 2 - len(lines) - 1)
+		more := richest(h-2-len(lines)-1, b, less, least)
 		return l.s.Panel("", "", append(append(lines, ""), spaced(more, h-2-len(lines)-1)...), w, h), places
 	}
 }

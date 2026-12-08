@@ -29,7 +29,7 @@ const (
 // between two of them.
 const (
 	openingH = 6
-	factsH   = 4
+	factsH   = 5 // a tile is a panel: a row above its three lines and one below
 	nextH    = 3
 )
 
@@ -337,8 +337,8 @@ func (r choiceRow) Render(w io.Writer, l list.Model, i int, it list.Item) {
 // tile is one fact: its label, its value, a line about it, and that line's mark ("" for none).
 type tile struct{ label, value, status, mark string }
 
-// factsBand is the facts band: TILES of equal width on the grid, four rows each (a quiet label, a bright value, a line
-// with its mark), three or four to the row; in a window without the menu column the first two. It is empty when a value
+// factsBand is the facts band: TILES of equal width on the grid, five rows each (a quiet label, a bright value, a line
+// with its mark, a row of padding above and below as in every panel), three or four to the row; in a window without the menu column the first two. It is empty when a value
 // does not fit whole.
 func factsBand(s style.Styles, l layout, tiles []tile) []string {
 	if len(tiles) == 0 {

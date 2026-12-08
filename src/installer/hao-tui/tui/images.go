@@ -261,9 +261,6 @@ func (p *imagesPage) pick(m *UI, id string) tea.Cmd {
 
 func (p *imagesPage) keys() []key.Binding {
 	out := []key.Binding{dialog.Key("↑↓", "move", "up", "down")}
-	if p.current() != nil {
-		out = append(out, dialog.Key("←→", "list or actions", "left", "right"))
-	}
 	if n := p.next(); n.does != "" {
 		out = append(out, dialog.Key("enter", n.does))
 	}
@@ -317,6 +314,8 @@ func (p *imagesPage) tiles(m *UI) []tile {
 			check = tile{"Checked", "damaged", v.Text, on.Mark(engine.Fail)}
 		}
 		out = append(out, tile{"For", im.Model, im.Release, ""}, check)
+	} else if c := p.mac(m); c.Model != "" { // the Mac a new image is for, until another is chosen
+		out = append(out, tile{"New image for", c.Model, macNote(c), ""})
 	}
 	return out
 }
@@ -398,6 +397,14 @@ func (p *imagesPage) about(m *UI, on *look, w, level int) (lines []string, acts,
 		}
 		if len(macs) > 0 {
 			lines = append(append(lines, "", on.s.Muted.Render("It can be built for")), style.Grid(macs, w, on.s.Title.PaddingRight(2), on.s.Muted)...)
+		}
+		// the one enter starts with: its Mac, the name it would get, and what that Mac gets
+		if c := p.mac(m); c.Model != "" {
+			lines = append(lines, "", on.s.Muted.Render("The next one"))
+			lines = append(lines, labelled(on.s, [][]string{{"Mac", c.Model}, {"Name", m.o.Images.Suggest(p.all, c)}}, w)...)
+			if parts := m.o.Installer.Drivers(c.Model); len(parts) > 0 {
+				lines = append(append(lines, ""), covered(on, parts, w)...)
+			}
 		}
 		return lines, -1, 0
 	}

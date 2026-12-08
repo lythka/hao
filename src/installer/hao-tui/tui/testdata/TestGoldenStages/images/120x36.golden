@@ -6,7 +6,8 @@
   NetBoot              │   ! 1 not connected                                                                            
                        │                                                                                                
   Configure            │                                                                                                
-  Update               │   Images                                                                                  2    
+  Update               │                                                                                                
+                       │   Images                                                                                  2    
                        │                                                                                                
                        │   ▌ one                                                                             39.2 GB    
                        │     gone                                                                      not connected    
@@ -24,7 +25,6 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
                        │   The image for MacBookPro9,2                                                       41.4 GB    
                        │       ███ █ █ █████ █ █████████████ ███████ ████████████████████████████████████████████ ██    
                        │                                                                                                
@@ -33,4 +33,4 @@
                        │                                                                                                
                        │  enter   put on an installer   verify or delete it under the list                              
  ■■■■ hao              │                                                                                                
- ↑↓ move  ←→ list or actions  enter put on an installer                                                          ? keys 
+ ↑↓ move  tab other pane  enter put on an installer                                                              ? keys 

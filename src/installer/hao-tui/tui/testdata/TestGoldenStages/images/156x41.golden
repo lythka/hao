@@ -6,7 +6,8 @@
   NetBoot              │   ! 1 not connected                on the connected drives                                          verify it under the list       
                        │                                                                                                                                    
   Configure            │                                                                                                                                    
-  Update               │   Images                                                               2      The image for MacBookPro9,2     41.4 GB, to scale    
+  Update               │                                                                                                                                    
+                       │   Images                                                               2      The image for MacBookPro9,2     41.4 GB, to scale    
                        │                                                                                                                                    
                        │   ▌ one                                                          39.2 GB          Three quarters is Golden Gate itself. The        
                        │     gone                                                   not connected          kernel that starts it all is 21 MB.              
@@ -24,7 +25,6 @@
                        │     Delete                                                                         hao-runtime                          3.9 GB     
                        │     you type its name first; installers made from it keep working                  Intel frameworks                     7.4 GB     
                        │                                                                                   █████████████████████████████████████████████    
-                       │                                                                                   █████████████████████████████████████████████    
                        │                                                                                    Intel drivers                        3.1 GB     
                        │                                                                                   ██████████████████████████████████████ ██ ███    
                        │                                                                                   Graphics, kernel and OpenCore          526 MB    
@@ -38,4 +38,4 @@
                        │                                                                                                                                    
                        │  enter   put on an installer   verify or delete it under the list                                                                  
  ■■■■ hao              │                                                                                                                                    
- ↑↓ move  ←→ list or actions  enter put on an installer                                                                                              ? keys 
+ ↑↓ move  tab other pane  enter put on an installer                                                                                                  ? keys 

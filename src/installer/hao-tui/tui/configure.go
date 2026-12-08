@@ -292,10 +292,7 @@ func workLeast(l layout, h int, next bool, bare, full int) int {
 // for that, else its strip.
 func under(h, bare, full, natural int) int {
 	if rest := h - natural - 1; rest >= stripH {
-		if rest > stripH {
-			return rest
-		}
-		return 0
+		return rest
 	}
 	need := full
 	if h < full {

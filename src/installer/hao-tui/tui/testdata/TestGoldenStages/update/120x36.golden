@@ -6,14 +6,14 @@
   NetBoot              │   ✓ signed                        verify it below                ✓ this is the newest          
                        │                                                                                                
   Configure            │                                                                                                
-▌ Update               │   This release                                                                                 
+▌ Update               │                                                                                                
+                       │   This release                                                                                 
                        │                                                                                                
                        │   ▌ This release                                                                     v0.0.1    
                        │     Newer release                                                                      none    
                        │     Verify the release                                                                         
                        │     Make a report for an issue                                                                 
                        │     Licences                                                                                   
-                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
