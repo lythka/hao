@@ -1,0 +1,105 @@
+"""Protocol and AIR refusal checks using synthetic modules and the Python container oracle."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+worker, llvm_as = map(Path, sys.argv[1:])
+sys.argv[1:] = []
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'cache/metallib/lib'))
+import mtlb
+from test_mtlb import fixture
+
+BARRIER = '''source_filename = "fixture"
+declare void @air.wg.barrier(i32, i32, i32)
+define void @a() {
+  call void @air.wg.barrier(i32 2, i32 5, i32 1)
+  ret void
+}
+'''
+
+
+class WorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.source = self.root / 'input.metallib'
+        self.out = self.root / 'out'
+        self.out.mkdir()
+
+    def assemble(self, ir):
+        air = subprocess.run([llvm_as, '-opaque-pointers=0', '-o', '-', '-'],
+                             input=ir.encode(), capture_output=True, check=True).stdout
+        self.source.write_bytes(mtlb.splice(fixture(), {'a': air}))
+
+    def invoke(self, **fields):
+        request = dict(source=str(self.source), profile='legacy-sync', out=str(self.out),
+                       library='fixture.metallib', threads=4)
+        request.update(fields)
+        # The child shell assigns descriptor 3 before exec. Keep stdin open until it reports a result.
+        with (self.root / 'events').open('wb') as log:
+            p = subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" >&2', 'run', str(worker)],
+                                 stdin=subprocess.PIPE, stdout=log, stderr=subprocess.PIPE)
+            with p.stdin, p.stderr:
+                p.stdin.write(json.dumps(request).encode() + b'\n')
+                p.stdin.flush()
+                code = p.wait(timeout=20)
+                diagnostics = p.stderr.read()
+        messages = [json.loads(line) for line in (self.root / 'events').read_bytes().splitlines()]
+        self.assertEqual(messages[0]['worker'], 'shader-repair', diagnostics)
+        return code, messages
+
+    def test_shared_module_and_trailer(self):
+        self.assemble(BARRIER)
+        code, msgs = self.invoke()
+        self.assertEqual(code, 0, msgs)
+        self.assertEqual(msgs[-1]['result']['counts']['functions'], 2)
+        path = self.out / 'default.metallib'
+        data = path.read_bytes()
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+        self.assertEqual(msgs[-1]['result']['files'][0]['sha256'], hashlib.sha256(data).hexdigest())
+        lib = mtlb.check(data)
+        self.assertEqual(lib['fns'][0]['hash'], lib['fns'][1]['hash'])
+        self.assertNotEqual(data, self.source.read_bytes())
+        self.assertEqual(data[lib['trailers'][0]['offset']:], b'tail')
+        self.source.write_bytes(data)
+        path.unlink()
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(data, path.read_bytes())
+
+    def test_sync_order_and_escaped_reference(self):
+        for ir in [BARRIER.replace('i32 5, i32 1', 'i32 2, i32 1'),
+                   BARRIER + '@escaped = global void (i32, i32, i32)* @air.wg.barrier\n']:
+            self.assemble(ir)
+            code, msgs = self.invoke()
+            self.assertNotEqual(code, 0)
+            self.assertEqual(msgs[-1]['stop']['facts']['function'], 'a')
+            self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_corruption_and_invalid_requests(self):
+        self.assemble(BARRIER)
+        original = self.source.read_bytes()
+        base = mtlb.parse(original)['hdr'][7]
+        self.source.write_bytes(original[:base] + bytes([original[base] ^ 1]) + original[base+1:])
+        self.assertEqual(self.invoke()[1][-1]['stop']['code'], 'input-differs')
+        for fields in [dict(threads=-1), dict(profile='unknown'), dict(extra=1)]:
+            self.assertEqual(self.invoke(**fields)[1][-1]['stop']['code'], 'bad-request')
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_existing_output(self):
+        self.assemble(BARRIER)
+        existing = self.out / 'default.metallib'
+        existing.write_bytes(b'existing')
+        self.assertEqual(self.invoke()[1][-1]['stop']['code'], 'cannot-write')
+        self.assertEqual(existing.read_bytes(), b'existing')
+        self.assertEqual(list(self.out.iterdir()), [existing])
+
+
+if __name__ == '__main__':
+    unittest.main()
