@@ -180,8 +180,10 @@ int main(void) {
         pid_t pid = fork();
         if (pid == 0) {
             close(3);
-            if (IS("child-away")) setsid(); /* out of the worker's group; standard output is still held */
-            sleep(600);
+            /* Out of the worker's group, standard output still held: the app can see that it is there, and cannot
+             * end it. So this one ends itself soon. */
+            if (IS("child-away")) setsid();
+            sleep(IS("child-away") ? 8 : 600);
             _exit(0);
         }
     }
