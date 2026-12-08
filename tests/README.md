@@ -686,7 +686,7 @@ under `HAO_CPU_FEATURES=0`. `aot/cpu-haswell` uses Rosetta's
 `ROSETTA_ADVERTISE_AVX=1` for a Haswell-class profile: oracle simd/dp under
 it, identical `--cpu=baseline` caches with and without it, and a cache
 needing AVX2 that loads only with it. The installer test keeps only caches
-of the installed libhao within the baseline profile; `tools/aotpayload`
+of the installed libhao within the baseline profile; `tests/tools/aotpayload.sh`
 checks baseline-profile payload creation, installation and cache loading.
 
 The oracle's `known` mode sweeps 1,024 candidate encodings per remaining

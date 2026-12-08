@@ -1,4 +1,5 @@
 #!/bin/bash
+# Float16.description of all 65536 bit patterns: native arm64 vs JIT and --interp.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${OUT:-"$root/build/float16-description"}

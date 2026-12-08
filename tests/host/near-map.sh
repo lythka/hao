@@ -1,4 +1,5 @@
 #!/bin/sh
+# The bounded VM-hole allocator (src/near_map.h): finds a hole in a nearly full rel32 window.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-near-map)}

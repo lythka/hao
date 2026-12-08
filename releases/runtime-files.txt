@@ -922,6 +922,7 @@ tests/tools/test_install.py
 tests/tools/test_install_live.py
 tests/tools/test_install_overlay.py
 tests/tools/test_release.py
+tests/tools/test_repo_rules.py
 tests/tools/test_aot_use.py
 tests/tools/test_swift_keys.py
 tests/tools/test_prepare_components.py

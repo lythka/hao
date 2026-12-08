@@ -1,4 +1,6 @@
 #!/bin/bash
+# A native observer of image loads reads a typed callback record from the main executable, a library opened later
+# and one opened by that library: native arm64 vs hao.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 src="$root/tests/guest/imagewatch.m"

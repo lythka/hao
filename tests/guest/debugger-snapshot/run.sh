@@ -1,4 +1,6 @@
 #!/bin/bash
+# Registers of a cooperating child read over inherited pipes (session.py), as a debugger would see them: the
+# translated program's snapshot equals native arm64's, once and continuously.
 set -eu
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 fixture="$root/tests/guest/debugger-snapshot"

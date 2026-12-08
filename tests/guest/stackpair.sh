@@ -1,4 +1,6 @@
 #!/bin/sh
+# Aligned SP-based LDP: lane order, zero destinations, NZCV and pre/post/offset writeback (131072 cases); native
+# arm64 vs JIT, --interp and AOT.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)

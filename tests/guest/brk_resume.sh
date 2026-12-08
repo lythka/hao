@@ -1,4 +1,6 @@
 #!/bin/bash
+# BRK in guest code: the SIGTRAP handler moves, repeats or steps over the PC through the guest signal context;
+# native arm64 vs JIT and --interp.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 hao=${HAO:-$root/build/hao}

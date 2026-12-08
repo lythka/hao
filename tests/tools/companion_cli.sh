@@ -1,5 +1,6 @@
 #!/bin/sh
-# Plain authored CLI/framework only. No service or GUI activation.
+# tools/hao-companion-launcher: a launcher for a program with a framework companion passes its arguments through
+# and refuses to run when the program was replaced. Plain authored CLI and framework, no service or GUI.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 runtime=${B:-"$root/build"}

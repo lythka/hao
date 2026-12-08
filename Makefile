@@ -78,7 +78,12 @@ FRONT_LD := -Wl,-rpath,@executable_path -Wl,-rpath,$(HAO_LIBDIR)
 FRONT_CFLAGS := $(ARCH) -O2 $(WARN)
 
 .PHONY: image-scan all test check test-guest oracle unit aot forktest jitlocktest bridgetest async-contract-test fuzz fuzz-smoke catalog-gate
+all: ## the shipped configuration in $(B); B=build-ts TEST_SWITCHES=1 for the test scripts
 all: $(B)/libhaocore.a $(B)/libhao.dylib $(B)/hao $(B)/hao-stub $(B)/front/stub.o $(B)/libhao_codeid.a $(B)/libhao_swift_compat.dylib
+
+.PHONY: help
+help: ## this list
+	@grep -hE '^[a-z-]+: ## ' $(MAKEFILE_LIST) | awk -F ': ## ' '{ printf "%-12s %s\n", $$1, $$2 }'
 
 $(MIN_STAMP):
 	@mkdir -p $(B)
@@ -164,6 +169,7 @@ $(B)/oracle-atomic: tests/oracle/atomic16.c $(B)/libhaocore.a $(B)/jit.o $(B)/st
 # optional CPU feature (hao/cpufeat.h): the helper paths those lowerings skip.
 ORACLE_N ?= 200000
 ORACLE_MODES ?= dp simd mem block fma known reserved fmad regfwd
+oracle: ## random instruction records, native arm64 vs hao (ORACLE_MODES, ORACLE_N)
 oracle: $(B)/oracle-native $(B)/oracle-check $(B)/oracle-atomic
 	@fail=0; for m in $(ORACLE_MODES); do \
 	  timeout -s KILL 900 $(B)/oracle-native $(B)/oracle-$$m.bin $(ORACLE_N) 0x$$(date +%s)$$RANDOM $$m || fail=1; \
@@ -191,6 +197,7 @@ $(B)/asan/oracle-check: tests/oracle/check.c tests/oracle/record.h tests/oracle/
 $(B)/asan/oracle-atomic: tests/oracle/atomic16.c $(ASAN_CORE_O)
 	$(CC) $(ASAN_CFLAGS) -o $@ $< $(ASAN_CORE_O) -lpthread && codesign -s - -f $@
 .PHONY: oracle-asan
+oracle-asan: ## the oracle with the translator under ASan and UBSan
 oracle-asan: $(B)/oracle-native $(B)/asan/oracle-check $(B)/asan/oracle-atomic
 	@fail=0; seed=0x$$(date +%s)$$RANDOM; echo "seed $$seed"; for m in $(ORACLE_MODES); do \
 	  timeout -s KILL 900 $(B)/oracle-native $(B)/asan/oracle-$$m.bin $(ORACLE_ASAN_N) $$seed $$m || fail=1; \
@@ -435,6 +442,7 @@ $(B)/test_spawn_shape: tests/spawn-pref/attr-shape.c src/spawn_pref.h $(B)/libha
 spawn-pref-test: all $(B)/test_spawn_shape
 	tests/spawn-pref/check.sh $(abspath $(B))
 
+test: ## quick gate: unit, oracle, AOT and host tests, the x86 encoder
 test: spawn-pref-test companion-test jit-arena-test wx-cow-test stub-follow-test unit oracle aot bridgetest async-contract-test legacy-dyld-test indexed-mulhigh-test forktest jitlocktest ioregtest
 	tools/check_x86.sh
 	python3.14 -I -B tests/host/fork_locks.py
@@ -444,6 +452,7 @@ test: spawn-pref-test companion-test jit-arena-test wx-cow-test stub-follow-test
 # timeout and a private output directory; fails on any failure or on a skip
 # tests/expected-skips.txt does not list. `make check` is the full gate.
 CHECK_J ?= 8
+test-guest: ## every entry of tests/check.list (tests/check.sh --list; a TEST_SWITCHES=1 build)
 test-guest: all $(FUZZERS)
 	B=$(abspath $(B)) J=$(CHECK_J) tests/check.sh
 # The guest scripts exercise test-only switches, so the gate runs them on a
@@ -462,6 +471,7 @@ mapped-aot-test: all
 	OUT=$(abspath $(B))/mapped-cached-access B=$(abspath $(B)) tests/aot/cached_access.sh
 endif
 
+check: ## the gate for a runtime change: test, oracle-asan, then test-guest and mapped-aot-test in $(B)-ts
 check: test
 	$(MAKE) oracle-asan
 	$(MAKE) B=$(B)-ts TEST_SWITCHES=1 test-guest mapped-aot-test
@@ -486,6 +496,7 @@ $(B)/fuzz/fuzz_codesig: tests/fuzz/fuzz_codesig.c src/libval.c $(wildcard includ
 $(B)/fuzz/fuzz_ifunit: tests/fuzz/fuzz_ifunit.c src/ifunit.c src/aot_policy.c src/cpufeat.c include/hao/bridge.h include/hao/aot.h $(B)/fuzz/driver.o
 	$(CC) $(FUZZ_CFLAGS) $(FUZZ_COV) -fsanitize=undefined -fno-sanitize-recover=all -o $@ tests/fuzz/fuzz_ifunit.c src/ifunit.c src/aot_policy.c src/cpufeat.c $(B)/fuzz/driver.o && codesign -s - -f $@
 fuzz: $(FUZZERS)
+fuzz-smoke: ## replay the fuzz seeds, then run each parser fuzzer FUZZ_TIME seconds
 fuzz-smoke: $(FUZZERS)
 	B=$(B) FUZZ_TIME=$(FUZZ_TIME) tests/fuzz/run.sh
 

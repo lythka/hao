@@ -1,4 +1,6 @@
 #!/bin/sh
+# Native variadic functions with a format string after six to eight fixed integer arguments: native arm64 vs JIT,
+# --interp and AOT.
 set -u
 # This fixture exercises the guest/native bridge through its universal helper.
 export HAO_NATIVE_APP_LIBS=1

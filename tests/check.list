@@ -161,6 +161,7 @@ host/chain	300	par	tests/host/chain.sh
 host/commpage	300	par	tests/host/commpage.sh
 host/diagsig	120	par	tests/host/diagsig.sh
 host/contract	60	par	python3.14 -I -B tests/tools/test_contract.py
+host/repo-rules	60	par	python3.14 -I -B tests/tools/test_repo_rules.py
 host/catalog-gate	60	par	python3.14 -I -B tests/tools/test_catalog_gate.py
 host/swift-keys	60	par	python3.14 -I -B tests/tools/test_swift_keys.py
 host/sigpolicy	300	par	tests/host/sigpolicy.sh
@@ -175,6 +176,7 @@ host/svidentity	120	par	tests/host/svidentity.sh
 host/svbigrule	120	par	tests/host/svbigrule.sh
 objc	300	par	tests/objc/run.sh
 tools	300	par	tests/tools/run.sh
+tools/companion-cli	120	par	tests/tools/companion_cli.sh
 tools/release	300	par	python3.14 -B -m unittest discover -s tests/tools -p test_release.py
 translate	300	par	tests/translate/run.sh "$B" "$OUT"
 fuzz-smoke	600	par	make -s B="$B" fuzz-smoke

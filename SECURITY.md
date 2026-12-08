@@ -11,9 +11,9 @@ Only the latest release. hao is a developer preview (0.y.z); fixes ship in the n
 
 ## Scope
 
-In scope: hao-runtime: translation of ARM code, its caches, its kernel extension and the tools that install it, where a program or user gains more than macOS with the protections in docs/security.md turned off would allow.
+In scope: hao-runtime: translation of ARM code, its caches, its kernel extension and the tools that install it, where a program or user gains more than macOS with the protections listed below turned off would allow.
 
 Out of scope:
-- The protections hao turns off on purpose; [docs/security.md](https://github.com/lythka/hao-patcher/blob/main/docs/security.md) lists them.
+- The protections hao turns off on purpose; [hao-patcher's security notes](https://github.com/lythka/hao-patcher/blob/main/docs/security.md) list them.
 - macOS itself: report to [Apple](https://security.apple.com).
 - OpenCore, OpenCore Legacy Patcher and the kexts they ship: report to their projects.

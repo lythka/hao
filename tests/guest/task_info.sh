@@ -1,4 +1,5 @@
 #!/bin/bash
+# task_info flavors whose LP64 result layout hao converts: counts, short buffers and guard words as natively.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(mktemp -d)

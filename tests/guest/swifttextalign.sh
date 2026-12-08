@@ -1,4 +1,6 @@
 #!/bin/sh
+# NSTextAlignment through a native Swift library (Center and Right are 1 and 2 on arm64, 2 and 1 on x86_64):
+# property, parameters and result; native arm64 vs JIT, --interp and AOT.
 set -u
 # This fixture exercises the guest/native bridge through its universal helper.
 export HAO_NATIVE_APP_LIBS=1

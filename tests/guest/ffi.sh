@@ -1,4 +1,6 @@
 #!/bin/sh
+# libffi calls and closures through the system libffi (ffi_control.c): native arm64 vs hao, and the refusals
+# (a data target, a nonlocal exit across a native closure, no closures).
 set -eu
 : "${OUT:?}" "${HAO:?}"
 cc -arch arm64 -Wall -Wextra tests/guest/ffi_control.c -lffi -o "$OUT/ffi-control"

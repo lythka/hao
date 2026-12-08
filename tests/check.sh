@@ -12,6 +12,7 @@
 # named by EXPECTED_SKIPS, if set) has a line "NAME<tab>ERE" whose pattern
 # matches that SKIP line. Exit 1 on any failure, unexpected skip or XPASS.
 #   [B=build] [HAO=B/hao] [J=jobs] [KEEP=1] [CHECK_LIST=file] tests/check.sh [NAME...]
+#   tests/check.sh --list [WORD]   the entries (those that mention WORD) and what each checks
 # Logs and outputs go to a mktemp -d directory, removed when every script
 # passed or skipped as expected (KEEP=1 keeps it); its path is printed last.
 set -u
@@ -68,6 +69,23 @@ if [ "${1:-}" = --one ]; then
     printf '%s\t%s\t%s\t%s\n' "$st" "$name" "$secs" "$why" >"$run/$key.result"
     printf '%-5s %-28s %4ss %s\n' "${st%!}" "$name" "$secs" "$why"
     exit 0
+fi
+
+if [ "${1:-}" = --list ]; then
+    cd "$repo" || exit 2
+    while read -r n t m cmd; do
+        case $n in ''|'#'*) continue ;; esac
+        src=$(printf '%s\n' $cmd | grep -m1 '^tests/')
+        case $cmd in *gapfixture.sh*) src=$(ls tests/guest/gap/"${cmd##* }".* | head -1) ;; esac
+        [ "$m" = par ] && mode= || mode="[$m] "
+        # the first sentence of the comment at the top
+        printf '%-30s %s%s\n' "$n" "$mode" "$(awk '
+            NR == 1 && /^#!/ { next }
+            !/^(#|\/\/|\/\*| \*|""")/ { exit }
+            { sub(/^(# ?|\/\/ ?|\/\*+ ?| \* ?|""")/, ""); s = s (s == "" ? "" : " ") $0 }
+            END { if (match(s, /[.;] |[.;]$/)) s = substr(s, 1, RSTART - 1); print substr(s, 1, 160) }' "${src:-/dev/null}")"
+    done <"${CHECK_LIST:-$here/check.list}" | grep -i -- "${2:-}"
+    exit
 fi
 
 B=$(cd "${B:-$repo/build}" 2>/dev/null && pwd) || { echo "check: no build directory (run make)" >&2; exit 2; }
