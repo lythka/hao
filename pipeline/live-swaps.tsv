@@ -313,3 +313,5 @@ d9efd8411c6e95e0a9b09841803de2f36941d3a0ff5f0dd4444e6653540e6825	/usr/lib/hao/ao
 fbd9db4858c175c64ad4f656542d36f12d425834f6d3548bfb9c4e2a4f872d52	/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64*	recipe golden-gate-shared-cache-install
 e3f783abde8ed7bfd774e120a4d967d389c07566b0989309ff3d31943abb47fc	/usr/lib/hao/aot/7d8ca5b2e66332ca902a5235699daf6c.region	row swift_guest_region_26B131
 7831da34f499ee25f8e59be169748fa5da5b453acda9dbc97675eb78278d17ca	/usr/lib/libmetal-framebuffer.dylib	row metal_framebuffer
+80279ae94844e57fd8bf3e9b4ee6fa7e41a5ffd4aa3c871db5a1723e579756e9	/usr/lib/hao/aot/a38739cc91973c3b8597c6641fdb0f57.region	dropped: temporary copy of a development family's guest region for an installed runtime that does not read /Library/Apple/usr/lib/hao/aot; the region comes from make guest-region
+7c8a150f7fc2dd7d69d23eb24f8d4b1d1275dd9fae474a8d60fc59d2e5edcbb3	/usr/lib/libmetal-framebuffer.dylib	dropped: restoration of the image's own library after a trial of the -O2 build (row metal_framebuffer)
