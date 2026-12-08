@@ -292,20 +292,3 @@ func countPacks(r *engine.Release) int {
 	}
 	return n
 }
-
-// fetchNote names the files read in place: they are not downloaded, and the build reads only the parts it needs.
-func fetchNote(c *Ctx) string {
-	var parts []string
-	for _, d := range engine.Streamed(c.Release) {
-		name := map[int]string{engine.OriginGoldenGate: "the Golden Gate restore image", engine.OriginTahoe: "the macOS Tahoe installer"}[engine.OriginOf(d.Row)]
-		if name == "" {
-			name = d.Name
-		}
-		parts = append(parts, name+" ("+engine.HumanSize(d.Size)+")")
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "That is not macOS: the system is read in place as the build runs, from " + strings.Join(parts, " and ") +
-		", never downloaded whole."
-}

@@ -181,7 +181,6 @@ func TestFilesAndArchivesArePlaced(t *testing.T) {
 	h.file("assets", "runtime", runtime, map[string]any{"format": "file"})
 	h.file("assets", "hao_bootstrap", []byte("x"), map[string]any{"role": "bootstrap"})
 	h.file("assets", "kit", []byte("y"), map[string]any{"role": "builder-kit"})
-	h.release["downloads"] = append(h.release["downloads"].([]any), map[string]any{"row": "ipsw", "stream": true})
 	h.release["made_on_mac"] = []any{map[string]any{"row": "kernel"}, map[string]any{"row": "blob"}}
 	h.release["harvested"] = []any{"icons", map[string]any{"row": "fonts"}}
 	h.classes["runtime"] = map[string]any{"unpack": map[string]any{"strip": 1, "into": "parent"}, "source_sha256": digest(runtime)}
@@ -195,12 +194,11 @@ func TestFilesAndArchivesArePlaced(t *testing.T) {
 	}
 	h.row("common", "shim", hashOf(t, want)+" store/shim\n")
 	h.row("common", "runtime", folderRow(t, map[string]string{"bin/hao": "h"})+" store/rt/payload\n")
-	h.row("common", "ipsw", "- store/ipsw\n")
 	out, err := h.place()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fmt.Sprint(*out); got != "{[blob lib shim runtime] [] [] [ipsw] [kernel icons fonts]}" {
+	if got := fmt.Sprint(*out); got != "{[blob lib shim runtime] [] [] [kernel icons fonts]}" {
 		t.Error(got)
 	}
 	for path, mode := range map[string]fs.FileMode{"in/blob": 0o644, "lib/x.dylib": 0o755, "rt/GENERATE.md": 0o644, "rt/payload/bin/hao": 0o644} {
@@ -651,7 +649,7 @@ func TestARealRelease(t *testing.T) {
 			rep.Phases(2)
 			out, err := All(ctx, rep, top, release, cache)
 			if out != nil {
-				t.Logf("placed %d, kept %d, waiting %v, Apple %v, missing %d", len(out.Placed), len(out.Kept), out.Waiting, out.Apple, len(out.Missing))
+				t.Logf("placed %d, kept %d, waiting %v, missing %d", len(out.Placed), len(out.Kept), out.Waiting, len(out.Missing))
 			}
 			return err
 		})

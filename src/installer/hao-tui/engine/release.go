@@ -78,18 +78,22 @@ type Download struct {
 	URL    string `json:"url"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
-	Stream Truthy `json:"stream"` // read by range from Apple, never downloaded whole
-	Pins   struct {
-		Images map[string]struct {
-			Size int64 `json:"size"`
-		} `json:"images"`
-	} `json:"pins"`
+	// Contains is the one file in this package that is read. It may be kept instead of the package; nil: there is none.
+	Contains *Contained `json:"contains"`
+}
+
+// Contained is a file inside a download, with its own pin.
+type Contained struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 // MadeOnMac is one row the user's Mac makes from Apple's own files.
 type MadeOnMac struct {
 	Row      string `json:"row"`
 	Producer string `json:"producer"`
+	Size     int64  `json:"size"` // the bytes of what is made, for its progress; 0 is not known
 }
 
 // LoadRelease reads release.json at PATH.
@@ -278,32 +282,6 @@ func (d Data) Minutes(r *Release) int {
 		}
 	}
 	return int(total + 0.5)
-}
-
-// Truthy is a JSON value read as Python reads it in a condition: false, null, 0, "" and empty lists are false.
-type Truthy bool
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (t *Truthy) UnmarshalJSON(b []byte) error {
-	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
-		return err
-	}
-	switch x := v.(type) {
-	case nil:
-		*t = false
-	case bool:
-		*t = Truthy(x)
-	case float64:
-		*t = x != 0
-	case string:
-		*t = x != ""
-	case []any:
-		*t = len(x) > 0
-	case map[string]any:
-		*t = len(x) > 0
-	}
-	return nil
 }
 
 // Ref is a recipe's identity in release.json: its digest (contract 3) or, in contract 2 releases such as

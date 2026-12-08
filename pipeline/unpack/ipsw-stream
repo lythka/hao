@@ -1,24 +1,19 @@
 #!/usr/bin/env python3.14
-"""ipsw-stream: make golden_gate_userspace's payload by streaming only the IPSW members it needs, from a file or a URL.
+"""ipsw-stream: make golden_gate_userspace's payload from a local IPSW without unpacking it first.
 
-  ipsw-stream --ipsw PATH|URL --board BOARD --out DIR [--pins FILE | --trust-local] [--ipsw-tool TOOL] [--spool DIR]
-              [--roles ROLE,...]
+  ipsw-stream --ipsw PATH --board BOARD --out DIR [--ipsw-sha256 HEX] [--ipsw-tool TOOL] [--roles ROLE,...]
 
 The same payload as src/host-tools/userspace-payload/userspace-payload (filesystem, os, app and rosetta .dmg plus
-identity.plist, byte for byte; tests/test_ipsw_stream.py and the 1440 run on the real IPSW show it), without the
-download: the IPSW's zip members are read by byte range. An .aea member is first copied whole to a private spool
-folder (--spool, default inside DIR) and checked against its pin; only then does `ipsw fw aea -k` read its first bytes
-for the key and /usr/bin/aea decrypt it. The spool copy is deleted after each image (the largest, the 26B131 System
-image, is 11.3 GB), and no .aea is kept. DIR may be on the USB drive.
+identity.plist, byte for byte; tests/test_ipsw_stream.py), with no second copy of the images: an encrypted (.aea) member
+goes from the zip straight into /usr/bin/aea with the key `ipsw fw aea -k` gets for its first bytes. DIR may be on the
+USB drive.
 
-Integrity, fail closed: --pins FILE (release.json's "ipsw_pins": {"members": {NAME: {size, sha256}}, "images":
-{ROLE: {size, sha256}}}) pins each member read (hashed while it streams, checked at its end) and each image written;
-a member not pinned is not read. On any mismatch or error the image being written is deleted and nothing is left in
-DIR/payload that did not check. --trust-local reads a local IPSW without pins (a maintainer's own copy).
+The caller has checked PATH by its whole sha256 (make-on-mac gives a private copy that is the input row), and checks what
+is made against its row. On any error the images written are deleted: nothing half-made is left in DIR/payload.
 --roles (default filesystem,os,app,rosetta: golden_gate_userspace) picks the images written as DIR/payload/ROLE.dmg;
 "basesystem" is the identity's BaseSystem (the 27.2.1 restore IPSW's 022-22150-178.dmg.aea, row golden_gate_basesystem,
 read by pipeline/unpack/installer-art). identity.plist and userspace.json are written only for the userspace roles.
-With HAO_MIRROR set, a URL is read from the local mirror by the pins' "ipsw_sha256" (ranged.py: mirror).
+With HAO_EVENTS=1 the progress is what was read of the members the images come from, out of their sizes in the zip.
 """
 import argparse
 from datetime import datetime, timezone
@@ -28,20 +23,21 @@ import os
 from pathlib import Path
 import plistlib
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 
 HERE = Path(__file__).resolve().parent
 TOP = HERE.parents[1]
-sys.path.insert(0, str(HERE))
-import ranged  # noqa: E402
 
 UNIT = 'pipeline/unpack/ipsw-stream'
-REVISION = 1
+REVISION = 2
 KEY_PREFIX = 4 << 20          # an AEA's prologue (auth data with the key's URL) is in its first bytes
+BLOCK = 4 << 20
 MAKE = runpy.run_path(str(TOP / 'src/host-tools/userspace-payload/userspace-payload'))   # one identity choice, one tool check
 ROLES = MAKE['ROLES']
 EXTRA_ROLES = {'basesystem': 'BaseSystem'}      # BuildManifest key: the Recovery's BaseSystem image
@@ -52,96 +48,88 @@ class Refused(Exception):
     pass
 
 
-PROGRESS_TOTAL = 0
-PROGRESS_DONE = 0
+class Progress:
+    """What was read of the members, out of TOTAL bytes; printed at most once a second, and at the end."""
+    def __init__(self, total):
+        self.total, self.done, self.last = total, 0, 0
+
+    def add(self, n):
+        self.done += n
+        now = time.monotonic()
+        if os.environ.get('HAO_EVENTS') == '1' and (now - self.last >= 1 or self.done == self.total):
+            print('@hao ' + json.dumps(dict(ev='progress', done=self.done, total=self.total, unit='bytes')), flush=True)
+            self.last = now
 
 
-def progress(done, total, state):
-    global PROGRESS_DONE
-    PROGRESS_DONE += max(0, done - state[1])
-    state[1] = done
-    now = time.monotonic()
-    if os.environ.get('HAO_EVENTS') == '1' and (now - state[0] >= 1 or done == total):
-        print('@hao ' + json.dumps(dict(ev='progress', done=PROGRESS_DONE if PROGRESS_TOTAL else done,
-                                          total=PROGRESS_TOTAL or total, unit='bytes')), flush=True)
-        state[0] = now
+def blocks(member, progress):
+    """MEMBER's bytes in blocks, counted; the zip's own CRC-32 is checked at the end."""
+    while b := member.read(BLOCK):
+        yield b
+        progress.add(len(b))
 
 
-def write_image(stream, dest, pin, role):
-    """Copy STREAM to DEST, hashing; DEST is removed unless its size and sha256 equal PIN (when given)."""
+def write_image(source, dest):
+    """Write the blocks of SOURCE to DEST, a new file, hashing them; DEST is removed on any error."""
     h, n = hashlib.sha256(), 0
-    state = [0, 0]
     try:
         with open(dest, 'xb') as o:
-            for b in iter(lambda: stream.read(8 << 20), b''):
+            for b in source:
                 o.write(b); h.update(b); n += len(b)
-                if pin:
-                    progress(n, pin['size'], state)
-        if pin is not None and (n != pin['size'] or h.hexdigest() != pin['sha256']):
-            raise ranged.PinError('image %s: got %d bytes, sha256 %s; pinned %d, %s' % (
-                role, n, h.hexdigest(), pin['size'], pin['sha256']))
     except BaseException:
         dest.unlink(missing_ok=True)
         raise
     return dict(sha256=h.hexdigest(), size=n)
 
 
-def spool(z, pins, member, dest):
-    """MEMBER copied to DEST, a new file; its pin is checked at its end, before anything else reads DEST."""
-    done, state = 0, [0, 0]
-    total = z.getinfo(member).file_size
-    try:
-        with pins.open(z, member) as s, open(dest, 'xb') as o:
-            for b in iter(lambda: s.read(8 << 20), b''):
-                o.write(b)
-                done += len(b)
-                progress(done, total, state)
-    except BaseException:
-        dest.unlink(missing_ok=True)
-        raise
+def decrypt(tool, z, member, dest, role, scratch, progress):
+    prefix = Path(scratch) / ('%s.prefix.aea' % role)
+    with z.open(member) as s:
+        prefix.write_bytes(s.read(KEY_PREFIX))
+    r = subprocess.run([tool, 'fw', 'aea', '-k', str(prefix)], capture_output=True, text=True)
+    prefix.unlink()
+    key = r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else ''
+    if not key.startswith('base64:'):
+        raise Refused('no decryption key for %s: %s' % (member, (r.stderr or r.stdout).strip()[:300]))
+    failed = []
+    with z.open(member) as s, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(['/usr/bin/aea', 'decrypt', '-key-value', key], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=err)
 
-
-def decrypt(tool, z, pins, member, dest, pin, role, spool_dir):
-    aea = Path(spool_dir) / ('%s.aea' % role)
-    spool(z, pins, member, aea)
-    try:
-        prefix = Path(spool_dir) / ('%s.prefix.aea' % role)
-        with open(aea, 'rb') as f:
-            prefix.write_bytes(f.read(KEY_PREFIX))
-        r = subprocess.run([tool, 'fw', 'aea', '-k', str(prefix)], capture_output=True, text=True)
-        prefix.unlink()
-        key = r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else ''
-        if not key.startswith('base64:'):
-            raise Refused('no decryption key for %s: %s' % (member, (r.stderr or r.stdout).strip()[:300]))
-        with open(aea, 'rb') as f, tempfile.TemporaryFile() as err:
-            p = subprocess.Popen(['/usr/bin/aea', 'decrypt', '-key-value', key], stdin=f, stdout=subprocess.PIPE,
-                                 stderr=err)
+        def feed():
             try:
-                rec = write_image(p.stdout, dest, pin, role)
-            finally:
-                p.stdout.close()
-                rc = p.wait()
-            err.seek(0)
-            msg = err.read().decode(errors='replace').strip()
-        if rc:
-            dest.unlink(missing_ok=True)
-            raise Refused('aea decrypt %s failed (%d): %s' % (member, rc, msg[:300]))
-        return rec
-    finally:
-        aea.unlink(missing_ok=True)
+                with p.stdin:
+                    for b in blocks(s, progress):
+                        p.stdin.write(b)
+            except BrokenPipeError:             # aea ended: its exit status says why
+                pass
+            except Exception as x:              # reported below, after aea ended
+                failed.append(x)
+        feeder = threading.Thread(target=feed)
+        feeder.start()
+        try:
+            rec = write_image(iter(lambda: p.stdout.read(BLOCK), b''), dest)
+        except BaseException:
+            p.kill()
+            raise
+        finally:
+            p.stdout.close()
+            rc = p.wait()
+            feeder.join()
+        err.seek(0)
+        msg = err.read().decode(errors='replace').strip()
+    if rc or failed:
+        dest.unlink(missing_ok=True)
+        raise Refused('aea decrypt %s failed (%d): %s' % (member, rc, '; '.join([msg[:300]] + [str(x) for x in failed])))
+    return rec
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--ipsw', required=True, help='the IPSW: a path or an http(s) URL')
+    ap.add_argument('--ipsw', type=Path, required=True, help='the IPSW, a local file the caller has checked')
+    ap.add_argument('--ipsw-sha256', help='its sha256, which the caller has checked: for the record')
     ap.add_argument('--board', required=True)
     ap.add_argument('--out', type=Path, required=True)
-    g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument('--pins', type=Path, help='JSON: {"members": {...}, "images": {...}} (release.json ipsw_pins)')
-    g.add_argument('--trust-local', action='store_true', help='a local IPSW, read without pins')
     ap.add_argument('--ipsw-tool', type=Path, help='ipsw %s: its release archive or the program' % MAKE['IPSW_VERSION'])
-    ap.add_argument('--spool', type=Path,
-                    help='where an .aea member is checked before it is decrypted (default: inside --out)')
     ap.add_argument('--roles', default=','.join(ROLES),
                     help='the images to write, comma separated (default %s; also: %s)' % (
                         ','.join(ROLES), ','.join(EXTRA_ROLES)))
@@ -152,78 +140,57 @@ def main():
             raise SystemExit('ipsw-stream: --roles: %r is not one of %s (once each)' % (role, ', '.join(ALL_ROLES)))
         roles[role] = ALL_ROLES[role]
     userspace = list(roles) == list(ROLES)
-    if a.trust_local and a.ipsw.startswith(('http://', 'https://')):
-        raise SystemExit('ipsw-stream: a URL is read only with --pins')
-    pin_doc = json.loads(a.pins.read_text()) if a.pins else {}
-    pins = ranged.Pins(pin_doc.get('members') if a.pins else None, 'IPSW member')
-    image_pins = pin_doc.get('images', {}) if a.pins else {}
+    if not a.ipsw.is_file():
+        raise SystemExit('ipsw-stream: no file %s' % a.ipsw)
     a.out.mkdir(mode=0o755, parents=True)
     payload = a.out / 'payload'
     payload.mkdir(mode=0o755)
     scratch = Path(tempfile.mkdtemp(prefix='ipsw-stream-'))
-    spool_dir = Path(tempfile.mkdtemp(prefix='.spool-', dir=a.spool or a.out))
     sys.path.insert(0, str(TOP / 'pipeline'))
     import source_commit
-    tool, tool_version = MAKE['ipsw_tool'](a.ipsw_tool, TOP, scratch / 'ipsw-tool')
-    try:
-        src = ranged.open_source(a.ipsw, pin_doc.get('ipsw_sha256'))
-    except OSError as x:
-        subprocess.run(['rm', '-rf', str(scratch)])
-        raise SystemExit('ipsw-stream: %s' % x)
     record = dict(unit=UNIT, revision=REVISION, date=datetime.now(timezone.utc).isoformat(),
-                  commit=source_commit.commit(TOP), dirty=source_commit.dirty(TOP), ipsw=a.ipsw, board=a.board,
-                  pinned=bool(a.pins), dependencies={'ipsw': tool_version}, components={}, status='building')
+                  commit=source_commit.commit(TOP), dirty=source_commit.dirty(TOP), ipsw=str(a.ipsw), board=a.board,
+                  components={}, status='building')
 
     def save():
         (a.out / 'build.json').write_text(json.dumps(record, indent=2) + '\n')
 
-    save()
     try:
-        z = zipfile.ZipFile(src.reader())
-        raw = pins.read(z, 'BuildManifest.plist')
-        manifest = plistlib.loads(raw)
-        identity = MAKE['select_identity'](manifest, a.board)
-        global PROGRESS_TOTAL, PROGRESS_DONE
-        PROGRESS_DONE = 0
-        PROGRESS_TOTAL = sum(image_pins.get(role, {}).get('size', 0) +
-                             (z.getinfo(identity['Manifest'][key]['Info']['Path']).file_size
-                              if identity['Manifest'][key]['Info']['Path'].endswith('.aea') else 0)
-                             for role, key in roles.items())
-        record['build'], record['version'] = manifest['ProductBuildVersion'], manifest['ProductVersion']
+        tool, tool_version = MAKE['ipsw_tool'](a.ipsw_tool, TOP, scratch / 'ipsw-tool')
+        record['dependencies'] = {'ipsw': tool_version}
+        save()
+        with zipfile.ZipFile(a.ipsw) as z:
+            manifest = plistlib.loads(z.read('BuildManifest.plist'))
+            identity = MAKE['select_identity'](manifest, a.board)
+            names = {role: identity['Manifest'][key]['Info']['Path'] for role, key in roles.items()}
+            progress = Progress(sum(z.getinfo(name).file_size for name in names.values()))
+            record['build'], record['version'] = manifest['ProductBuildVersion'], manifest['ProductVersion']
+            if userspace:
+                (payload / 'identity.plist').write_bytes(plistlib.dumps(identity))
+            for role, name in names.items():
+                dest = payload / ('%s.dmg' % role)
+                print('Writing %s: %s' % (role, name), flush=True)
+                if name.endswith('.aea'):
+                    rec = decrypt(tool, z, name, dest, role, scratch, progress)
+                else:
+                    with z.open(name) as s:
+                        rec = write_image(blocks(s, progress), dest)
+                record['components'][role] = dict(member=name, **rec)
+                save()
         if userspace:
-            (payload / 'identity.plist').write_bytes(plistlib.dumps(identity))
-        for role, key in roles.items():
-            name = identity['Manifest'][key]['Info']['Path']
-            dest = payload / ('%s.dmg' % role)
-            print('Streaming %s: %s' % (role, name), flush=True)
-            pin = image_pins.get(role)
-            if a.pins and pin is None:
-                raise ranged.PinError('image %s is not pinned by the release' % role)
-            if name.endswith('.aea'):
-                rec = decrypt(tool, z, pins, name, dest, pin, role, spool_dir)
-            else:
-                with pins.open(z, name) as s:
-                    rec = write_image(s, dest, pin, role)
-            record['components'][role] = dict(member=name, **rec)
-            record['fetched_bytes'] = src.fetched
-            save()
-        meta = {k: record[k] for k in ('unit', 'revision', 'commit', 'build', 'version', 'board', 'components')}
-        meta['ipsw_sha256'] = (pin_doc.get('ipsw_sha256') if a.pins else None)
-        meta['source'] = 'streamed members (%s)' % ('pinned' if a.pins else 'local, unpinned')
-        if userspace:
+            meta = {k: record[k] for k in ('unit', 'revision', 'commit', 'build', 'version', 'board', 'components')}
+            meta['ipsw_sha256'] = a.ipsw_sha256
             (payload / 'userspace.json').write_text(json.dumps(meta, indent=2) + '\n')
         record['status'] = 'complete'
-        print('%s ready: %s (%.1f GB read from the IPSW)' % ('Userspace images' if userspace else ', '.join(roles),
-                                                             payload, src.fetched / 1e9), flush=True)
-    except (ranged.PinError, Refused, OSError, ValueError, KeyError, zipfile.BadZipFile) as x:
+        print('%s ready: %s' % ('Userspace images' if userspace else ', '.join(roles), payload), flush=True)
+    except (Refused, OSError, ValueError, KeyError, zipfile.BadZipFile) as x:
         record['status'], record['error'] = 'failed', str(x)
-        for f in payload.iterdir():           # fail closed: nothing that did not check is left
+        for f in payload.iterdir():           # fail closed: nothing half-made is left
             f.unlink()
-        save()
         raise SystemExit('ipsw-stream: %s' % x)
     finally:
         save()
-        subprocess.run(['rm', '-rf', str(scratch), str(spool_dir)])
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 if __name__ == '__main__':

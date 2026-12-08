@@ -248,9 +248,9 @@ func (r *Release) overview(c *Ctx, w int) []string {
 	if w < 100 {
 		out := Panel(c, "Release", "", left, w, 0)
 		out = append(out, "")
-		return append(out, Panel(c, "Downloaded before the build", "", OriginBar(p, engine.OriginBytes(rel), w-4, r.grow.Pos, "", fetchNote(c))[1:], w, 0)...)
+		return append(out, Panel(c, "Downloaded before the build", "", OriginBar(p, engine.OriginBytes(rel), w-4, r.grow.Pos, "", "")[1:], w, 0)...)
 	}
-	right := OriginBar(p, engine.OriginBytes(rel), ws[1]-4, r.grow.Pos, "", fetchNote(c))[1:]
+	right := OriginBar(p, engine.OriginBytes(rel), ws[1]-4, r.grow.Pos, "", "")[1:]
 	if n := len(rel.Unvalidated); n > 0 {
 		right = append(right, "", glyph(ps, engine.Warn)+ps.Base.Render(fmt.Sprintf(" %d parts are not yet proven on hardware", n)), ps.Muted.Render("  the Notes tab lists them"))
 	}

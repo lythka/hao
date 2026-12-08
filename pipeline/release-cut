@@ -7,7 +7,7 @@
         the release.json of release VERSION (docs/versioning.md): the version is the release's only name (its tag
         on hao-patcher and its file names); the macOS build is the "golden_build" field. Contents: downloads (url,
         size, sha256), our assets (file, url, size, sha256, producing commit, format), the rows made on the user's
-        Mac (producer, Apple input rows), harvested rows, pending rows, recipe revisions and packs, and
+        Mac (producer, Apple input rows, size), harvested rows, pending rows, recipe revisions and packs, and
         "unvalidated": every recipe not yet validated (or status experiment). The cut does not refuse those: a
         release's proof is its recorded hardware walkthrough (docs/releases/VERSION.md), not a recipe flag.
         "hao_runtime" is the hao-runtime commit and "hao_runtime_archives" its payload archives (file, size, sha256,
@@ -81,7 +81,6 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
-import zipfile
 
 TOP = Path(__file__).resolve().parents[1]
 # Repositories a reader can see: an asset's producing commit is cited only from these. Anything else (a predecessor
@@ -726,9 +725,7 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
     runtime_rows = {'hao-runtime':'hao_runtime', 'hao-runtime-fold':'hao_runtime_fold',
                     'hao-runtime-fold-catalog':'hao_runtime_fold_catalog'}
     selected_runtime = next((runtime_rows[name] for _, name, _ in plan if name in runtime_rows), 'hao_runtime')
-    all_rows = list(release_rows(assembly))
-    rows = dict(all_rows)
-    for row, hit in all_rows:
+    for row, hit in release_rows(assembly):
         entry = data.get(row)
         if entry is None:
             problems.append('%s: not in pipeline/release-classes.json' % row)
@@ -780,8 +777,10 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
             if bad:
                 problems.append(bad)
                 continue
-            made.append({'row': row, 'producer': entry['producer'], 'inputs': entry.get('inputs', []),
-                         'reason': entry['reason']})
+            item = {'row': row, 'producer': entry['producer'], 'inputs': entry.get('inputs', []), 'reason': entry['reason']}
+            if hit and os.path.exists(hit[1][1]):
+                item['size'] = made_size(hit, row)
+            made.append(item)
         elif kind == 'pending':
             pending.append({'row': row, 'content': entry.get('content'), 'reason': entry['reason']})
             problems.append('%s: pending (%s)' % (row, entry['reason']))
@@ -790,14 +789,9 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
             if problem:
                 problems.append(problem)
                 continue
-            path = hit[1][1]
-            if entry.get('stream'):
-                # read by byte range on the user's Mac, never downloaded whole: each member it can read is pinned
-                try:
-                    item['stream'], item['pins'] = entry['stream'], stream_pins(entry['stream'], path, hit[1][0], rows)
-                except (OSError, ValueError, KeyError, SystemExit) as x:
-                    problems.append('%s: its member pins could not be made: %s' % (row, x))
-                    continue
+            if stage and item.get('contains') and (bad := contained(hit[1][1], item['contains'])):   # a real cut
+                problems.append('%s: %s' % (row, bad))
+                continue
             downloads.append(item)
         elif kind == 'ours':
             record, detail = classify(row, hit)
@@ -1124,46 +1118,46 @@ def download_item(row, hit, entry):
         return None, '%s: the download is not here to size (%s)' % (row, path)
     if not origin_holds(entry, hit[1][0]):
         return None, '%s: its url holds sha256 %s, not the row\'s %s' % (row, entry['sha256'], hit[1][0])
-    return {'row': row, 'name': entry['name'], 'url': entry['url'], 'size': os.path.getsize(path),
-            'sha256': hit[1][0], 'reason': entry['reason']}, None
+    item = {'row': row, 'name': entry['name'], 'url': entry['url'], 'size': os.path.getsize(path),
+            'sha256': hit[1][0], 'reason': entry['reason']}
+    if entry.get('contains'):
+        item['contains'] = entry['contains']
+    return item, None
 
 
-def stream_pins(kind, path, digest, rows):
-    """The pins of a download read by byte range (release-classes "stream"), cached in store/cache/pins/DIGEST.json:
-    ipsw: every zip member's size and sha256, the images golden_gate_userspace decodes from them (its payload's
-    userspace.json) and golden_gate_basesystem's image when the release has that row; installer: the package TOC's sha256 and every asset zip member's size and sha256."""
-    sys.path.insert(0, str(TOP / 'pipeline' / 'unpack'))
-    import ranged, inplace
-    cache = TOP / 'store' / 'cache' / 'pins' / (digest + '.json')
-    if cache.is_file():
-        pins = json.loads(cache.read_text())
-    else:
-        if kind == 'ipsw':
-            z = zipfile.ZipFile(path)
-            pins = {'members': ranged.pins_for(z, [n for n in z.namelist() if not n.endswith('/')], 'IPSW member')}
-        elif kind == 'installer':
-            src = ranged.open_source(path)
-            _, z = inplace.open_zip(src)
-            pins = {'toc_sha256': hashlib.sha256(inplace.xar_toc(src)[2]).hexdigest(),
-                    'members': ranged.pins_for(z, [n for n in z.namelist() if not n.endswith('/')],
-                                               'installer member')}
-        else:
-            raise ValueError('unknown stream kind %r' % kind)
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(pins, indent=1, sort_keys=True) + '\n')
-    if kind == 'ipsw':
-        hit = rows.get('golden_gate_userspace')
-        if not hit:
-            raise ValueError('no golden_gate_userspace row to pin the decoded images by')
-        meta = json.loads((Path(hit[1][1]) / 'userspace.json').read_text())
-        pins = dict(pins, ipsw_sha256=digest, images={role: {'size': c['size'], 'sha256': c['sha256']}
-                                                      for role, c in meta['components'].items()})
-        # the BaseSystem ipsw-stream --roles basesystem decodes for make-on-mac (the installer art): the row beside
-        # golden_gate_userspace's, whether or not this profile reads it, so every profile pins the IPSW alike
-        base = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))['rows'](str(hit[0])).get('golden_gate_basesystem')
-        if base and base[0] != '-' and os.path.isfile(TOP / base[1]):
-            pins['images']['basesystem'] = {'size': os.path.getsize(TOP / base[1]), 'sha256': base[0]}
-    return pins
+def contained(path, want):
+    """Why the package at PATH does not hold the file WANT ({name, sha256, size}: a download's "contains"), or None. The
+    Mac that makes the installer keeps that file and deletes the package, so it is checked here, read out of the package
+    without unpacking it (25 s for SharedSupport.dmg)."""
+    h, n = hashlib.sha256(), 0
+    with subprocess.Popen(['/usr/bin/tar', '-xOf', str(path), want['name']], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as p:
+        while block := p.stdout.read(1 << 22):
+            h.update(block)
+            n += len(block)
+    if p.returncode:
+        return 'it holds no %s' % want['name']
+    if (n, h.hexdigest()) != (want['size'], want['sha256']):
+        return 'its %s is %d bytes, sha256 %s; the class says %d, %s' % (want['name'], n, h.hexdigest(), want['size'],
+                                                                        want['sha256'])
+    return None
+
+
+def made_size(hit, row):
+    """The bytes of a made row's files that its sha256 covers: the space plan and the progress of the Mac that makes it
+    read it. What a file holds is checked by the row's sha256, never by this."""
+    lock = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))
+    path, skip = hit[1][1], lock['without'](str(hit[0]), row) if hit[0] is not None else ()
+    if not os.path.isdir(path):
+        return os.path.getsize(path)
+    total = 0
+    for d, _, files in os.walk(path):
+        for f in files:
+            p = os.path.join(d, f)
+            rel = os.path.relpath(p, path)
+            if not os.path.islink(p) and not any(rel == w or rel.startswith(w.rstrip('/') + '/') for w in skip):
+                total += os.path.getsize(p)
+    return total
 
 
 def public_provenance(row, repo, commit, notes):

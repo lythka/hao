@@ -524,8 +524,6 @@ def download_view(c, acquire, origin_of=lambda row: ''):
                 t.end(None)
             elif k == 'reused':
                 c.item('%s %s' % (label(name), c.paint('dim', 'already downloaded, sha256')), ok=True)
-            elif k == 'streamed':
-                c.item('%s %s' % (label(name), c.paint('dim', 'read in parts as it is used')), ok=True)
             elif k == 'mirror-failed':
                 t = live.pop(name, None)
                 if t:

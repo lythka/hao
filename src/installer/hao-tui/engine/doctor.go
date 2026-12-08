@@ -166,9 +166,7 @@ func PlanSpace(r *Release, cache, top string) (SpacePlan, bool) {
 	p.FetchFiles, p.FetchBytes = Missing(r, cache)
 	var kept float64
 	for _, x := range r.Downloads {
-		if !bool(x.Stream) {
-			kept += float64(x.Size) / gb
-		}
+		kept += float64(x.Size) / gb
 	}
 	for _, a := range r.Assets {
 		kept += float64(a.Size) / gb
