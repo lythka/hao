@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -828,5 +829,50 @@ func TestSecurityStatementAsRows(t *testing.T) {
 	}
 	if got := ansi.Strip(strings.Join(security(l, statement, 70), "\n")); !strings.Contains(got, "Secure Boot is off") {
 		t.Errorf("another statement is not whole:\n%s", got)
+	}
+}
+
+// The stack reads three ways on Plan: by size, by order, and how hao install lays the image down, one step at a time.
+func TestTheStackReadsThreeWays(t *testing.T) {
+	a := start(t, newFake())
+	a.send(tea.WindowSizeMsg{Width: 156, Height: 41})
+	a.toPlan()
+	a.wants("41.4 GB", "to scale", "Programs, apps and data", "v by order")
+	a.press("v")
+	a.wants("files", "v build it")
+	a.press("v")
+	a.wants("How hao install lays it down on the MacBook Pro", "Layer 1 of 10", "An empty disk")
+	a.press("right")
+	a.wants("Layer 2 of 10", "Golden Gate's System")
+	for range 10 {
+		a.press("right")
+	}
+	a.wants("Sealed", "sealed")
+	a.press("v")
+	a.wants("to scale")
+	a.press("esc") // another step: its own view again
+	a.until("read", func() bool { return !a.m.make.scanning })
+	a.wants("to scale")
+}
+
+// The runtime's parts are chosen with the right arrow, and the chosen way of running code is shown as its strip.
+func TestTheRuntimesPartsAndItsStrip(t *testing.T) {
+	a := start(t, newFake())
+	a.send(tea.WindowSizeMsg{Width: 214, Height: 47})
+	task := a.f.Make(Choices{}, work.Target{})
+	a.m.Show(task, moments(task.Plan)["37"])
+	a.press("right") // to the stack
+	ks := a.m.run.bricks()
+	a.m.run.toLayer(slices.IndexFunc(ks, func(k brick) bool { return k.ID == work.LayerRuntime }))
+	a.press("right") // its parts
+	words, _ := a.m.run.image().words(work.LayerRuntime)
+	a.wants("hao-runtime", "Translated ahead", "ARM64", "x86_64", words.Parts[0].Note)
+	a.press("down")
+	if a.m.run.stack.way != "jit" {
+		t.Errorf("the strip shows %q", a.m.run.stack.way)
+	}
+	a.press("left")
+	if a.m.run.part != -1 || a.shows("ARM64") {
+		t.Error("left does not leave the parts")
 	}
 }

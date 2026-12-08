@@ -8,16 +8,16 @@
                        │   2 files, each checked           ✓ of 812 GB free                after the download              stable                           
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │   What is downloaded                                         44 GB      The image for MacBookPro9,2           41.4 GB, to scale    
-                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTT                                                                 
-                       │                                                                             Three quarters is Golden Gate itself. The kernel       
-                       │   ■ Golden Gate    25.6 GB                                                  that starts it all is 21 MB.                           
-                       │   ■ Tahoe          18.4 GB                                                                                                         
-                       │                                                                              First-start caches                         1.2 GB     
-                       │   ! Reduced security                                                         Programs, apps and data                   23.8 GB     
-                       │   It is not as secure as macOS on a supported Mac. Secure Boot              ███████████████████████████████████████████████████    
-                       │   is off. Install it only on a Mac that holds nothing you need              ███████████████████████████████████████████████████    
-                       │   to protect.                                                               ███████████████████████████████████████████████████    
+                       │   ! Reduced security                                                    The image for MacBookPro9,2           41.4 GB, to scale    
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot                                                                     
+                       │   is off. Install it only on a Mac that holds nothing you need              Three quarters is Golden Gate itself. The kernel       
+                       │   to protect.                                                               that starts it all is 21 MB.                           
+                       │                                                                                                                                    
+                       │   What is downloaded                                         44 GB           First-start caches                         1.2 GB     
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTT           Programs, apps and data                   23.8 GB     
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │   ■ Golden Gate    25.6 GB                                                  ███████████████████████████████████████████████████    
+                       │   ■ Tahoe          18.4 GB                                                  ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    

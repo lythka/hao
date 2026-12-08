@@ -29,8 +29,8 @@
                        │                                                                                                
                        │                                                                                                
                        │   The image for MacBookPro9,2                                                                  
-                       │       ▒▒▒▒▒▒▒ ███████ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒ ██▒▒▒▒ ██████ ██████                     
+                       │       ▒▒▒▒▒▒▒▒▒ █████████ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒▒ ▒▒▒▒▒▒▒▒ ███▒▒▒▒▒ ████████ ████████    
                        │       ✗ Intel drivers  failed                                                                  
- v0.0.1                │        ✓ USB drive                                                 erased                      
+ v0.0.1                │        ✓ USB drive                                                                  erased     
  stable                │                                                                                                
  enter try again  •  c copy  •  v by size  •  l log  •  tab next pane  •  ? keys                                        

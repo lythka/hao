@@ -11,16 +11,16 @@
                        │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                           The image for MacBookPro9,2           41.4 GB, to scale    
                        │     Free about 60.0 GB, then check again.                                                                                          
                        │                                                                             Three quarters is Golden Gate itself. The kernel       
-                       │   What is downloaded                                         44 GB          that starts it all is 21 MB.                           
-                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTT                                                                 
-                       │                                                                              First-start caches                         1.2 GB     
-                       │   ■ Golden Gate    25.6 GB                                                   Programs, apps and data                   23.8 GB     
-                       │   ■ Tahoe          18.4 GB                                                  ███████████████████████████████████████████████████    
+                       │   ! Reduced security                                                        that starts it all is 21 MB.                           
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot                                                                     
+                       │   is off. Install it only on a Mac that holds nothing you need               First-start caches                         1.2 GB     
+                       │   to protect.                                                                Programs, apps and data                   23.8 GB     
                        │                                                                             ███████████████████████████████████████████████████    
-                       │   ! Reduced security                                                        ███████████████████████████████████████████████████    
-                       │   It is not as secure as macOS on a supported Mac. Secure Boot              ███████████████████████████████████████████████████    
-                       │   is off. Install it only on a Mac that holds nothing you need              ███████████████████████████████████████████████████    
-                       │   to protect.                                                               ███████████████████████████████████████████████████    
+                       │   What is downloaded                                         44 GB          ███████████████████████████████████████████████████    
+                       │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTT          ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │   ■ Golden Gate    25.6 GB                                                  ███████████████████████████████████████████████████    
+                       │   ■ Tahoe          18.4 GB                                                  ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                              hao-runtime                                3.9 GB     

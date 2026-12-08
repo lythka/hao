@@ -847,12 +847,7 @@ func (f *makeFlow) planText(m *UI, w int) []string {
 		out = append(out, facts(s, [][2]string{{"Image", f.c.Image.Name}}, w)...)
 		out = append(out, "")
 	}
-	if b.Files > 0 {
-		out = append(out, spread(s.Title.Render("What is downloaded"), s.Title.Render(size(b.Download)), w))
-		out = append(out, bySource(on, f.offer.Sources, w)...)
-		out = append(out, "")
-	}
-	out = append(out, security(on, b.Statement, w)...)
+	out = append(out, security(on, b.Statement, w)...) // what it costs first: the risk, then the release, then the bytes
 	for _, c := range warn {
 		version, isTest := strings.CutSuffix(c.Detail, " is a test release")
 		if !isTest {
@@ -860,6 +855,10 @@ func (f *makeFlow) planText(m *UI, w int) []string {
 			continue
 		}
 		out = append(out, "", s.Mark(engine.Warn)+s.Muted.Render(" Test release  ")+s.Title.Render(version))
+	}
+	if b.Files > 0 {
+		out = append(out, "", spread(s.Title.Render("What is downloaded"), s.Title.Render(size(b.Download)), w))
+		out = append(out, bySource(on, f.offer.Sources, w)...)
 	}
 	return out
 }

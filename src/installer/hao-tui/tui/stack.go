@@ -177,14 +177,12 @@ type hit struct{ i, x, y, w int }
 
 const (
 	railW     = 4  // the rail, a space, the cursor and a space
-	maxStackW = 72 // wider than this, the stack does not read as one thing
 	maxBricks = 40 // rows: taller than this, the window gets the rest
 	smallMB   = 500
 )
 
 // render draws the stack in W by H cells.
 func (s *stack) render(l *look, sc scene, w, h int) ([]string, []hit) {
-	w = min(w, maxStackW)
 	if sc.im == nil || len(sc.ks) == 0 || w < 30 || h < 3 {
 		return nil, nil
 	}
@@ -301,7 +299,7 @@ func (s *stack) sizedRows(l *look, sc scene, w, h int) ([]string, []hit, bool) {
 		marks = 2
 	}
 	const sizeW = 7
-	nameW := 0
+	nameW := ansi.StringWidth(words.Band) // the small ones' name on one row where there is room
 	for _, k := range sc.ks {
 		nameW = max(nameW, ansi.StringWidth(im.short(k.Layer)))
 	}

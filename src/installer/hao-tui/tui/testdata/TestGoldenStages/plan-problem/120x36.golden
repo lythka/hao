@@ -11,23 +11,23 @@
                        │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                                                  
                        │     Free about 60.0 GB, then check again.                                                      
                        │                                                                                                
+                       │   ! Reduced security                                                                           
+                       │   It is not as secure as macOS on a supported Mac. Secure Boot is off. Install it only on a    
+                       │   Mac that holds nothing you need to protect.                                                  
+                       │                                                                                                
                        │   What is downloaded                                                                  44 GB    
                        │   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT    
                        │                                                                                                
                        │   ■ Golden Gate    25.6 GB                                                                     
                        │   ■ Tahoe          18.4 GB                                                                     
                        │                                                                                                
-                       │   ! Reduced security                                                                           
-                       │   It is not as secure as macOS on a supported Mac. Secure Boot is off. Install it only on a    
-                       │   Mac that holds nothing you need to protect.                                                  
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │                                                                                                
-                       │   The image for MacBookPro9,2                                      41.4 GB                     
-                       │       ██ █ █ ████ █ ██████████ █████ ██████████████████████████████████ ██                     
+                       │   The image for MacBookPro9,2                                                       41.4 GB    
+                       │       ███ █ █ █████ █ █████████████ ███████ ████████████████████████████████████████████ ██    
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
