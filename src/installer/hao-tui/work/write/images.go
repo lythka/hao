@@ -166,14 +166,14 @@ func (im *Images) Flush(ctx context.Context) error {
 }
 
 // LinkFrom makes ROWPATH, the row's path in the store, a link to the images, which is how the parts made from them and the
-// kit's staging find them. Only a link of an earlier run is replaced.
+// kit's staging find them. Only links of an earlier run are replaced: this one, or the folder above it, which make-on-mac
+// links to the drive it wrote to.
 func (im *Images) LinkFrom(rowPath string) error {
-	if info, err := os.Lstat(rowPath); err == nil {
-		if info.Mode()&fs.ModeSymlink == 0 {
-			return fmt.Errorf("%s is there already", rowPath)
-		}
-		if err := os.Remove(rowPath); err != nil {
-			return err
+	for _, p := range []string{filepath.Dir(rowPath), rowPath} {
+		if info, err := os.Lstat(p); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(rowPath), 0o755); err != nil {

@@ -85,6 +85,11 @@ func (d *Drive) writeKit(ctx context.Context, rep *work.Report, k Kit) error {
 	if err != nil {
 		return fmt.Errorf("%s holds no installation files (no kit.json): %w", k.Staged, err)
 	}
+	for _, r := range k.Rows { // before anything is written: a kit staged without the links has its own copy of the images
+		if !slices.ContainsFunc(staged.entries, func(e entry) bool { return e.isLink() && path.Base(e.name) == r.Name }) {
+			return fmt.Errorf("the installation files do not use %s from the drive", r.Name)
+		}
+	}
 	hao, err := d.openHao(ctx, k.Hao)
 	if err != nil {
 		return err
@@ -100,11 +105,6 @@ func (d *Drive) writeKit(ctx context.Context, rep *work.Report, k Kit) error {
 	}
 	if err := v.root.RemoveAll(buildDir); err != nil {
 		return err
-	}
-	for _, r := range k.Rows {
-		if !slices.ContainsFunc(d.rows, func(p placedRow) bool { return p.row.Name == r.Name }) {
-			return fmt.Errorf("the installation files do not use %s from the drive", r.Name)
-		}
 	}
 	rec := k.Record
 	if filepath.IsAbs(rec.Assembly) { // composed outside hao: carried with it. A path of this Mac never reaches the drive.

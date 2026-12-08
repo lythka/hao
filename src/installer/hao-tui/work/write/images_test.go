@@ -99,6 +99,14 @@ func TestImagesAreWrittenOnceToTheirPlace(t *testing.T) {
 			before := inode(t, filepath.Join(im.Dir, "filesystem.dmg"))
 			must(t, im.LinkFrom(f.path("store/userspace/payload")))
 			must(t, im.LinkFrom(f.path("store/userspace/payload"))) // again, for the next drive
+			must(t, os.Symlink(f.path("old drive"), f.path("store/linked")))
+			must(t, im.LinkFrom(f.path("store/linked/payload")))
+			if got := get[string](t)(os.Readlink(f.path("store/linked/payload"))); got != im.Dir || there(f.path("old drive")) {
+				t.Errorf("the row leads to %s", got)
+			}
+			if im.LinkFrom(f.write("store/real/payload", "x")) == nil {
+				t.Error("a row that is there was replaced")
+			}
 			places := stageLinks(t, f, im.Dir)
 			k := f.kitOf()
 			k.Rows = []Row{rowOf(t, f)}
