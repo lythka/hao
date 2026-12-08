@@ -3,9 +3,10 @@
                        │ ✓ Mac ━━━━━━ ✓ Drive ━━━━━━ ✓ Plan ━━━━━━ ✓ Make ━━━━━━ ✓ Done                                                                     
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
-  NetBoot              │   Installer                                  Took                                       Release                                    
-                       │   ready                                      10 min                                     v0.0.1                                     
-                       │   ✓ read back and checked                    from the first download                    stable                                     
+  NetBoot              │   Installer                               Took                                    Release                                          
+                       │   ready                                   10 min                                  v0.0.1                                           
+                       │   ✓ read back and checked                 from the first download                 stable                                           
+                       │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │   Next                                                                  The image for MacBookPro9,2           41.4 GB, to scale    
@@ -22,14 +23,13 @@
                        │                                                                             ███████████████████████████████████████████████████    
                        │   Caches a Mac otherwise makes for itself in its first minutes.             ███████████████████████████████████████████████████    
                        │   They are made on a running MacBook Pro and put in the image.              ███████████████████████████████████████████████████    
-                       │                                                                             ███████████████████████████████████████████████████    
-                       │   From      hao                                                              ✓ hao-runtime                              3.9 GB     
-                       │   Icons     1.07 GB                                                          ○ Intel frameworks                         7.4 GB     
-                       │   Shaders   114 MB, for the HD 4000 only                                    ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒    
-                       │   Fonts     18 MB                                                            ✓ Intel drivers                            3.1 GB     
-                       │                                                                             ████████████████████████████████████████████ ██ ███    
-                       │   A new account gets its share of them before its apps start.                 Graphics, kernel and OpenCore              526 MB    
-                       │                                                                              ✓ Recovery                                 1.5 GB     
+                       │                                                                              ✓ hao-runtime                              3.9 GB     
+                       │   From      hao                                                              ○ Intel frameworks                         7.4 GB     
+                       │   Icons     1.07 GB                                                         ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒    
+                       │   Shaders   114 MB, for the HD 4000 only                                     ✓ Intel drivers                            3.1 GB     
+                       │   Fonts     18 MB                                                           ████████████████████████████████████████████ ██ ███    
+                       │                                                                               Graphics, kernel and OpenCore              526 MB    
+                       │   A new account gets its share of them before its apps start.                ✓ Recovery                                 1.5 GB     
                        │                                                                              MacBook Pro, 13-inch, Mid 2012                        
                        │                                                                                                                                    
                        │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    

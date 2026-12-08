@@ -8,16 +8,16 @@
                        │   ✓ tested                                       ! it is erased                                
                        │                                                                                                
                        │                                                                                                
+                       │                                                                                                
                        │   ┃ Which USB drive?                                                                           
                        │   ┃ > disk4  SanDisk Ultra  62 GB                                                              
                        │                                                                                                
                        │   Cannot be used                                                                               
-                       │   ✗ disk3   Disk Image  100 GB                      a disk image, not a drive                  
-                       │   ✗ disk6   Small Stick  16 GB                      16 GB, needs 60 GB                         
+                       │     Drive   Name                                          Size   Why                           
+                       │   ✗ disk3   Disk Image                                  100 GB   a disk image, not a drive     
+                       │   ✗ disk6   Small Stick                                  16 GB   16 GB, needs 60 GB            
                        │                                                                                                
-                       │   Becomes   HAOBOOT: OpenCore and the Recovery                                                 
-                       │             HAO: hao and the installation files                                                
-                       │   Erased    only after you type its name                                                       
+                       │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                

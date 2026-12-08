@@ -3,9 +3,10 @@
                        │ ▌ Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                                                     
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
-  NetBoot              │   This Mac                                   Release                                    For                                        
-                       │   macOS 27.2                                 v0.0.1                                     MacBookPro9,2                              
-                       │   Apple silicon · 812 GB free                stable                                     ✓ tested                                   
+  NetBoot              │   This Mac                                Release                                 For                                              
+                       │   macOS 27.2                              v0.0.1                                  MacBookPro9,2                                    
+                       │   Apple silicon · 812 GB free             stable                                  ✓ tested                                         
+                       │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │   ┃ Which Mac will run macOS 27?                                        The image for MacBookPro9,2           41.4 GB, to scale    
@@ -16,12 +17,16 @@
                        │   On the Mac it is for: Apple menu, About This Mac, More Info,               First-start caches                         1.2 GB     
                        │   System Report.                                                             Programs, apps and data                   23.8 GB     
                        │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
                        │   Tested                                                                    ███████████████████████████████████████████████████    
                        │   hao was installed and started on this model, and its parts                ███████████████████████████████████████████████████    
                        │   were checked.                                                             ███████████████████████████████████████████████████    
-                       │                                                                              hao-runtime                                3.9 GB     
-                       │                                                                              Intel frameworks                           7.4 GB     
-                       │                                                                              Intel drivers                              3.1 GB     
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │                                                                             ███████████████████████████████████████████████████    
+                       │   What this Mac gets                                                         hao-runtime                                3.9 GB     
+                       │   ✓ Graphics    Intel Ivy Bridge                                             Intel frameworks                           7.4 GB     
+                       │   ✓ Wi-Fi       drivers in the release                                      ███████████████████████████████████████████████████    
+                       │   ✗ Audio       not supported                                                Intel drivers                              3.1 GB     
                        │                                                                             ████████████████████████████████████████████ ██ ███    
                        │                                                                             Graphics, kernel and OpenCore                526 MB    
                        │                                                                              Recovery                                   1.5 GB     
@@ -29,11 +34,6 @@
                        │                                                                             GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhhh    
                        │                                                                             ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe                 
                        │                                                                             ■ 310 MB OCLP   ■ 5.3 GB hao                           
-                       │                                                                                                                                    
-                       │                                                                         Drivers for this Mac                                       
-                       │                                                                         ✓ Graphics    Intel Ivy Bridge                             
-                       │                                                                         ✓ Wi-Fi                                                    
-                       │                                                                         ✗ Audio       not supported                                
                        │                                                                                                                                    
                        │                                                                                                                                    
  v0.0.1                │  enter   choose this Mac                                                                                                           

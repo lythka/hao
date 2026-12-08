@@ -3,9 +3,10 @@
                        │ ✓ Mac  MacBookPro9,2 ━━━━━━ ▌ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                                      
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
-  NetBoot              │   For                                        Drive                                      Release                                    
-                       │   MacBookPro9,2                              at least 60 GB                             v0.0.1                                     
-                       │   ✓ tested                                   ! it is erased                             stable                                     
+  NetBoot              │   For                                     Drive                                   Release                                          
+                       │   MacBookPro9,2                           at least 60 GB                          v0.0.1                                           
+                       │   ✓ tested                                ! it is erased                          stable                                           
+                       │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │   Which USB drive?                                                      The image for MacBookPro9,2           41.4 GB, to scale    
@@ -13,9 +14,9 @@
                        │                                                                             Three quarters is Golden Gate itself. The kernel       
                        │   Plug one in, then press r.                                                that starts it all is 21 MB.                           
                        │                                                                                                                                    
-                       │   Becomes   HAOBOOT: OpenCore and the Recovery                               First-start caches                         1.2 GB     
-                       │             HAO: hao and the installation files                              Programs, apps and data                   23.8 GB     
-                       │   Erased    only after you type its name                                    ███████████████████████████████████████████████████    
+                       │                                                                              First-start caches                         1.2 GB     
+                       │                                                                              Programs, apps and data                   23.8 GB     
+                       │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
@@ -25,7 +26,6 @@
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                              hao-runtime                                3.9 GB     
-                       │                                                                             ███████████████████████████████████████████████████    
                        │                                                                              Intel frameworks                           7.4 GB     
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    

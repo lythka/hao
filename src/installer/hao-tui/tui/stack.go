@@ -230,6 +230,32 @@ func toned(l *look, t style.Tones, text string, w, made, here int, bold bool) st
 		at(t.OnGhost, t.Ghost).Render(ansi.Cut(text, here, w))
 }
 
+// snap moves the front AT of a fill out of the middle of a word of TEXT to the nearer edge of that word, so a name is read
+// in one ink: the fill may end between words, never inside one.
+func snap(text string, at int) int {
+	r := []rune(text)
+	if at <= 0 || at >= len(r) || r[at-1] == ' ' || r[at] == ' ' {
+		return at
+	}
+	from, to := at, at
+	for from > 0 && r[from-1] != ' ' {
+		from--
+	}
+	for to < len(r) && r[to] != ' ' {
+		to++
+	}
+	if at-from <= to-at {
+		return from
+	}
+	return to
+}
+
+// snapped are a brick's fronts moved out of the words of TEXT.
+func snapped(text string, made, here int) (int, int) {
+	made, here = snap(text, made), snap(text, here)
+	return min(made, here), here
+}
+
 // tonesOf are the tones of each source on this look.
 func tonesOf(l *look) map[work.Source]style.Tones {
 	out := map[work.Source]style.Tones{}
@@ -463,16 +489,21 @@ func (s *stack) sizedRows(l *look, sc scene, w, h int) ([]string, []hit, bool) {
 			label = 0
 		}
 		hits = append(hits, hit{i, railW, len(out) + label, bw})
+		label0 := ""
+		if inside { // its name and size on its first row; its fill ends between their words
+			mark := ""
+			if marks > 0 {
+				mark = ansi.Strip(brickMark(l, k, ansi.Strip(sc.spin))) + " "
+			}
+			sz := size(int64(float64(k.mb*1_000_000) * count))
+			label0 = " " + mark + im.short(k.Layer)
+			label0 += strings.Repeat(" ", max(1, bw-ansi.StringWidth(label0)-ansi.StringWidth(sz)-1)) + sz
+			made, here = snapped(label0, made, here)
+		}
 		for r := range rows {
 			text := ""
-			if inside && r == 0 { // its name and size on its first row
-				mark := ""
-				if marks > 0 {
-					mark = ansi.Strip(brickMark(l, k, ansi.Strip(sc.spin))) + " "
-				}
-				sz := size(int64(float64(k.mb*1_000_000) * count))
-				text = " " + mark + im.short(k.Layer)
-				text += strings.Repeat(" ", max(1, bw-ansi.StringWidth(text)-ansi.StringWidth(sz)-1)) + sz
+			if r == 0 {
+				text = label0
 			}
 			row := cursor(i == sc.at && r == label) + toned(l, tones[k.Source], text, bw, made, here, i == sc.at)
 			if !inside && r == label {
@@ -692,6 +723,9 @@ func (s *stack) orderRows(l *look, sc scene, w, h int) ([]string, []hit, bool) {
 			text += ansi.Strip(brickMark(l, k, ansi.Strip(sc.spin))) + " "
 		}
 		text += im.short(k.Layer)
+		if sc.v != byBuild {
+			made, have = snapped(text, made, have)
+		}
 		rail := st.Separator.Render(g.VRule)
 		if i == railRow {
 			rail = ink(l, origin(l, int(k.Source))).Bold(true).Render("●")

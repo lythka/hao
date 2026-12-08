@@ -563,15 +563,7 @@ func stackPanel(l *look, st *stack, sc scene, foot []string, w, h int) ([]string
 func (f *makeFlow) compose(m *UI, h int) ([]string, []place) {
 	l, w := &m.look, m.lay.w
 	sc := f.scene(m)
-	right := func(w, h int) ([]string, []place) {
-		var foot []string
-		if f.stage == stageMac {
-			if parts := m.o.Installer.Drivers(sc.im.Model); len(parts) > 0 {
-				foot = append([]string{""}, covered(surface(l), parts, w-4)...)
-			}
-		}
-		return stackPanel(l, &f.anim, sc, foot, w, h)
-	}
+	right := func(w, h int) ([]string, []place) { return stackPanel(l, &f.anim, sc, nil, w, h) }
 	facts := f.facts(m)
 	// go is the next band's action: a click on it is enter.
 	withGo := func(rows []string, places []place, next []string) ([]string, []place) {
@@ -642,13 +634,17 @@ func (f *makeFlow) facts(m *UI) []tile {
 	return append(out, release)
 }
 
-// covered are the parts of a Mac and whether the release has drivers for them.
+// covered are the parts of a Mac and whether the release has drivers for them: what the Mac gets.
 func covered(l *look, parts []engine.Check, w int) []string {
 	var out [][]string
 	for _, c := range parts {
-		out = append(out, []string{l.s.Mark(c.State), c.Name, c.Detail})
+		detail := c.Detail
+		if detail == "" && c.State == engine.OK {
+			detail = "drivers in the release"
+		}
+		out = append(out, []string{l.s.Mark(c.State), c.Name, detail})
 	}
-	return append([]string{l.s.Muted.Render("Drivers for this Mac")}, style.Grid(out, w, lipgloss.NewStyle().Width(2), l.s.Base.Width(12), l.s.Muted)...)
+	return append([]string{l.s.Muted.Render("What this Mac gets")}, style.Grid(out, w, lipgloss.NewStyle().Width(2), l.s.Base.Width(12), l.s.Muted)...)
 }
 
 // surface is the look on a panel.
@@ -661,23 +657,54 @@ func surface(l *look) *look {
 // whereModel is where a Mac says what it is.
 const whereModel = "Apple menu, About This Mac, More Info, System Report."
 
-// macPanel is the first question, how to find a Mac's model, and what tested means.
+// macPanel is the first question; how to find a Mac's model; how sure hao is of the chosen one; and what it gets: the parts
+// of it the release has drivers for.
 func (f *makeFlow) macPanel(m *UI) panelFn {
 	return func(w, h int) ([]string, []place) {
 		on := surface(&m.look)
-		inner := w - 4
+		s, inner := on.s, w-4
 		lines := strings.Split(f.macQ.View(), "\n")
 		var places []place
 		for i := range f.macs {
 			places = append(places, place{"option:" + itoa(i), 2, 1 + 1 + i, inner})
 		}
+		c := f.macs[f.mac]
+		sure := "hao was installed and started on this model, and its parts were checked."
+		if c.Kind != "model" {
+			sure = sentence(c.Note) + "."
+		}
 		b := blocks{
-			append([]string{on.s.Muted.Render("Model Identifier")}, para("On the Mac it is for: "+whereModel, inner, on.s.Base)...),
-			append([]string{on.s.Muted.Render("Tested")}, para("hao was installed and started on this model, and its parts were checked.", inner, on.s.Base)...),
+			append([]string{s.Muted.Render("Model Identifier")}, para("On the Mac it is for: "+whereModel, inner, s.Base)...),
+			append([]string{s.Muted.Render(sentence(macNote(c)))}, para(sure, inner, s.Base)...),
+		}
+		if parts := m.o.Installer.Drivers(cmp.Or(c.Model, f.typed)); len(parts) > 0 {
+			b = append(b, covered(on, parts, inner))
 		}
 		more, _ := b.fit(h - 2 - len(lines) - 1)
-		return m.look.s.Panel("", "", append(append(lines, ""), more...), w, h), places
+		return m.look.s.Panel("", "", append(append(lines, ""), spaced(more, h-2-len(lines)-1)...), w, h), places
 	}
+}
+
+// spaced gives the groups of LINES (blank rows between them) one more blank row each while they fit in H rows: a panel
+// uses its height as a list does, with room between groups, not empty rows at its foot.
+func spaced(lines []string, h int) []string {
+	gaps := 0
+	for _, l := range lines {
+		if l == "" {
+			gaps++
+		}
+	}
+	if gaps == 0 || len(lines)+gaps > h*3/4 {
+		return lines
+	}
+	var out []string
+	for _, l := range lines {
+		out = append(out, l)
+		if l == "" {
+			out = append(out, "")
+		}
+	}
+	return out
 }
 
 // driveWords are a drive's name and size: "SanDisk Ultra  62 GB".
@@ -727,20 +754,25 @@ func (f *makeFlow) drivePanel(m *UI) panelFn {
 				}
 			}
 		}
-		var refused [][]string
+		b := blocks{} // why a drive cannot be used first: where there is little room, that is what is kept
+		refused := [][]string{{"", s.Muted.Render("Drive"), s.Muted.Render("Name"), s.Muted.Render("Size"), s.Muted.Render("Why")}}
 		for _, d := range f.drives {
 			if d.Refusal != "" {
-				refused = append(refused, []string{s.Mark(engine.Fail), d.ID, driveWords(d), refusal(d, f.offer.Minimum)})
+				refused = append(refused, []string{s.Mark(engine.Fail), d.ID, d.Media, size(d.Bytes), refusal(d, f.offer.Minimum)})
 			}
 		}
-		b := blocks{}
-		if len(refused) > 0 {
-			b = append(b, append([]string{s.Muted.Render("Cannot be used")}, style.Grid(refused, inner, lipgloss.NewStyle().Width(2), s.Base.Width(8), s.Base.PaddingRight(3), s.Muted)...))
+		if len(refused) > 1 {
+			b = append(b, append([]string{s.Muted.Render("Cannot be used")}, style.Grid(refused, inner, lipgloss.NewStyle().Width(2),
+				s.Base.Width(8), s.Base.PaddingRight(2), s.Base.Align(lipgloss.Right).PaddingRight(3), s.Muted)...))
 		}
-		b = append(b, facts(s, [][2]string{{"Becomes", "HAOBOOT: OpenCore and the Recovery"}, {"", "HAO: hao and the installation files"},
-			{"Erased", "only after you type its name"}}, inner))
+		if f.driveQ != nil && f.drive < len(f.drives) && f.scanErr == nil { // the chosen drive, and what happens to it
+			d := f.drives[f.drive]
+			b = append(b, append([]string{s.Muted.Render("This drive")}, facts(s, [][2]string{{"Drive", d.ID + "  " + d.Media},
+				{"Size", size(d.Bytes) + ", needs " + size(f.offer.Minimum)}, {"Becomes", "HAOBOOT: OpenCore and the Recovery"},
+				{"", "HAO: hao and the installation files"}, {"Erased", "only after you type its name"}}, inner)...))
+		}
 		more, _ := b.fit(h - 2 - len(lines) - 1)
-		return l.s.Panel("", "", append(append(lines, ""), more...), w, h), places
+		return l.s.Panel("", "", append(append(lines, ""), spaced(more, h-2-len(lines)-1)...), w, h), places
 	}
 }
 
@@ -889,7 +921,11 @@ func bySource(l *look, b [5]int64, w int) []string {
 		rows = append(rows, ink(l, origin(l, i)).Render(g.Swatch)+" "+s.Base.Render(cell(g, engine.OriginNames[i], 14, false))+s.Title.Render(cell(g, size(b[i]), 8, true)))
 	}
 	if t := b[engine.OriginTools]; t > 0 {
-		rows = append(rows, "  "+s.Muted.Render(cell(g, "Tools", 14, false))+s.Muted.Render(cell(g, size(t), 8, true))+s.Muted.Render("  used on this Mac, no part of macOS"))
+		row := "  " + s.Muted.Render(cell(g, "Tools", 14, false)) + s.Muted.Render(cell(g, size(t), 8, true))
+		if remark := "  not part of macOS"; ansiWidth(row)+len(remark) <= w { // a remark that does not fit is left out, not cut
+			row += s.Muted.Render(remark)
+		}
+		rows = append(rows, row)
 	}
 	return append([]string{bar.String(), ""}, rows...)
 }

@@ -12,7 +12,7 @@ import (
 type tile struct{ label, value, status, mark string }
 
 const (
-	factsRows = 4 // a tile: its label, value and line under a row of padding
+	factsRows = 5 // a tile: its label, value and line, a row of padding above and below
 	gridGap   = 2 // between the twelve columns
 )
 
@@ -36,6 +36,13 @@ func tilesRow(l *look, tiles []tile, w int) []string {
 		return nil
 	}
 	widths := spreadEven(w, len(tiles), gridGap)
+	if spans := 12 / len(tiles); 12%len(tiles) == 0 && w >= pairFrom { // on the twelve columns, as the panels under them
+		cols := make([]int, len(tiles))
+		for i := range cols {
+			cols[i] = spans
+		}
+		widths = cols12(w, cols...)
+	}
 	var blocks [][]string
 	on := surface(l)
 	for i, t := range tiles {

@@ -8,12 +8,14 @@
                        │   Apple silicon · 812 GB free                    stable                                        
                        │                                                                                                
                        │                                                                                                
+                       │                                                                                                
                        │   ┃ Which Mac will run macOS 27?                                                               
                        │   ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2                                          
                        │   ┃   Another Intel Mac, by its Model Identifier                                               
                        │                                                                                                
                        │   Model Identifier                                                                             
                        │   On the Mac it is for: Apple menu, About This Mac, More Info, System Report.                  
+                       │                                                                                                
                        │                                                                                                
                        │   Tested                                                                                       
                        │   hao was installed and started on this model, and its parts were checked.                     
@@ -23,13 +25,11 @@
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   The image for MacBookPro9,2                                                       41.4 GB    
+                       │       ███ █ █ █████ █ █████████████ ███████ ████████████████████████████████████████████ ██    
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
-                       │   Drivers for this Mac                                                                         
-                       │   ✓ Graphics    Intel Ivy Bridge                                                               
-                       │   ✓ Wi-Fi                                                                                      
-                       │   ✗ Audio       not supported                                                                  
                        │                                                                                                
  v0.0.1                │  enter   choose this Mac                                                                       
  stable                │ Next: the USB drive.                                                                           

@@ -3,9 +3,10 @@
                        │ ✓ Mac  MacBookPro9,2 ━━━━━━ ✓ Drive  disk4 ━━━━━━ ▌ Plan ────── ○ Make ────── ○ Done                                               
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
-  NetBoot              │   Download                        Space                           Time                            Release                          
-                       │   44 GB                           72 GB                           25 min                          v0.0.1                           
-                       │   2 files, each checked           ✓ of 812 GB free                after the download              stable                           
+  NetBoot              │   Download                      Space                         Time                          Release                                
+                       │   44 GB                         72 GB                         25 min                        v0.0.1                                 
+                       │   2 files, each checked         ✓ of 812 GB free              after the download            stable                                 
+                       │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │   ! Reduced security                                                    The image for MacBookPro9,2           41.4 GB, to scale    
@@ -18,7 +19,6 @@
                        │                                                                             ███████████████████████████████████████████████████    
                        │   ■ Golden Gate    25.6 GB                                                  ███████████████████████████████████████████████████    
                        │   ■ Tahoe          18.4 GB                                                  ███████████████████████████████████████████████████    
-                       │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
                        │                                                                             ███████████████████████████████████████████████████    
