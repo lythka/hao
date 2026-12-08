@@ -97,7 +97,9 @@ the first of `/Library/Apple/usr/lib/hao/aot` (live updates; readable inside
 App Sandbox and `system.sb` profiles), `/private/var/db/hao` and the image's
 `/usr/lib/hao/aot` that holds a valid one for the loaded cache. With
 `HAO_VERBOSE=1` the process names the file it admitted (path, device, inode,
-size) and each earlier candidate it could not read. No per-application metadata file is read; the earlier `UUID.swmd`
+size) and each earlier candidate it could not read; a refused entry names the
+check that refused it (`swmd region: entry refused: ...`) and, for a record
+whose key does not fit, the record, its family and its constructor. No per-application metadata file is read; the earlier `UUID.swmd`
 companions are retired, and the installer removes any it finds.
 
 `include/hao/swmd_region.h` defines the region, `include/hao/swmd_graph.h` an

@@ -5,6 +5,7 @@
 #include "swmd_pack.h"
 #include "swmd_class.h"
 #include "hao/swmd_region.h"
+#include <dlfcn.h>
 #include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -293,11 +294,23 @@ static unsigned graph_record_shape(graph_placement *p, unsigned i, uintptr_t con
 {
     const hao_swmd_graph_object *o=&p->view.objects[i];
     hao_swmd_pack_layout layout;bool packed=false;
+    const char *why=NULL;
     if (o->family==HAO_SWMD_GENERIC &&
         !graph_generic_shape(o,constructor,p->view.header->features&HAO_SWMD_GRAPH_CLASSES,&packed,&layout))
+        why="its key does not fit its constructor's generic signature";
+    else if (packed ? !hao_swmd_pack_key_matches(&layout,&p->view,i,p->kind_of) : !hao_swmd_pack_free(&p->view,i,p->kind_of))
+        why=packed?"its pack arguments are not the region's pack records of the signature's shape"
+                  :"a pack argument where its signature has none";
+    if (why) {
+        if (hao_verbose) {
+            Dl_info info;
+            const char *name=constructor && dladdr((const void *)constructor,&info) && info.dli_sname &&
+                             (uintptr_t)info.dli_saddr==constructor ? info.dli_sname : "?";
+            HAO_LOG(1,"swmd region: record %u refused: %s (family %u, %u key words, %u types, constructor %s)\n",i,
+                    why,(unsigned)o->family,(unsigned)o->key_count,(unsigned)o->types,name);
+        }
         return GR_CONSTRUCTOR;
-    if (packed ? !hao_swmd_pack_key_matches(&layout,&p->view,i,p->kind_of) : !hao_swmd_pack_free(&p->view,i,p->kind_of))
-        return GR_CONSTRUCTOR;
+    }
     if (packed) p->packed[i]=1;
     return GR_OK;
 }
@@ -745,25 +758,33 @@ static void graph_ondemand_report(void)
  * only; PROVIDER is the cache family's header, found through its sidecar and
  * checked in place by graph_start_region (inside the cache, writable); a host
  * fixture passes its own. */
+/* Why an entry was refused (verbose): the check, and the record (1-based) it stopped at, or 0. */
+static bool graph_refused(const char *what, unsigned record)
+{
+    if (record) HAO_LOG(1,"swmd region: entry refused: %s (record %u)\n",what,record-1);
+    else HAO_LOG(1,"swmd region: entry refused: %s\n",what);
+    return false;
+}
 static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_swmd_provider *provider, bool late,
                           unsigned *adopted)
 {
     graph_placement p={.context=c,.late=late};
+    const char *refusal="?";unsigned at=~0u;
     uint64_t started=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     /* Before any check, and before the hook below can be stored. */
     graph_symbols();
     hao_swmd_identity app=c->identity;
     memset(app.generator,0,16);memset(app.cache,0,16);memset(app.swift,0,16);
-    if (!hao_swmd_graph_validate_hashed_entry(bytes,size,&app,&p.view) ||
-        c->guest->is_dylib || c->guest->objc_prepared_early) return false;
+    if (!hao_swmd_graph_validate_hashed_entry(bytes,size,&app,&p.view)) return graph_refused("entry validation (hash, identity or bounds)",0);
+    if (c->guest->is_dylib || c->guest->objc_prepared_early) return graph_refused("program kind or ObjC prepared early",0);
     const void *(*cache_range)(size_t *)=dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_range");
-    if (!cache_range) return false;
+    if (!cache_range) return graph_refused("no shared cache range",0);
     p.cache=(uintptr_t)cache_range(&p.cache_size);
     p.provider=provider;
     /* Version 1, 2 or 3: check the common 24 bytes, then the rest. */
     if (!provider || !graph_memory((uintptr_t)provider,HAO_SWMD_PROVIDER_V1_SIZE,VM_PROT_READ|VM_PROT_WRITE) ||
         (provider->version>=2 && !graph_memory((uintptr_t)provider,provider->size,VM_PROT_READ|VM_PROT_WRITE)) ||
-        !hao_swmd_provider_valid(provider)) return false;
+        !hao_swmd_provider_valid(provider)) return graph_refused("provider header",0);
     bool first_requests=!late && p.provider->version>=3;
     unsigned n=p.view.header->base.records;
     /* Reserved, not copied: graph_prepare copies an object when it is tried. */
@@ -774,7 +795,7 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
     uint8_t *why=calloc(n,1);
     p.entries=calloc(n,sizeof *p.entries);p.map=calloc(1,sizeof *p.map);
     if (!p.storage || !p.values || !p.keys || !p.ready || !p.guest_keys || !p.entries || !p.map || !why ||
-        !p.kind_of || !p.packed || !p.provisional || !p.settled) goto invalid;
+        !p.kind_of || !p.packed || !p.provisional || !p.settled) {refusal="no memory";goto invalid;}
     memset(p.kind_of,-1,n);
     /* With first requests, the generic records nothing published at launch
      * needs are deferred first: no work for them here, not even their
@@ -793,14 +814,14 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
         const hao_swmd_graph_ref *key=&p.view.keys[o->key_start];
         uintptr_t constructor;bool guest;
         if ((key->kind!=HAO_SWMD_REF_GUEST && key->kind!=HAO_SWMD_REF_CACHE) ||
-            !graph_reference(&p,i,key,&constructor,&guest)) goto invalid;
+            !graph_reference(&p,i,key,&constructor,&guest)) {refusal="a record's constructor key";at=i;goto invalid;}
         if (o->family==HAO_SWMD_PACK) {
             /* The allocator is Swift's own, executable in the cache. */
             static const char *const allocator[2]={"swift_allocateMetadataPack","swift_allocateWitnessTablePack"};
             for (unsigned k=0;k<2;k++)
                 if (key->kind==HAO_SWMD_REF_CACHE && key->target && constructor==(uintptr_t)dlsym(RTLD_DEFAULT,allocator[k]))
                     p.kind_of[i]=(int8_t)k;
-            if (p.kind_of[i]<0) goto invalid;
+            if (p.kind_of[i]<0) {refusal="a pack record's allocator";at=i;goto invalid;}
         }
         p.entries[m++]=(hao_swmd_provider_entry){constructor,p.keys+o->key_start+1,NULL,
                                                 o->family,o->key_count-1,o->types,i+1};
@@ -812,7 +833,7 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
      * and Swift builds as usual. */
     for (unsigned k=0;k<m;k++) {
         unsigned i=p.entries[k].reserved-1;
-        if (graph_record_shape(&p,i,p.entries[k].constructor)!=GR_OK) goto invalid;
+        if (graph_record_shape(&p,i,p.entries[k].constructor)!=GR_OK) {refusal="a record's key shape";at=i;goto invalid;}
         if (p.packed[i]) p.entries[k].types=p.view.objects[i].key_count-1;
     }
     /* Sorting pointers to entries would add a lookup indirection. Keep the
@@ -820,7 +841,7 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
     hao_swmd_provider_entry **by_object=calloc(n,sizeof *by_object);
     unsigned *object_of=calloc(n,sizeof *object_of);
     p.arguments=calloc(p.view.header->keys,sizeof *p.arguments);
-    if (!by_object || !object_of || !p.arguments) {free(by_object);free(object_of);goto invalid;}
+    if (!by_object || !object_of || !p.arguments) {free(by_object);free(object_of);refusal="no memory";goto invalid;}
     qsort(p.entries,m,sizeof *p.entries,graph_entry_order);
     for (unsigned k=0;k<m;k++) {
         object_of[k]=p.entries[k].reserved-1;
@@ -832,7 +853,7 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
     bool admitted=hao_swmd_admit(&a,&finished,adopted,&kept);
     p.entries=a.entries;
     free(object_of);a.object_of=NULL;
-    if (!admitted) {free(by_object);goto invalid;}
+    if (!admitted) {free(by_object);refusal="admission";goto invalid;}
     if (first_requests)
         /* A generic record launch admission tried for a witness or auxiliary
          * one and found an argument not yet ready (or never tried: something
@@ -913,6 +934,7 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
     if (!kept) {free(p.storage);free(p.keys);free(p.entries);free(p.map);}
     return true;
 invalid:
+    graph_refused(refusal,at+1);
     free(p.arguments);free(p.storage);free(p.values);free(p.keys);free(p.ready);free(p.guest_keys);free(p.entries);free(p.map);free(why);
     free(p.kind_of);free(p.packed);free(p.provisional);free(p.settled);
     return false;
