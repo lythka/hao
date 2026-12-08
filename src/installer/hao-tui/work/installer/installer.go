@@ -17,6 +17,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/trust"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
 )
@@ -43,6 +44,8 @@ type Order struct {
 	recipes  string
 	skip     []string
 	record   write.Record
+
+	admin func(*work.Run, string, root.Files) (work.Privileged, error) // root.Start; a test has no administrator
 }
 
 const untouched = "nothing was downloaded or erased"
@@ -66,7 +69,7 @@ func (h Hao) Order(ctx context.Context, c engine.Choice) (*Order, error) {
 		}
 		return nil, broken("what this Mac needs could not be found out", err)
 	}
-	o := &Order{Hao: h, Data: engine.LoadData(h.Top)}
+	o := &Order{Hao: h, Data: engine.LoadData(h.Top), admin: root.Start}
 	if err := o.read(out); err != nil {
 		return nil, broken("what this Mac needs could not be read", err)
 	}

@@ -45,7 +45,7 @@ type job struct {
 	target work.Target
 	dir    string // everything that is not kept: removed when the job ends
 	tree   *place.Tree
-	admin  work.Privileged
+	root   work.Privileged
 	drive  *write.Drive
 	images *write.Images // macOS 27's images, in their place on the drive
 	row    write.Row     // what they must be
@@ -100,7 +100,7 @@ func (j *job) prepare() error {
 	if err != nil {
 		return err
 	}
-	j.admin, err = root.Start(j.run, "hao erases the drive and prepares its startup files",
+	j.root, err = j.admin(j.run, "hao erases the drive and prepares its startup files",
 		root.Files{Python: python, Livepatch: filepath.Join(j.Top, "tools/hao/src/livepatch.py")})
 	return err
 }
@@ -125,7 +125,7 @@ func (j *job) erase(ctx context.Context, rep *work.Report) (err error) {
 		}
 		j.target.Minimum = minimum
 	}
-	vols, err := j.admin.Erase(ctx, j.target, bootMB)
+	vols, err := j.root.Erase(ctx, j.target, bootMB)
 	if err != nil {
 		return err
 	}
@@ -333,7 +333,7 @@ func (j *job) recovery(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return failed(ctx, what, err)
 	}
-	return j.admin.Recovery(ctx, work.RecoveryRequest{BaseSystem: base, Overlays: x.Overlays, Out: j.prepared()}, rep)
+	return j.root.Recovery(ctx, work.RecoveryRequest{BaseSystem: base, Overlays: x.Overlays, Out: j.prepared()}, rep)
 }
 
 func (j *job) boot(ctx context.Context, rep *work.Report) error {
@@ -373,7 +373,7 @@ func (j *job) verify(ctx context.Context, rep *work.Report) error {
 	if err := j.drive.Close(); err != nil {
 		return failed(ctx, "the USB drive could not be closed", err)
 	}
-	err := j.admin.Eject(ctx, j.target)
+	err := j.root.Eject(ctx, j.target)
 	if err != nil && j.target.Image == "" && ctx.Err() == nil { // the installer is whole and checked: the person can do this
 		rep.Log(work.Warn, err.Error())
 		rep.Note("checked; eject it in the Finder before you unplug it")

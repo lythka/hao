@@ -45,6 +45,27 @@ func notThisImage(ctx context.Context, run runner, q *eraseRequest, image string
 	return ""
 }
 
+// WithoutHelper is what needs no administrator: an installer in an image file, without its Recovery. The test of a whole job
+// uses it where nobody can type a password.
+func WithoutHelper(run *work.Run) work.Privileged {
+	return alone{&client{run: run, tools: system(func(s string) { run.Log(work.Info, s) })}}
+}
+
+type alone struct{ *client }
+
+func (a alone) Erase(ctx context.Context, t work.Target, bootMB int) (work.Volumes, error) {
+	if t.Image == "" {
+		return work.Volumes{}, notErased("an administrator has to allow it", nil)
+	}
+	return a.client.Erase(ctx, t, bootMB)
+}
+
+func (alone) Recovery(context.Context, work.RecoveryRequest, *work.Report) error {
+	return errors.New("the Recovery needs an administrator")
+}
+
+func (alone) Close() error { return nil }
+
 // AttachImage makes the new image file IMAGE, SIZE bytes long and taking no space yet, and attaches it: the target for an
 // installer in a file instead of on a drive. If it is still attached when the job ends, the job did not finish it: it is
 // then detached and the file removed.
