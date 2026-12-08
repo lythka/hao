@@ -124,7 +124,7 @@ func TestBuildLightsTheLayers(t *testing.T) {
 	im := m.screens[ScreenImages].(*Images)
 	im.job = buildJob{name: "dev-a"}
 	im.run, im.kind = &HaoRun{ID: 1, Started: m.c.Now(), Hide: hideBuildEvents}, "build"
-	im.steps, im.layer, im.rise = make([]engine.State, len(buildSteps)), -1, NewSpring(float64(len(imageLayers)))
+	im.steps, im.layer = make([]engine.State, len(buildSteps)), -1
 	feed(m, im, engine.NewEv("step.start", "step", buildSteps[0], "index", 1, "of", 4),
 		engine.NewEv("step.start", "step", buildSteps[1], "index", 2, "of", 4),
 		engine.Ev{"ev": "text", "text": "STEP layout"}, engine.Ev{"ev": "text", "text": "mkfs output"},

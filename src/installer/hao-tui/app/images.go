@@ -41,7 +41,6 @@ type Images struct {
 	laid    int // layers finished
 	failed  bool
 	armed   bool // ctrl+c pressed once during a build
-	rise    Spring
 }
 
 type buildAnswers struct {
@@ -67,12 +66,12 @@ type (
 	imgAuthMsg struct{ err error }
 )
 
-func NewImages() *Images { return &Images{layer: -1, rise: NewSpring(0)} }
+func NewImages() *Images { return &Images{layer: -1} }
 
 func (im *Images) Title() string { return "Images" }
 func (im *Images) Typing() bool  { return im.ask != nil || im.del != nil }
 func (im *Images) Animating() bool {
-	return im.run.Running() || im.rise.Pos != im.rise.To
+	return im.run.Running()
 }
 func (im *Images) AtStart() bool {
 	return im.pane == 0 && im.ask == nil && im.del == nil && !im.building()
@@ -145,7 +144,6 @@ func (im *Images) Update(c *Ctx, msg tea.Msg) tea.Cmd {
 	}
 	switch msg := msg.(type) {
 	case animMsg:
-		im.rise.Step(c.Motion)
 		return nil
 	case imagesMsg:
 		if msg.gen != im.gen {
@@ -454,8 +452,6 @@ func (im *Images) stream(c *Ctx) tea.Cmd {
 	im.run.Hide = hideBuildEvents
 	im.kind, im.seen, im.layer, im.laid, im.failed, im.armed, im.settled = "build", 0, -1, 0, false, false, false
 	im.steps = make([]engine.State, len(buildSteps))
-	im.rise = NewSpring(0)
-	im.rise.Aim(float64(len(imageLayers)), c.Motion)
 	if im.run.End != nil { // hao is not here
 		return tea.Batch(cmd, im.absorb(c))
 	}
@@ -827,8 +823,7 @@ func (im *Images) buildView(c *Ctx, w, h int) []string {
 	room := h - len(out) - 1
 	stackW := min(32, max(20, w/3))
 	tall := room >= len(imageLayers)*2
-	drawn := int(im.rise.Pos + 0.5)
-	bricks := stack(c, stackW, drawn, -1, tall, func(i int) brick {
+	bricks := stack(c, stackW, len(imageLayers), -1, tall, func(i int) brick {
 		switch {
 		case im.failed && i == im.layer:
 			return brickFailed

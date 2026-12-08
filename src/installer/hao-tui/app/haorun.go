@@ -169,7 +169,11 @@ func markState(st engine.State) engine.State {
 // Card is the running command, or run.end as the one outcome card (style.Styles.Card).
 func (r *HaoRun) Card(c *Ctx, w int) []string {
 	if r.End == nil {
-		return []string{c.Spinner() + c.S.Base.Render(fmt.Sprintf(" hao %s · %s", strings.Join(r.Args, " "), clockSince(c, r.Started)))}
+		args := make([]string, len(r.Args))
+		for i, a := range r.Args {
+			args[i] = engine.Tilde(a)
+		}
+		return []string{c.Spinner() + c.S.Base.Render(fmt.Sprintf(" hao %s · %s", strings.Join(args, " "), clockSince(c, r.Started)))}
 	}
 	return c.S.Card(engine.OutcomeOf(r.End), w)
 }

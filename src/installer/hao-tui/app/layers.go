@@ -53,7 +53,7 @@ type brick int
 
 const (
 	brickBuilt   brick = iota // in the image: its source's colour
-	brickRunning              // being laid now: its colour, the focus mark beside it, pulsing
+	brickRunning              // being laid now: its colour, the spinner beside it
 	brickWaiting              // not yet: a muted outline
 	brickFailed               // the build stopped here
 )
@@ -83,10 +83,6 @@ func stack(c *Ctx, stackW, drawn, sel int, tall bool, state func(i int) brick) [
 			st = lipgloss.NewStyle().Background(lipgloss.Color(c.Theme.Tokens.Surface)).Foreground(lipgloss.Color(c.Theme.Tokens.Muted))
 		case brickFailed:
 			st = s.Error.Reverse(true)
-		case brickRunning:
-			if c.Motion && (c.frame/12)%2 == 1 { // a slow pulse: the layer being laid
-				st = st.Faint(true)
-			}
 		}
 		if i == sel || b == brickRunning {
 			st = st.Bold(true)

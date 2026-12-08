@@ -107,7 +107,8 @@ wheel scrolls logs and pages.
 ## Motion
 
 One clock (30 fps) runs only while something moves. Splash 600 ms; bars and the nav marker settle in about
-200 ms (harmonica, damping 1.0); spinners only while work runs. `HAO_REDUCED_MOTION=1` or Settings → Motion: off
+200 ms (harmonica, damping 1.0); spinners only while work runs. Screens change at once, and a build's layers change
+colour only when the build reaches them. `HAO_REDUCED_MOTION=1` or Settings → Motion: off
 keeps counts, bars and times and drops springs and the splash.
 
 ## Themes

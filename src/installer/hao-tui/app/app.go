@@ -104,7 +104,6 @@ type Model struct {
 	inMain  bool       // the main region has the keys, not the sidebar
 
 	navMark Spring // the sidebar marker glides between rows
-	enter   Spring // a screen slides in when it opens: 0 just opened, 1 settled
 	splash  *splash
 	ticking bool
 
@@ -141,7 +140,6 @@ func New(o Options) *Model {
 	m.nav.Select(o.Start)
 	m.inMain = true // every screen opens with its own keys; esc reaches the sidebar
 	m.navMark = NewSpring(float64(o.Start))
-	m.enter = NewSpring(1)
 	if o.Splash && o.Ctx.Motion {
 		m.splash = newSplash()
 	}
@@ -194,7 +192,7 @@ func (m *Model) moving() bool {
 	if m.splash != nil {
 		return true
 	}
-	if m.navMark.Pos != m.navMark.To || m.enter.Pos != m.enter.To {
+	if m.navMark.Pos != m.navMark.To {
 		return true
 	}
 	for i, s := range m.screens {
@@ -219,7 +217,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.splash = nil
 		}
 		m.navMark.Step(m.c.Motion)
-		m.enter.Step(m.c.Motion)
 		var cmds []tea.Cmd
 		for i, s := range m.screens {
 			if m.inited[i] {
@@ -337,20 +334,11 @@ func (m *Model) goTo(i int, focus bool) tea.Cmd {
 	if i < 0 || i >= len(m.screens) {
 		return nil
 	}
-	m.slide(i)
 	m.active = i
 	m.nav.Select(i)
 	m.navMark.Aim(float64(i), m.c.Motion)
 	m.inMain = focus
 	return m.open(i)
-}
-
-// slide starts the entrance of screen I when it is not the one showing.
-func (m *Model) slide(i int) {
-	if i != m.active {
-		m.enter = NewSpring(0)
-		m.enter.Aim(1, m.c.Motion)
-	}
 }
 
 // pane moves the focus one pane on (dir 1) or back (-1): through the screen's panes, then the sidebar, then round.
@@ -450,7 +438,6 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		default:
 			return nil
 		}
-		m.slide(m.nav.Index())
 		m.active = m.nav.Index()
 		m.navMark.Aim(float64(m.active), m.c.Motion)
 		return tea.Batch(m.open(m.active), m.wake())
@@ -581,15 +568,11 @@ func (m *Model) Render() string {
 	rows = append(rows, m.header())
 	rows = append(rows, Strip(m.c, m.w, 1, ruleGlyph(s)))
 	scr := m.screens[m.active]
-	body := m.slid(box(scr.View(m.c, l.mainW, l.mainH), l.mainW, l.mainH, s.Base), l.mainW)
+	body := box(scr.View(m.c, l.mainW, l.mainH), l.mainW, l.mainH, s.Base)
 	if l.side > 0 {
 		side := m.sidebar(l.mainH)
-		at := navTop + int(m.navMark.Pos+0.5) // the open screen's row: the rule lights there, following the marker
+		sep := s.Separator.Render(s.Glyphs.VRule)
 		for i := 0; i < l.mainH; i++ {
-			sep := s.Separator.Render(s.Glyphs.VRule)
-			if i == at && m.inMain {
-				sep = s.Focus.Render(s.Glyphs.VRule)
-			}
 			rows = append(rows, side[i]+s.Base.Render(" ")+sep+s.Base.Render(" ")+body[i]+s.Base.Render("  "))
 		}
 	} else {
@@ -619,19 +602,6 @@ func (m *Model) Render() string {
 		screen = m.overlayHelp(screen)
 	}
 	return screen
-}
-
-// slid shifts the body right while a screen enters (up to six columns, settling on the spring), cut to w.
-func (m *Model) slid(body []string, w int) []string {
-	off := int((1-m.enter.Pos)*6 + 0.5)
-	if !m.c.Motion || off <= 0 {
-		return body
-	}
-	pad := m.c.S.Base.Render(strings.Repeat(" ", off))
-	for i := range body {
-		body[i] = ansi.Truncate(pad+body[i], w, "")
-	}
-	return body
 }
 
 // ruleGlyph is the header's thin provenance rule: the strip as a hairline.
