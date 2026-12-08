@@ -22,8 +22,9 @@ ssh root@LAPTOP 'sh -s' < src/cache/seeds/collect.sh > store/artifacts/harvest-<
 # 2. On the host: the three artifacts next to the harvest, and their rows
 python3.14 -I src/cache/seeds/seeds store/artifacts/harvest-<build>-<image>-<stamp>.tar [--uid 501]
 #    or through the table, with the pinned interpreter (targets.py): src/build seeds --with harvest=HARVEST.tar
-#    The shader pack: merge it with the pack it replaces before pinning it. A harvest holds only what that laptop still
-#    had cached, and records damaged by copying a running system (2026-12-08: 123 records lost, 89 damaged).
+#    The shader pack: harvest a laptop whose com.apple.metal folders were emptied after the last change of the Metal
+#    compiler stack. Metal's key does not name the compiler, so a laptop seeded from an older pack gives back records
+#    that compiler made (2026-12-08: 7,504 of 16,794).
 # 3. Closed loop, after a boot of an image with the pack: what that boot still compiled
 python3.14 -I src/cache/seeds/seeds compare store/artifacts/shader-caches-<build>-*/data.tar NEW_HARVEST.tar
 ```

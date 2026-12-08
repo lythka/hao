@@ -46,7 +46,7 @@ trees with their owners (0, 88, 248, 92); MTLCompilerService CPU during Setup's 
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r17; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
-- r21 2026-12-08 The pack of r20 merged with the one before it: r20 alone lacked 123 Maps records of r19 and held 89 damaged ones. Make a pack from a harvest and the previous pack, never from a harvest alone. Not yet installed by an image.
+- r21 2026-12-08 The pack of r20 merged with the one before it: r20 alone lacked 123 Maps records of r19 and held 89 damaged ones. NOT TO SHIP: 7,627 of its 16,917 records are the November pack's, which may predate the compiler fixes of golden-gate-metal-argbuf r4 and r12; a pack from emptied caches replaces it.
 - r20 2026-12-08 A new pack (198 files, 118 before): adds Weather, Finder, Notification Center, Photos, Music, Font Book, Activity Monitor, the wallpaper agent and more System Settings pages, and newer records of the apps already there. Not yet installed by an image.
 - r19 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r18 2026-11-22 Validated r17 on hardware (Validation). Nothing it installs changes.
