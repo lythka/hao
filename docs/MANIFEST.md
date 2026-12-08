@@ -7,7 +7,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 
 ## 1. Installable
 
-64 patches: 64 installable, 0 undeclared (files not declared), 0 with a row missing.
+68 patches: 68 installable, 0 undeclared (files not declared), 0 with a row missing.
 
 | Patch | Digest | Status | Stage | Installable | Sets | Rows (sha256, artifact, source commit) |
 |---|---|---|---|---|---|---|
@@ -57,6 +57,10 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 | hao-runtime-fold-catalog | 8a4d7e56513c | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | hao_runtime_fold_catalog aa9b30fe payload |
 | metal-compiler-compat | 3ad289f593ed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
 | metalold-selectors | 45852a7d18ea | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
+| oclp-audio-modern | 84d4ad6f646c | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
+| oclp-intel-hd4000 | a0e03b99d9ce | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
+| oclp-metal-3802 | e3a8870d6d2f | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
+| oclp-wireless-modern | e195fd41150f | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | opencore-generic | b32d8f3eead0 | experiment | post | yes | dev-generic, generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
 | opencore-mbp92 | 90c62f9101f3 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | opencore-user | c57a4679473d | experiment | post | yes | - | - |
@@ -409,6 +413,64 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 - **metalold-selectors** 45852a7d18ea
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `usr/lib/libmetalold-selectors.dylib`: from hao (row metalold_selectors)
+- **oclp-audio-modern** 84d4ad6f646c
+  - `System/Library/Extensions/AppleHDA.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
+- **oclp-intel-hd4000** a0e03b99d9ce
+  - `System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/Extensions/AppleIntelHD4000GraphicsVADriver.bundle`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/Extensions/AppleIntelFramebufferCapri.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/Extensions/AppleIntelHD4000Graphics.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/Extensions/AppleIntelIVBVA.bundle`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/Extensions/AppleIntelGraphicsShared.bundle`/ (folder): from every file under it from OCLP (row oclp_hardware)
+- **oclp-metal-3802** e3a8870d6d2f
+  - `System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/Metal.framework/Versions/A/Metal`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/MTLCompiler.framework/Resources`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/GPUCompiler.framework/GPUCompiler`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/IGIL.dylib`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGCPlugin.dylib`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGILPlugin.dylib`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.fmath.pch`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.pch`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.fmath.pch`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.pch`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil32.bc`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil64.bc`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/NVPTX.dylib`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMNVPTXPlugin.dylib`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm2x.bc`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm3x.bc`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm5x.bc`: from OCLP (row oclp_hardware)
+  - `System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm6x.bc`: from OCLP (row oclp_hardware)
+  - `private/etc/rc.server`: from OCLP (row oclp_hardware)
+  - `System/Library/CoreServices/OpenCore-Legacy-Patcher.plist`: from OCLP
+  - `Library/Relocated Extensions`/ (folder): from every file under it from OCLP
+- **oclp-wireless-modern** e195fd41150f
+  - `usr/libexec/wifip2pd`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211Old.dylib`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer`: from OCLP (row oclp_hardware)
+  - `System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib`: from OCLP (row oclp_hardware)
 - **opencore-generic** b32d8f3eead0
   - `EFI/OC/config.plist`: edited (7 edits) from OCLP · the OpenCore config.plist tested on OVMF
   - `EFI/OC/Kexts/VirtualSMC.kext`/ (folder): from every file under it from hao · Acidanthera VirtualSMC 1.3.8

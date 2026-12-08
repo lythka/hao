@@ -1,8 +1,9 @@
 """Nothing is put on the target that no recipe and no documented base layer declares.
 python3.14 -I -B -m unittest discover -s pipeline/tests -k base_layers
 
-What it can see: the files recorded builds put on the EFI partition (base-layers/efi-*.txt, names only) and, with the
-build store, every newer build record. It cannot see what a script does to a file outside these lists: patches.py check
+What it can see: the operations of OCLP's hardware overlay (profiles/*.json) and, with the store, each file of the pinned
+overlay; the files recorded builds put on the EFI partition (base-layers/efi-*.txt, names only) and, with the store,
+every newer build record. It cannot see what a script does to a file outside these lists: patches.py check
 and each recipe's target_step "writes" are the rule for that."""
 import glob
 import json
@@ -59,6 +60,53 @@ class Efi(unittest.TestCase):
                 files = json.loads(Path(max(records)).read_text())['files']
                 paths = [p if p.startswith('EFI/') else '<ESP>/' + p for p in files]
                 self.assertEqual(uncovered(paths, declared(self.PROFILES[target])), [], records[-1])
+
+
+class Hardware(unittest.TestCase):
+    """OCLP's hardware overlay (src/host-tools/oclp-hardware): each operation belongs to the recipe of its pack."""
+    PROFILE = json.loads((TOP / 'src/host-tools/oclp-hardware/profiles/mbp92.json').read_text())
+    # what installer.py writes with every overlay, beside the profile's operations
+    ALWAYS = {'private/etc/rc.server', 'System/Library/CoreServices/OpenCore-Legacy-Patcher.plist', 'Library/Relocated Extensions'}
+
+    def setUp(self):
+        self.packs = P['load_packs']()
+        self.files = {}                 # pack -> [(path, tree)]
+        for name in P['generate'](str(TOP / 'pipeline/profiles/beta-v0.0.1.json')):
+            p = json.loads((TOP / 'patches' / name / 'patch.json').read_text())
+            for f in p.get('files', []):
+                if f.get('layer') == 'hardware':
+                    self.files.setdefault(p['pack'], []).append((f['path'], bool(f.get('tree')), f))
+
+    def pack_of(self, patchset):
+        return next(n for n, p in self.packs.items() if patchset in p.get('oclp_patchsets', []) and p.get('layer') == 'platform')
+
+    def test_every_operation_is_declared_by_its_pack_and_nothing_else(self):
+        used = set()
+        for e in self.PROFILE['entries']:
+            dest = e['destination'].lstrip('/')
+            mine = [p for p, tree, _ in self.files.get(self.pack_of(e['patch']), [])
+                    if p == dest or (e['operation'].startswith('Merge') and p.startswith(dest + '/'))]
+            self.assertTrue(mine, '%s (%s) is not declared' % (dest, e['patch']))
+            used.update(mine)
+        self.assertEqual({p for files in self.files.values() for p, _, _ in files} - used, self.ALWAYS)
+
+    def test_the_installer_writes_nothing_else_of_its_own(self):
+        text = (TOP / 'src/host-tools/oclp-hardware/lib/installer.py').read_text()
+        body = text[text.index('def apply('):]
+        self.assertEqual(body.count("data/'"), 1)                                # private/etc/rc.server
+        self.assertEqual(body.count("system/'"), 1)                              # OpenCore-Legacy-Patcher.plist
+        self.assertIn("data/'private/etc/rc.server'", body)
+
+    def test_every_file_of_the_pinned_overlay_is_declared(self):
+        row = [l for l in (TOP / 'pipeline/inputs/25G342/oclp_hardware').read_text().splitlines() if not l.startswith('#')]
+        artifact = TOP / row[0].split()[1]
+        if not (artifact / 'install-map.json').is_file():
+            self.skipTest('the overlay (row oclp_hardware) is not in this checkout\'s store')
+        for e in json.loads((artifact / 'install-map.json').read_text())['entries']:
+            root, dest = artifact / 'payload' / e['support_package_relative_path'], e['destination'].lstrip('/')
+            paths = [dest] if root.is_file() else [dest + '/' + str(p.relative_to(root)) for p in root.rglob('*')
+                                                   if p.is_symlink() or p.is_file()]
+            self.assertEqual(uncovered(paths, self.files[self.pack_of(e['patch'])]), [], e['patch'])
 
 
 if __name__ == '__main__':

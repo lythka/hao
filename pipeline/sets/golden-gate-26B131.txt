@@ -8,6 +8,10 @@ darwin27-kernel                   # Boot/System kernel collections around the 27
 golden-gate-userspace             # combined OS cryptex (x86_64 dyld cache, Tahoe DriverKit, cache repairs, code identity carrier in Security), IO80211/WiFiPeerToPeer/CoreWiFi compat, display shim. Second, same reason
 golden-gate-wifi-compat
 golden-gate-model-gates-mbp92
+oclp-metal-3802
+oclp-intel-hd4000
+oclp-wireless-modern
+oclp-audio-modern
 hao-runtime                       # hao, plus an x86_64 launch slice in every arm64-only 27 program so it runs on Intel
 golden-gate-dyld-internal         # dyld alone counts as an internal install (internalInstall() edit), so OCLP's Metal roots load without ic_csr_internal; after hao-runtime (its dyld)
 golden-gate-launchd-warm          # launchd starts kernelmanager_helper (RunAtLoad) for the OpenCore kexts' load reports and, until Setup is done, mbsystemadministration for loginwindow, both Interactive; after golden-gate-userspace (same launchd job cache)

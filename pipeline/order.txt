@@ -5,6 +5,10 @@ darwin27-kernel                    # Boot/System kernel collections around the 2
 golden-gate-userspace              # combined OS cryptex (x86_64 dyld cache, Tahoe DriverKit, cache repairs, code identity carrier in Security), CoreWiFi compat, display shim. Second, same reason
 golden-gate-wifi-compat            # IO80211/WiFiPeerToPeer compat in front of OCLP's Modern Wireless wrappers; split out of golden-gate-userspace, right after it (its old place in that recipe's steps)
 golden-gate-model-gates-mbp92      # MacBookPro9,2 off the unsupported-model lists: declares the edit golden-gate-userspace's cryptex build makes from the target's platform_data; after golden-gate-userspace (and wifi-compat, which stays right after userspace)
+oclp-metal-3802                    # OCLP's Metal, compilers, video and OpenCL (and what every OCLP overlay brings): installed by the hardware layer before any recipe, nothing at its turn; here because darwin27-kernel and golden-gate-userspace must be first, before every recipe that edits these files
+oclp-intel-hd4000                  # OCLP's HD 4000 drivers: as oclp-metal-3802
+oclp-wireless-modern               # OCLP's Broadcom Wi-Fi libraries: as oclp-metal-3802
+oclp-audio-modern                  # OCLP's built-in sound driver: as oclp-metal-3802
 hao-runtime-fold                   # fold-in only, in hao-runtime's place: the same installation with the payload built for the rebuilt family (row hao_runtime_fold, its cache UUID)
 hao-runtime-fold-catalog           # B+catalog image only, in hao-runtime-fold's place: the payload built for the B+catalog family (row hao_runtime_fold_catalog, its cache UUID)
 hao-runtime                        # hao, plus an x86_64 launch slice in every arm64-only 27 program so it runs on Intel

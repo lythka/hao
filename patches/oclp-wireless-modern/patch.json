@@ -1,0 +1,72 @@
+{
+ "pack": "wifi-broadcom-modern",
+ "stage": "oclp-hook",
+ "status": "product",
+ "files": [
+  {
+   "path": "usr/libexec/wifip2pd",
+   "layer": "hardware",
+   "origin": {
+    "kind": "oclp",
+    "row": "oclp_hardware",
+    "note": "the peer-to-peer Wi-Fi daemon (AirDrop) that works with the older Wi-Fi driver (macOS 13.7.2) (Modern Wireless Common)"
+   }
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+   "layer": "hardware",
+   "origin": {
+    "kind": "oclp",
+    "row": "oclp_hardware",
+    "note": "OCLP's wrapper in front of macOS 13's IO80211, for the Broadcom card's older driver; golden-gate-wifi-compat puts a compatibility library before it (Modern Wireless Common)"
+   }
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211Old.dylib",
+   "layer": "hardware",
+   "origin": {
+    "kind": "oclp",
+    "row": "oclp_hardware",
+    "note": "OCLP's wrapper in front of macOS 13's IO80211, for the Broadcom card's older driver; golden-gate-wifi-compat puts a compatibility library before it (Modern Wireless Common)"
+   }
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib",
+   "layer": "hardware",
+   "origin": {
+    "kind": "oclp",
+    "row": "oclp_hardware",
+    "note": "OCLP's wrapper in front of macOS 13's WiFiPeerToPeer; golden-gate-wifi-compat puts a compatibility library before it (Modern Wireless Common)"
+   }
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+   "layer": "hardware",
+   "origin": {
+    "kind": "oclp",
+    "row": "oclp_hardware",
+    "note": "OCLP's wrapper in front of macOS 13's WiFiPeerToPeer; golden-gate-wifi-compat puts a compatibility library before it (Modern Wireless Common)"
+   }
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib",
+   "layer": "hardware",
+   "origin": {
+    "kind": "oclp",
+    "row": "oclp_hardware",
+    "note": "OCLP's wrapper in front of macOS 13's WiFiPeerToPeer; golden-gate-wifi-compat puts a compatibility library before it (Modern Wireless Common)"
+   }
+  }
+ ],
+ "requires": {
+  "os": [
+   "26B131"
+  ],
+  "donor": [
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
+}
