@@ -8955,3 +8955,38 @@ was inexpensive. Callback counts alone do not identify runtime overhead or a
 semantic defect. Physical trackpad/momentum input and the identical native ARM
 workload remain untested. The temporary input helper and its original permission
 records were restored and checked; runtime and Apple code were unchanged.
+
+## Cache single-payload enum layout checks across images
+
+The general single-payload-enum predicate repeated descriptor and payload-type
+checks on each value walk, although its answer depends only on the completed
+type. The guest-only predicate already kept its own answers. The general
+predicate now has a separate memo keyed by metadata and walk generation, so a
+native type's positive result cannot be confused with the guest-only negative.
+Definite negatives are kept too; unavailable Swift runtime entry points and
+unresolved payload types remain retryable. Active value cases, ownership and
+representation-conversion rules are unchanged.
+
+A regression interleaves guest-only and general checks, different generic
+payloads, one/two empty cases, and a negative integer layout. Existing field
+walk tests vary live discriminators and source modes; the scalar-enum fixture
+matches native ARM execution under JIT, interpreter and AOT.
+
+On macOS 27 build 26B131, three warm Weather test arms used the original runtime,
+the memo candidate, then the exact original again. AOT was disabled in all arms
+because changing libhao changes AOT identity. Separate instrumented switches
+spent 142, 67 and 164 ms respectively in the general predicate, with 44,673,
+46,034 and 55,302 calls. These captures have different type/work mixes and
+probe overhead, so they do not establish a precise per-type speedup. Four
+uninstrumented revisits per arm averaged 5.565, 5.785 and 5.720 seconds of main
+CPU: no convincing end-to-end improvement. This optimization does not resolve
+Weather's overall slowdown. Scrolling with this candidate, native ARM Weather,
+and release-image acceptance remain untested. The original runtime was restored;
+Apple binaries, framebuffer shim and input helper were unchanged.
+
+Validation: make test, sanitizer oracles and mapped-AOT checks passed. The full
+check initially stopped on three missing external-input skips; rerunning those
+cases with the System root, kernel collection and sandbox profile supplied
+completed the 233 entries as 231 PASS, one existing XFAIL and one expected
+Rosetta SKIP. No new correctness failure was observed; no independent review
+or release acceptance is claimed.

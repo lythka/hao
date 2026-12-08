@@ -63,7 +63,9 @@ static int enum_cases_status(const void *type, unsigned field_kind, unsigned lea
 {
     kind_fn *kind = HAO_DLSYM("swift_getMetadataKind");
     resolve_fn *resolve = HAO_DLSYM("swift_getTypeByMangledNameInContext2");
-    if (!type || !kind || !resolve || kind(type) != 0x201) return 0;
+    if (!type) return 0;
+    if (!kind || !resolve) return -1;   /* unavailable runtime: retry, not a stable negative */
+    if (kind(type) != 0x201) return 0;
     const void *const *m = type;
     const char *desc = m[1];
     const witnesses *v = vwt(type);
@@ -604,9 +606,32 @@ static int single_payload_status(const void *type, const void **payload, unsigne
     *empty = e;
     return 1;
 }
+/* Separate from the guest-only predicate: a native enum can satisfy this
+ * layout even when guest_single_payload_enum correctly answers no. Keep only
+ * completed type facts, never the active case of a particular value. */
+static hao_gmap any_single_payload_answers = HAO_GMAP_INIT(4, 2, 6, 16);
 int single_payload_enum(const void *type, const void **payload, unsigned *empty)
 {
-    return single_payload_status(type, payload, empty) > 0;
+    if (!type || !((const void *const *)type)[1]) return 0;
+    uint64_t gen = walk_memo_generation(), key[2] = {(uint64_t)(uintptr_t)type, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&any_single_payload_answers, key) : NULL;
+    if (e) {
+        if (!(e[3] & 1)) return 0;
+        *payload = (const void *)(uintptr_t)e[2];
+        *empty = (unsigned)(e[3] >> 1);
+        return 1;
+    }
+    const void *p = NULL;
+    unsigned n = 0;
+    int ok = single_payload_status(type, &p, &n);
+    if (ok >= 0 && gen && gen == walk_memo_generation()) {
+        uint64_t kept[2] = {ok ? (uint64_t)(uintptr_t)p : 0, ok ? (uint64_t)n << 1 | 1 : 0};
+        sv_remember(&any_single_payload_answers, key, kept, 2);
+    }
+    if (ok <= 0) return 0;
+    *payload = p;
+    *empty = n;
+    return 1;
 }
 
 int guest_spare_bit_xi(const void *type, uint32_t k, unsigned char *out)
