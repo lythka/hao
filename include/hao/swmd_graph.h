@@ -18,7 +18,7 @@
  * like its key word; address point 0. Never answered by the provider: its
  * value is the pointer the allocator returns (Swift's uniqued pack). */
 enum { HAO_SWMD_PACK = 4 };
-#define HAO_SWMD_GRAPH_MAX_OBJECTS 16384u
+#define HAO_SWMD_GRAPH_MAX_OBJECTS 32768u
 #define HAO_SWMD_GRAPH_MAX_BYTES (16u * 1024u * 1024u)
 enum {
     HAO_SWMD_REF_NATIVE = 1, HAO_SWMD_REF_GUEST, HAO_SWMD_REF_OBJECT,
