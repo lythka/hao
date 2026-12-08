@@ -50,7 +50,7 @@ MIRRORS = {
 # pipeline, the packs and recipes, acquire and the OCLP profiles: about 4 MB more than the code alone.
 CODE = ['tools/recovery-spikes/remote', 'src/host-tools/edit-engine', 'src/kernel/kc-binder', 'tools/hao', 'src/kernel/foundation',
         'src/kernel/fixes/profiles/26B131', 'tools/acquire', 'src/host-tools/oclp-hardware/profiles',
-        'src/host-tools/oclp-hardware/models.json', 'pipeline', 'packs',
+        'src/host-tools/oclp-hardware/models.json', 'src/installer/hao-tui/work/root/recovery.go', 'pipeline', 'packs',
         'patches']
 
 # name -> inputs (lock row -> file name on the laptop), RAM disk MB, laptop step timeout (s), checks that must PASS
