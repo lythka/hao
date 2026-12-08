@@ -2,8 +2,12 @@ package theme
 
 import (
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"testing"
+
+	"charm.land/lipgloss/v2"
 )
 
 var sourceNames = [4]string{"Golden Gate", "Tahoe", "OCLP", "hao"}
@@ -86,5 +90,35 @@ func TestNeutralMarksRead(t *testing.T) {
 		if c := Contrast(k.Focus, k.Selection); c < 3 {
 			t.Errorf("%s: the cursor beside the chosen row's fill is %.2f:1", th.ID, c)
 		}
+	}
+}
+
+// TestSheet writes every theme's colours side by side to $THEME_SHEET, in ANSI, for a picture: the four sources on their
+// own canvas, a brick of each with its dark text, the three states with their marks, the three inks and the main action.
+func TestSheet(t *testing.T) {
+	path := os.Getenv("THEME_SHEET")
+	if path == "" {
+		t.Skip()
+	}
+	var b strings.Builder
+	for _, th := range All() {
+		k := th.Tokens
+		bg := lipgloss.NewStyle().Background(lipgloss.Color(k.BG))
+		on := func(fg string) lipgloss.Style { return bg.Foreground(lipgloss.Color(fg)) }
+		row := on(k.Text).Bold(true).Render(fmt.Sprintf(" %-17s", th.Name))
+		for i, o := range th.Origins {
+			row += on(o).Render(" ■ ") + on(k.Text).Render(fmt.Sprintf("%-12s", sourceNames[i]))
+		}
+		for i := range th.Origins {
+			fill, dark, _, _ := th.Brick(i, false)
+			row += bg.Render(" ") + lipgloss.NewStyle().Background(lipgloss.Color(fill)).Foreground(lipgloss.Color(dark)).Render(" "+sourceNames[i][:2]+" ")
+		}
+		row += on(k.Success).Render("   ✓ done") + on(k.Warning).Render("  ! warning") + on(k.Error).Bold(true).Render("  ✗ failed")
+		row += on(k.Emphasis).Bold(true).Render("   bright") + on(k.Text).Render("  normal") + on(k.Muted).Render("  quiet")
+		row += bg.Render("   ") + lipgloss.NewStyle().Background(lipgloss.Color(k.Accent)).Foreground(lipgloss.Color(k.OnAccent)).Bold(true).Render(" enter ") + bg.Render(" ")
+		b.WriteString(row + "\n" + bg.Render(strings.Repeat(" ", lipgloss.Width(row))) + "\n")
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
