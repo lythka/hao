@@ -21,8 +21,8 @@ func (s Styles) Mark(st engine.State) string {
 		return s.Error.Render(g.Cross)
 	case engine.Info:
 		return s.Info.Render("i")
-	case engine.Active:
-		return s.Focus.Render(g.Focus)
+	case engine.Active: // running, or the step that is open: the cursor's mark is for the chosen row alone
+		return s.Focus.Render(g.Run)
 	}
 	return s.Muted.Render(g.Pending)
 }

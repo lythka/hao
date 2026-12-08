@@ -1,10 +1,10 @@
  hao  macOS 27 for Intel Macs                                                  macOS 27.2 · Apple silicon · 812 GB free 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ▌ Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                 
+                       │ ▸ Mac ────── ○ Drive ────── ○ Plan ────── ○ Make ────── ○ Done                                 
 ▌ Make installer       │                                                                                                
-  Images               │ ┃ Which Mac will run macOS 27?                                                                 
-  NetBoot              │ ┃ > MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                                    
-                       │ ┃   Another Intel Mac, by its Model Identifier  not tested                                     
+  Images               │ Which Mac will run macOS 27?                                                                   
+  NetBoot              │ ▌ MacBook Pro (13-inch, Mid 2012) · MacBookPro9,2  tested                                      
+                       │   Another Intel Mac, by its Model Identifier  not tested                                       
                        │                                                                                                
                        │                                                                                                
                        │   MacBook Pro (13-inch, Mid 2012)                                             MacBookPro9,2    

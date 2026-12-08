@@ -1,10 +1,10 @@
  hao    Make installer   Images   NetBoot                                v0.0.1 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  ✓ Mac  MacBookPro9,2 ━━━ ▌ Drive ─── ○ Plan ─── ○ Make ─── ○ Done             
+  ✓ Mac  MacBookPro9,2 ━━━ ▸ Drive ─── ○ Plan ─── ○ Make ─── ○ Done             
                                                                                 
-  ┃ Which USB drive?                                                            
-  ┃ At least 60 GB. It is erased.                                               
-  ┃ > disk4  SanDisk Ultra 62.0 GB                                              
+  Which USB drive?                                                              
+  At least 60 GB. It is erased.                                                 
+  ▌ disk4  SanDisk Ultra 62.0 GB                                                
                                                                                 
   Cannot be used                                                                
   ✗ disk3  Disk Image 100.0 GB   virtual (disk image / RAM disk)                

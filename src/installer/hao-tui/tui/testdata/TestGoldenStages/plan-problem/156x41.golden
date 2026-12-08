@@ -1,6 +1,6 @@
  hao  macOS 27 for Intel Macs                                                                                      macOS 27.2 · Apple silicon · 812 GB free 
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-                       │ ✓ Mac  MacBookPro9,2 ━━━━━━ ✓ Drive  disk4 ━━━━━━ ▌ Plan ────── ○ Make ────── ○ Done                                               
+                       │ ✓ Mac  MacBookPro9,2 ━━━━━━ ✓ Drive  disk4 ━━━━━━ ▸ Plan ────── ○ Make ────── ○ Done                                               
 ▌ Make installer       │                                                                                                                                    
   Images               │                                                                                                                                    
   NetBoot              │   ✗ Disk: 12.0 GB free; about 72.0 GB needed.                              Downloads                                    44.0 GB    
