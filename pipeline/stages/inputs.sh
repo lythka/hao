@@ -106,11 +106,15 @@ while read -r stage name ins; do
     # A row on the USB drive (KIT_ON_DRIVE, create-installer: the userspace images) is linked, never copied: the
     # stick writer moves it into the kit on that drive.
     # The checked copy of such a row is made on that drive (clones) and linked.
+    # KIT_IN_PLACE (the hao app) is the real path of a row's folder that is already at its place in the kit on that drive:
+    # linked, neither copied nor read here. Its writer hashed it while writing and, before the drive gets its manifest,
+    # reads it back and compares it with the row (src/installer/hao-tui/work/write).
     for n in ${=ins}; do
         if [[ -n ${staged[$n]:-} && -L ${staged[$n]} ]]; then ln -s "$(realpath ${staged[$n]})" $d/inputs/$n; continue; fi   # quoted: a volume name may hold a space
         if [[ -n ${staged[$n]:-} ]]; then cp -Rpc ${staged[$n]} $d/inputs/$n; continue; fi
         src=$($L where $(lock_of $n) $n)
-        if [[ -n ${KIT_ON_DRIVE:-} && -e $src && $(realpath $src) == ${KIT_ON_DRIVE:-}/* ]]; then
+        if [[ -n ${KIT_IN_PLACE:-} && -d $src && $(realpath $src) == "$KIT_IN_PLACE" ]]; then ln -s "$KIT_IN_PLACE" $d/inputs/$n
+        elif [[ -n ${KIT_ON_DRIVE:-} && -e $src && $(realpath $src) == ${KIT_ON_DRIVE:-}/* ]]; then
             c="$(mktemp -d $KIT_ON_DRIVE/.checked.XXXXXX)"/$n; stage "$(lock_of $n)" $n $c; ln -s $c $d/inputs/$n
         else stage $(lock_of $n) $n $d/inputs/$n; fi
         staged[$n]=$d/inputs/$n
