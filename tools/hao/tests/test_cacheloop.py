@@ -664,6 +664,24 @@ class Region(Fixture):
         self.assertEqual(out['cache_uuid'], str(UUID_NEW).upper())
 
 
+class Recode(Fixture):
+    """recode: a bundle's family as it is, with this checkout's code."""
+
+    def test_the_family_is_kept_and_the_code_is_this_checkouts(self):
+        bundle = self.bundle()
+        (bundle / 'code/tools/hao/src/cacheloop.py').write_text('# an older copy\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            record = L.recode(bundle, self.root / 'recoded')
+        out = self.root / 'recoded'
+        self.assertEqual(L.load_bundle(out)['family_digest'], L.load_bundle(bundle)['family_digest'])
+        self.assertEqual((out / 'code/tools/hao/src/cacheloop.py').read_bytes(), Path(L.__file__).read_bytes())
+        self.assertEqual(record['recoded']['source'], str(bundle))
+        self.assertEqual((out / 'cache-loop').read_text(), L.LAUNCHER)
+        with self.assertRaises(L.Refused):
+            with contextlib.redirect_stdout(io.StringIO()):
+                L.recode(bundle, out)
+
+
 class BundleOnEveryOperation(Fixture):
     """MD-10: the launcher passes --bundle to every operation; apply and confirm check it."""
 

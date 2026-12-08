@@ -30,6 +30,9 @@ Target, live (root, on the booted Mac; like a macOS update: prepare while in use
   The bundle's launcher (BUNDLE/cache-loop OP ...) passes --bundle BUNDLE to every operation: apply and confirm then
   also check that the staged or applied family is that bundle's.
 
+Host: cacheloop.py recode BUNDLE OUT      BUNDLE's family, python and record (APFS clones) with this checkout's code
+                                          and launcher: a code-only update; the record names the source bundle.
+
 Host, the live loop on a booted target over SSH (what a developer would otherwise type on the target):
   cacheloop.py live BUNDLE --ssh 'ssh -i KEY root@ADDR' [--steps push,stage,apply,restart,confirm,region]
                    [--region FILE [--region-for booted|applied]] [--restart auto|none]
@@ -317,6 +320,33 @@ def pack(family, out, source=None, python=None, previous=None):
     write_json(out / BUNDLE_RECORD, record)
     say('packed %s: cache %s, family %s, %d files; runtime: %s' % (
         out, record['cache_uuid'], record['family_digest'][:12], len(files), record['runtime']['decision']))
+    return record
+
+
+def recode(bundle, out):
+    """OUT: BUNDLE's family, python and record as they are (APFS clones), with this checkout's code and launcher: a
+    code-only update of a packed family (a region step with newer rules, a fixed operation), not a new family. The
+    record keeps the family's files and digest; its code identity becomes this checkout's, and `recoded` names the
+    bundle it came from."""
+    bundle, out = Path(bundle), Path(out)
+    record = load_bundle(bundle)
+    if out.exists():
+        raise Refused('%s exists; give a new folder' % out, code=2)
+    out.mkdir(parents=True)
+    for name in ('family', 'python'):
+        if (bundle / name).is_dir():
+            subprocess.run(['cp', '-c', '-R', str(bundle / name), str(out / name)], check=True)
+    copy_code(out / 'code')
+    (out / 'cache-loop').write_text(LAUNCHER)
+    os.chmod(out / 'cache-loop', 0o755)
+    commit, dirty = checkout_identity()
+    record = dict(record, code=dict(commit=commit, dirty=dirty),
+                  recoded=dict(source=str(bundle), code=record.get('code'),
+                               date=datetime.datetime.now(datetime.timezone.utc).isoformat()))
+    write_json(out / BUNDLE_RECORD, record)
+    load_bundle(out)
+    say('recoded %s from %s: cache %s, family %s unchanged; code %s%s' % (
+        out, bundle, record['cache_uuid'], record['family_digest'][:12], (commit or '?')[:12], ' (dirty)' if dirty else ''))
     return record
 
 
@@ -1385,6 +1415,9 @@ def parser():
     q.add_argument('--source-inputs', type=Path, help='default: pipeline/cache-rebuild/BUILD-inputs.json')
     q.add_argument('--python', type=Path, help='the x86_64 CPython archive (row python_x86_64) for a Recovery without')
     q.add_argument('--previous', type=Path, help='the installed family folder: decide the runtime binding here')
+    q = sub.add_parser('recode', help='host: a packed bundle with this checkout\'s code (the same family)')
+    q.add_argument('bundle', type=Path)
+    q.add_argument('out', type=Path)
     q = sub.add_parser('live', help='host: the live loop on a booted target over SSH')
     q.add_argument('bundle', type=Path)
     q.add_argument('--ssh', required=True, help="the target's root shell, e.g. 'ssh -i KEY root@ADDR'")
@@ -1435,6 +1468,9 @@ def main(argv=None):
     try:
         if a.op == 'pack':
             pack(a.family, a.out, a.source_inputs, a.python, a.previous)
+            return 0
+        if a.op == 'recode':
+            recode(a.bundle, a.out)
             return 0
         if a.op == 'live':
             steps = [x for x in a.steps.split(',') if x]
