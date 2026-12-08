@@ -48,6 +48,7 @@ type Config struct {
 
 	aa      string                                                                          // a test gives its own program
 	mounted func(context.Context, *work.Report, string, string, func(*os.Root) error) error // and its own image
+	clone   func(src, dst string) error                                                     // and a volume that cannot share
 }
 
 // Expand makes c.Out from the kit's image: Extensions whole and SystemVersion.plist, with the modes and links the package
@@ -61,6 +62,9 @@ func Expand(ctx context.Context, rep *work.Report, c Config) (err error) {
 		c.mounted = func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error) error {
 			return apple27.Mounted(ctx, rep, dir, image, fn)
 		}
+	}
+	if c.clone == nil {
+		c.clone = func(src, dst string) error { return unix.Clonefile(src, dst, unix.CLONE_NOOWNERCOPY) }
 	}
 	if len(c.Pin.SHA256) != 2*sha256.Size {
 		return fault("the Kernel Debug Kit has no checksum to be checked against", nil)
@@ -87,7 +91,7 @@ func Expand(ctx context.Context, rep *work.Report, c Config) (err error) {
 
 	rep.Phases(2)
 	image := filepath.Join(dir, "kdk.dmg")
-	if err := take(ctx, rep, c.Image, image, c.Pin); err != nil {
+	if err := take(ctx, rep, c, image); err != nil {
 		return err
 	}
 	tree, opened := filepath.Join(part, "kdk"), false
@@ -120,8 +124,9 @@ const (
 	notExpanded = "the Kernel Debug Kit could not be expanded"
 )
 
-// take makes DST a copy of the image SRC and checks it against PIN: a clone where the volume can share it.
-func take(ctx context.Context, rep *work.Report, src, dst string, pin apple27.Pin) error {
+// take makes DST a copy of the image and checks it against its pin: a clone where the volume can share it.
+func take(ctx context.Context, rep *work.Report, c Config, dst string) error {
+	src, pin := c.Image, c.Pin
 	st, err := os.Stat(src)
 	if err == nil && !st.Mode().IsRegular() {
 		err = fmt.Errorf("%s is not a file", src)
@@ -131,7 +136,7 @@ func take(ctx context.Context, rep *work.Report, src, dst string, pin apple27.Pi
 	}
 	rep.Phase("checking", st.Size())
 	h := sha256.New()
-	if unix.Clonefile(src, dst, unix.CLONE_NOOWNERCOPY) == nil {
+	if c.clone(src, dst) == nil {
 		var f *os.File
 		if f, err = os.Open(dst); err == nil {
 			err = copyCounted(ctx, h, f, rep.Add)

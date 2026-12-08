@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -280,9 +281,12 @@ func nothing(t *testing.T, c Config) {
 }
 
 func TestExpand(t *testing.T) {
-	for name, payload := range map[string][]byte{"cpio": cpio(kit), "pbzx": pbzx(cpio(kit))} {
+	for name, payload := range map[string][]byte{"cpio": cpio(kit), "pbzx": pbzx(cpio(kit)), "copied": cpio(kit)} {
 		t.Run(name, func(t *testing.T) {
 			c := newConfig(t, []byte("the image"), kitPackage(payload))
+			if name == "copied" { // a volume that cannot share: the image is copied, and checked as it is
+				c.clone = func(string, string) error { return syscall.ENOTSUP }
+			}
 			end, last, err := step(t, func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) }, func(p work.Progress, _ *work.Job) {
 				if p.Done > p.Total {
 					t.Errorf("%s: %d of %d", p.Phase, p.Done, p.Total)
