@@ -108,3 +108,23 @@ func TestStoppingEndsAFrozenChild(t *testing.T) {
 		t.Errorf("stopping took %v", d)
 	}
 }
+
+// The install command has the release's archive already: the plan must not call it a download.
+func TestTheArchiveTheInstallCommandFetchedIsNotADownload(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "abc")
+	if err := os.WriteFile(p, []byte("1234"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &Release{Bundle: &Asset{File: "hao.tar", SHA256: "abc", Size: 4}, Assets: []Asset{{File: "x", SHA256: "x", Size: 2, Bundle: "hao.tar"}}}
+	if n, b := Missing(r, t.TempDir()); n != 1 || b != 4 {
+		t.Fatalf("without it: %d files, %d bytes", n, b)
+	}
+	t.Setenv("HAO_BUNDLE", p)
+	if n, b := Missing(r, t.TempDir()); n != 0 || b != 0 {
+		t.Errorf("with it: %d files, %d bytes", n, b)
+	}
+	r.Bundle.Size = 5
+	if n, _ := Missing(r, t.TempDir()); n != 1 {
+		t.Error("another file was taken for the archive")
+	}
+}
