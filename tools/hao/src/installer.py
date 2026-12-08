@@ -160,6 +160,29 @@ OTHER_LABEL = ('Another Intel Mac, by its Model Identifier (composed from OCLP\'
                'report)')
 
 
+def detected(a, c, host):
+    """The answer "This Mac": a.profile_data, or with --unproven and the second question the generic image."""
+    profile = DETECT.profile(DETECT.facts(host))
+    profile['target'], _ = DETECT.target_for_model(profile['model'])
+    if not profile['target'] and COMPOSE.compose(detected=profile)['support'] != 'generic':
+        a.profile_data = profile        # a Mac in OCLP's model table: composed (BUILD.mac), or refused there
+        return
+    if not profile['target'] and a.generic_offer and getattr(a, 'unproven', False):
+        # the generic image is for virtual machines and non-Apple PCs; on a Mac only with --unproven
+        pick = choose(c, 'generic', 'This Mac (%s) is not a model this release can install on. Make the generic '
+                                    'image (for virtual machines and non-Apple PCs) for it anyway?' % profile['model'],
+                      [('No, stop here', 'stop'), ('Yes, ' + GENERIC_LABEL, 'generic')])
+        if pick == 'generic':
+            a.profile_data, a.profile = profile, a.generic_offer
+            return
+    if not profile['target']:
+        raise Stopped('this Mac (%s) is not one this release can install on' % profile['model'],
+                      why='its startup files and hardware support are not described yet',
+                      options=['choose a proven model instead', REPORT],
+                      untouched='nothing was downloaded or written')
+    a.profile_data = profile
+
+
 def ask_mac(a, c, host, release):
     """Fill a.model, a.profile or a.profile_data from the first question, unless a flag answered it. a.profile may be
     an image profile name (the generic image)."""
@@ -193,25 +216,7 @@ def ask_mac(a, c, host, release):
     elif kind == 'generic':
         a.profile = model
     elif kind == 'detect':
-        profile = DETECT.profile(DETECT.facts(host))
-        profile['target'], _ = DETECT.target_for_model(profile['model'])
-        if not profile['target'] and COMPOSE.compose(detected=profile)['support'] != 'generic':
-            a.profile_data = profile        # a Mac in OCLP's model table: composed (BUILD.mac), or refused there
-            return
-        if not profile['target'] and a.generic_offer and getattr(a, 'unproven', False):
-            # the generic image is for virtual machines and non-Apple PCs; on a Mac only with --unproven
-            pick = choose(c, 'generic', 'This Mac (%s) is not a model this release can install on. Make the generic '
-                                        'image (for virtual machines and non-Apple PCs) for it anyway?' % profile['model'],
-                          [('No, stop here', 'stop'), ('Yes, ' + GENERIC_LABEL, 'generic')])
-            if pick == 'generic':
-                a.profile_data, a.profile = profile, a.generic_offer
-                return
-        if not profile['target']:
-            raise Stopped('this Mac (%s) is not one this release can install on' % profile['model'],
-                          why='its startup files and hardware support are not described yet',
-                          options=['choose a proven model instead', REPORT],
-                          untouched='nothing was downloaded or written')
-        a.profile_data = profile
+        detected(a, c, host)
     else:
         path = _answer(c, 'Profile file (drag it into this window): ')
         path = path.strip('\'"').replace('\\ ', ' ').strip()
@@ -256,15 +261,21 @@ def signed_release(a, release_path):
     return getattr(a, 'signed_release_path', None) or release_path
 
 
+def view_name(a, release):
+    """The image profile of RELEASE whose view (release_view) the rest reads; None: RELEASE itself, which carries one
+    image profile or knows none."""
+    profiles = release.get('profiles') or {}
+    if len(profiles) < 2:
+        return None
+    return BUILD.image_profile(a) or getattr(a, 'release_profile', None) or \
+        next((n for n, p in profiles.items() if p.get('assembly') == a.assembly), None)
+
+
 def profile_release(a, path, release, cache):
     """(path, release) the rest of create-installer reads: RELEASE itself when it carries one image profile (or knows
     none), else its view for the chosen profile (release_view), written beside the downloads: the download, the rows
     made on this Mac and the USB installer then hold only what that image uses."""
-    profiles = release.get('profiles') or {}
-    if len(profiles) < 2:
-        return path, release
-    name = BUILD.image_profile(a) or getattr(a, 'release_profile', None) or \
-        next((n for n, p in profiles.items() if p.get('assembly') == a.assembly), None)
+    name = view_name(a, release)
     if name is None:
         return path, release
     view = release_view(release, name)
