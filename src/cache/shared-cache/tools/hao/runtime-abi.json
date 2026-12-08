@@ -103,11 +103,12 @@
    },
    "macros": {
     "HAO_SWMD_GRAPH_CLASSES": 1,
-    "HAO_SWMD_GRAPH_KNOWN_FEATURES": "HAO_SWMD_GRAPH_CLASSES",
+    "HAO_SWMD_GRAPH_KNOWN_FEATURES": "(HAO_SWMD_GRAPH_CLASSES|HAO_SWMD_GRAPH_WITNESS_PACKS)",
     "HAO_SWMD_GRAPH_MAX_BYTES": 16777216,
-    "HAO_SWMD_GRAPH_MAX_OBJECTS": 16384,
+    "HAO_SWMD_GRAPH_MAX_OBJECTS": 32768,
     "HAO_SWMD_GRAPH_VERSION": 2,
     "HAO_SWMD_GRAPH_VERSION_PACKS": 3,
+    "HAO_SWMD_GRAPH_WITNESS_PACKS": 2,
     "HAO_SWMD_PACK_MAX": 63
    },
    "prototypes": {
@@ -634,13 +635,13 @@
    }
   }
  },
- "commit": "e5afe379bc01f7f387458f2ebcae01207f8cd17b",
+ "commit": "5bab6b946d230015970c0170304804d62a009ae1",
  "files": {
   "include/hao/swmd.h": "c6b9535030e0ad7a0cd134cd4ccd6d3387a2f312f3f7ff76ee8b39499ae443d1",
-  "include/hao/swmd_graph.h": "3760c52aa398e8f1f85a9207b6db96637cf4c12050b2347341fd70d1f52301f4",
+  "include/hao/swmd_graph.h": "0b755505a57b9d62be4f530bee8e0d7b4b0e666ab16891574ad6c7b78c2c3de5",
   "include/hao/swmd_provider.h": "7f6e833952d5a1ec0a7433f98314643d52f7587af87ab333e8cafcc51a721e55",
   "include/hao/swmd_region.h": "b83a61fc29e8c48691467c2436dbfd84a2b786bdc78b81a2005b1020cbf0f4b4",
-  "src/swmd_graph_runtime.inc": "8f303f55557549a79dda7d205d5ea2c8fc876163de2aae7e22f7dff3d24586ae",
+  "src/swmd_graph_runtime.inc": "0103c8d99fdc377ab1b20fd04511e1f1cea437c6616604fb1a1212308a8da161",
   "src/swmd_provider.c": "89a1090dfedbd9ecf7c3f299b467e7ab40bd4b89aca5d8cb7a8cb437b41ea689",
   "src/swmd_region.c": "7a6d93f7bec7f91ed283f3087ec71e3d786bb1a3f9597ba65a9023910f417fbd"
  },

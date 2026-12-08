@@ -30,7 +30,7 @@ HEADER = struct.Struct('<8sIIIIIIQQQQ')         # 64 bytes
 INDEX = struct.Struct('<16s20sIIIQQQ')          # 72 bytes
 REGION_MAX = 64 << 20
 ENTRY_MAX = 16 << 20
-ENTRY_OBJECTS_MAX = 16384
+ENTRY_OBJECTS_MAX = 32768
 ALIGN = 16
 
 GRAPH_MAGIC = b'HAOSWMD\0'
