@@ -1,4 +1,3 @@
 # src/build runtime-helpers: the witness runtime object with the redirects of the metadata kinds (KINDS.md) and the
-# guest metadata provider (header v3: the metadata lookup calls the provider's miss hook). The function and tuple
-# runtimes take the cache base + 4096. Was 0126d8f7 (header v2).
-d0af048a6bb132745581b438ac873dd8b374bd855149c1d35bfae37b83fbac72 store/artifacts/runtime-helpers-20261207-351d3db65f7e/runtime.o
+# registration of class records before they are returned (CLASSES.md, hao_class_registration). Was d0af048a, without it.
+69fdde3f809844b21d4c0aab1ac1fb4630465542d91459adfdab033020adaac6 store/artifacts/runtime-helpers-20261208-7392eec616ef/runtime.o

@@ -17,6 +17,10 @@ what its records point at), with `partition.platform` naming it. Each partition'
 exactly as a single replay (classify), and a record is kept only when every partition holding it passed it. The
 partitions must name distinct platforms, be made from the same catalog file and allocation, and hold together
 exactly the catalog's records and witnesses; ALLOCATION REPLAY (positional) is then the first of them.
+
+Replaced images: the replay runs against Apple's cache, where a record can name an object of an image the rebuilt family
+replaces with another build (recipes/replaced-images.tsv). It passes there and cannot be placed in the family, so it
+is left out too, with what refers to it.
 """
 import argparse
 import json
@@ -30,6 +34,21 @@ def owned(row):
     """The catalog ids a record or witness refers to: its key's and its pointers' owned references."""
     refs = list(row['key']) + [p['ref'] for p in row.get('pointers', [])]
     return {r['owned'] for r in refs if isinstance(r, dict) and 'owned' in r}
+
+
+REPLACED = Path(__file__).resolve().parents[2] / 'recipes/replaced-images.tsv'
+
+
+def replaced_images(path=REPLACED):
+    """{(image, Apple's LC_UUID)} of the images the family replaces with another build."""
+    rows = [line.split('\t') for line in path.read_text().splitlines() if line and not line.startswith('#')]
+    return {(image, uuid) for image, uuid in rows}
+
+
+def names_replaced(row, replaced):
+    """Whether a record or witness names an object of an image build in REPLACED."""
+    refs = list(row['key']) + [p['ref'] for p in row.get('pointers', [])]
+    return any((r.get('image'), r.get('image_uuid')) in replaced for r in refs if isinstance(r, dict))
 
 
 class EvidenceError(ValueError):
@@ -114,14 +133,16 @@ def classify(layout, replay_lines):
     return verdicts
 
 
-def filter_catalog(catalog, layout, replay_lines, catalog_sha256, partitions=()):
+def filter_catalog(catalog, layout, replay_lines, catalog_sha256, partitions=(), replaced=None):
     """(filtered catalog, report) for CATALOG, the replay's ALLOCATION layout and its JSONL lines: keep only records
     with their own passing evidence, and drop every rejected record and everything that refers to it, transitively.
     The layout must hold exactly the catalog's records and witnesses and name the SHA256 of the catalog file it was
     made from (CATALOG_SHA256): IDs alone do not show that these bytes were the ones replayed. A report whose `stage` is `rejected` is a
     completed diagnostic, not verification: the filtered catalog is verified by replaying it again.
     PARTITIONS: further (layout, replay lines) pairs, one per process platform (module docstring); LAYOUT is then
-    the first partition, and together they must hold exactly the catalog."""
+    the first partition, and together they must hold exactly the catalog.
+    REPLACED: image builds the family does not have (default: replaced_images())."""
+    replaced = replaced_images() if replaced is None else replaced
     pairs = [(layout, replay_lines), *partitions]
     for part, _ in pairs:
         if part.get('catalog_sha256') != catalog_sha256:
@@ -161,6 +182,10 @@ def filter_catalog(catalog, layout, replay_lines, catalog_sha256, partitions=())
     edges = sorted(i for i in class_edge_violations(catalog) if i not in already)
     if edges:
         reasons['class_edge'] = edges
+    already = {i for group in reasons.values() for i in group}
+    absent = sorted(r['id'] for r in rows if r['id'] not in already and names_replaced(r, replaced))
+    if absent:
+        reasons['replaced_image'] = absent
     rejected = {i for group in reasons.values() for i in group}
     dropped = set(rejected)
     while True:
