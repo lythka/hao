@@ -875,7 +875,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
     workspace_image=work/'workspace.img'
     # Disk (measured on the 26B131 fold builds): the share's staged inputs ~82 GB, the workspace image ~66 GB and the
     # image commit ~23 GB; a kit alone is the share. An assembly may say more with "disk_need_gb".
-    need=recipe.get('disk_need_gb',(DISK_KIT_ON_DRIVE_GB if os.environ.get('KIT_ON_DRIVE') else DISK_KIT_GB) if kit_only else DISK_BUILD_GB)
+    need=recipe.get('disk_need_gb',(DISK_KIT_ON_DRIVE_GB if os.environ.get('KIT_ON_DRIVE') or os.environ.get('KIT_IN_PLACE') else DISK_KIT_GB) if kit_only else DISK_BUILD_GB)
     try:DISK['check'](need,'golden-run',job,str(store))
     except DISK['Refused'] as x:raise SystemExit('golden-run: %s'%x)
     work.mkdir(parents=True,exist_ok=False);record.mkdir(parents=True,exist_ok=False)

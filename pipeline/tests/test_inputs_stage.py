@@ -248,6 +248,24 @@ class InputsStage(unittest.TestCase):
         (moved / 'payload.bin').write_bytes(b'evil')
         self.assertEqual((link / 'payload.bin').read_bytes(), b'hd4000_planes')
 
+    def test_a_patch_input_at_its_place_on_the_usb_drive_is_linked_and_not_copied(self):
+        import shutil
+        golden, donor, rows = self.patch_rows()
+        place = self.d / 'USB drive' / 'kit/hooks/01-golden-gate-hd4000-planes/inputs/hd4000_planes'   # a name with a space
+        place.parent.mkdir(parents=True)
+        shutil.move(rows['hd4000_planes'], place)
+        os.symlink(place, rows['hd4000_planes'])              # the row's path in the store is a link to the drive
+        place = Path(os.path.realpath(place))
+        r, share = self.run_golden(golden, donor, KIT_IN_PLACE=str(place))
+        link = next(share.glob('hooks/*/inputs/hd4000_planes'))
+        self.assertEqual((link.is_symlink(), os.readlink(link)), (True, str(place)), r.stderr)
+        self.assertEqual(sorted(p.name for p in (self.d / 'USB drive').rglob('*') if p.is_file()), ['payload.bin'])
+        other = next(share.glob('hooks/*/inputs/windowserver_filter_shim'))      # every other row: a checked copy
+        self.assertFalse(other.is_symlink())
+        r, share = self.run_golden(golden, donor, 'share2', KIT_IN_PLACE=str(place.parent))   # only that very folder
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(list(share.glob('hooks/*/inputs/hd4000_planes')), [])
+
     def legacy_rows(self):
         sys.path.insert(0, str(TOP / 'pipeline'))
         import lock
