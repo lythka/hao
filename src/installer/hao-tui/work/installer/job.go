@@ -22,6 +22,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pysite"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/tahoe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
@@ -231,6 +232,10 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		return made(func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error {
 			return j.apple.Kernel(ctx, rep, filepath.Join(j.images.Dir, "filesystem.dmg"), out, pin)
 		})
+	case rows[0] == pysite.Row:
+		return func(ctx context.Context, rep *work.Report) error {
+			return pysite.Make(ctx, rep, pysite.Config{Top: j.Top, Tree: j.tree, Work: j.dir, Commit: j.record.HaoCommit})
+		}
 	case slices.Contains(tahoe.Rows, rows[0]):
 		return j.tahoe
 	}
