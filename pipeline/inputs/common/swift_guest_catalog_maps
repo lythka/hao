@@ -1,4 +1,4 @@
 # Guest Swift metadata catalog of Maps (guest C584DF79, cdhash 11858852), 26B131: what the program built at run time,
-# its cache references named by the native catalog's record identity (16461 records, ? with unnamed references).
+# its cache references named by the native catalog's record identity (18754 records, ? with unnamed references).
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-79ea420ed3268a2558495dc756fa97eb6ce2662c999aac60e2f3475c969cb89a store/artifacts/swift-guest-catalogs-26B131-20261207d-closure1/Maps.json
+2060eae2c46aa39326d2c0c45d13bad6d9b36a22e969473774f66dc9533991e4 store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/Maps.json

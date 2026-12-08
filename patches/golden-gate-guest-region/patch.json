@@ -9,7 +9,7 @@
  "optional": "app-metadata",
  "files": [
   {
-   "path": "usr/lib/hao/aot/7d8ca5b2e66332ca902a5235699daf6c.region",
+   "path": "usr/lib/hao/aot/e3e1e2c9baab33fcb38edf50d11a34a2.region",
    "origin": {
     "kind": "hao",
     "row": "swift_guest_region_26B131",

@@ -48,5 +48,6 @@
     "dyld_shared_cache_x86_64.map": "c4f0be5ec1e93b6f5468645f850705f883cdfccfb14153beb870255cac407d4f"
   },
   "guest_pack_records": true,
-  "guest_class_records": true
+  "guest_class_records": true,
+  "guest_witness_pack_records": true
 }

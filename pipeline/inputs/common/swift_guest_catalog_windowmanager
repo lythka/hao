@@ -1,4 +1,4 @@
 # Guest Swift metadata catalog of WindowManager (guest DA715308, cdhash ee163221), 26B131: what the program built at run time,
-# its cache references named by the native catalog's record identity (2740 records, ? with unnamed references).
+# its cache references named by the native catalog's record identity (2809 records, ? with unnamed references).
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-9a86743556b520dae55c542792ce6d50cfae6b0f52d267bc93da70a870210382 store/artifacts/swift-guest-catalogs-26B131-20261207d-closure1/WindowManager.json
+4ffd8543a05df3ffb95e42298cdca91073bf9ef0e4a682001418d6ac0ebe1228 store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/WindowManager.json

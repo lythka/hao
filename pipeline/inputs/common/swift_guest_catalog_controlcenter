@@ -1,4 +1,4 @@
-# Guest Swift metadata catalog of ControlCenter (guest 885273CF, cdhash 5656181e), 26B131: what the program built at run time,
-# its cache references named by the native catalog's record identity (8770 records, ? with unnamed references).
+# Guest Swift metadata catalog of ControlCenter-v2 (guest 885273CF, cdhash 5656181e), 26B131: what the program built at run time,
+# its cache references named by the native catalog's record identity (10045 records, ? with unnamed references).
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-21ec2ed3afd3b2a950c361b64b1a2cd581ba5c4a2f5dfb2af0f21e1532465a6c store/artifacts/swift-guest-catalogs-26B131-20261207d-closure1/ControlCenter.json
+826b7b0b7947594e1d3c6485bed362a61ec051d469e3ad455389547994733dbf store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/ControlCenter-v2.json

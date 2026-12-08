@@ -149,11 +149,11 @@ TODO(v0.0.1): add what the walkthrough saw; drop any line it shows fixed.
 ## Components
 
 
-- hao-runtime: `019576f`
+- hao-runtime: `c5d0510`
 - macOS 27.2.1 (26B131), with Intel drivers from macOS 26 (25G342)
 - OpenCore Legacy Patcher and OpenCore 1.0.5. This product includes software developed by Dortania and OpenCore
   Legacy Patcher contributors.
-- Rebuilt shared cache: 8FF27903
+- Rebuilt shared cache: E3E1E2C9
 
 ## Verify
 

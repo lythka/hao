@@ -1,4 +1,4 @@
 # Guest Swift metadata catalog of SiriAI (guest BCB71D5E, cdhash 4777f9a8), 26B131: what the program built at run time,
-# its cache references named by the native catalog's record identity (5946 records, ? with unnamed references).
+# its cache references named by the native catalog's record identity (7303 records, ? with unnamed references).
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-443e1bb60530421e7dc81948180b3cd5ba1fbcb42bc6195d42271150de1f5d86 store/artifacts/swift-guest-catalogs-26B131-20261207d-closure1/SiriAI.json
+11e5a0995555def6221a5bcbe9bcfeec6c3fa1ee580759a3993cb683c6652de7 store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/SiriAI.json

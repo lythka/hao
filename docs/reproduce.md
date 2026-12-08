@@ -91,8 +91,8 @@ Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Bu
 
    It prints `identical` and exits 0. The rebuild takes about 5 minutes after the download.
 
-The second archive, `hao-runtime-26B131-COMMIT-fold-8ff27903-public.tar.gz` (row `hao_runtime_fold_catalog`), is the
-same runtime built for the shared cache that the installer rebuilds for the MacBook Pro (cache 8FF27903). It rebuilds the
+The second archive, `hao-runtime-26B131-COMMIT-fold-e3e1e2c9-public.tar.gz` (row `hao_runtime_fold_catalog`), is the
+same runtime built for the shared cache that the installer rebuilds for the MacBook Pro (cache E3E1E2C9). It rebuilds the
 same way, with that rebuilt cache's folder in place of `ROS/System/Library/dyld`.
 
 Before each release is published, we run the same rebuild in a clean macOS virtual machine and refuse to publish unless
@@ -129,7 +129,7 @@ netboot-booter-source`) and the `release.json`, byte for byte, except these, in 
 | `icon_caches_golden_gate.tar` | Harvested cache: the icon caches |
 | `CACHEUUID.region` (the rebuilt shared cache's UUID) | Prebuilt Swift type layouts of apps' own types: see below |
 | `kernel_repair_efi.tar` | Our OpenCore kernel repairs and IntelCommpage.kext, built from the source in this repository. To rebuild them you have to download Apple's Kernel Debug Kit 26.7.3 (25G342; it needs an Apple developer sign-in). With it unpacked and the 27.2.1 IPSW's Rosetta cryptex mounted, `src/build intel-commpage --out C --check --with kdk=KDK --with rosetta-cache=ROSETTA/System/Library/dyld` and then `src/build kernel-repairs --out R --check --with commpage=C/intel-commpage` rebuild them byte for byte |
-| `hao-runtime-26B131-COMMIT-fold-8ff27903-public.tar.gz` | v0.0.1 only: hao-runtime for the rebuilt shared cache. It was rebuilt identical against that cache, but our clean virtual machine check does not make the rebuilt cache yet (planned for v0.0.2) |
+| `hao-runtime-26B131-COMMIT-fold-e3e1e2c9-public.tar.gz` | v0.0.1 only: hao-runtime for the rebuilt shared cache. It has not been rebuilt a second time yet: our clean virtual machine check does not make the rebuilt cache (planned for v0.0.2) |
 
 Nothing else may differ. You can check all of them against `SHA256SUMS` ([Verify this release](verify.md)), but not
 rebuild the harvested caches or the region file.

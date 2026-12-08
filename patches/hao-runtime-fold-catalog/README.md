@@ -7,9 +7,9 @@ recipes and a recipe names its rows, so the two families' payloads need two reci
 
 ## Input
 
-`hao_runtime_fold_catalog` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261207-405597e-fold-oclp-7d8ca5b2,
-a payload folder as `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime 405597ee for the
-family the release pins (cache 7D8CA5B2, `pipeline/cache-rebuild/26B131.json`); libhao 1D55D1A3 (the stock row is still rc7).
+`hao_runtime_fold_catalog` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261208-c5d0510-fold-oclp-e3e1e2c9,
+a payload folder as `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime c5d05100 for the
+family the release pins (cache E3E1E2C9, `pipeline/cache-rebuild/26B131.json`); libhao C3D6608A, as in the stock row.
 
 ## How it works
 
@@ -20,13 +20,14 @@ family the release pins (cache 7D8CA5B2, `pipeline/cache-rebuild/26B131.json`); 
 
 - `python3.14 -I -B -m unittest discover -s patches/hao-runtime-fold-catalog/tests`: the hook is hao-runtime's on this
   row, and only the B+catalog set uses it, in place of both hao-runtime and hao-runtime-fold.
-- On the image: `usr/lib/hao/install.json` and the payload's `build.json` name cache UUID 8FF27903.
+- On the image: `usr/lib/hao/install.json` and the payload's `build.json` name cache UUID E3E1E2C9.
 
 ## Validation
 
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r19 2026-12-08 Row hao_runtime_fold_catalog is hao-runtime c5d05100 for E3E1E2C9 (native class records; 1892 of 1892 units); libhao C3D6608A. Not booted yet.
 - r18 2026-12-07 Row hao_runtime_fold_catalog is hao-runtime 405597ee for 7D8CA5B2 (the Integration 2 native catalog; 1892 of 1892 units); libhao 1D55D1A3 unchanged.
 - r17 2026-12-07 Row hao_runtime_fold_catalog is hao-runtime 405597ee: an accepted guest record answers only its whole key (witness conformances included); libhao 1D55D1A3.
 - r16 2026-12-07 Row hao_runtime_fold_catalog is hao-runtime 9bc39efc: first-request admission keeps its own copy of the launch context (79175d13 crashed Dock, Finder, WindowManager, Control Center, Notification Center and MenuBarAgent at their first request on a MacBookPro9,2); libhao 4E76D600.

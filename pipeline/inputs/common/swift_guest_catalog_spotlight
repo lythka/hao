@@ -1,4 +1,4 @@
 # Guest Swift metadata catalog of Spotlight (guest 3046BB7B, cdhash 6feb3690), 26B131: what the program built at run time,
 # its cache references named by the native catalog's record identity (558 records, ? with unnamed references).
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-eda4e0a5e0e6ad29892dbe9d3669fe4d241a387629e166fba9e1156b7454abcb store/artifacts/swift-guest-catalogs-26B131-20261207d-closure1/Spotlight.json
+33e161e77d574fd05ca502183f3d0a4beede8d2f34568d858eb079b85411baa4 store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/Spotlight.json

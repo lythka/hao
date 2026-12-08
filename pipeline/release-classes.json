@@ -716,9 +716,9 @@
     "strip": 1,
     "into": "parent"
    },
-   "source": "../hao-runtime-26B131-019576f5ce1c-public.tar.gz",
-   "source_sha256": "94dfe193d487cbe4073b22e6d798de70cb9165435bdaccd2517d7f2246a3deda",
-   "reason": "The 019576f (rc8, v0.0.1) runtime public archive for the 8FF27903 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
+   "source": "../hao-runtime-26B131-c5d051000ed2-public.tar.gz",
+   "source_sha256": "d0e76f902d8f95fe029a4b3d3dca9ef4a010276b48dd5bccc7f6ef7e577f8e40",
+   "reason": "The c5d0510 runtime public archive for the E3E1E2C9 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
    "made_on_mac_files": [
     {
      "path": "payload/embed/stubs",
@@ -736,7 +736,7 @@
      "from_row": "golden_gate_userspace"
     }
    ],
-   "file_variant": "fold-8ff27903"
+   "file_variant": "fold-e3e1e2c9"
   },
   "metal_llvm": {
    "class": "ours",
