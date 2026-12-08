@@ -44,40 +44,76 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.ActivityMonitor/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AddressBook/com.apple.AddressBook/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AddressBook/com.apple.AddressBook/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AddressBook/com.apple.AddressBook/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AddressBook/com.apple.AddressBook/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AddressBook/com.apple.AddressBook/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AddressBook/com.apple.AddressBook/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AddressBook/com.apple.AddressBook/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AddressBook/com.apple.AddressBook/com.apple.metal/31001/libraries.list"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AppStore/com.apple.AppStore/com.apple.metal/0_0/functions.data",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AppStore/com.apple.AppStore/com.apple.metal/0_0/functions.data"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AppStore/com.apple.AppStore/com.apple.metal/0_0/functions.list",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AppStore/com.apple.AppStore/com.apple.metal/0_0/functions.list"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AppStore/com.apple.AppStore/com.apple.metal/31001/libraries.data",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AppStore/com.apple.AppStore/com.apple.metal/31001/libraries.data"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.AppStore/com.apple.AppStore/com.apple.metal/31001/libraries.list",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.AppStore/com.apple.AppStore/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.Battery-Settings.extension/com.apple.metal/0_0/functions.data",
@@ -152,42 +188,6 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Displays-Settings.extension/com.apple.Displays-Settings.extension/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Focus-Settings.extension/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Focus-Settings.extension/com.apple.metal/0_0/functions.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Focus-Settings.extension/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Focus-Settings.extension/com.apple.metal/0_0/functions.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Focus-Settings.extension/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Focus-Settings.extension/com.apple.metal/31001/libraries.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Focus-Settings.extension/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Focus-Settings.extension/com.apple.metal/31001/libraries.list"
-  },
-  {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.FontBook/com.apple.FontBook/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
@@ -222,42 +222,6 @@
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.FontBook/com.apple.FontBook/com.apple.metal/31001/libraries.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.LoginItems-Settings.extension/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.LoginItems-Settings.extension/com.apple.metal/0_0/functions.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.LoginItems-Settings.extension/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.LoginItems-Settings.extension/com.apple.metal/0_0/functions.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.LoginItems-Settings.extension/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.LoginItems-Settings.extension/com.apple.metal/31001/libraries.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.LoginItems-Settings.extension/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.LoginItems-Settings.extension/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.Maps/com.apple.Maps/com.apple.metal/0_0/functions.data",
@@ -296,76 +260,76 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Maps/com.apple.Maps/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Music/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.PhotoBooth/com.apple.PhotoBooth/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Music/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.PhotoBooth/com.apple.PhotoBooth/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Music/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.PhotoBooth/com.apple.PhotoBooth/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Music/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.PhotoBooth/com.apple.PhotoBooth/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Music/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.PhotoBooth/com.apple.PhotoBooth/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Music/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.PhotoBooth/com.apple.PhotoBooth/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Music/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.PhotoBooth/com.apple.PhotoBooth/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Music/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.PhotoBooth/com.apple.PhotoBooth/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.Photos/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.Photos/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.Photos/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.Photos/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.Photos/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.Photos/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.Photos/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Photos/com.apple.Photos/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.Preview/com.apple.Preview/com.apple.metal/0_0/functions.data",
@@ -440,148 +404,76 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.Safari/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.SystemProfiler/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.SystemProfiler/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.SystemProfiler/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.SystemProfiler/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.SystemProfiler/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.SystemProfiler/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.SystemProfiler/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Safari/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.SystemProfiler/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Screen-Time-Settings.extension/com.apple.Screen-Time-Settings.extension/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.TV/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Screen-Time-Settings.extension/com.apple.Screen-Time-Settings.extension/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.TV/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Screen-Time-Settings.extension/com.apple.Screen-Time-Settings.extension/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.TV/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Screen-Time-Settings.extension/com.apple.Screen-Time-Settings.extension/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.TV/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Screen-Time-Settings.extension/com.apple.Screen-Time-Settings.extension/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.TV/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Screen-Time-Settings.extension/com.apple.Screen-Time-Settings.extension/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.TV/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Screen-Time-Settings.extension/com.apple.Screen-Time-Settings.extension/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.TV/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Screen-Time-Settings.extension/com.apple.Screen-Time-Settings.extension/com.apple.metal/31001/libraries.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.SetupAssistant/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.SetupAssistant/com.apple.metal/0_0/functions.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.SetupAssistant/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.SetupAssistant/com.apple.metal/0_0/functions.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.SetupAssistant/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.SetupAssistant/com.apple.metal/31001/libraries.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.SetupAssistant/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.SetupAssistant/com.apple.metal/31001/libraries.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Terminal/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Terminal/com.apple.metal/0_0/functions.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Terminal/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Terminal/com.apple.metal/0_0/functions.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Terminal/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Terminal/com.apple.metal/31001/libraries.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.Terminal/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Terminal/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.TV/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.Wallpaper-Settings.extension/com.apple.metal/0_0/functions.data",
@@ -620,40 +512,76 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.Wallpaper-Settings.extension/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.Safari/com.apple.WebKit.GPU/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.news/com.apple.WebKit.GPU/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.Safari/com.apple.WebKit.GPU/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.news/com.apple.WebKit.GPU/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.Safari/com.apple.WebKit.GPU/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.news/com.apple.WebKit.GPU/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.Safari/com.apple.WebKit.GPU/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.news/com.apple.WebKit.GPU/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.Safari/com.apple.WebKit.GPU/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.news/com.apple.WebKit.GPU/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.Safari/com.apple.WebKit.GPU/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.news/com.apple.WebKit.GPU/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.Safari/com.apple.WebKit.GPU/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.news/com.apple.WebKit.GPU/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.Safari/com.apple.WebKit.GPU/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.GPU+com.apple.news/com.apple.WebKit.GPU/com.apple.metal/31001/libraries.list"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Dictionary/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions.data",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Dictionary/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions.data"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Dictionary/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions.list",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Dictionary/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions.list"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Dictionary/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries.data",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Dictionary/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries.data"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Dictionary/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries.list",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Dictionary/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions.data",
@@ -692,24 +620,6 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions1.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions2.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions2.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions2.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/0_0/functions2.list"
-  },
-  {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
@@ -746,22 +656,40 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries1.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries2.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent.EnhancedSecurity+com.apple.Safari/com.apple.WebKit.WebContent.EnhancedSecurity/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries2.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent.EnhancedSecurity+com.apple.Safari/com.apple.WebKit.WebContent.EnhancedSecurity/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries2.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent.EnhancedSecurity+com.apple.Safari/com.apple.WebKit.WebContent.EnhancedSecurity/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent+com.apple.Safari/com.apple.WebKit.WebContent/com.apple.metal/31001/libraries2.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent.EnhancedSecurity+com.apple.Safari/com.apple.WebKit.WebContent.EnhancedSecurity/com.apple.metal/0_0/functions.list"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent.EnhancedSecurity+com.apple.Safari/com.apple.WebKit.WebContent.EnhancedSecurity/com.apple.metal/31001/libraries.data",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent.EnhancedSecurity+com.apple.Safari/com.apple.WebKit.WebContent.EnhancedSecurity/com.apple.metal/31001/libraries.data"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent.EnhancedSecurity+com.apple.Safari/com.apple.WebKit.WebContent.EnhancedSecurity/com.apple.metal/31001/libraries.list",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.WebKit.WebContent.EnhancedSecurity+com.apple.Safari/com.apple.WebKit.WebContent.EnhancedSecurity/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.campo/com.apple.campo/com.apple.metal/0_0/functions.data",
@@ -944,76 +872,76 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.dock.extra/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.dock.helper/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.findmy/com.apple.findmy/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.dock.helper/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.findmy/com.apple.findmy/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.dock.helper/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.findmy/com.apple.findmy/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.dock.helper/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.findmy/com.apple.findmy/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.dock.helper/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.findmy/com.apple.findmy/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.dock.helper/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.findmy/com.apple.findmy/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.dock.helper/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.findmy/com.apple.findmy/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.dock.helper/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.findmy/com.apple.findmy/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.finder/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.iCal/com.apple.iCal/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.finder/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.iCal/com.apple.iCal/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.finder/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.iCal/com.apple.iCal/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.finder/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.iCal/com.apple.iCal/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.finder/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.iCal/com.apple.iCal/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.finder/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.iCal/com.apple.iCal/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.finder/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.iCal/com.apple.iCal/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.finder/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.iCal/com.apple.iCal/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.data",
@@ -1052,6 +980,42 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.list"
   },
   {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.journal/com.apple.journal/com.apple.metal/0_0/functions.data",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.journal/com.apple.journal/com.apple.metal/0_0/functions.data"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.journal/com.apple.journal/com.apple.metal/0_0/functions.list",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.journal/com.apple.journal/com.apple.metal/0_0/functions.list"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.journal/com.apple.journal/com.apple.metal/31001/libraries.data",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.journal/com.apple.journal/com.apple.metal/31001/libraries.data"
+  },
+  {
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.journal/com.apple.journal/com.apple.metal/31001/libraries.list",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
+   },
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.journal/com.apple.journal/com.apple.metal/31001/libraries.list"
+  },
+  {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.mediaanalysisd/com.apple.mediaanalysisd/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
@@ -1088,40 +1052,40 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.mediaanalysisd/com.apple.mediaanalysisd/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.metal/0_0/functions.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.news/com.apple.news/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.metal/0_0/functions.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.news/com.apple.news/com.apple.metal/0_0/functions.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.metal/0_0/functions.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.news/com.apple.news/com.apple.metal/0_0/functions.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.metal/0_0/functions.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.news/com.apple.news/com.apple.metal/0_0/functions.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.metal/31001/libraries.data",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.news/com.apple.news/com.apple.metal/31001/libraries.data",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.metal/31001/libraries.data"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.news/com.apple.news/com.apple.metal/31001/libraries.data"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.metal/31001/libraries.list",
+   "path": "Library/Application Support/PerUserSeed/metal/com.apple.news/com.apple.news/com.apple.metal/31001/libraries.list",
    "origin": {
     "kind": "hao",
     "row": "shader_caches_golden_gate",
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.metal/31001/libraries.list"
+   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.news/com.apple.news/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.notificationcenterui/com.apple.metal/0_0/functions.data",
@@ -1158,78 +1122,6 @@
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.notificationcenterui/com.apple.notificationcenterui/com.apple.metal/31001/libraries.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.settings.Storage/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.settings.Storage/com.apple.metal/0_0/functions.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.settings.Storage/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.settings.Storage/com.apple.metal/0_0/functions.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.settings.Storage/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.settings.Storage/com.apple.metal/31001/libraries.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.settings.Storage/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.settings.Storage/com.apple.metal/31001/libraries.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.systempreferences/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.systempreferences/com.apple.metal/0_0/functions.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.systempreferences/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.systempreferences/com.apple.metal/0_0/functions.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.systempreferences/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.systempreferences/com.apple.metal/31001/libraries.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.systempreferences/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.systempreferences/com.apple.metal/31001/libraries.list"
   },
   {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.visualintelligenced/com.apple.metal/0_0/functions.data",
@@ -1304,42 +1196,6 @@
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.wallpaper.agent/com.apple.wallpaper.agent/com.apple.metal/31001/libraries.list"
   },
   {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.metal/0_0/functions.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.metal/0_0/functions.list"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.metal/31001/libraries.data"
-  },
-  {
-   "path": "Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
-   },
-   "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.metal/31001/libraries.list"
-  },
-  {
    "path": "Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.weather/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
@@ -1374,94 +1230,6 @@
     "note": "per-user Metal tree; golden-gate-user-seed copies it into each new account"
    },
    "source": "data.tar!Library/Application Support/PerUserSeed/metal/com.apple.weather/com.apple.weather/com.apple.metal/31001/libraries.list"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.Language-Chooser/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.Language-Chooser/com.apple.metal/0_0/functions.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.Language-Chooser/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.Language-Chooser/com.apple.metal/0_0/functions.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.Language-Chooser/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.Language-Chooser/com.apple.metal/31001/libraries.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.Language-Chooser/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.Language-Chooser/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
   },
   {
    "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.metal/0_0/functions.data",
@@ -1508,6 +1276,39 @@
    "reason": "Metal appends to this shader cache on first GPU use"
   },
   {
+   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.metalfe/3BFB57ANS780/modules.idx",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
+   },
+   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.metalfe/3BFB57ANS780/modules.idx",
+   "content": "seed",
+   "reason": "Metal appends to this shader cache on first GPU use"
+  },
+  {
+   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.metalfe/3BFB57ANS780/monolithic_metal-4JF842TLW74.pcm",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
+   },
+   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.metalfe/3BFB57ANS780/monolithic_metal-4JF842TLW74.pcm",
+   "content": "seed",
+   "reason": "Metal appends to this shader cache on first GPU use"
+  },
+  {
+   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.metalfe/modules.timestamp",
+   "origin": {
+    "kind": "hao",
+    "row": "shader_caches_golden_gate",
+    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
+   },
+   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.metalfe/modules.timestamp",
+   "content": "seed",
+   "reason": "Metal appends to this shader cache on first GPU use"
+  },
+  {
    "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000b000002r/C/WindowServer/com.apple.WindowServer/com.apple.metal/0_0/functions.data",
    "origin": {
     "kind": "hao",
@@ -1548,336 +1349,6 @@
     "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
    },
    "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000b000002r/C/WindowServer/com.apple.WindowServer/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000bh00002w/C/com.apple.SecurityAgent/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000bh00002w/C/com.apple.SecurityAgent/com.apple.metal/0_0/functions.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000bh00002w/C/com.apple.SecurityAgent/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000bh00002w/C/com.apple.SecurityAgent/com.apple.metal/0_0/functions.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000bh00002w/C/com.apple.SecurityAgent/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000bh00002w/C/com.apple.SecurityAgent/com.apple.metal/31001/libraries.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000bh00002w/C/com.apple.SecurityAgent/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000bh00002w/C/com.apple.SecurityAgent/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/0_0/functions.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/0_0/functions.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/31001/libraries.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/290985HPWBR7I/modules.idx",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/290985HPWBR7I/modules.idx",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/290985HPWBR7I/monolithic_metal-4JF842TLW74.pcm",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/290985HPWBR7I/monolithic_metal-4JF842TLW74.pcm",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/modules.timestamp",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.AvatarUI.AvatarPickerMemojiPicker/com.apple.metalfe/modules.timestamp",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/0_0/functions.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/0_0/functions.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/31001/libraries.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780/modules.idx",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780/modules.idx",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780/monolithic_metal-4JF842TLW74.pcm",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/3BFB57ANS780/monolithic_metal-4JF842TLW74.pcm",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/modules.timestamp",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.SetupAssistant/com.apple.metalfe/modules.timestamp",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.controlcenter/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.controlcenter/com.apple.metal/0_0/functions.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.controlcenter/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.controlcenter/com.apple.metal/0_0/functions.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.controlcenter/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.controlcenter/com.apple.metal/31001/libraries.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.controlcenter/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.controlcenter/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.coremedia.videodecoder/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.coremedia.videodecoder/com.apple.metal/0_0/functions.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.coremedia.videodecoder/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.coremedia.videodecoder/com.apple.metal/0_0/functions.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.coremedia.videodecoder/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.coremedia.videodecoder/com.apple.metal/31001/libraries.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.coremedia.videodecoder/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.coremedia.videodecoder/com.apple.metal/31001/libraries.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/0_0/functions.list",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.data",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.data",
-   "content": "seed",
-   "reason": "Metal appends to this shader cache on first GPU use"
-  },
-  {
-   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.list",
-   "origin": {
-    "kind": "hao",
-    "row": "shader_caches_golden_gate",
-    "note": "system account's Metal shader cache, from data.tar (owner as harvested)"
-   },
-   "source": "data.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/31001/libraries.list",
    "content": "seed",
    "reason": "Metal appends to this shader cache on first GPU use"
   }

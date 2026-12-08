@@ -7,7 +7,9 @@
 extern "C" void IntelCommpage_sse_execute(const void *,SseWork *);
 extern "C" const unsigned char *IntelCommpage_sse_table[];
 struct Host {
-    alignas(16) unsigned char operand[64], xmm[256], saved[256], code[32];
+    // 64: the operand never spans two pages, where a store reads its destination first (wherever the stack is)
+    alignas(64) unsigned char operand[64];
+    alignas(16) unsigned char xmm[256], saved[256], code[32];
     unsigned mxcsr=0x1f80, saved_mxcsr=0x1f80, writes=0, reads=0;
     bool readonly=false, debug=false, unreadable=false, reject_state=false;
     int read(uint64_t a,void *to,size_t n) {
