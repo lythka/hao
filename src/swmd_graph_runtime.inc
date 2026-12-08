@@ -300,7 +300,10 @@ static unsigned graph_record_shape(graph_placement *p, unsigned i, uintptr_t con
     if (o->family==HAO_SWMD_GENERIC &&
         !graph_generic_shape(o,constructor,p->view.header->features&HAO_SWMD_GRAPH_CLASSES,&packed,&layout))
         why="its key does not fit its constructor's generic signature";
-    else if (packed ? !hao_swmd_pack_key_matches(&layout,&p->view,i,p->kind_of) : !hao_swmd_pack_free(&p->view,i,p->kind_of))
+    else if (packed ? !hao_swmd_pack_key_matches(&layout,&p->view,i,p->kind_of) :
+             !hao_swmd_pack_free(&p->view,i,p->kind_of) &&
+             (!(p->view.header->features&HAO_SWMD_GRAPH_WITNESS_PACKS) ||
+              !hao_swmd_pack_witness_matches(constructor,graph_layout_readable,NULL,&p->view,i,p->kind_of)))
         why=packed?"its pack arguments are not the region's pack records of the signature's shape"
                   :"a pack argument where its signature has none";
     if (why) {

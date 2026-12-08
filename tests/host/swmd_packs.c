@@ -85,6 +85,61 @@ struct swmd_real_map { size_t count; struct swmd_real_entry entries[8]; };
 extern struct swmd_real_map swmd_real_map;
 extern struct swmd_real_key swmd_real_keys[8];
 
+extern const void *pk_marked(int);
+static bool slots_readable(void *ctx, uintptr_t a, size_t n) { (void)ctx; (void)a; (void)n; return true; }
+/* Tables of conditional conformances over packs, as Swift made them: the pack
+ * of the I-th key requirement lies I + 1 words before the table, Swift's own
+ * uniqued one; the checker accepts a record naming a witness pack there and
+ * nowhere else (src/swmd_pack.h). */
+static void witness_slots(void)
+{
+    static const struct { int keys; uint8_t pack[2]; unsigned length; } expect[3] = {{1, {1}, 2}, {2, {0, 1}, 3}, {1, {0}, 0}};
+    for (int c = 0; c < 3; c++) {
+        const uintptr_t *table = pk_marked(c);
+        uintptr_t conformance = table[0];
+        enum { POINT = 4 };                                  /* words before the address point in the record below */
+        hao_swmd_graph_object o[3] = {
+            {.family = HAO_SWMD_WITNESS, .key_start = 0, .key_count = 2, .data_size = 64, .address_point = 8 * POINT},
+            {.family = HAO_SWMD_PACK, .key_start = 2, .key_count = 1}, {.family = HAO_SWMD_PACK, .key_start = 3, .key_count = 1}};
+        hao_swmd_graph_ref keys[4] = {{.kind = HAO_SWMD_REF_GUEST}, {.kind = HAO_SWMD_REF_GUEST},
+                                      {.kind = HAO_SWMD_REF_CACHE}, {.kind = HAO_SWMD_REF_CACHE}};
+        hao_swmd_graph_relocation relocation = {0, {.kind = HAO_SWMD_REF_OBJECT, .index = 1}};
+        hao_swmd_graph_view v = {.objects = o, .keys = keys, .relocations = &relocation};
+        int8_t kinds[3] = {-1, HAO_SWMD_PACK_WITNESS, HAO_SWMD_PACK_METADATA};
+        #define SLOTS() hao_swmd_pack_witness_matches(conformance, slots_readable, NULL, &v, 0, kinds)
+        int packs = 0;
+        for (int k = 0; k < expect[c].keys; k++) {
+            uintptr_t word = table[-1 - k];
+            assert((word & 1) == expect[c].pack[k]);         /* an interned pack, or a witness table */
+            packs += expect[c].pack[k];
+            if (!(word & 1)) continue;
+            const uintptr_t *elements = (const void *)(word & ~(uintptr_t)1);
+            assert(elements[-1] == expect[c].length);
+            assert(hao_swmd_pack_intern(HAO_SWMD_PACK_WITNESS, elements, elements[-1]) == word);
+        }
+        o[0].relocation_count = 0;
+        assert(SLOTS() == !packs);                           /* a pack slot must name its pack */
+        o[0].relocation_count = 1;
+        for (unsigned w = 0; w < 8; w++) {
+            int k = POINT - 1 - (int)w;
+            relocation.offset = 8 * w;
+            bool right = k >= 0 && k < expect[c].keys && expect[c].pack[k];
+            relocation.reference.index = 1; assert(SLOTS() == right);
+            relocation.reference.index = 2; assert(!SLOTS());                     /* a metadata pack: never */
+        }
+        relocation.reference.index = 1;
+        for (int k = 0; k < expect[c].keys; k++) if (expect[c].pack[k]) relocation.offset = 8 * (POINT - 1 - k);
+        if (packs) {
+            assert(SLOTS());
+            keys[1] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_OBJECT, .index = 1}; assert(!SLOTS());   /* in the key */
+            keys[1] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST};
+            o[0].family = HAO_SWMD_AUXILIARY; assert(!SLOTS());
+        }
+        #undef SLOTS
+    }
+    printf("witness-slots: conditional pack slots as Swift lays them out; a pack elsewhere refused\n");
+}
+
 static const void *symbol(const char *name)
 {
     const void *p = dlsym(RTLD_DEFAULT, name);
@@ -452,6 +507,8 @@ static int run_case(const char *name)
         assert(!answer(symbol("$s8SwmdPack3TupVMn"), tw) && pk_tup() == app && pk_tup_by_name() == app);
         assert(pack_word(app, 1) == intern(pk_pair_plain(), symbol("$sSiN")));
         printf("ordinary-first: the app's objects kept, records withdrawn, packs Swift's own\n");
+    } else if (!strcmp(name, "witness-slots")) {
+        witness_slots();
     } else if (!strcmp(name, "late-reuse")) {
         pk_tup_template(); pk_hpack_template(); pk_inner_template(); pk_pair_plain2();
         assert(pass(NULL, false, &registered) && registered == 8);
@@ -647,7 +704,7 @@ int main(void)
     assert(!_NSGetExecutablePath(self, &size));
     static const char *cases[] = {"admission-first", "ordinary-first", "late-reuse",
         "refuse-count-word", "refuse-element-differs", "refuse-guest-not-fixed", "refuse-shape-length",
-        "refuse-relocated-elsewhere", "refuse-allocator", "refuse-pack-kinds", "refuse-class", "refuse-version-2",
+        "refuse-relocated-elsewhere", "refuse-allocator", "refuse-pack-kinds", "refuse-class", "refuse-version-2", "witness-slots",
         "provenance"};
     static char out[65536], native[65536];
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {

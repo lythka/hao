@@ -117,6 +117,43 @@ bool hao_swmd_pack_free(const hao_swmd_graph_view *v, unsigned object, const int
     return true;
 }
 
+bool hao_swmd_pack_witness_matches(uintptr_t conformance, bool (*readable)(void *, uintptr_t, size_t), void *ctx,
+                                   const hao_swmd_graph_view *v, unsigned object, const int8_t *kind_of)
+{
+    const hao_swmd_graph_object *o = &v->objects[object];
+    if (o->family != HAO_SWMD_WITNESS || !conformance || conformance % 4 || !readable(ctx, conformance, 16)) return false;
+    for (unsigned j = 0; j < o->key_count; j++) {
+        const hao_swmd_graph_ref *r = &v->keys[o->key_start + j];
+        if (r->kind == HAO_SWMD_REF_COUNT || (r->kind == HAO_SWMD_REF_OBJECT && kind_of[r->index] >= 0)) return false;
+    }
+    /* Protocol, type, pattern, flags; then the context of a retroactive
+     * conformance and the conditional requirements (flags, parameter, protocol). */
+    uint32_t flags = ((const uint32_t *)conformance)[3];
+    unsigned requirements = flags >> 8 & 0xff;
+    uintptr_t at = conformance + 16 + (flags & 0x40 ? 4 : 0);
+    if (requirements && !readable(ctx, at, 12u * requirements)) return false;
+    uint8_t pack[255];
+    unsigned keys = 0;
+    for (unsigned i = 0; i < requirements; i++) {
+        uint32_t requirement = *(const uint32_t *)(at + 12u * i);
+        if (!(requirement & 0x80)) continue;
+        if (requirement & 0x11f) return false;             /* a protocol requirement, not a value's */
+        pack[keys++] = (requirement & 0x20) != 0;
+    }
+    if (8ull * keys > o->address_point) return false;
+    unsigned named = 0, expected = 0;
+    for (unsigned k = 0; k < keys; k++) expected += pack[k];
+    for (unsigned j = 0; j < o->relocation_count; j++) {
+        const hao_swmd_graph_relocation *r = &v->relocations[o->relocation_start + j];
+        if (r->reference.kind != HAO_SWMD_REF_OBJECT || kind_of[r->reference.index] < 0) continue;
+        if (kind_of[r->reference.index] != HAO_SWMD_PACK_WITNESS || r->offset >= o->address_point || r->offset % 8) return false;
+        uint64_t k = (o->address_point - r->offset) / 8 - 1;
+        if (k >= keys || !pack[k]) return false;
+        named++;                                           /* offsets ascend: no slot twice */
+    }
+    return named == expected;
+}
+
 typedef uintptr_t __attribute__((swiftcall)) pack_allocator(const uintptr_t *, size_t);
 
 uintptr_t hao_swmd_pack_intern(unsigned kind, const uintptr_t *elements, size_t n)

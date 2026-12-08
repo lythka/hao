@@ -52,6 +52,14 @@ bool hao_swmd_pack_key_matches(const hao_swmd_pack_layout *layout, const hao_swm
 /* No pack anywhere in OBJECT's key or relocations (every non-pack record). */
 bool hao_swmd_pack_free(const hao_swmd_graph_view *view, unsigned object, const int8_t *kind_of);
 
+/* Witness object OBJECT of the conformance descriptor CONFORMANCE names packs
+ * only as Swift stores them: the table of a conditional conformance holds the
+ * witness of its I-th key requirement I + 1 words before the address point, a
+ * witness-table pack when that requirement is over a parameter pack (and then
+ * always). Its key names none. READABLE guards every read of the descriptor. */
+bool hao_swmd_pack_witness_matches(uintptr_t conformance, bool (*readable)(void *, uintptr_t, size_t), void *ctx,
+                                   const hao_swmd_graph_view *view, unsigned object, const int8_t *kind_of);
+
 /* Swift's uniqued pack for N ELEMENTS (KIND), checked: tagged on-heap, that
  * count, those elements. 0 when the allocator is absent or the answer differs. */
 uintptr_t hao_swmd_pack_intern(unsigned kind, const uintptr_t *elements, size_t n);

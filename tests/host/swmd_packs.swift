@@ -88,3 +88,24 @@ private func raw(_ t: Any.Type) -> UnsafeRawPointer { unsafeBitCast(t, to: Unsaf
     let c = CPack(Plain(5, "c"))
     print("class: \(c.v) \(String(describing: type(of: c)))")
 }
+
+/// Conditional conformances whose witness tables hold a witness-table pack, and a plain witness beside one.
+public protocol Marked { static var mark: Int { get } }
+extension Tup: Marked where repeat each T: Hashable { public static var mark: Int { 1 } }
+public struct Mixed<A, each T> { public var a: A?; public init() { a = nil } }
+extension Mixed: Marked where A: Hashable, repeat each T: Hashable { public static var mark: Int { 2 } }
+public struct Lone<A> { public init() {} }
+extension Lone: Marked where A: Hashable { public static var mark: Int { 3 } }
+/// The witness table of T: Marked as the runtime instantiated it, and its mark.
+private func table<T>(_ type: T.Type, _ mark: Int) -> UnsafeRawPointer {
+    let box = (type as Any.Type) as! any Marked.Type
+    precondition(box.mark == mark)
+    return withUnsafeBytes(of: box) { $0.load(fromByteOffset: 8, as: UnsafeRawPointer.self) }
+}
+@_cdecl("pk_marked") public func pkMarked(_ which: Int32) -> UnsafeRawPointer {
+    switch which {
+    case 0: return table(Tup<Plain, Int>.self, 1)
+    case 1: return table(Mixed<Int, Plain, Int, Int>.self, 2)
+    default: return table(Lone<Plain>.self, 3)
+    }
+}

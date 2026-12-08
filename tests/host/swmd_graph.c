@@ -52,7 +52,7 @@ int main(void)
     BAD(f.relocations[0].reference.offset=64);
     BAD(f.relocations[0].reference.kind=HAO_SWMD_REF_OBJECT;f.relocations[0].reference.index=1;f.relocations[0].reference.offset=0);
     BAD(f.data[1]=42);
-    /* Entry features: class records (bit 0) known; any other bit refuses the entry. */
+    /* Entry features: class records (bit 0) known, witness packs (bit 1) in version 3 only; any other bit refuses the entry. */
     BAD(f.header.features=2);
     BAD(f.header.features=0x80000000u);
     {struct fixture f=good;f.header.features=HAO_SWMD_GRAPH_CLASSES;seal(&f);assert(hao_swmd_graph_validate_entry(&f,sizeof f,&app,&view));}
@@ -102,7 +102,8 @@ int main(void)
     BADP(f.objects[0].family=5);
     /* Class records compose with version 3: the feature word is the same. */
     {struct packs f=pk;f.header.features=HAO_SWMD_GRAPH_CLASSES;SEALP(f);assert(hao_swmd_graph_validate_entry(&f,sizeof f,&app,&view));}
-    BADP(f.header.features=2);
+    {struct packs f=pk;f.header.features=HAO_SWMD_GRAPH_WITNESS_PACKS;SEALP(f);assert(hao_swmd_graph_validate_entry(&f,sizeof f,&app,&view));}
+    BADP(f.header.features=4);
     hao_swmd_identity cached=app;cached.cache[0]=1;
     assert(!hao_swmd_graph_validate_entry(&good,sizeof good,&cached,&view)); /* the caller binds no cache either */
     /* Optional's pinned structural ABI, checked before any record is admitted. */

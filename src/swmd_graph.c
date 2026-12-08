@@ -39,6 +39,7 @@ static bool validate(const void *bytes, size_t size, const hao_swmd_identity *id
     if (memcmp(h->base.magic, HAO_SWMD_MAGIC, 8) || (h->base.version != HAO_SWMD_GRAPH_VERSION && h->base.version != HAO_SWMD_GRAPH_VERSION_PACKS) ||
         h->base.header_size != sizeof *h || memcmp(&h->base.identity, identity, sizeof *identity) ||
         h->base.file_size != size || h->base.reserved || (h->features & ~HAO_SWMD_GRAPH_KNOWN_FEATURES) || !h->base.records ||
+        ((h->features & HAO_SWMD_GRAPH_WITNESS_PACKS) && h->base.version != HAO_SWMD_GRAPH_VERSION_PACKS) ||
         h->base.records > HAO_SWMD_GRAPH_MAX_OBJECTS || h->images > 4096 ||
         h->keys > h->base.records * 64u || h->relocations > HAO_SWMD_GRAPH_MAX_BYTES / 8 ||
         h->provider_offset != 0 ||

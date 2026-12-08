@@ -34,7 +34,10 @@ typedef struct { uint8_t uuid[16]; } hao_swmd_graph_image;
  * not know. CLASSES: generic class instantiations may appear as GENERIC objects
  * (src/swmd_class.h); without it a class constructor refuses the entry. */
 #define HAO_SWMD_GRAPH_CLASSES 1u
-#define HAO_SWMD_GRAPH_KNOWN_FEATURES HAO_SWMD_GRAPH_CLASSES
+/* WITNESS_PACKS (version 3 entries): a witness object may name witness-table
+ * packs, in the conditional slots its conformance gives them (src/swmd_pack.h). */
+#define HAO_SWMD_GRAPH_WITNESS_PACKS 2u
+#define HAO_SWMD_GRAPH_KNOWN_FEATURES (HAO_SWMD_GRAPH_CLASSES | HAO_SWMD_GRAPH_WITNESS_PACKS)
 typedef struct {
     uint32_t family, key_start, key_count, types;
     uint32_t relocation_start, relocation_count;
