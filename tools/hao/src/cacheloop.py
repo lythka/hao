@@ -18,10 +18,14 @@ Target, live (root, on the booted Mac; like a macOS update: prepare while in use
   cacheloop.py confirm --live [--restart-on-revert]   after that boot (the daemon runs it): keep the family when the
                                                 booted cache is the one applied, else put the previous back
   cacheloop.py region --live FILE [--for booted|applied]   a guest-record region file (`<cache UUID>.region`, made by
-                                                the producer's `make guest-region`) into Data/private/var/db/hao,
-                                                root:wheel 0644, for the booted cache (default) or the applied one
-                                                that boots next; no restart: each process reads it at its next launch.
-                                                The file it replaces is kept for `region --live --revert`.
+                                                the producer's `make guest-region`) into Data/Library/Apple/usr/lib/
+                                                hao/aot (readable inside App Sandbox and system.sb profiles; read
+                                                before /private/var/db/hao and the image's /usr/lib/hao/aot), root:wheel
+                                                0644, for the booted cache (default) or the applied one that boots
+                                                next; no restart: each process reads it at its next launch. Refused
+                                                unless the installed runtime reads that folder. The record names
+                                                every copy and the one processes read. The file it replaces is kept
+                                                for `region --live --revert`.
   A boot that never reaches macOS still needs the Recovery (install/revert below).
   The bundle's launcher (BUNDLE/cache-loop OP ...) passes --bundle BUNDLE to every operation: apply and confirm then
   also check that the staged or applied family is that bundle's.
@@ -924,8 +928,16 @@ def confirm(target, booted=None, ops=None, bundle=None):
     return dict(decision='reverted', booted=booted, expected=expected)
 
 
-REGION_DIR = 'private/var/db/hao'         # on Data: a system AOT folder hao reads region files from (root:wheel)
+# Where a process looks for <cache UUID>.region, first valid file wins (hao-runtime include/hao/aot.h,
+# hao_swmd_region_dirs): the live folder on Data, the older Data folder, then the image's own. A live update goes
+# into the first: under /Library/Apple (SIP-restricted, root:wheel), which App Sandbox (application.sb: /Library)
+# and every system.sb profile (/Library/Apple) may read; neither may read /private/var/db/hao.
+REGION_DIRS = (('data', 'Library/Apple/usr/lib/hao/aot'), ('data', 'private/var/db/hao'), ('system', 'usr/lib/hao/aot'))
+REGION_DIR = REGION_DIRS[0][1]
+REGION_ANCHOR = 'Library/Apple'           # on every install (Rosetta's folder); the levels below it are made here
 REGION_MAGIC = b'HAOREGF\0'
+RUNTIME_LIB = 'usr/lib/hao/libhao.dylib'
+RUNTIME_LIVE_MARK = b'/Library/Apple/usr/lib/hao/aot\0'   # in a runtime that reads the live folder
 
 
 def region_header(path):
@@ -939,24 +951,71 @@ def region_header(path):
     return str(uuid.UUID(bytes=head[16:32])).upper()
 
 
-def region_folder(target, owner=(0, 0)):
-    """Data/private/var/db/hao, checked the way hao trusts it: a folder (no link), root:wheel (OWNER), writable by
-    its owner only."""
-    folder = target.data / REGION_DIR
-    st = os.lstat(folder) if os.path.lexists(folder) else None
+def owned_folder(path, owner):
+    """PATH: a folder (no link), OWNER's, writable by its owner only; Refused otherwise."""
+    st = os.lstat(path) if os.path.lexists(path) else None
     if st is None or not stat.S_ISDIR(st.st_mode):
-        raise Refused('%s is missing or not a folder: hao-runtime\'s install makes it' % folder)
+        raise Refused('%s is missing or not a folder' % path)
     if (st.st_uid, st.st_gid) != tuple(owner) or st.st_mode & 0o022:
         raise Refused('%s is %d:%d mode %o: hao reads AOT and region files only from a root:wheel folder no one '
-                      'else can write (copy with --no-o --no-g, then fix it)' % (folder, st.st_uid, st.st_gid,
+                      'else can write (copy with --no-o --no-g, then fix it)' % (path, st.st_uid, st.st_gid,
                                                                                 stat.S_IMODE(st.st_mode)))
+
+
+def region_folder(target, owner=(0, 0)):
+    """Data/Library/Apple/usr/lib/hao/aot, checked the way hao trusts it: /Library/Apple and every level below it a
+    folder (no link), root:wheel (OWNER), writable by its owner only; the missing levels made so (a target whose
+    SIP forbids it refuses: live updates are for development images)."""
+    folder = target.data / REGION_ANCHOR
+    owned_folder(folder, owner)
+    for part in Path(REGION_DIR).relative_to(REGION_ANCHOR).parts:
+        folder = folder / part
+        if not os.path.lexists(folder):
+            try:
+                os.mkdir(folder, 0o755)
+            except PermissionError as why:
+                raise Refused('cannot make %s (%s): SIP protects /Library/Apple on this install; a live region '
+                              'update needs a development image' % (folder, why.strerror))
+            os.chmod(folder, 0o755)
+            if os.geteuid() == 0:
+                os.chown(folder, *owner)
+        owned_folder(folder, owner)
     return folder
+
+
+def runtime_reads_live(target):
+    """Does the installed runtime look for region files in the live folder (REGION_DIR)?"""
+    path = target.system / RUNTIME_LIB
+    return path.is_file() and RUNTIME_LIVE_MARK in path.read_bytes()
+
+
+def region_copies(target, name):
+    """Every copy of region file NAME a process would look at, in its order: [dict(folder, sha256 or None)], and the
+    index of the one it reads (the first whose header names the cache), or None."""
+    rows, winner = [], None
+    cache = None
+    for volume, folder in REGION_DIRS:
+        path = getattr(target, volume) / folder / name
+        digest = sha256(path) if path.is_file() else None
+        if digest and winner is None:
+            try:
+                cache = region_header(path)
+            except Refused:
+                cache = None
+            if cache and cache.replace('-', '').lower() + '.region' == name:
+                winner = len(rows)
+        rows.append(dict(folder='/' + folder, sha256=digest))
+    return rows, winner
 
 
 def region(target, source, want='booted', booted=None, revert=False, owner=(0, 0)):
     """Install the region file SOURCE for the booted cache (WANT booted) or the applied one (WANT applied, after
     apply and before its restart), keeping the file it replaces; REVERT puts that one back. Returns the record.
     OWNER: what the folder and the file must be (root:wheel; tests run as themselves)."""
+    if not revert and not runtime_reads_live(target):
+        raise Refused('the installed runtime (%s) does not read %s: install a runtime that does (hao-runtime bac8ddb9 '
+                      'or later) before a live region update, or no process will read it' % (
+                          '/' + RUNTIME_LIB, '/' + REGION_DIR))
     folder = region_folder(target, owner)
     state = load_state(target)
     if want == 'applied':
@@ -1011,12 +1070,16 @@ def region(target, source, want='booted', booted=None, revert=False, owner=(0, 0
     out = dict(action='region-revert' if revert else 'region', date=datetime.datetime.now(
         datetime.timezone.utc).isoformat(), cache_uuid=cache, file=str(installed), sha256=digest,
         previous=previous_sha, source=None if revert else str(source))
+    copies, winner = region_copies(target, name)
+    out.update(copies=copies, read=None if winner is None else copies[winner]['folder'])
     regions[name] = out
     save_state(target, state)
     write_json(target.state / 'region.json', out)
-    say('%s %s for cache %s (%s); each process reads it at its next launch. Sandboxed programs cannot read %s: '
-        'their records come from the image\'s usr/lib/hao/aot copy' % (
-            'restored' if revert else 'installed', installed, cache, (digest or 'removed')[:12], '/' + REGION_DIR))
+    say('%s %s for cache %s (%s); each process reads %s at its next launch, sandboxed ones included%s' % (
+        'restored' if revert else 'installed', installed, cache, (digest or 'removed')[:12],
+        'the copy in %s' % out['read'] if out['read'] else 'the region inside the cache (no file)',
+        ''.join('; also %s (%s, not read)' % (c['folder'], c['sha256'][:12]) for k, c in enumerate(copies)
+                if c['sha256'] and k != winner)))
     return out
 
 

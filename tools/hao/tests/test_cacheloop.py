@@ -562,15 +562,18 @@ def region_file(identity, body=b'region'):
 
 
 class Region(Fixture):
-    """cacheloop region --live: a region file into Data/private/var/db/hao for the booted or the applied cache."""
+    """cacheloop region --live: a region file into Data/Library/Apple/usr/lib/hao/aot, the folder a runtime reads
+    first (sandboxed processes included), for the booted or the applied cache."""
 
     def setUp(self):
         super().setUp()
-        self.folder = self.data / L.REGION_DIR
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self.folder.chmod(0o755)
-        st = self.folder.stat()
+        anchor = self.data / L.REGION_ANCHOR
+        anchor.mkdir(parents=True, exist_ok=True)
+        anchor.chmod(0o755)
+        st = anchor.stat()
         self.owner = (st.st_uid, st.st_gid)
+        self.folder = self.data / L.REGION_DIR
+        (self.system / L.RUNTIME_LIB).write_bytes(b'runtime ' + L.RUNTIME_LIVE_MARK + b' rest')
         self.file = self.root / 'new.region'
         self.file.write_bytes(region_file(UUID_NEW, b'apps v2'))
 
@@ -580,6 +583,7 @@ class Region(Fixture):
 
     def test_install_keeps_the_previous_and_revert_puts_it_back(self):
         name = UUID_NEW.hex + '.region'
+        self.folder.mkdir(parents=True, mode=0o755)
         (self.folder / name).write_bytes(region_file(UUID_NEW, b'apps v1'))
         out = self.region(self.file, booted=str(UUID_NEW))
         self.assertEqual((self.folder / name).read_bytes(), region_file(UUID_NEW, b'apps v2'))
@@ -605,7 +609,40 @@ class Region(Fixture):
             self.region(self.file, booted=str(UUID_NEW))
         self.assertEqual([p for p in self.folder.iterdir() if p.suffix == '.region'], [])
 
+    def test_the_live_folder_is_made_owner_only(self):
+        self.region(self.file, booted=str(UUID_NEW))
+        folder = self.data / L.REGION_ANCHOR
+        for part in Path(L.REGION_DIR).relative_to(L.REGION_ANCHOR).parts:
+            folder = folder / part
+            self.assertEqual(oct(folder.stat().st_mode & 0o777), oct(0o755))
+        self.assertEqual(folder, self.folder)
+
+    def test_a_runtime_that_does_not_read_the_live_folder_is_refused(self):
+        (self.system / L.RUNTIME_LIB).write_bytes(b'an older runtime: /private/var/db/hao only')
+        with self.assertRaisesRegex(L.Refused, 'does not read /Library/Apple/usr/lib/hao/aot'):
+            self.region(self.file, booted=str(UUID_NEW))
+        self.assertFalse(self.folder.exists())
+
+    def test_the_record_names_every_copy_and_the_one_read(self):
+        name = UUID_NEW.hex + '.region'
+        older = self.system / 'usr/lib/hao/aot'
+        older.mkdir(parents=True)
+        (older / name).write_bytes(region_file(UUID_NEW, b'image copy'))
+        data = self.data / 'private/var/db/hao'
+        data.mkdir(parents=True, exist_ok=True)
+        (data / name).write_bytes(region_file(UUID_NEW, b'earlier live copy'))
+        out = self.region(self.file, booted=str(UUID_NEW))
+        self.assertEqual(out['read'], '/' + L.REGION_DIR)
+        self.assertEqual([c['folder'] for c in out['copies']],
+                         ['/Library/Apple/usr/lib/hao/aot', '/private/var/db/hao', '/usr/lib/hao/aot'])
+        self.assertEqual([c['sha256'] for c in out['copies']],
+                         [sha(region_file(UUID_NEW, b'apps v2')), sha(region_file(UUID_NEW, b'earlier live copy')),
+                          sha(region_file(UUID_NEW, b'image copy'))])
+        out = self.region(None, booted=str(UUID_NEW), revert=True)     # none was there before: the Data copy is read
+        self.assertEqual(out['read'], '/private/var/db/hao')
+
     def test_a_folder_others_can_write_is_refused(self):
+        self.folder.mkdir(parents=True)
         self.folder.chmod(0o775)
         with self.assertRaisesRegex(L.Refused, 'root:wheel folder'):
             self.region(self.file, booted=str(UUID_NEW))
