@@ -15,7 +15,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 )
@@ -25,18 +24,16 @@ type Result struct {
 	Placed  []string // put in place now, and right
 	Kept    []string // there already, and right
 	Waiting []string // in place, waiting for files this Mac makes: run All again after those
-	Apple   []string // Apple's big files, which are read where fetch.Path has them
 	Missing []string // made on this Mac, not there yet
 }
 
 // item is one file of the release.
 type item struct {
-	Row    string        `json:"row"`
-	Format string        `json:"format"`
-	Role   string        `json:"role"`
-	Stream engine.Truthy `json:"stream"`
-	Size   *int64        `json:"size"`
-	SHA256 string        `json:"sha256"`
+	Row    string `json:"row"`
+	Format string `json:"format"`
+	Role   string `json:"role"`
+	Size   *int64 `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -45,8 +42,6 @@ func (i item) check() error {
 	switch {
 	case !plain(i.Row):
 		return fmt.Errorf("row %q is not a plain name", i.Row)
-	case bool(i.Stream):
-		return nil
 	case !hex64.MatchString(i.SHA256):
 		return fmt.Errorf("%s: sha256 %q is not 64 lower-case hex digits", i.Row, i.SHA256)
 	case i.Size == nil || *i.Size < 0:
@@ -105,10 +100,6 @@ func All(ctx context.Context, rep *work.Report, top string, release []byte, cach
 		row, ok := t.Find(i.Row)
 		if !ok {
 			problem(fmt.Errorf("%s: no input row of that name", i.Row))
-			continue
-		}
-		if i.Stream {
-			out.Apple = append(out.Apple, i.Row)
 			continue
 		}
 		if st, err := os.Lstat(fetch.Path(cache, i.SHA256)); err != nil || !st.Mode().IsRegular() {
