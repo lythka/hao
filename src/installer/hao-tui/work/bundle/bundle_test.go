@@ -2,13 +2,18 @@ package bundle
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"hash/crc32"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 func makeSyntheticGPTImage(t *testing.T, path string, totalBytes int64) {
@@ -119,5 +124,163 @@ func TestWriteCheckAndPythonInterop(t *testing.T) {
 	}
 	if err := Check(t.Context(), nil, out); err == nil {
 		t.Fatal("expected stream corruption error, got nil")
+	}
+}
+
+// python314 runs Python 3.14's ssdimg (zstd built in) on ARGS, or skips the test.
+func python314(t *testing.T, code string, args ...string) {
+	t.Helper()
+	py, err := exec.LookPath("python3.14")
+	if err != nil {
+		t.Skip("python3.14 is not installed")
+	}
+	repoRoot, err := filepath.Abs("../../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := append([]string{"-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, filepath.Join(repoRoot, "src/installer")}, args...)
+	if res, err := exec.Command(py, argv...).CombinedOutput(); err != nil {
+		t.Fatalf("python3.14 %s: %v\n%s", code, err, res)
+	}
+}
+
+func TestChunksAreCompressed(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "disk.img")
+	makeSyntheticGPTImage(t, img, 2*1024*1024)
+	out := filepath.Join(dir, "b")
+	if err := Write(t.Context(), nil, img, out, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	kv, err := ReadImage(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kv["compression"] != "zstd" || kv["data_frames"] == "0" {
+		t.Fatalf("IMAGE: %+v", kv)
+	}
+	// every data chunk of the synthetic image is mostly zeros: compressed it is far smaller than a chunk
+	frames, _ := strconv.Atoi(kv["data_frames"])
+	stream, _ := strconv.Atoi(kv["stream_bytes"])
+	if stream > frames*DefaultChunk/8 {
+		t.Fatalf("%d data frames in %d stream bytes: not compressed", frames, stream)
+	}
+}
+
+func TestPythonBundlePassesCheck(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "disk.img")
+	makeSyntheticGPTImage(t, img, 2*1024*1024+1024)
+	out := filepath.Join(dir, "py")
+	python314(t, "from ssdimg.streamfile import export_image; export_image(sys.argv[2], sys.argv[3], 'py')", img, out)
+	if kv, err := ReadImage(out); err != nil || kv["compression"] != "zstd" {
+		t.Fatalf("Python bundle IMAGE: %+v %v", kv, err)
+	}
+	if err := Check(t.Context(), nil, out); err != nil {
+		t.Fatalf("Go Check refused Python's bundle: %v", err)
+	}
+	// Python and Go keep the same chunks with the same hashes: the index differs only in sizes and stream offsets
+	gout := filepath.Join(dir, "go")
+	if err := Write(t.Context(), nil, img, gout, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	pi, _ := os.ReadFile(filepath.Join(out, "index.bin"))
+	gi, _ := os.ReadFile(filepath.Join(gout, "index.bin"))
+	if len(pi) != len(gi) {
+		t.Fatalf("index sizes %d (Python) and %d (Go)", len(pi), len(gi))
+	}
+	for k := 0; k < len(pi); k += entrySize {
+		p, g := pi[k:k+entrySize], gi[k:k+entrySize]
+		if p[0] != g[0] || !bytes.Equal(p[16:28], g[16:28]) || !bytes.Equal(p[32:52], g[32:52]) {
+			t.Fatalf("index entry %d differs: Python %x, Go %x", k/entrySize, p, g)
+		}
+	}
+}
+
+// rawFrame is a zstd frame of raw blocks, as Python writes without zstd (compression=none bundles).
+func rawFrame(data []byte) []byte {
+	out := binary.LittleEndian.AppendUint32([]byte{0x28, 0xb5, 0x2f, 0xfd, 0xa0}, uint32(len(data)))
+	for off := 0; off < len(data); off += 128 << 10 {
+		end := min(off+128<<10, len(data))
+		hdr := uint32(end-off) << 3
+		if end == len(data) {
+			hdr |= 1
+		}
+		out = append(append(out, byte(hdr), byte(hdr>>8), byte(hdr>>16)), data[off:end]...)
+	}
+	return out
+}
+
+// rewriteFrames puts FRAME(raw chunk) in place of every data frame of bundle DIR and fixes index.bin and IMAGE to match.
+func rewriteFrames(t *testing.T, dir string, frame func([]byte) []byte) {
+	t.Helper()
+	kv, err := ReadImage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, _ := os.ReadFile(filepath.Join(dir, "index.bin"))
+	seg, _ := os.ReadFile(filepath.Join(dir, "stream.000"))
+	dec, _ := zstd.NewReader(nil)
+	defer dec.Close()
+	var out []byte
+	for k := 0; k < len(idx); k += entrySize {
+		e := idx[k : k+entrySize]
+		pos, clen := binary.LittleEndian.Uint64(e[8:16]), binary.LittleEndian.Uint32(e[28:32])
+		binary.LittleEndian.PutUint64(e[8:16], uint64(len(out)))
+		if e[0] != 'D' {
+			out = append(out, seg[pos:pos+13]...)
+			continue
+		}
+		raw, err := dec.DecodeAll(seg[pos+37:pos+37+uint64(clen)], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blob := frame(raw)
+		binary.LittleEndian.PutUint32(e[28:32], uint32(len(blob)))
+		hdr := append([]byte{}, seg[pos:pos+37]...)
+		binary.LittleEndian.PutUint32(hdr[33:37], uint32(len(blob)))
+		out = append(append(out, hdr...), blob...)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "index.bin"), idx, 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "stream.000"), out, 0o644)
+	sum := sha256.Sum256(idx)
+	text, _ := os.ReadFile(filepath.Join(dir, "IMAGE"))
+	text = bytes.Replace(text, []byte(kv["sha256.index.bin"]), []byte(hex.EncodeToString(sum[:])), 1)
+	_ = os.WriteFile(filepath.Join(dir, "IMAGE"), text, 0o644)
+}
+
+func TestRawFrameBundlePassesCheck(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "disk.img")
+	makeSyntheticGPTImage(t, img, 2*1024*1024)
+	out := filepath.Join(dir, "b")
+	if err := Write(t.Context(), nil, img, out, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	rewriteFrames(t, out, rawFrame)
+	if err := Check(t.Context(), nil, out); err != nil {
+		t.Fatalf("a bundle of raw frames: %v", err)
+	}
+	python314(t, "from ssdimg.streamfile import check; check(sys.argv[2])", out)
+}
+
+func TestFrameWithoutContentSizeRefused(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "disk.img")
+	makeSyntheticGPTImage(t, img, 2*1024*1024)
+	out := filepath.Join(dir, "b")
+	if err := Write(t.Context(), nil, img, out, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	// a streamed frame has no content size: ssdpush-agent cannot size its buffer, so Check refuses it too
+	rewriteFrames(t, out, func(raw []byte) []byte {
+		var b bytes.Buffer
+		w, _ := zstd.NewWriter(&b)
+		_, _ = w.Write(raw)
+		_ = w.Close()
+		return b.Bytes()
+	})
+	if err := Check(t.Context(), nil, out); err == nil || !strings.Contains(err.Error(), "with its size") {
+		t.Fatalf("want a refusal of a frame without its size, got %v", err)
 	}
 }

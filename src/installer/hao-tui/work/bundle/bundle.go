@@ -11,23 +11,25 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
 	"golang.org/x/crypto/blake2b"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 const (
-	Format        = "ssdstream1"
-	DefaultChunk  = 256 * 1024
-	DefaultSeg    = 2 << 30
-	entrySize     = 64
-	rawBlockLimit = 128 << 10 // zstd's maximum block size
-	FinishFile    = "FINISH.json"
+	Format       = "ssdstream1"
+	DefaultChunk = 256 * 1024
+	DefaultSeg   = 2 << 30
+	entrySize    = 64
+	FinishFile   = "FINISH.json"
 )
 
 // Options configures Write when packaging a raw disk image file into an ssdstream1 bundle folder.
@@ -44,7 +46,7 @@ type Options struct {
 }
 
 // Write packages a raw disk image file IMAGE into a new ssdstream1 bundle folder OUT, matching
-// src/installer/ssdimg/streamfile.py export_image (RFC 8878 raw/RLE zstd frames, BLAKE2b-160 chunk hashes).
+// src/installer/ssdimg/streamfile.py export_image under Python 3.14 (zstd level 3 frames, BLAKE2b-160 chunk hashes).
 func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts Options) error {
 	chunkSize := opts.ChunkSize
 	if chunkSize <= 0 {
@@ -99,6 +101,14 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 	}
 	zeroBuf := make([]byte, chunkSize)
 	zeroHash := blake2b160(zeroBuf)
+	// Level 3, as the image store and Python's bundles. No frame checksum: each chunk's BLAKE2b-160 is in the index.
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderCRC(false),
+		zstd.WithEncoderConcurrency(runtime.GOMAXPROCS(0)))
+	if err != nil {
+		return err
+	}
+	defer enc.Close()
+	bufs := sync.Pool{New: func() any { return make([]byte, chunkSize) }}
 
 	tmp := outDir + ".partial"
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
@@ -131,57 +141,54 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 	segNo := -1
 	segPos := segLimit
 	var dataBytes, wireBytes, dataFrames int64
-	chunkBuf := make([]byte, chunkSize)
 	var entry [entrySize]byte
 
-	for _, i := range present {
-		if err := context.Cause(ctx); err != nil {
-			return err
+	// A chunk is read, hashed and compressed on any core; the stream and the index take them in order. A partial last
+	// chunk is hashed and compressed zero-padded, as the image store keeps it; the agent writes its first wlen bytes.
+	type packed struct {
+		h    [20]byte
+		blob []byte
+	}
+	pack := func(k int) (packed, error) {
+		off := present[k] * chunkSize
+		buf := bufs.Get().([]byte)
+		defer bufs.Put(buf)
+		clear(buf)
+		if _, err := img.ReadAt(buf[:min(chunkSize, size-off)], off); err != nil {
+			return packed{}, err
 		}
-		off := i * chunkSize
+		if bytes.Equal(buf, zeroBuf) {
+			return packed{}, nil
+		}
+		return packed{blake2b160(buf), enc.EncodeAll(buf, make([]byte, 0, chunkSize/2))}, nil
+	}
+	err = inOrder(ctx, len(present), pack, func(k int, p packed) error {
+		off := present[k] * chunkSize
 		wlen := min(chunkSize, size-off)
-		clear(chunkBuf)
-		if _, err := io.ReadFull(io.NewSectionReader(img, off, wlen), chunkBuf[:wlen]); err != nil {
-			return err
-		}
-		isZero := bytes.Equal(chunkBuf, zeroBuf)
-		var kind byte
-		var h [20]byte
-		var blob []byte
-		var frame []byte
-		if !isZero {
-			kind = 'D'
-			h = blake2b160(chunkBuf)
-			blob = rawZstdFrame(chunkBuf)
-			frame = make([]byte, 1+36+len(blob))
-			frame[0] = 'D'
-			binary.LittleEndian.PutUint64(frame[1:9], uint64(off))
-			binary.LittleEndian.PutUint32(frame[9:13], uint32(wlen))
-			copy(frame[13:33], h[:])
-			binary.LittleEndian.PutUint32(frame[33:37], uint32(len(blob)))
-			copy(frame[37:], blob)
+		kind, h := byte('Z'), zeroHash
+		hdr := make([]byte, 13, 37)
+		if p.blob != nil {
+			kind, h = 'D', p.h
+			hdr = binary.LittleEndian.AppendUint32(append(hdr, h[:]...), uint32(len(p.blob)))
 			dataFrames++
-		} else {
-			kind = 'Z'
-			h = zeroHash
-			frame = make([]byte, 1+12)
-			frame[0] = 'Z'
-			binary.LittleEndian.PutUint64(frame[1:9], uint64(off))
-			binary.LittleEndian.PutUint32(frame[9:13], uint32(wlen))
 		}
-		if segPos+int64(len(frame)) > segLimit {
+		hdr[0] = kind
+		binary.LittleEndian.PutUint64(hdr[1:9], uint64(off))
+		binary.LittleEndian.PutUint32(hdr[9:13], uint32(wlen))
+		n := int64(len(hdr) + len(p.blob))
+		if segPos+n > segLimit {
 			if segFile != nil {
 				if err := segFile.Close(); err != nil {
 					return err
 				}
-				segFile = nil
 			}
 			segNo++
-			segFile, err = os.OpenFile(filepath.Join(tmp, fmt.Sprintf("stream.%03d", segNo)), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+			f, err := os.OpenFile(filepath.Join(tmp, fmt.Sprintf("stream.%03d", segNo)), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 			if err != nil {
+				segFile = nil
 				return err
 			}
-			segPos = 0
+			segFile, segPos = f, 0
 		}
 		clear(entry[:])
 		entry[0] = kind
@@ -189,20 +196,27 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		binary.LittleEndian.PutUint64(entry[8:16], uint64(segPos))
 		binary.LittleEndian.PutUint64(entry[16:24], uint64(off))
 		binary.LittleEndian.PutUint32(entry[24:28], uint32(wlen))
-		binary.LittleEndian.PutUint32(entry[28:32], uint32(len(blob)))
+		binary.LittleEndian.PutUint32(entry[28:32], uint32(len(p.blob)))
 		copy(entry[32:52], h[:])
 		if _, err := idxFile.Write(entry[:]); err != nil {
 			return err
 		}
-		if _, err := segFile.Write(frame); err != nil {
+		if _, err := segFile.Write(hdr); err != nil {
 			return err
 		}
-		segPos += int64(len(frame))
+		if _, err := segFile.Write(p.blob); err != nil {
+			return err
+		}
+		segPos += n
 		dataBytes += wlen
-		wireBytes += int64(len(frame))
+		wireBytes += n
 		if rep != nil {
 			rep.Add(chunkSize)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if segFile != nil {
 		if err := segFile.Close(); err != nil {
@@ -256,7 +270,7 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		{"tail_index", strconv.FormatInt(tailIdx, 10)},
 		{"gpt_disk_guid", g.guidString()},
 		{"min_target_size", strconv.FormatUint(g.minDiskSectors(1)*uint64(sector), 10)},
-		{"compression", "none"},
+		{"compression", "zstd"},
 	}
 	for _, pair := range [][2]string{
 		{"model", opts.Model},
@@ -356,6 +370,11 @@ func Check(ctx context.Context, rep *work.Report, dir string) error {
 	if rep != nil {
 		rep.Phase("checking", totalBytes)
 	}
+	chunkSize, err := strconv.ParseInt(kv["chunk_size"], 10, 64)
+	if err != nil || chunkSize <= 0 {
+		return fmt.Errorf("IMAGE chunk_size %q is not a size", kv["chunk_size"])
+	}
+	var mu sync.Mutex
 	segs := map[uint16]*os.File{}
 	defer func() {
 		for _, f := range segs {
@@ -363,6 +382,8 @@ func Check(ctx context.Context, rep *work.Report, dir string) error {
 		}
 	}()
 	openSeg := func(seg uint16) (*os.File, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		if f, ok := segs[seg]; ok {
 			return f, nil
 		}
@@ -373,68 +394,128 @@ func Check(ctx context.Context, rep *work.Report, dir string) error {
 		segs[seg] = f
 		return f, nil
 	}
-	var hdr [37]byte
-	for k := 0; k < n; k++ {
-		if err := context.Cause(ctx); err != nil {
-			return err
-		}
+	dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(runtime.GOMAXPROCS(0)), zstd.WithDecoderMaxMemory(uint64(chunkSize)))
+	if err != nil {
+		return err
+	}
+	defer dec.Close()
+	// Each frame is read and checked on any core, in order of the index: the first frame that is wrong is the one named.
+	check := func(k int) (int64, error) {
 		ent := idx[k*entrySize : (k+1)*entrySize]
-		kind := ent[0]
-		seg := binary.LittleEndian.Uint16(ent[2:4])
+		kind, wantHash := ent[0], ent[32:52]
 		spos := int64(binary.LittleEndian.Uint64(ent[8:16]))
 		off := binary.LittleEndian.Uint64(ent[16:24])
 		wlen := binary.LittleEndian.Uint32(ent[24:28])
 		clen := binary.LittleEndian.Uint32(ent[28:32])
-		wantHash := ent[32:52]
-
-		f, err := openSeg(seg)
+		f, err := openSeg(binary.LittleEndian.Uint16(ent[2:4]))
 		if err != nil {
-			return err
-		}
-		if _, err := f.Seek(spos, io.SeekStart); err != nil {
-			return err
+			return 0, err
 		}
 		switch kind {
 		case 'D':
-			if _, err := io.ReadFull(f, hdr[:37]); err != nil {
-				return fmt.Errorf("frame %d: %w", k, err)
+			if int64(clen) > 2*chunkSize {
+				return 0, fmt.Errorf("frame %d (offset %d): %d bytes for a chunk of %d", k, off, clen, chunkSize)
 			}
-			if hdr[0] != 'D' ||
-				binary.LittleEndian.Uint64(hdr[1:9]) != off ||
-				binary.LittleEndian.Uint32(hdr[9:13]) != wlen ||
-				!bytes.Equal(hdr[13:33], wantHash) ||
-				binary.LittleEndian.Uint32(hdr[33:37]) != clen {
-				return fmt.Errorf("frame %d (offset %d): header differs from the index", k, off)
+			buf := make([]byte, 37+int(clen))
+			if _, err := f.ReadAt(buf, spos); err != nil {
+				return 0, fmt.Errorf("frame %d: %w", k, err)
 			}
-			blob := make([]byte, clen)
-			if _, err := io.ReadFull(f, blob); err != nil {
-				return fmt.Errorf("frame %d: %w", k, err)
+			if buf[0] != 'D' || binary.LittleEndian.Uint64(buf[1:9]) != off || binary.LittleEndian.Uint32(buf[9:13]) != wlen ||
+				!bytes.Equal(buf[13:33], wantHash) || binary.LittleEndian.Uint32(buf[33:37]) != clen {
+				return 0, fmt.Errorf("frame %d (offset %d): header differs from the index", k, off)
 			}
-			raw, err := unpackRawZstdFrame(blob)
+			// ssdpush-agent decodes into a chunk-sized buffer by the frame's content size: a frame without one, or larger
+			// than a chunk, or shorter than what is written, is refused there and here.
+			var zh zstd.Header
+			if err := zh.Decode(buf[37:]); err != nil || !zh.HasFCS || zh.FrameContentSize > uint64(chunkSize) ||
+				zh.FrameContentSize < uint64(wlen) {
+				return 0, fmt.Errorf("frame %d (offset %d): not a zstd frame of one chunk with its size", k, off)
+			}
+			raw, err := dec.DecodeAll(buf[37:], make([]byte, 0, zh.FrameContentSize))
 			if err != nil {
-				return fmt.Errorf("frame %d (offset %d): %w", k, off, err)
+				return 0, fmt.Errorf("frame %d (offset %d): %w", k, off, err)
 			}
-			gotHash := blake2b160(raw)
-			if !bytes.Equal(gotHash[:], wantHash) {
-				return fmt.Errorf("frame %d (offset %d): content differs from the index", k, off)
+			if got := blake2b160(raw); !bytes.Equal(got[:], wantHash) {
+				return 0, fmt.Errorf("frame %d (offset %d): content differs from the index", k, off)
 			}
 		case 'Z':
-			if _, err := io.ReadFull(f, hdr[:13]); err != nil {
-				return fmt.Errorf("frame %d: %w", k, err)
+			var hdr [13]byte
+			if _, err := f.ReadAt(hdr[:], spos); err != nil {
+				return 0, fmt.Errorf("frame %d: %w", k, err)
 			}
-			if hdr[0] != 'Z' ||
-				binary.LittleEndian.Uint64(hdr[1:9]) != off ||
-				binary.LittleEndian.Uint32(hdr[9:13]) != wlen {
-				return fmt.Errorf("frame %d: zero frame header differs from the index", k)
+			if hdr[0] != 'Z' || binary.LittleEndian.Uint64(hdr[1:9]) != off || binary.LittleEndian.Uint32(hdr[9:13]) != wlen {
+				return 0, fmt.Errorf("frame %d: zero frame header differs from the index", k)
 			}
 		default:
-			return fmt.Errorf("frame %d: unknown type %q", k, kind)
+			return 0, fmt.Errorf("frame %d: unknown type %q", k, kind)
 		}
+		return int64(wlen), nil
+	}
+	return inOrder(ctx, n, check, func(_ int, wlen int64) error {
 		if rep != nil {
-			rep.Add(int64(wlen))
+			rep.Add(wlen)
+		}
+		return nil
+	})
+}
+
+// inOrder runs do(k) for every k in [0, n) on all cores and hands each result to use in order of k, on the caller's
+// goroutine. The first error, or the end of CTX, stops it; it returns only after every do has returned.
+func inOrder[T any](ctx context.Context, n int, do func(k int) (T, error), use func(k int, v T) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type slot struct {
+		k    int
+		v    T
+		err  error
+		done chan struct{}
+	}
+	workers := runtime.GOMAXPROCS(0)
+	jobs, order := make(chan *slot, workers), make(chan *slot, 4*workers)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	wg.Go(func() {
+		defer close(jobs)
+		defer close(order)
+		for k := range n {
+			s := &slot{k: k, done: make(chan struct{})}
+			select {
+			case order <- s:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case jobs <- s:
+			case <-ctx.Done():
+				return
+			}
+		}
+	})
+	for range workers {
+		wg.Go(func() {
+			for s := range jobs {
+				if ctx.Err() == nil {
+					s.v, s.err = do(s.k)
+				}
+				close(s.done)
+			}
+		})
+	}
+	for s := range order {
+		select {
+		case <-s.done:
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+		if s.err != nil {
+			return s.err
+		}
+		if err := use(s.k, s.v); err != nil {
+			return err
 		}
 	}
-	return nil
+	return context.Cause(ctx)
 }
 
 type byteRange struct{ off, length int64 }
@@ -495,91 +576,4 @@ func blake2b160(data []byte) [20]byte {
 	var out [20]byte
 	copy(out[:], h.Sum(nil))
 	return out
-}
-
-// rawZstdFrame emits an RFC 8878 single-segment zstd frame holding DATA as raw or RLE blocks
-// (identical to src/installer/ssdimg/streamfile.py raw_frame).
-func rawZstdFrame(data []byte) []byte {
-	out := make([]byte, 0, 9+len(data)+32)
-	out = append(out, 0x28, 0xb5, 0x2f, 0xfd, 0xa0)
-	var sz [4]byte
-	binary.LittleEndian.PutUint32(sz[:], uint32(len(data)))
-	out = append(out, sz[:]...)
-	if len(data) == 0 {
-		out = append(out, 1, 0, 0)
-		return out
-	}
-	for off := 0; off < len(data); off += rawBlockLimit {
-		end := min(off+rawBlockLimit, len(data))
-		blk := data[off:end]
-		last := uint32(0)
-		if end == len(data) {
-			last = 1
-		}
-		rle := len(blk) > 1 && allEqual(blk)
-		kind := uint32(0)
-		if rle {
-			kind = 1
-		}
-		hdr := last | (kind << 1) | (uint32(len(blk)) << 3)
-		out = append(out, byte(hdr), byte(hdr>>8), byte(hdr>>16))
-		if rle {
-			out = append(out, blk[0])
-		} else {
-			out = append(out, blk...)
-		}
-	}
-	return out
-}
-
-func allEqual(b []byte) bool {
-	first := b[0]
-	for _, x := range b[1:] {
-		if x != first {
-			return false
-		}
-	}
-	return true
-}
-
-func unpackRawZstdFrame(blob []byte) ([]byte, error) {
-	if len(blob) < 9 || !bytes.Equal(blob[:5], []byte{0x28, 0xb5, 0x2f, 0xfd, 0xa0}) {
-		return nil, errors.New("compressed zstd chunk: only uncompressed/RLE zstd frames are supported without a zstd decoder")
-	}
-	wantSize := int(binary.LittleEndian.Uint32(blob[5:9]))
-	pos := 9
-	out := make([]byte, 0, wantSize)
-	for {
-		if pos+3 > len(blob) {
-			return nil, errors.New("truncated zstd block header")
-		}
-		hdr := uint32(blob[pos]) | uint32(blob[pos+1])<<8 | uint32(blob[pos+2])<<16
-		pos += 3
-		last := hdr & 1
-		kind := (hdr >> 1) & 3
-		n := int(hdr >> 3)
-		switch kind {
-		case 0:
-			if pos+n > len(blob) {
-				return nil, errors.New("truncated raw zstd block")
-			}
-			out = append(out, blob[pos:pos+n]...)
-			pos += n
-		case 1:
-			if pos+1 > len(blob) {
-				return nil, errors.New("truncated RLE zstd block")
-			}
-			out = append(out, bytes.Repeat(blob[pos:pos+1], n)...)
-			pos++
-		default:
-			return nil, errors.New("compressed zstd block: unsupported without a zstd decoder")
-		}
-		if last != 0 {
-			break
-		}
-	}
-	if len(out) != wantSize {
-		return nil, fmt.Errorf("chunk frame size %d differs from content size %d", len(out), wantSize)
-	}
-	return out, nil
 }
