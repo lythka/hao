@@ -7,8 +7,8 @@ namespace prepare {
 
 namespace {
 
-using Wide = __int128;
 const uint64_t PAGE = 4096, DELTA_MASK = 0x00ffff0000000000ull, VALUE_ADD = 0x7ff800000000ull;
+const uint64_t MAIN_TEXT_GROWTH = 0x40000; // the main file's TEXT grows by this for the new tables
 // A provider whose mappings span more than SPARSE_SPAN (a library cut from a cache keeps the cache's segment
 // spread) is placed from SPARSE_FLOOR above the region's start: placed from the bottom, its holes would split
 // the gaps near the cache's start that the fresh metadata region needs within reach of the Swift runtime's code.
@@ -40,29 +40,6 @@ uint64_t unsignedOf(Wide value) {
   require(value >= 0 && value <= static_cast<Wide>(UINT64_MAX), "plan-address-range");
   return static_cast<uint64_t>(value);
 }
-
-struct SlidePlan {
-  std::vector<uint16_t> starts;
-  uint64_t fields, size, fileOffset = 0;
-};
-
-struct MappingPlan {
-  uint32_t sourceSegment;
-  Wide relativeAddress;
-  uint64_t size, fileOffset;
-  uint32_t maximum, initial, flags;
-  std::optional<SlidePlan> slide;
-  uint64_t address = 0; // once placed
-};
-
-struct Geometry {
-  uint64_t prefix, headerSize, tableEnd, slideOffset, slideBytes, tail, codeLimit, signatureSize;
-  uint64_t imageCount, imagesOffset, imageTextOffset, stringPoolOffset, poolEnd;
-  std::vector<uint64_t> pathOffsets;
-  std::vector<MappingPlan> mappings;
-  std::vector<uint64_t> newFileOffsets; // per segment
-  std::string identifier;
-};
 
 // The slide block of one mapping: the first chain member of each page, for the pointer fields it holds.
 SlidePlan slidePlan(const std::vector<uint64_t> &fields, Wide mappingAddress, uint64_t mappingSize) {
@@ -241,16 +218,6 @@ json::Value splitConstraints(const Provider &image, Wide slide) {
             {"kinds", std::move(counts)}, {"decoded_entries_sha256", digest.hex()}});
 }
 
-struct Occupied {
-  uint64_t lo, hi;
-  std::string name;
-};
-
-struct Placement {
-  Wide slide;
-  uint64_t header, cacheHeader, attempts;
-};
-
 // First fit from LOW upwards for all mappings at once, with one slide for every segment.
 Placement placeUniform(const Provider &image, Geometry &g, const std::vector<Occupied> &occupied, uint64_t low,
                        uint64_t high, uint64_t maxSlide) {
@@ -334,33 +301,6 @@ json::Value imageFeatures(const Provider &image, Wide slide) {
                          "If TLV inputs are introduced, perform checked cache TLV key/thunk optimization; current ten inputs have none."}}});
 }
 
-struct Fixup {
-  uint64_t sourceFileOffset, fileOffset, address;
-  uint32_t mapping;
-  bool bind;
-  uint64_t sourceTarget = 0, target = 0; // rebase
-  const Binding *binding = nullptr;      // bind
-};
-
-struct Planned {
-  ProviderInput *input;
-  Geometry geometry;
-  Placement placement;
-  json::Value record; // image_record
-  std::string suffix;
-  std::vector<Fixup> fixups;
-  json::Array interpose;
-  uint32_t imageIndex;
-};
-
-struct Hook {
-  std::string interposer, interposerKey, symbol, originalProvider;
-  bool originalInProvider;
-  uint64_t originalImageIndex, original, replacement, tupleField;
-  int64_t importOrdinal;
-  uint64_t ownCallsThrough = 0, providerUses = 0;
-};
-
 // The import rows that a pointer's binding names: one ordinal, or the binding is ambiguous.
 struct ImportIndex {
   std::map<std::tuple<std::string_view, std::string_view, bool>, std::pair<const Import *, bool>> rows;
@@ -422,328 +362,433 @@ json::Value importClosure(const Family &family, const std::vector<ProviderInput>
             {"imports", std::move(rows)}, {"import_count", count}, {"provider_count", providers.size()}});
 }
 
-json::Value producerPlan(const PlanInputs &in) {
-  const Family &family = in.family;
+// ---- The steps of the plan ------------------------------------------------------------------------------------
+
+namespace {
+
+// What is taken in the shared region before a provider is placed: every mapping of the family, the reservations
+// the header names, and the main file's extension.
+Region readRegion(const Family &family, size_t providerCount) {
   const CacheFile &main = family.main();
   Span header = main.bytes();
-  uint64_t regionStart = header.u64(224), regionSize = header.u64(232), maxSlide = header.u64(240);
-  require(regionStart == VALUE_ADD, "shared-region-start");
-  require(family.files.size() + in.providers.size() < 128, "cache-file-count");
-  uint64_t regionEnd = add(regionStart, regionSize);
-  json::Array originalMaps, reservations;
-  std::vector<Occupied> occupied;
+  Region region{header.u64(224), header.u64(232), header.u64(240), 0, 0, {}, {}};
+  require(region.start == VALUE_ADD, "shared-region-start");
+  require(family.files.size() + providerCount < 128, "cache-file-count");
+  region.end = add(region.start, region.size);
   for (auto &file : family.files)
-    for (size_t i = 0; i < file->mappings.size(); i++) {
-      const Mapping &m = file->mappings[i];
-      originalMaps.push_back(O({{"file", file->name()}, {"index", i}, {"address", m.address}, {"size", m.size},
-                                {"file_offset", m.offset}, {"maximum", m.maximum}, {"initial", m.initial}}));
-      occupied.push_back({m.address, m.address + m.size, file->name()});
-    }
-  const std::pair<uint64_t, const char *> reserved[] = {{416, "Rosetta read-only reservation"},
-                                                        {432, "Rosetta read-write reservation"}};
-  for (auto &[offset, name] : reserved) {
-    uint64_t address = header.u64(offset), size = header.u64(offset + 8);
-    if (size) {
-      reservations.push_back(O({{"name", name}, {"address", address}, {"size", size}}));
-      occupied.push_back({address, add(address, size), name});
-    }
-  }
-  if (uint64_t size = header.u64(504)) {
-    uint64_t address = add(regionStart, header.u64(496));
-    reservations.push_back(O({{"name", "dynamic configuration"}, {"address", address}, {"size", size}}));
-    occupied.push_back({address, add(address, size), "dynamic configuration"});
-  }
-  uint64_t originalTextEnd = main.mappings[0].address + main.mappings[0].size;
-  uint64_t scratchEnd = add(originalTextEnd, 0x40000);
-  occupied.push_back({originalTextEnd, scratchEnd, "existing scratch main TEXT extension"});
+    for (const Mapping &m : file->mappings)
+      region.occupied.push_back({m.address, m.address + m.size, file->name()});
+  auto reserve = [&](const char *name, uint64_t address, uint64_t size) {
+    if (!size)
+      return;
+    region.reservations.push_back({name, address, size});
+    region.occupied.push_back({address, add(address, size), name});
+  };
+  reserve("Rosetta read-only reservation", header.u64(416), header.u64(424));
+  reserve("Rosetta read-write reservation", header.u64(432), header.u64(440));
+  reserve("dynamic configuration", add(region.start, header.u64(496)), header.u64(504));
+  uint64_t textEnd = main.mappings[0].address + main.mappings[0].size;
+  region.scratchEnd = add(textEnd, MAIN_TEXT_GROWTH);
+  region.occupied.push_back({textEnd, region.scratchEnd, "existing scratch main TEXT extension"});
+  return region;
+}
+
+// Which image each provider becomes: it takes the index of the cache image with its path, or a new one at the
+// end, in the order of the provider list.
+void chooseImages(Plan &plan, std::vector<ProviderInput> &inputs) {
+  const Family &family = *plan.family;
   const auto &aliases = family.aliases(); // also checks the image array against the trie
   std::map<std::string_view, uint32_t> indexes;
-  for (uint32_t i = 0; i < family.images.size(); i++)
+  for (uint32_t i = 0; i < family.images.size(); i++) {
     indexes.emplace(family.images[i].path, i);
-  std::string identifier = inspectSignature(header, true).identifier;
-  std::vector<std::string> finalPaths;
-  for (auto &image : family.images)
-    finalPaths.push_back(image.path);
-  // Image indexes and additions follow the provider list's order, so the geometry must too.
-  for (auto &p : in.providers)
-    if (!indexes.count(p.image->canonical))
-      finalPaths.push_back(p.image->canonical);
-  {
-    std::set<std::string_view> unique(finalPaths.begin(), finalPaths.end());
-    require(unique.size() == finalPaths.size(), "duplicate-final-image-identity");
-    for (auto &path : finalPaths)
-      require(!path.empty() && path[0] == '/' && path.find('\0') == std::string::npos, "canonical-image-paths");
+    plan.finalPaths.push_back(family.images[i].path);
   }
-  std::vector<Planned> plans;
-  json::Array additions, replacements;
-  uint64_t oldCount = family.images.size();
-  uint64_t number_ = family.files.size();
-  for (auto &p : in.providers) {
-    const Provider &image = *p.image;
-    Planned plan{&p, {}, {}, {}, {}, {}, {}, 0};
-    auto existing = indexes.find(image.canonical);
+  uint32_t added = 0;
+  uint64_t fileNumber = family.files.size();
+  for (auto &input : inputs) {
+    const std::string &path = input.image->canonical;
+    PlannedProvider planned;
+    planned.input = &input;
+    auto existing = indexes.find(path);
     if (existing != indexes.end()) {
-      auto alias = aliases.find(image.canonical);
+      auto alias = aliases.find(path);
       require(alias != aliases.end() && alias->second == existing->second, "replacement-path-trie-identity");
-      plan.imageIndex = existing->second;
-      plan.record = O({{"key", p.key}, {"path", image.canonical}, {"image_index", plan.imageIndex},
-                       {"original_header", family.images[existing->second].address}});
-      replacements.push_back(plan.record);
+      planned.replaces = true;
+      planned.imageIndex = existing->second;
+      planned.originalHeader = family.images[existing->second].address;
     } else {
-      require(!aliases.count(image.canonical), "provider-addition-shadows-alias");
-      plan.imageIndex = static_cast<uint32_t>(oldCount + additions.size());
-      plan.record = O({{"key", p.key}, {"path", image.canonical}, {"image_index", plan.imageIndex}});
-      additions.push_back(plan.record);
+      require(!aliases.count(path), "provider-addition-shadows-alias");
+      planned.imageIndex = static_cast<uint32_t>(family.images.size()) + added++;
+      plan.finalPaths.push_back(path);
     }
-    plan.geometry = fileGeometry(image, identifier, finalPaths, main.headerSize);
-    const MappingPlan &firstMapping = plan.geometry.mappings.front(), &lastMapping = plan.geometry.mappings.back();
-    Wide span = lastMapping.relativeAddress + lastMapping.size - firstMapping.relativeAddress;
-    uint64_t floor = span > static_cast<Wide>(SPARSE_SPAN) ? std::max(scratchEnd, add(regionStart, SPARSE_FLOOR)) : scratchEnd;
-    plan.placement = placeUniform(image, plan.geometry, occupied, floor, regionEnd, maxSlide);
     char suffix[8];
-    snprintf(suffix, sizeof suffix, ".%02llu", static_cast<unsigned long long>(number_++));
-    plan.suffix = suffix;
-    Wide slide = plan.placement.slide;
-    for (uint64_t field : image.fixupFields) {
-      const Segment &segment = image.segment(field, 8);
-      Fixup fix{image.fileOffset(field, 8), plan.geometry.newFileOffsets[segment.index] + (field - segment.address),
-                unsignedOf(field + slide), segment.index, false};
-      auto rebase = image.rebases.find(field);
-      if (rebase != image.rebases.end()) {
-        fix.sourceTarget = rebase->second;
-        fix.target = rebase->second ? unsignedOf(rebase->second + slide) : 0;
-        require(fix.target == 0 || representable(fix.target), "rebase-target-not-representable");
-      } else {
-        fix.bind = true;
-        fix.binding = &image.reader.binds.at(field);
-      }
-      plan.fixups.push_back(fix);
-    }
-    for (auto &m : plan.geometry.mappings)
-      occupied.push_back({m.address, m.address + m.size, p.key});
-    plans.push_back(std::move(plan));
+    snprintf(suffix, sizeof suffix, ".%02llu", static_cast<unsigned long long>(fileNumber++));
+    planned.suffix = suffix;
+    plan.providers.push_back(std::move(planned));
   }
-  std::vector<std::pair<std::string, const Image *>> images;
-  for (auto &p : in.providers)
-    images.emplace_back(p.image->canonical, &p.image->image);
-  Graph graph(family, images);
-  std::map<std::string_view, uint64_t> destinationHeaders;
-  std::map<std::string_view, uint32_t> finalIndex;
-  for (auto &plan : plans) {
-    destinationHeaders.emplace(plan.input->image->canonical, plan.placement.header);
-    finalIndex.emplace(plan.input->image->canonical, plan.imageIndex);
-  }
-  auto headerOf = [&](const std::string &provider) {
-    auto moved = destinationHeaders.find(provider);
-    return moved != destinationHeaders.end() ? moved->second : family.images[aliases.at(provider)].address;
-  };
-  auto offsetOf = [](const json::Value &resolution) {
-    return strtoull(resolution.at("input_offset").str().c_str(), nullptr, 16);
-  };
+  std::set<std::string_view> unique(plan.finalPaths.begin(), plan.finalPaths.end());
+  require(unique.size() == plan.finalPaths.size(), "duplicate-final-image-identity");
+  for (auto &path : plan.finalPaths)
+    require(!path.empty() && path[0] == '/' && path.find('\0') == std::string::npos, "canonical-image-paths");
+}
 
-  // dyld ignores __interpose in a cache image: each tuple of a provider becomes cache patches. The original
-  // resolves as the tuple's own bind does; it may be in an Apple image or in another provider.
-  std::map<std::pair<std::string, std::string>, Hook> hooks;
-  std::vector<std::pair<std::string, std::string>> hookOrder;
-  for (auto &plan : plans) {
-    const Provider &image = *plan.input->image;
+// Every pointer of the provider at its new place; a rebase gets its target here, a bind in resolveBinds.
+std::vector<Fixup> movedFixups(const Provider &image, const Geometry &geometry, Wide slide) {
+  std::vector<Fixup> fixups;
+  fixups.reserve(image.fixupFields.size());
+  for (uint64_t field : image.fixupFields) {
+    const Segment &segment = image.segment(field, 8);
+    Fixup fix{image.fileOffset(field, 8), geometry.newFileOffsets[segment.index] + (field - segment.address),
+              unsignedOf(field + slide), segment.index, false};
+    auto rebase = image.rebases.find(field);
+    if (rebase != image.rebases.end()) {
+      fix.sourceTarget = rebase->second;
+      fix.target = rebase->second ? unsignedOf(rebase->second + slide) : 0;
+      require(fix.target == 0 || representable(fix.target), "rebase-target-not-representable");
+    } else {
+      fix.bind = true;
+      fix.binding = &image.reader.binds.at(field);
+    }
+    fixups.push_back(fix);
+  }
+  return fixups;
+}
+
+// The cache file of each provider and its place in the region, one after the other: each takes the first fit
+// above what the ones before it took.
+void layOut(Plan &plan) {
+  const CacheFile &main = plan.family->main();
+  plan.identifier = inspectSignature(main.bytes(), true).identifier;
+  for (auto &planned : plan.providers) {
+    const Provider &image = *planned.input->image;
+    planned.geometry = fileGeometry(image, plan.identifier, plan.finalPaths, main.headerSize);
+    const MappingPlan &first = planned.geometry.mappings.front(), &last = planned.geometry.mappings.back();
+    Wide span = last.relativeAddress + last.size - first.relativeAddress;
+    uint64_t floor = span > static_cast<Wide>(SPARSE_SPAN) ? std::max(plan.region.scratchEnd, add(plan.region.start, SPARSE_FLOOR))
+                                                           : plan.region.scratchEnd;
+    planned.placement = placeUniform(image, planned.geometry, plan.region.occupied, floor, plan.region.end, plan.region.maxSlide);
+    planned.fixups = movedFixups(image, planned.geometry, planned.placement.slide);
+    for (auto &m : planned.geometry.mappings)
+      plan.region.occupied.push_back({m.address, m.address + m.size, planned.input->key});
+  }
+}
+
+// Lookup through the final graph, and where a resolved symbol finally lies.
+struct Resolver {
+  Plan &plan;
+  Graph graph;
+  std::map<std::string_view, const PlannedProvider *> moved;
+  static std::vector<std::pair<std::string, const Image *>> images(const Plan &plan) {
+    std::vector<std::pair<std::string, const Image *>> list;
+    for (auto &p : plan.providers)
+      list.emplace_back(p.input->image->canonical, &p.input->image->image);
+    return list;
+  }
+  explicit Resolver(Plan &p) : plan(p), graph(*p.family, images(p)) {
+    for (auto &planned : plan.providers)
+      moved.emplace(planned.input->image->canonical, &planned);
+  }
+  uint64_t headerOf(const std::string &provider) const {
+    auto found = moved.find(provider);
+    return found != moved.end() ? found->second->placement.header
+                                : plan.family->images[plan.family->aliases().at(provider)].address;
+  }
+  static uint64_t offsetOf(const json::Value &resolution) {
+    return strtoull(resolution.at("input_offset").str().c_str(), nullptr, 16);
+  }
+};
+
+// dyld ignores __interpose in a cache image: each tuple of a provider becomes cache patches. The original
+// resolves as the tuple's own bind does; it may be in an Apple image or in another provider.
+void planInterposers(Plan &plan, Resolver &resolver) {
+  for (auto &planned : plan.providers) {
+    const Provider &image = *planned.input->image;
     ImportIndex index(image);
-    Wide slide = plan.placement.slide;
+    Wide slide = planned.placement.slide;
     for (auto &tuple : image.interpose) {
       bool unique = false;
       const Import *imported = index.find(tuple.original, unique);
       require(imported && unique, "interpose-original-without-unique-import");
-      json::Value resolution = graph.resolveImport(image.image, *imported);
+      json::Value resolution = resolver.graph.resolveImport(image.image, *imported);
       require(resolution.at("status").str() == "resolved" && resolution.at("kind").str() == "regular" &&
                   !resolution.at("resolver").boolean() && !resolution.at("function_variant").boolean(),
               "interpose-original-not-a-plain-export", [&] { return tuple.original.symbol; });
       std::string provider = resolution.at("provider").str(), symbol = resolution.at("symbol").str();
       require(provider != image.canonical, "image-interposes-its-own-export");
-      bool inProvider = destinationHeaders.count(provider) != 0;
-      auto key = std::make_pair(provider, symbol);
-      require(!hooks.count(key), "original-interposed-by-two-tuples", [&] { return symbol; });
-      hooks.emplace(key, Hook{image.canonical, plan.input->key, symbol, provider, inProvider,
-                              inProvider ? finalIndex.at(provider) : aliases.at(provider),
-                              add(headerOf(provider), offsetOf(resolution)),
-                              unsignedOf(tuple.replacement + slide), unsignedOf(tuple.field + slide),
-                              imported->ordinal});
-      hookOrder.push_back(key);
-      plan.interpose.push_back(O({{"field", tuple.field}, {"replacement", tuple.replacement},
-                                  {"original", bindingJson(tuple.original)},
-                                  {"new_field", number(tuple.field + slide)},
-                                  {"replacement_target", number(tuple.replacement + slide)}}));
+      auto owner = resolver.moved.find(provider);
+      bool inProvider = owner != resolver.moved.end();
+      require(!plan.hookIndex.count({provider, symbol}), "original-interposed-by-two-tuples", [&] { return symbol; });
+      plan.hookIndex.emplace(std::make_pair(provider, symbol), plan.hooks.size());
+      planned.hooks.push_back(plan.hooks.size());
+      plan.hooks.push_back(Hook{image.canonical, planned.input->key, symbol, provider, inProvider,
+                                inProvider ? owner->second->imageIndex : plan.family->aliases().at(provider),
+                                add(resolver.headerOf(provider), Resolver::offsetOf(resolution)),
+                                unsignedOf(tuple.replacement + slide), unsignedOf(tuple.field + slide), imported->ordinal,
+                                &tuple});
     }
   }
+}
 
-  std::map<std::string, uint64_t> finalBindCounts;
-  json::Array providerPlans;
-  uint64_t newBytes = 0, newMappings = 0, bindUses = 0;
-  for (auto &plan : plans) {
-    const Provider &image = *plan.input->image;
-    const Geometry &g = plan.geometry;
-    Wide slide = plan.placement.slide;
+// The final target of one bound pointer of IMAGE: the export's address, or the interposer's replacement when the
+// export is interposed and the pointer is not the interposer's own.
+BoundTarget boundTarget(Plan &plan, Resolver &resolver, const Provider &image, const Binding &binding,
+                        const json::Value &resolution) {
+  require(resolution.at("status").str() == "resolved" && resolution.at("kind").str() == "regular" &&
+              !resolution.at("function_variant").boolean(),
+          "binding-needs-richer-export-semantics", [&] { return binding.symbol; });
+  BoundTarget bound{&binding, resolution, resolution.at("provider").str(), 0, resolution.at("resolver").boolean(),
+                    BoundTarget::Plain};
+  bound.target = unsignedOf(static_cast<Wide>(resolver.headerOf(bound.provider)) + Resolver::offsetOf(resolution) + binding.addend);
+  auto hook = plan.hookIndex.find({bound.provider, resolution.at("symbol").str()});
+  if (hook != plan.hookIndex.end() && plan.hooks[hook->second].interposer == image.canonical) {
+    // The interposer's own call through keeps the original: dyld never interposes an image's own binds.
+    bound.interpose = BoundTarget::OwnCallThrough;
+  } else if (hook != plan.hookIndex.end()) {
+    require(binding.addend == 0, "interposed-bind-with-addend");
+    bound.target = plan.hooks[hook->second].replacement;
+    bound.interpose = BoundTarget::Retargeted;
+  }
+  require(representable(bound.target), "bound-target-not-representable");
+  return bound;
+}
+
+// Every bind of every provider resolved through the final graph. Equal bindings with equal targets share one
+// entry of the provider's target list, in order of first use.
+void resolveBinds(Plan &plan, Resolver &resolver) {
+  for (auto &planned : plan.providers) {
+    const Provider &image = *planned.input->image;
     ImportIndex index(image);
-    json::Array rebaseRows, bindRows, catalog;
-    // One catalog entry per distinct binding, target and interpose state, in order of first use.
-    std::map<std::tuple<std::string_view, std::string_view, int64_t, bool, uint64_t, int>, size_t> catalogIndex;
+    std::map<std::tuple<std::string_view, std::string_view, int64_t, bool, uint64_t, int>, size_t> known;
     std::map<const Import *, json::Value> resolutions;
-    for (auto &fix : plan.fixups) {
-      json::Array common{fix.sourceFileOffset, fix.fileOffset, fix.address, fix.mapping};
-      if (!fix.bind) {
-        common.push_back(fix.sourceTarget);
-        common.push_back(fix.target);
-        rebaseRows.push_back(std::move(common));
+    for (auto &fix : planned.fixups) {
+      if (!fix.bind)
         continue;
-      }
       const Binding &binding = *fix.binding;
       bool unique = false;
       const Import *imported = index.find(binding, unique);
       require(imported != nullptr, "pointer-bind-without-import-row");
       require(unique, "pointer-bind-import-ordinal-ambiguous");
-      auto known = resolutions.find(imported);
-      if (known == resolutions.end())
-        known = resolutions.emplace(imported, graph.resolveImport(image.image, *imported)).first;
-      const json::Value &resolution = known->second;
-      require(resolution.at("status").str() == "resolved" && resolution.at("kind").str() == "regular" &&
-                  !resolution.at("function_variant").boolean(),
-              "binding-needs-richer-export-semantics", [&] { return binding.symbol; });
-      const std::string &provider = resolution.at("provider").str();
-      uint64_t target = unsignedOf(static_cast<Wide>(headerOf(provider)) + offsetOf(resolution) + binding.addend);
-      int interpose = 0;
-      auto hook = hooks.find(std::make_pair(provider, resolution.at("symbol").str()));
-      if (hook != hooks.end() && hook->second.interposer == image.canonical) {
-        // The interposer's own call through keeps the original: dyld never interposes an image's own binds.
-        interpose = 1;
-        hook->second.ownCallsThrough++;
-      } else if (hook != hooks.end()) {
-        require(binding.addend == 0, "interposed-bind-with-addend");
-        target = hook->second.replacement;
-        interpose = 2;
-        hook->second.providerUses++;
+      auto resolution = resolutions.find(imported);
+      if (resolution == resolutions.end())
+        resolution = resolutions.emplace(imported, resolver.graph.resolveImport(image.image, *imported)).first;
+      BoundTarget bound = boundTarget(plan, resolver, image, binding, resolution->second);
+      if (bound.interpose != BoundTarget::Plain) {
+        Hook &hook = plan.hooks[plan.hookIndex.at({bound.provider, resolution->second.at("symbol").str()})];
+        (bound.interpose == BoundTarget::OwnCallThrough ? hook.ownCallsThrough : hook.providerUses)++;
       }
-      require(representable(target), "bound-target-not-representable");
       auto key = std::make_tuple(std::string_view(binding.symbol), std::string_view(binding.provider), binding.addend,
-                                 binding.weakImport, target, interpose);
-      auto entry = catalogIndex.find(key);
-      if (entry == catalogIndex.end()) {
-        json::Value value = O({{"binding", bindingJson(binding)}, {"resolution", resolution}, {"target", target},
-                               {"target_policy",
-                                resolution.at("resolver").boolean()
-                                    ? "cache-build skipResolver: first export-trie stub value plus addend; resolver offset retained"
-                                    : "final provider export address plus pointer addend"}});
-        if (interpose)
-          value.dict().set("interpose", interpose == 1 ? "own-call-through" : "retargeted");
-        entry = catalogIndex.emplace(key, catalog.size()).first;
-        catalog.push_back(std::move(value));
+                                 binding.weakImport, bound.target, static_cast<int>(bound.interpose));
+      auto entry = known.find(key);
+      if (entry == known.end()) {
+        entry = known.emplace(key, planned.targets.size()).first;
+        planned.targets.push_back(bound);
       }
-      common.push_back(entry->second);
-      bindRows.push_back(std::move(common));
-      finalBindCounts[provider]++;
-      bindUses++;
+      fix.target = bound.target;
+      fix.boundTarget = entry->second;
+      plan.bindCounts[bound.provider]++;
+      plan.bindUses++;
     }
-    json::Array segments, placedMappings, linkedit, commands;
-    for (size_t i = 0; i < image.segments.size(); i++) {
-      const Segment &original = image.segments[i];
-      json::Array sections;
-      for (auto &section : image.sections)
-        if (section.segment == original.index) {
-          json::Value row = sectionJson(section);
-          row.dict().set("new_address", number(section.address + slide));
-          row.dict().set("new_offset", isZerofill(section.flags) ? 0 : g.newFileOffsets[i] + (section.address - original.address));
-          sections.push_back(std::move(row));
-        }
-      segments.push_back(O({{"source", segmentJson(original)}, {"new_file_offset", g.newFileOffsets[i]},
-                            {"new_address", number(original.address + slide)}, {"sections", std::move(sections)}}));
+  }
+}
+
+// Room in the main file's extension for the image arrays and the subcache table of the grown family.
+void reserveMain(Plan &plan) {
+  const Family &family = *plan.family;
+  const CacheFile &main = family.main();
+  uint64_t oldCount = family.images.size(), additions = plan.finalPaths.size() - oldCount;
+  MainLayout &layout = plan.main;
+  layout.finalImageCount = plan.finalPaths.size();
+  layout.capacity = oldCount + std::max<uint64_t>(16, additions);
+  layout.imagesFileOffset = main.mappings[0].size;
+  layout.textFileOffset = layout.imagesFileOffset + layout.capacity * 32;
+  layout.arraysEnd = layout.textFileOffset + layout.capacity * 32;
+  layout.subcacheTableOffset = align(layout.arraysEnd, 8);
+  layout.subcacheCount = family.files.size() - 1 + plan.providers.size();
+  layout.subcacheTableSize = layout.subcacheCount * 56;
+  layout.extensionEnd = main.mappings[0].size + MAIN_TEXT_GROWTH;
+  require(layout.subcacheTableOffset + layout.subcacheTableSize <= layout.extensionEnd, "subcache-table-collides-with-extension-end");
+}
+
+// ---- The plan as Python's document, for comparing ---------------------------------------------------------------
+
+json::Value recordDocument(const PlannedProvider &planned) {
+  json::Value record = O({{"key", planned.input->key}, {"path", planned.input->image->canonical}, {"image_index", planned.imageIndex}});
+  if (planned.replaces)
+    record.dict().set("original_header", planned.originalHeader);
+  return record;
+}
+
+json::Value fixupsDocument(const PlannedProvider &planned) {
+  json::Array rebaseRows, bindRows, catalog;
+  for (auto &fix : planned.fixups) {
+    json::Array row{fix.sourceFileOffset, fix.fileOffset, fix.address, fix.mapping};
+    if (fix.bind) {
+      row.push_back(fix.boundTarget);
+      bindRows.push_back(std::move(row));
+    } else {
+      row.push_back(fix.sourceTarget);
+      row.push_back(fix.target);
+      rebaseRows.push_back(std::move(row));
     }
-    for (auto &m : g.mappings)
-      placedMappings.push_back(mappingJson(m, true));
-    for (auto &l : image.linkedit)
-      linkedit.push_back(O({{"kind", l.kind}, {"offset", l.offset}, {"size", l.size}}));
-    json::Object splitCounts;
-    for (auto &entry : image.split.entries) {
-      std::string kind = std::to_string(entry.kind);
-      auto *count = splitCounts.find(kind);
-      splitCounts.set(kind, count ? count->u64() + 1 : 1);
-    }
-    json::Array definitions;
-    for (auto &name : image.importInfo.nonweakDefinitions)
-      definitions.push_back(name);
-    json::Value placement =
-        O({{"uniform_slide", number(slide)}, {"provider_header_address", plan.placement.header},
-           {"cache_header_address", plan.placement.cacheHeader}, {"attempts", plan.placement.attempts},
-           {"mappings", std::move(placedMappings)}, {"split_validation", splitConstraints(image, slide)}});
-    const Segment &last = image.segments.back();
-    providerPlans.push_back(O({
-        {"key", plan.input->key},
-        {"path", image.canonical},
-        {"new_subcache_suffix", plan.suffix},
-        {"input_sha256", Sha256::hexOf(image.data)},
-        {"slice_offset", image.containerOffset},
-        {"input_size", image.data.size},
-        {"original_vm_span", last.address + last.size - image.base},
-        {"relocation_policy", "uniform VM slide for every segment; file offsets rewritten independently"},
-        {"independent_relayout_metadata", image.split.format},
-        {"split_reference_counts", std::move(splitCounts)},
-        {"features", imageFeatures(image, slide)},
-        {"import_inventory", O({{"format", image.importInfo.format}, {"nonweak_definitions", std::move(definitions)},
-                                {"import_records", image.importInfo.importRecords},
-                                {"slice_offset", image.importInfo.sliceOffset},
-                                {"slice_size", image.importInfo.sliceSize}})},
-        {"linkedit_payloads", std::move(linkedit)},
-        {"interpose", plan.interpose},
-        {"geometry", geometryJson(g, image)},
-        {"placement", std::move(placement)},
-        {"segments", std::move(segments)},
-        {"pointer_fixups",
-         O({{"rebase_columns", json::Array{"source_file_offset", "file_offset", "address", "mapping_index", "source_target", "target"}},
+  }
+  for (auto &bound : planned.targets) {
+    json::Value value = O({{"binding", bindingJson(*bound.binding)}, {"resolution", bound.resolution}, {"target", bound.target},
+                           {"target_policy",
+                            bound.resolver ? "cache-build skipResolver: first export-trie stub value plus addend; resolver offset retained"
+                                           : "final provider export address plus pointer addend"}});
+    if (bound.interpose != BoundTarget::Plain)
+      value.dict().set("interpose", bound.interpose == BoundTarget::OwnCallThrough ? "own-call-through" : "retargeted");
+    catalog.push_back(std::move(value));
+  }
+  return O({{"rebase_columns", json::Array{"source_file_offset", "file_offset", "address", "mapping_index", "source_target", "target"}},
             {"rebase_rows", std::move(rebaseRows)},
             {"bind_columns", json::Array{"source_file_offset", "file_offset", "address", "mapping_index", "binding_index"}},
             {"bind_rows", std::move(bindRows)},
             {"bindings", std::move(catalog)},
-            {"source_address_formula", "address - placement.uniform_slide"}})},
-        {"slide_value_add", VALUE_ADD},
-        {"writer_requirements",
-         json::Array{"Rewrite Mach-O segment/section VM addresses, cache-file offsets, defined nlist values and LINKEDIT commands.",
-                     "Remove standalone signature/split/chained commands using checked builder rules; do not carry stale standalone signature trust.",
-                     "Apply every rebase/bind, then ObjC/Swift metadata transformations and affected lookup tables.",
-                     "Build v2 chain words for recorded fields and any fields introduced by metadata transformations; recompute geometry if field set changes.",
-                     "Allocate v2 blocks in final LINKEDIT mapping and regenerate whole-file signatures after final cache UUIDs/header bytes.",
-                     "Preserve all old VM mappings and bytes, including classes physically co-located with replaced images."}},
-        {"image_record", plan.record},
-        {"input_path", plan.input->prepared.at("path")},
-    }));
-    newBytes += g.codeLimit + g.signatureSize;
-    newMappings += image.segments.size();
+            {"source_address_formula", "address - placement.uniform_slide"}});
+}
+
+json::Value segmentsDocument(const Provider &image, const Geometry &g, Wide slide) {
+  json::Array segments;
+  for (size_t i = 0; i < image.segments.size(); i++) {
+    const Segment &original = image.segments[i];
+    json::Array sections;
+    for (auto &section : image.sections)
+      if (section.segment == original.index) {
+        json::Value row = sectionJson(section);
+        row.dict().set("new_address", number(section.address + slide));
+        row.dict().set("new_offset", isZerofill(section.flags) ? 0 : g.newFileOffsets[i] + (section.address - original.address));
+        sections.push_back(std::move(row));
+      }
+    segments.push_back(O({{"source", segmentJson(original)}, {"new_file_offset", g.newFileOffsets[i]},
+                          {"new_address", number(original.address + slide)}, {"sections", std::move(sections)}}));
   }
-  require(replacements.size() + additions.size() == plans.size(), "provider-graph-inventory");
-  uint64_t additionCount = additions.size();
-  uint64_t finalCount = oldCount + additionCount;
-  require(finalCount == finalPaths.size(), "derived-image-count");
-  uint64_t capacity = oldCount + std::max<uint64_t>(16, additionCount);
-  uint64_t imagesFileOffset = main.mappings[0].size;
-  uint64_t textFileOffset = imagesFileOffset + capacity * 32;
-  uint64_t arraysEnd = textFileOffset + capacity * 32;
-  uint64_t subcacheTableOffset = align(arraysEnd, 8);
-  uint64_t subcacheTableSize = (family.files.size() - 1 + plans.size()) * 56;
-  require(subcacheTableOffset + subcacheTableSize <= main.mappings[0].size + 0x40000, "subcache-table-collides-with-extension-end");
-  json::Array interpositions, paths;
-  for (auto &key : hookOrder) { // in the order found; then by (interposer, symbol), stable
-    const Hook &h = hooks.at(key);
-    interpositions.push_back(O({{"interposer", h.interposer}, {"interposer_key", h.interposerKey}, {"symbol", h.symbol},
-                                {"original_provider", h.originalProvider}, {"original_in_provider", h.originalInProvider},
-                                {"original_image_index", h.originalImageIndex}, {"original", h.original},
-                                {"replacement", h.replacement}, {"tuple_field", h.tupleField},
-                                {"import_ordinal", h.importOrdinal}, {"own_calls_through", h.ownCallsThrough},
-                                {"provider_uses", h.providerUses}}));
+  return segments;
+}
+
+json::Value providerDocument(const Plan &plan, const PlannedProvider &planned) {
+  const Provider &image = *planned.input->image;
+  const Geometry &g = planned.geometry;
+  Wide slide = planned.placement.slide;
+  json::Array placedMappings, linkedit, definitions, interpose;
+  for (auto &m : g.mappings)
+    placedMappings.push_back(mappingJson(m, true));
+  for (auto &l : image.linkedit)
+    linkedit.push_back(O({{"kind", l.kind}, {"offset", l.offset}, {"size", l.size}}));
+  json::Object splitCounts;
+  for (auto &entry : image.split.entries) {
+    std::string kind = std::to_string(entry.kind);
+    auto *count = splitCounts.find(kind);
+    splitCounts.set(kind, count ? count->u64() + 1 : 1);
   }
-  std::stable_sort(interpositions.begin(), interpositions.end(), [](const json::Value &a, const json::Value &b) {
+  for (auto &name : image.importInfo.nonweakDefinitions)
+    definitions.push_back(name);
+  for (size_t h : planned.hooks) {
+    const InterposeTuple &tuple = *plan.hooks[h].tuple;
+    interpose.push_back(O({{"field", tuple.field}, {"replacement", tuple.replacement}, {"original", bindingJson(tuple.original)},
+                           {"new_field", number(tuple.field + slide)},
+                           {"replacement_target", number(tuple.replacement + slide)}}));
+  }
+  json::Value placement =
+      O({{"uniform_slide", number(slide)}, {"provider_header_address", planned.placement.header},
+         {"cache_header_address", planned.placement.cacheHeader}, {"attempts", planned.placement.attempts},
+         {"mappings", std::move(placedMappings)}, {"split_validation", splitConstraints(image, slide)}});
+  const Segment &last = image.segments.back();
+  return O({
+      {"key", planned.input->key},
+      {"path", image.canonical},
+      {"new_subcache_suffix", planned.suffix},
+      {"input_sha256", Sha256::hexOf(image.data)},
+      {"slice_offset", image.containerOffset},
+      {"input_size", image.data.size},
+      {"original_vm_span", last.address + last.size - image.base},
+      {"relocation_policy", "uniform VM slide for every segment; file offsets rewritten independently"},
+      {"independent_relayout_metadata", image.split.format},
+      {"split_reference_counts", std::move(splitCounts)},
+      {"features", imageFeatures(image, slide)},
+      {"import_inventory", O({{"format", image.importInfo.format}, {"nonweak_definitions", std::move(definitions)},
+                              {"import_records", image.importInfo.importRecords},
+                              {"slice_offset", image.importInfo.sliceOffset},
+                              {"slice_size", image.importInfo.sliceSize}})},
+      {"linkedit_payloads", std::move(linkedit)},
+      {"interpose", std::move(interpose)},
+      {"geometry", geometryJson(g, image)},
+      {"placement", std::move(placement)},
+      {"segments", segmentsDocument(image, g, slide)},
+      {"pointer_fixups", fixupsDocument(planned)},
+      {"slide_value_add", VALUE_ADD},
+      {"writer_requirements",
+       json::Array{"Rewrite Mach-O segment/section VM addresses, cache-file offsets, defined nlist values and LINKEDIT commands.",
+                   "Remove standalone signature/split/chained commands using checked builder rules; do not carry stale standalone signature trust.",
+                   "Apply every rebase/bind, then ObjC/Swift metadata transformations and affected lookup tables.",
+                   "Build v2 chain words for recorded fields and any fields introduced by metadata transformations; recompute geometry if field set changes.",
+                   "Allocate v2 blocks in final LINKEDIT mapping and regenerate whole-file signatures after final cache UUIDs/header bytes.",
+                   "Preserve all old VM mappings and bytes, including classes physically co-located with replaced images."}},
+      {"image_record", recordDocument(planned)},
+      {"input_path", planned.input->prepared.at("path")},
+  });
+}
+
+json::Value interpositionsDocument(const Plan &plan) {
+  json::Array rows;
+  for (const Hook &h : plan.hooks) // in the order found; then by (interposer, symbol), stable
+    rows.push_back(O({{"interposer", h.interposer}, {"interposer_key", h.interposerKey}, {"symbol", h.symbol},
+                      {"original_provider", h.originalProvider}, {"original_in_provider", h.originalInProvider},
+                      {"original_image_index", h.originalImageIndex}, {"original", h.original},
+                      {"replacement", h.replacement}, {"tuple_field", h.tupleField}, {"import_ordinal", h.importOrdinal},
+                      {"own_calls_through", h.ownCallsThrough}, {"provider_uses", h.providerUses}}));
+  std::stable_sort(rows.begin(), rows.end(), [](const json::Value &a, const json::Value &b) {
     return std::tie(a.at("interposer").str(), a.at("symbol").str()) < std::tie(b.at("interposer").str(), b.at("symbol").str());
   });
-  for (auto &path : finalPaths)
+  return rows;
+}
+
+json::Value regionDocuments(const Plan &plan, json::Array &reservations) {
+  json::Array maps;
+  for (auto &file : plan.family->files)
+    for (size_t i = 0; i < file->mappings.size(); i++) {
+      const Mapping &m = file->mappings[i];
+      maps.push_back(O({{"file", file->name()}, {"index", i}, {"address", m.address}, {"size", m.size},
+                        {"file_offset", m.offset}, {"maximum", m.maximum}, {"initial", m.initial}}));
+    }
+  for (auto &r : plan.region.reservations)
+    reservations.push_back(O({{"name", r.name}, {"address", r.address}, {"size", r.size}}));
+  return maps;
+}
+
+} // namespace
+
+Plan producerPlan(const Family &family, std::vector<ProviderInput> &providers) {
+  Plan plan;
+  plan.family = &family;
+  plan.region = readRegion(family, providers.size());
+  chooseImages(plan, providers);
+  layOut(plan);
+  Resolver resolver(plan);
+  planInterposers(plan, resolver);
+  resolveBinds(plan, resolver);
+  reserveMain(plan);
+  return plan;
+}
+
+json::Value planDocument(const Plan &plan, const PlanInputs &in) {
+  const Family &family = *plan.family;
+  const CacheFile &main = family.main();
+  json::Array providerPlans, additions, replacements, paths, reservations;
+  uint64_t newBytes = 0, newMappings = 0;
+  for (auto &planned : plan.providers) {
+    providerPlans.push_back(providerDocument(plan, planned));
+    (planned.replaces ? replacements : additions).push_back(recordDocument(planned));
+    newBytes += planned.geometry.codeLimit + planned.geometry.signatureSize;
+    newMappings += planned.input->image->segments.size();
+  }
+  for (auto &path : plan.finalPaths)
     paths.push_back(path);
   json::Object bindingProviders;
-  for (auto &[provider, count] : finalBindCounts)
+  for (auto &[provider, count] : plan.bindCounts)
     bindingProviders.set(provider, count);
+  json::Value maps = regionDocuments(plan, reservations);
+  const MainLayout &layout = plan.main;
   return O({
       {"schema", 1},
       {"status", "representable provider input/placement plan; cache writer and target acceptance not checked here"},
@@ -751,25 +796,24 @@ json::Value producerPlan(const PlanInputs &in) {
       {"metadata_reserved_for_later", json::Array{}},
       {"inputs", in.verified},
       {"normalization", in.normalization},
-      {"original_mapping_records", std::move(originalMaps)},
+      {"original_mapping_records", std::move(maps)},
       {"preserved_nonfile_reservations", std::move(reservations)},
-      {"shared_region", O({{"start", regionStart}, {"size", regionSize}, {"max_slide", maxSlide}})},
-      {"base_layout", O({{"required_main_text_growth", 0x40000}, {"images_file_offset", imagesFileOffset},
-                         {"image_text_file_offset", textFileOffset}, {"reserved_image_capacity", capacity}})},
-      {"path_trie", O({{"source_names", aliases.size()}, {"additions", std::move(additions)},
+      {"shared_region", O({{"start", plan.region.start}, {"size", plan.region.size}, {"max_slide", plan.region.maxSlide}})},
+      {"base_layout", O({{"required_main_text_growth", MAIN_TEXT_GROWTH}, {"images_file_offset", layout.imagesFileOffset},
+                         {"image_text_file_offset", layout.textFileOffset}, {"reserved_image_capacity", layout.capacity}})},
+      {"path_trie", O({{"source_names", family.aliases().size()}, {"additions", std::move(additions)},
                        {"replacements", std::move(replacements)},
                        {"requirement", "preserve all existing aliases and the independently inventoried provider identities"}})},
-      {"main_updates", O({{"final_image_count", finalCount},
-                          {"final_subcache_count", family.files.size() - 1 + plans.size()},
-                          {"final_cache_file_count", family.files.size() + plans.size()},
-                          {"subcache_array_offset", subcacheTableOffset}, {"subcache_array_size", subcacheTableSize},
-                          {"image_arrays_end", arraysEnd}, {"extension_end", main.mappings[0].size + 0x40000},
+      {"main_updates", O({{"final_image_count", layout.finalImageCount}, {"final_subcache_count", layout.subcacheCount},
+                          {"final_cache_file_count", layout.subcacheCount + 1},
+                          {"subcache_array_offset", layout.subcacheTableOffset}, {"subcache_array_size", layout.subcacheTableSize},
+                          {"image_arrays_end", layout.arraysEnd}, {"extension_end", layout.extensionEnd},
                           {"mapping_count", main.mappings.size()}, {"slide_mapping_count", main.mappings.size()}})},
       {"final_image_paths", std::move(paths)},
       {"cache_header_size", main.headerSize},
       {"providers", std::move(providerPlans)},
-      {"resolved_pointer_bind_uses", bindUses},
-      {"interpositions", std::move(interpositions)},
+      {"resolved_pointer_bind_uses", plan.bindUses},
+      {"interpositions", interpositionsDocument(plan)},
       {"binding_providers", std::move(bindingProviders)},
       {"new_cache_file_bytes", newBytes},
       {"new_mapping_count", newMappings},

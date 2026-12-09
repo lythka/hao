@@ -262,9 +262,10 @@ int run() {
         outputs.add("import-closure.json", json::dump(importClosure(family, providers)) + "\n");
         worker::running();
         const std::string manifest = intake + "/provider-inputs.json";
-        PlanInputs inputs{family, providers, manifest, intakePins.at("provider-inputs.json").at("sha256").str(),
+        PlanInputs inputs{manifest, intakePins.at("provider-inputs.json").at("sha256").str(),
                           json::Value(std::move(normalizations)), json::Value(std::move(verified))};
-        json::Value plan = producerPlan(inputs);
+        Plan planned = producerPlan(family, providers);
+        json::Value plan = planDocument(planned, inputs);
         plan.dict().set("source_manifest", O({{"path", intake + "/capture-manifest.json"},
                                               {"sha256", intakePins.at("capture-manifest.json").at("sha256")}}));
         bindUses = plan.at("resolved_pointer_bind_uses").u64();
