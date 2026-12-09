@@ -24,8 +24,9 @@ type StepView struct {
 	State       State
 	Phase, Item string
 	Done, Total int64
-	Fraction    float64 // 0 to 1 of the step, from bytes; 0 while nothing is countable
-	Rate        float64 // bytes per second in this phase
+	Unit        string  // what Done and Total count: "libraries", "shaders"; empty: bytes
+	Fraction    float64 // 0 to 1 of the step, from what it counts; 0 while nothing is countable
+	Rate        float64 // bytes per second in this phase; 0 when it counts something else
 	Note        string
 	Err         error
 	Start, End  time.Time
@@ -77,7 +78,7 @@ func (b *Board) Apply(e Event) {
 		if v == nil || v.State.Ended() {
 			return
 		}
-		if e.Phase != v.Phase || e.Done < v.rateDone || v.rateAt.IsZero() {
+		if e.Phase != v.Phase || e.Done < v.rateDone || v.rateAt.IsZero() || e.Unit != "" {
 			v.Rate, v.rateAt, v.rateDone = 0, e.At, e.Done
 		} else if dt := e.At.Sub(v.rateAt).Seconds(); dt >= 0.5 { // smoothed over a few seconds, so it can be read
 			now := float64(e.Done-v.rateDone) / dt
@@ -88,7 +89,7 @@ func (b *Board) Apply(e Event) {
 			}
 			v.rateAt, v.rateDone = e.At, e.Done
 		}
-		v.Phase, v.Item, v.Done, v.Total, v.Fraction = e.Phase, e.Item, e.Done, e.Total, e.Fraction
+		v.Phase, v.Item, v.Done, v.Total, v.Unit, v.Fraction = e.Phase, e.Item, e.Done, e.Total, e.Unit, e.Fraction
 	case End:
 		if v := b.step(e.Step, e.At); v != nil {
 			v.State, v.Note, v.Err, v.End = e.State, e.Note, e.Err, e.At

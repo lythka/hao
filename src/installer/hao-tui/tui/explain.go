@@ -221,7 +221,7 @@ func phaseRows(l *look, steps []work.StepView, w int, spin string, now time.Time
 		right := ""
 		switch {
 		case v.State == work.Running && v.Counted():
-			right = s.Title.Render(amount(v.Done, v.Total))
+			right = s.Title.Render(amountOf(v))
 		case v.State == work.Running:
 			right = s.Title.Render(ran(now.Sub(v.Start)))
 		case v.State.OK() && !v.End.IsZero():

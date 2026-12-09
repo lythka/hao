@@ -58,6 +58,10 @@ func (e entry) state() work.State {
 // bytes are what is there of the entry and what it has in all; 0 when nothing counts them.
 func (e entry) bytes() (done, total int64) {
 	for _, v := range e.steps {
+		if v.Unit != "" { // it counts libraries or shaders now
+			done, total = done+int64(v.Fraction*float64(v.Size)), total+v.Size
+			continue
+		}
 		size := cmp.Or(v.Size, v.Total)
 		total += size
 		if v.State.OK() || v.Phase == checking {
@@ -78,6 +82,9 @@ func (e entry) checks() bool {
 }
 
 func (e entry) fraction() float64 {
+	if len(e.steps) == 1 && e.steps[0].Unit != "" {
+		return e.steps[0].Fraction
+	}
 	done, total := e.bytes()
 	if e.checks() {
 		done, total = e.steps[0].Done, e.steps[0].Total
