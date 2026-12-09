@@ -1,20 +1,25 @@
 package tui
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
+
+	"github.com/charmbracelet/x/term"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
-// Plain runs T without a screen, for a pipe: one line for each step when it has ended, and one before that for a step that
-// takes long. A question cannot be answered
-// there, so it is closed, and the job says what that means. It returns when the job has ended and cleaned up.
+// Plain runs T without a screen: one line for each step when it has ended, and one before that for a step that takes long,
+// at any width (a phone's terminal too). In a terminal a question is asked there: the password without echo, yes or no
+// as a word. In a pipe it cannot be answered, so it is closed, and the job says what that means. It returns when the job
+// has ended and cleaned up.
 func Plain(ctx context.Context, w io.Writer, t Task) Outcome {
 	job := work.Begin(ctx, t.Plan, t.Work)
 	var b work.Board
@@ -40,8 +45,7 @@ func Plain(ctx context.Context, w io.Writer, t Task) Outcome {
 		}
 		for _, e := range batch {
 			if a, ok := e.(*work.Ask); ok {
-				fmt.Fprintln(w, "         "+a.Title+": hao cannot ask for it in a pipe")
-				a.Cancel()
+				ask(w, os.Stdin, a)
 				continue
 			}
 			b.Apply(e)
@@ -100,4 +104,47 @@ func Doctor(w io.Writer, checks []engine.Check) bool {
 	}
 	_, stops := problems(checks)
 	return !stops
+}
+
+// ask puts A to the person at the terminal IN: the password without echo, never shown or kept here; yes or no as a word.
+// When IN is no terminal the question is closed.
+func ask(w io.Writer, in *os.File, a *work.Ask) {
+	if !term.IsTerminal(in.Fd()) {
+		fmt.Fprintln(w, "         "+a.Title+": hao cannot ask for it in a pipe")
+		a.Cancel()
+		return
+	}
+	if a.Wrong != "" {
+		fmt.Fprintln(w, "         "+a.Wrong)
+	}
+	switch a.Kind {
+	case work.AskPassword:
+		fmt.Fprintf(w, "         %s, %s: ", a.Title, strings.TrimSuffix(a.Text, "."))
+		secret, err := term.ReadPassword(in.Fd())
+		fmt.Fprintln(w)
+		if err != nil {
+			a.Cancel()
+			return
+		}
+		a.Answer(secret)
+	case work.AskYesNo:
+		for {
+			fmt.Fprintf(w, "         %s %s Type yes or no: ", a.Title, a.Text)
+			line, err := bufio.NewReader(in).ReadString('\n')
+			switch strings.ToLower(strings.TrimSpace(line)) {
+			case "yes", "y":
+				a.Yes(true)
+				return
+			case "no", "n":
+				a.Yes(false)
+				return
+			}
+			if err != nil {
+				a.Cancel()
+				return
+			}
+		}
+	default:
+		a.Cancel()
+	}
 }
