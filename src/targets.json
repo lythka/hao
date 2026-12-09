@@ -1960,6 +1960,111 @@
      "hao-app"
     ]
    }
+  },
+  "test-worker": {
+   "group": "worker",
+   "dir": "src/worker/test-worker",
+   "arch": "arm64 and x86_64",
+   "note": "the worker API's test worker and the worker that breaks the contract (src/worker/README.md); the conformance test runs both",
+   "sources": [
+    "test_worker.c",
+    "broken_worker.c",
+    "/src/worker/lib/hao_worker.h",
+    "/src/worker/lib/hao_worker.c"
+   ],
+   "outputs": [
+    "arm64/hao-test-worker",
+    "x86_64/hao-test-worker",
+    "arm64/hao-broken-worker",
+    "x86_64/hao-broken-worker"
+   ],
+   "steps": [
+    [
+     "mkdir",
+     "-p",
+     "{out}/arm64",
+     "{out}/x86_64"
+    ],
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=13.0",
+     "-std=c11",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-I",
+     "{top}/src/worker/lib",
+     "{top}/src/worker/lib/hao_worker.c",
+     "{dir}/test_worker.c",
+     "-o",
+     "{out}/arm64/hao-test-worker"
+    ],
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-std=c11",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-I",
+     "{top}/src/worker/lib",
+     "{top}/src/worker/lib/hao_worker.c",
+     "{dir}/test_worker.c",
+     "-o",
+     "{out}/x86_64/hao-test-worker"
+    ],
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=13.0",
+     "-std=c11",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-I",
+     "{top}/src/worker/lib",
+     "{dir}/broken_worker.c",
+     "-o",
+     "{out}/arm64/hao-broken-worker"
+    ],
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-std=c11",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-I",
+     "{top}/src/worker/lib",
+     "{dir}/broken_worker.c",
+     "-o",
+     "{out}/x86_64/hao-broken-worker"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "arm64/hao-test-worker",
+     "x86_64/hao-test-worker",
+     "arm64/hao-broken-worker",
+     "x86_64/hao-broken-worker"
+    ]
+   }
   }
- }
+}
 }
