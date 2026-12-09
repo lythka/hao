@@ -106,7 +106,7 @@ func command() *cobra.Command {
 			_, err := io.WriteString(cmd.OutOrStdout(), licences)
 			return err
 		}}
-	top.AddCommand(run, doctor, notices)
+	top.AddCommand(run, doctor, notices, f.installCommand(), f.reportCommand(), f.buildImageCommand())
 	return top
 }
 
@@ -161,11 +161,8 @@ func (f *flags) app() (*app, error) {
 		_ = signed.Close()
 		return refuse(err)
 	}
-	python, err := findPython(top)
-	if err != nil {
-		_ = signed.Close()
-		return refuse(err)
-	}
+	// Python is optional: make, doctor, build-image, Images pane, Report, and stick install/report are Go-only.
+	python, _ := findPython(top)
 	logs := cmp.Or(os.Getenv("HAO_LOGS"), filepath.Join(home, "Library", "Logs", "hao")) // where hao report looks (tools/hao/src/report.py)
 	h := installer.Hao{Top: top, Signed: signed, Python: python, Fetch: fetch.FromEnv(f.cache), Logs: logs, Host: engine.System{}}
 	mac := engine.ReadThisMac(context.Background(), h.Host, home)
@@ -266,8 +263,18 @@ func (f *flags) plain(ctx context.Context, w io.Writer, disk string) error {
 	return nil
 }
 
-// findTop is the hao folder: the kit beside the app, as the install command puts it, or the checkout the app was built in.
+func isHaoTop(d string) bool {
+	_, err := os.Stat(filepath.Join(d, "tools", "hao", "data", "names.json"))
+	return err == nil
+}
+
+// findTop is the hao folder: the stick's hao ($HAO_STICK/hao), the kit beside the app, or the checkout the app was built in.
 func findTop() string {
+	if stick := os.Getenv("HAO_STICK"); stick != "" {
+		if d := filepath.Join(stick, "hao"); isHaoTop(d) {
+			return d
+		}
+	}
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
@@ -275,17 +282,15 @@ func findTop() string {
 	if err != nil {
 		return "."
 	}
-	is := func(d string) bool {
-		_, err := os.Stat(filepath.Join(d, "tools", "hao", "data", "names.json"))
-		return err == nil
-	}
-	if kit := filepath.Join(filepath.Dir(exe), "kit"); is(kit) {
-		return kit
+	for _, sub := range []string{"kit", "hao"} {
+		if d := filepath.Join(filepath.Dir(exe), sub); isHaoTop(d) {
+			return d
+		}
 	}
 	cwd, _ := os.Getwd()
 	for _, d := range []string{filepath.Dir(exe), cwd} {
 		for ; d != filepath.Dir(d); d = filepath.Dir(d) {
-			if is(d) {
+			if isHaoTop(d) {
 				return d
 			}
 		}

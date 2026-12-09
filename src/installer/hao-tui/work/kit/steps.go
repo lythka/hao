@@ -1,8 +1,6 @@
 package kit
 
 import (
-	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -41,6 +39,9 @@ func (m *maker) steps() error {
 		if s.Stage == "oclp-hook" && exists(filepath.Join(dst, "hook.sh")) {
 			return fmt.Errorf("%s has a Tahoe-first hook", s.Name)
 		}
+		// Go-native assembly executes every release hook and post directly; stop staging shell/Python stage scripts.
+		_ = os.Remove(filepath.Join(dst, "kc-hook.sh"))
+		_ = os.Remove(filepath.Join(dst, "apply.sh"))
 		if script := filepath.Join(base, "make.sh"); exists(script) {
 			out := filepath.Join(dst, "build")
 			if err := m.buildInputs(s.Name, script, out); err != nil {
@@ -54,32 +55,11 @@ func (m *maker) steps() error {
 			}
 		}
 	}
-	pipeline := filepath.Join(m.Top, "pipeline")
-	stages := filepath.Join(pipeline, "stages")
-	for _, n := range []string{"golden-image.py", "golden-layout.py", "golden-pristine.sh", "golden-workspace.py", "recovery-tools.py", "copy-hooks.py", "golden-assemble.sh", "golden-overlays.py"} {
-		if err := m.copy(filepath.Join(stages, n), m.at("assembly-source", n)); err != nil {
-			return err
-		}
+	if err := m.copy(m.at("pristine", "fl"), m.at("assembly-source", "fl")); err != nil {
+		return err
 	}
-	for dst, src := range map[string]string{
-		"copy-hooks.py":                        filepath.Join(stages, "copy-hooks.py"),
-		"assembly-source/kit.py":               filepath.Join(pipeline, "kit.py"),
-		"assembly-source/livepatch.py":         filepath.Join(m.Top, "tools", "hao", "src", "livepatch.py"),
-		"assembly-source/kdk_intel_payload.py": m.at("oclp", "opencore_legacy_patcher", "sys_patch", "utilities", "kdk_intel_payload.py"),
-		"assembly-source/fl":                   m.at("pristine", "fl"),
-		"assembly-source/tahoe-donors":         filepath.Join(m.Top, "src", "host-tools", "tahoe-donors"),
-	} {
-		if err := m.copy(src, m.at(dst)); err != nil {
-			return err
-		}
-	}
-	if p := filepath.Join(stages, "recovery-commands-"+m.a.Donor+".txt"); exists(p) {
-		if err := m.copy(p, m.at("assembly-source", "recovery-commands.txt")); err != nil {
-			return err
-		}
-	}
-	if m.a.Inputs["hardware"] != "" {
-		if err := m.copy(m.at("assembly-inputs", "hardware", "install-tools"), m.at("assembly-source", "hardware")); err != nil {
+	if exists(m.at("pristine", "volgroup")) {
+		if err := m.copy(m.at("pristine", "volgroup"), m.at("assembly-source", "volgroup")); err != nil {
 			return err
 		}
 	}
@@ -159,56 +139,4 @@ func (m *maker) declared() error {
 		out.Set(s.Name, value)
 	}
 	return writeObject(m.at("declared.json"), out, 2)
-}
-
-func (m *maker) weaken() error {
-	p := m.at("py-x86_64", "bin", "python3.12")
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return err
-	}
-	if len(b) < 32 || binary.LittleEndian.Uint32(b) != 0xfeedfacf {
-		return errors.New("the Recovery Python is not a thin 64-bit Mach-O")
-	}
-	commands := binary.LittleEndian.Uint32(b[16:])
-	changed := false
-	off := 32
-	for range commands {
-		if len(b)-off < 8 {
-			return errors.New("truncated load command")
-		}
-		cmd := binary.LittleEndian.Uint32(b[off:])
-		size := int(binary.LittleEndian.Uint32(b[off+4:]))
-		if size < 8 || size > len(b)-off {
-			return errors.New("invalid load command size")
-		}
-		if cmd == 12 {
-			if size < 24 {
-				return errors.New("truncated library load command")
-			}
-			n := int(binary.LittleEndian.Uint32(b[off+8:]))
-			if n < 24 || n >= size {
-				return errors.New("invalid library name")
-			}
-			name, _, ok := bytes.Cut(b[off+n:off+size], []byte{0})
-			if !ok {
-				return errors.New("unterminated library name")
-			}
-			for _, lib := range []string{"libedit", "libncurses", "libpanel"} {
-				if strings.Contains(string(name), lib) {
-					binary.LittleEndian.PutUint32(b[off:], 0x80000018)
-					changed = true
-					break
-				}
-			}
-		}
-		off += size
-	}
-	if !changed {
-		return nil
-	}
-	if err := os.WriteFile(p, b, 0755); err != nil {
-		return err
-	}
-	return m.command("/usr/bin/codesign", "-f", "-s", "-", p)
 }

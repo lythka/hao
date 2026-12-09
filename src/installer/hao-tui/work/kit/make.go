@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -198,7 +199,7 @@ func (m *maker) prepare() error {
 			return fmt.Errorf("missing donor row for %s", n)
 		}
 	}
-	for _, f := range []string{"assembly-source", "assembly-inputs", "hooks", "post", "kdk", "pristine", "oclp"} {
+	for _, f := range []string{"assembly-source", "assembly-inputs", "hooks", "post", "kdk", "pristine"} {
 		if err := os.MkdirAll(m.at(f), 0755); err != nil {
 			return err
 		}
@@ -331,36 +332,21 @@ func (m *maker) inputs() error {
 	if err := os.Chmod(m.at("pristine", "fl"), 0755); err != nil {
 		return err
 	}
+	if _, err := m.row("volgroup"); err == nil {
+		if err := m.stage("volgroup", m.at("pristine", "volgroup")); err != nil {
+			return err
+		}
+		if err := os.Chmod(m.at("pristine", "volgroup"), 0755); err != nil {
+			return err
+		}
+	}
 	oclp, err := m.take("oclp_source")
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(oclp)
-	if err != nil {
+	if err := m.readOCLPMeta(oclp); err != nil {
 		return err
 	}
-	tr := tar.NewReader(f)
-	header, err := tr.Next()
-	f.Close()
-	if err != nil {
-		return err
-	}
-	m.revision = header.PAXRecords["comment"]
-	if m.a.OCLP == "" || !strings.HasPrefix(m.revision, m.a.OCLP) {
-		return fmt.Errorf("the OCLP archive is for %q, expected %q", m.revision, m.a.OCLP)
-	}
-	if err := m.command("/usr/bin/tar", "-xf", oclp, "-C", m.at("oclp")); err != nil {
-		return err
-	}
-	b, err := os.ReadFile(m.at("oclp", "opencore_legacy_patcher", "constants.py"))
-	if err != nil {
-		return err
-	}
-	version := regexp.MustCompile(`patcher_support_pkg_version:\s*str\s*=\s*"([^"]+)"`).FindSubmatch(b)
-	if len(version) != 2 {
-		return errors.New("the OCLP archive has no support package version")
-	}
-	m.psp = string(version[1])
 	r, err := m.row("kdk")
 	if err != nil {
 		return err
@@ -370,26 +356,50 @@ func (m *maker) inputs() error {
 		return fmt.Errorf("unknown Kernel Debug Kit for %s", m.a.Donor)
 	}
 	m.kdk = "KDK_" + v[1] + "_" + v[2] + ".kdk"
-	if err := kdk.Expand(m.ctx, m.rep, kdk.Config{Image: r.Path, Pin: apple27.Pin{SHA256: r.SHA256}, Work: m.temp, Out: m.at("kdk", m.kdk)}); err != nil {
+	return kdk.Expand(m.ctx, m.rep, kdk.Config{Image: r.Path, Pin: apple27.Pin{SHA256: r.SHA256}, Work: m.temp, Out: m.at("kdk", m.kdk)})
+}
+
+func (m *maker) readOCLPMeta(oclp string) error {
+	f, err := os.Open(oclp)
+	if err != nil {
 		return err
 	}
-	for row, dst := range map[string]string{"python_arm64": "py", "python_x86_64": "py-x86_64"} {
-		archive, err := m.take(row)
+	defer f.Close()
+	tr := tar.NewReader(f)
+	first := true
+	var constants []byte
+	for {
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
 		if err != nil {
 			return err
 		}
-		out := m.at(dst)
-		if err := os.Mkdir(out, 0755); err != nil {
-			return err
+		if first {
+			first = false
+			m.revision = header.PAXRecords["comment"]
+			if m.a.OCLP == "" || !strings.HasPrefix(m.revision, m.a.OCLP) {
+				return fmt.Errorf("the OCLP archive is for %q, expected %q", m.revision, m.a.OCLP)
+			}
 		}
-		if err := m.command("/usr/bin/tar", "-xzf", archive, "--strip-components", "1", "-C", out, "python"); err != nil {
-			return err
+		if strings.TrimPrefix(header.Name, "./") == "opencore_legacy_patcher/constants.py" {
+			constants, err = io.ReadAll(io.LimitReader(tr, 4<<20))
+			if err != nil {
+				return err
+			}
+			break
 		}
 	}
-	if err := m.weaken(); err != nil {
-		return err
+	if len(constants) == 0 {
+		return errors.New("the OCLP archive has no constants.py")
 	}
-	return m.stage("python_site", m.at("site"))
+	version := regexp.MustCompile(`patcher_support_pkg_version:\s*str\s*=\s*"([^"]+)"`).FindSubmatch(constants)
+	if len(version) != 2 {
+		return errors.New("the OCLP archive has no support package version")
+	}
+	m.psp = string(version[1])
+	return nil
 }
 func (m *maker) openCore() error {
 	record, err := m.take(efi.Row)

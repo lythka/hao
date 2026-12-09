@@ -41,6 +41,19 @@ type RecoveryRequest struct {
 	Out        string // a new file of this user's
 }
 
+// AssembleRequest asks the root helper to assemble a staged kit into an image file LOCAL/target.img.
+type AssembleRequest struct {
+	KitDir   string
+	LocalDir string
+	VolGroup string
+	Finish   []string
+}
+
+// Assembler is implemented by a Privileged helper that can assemble an image file as root.
+type Assembler interface {
+	Assemble(ctx context.Context, req AssembleRequest, rep *Report) error
+}
+
 // Privileged is everything hao does as root on the Mac that makes the installer, and nothing else: no shell string, no
 // path the helper has not checked itself. The root helper (work/root) implements it; tests use a fake.
 type Privileged interface {

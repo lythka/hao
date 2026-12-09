@@ -1,0 +1,119 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/installer"
+)
+
+func (f *flags) buildImageCommand() *cobra.Command {
+	var name, model, profile, target, toDir, kitDir, volgroup, logFmt string
+	var dryRun, quiet, verbose bool
+
+	cmd := &cobra.Command{
+		Use:          "build-image",
+		Short:        "build a macOS 27 image bundle in Go (work/assemble + work/bundle)",
+		SilenceUsage: true,
+		Args:         cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			a, err := f.app()
+			if err != nil {
+				return err
+			}
+			defer a.close()
+
+			mac := chooseImageMac(a.maker.Macs(), model, profile, target)
+			if mac.Model == "" {
+				exitCode = exitUsage
+				return errors.New("say which Mac the image is for with --model, --profile, or --target (e.g. --model MacBookPro9,2 or --profile generic)")
+			}
+			o, err := a.maker.hao.Order(cmd.Context(), mac)
+			if err != nil {
+				exitCode = exitRefused
+				return err
+			}
+			if name == "" {
+				have, _ := a.tools.List(cmd.Context())
+				name = a.tools.Suggest(have, mac)
+			}
+			parent := toDir
+			if parent == "" {
+				parent = filepath.Join(a.tools.home, "hao-images")
+			}
+			outDir := filepath.Join(parent, name)
+			plan := o.ImagePlan(name, kitDir != "")
+			if dryRun {
+				w := cmd.OutOrStdout()
+				fmt.Fprintf(w, "Plan: %s -> %s (%s)\n", plan.Title, outDir, o.Model())
+				for _, s := range plan.Steps {
+					fmt.Fprintf(w, "  - [%s] %s\n", s.ID, s.Name)
+				}
+				return nil
+			}
+			task := tui.Task{
+				Plan:   plan,
+				Leaves: func(*work.Board) string { return "Nothing on any disk was changed." },
+				Done:   tui.Result{Title: "Image built", Facts: []engine.Row{{Label: "Bundle", Value: outDir}}},
+				Work: o.BuildImage(installer.ImageOptions{
+					Name:     name,
+					OutDir:   outDir,
+					KitDir:   kitDir,
+					VolGroup: volgroup,
+				}),
+			}
+			out := tui.Plain(cmd.Context(), cmd.OutOrStdout(), task)
+			exitCode = code(out)
+			_ = quiet
+			_ = verbose
+			_ = logFmt
+			return nil
+		},
+	}
+
+	fl := cmd.Flags()
+	fl.StringVar(&name, "name", "", "bundle folder name (default generated from model and build)")
+	fl.StringVar(&model, "model", "", "Mac model identifier (e.g. MacBookPro9,2)")
+	fl.StringVar(&profile, "profile", "", "image profile name (e.g. generic)")
+	fl.StringVar(&target, "target", "", "target shorthand (mbp92 or generic)")
+	fl.StringVar(&toDir, "to", "", "folder where the bundle is created (default: hao-images in your home folder)")
+	fl.StringVar(&kitDir, "kit", "", "pre-staged kit folder (skips downloads and kit staging)")
+	fl.StringVar(&volgroup, "volgroup", "", "path to volgroup helper")
+	fl.BoolVar(&dryRun, "dry-run", false, "show the build plan without building")
+	fl.BoolVar(&quiet, "quiet", false, "less output")
+	fl.BoolVarP(&verbose, "verbose", "v", false, "extra output")
+	fl.StringVar(&logFmt, "log", "", "output format")
+	return cmd
+}
+
+func chooseImageMac(choices []engine.Choice, model, profile, target string) engine.Choice {
+	if target != "" && model == "" && profile == "" {
+		switch strings.ToLower(target) {
+		case "generic":
+			profile = "generic"
+		case "mbp92":
+			model = "MacBookPro9,2"
+		default:
+			model = target
+		}
+	}
+	if profile != "" {
+		return engine.Choice{Kind: "generic", Model: profile, Label: profile}
+	}
+	if model == "" {
+		return engine.Choice{}
+	}
+	for _, c := range choices {
+		if c.Model == model {
+			return c
+		}
+	}
+	return engine.Choice{Kind: "other", Model: model, Label: model}
+}

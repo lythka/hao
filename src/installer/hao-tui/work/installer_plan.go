@@ -180,12 +180,13 @@ type Part struct {
 }
 
 // Parts are the parts that make ROWS, in the order they are made (build-steps.json), each once.
+// python_site is omitted: Go installers and image builds do not stage Python or PyPI wheels.
 func Parts(rows []string, d engine.Data) []Part {
 	var out []Part
 	add := func(st engine.BuildStep, has []string) {
 		out = append(out, Part{Step{ID: MakeStep(has[0]), Layer: layerOf(has), Name: st.Label, Doing: cmp.Or(st.Doing, "making it"), Weight: max(d.Cost(has), 0.05)}, has})
 	}
-	left := slices.Clone(rows)
+	left := slices.DeleteFunc(slices.Clone(rows), func(row string) bool { return row == "python_site" })
 	for _, st := range d.Steps {
 		has := slices.DeleteFunc(slices.Clone(st.Rows), func(row string) bool { return !slices.Contains(left, row) })
 		if len(has) > 0 {

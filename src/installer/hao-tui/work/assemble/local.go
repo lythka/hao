@@ -46,7 +46,7 @@ type Local struct {
 	Environ []string // the environment of the build and its recipes
 }
 
-var localCopies = []string{"source", "hooks", "post", "py", "site"}
+var localCopies = []string{"source", "hooks", "post"}
 
 // Stage makes LOCAL ready and keeps this Mac awake until CTX ends.
 func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
@@ -58,21 +58,11 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 	if err := check(ctx, rep); err != nil {
 		return nil, err
 	}
-	b := &Build{machine: s.Machine}
-	b.defaults()
-	pydir, err := PythonDir(b.machine)
-	if err != nil {
-		return nil, err
-	}
 	kit, err := os.OpenRoot(s.Kit.Dir)
 	if err != nil {
 		return nil, err
 	}
 	defer kit.Close()
-	const python = "bin/python3.12"
-	if st, err := kit.Stat(path.Join(pydir, python)); err != nil || st.Mode()&0o111 == 0 {
-		return nil, fmt.Errorf("the kit has no %s/ CPython", pydir)
-	}
 	dir := s.Local
 	if err := files.OthersCanChange(ctx, dir, owners); err != nil {
 		return nil, err
@@ -115,7 +105,7 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 		return nil, err
 	}
 	defer local.Close()
-	for _, name := range localCopies {
+	for _, name := range append(slices.Clone(localCopies), "py", "site", "recovery-bin") {
 		if err := local.RemoveAll(name); err != nil {
 			return nil, err
 		}
@@ -131,7 +121,7 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 	copies := []struct {
 		from, to string
 		shared   bool
-	}{{"assembly-source", "source", false}, {pydir, "py", false}, {"site", "site", false}, {"hooks", "hooks", true}, {"post", "post", true}}
+	}{{"assembly-source", "source", false}, {"hooks", "hooks", true}, {"post", "post", true}}
 	for _, c := range copies {
 		rep.Item(c.to)
 		var skip []string
@@ -151,18 +141,11 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 			rep.Log(work.Info, "read-only shared hook input: "+rel)
 		}
 	}
-	// Nothing this Python runs may write into the kit, which is checked against its list: hooks start it with -I, which
-	// ignores PYTHONDONTWRITEBYTECODE, so the copy itself is told, through the sitecustomize every start of it loads.
-	libs, _ := fs.Glob(local.FS(), "py/lib/python3*/site-packages")
-	for _, lib := range libs {
-		if err := local.WriteFile(path.Join(lib, "sitecustomize.py"), []byte("import sys\nsys.dont_write_bytecode = True\n"), 0o644); err != nil {
-			return nil, err
-		}
-	}
-	// The tools the assembly's recipes call that this Mac lacks (a Recovery): wrappers that run the kit's recovery-tools
-	// with the kit's Python, first on PATH; the kit's Python is last on PATH.
-	if err := local.MkdirAll("recovery-bin", 0o755); err != nil {
-		return nil, err
+	// A Recovery sleeps after about ten minutes without input, and does not come back. caffeinate (in macOS 27's and
+	// Tahoe's BaseSystem) watches this program and ends with it.
+	awake := Call{Argv: []string{"caffeinate", "-dimsu", "-w", strconv.Itoa(os.Getpid())}, Background: true}
+	if _, err := s.Runner.Run(ctx, awake); err != nil {
+		rep.Log(work.Warn, "nothing keeps this Mac awake: "+err.Error())
 	}
 	pathNow := toolPath
 	for _, kv := range environ {
@@ -170,29 +153,8 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 			pathNow = v
 		}
 	}
-	for _, tool := range []string{"install", "shasum", "cmp", "readlink"} {
-		_ = local.Remove(path.Join("recovery-bin", tool))
-		if onPath(pathNow, tool) {
-			continue
-		}
-		text := fmt.Sprintf("#!/bin/sh\nexec \"%s\" -I -B \"%s\" %s \"$@\"\n", filepath.Join(dir, "py", python), filepath.Join(dir, "source/recovery-tools.py"), tool)
-		if err := local.WriteFile(path.Join("recovery-bin", tool), []byte(text), 0o755); err != nil {
-			return nil, err
-		}
-		if err := local.Chmod(path.Join("recovery-bin", tool), 0o755); err != nil {
-			return nil, err
-		}
-		rep.Log(work.Info, "no "+tool+" on this Mac: hao's recovery-tools stands in for it")
-	}
-	// A Recovery sleeps after about ten minutes without input, and does not come back. caffeinate (in macOS 27's and
-	// Tahoe's BaseSystem) watches this program and ends with it.
-	awake := Call{Argv: []string{"caffeinate", "-dimsu", "-w", strconv.Itoa(os.Getpid())}, Background: true}
-	if _, err := s.Runner.Run(ctx, awake); err != nil {
-		rep.Log(work.Warn, "nothing keeps this Mac awake: "+err.Error())
-	}
 	out := &Local{Dir: dir}
-	set := map[string]string{"TMPDIR": filepath.Join(dir, "tmp"), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": filepath.Join(dir, "site"),
-		"PATH": filepath.Join(dir, "recovery-bin") + ":" + pathNow + ":" + filepath.Join(dir, "py/bin")}
+	set := map[string]string{"TMPDIR": filepath.Join(dir, "tmp"), "PATH": pathNow}
 	for _, kv := range environ {
 		if k, _, _ := strings.Cut(kv, "="); set[k] == "" {
 			out.Environ = append(out.Environ, kv)
@@ -202,15 +164,6 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 		out.Environ = append(out.Environ, k+"="+set[k])
 	}
 	return out, nil
-}
-
-func onPath(list, tool string) bool {
-	for _, dir := range filepath.SplitList(list) {
-		if st, err := os.Stat(filepath.Join(dir, tool)); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // sharedInputs are the inputs the recipes below TOP declare read-only (read-from-share.txt), as paths below TOP: they are

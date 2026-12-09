@@ -198,8 +198,15 @@ func (b *Build) prepare() (*assembler, int, error) {
 			config = config.with("image", b.Prior.raw.Obj("configuration").Str("image"))
 		}
 	}
-	if start <= groupLayer && !filepath.IsAbs(b.VolGroup) {
+	volGroup := b.VolGroup
+	if volGroup == "" {
+		volGroup = config.VolGroup
+	}
+	if start <= groupLayer && !filepath.IsAbs(volGroup) {
 		return nil, 0, errors.New("a fault in hao: no program that puts System and Data into one volume group")
+	}
+	if b.VolGroup == "" && volGroup != "" {
+		b.VolGroup = volGroup
 	}
 	target, err := targetFor(config)
 	if err != nil {
@@ -540,10 +547,11 @@ func (a *assembler) cacheHooks() (before []Hook, hook *Hook, rest []Hook, err er
 func (a *assembler) recipeItems() (map[string][]item, error) {
 	items := map[string][]item{}
 	for _, h := range a.config.Hooks {
-		if h.Script == "" && !a.fromOverlays(h.Name) {
+		hasStep := h.Script != "" || (a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != "")
+		if !hasStep && !a.fromOverlays(h.Name) {
 			return nil, fmt.Errorf("set entry has no src/kc-hook.sh and the overlay plan does not install it: %s", h.Name)
 		}
-		if h.Script == "" && a.thenStep(h.Name) {
+		if !hasStep && a.thenStep(h.Name) {
 			return nil, fmt.Errorf("the overlay plan keeps a target step for %s, which has no src/kc-hook.sh", h.Name)
 		}
 	}
@@ -559,7 +567,7 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 					continue
 				}
 			}
-			items[layer] = append(items[layer], item{step: "recipe " + h.Name, recipe: h.Name, kind: "recipe", script: h.Script})
+			items[layer] = append(items[layer], item{step: "recipe " + h.Name, recipe: h.Name, kind: "recipe", script: h.Script, folder: h.Folder})
 		}
 	}
 	hooks("recipes", before)
@@ -571,7 +579,7 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 			phases = phases[1:]
 		}
 		for _, phase := range phases {
-			items["cache-"+phase] = []item{{step: "recipe " + cache.Name + " " + phase, recipe: cache.Name, kind: "recipe", script: cache.Script, phase: phase}}
+			items["cache-"+phase] = []item{{step: "recipe " + cache.Name + " " + phase, recipe: cache.Name, kind: "recipe", script: cache.Script, folder: cache.Folder, phase: phase}}
 		}
 		hooks("cache-install", rest)
 	}
@@ -582,7 +590,8 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 				continue
 			}
 		}
-		if p.Script == "" {
+		hasPost := p.Script != "" || (a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "")
+		if !hasPost {
 			return nil, fmt.Errorf("post recipe has no apply.sh and the overlay plan does not install it: %s", p.Name)
 		}
 		items["posts"] = append(items["posts"], item{step: "post " + p.Name, recipe: p.Name, kind: "post", script: p.Script, folder: p.Folder})

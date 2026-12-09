@@ -193,11 +193,12 @@ func identityOf(o *pyjson.Object) (*engine.Identity, error) {
 	return id, nil
 }
 
-// Hook is a recipe of the set's oclp-hook stage. Script is its src/kc-hook.sh, empty when its files only come from the
-// overlays.
+// Hook is a recipe of the set's oclp-hook stage. Script is its src/kc-hook.sh (legacy kits); Folder is its staged
+// directory for native Go steps.
 type Hook struct {
 	Name   string `json:"name"`
 	Script string `json:"kc_hook"`
+	Folder string `json:"folder,omitempty"`
 }
 
 // Post is a recipe of the post stage, run after the snapshot with the System read-only.
@@ -241,6 +242,7 @@ type Config struct {
 	Kernel         string            `json:"kernel"`
 	KDK            string            `json:"kdk"`
 	FL             string            `json:"fl"`
+	VolGroup       string            `json:"volgroup,omitempty"`
 	DonorTool      string            `json:"donor_tool"`
 	Donors         map[string]string `json:"donors"`
 	ESP            string            `json:"esp"`

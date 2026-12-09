@@ -1,0 +1,391 @@
+package installer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/bundle"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/install"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
+)
+
+// Image build step IDs.
+const (
+	StepAssembleImage work.StepID = "assemble-image"
+	StepPackageImage  work.StepID = "package-image"
+	StepVerifyImage   work.StepID = "verify-image"
+)
+
+var validBundleName = regexp.MustCompile(`^[A-Za-z0-9._,+-]+$`)
+
+// ImageOptions configures Order.BuildImage.
+type ImageOptions struct {
+	Name     string // bundle folder name (e.g. "macOS-27-26B131-MacBookPro9-2")
+	OutDir   string // full destination path for the new bundle folder (must not exist)
+	VolGroup string // optional explicit path to volgroup helper
+	KitDir   string // optional pre-staged kit directory (skips download/place/parts/kit steps)
+	DryRun   bool
+}
+
+// ImagePlan returns the work.Plan for building an image bundle with Go (work/assemble + work/bundle, no Python).
+func (o *Order) ImagePlan(name string, preStaged bool) work.Plan {
+	p := work.Plan{
+		Title: "Building " + name,
+		Layers: []work.Layer{
+			{ID: "fetch", Name: "Downloads", Source: work.GoldenGate},
+			{ID: "prepare", Name: "Preparing macOS 27", Source: work.Hao},
+			{ID: "assemble", Name: "Assembling image", Source: work.Hao},
+			{ID: "bundle", Name: "Packaging bundle", Source: work.Hao},
+		},
+	}
+	if !preStaged {
+		base := o.Plan()
+		for _, s := range base.Steps {
+			switch s.ID {
+			case work.StepErase, work.StepRecovery, work.StepBoot, work.StepWrite, work.StepVerify:
+				continue
+			default:
+				p.Steps = append(p.Steps, s)
+			}
+		}
+		p.Layers = append(base.Layers,
+			work.Layer{ID: "assemble", Name: "Assembling image", Source: work.Hao},
+			work.Layer{ID: "bundle", Name: "Packaging bundle", Source: work.Hao},
+		)
+	}
+	p.Steps = append(p.Steps,
+		work.Step{ID: StepAssembleImage, Layer: "assemble", Name: "Assemble macOS 27 image", Doing: "building the APFS system image", Weight: 50},
+		work.Step{ID: StepPackageImage, Layer: "bundle", Name: "Package image bundle", Doing: "packing into ssdstream1 chunks", Weight: 15},
+		work.Step{ID: StepVerifyImage, Layer: "bundle", Name: "Verify image bundle", Doing: "checking every chunk hash", Weight: 10},
+	)
+	return p
+}
+
+// BuildImage runs the Go image-build pipeline (stage kit -> assemble imageTarget -> bundle.Write -> bundle.Check)
+// with zero Python.
+func (o *Order) BuildImage(opts ImageOptions) func(*work.Run) error {
+	return func(run *work.Run) error {
+		return (&imageJob{job: &job{Order: o, run: run}, opts: opts}).build()
+	}
+}
+
+type imageJob struct {
+	*job
+	opts     ImageOptions
+	localDir string
+	kitDir   string
+	finish   []string
+}
+
+func (ij *imageJob) build() error {
+	if ij.opts.OutDir == "" {
+		return &work.Stop{What: "no output folder named", Left: "nothing was built"}
+	}
+	name := ij.opts.Name
+	if name == "" {
+		name = filepath.Base(ij.opts.OutDir)
+	}
+	if !validBundleName.MatchString(name) {
+		return &work.Stop{
+			What: name + ": a bundle folder's name has letters, digits and . _ , + - only",
+			Left: "nothing was built",
+			Do:   []string{"Name the bundle without spaces or slashes."},
+		}
+	}
+	if _, err := os.Lstat(ij.opts.OutDir); err == nil {
+		return &work.Stop{What: ij.opts.OutDir + " already exists", Left: "nothing was built", Do: []string{"Choose a new image name."}}
+	}
+
+	ij.keepImageLog(name)
+	if err := ij.prepareImage(); err != nil {
+		return err
+	}
+
+	if ij.opts.KitDir == "" {
+		if err := fetch.All(ij.run, ij.set, ij.Fetch); err != nil {
+			return err
+		}
+		if err := ij.run.Step(work.StepPlace, ij.place); err != nil {
+			return err
+		}
+		for _, p := range work.Parts(ij.Release.Made(), ij.Data) {
+			fn := ij.imagePart(p.Rows)
+			if err := ij.run.Step(p.ID, fn); err != nil {
+				return err
+			}
+		}
+		if err := ij.run.Step(work.StepKit, ij.stageKit); err != nil {
+			return err
+		}
+		ij.kitDir = ij.share()
+	} else {
+		abs, err := filepath.Abs(ij.opts.KitDir)
+		if err != nil {
+			return err
+		}
+		ij.kitDir = abs
+	}
+
+	if err := ij.run.Step(StepAssembleImage, ij.assembleImage); err != nil {
+		return err
+	}
+	if err := ij.run.Step(StepPackageImage, ij.packageBundle); err != nil {
+		return err
+	}
+	if err := ij.run.Step(StepVerifyImage, ij.verifyBundle); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (ij *imageJob) keepImageLog(name string) {
+	if ij.Logs == "" {
+		return
+	}
+	head := map[string]any{"release": ij.Release.Version, "commit": ij.record.HaoCommit, "app": true}
+	l, err := work.NewLogFile(ij.Logs, "build-image", []string{ij.record.Model, name}, head)
+	if err != nil {
+		ij.run.Log(work.Warn, "no log is kept: "+err.Error())
+		return
+	}
+	ij.run.Keep(l)
+}
+
+func (ij *imageJob) prepareImage() error {
+	tmp := filepath.Join(ij.Top, "store", "tmp")
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return &work.Stop{What: "hao has no folder to work in", Why: err.Error(), Left: "nothing was built", Err: err}
+	}
+	dir, err := os.MkdirTemp(tmp, "image-")
+	if err != nil {
+		return &work.Stop{What: "hao has no folder to work in", Why: err.Error(), Left: "nothing was built", Err: err}
+	}
+	ij.dir = dir
+	ij.localDir = filepath.Join(dir, "local")
+	ij.run.Undo("removing hao's work files", func(ctx context.Context) error { return errors.Join(detach(ctx, ij.dir), removeAll(ij.dir)) })
+	ij.awake()
+
+	// On an everyday Mac (SIP/AMFI on), defer firmlinks and snapshot to the target's finish;
+	// in Recovery (SIP/AMFI relaxed), build the full image.
+	host := ij.Host
+	if host == nil {
+		host = engine.System{}
+	}
+	if install.EnvironmentRefusal(context.Background(), host, 0, false, false) != "" {
+		ij.finish = append([]string{}, assemble.FinishKinds...)
+	}
+
+	if os.Geteuid() != 0 {
+		if ij.admin == nil {
+			ij.admin = root.Start
+		}
+		ij.root, err = ij.admin(ij.run, "hao assembles the macOS 27 image", root.Files{})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (ij *imageJob) imagePart(rows []string) func(context.Context, *work.Report) error {
+	if len(rows) > 0 && rows[0] == userspace {
+		return func(ctx context.Context, rep *work.Report) error {
+			out, pin, err := ij.input(userspace)
+			if err != nil {
+				return err
+			}
+			if err := ij.apple.Userspace(ctx, rep, out, pin); err != nil {
+				return err
+			}
+			ij.images = &write.Images{Dir: out}
+			return nil
+		}
+	}
+	return ij.part(rows)
+}
+
+func (ij *imageJob) stageKit(ctx context.Context, rep *work.Report) error {
+	rep.Phases(3)
+	if err := place.Finish(ctx, rep, ij.tree, ij.rows); err != nil {
+		return err
+	}
+	c := kit.Config{
+		Top:      ij.Top,
+		Assembly: ij.assembly,
+		Out:      ij.share(),
+		Rows:     ij.tree,
+		Digests:  map[string]string{},
+	}
+	for name, digest := range ij.Release.Recipes {
+		c.Digests[name] = string(digest)
+	}
+	if ij.set != nil && ij.set.SourceKit != nil {
+		edits, err := ij.signedEdits(ctx)
+		if err != nil {
+			return failed(ctx, "The signed recipe files could not be read", err)
+		}
+		c.Edits = edits
+	}
+	if err := os.MkdirAll(filepath.Dir(c.Out), 0o700); err != nil {
+		return failed(ctx, "The staging folder could not be made", err)
+	}
+	if err := kit.Make(ctx, rep, c); err != nil {
+		return failed(ctx, "The installation files could not be put together", err)
+	}
+	return nil
+}
+
+func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
+	exe, _ := os.Executable()
+	env := map[string]string{}
+	for _, kv := range os.Environ() {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			env[k] = v
+		}
+	}
+	vg := install.FindVolGroup(ij.opts.VolGroup, ij.kitDir, exe, os.Geteuid(), env)
+	if vg == "" {
+		return &work.Stop{
+			What: "volgroup helper was not found",
+			Why:  "assembling the macOS 27 image requires the volgroup binary (src/build volgroup)",
+			Left: "nothing on any disk was changed",
+			Do:   []string{"Stage volgroup into kit/assembly-source/volgroup or pass --volgroup PATH."},
+		}
+	}
+	req := work.AssembleRequest{
+		KitDir:   ij.kitDir,
+		LocalDir: ij.localDir,
+		VolGroup: vg,
+		Finish:   ij.finish,
+	}
+	if ij.root != nil {
+		a, ok := ij.root.(work.Assembler)
+		if !ok {
+			return &work.Stop{What: "administrator helper cannot assemble images", Left: "nothing was built"}
+		}
+		return a.Assemble(ctx, req, rep)
+	}
+	// Running as root (e.g. inside Recovery): run work/assemble directly.
+	k, err := assemble.ReadKit(req.KitDir)
+	if err != nil {
+		return err
+	}
+	made, err := assemble.Staging{Kit: k, Local: req.LocalDir, Runner: assemble.System{}}.Stage(ctx, rep)
+	if err != nil {
+		return err
+	}
+	cfg, err := k.Render(assemble.Rendering{Local: made.Dir, Finish: req.Finish, NoCryptexCache: true})
+	if err != nil {
+		return err
+	}
+	if err := cfg.WriteConfig(filepath.Join(made.Dir, "config.json")); err != nil {
+		return err
+	}
+	b := &assemble.Build{Config: cfg, Runner: assemble.System{}, Environ: made.Environ, VolGroup: req.VolGroup}
+	plan, err := b.Plan()
+	if err != nil {
+		return err
+	}
+	j := work.Begin(ctx, plan, b.Run)
+	for batch := range j.Events() {
+		for _, ev := range batch {
+			if l, ok := ev.(work.Line); ok {
+				rep.Log(l.Level, l.Text)
+			}
+		}
+	}
+	return j.Wait()
+}
+
+func (ij *imageJob) packageBundle(ctx context.Context, rep *work.Report) error {
+	imagePath := filepath.Join(ij.localDir, "target.img")
+	buildFinish := install.ReadBuildFinish(filepath.Join(ij.localDir, "work", "build.json"))
+
+	// Build resolved metadata for schema-1 install-record.json + FINISH.json.
+	res, err := install.Resolve(ctx, ij.Host, install.ResolveOptions{
+		Top:      ij.Top,
+		Assembly: ij.assembly,
+		Profile:  ij.record.Profile,
+		Model:    ij.record.Model,
+		Unproven: len(ij.record.Unproven) > 0,
+		Command:  "build-image",
+	})
+	var finishBytes []byte
+	if err == nil {
+		rec := install.BuildInstallRecord(ij.Top, "", ij.kitDir, "", res, time.Now())
+		fin, ferr := install.BuildFinishManifest(ij.Top, res, rec, buildFinish)
+		if ferr != nil {
+			return ferr
+		}
+		if finishBytes, ferr = install.EncodeFinish(fin); ferr != nil {
+			return ferr
+		}
+	} else if len(buildFinish) > 0 {
+		sys, serr := assemble.SystemOf(buildFinish)
+		if serr != nil {
+			return serr
+		}
+		fin := &assemble.FinishManifest{
+			Model:     ij.record.Model,
+			Target:    ij.record.Target,
+			Startup:   "opencore",
+			Bootstrap: "System/Library/CoreServices/boot.efi",
+			Fallback:  "EFI/BOOT/BOOTX64.EFI",
+			Restart:   true,
+			System:    sys,
+		}
+		if ij.record.Target == "generic" {
+			fin.Startup = "firmware"
+			fin.Model = ""
+		}
+		if finishBytes, err = install.EncodeFinish(fin); err != nil {
+			return err
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Dir(ij.opts.OutDir), 0o755); err != nil {
+		return &work.Stop{What: "output folder could not be created", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+	name := ij.opts.Name
+	if name == "" {
+		name = filepath.Base(ij.opts.OutDir)
+	}
+	if err := bundle.Write(ctx, rep, imagePath, ij.opts.OutDir, bundle.Options{
+		Name:         name,
+		Model:        ij.record.Model,
+		MacOSVersion: ij.Data.MacOS[ij.record.GoldenBuild],
+		MacOSBuild:   ij.record.GoldenBuild,
+		OCLPVersion:  ij.Release.OCLP,
+		Finish:       finishBytes,
+	}); err != nil {
+		return &work.Stop{What: "packaging the macOS 27 image failed", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+	return nil
+}
+
+func (ij *imageJob) verifyBundle(ctx context.Context, rep *work.Report) error {
+	if err := bundle.Check(ctx, rep, ij.opts.OutDir); err != nil {
+		return &work.Stop{
+			What: "the packaged macOS 27 image did not check",
+			Why:  err.Error(),
+			Left: fmt.Sprintf("the bundle is at %s; nothing on any disk was changed", ij.opts.OutDir),
+			Do:   []string{"Build the image again; if it fails again, check the drive."},
+			Err:  err,
+		}
+	}
+	_ = os.Remove(filepath.Join(ij.localDir, "target.img"))
+	return nil
+}

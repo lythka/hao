@@ -53,9 +53,17 @@ stick.write_kit(d/'py/HAO', d/'kit', d/'checkout', d/'rel/release.json', rec, bo
 	b := f.bootOf()
 	b.Startup, b.Kexts = startup, &Kexts{f.path("ov"), []string{"a"}}
 	top := f.written(b, k)
-	for _, name := range []string{"HAO/manifest.json", "HAO/stick.json", "HAO/install", "HAO/report", "EFI/" + configPath} {
+	for _, name := range []string{"HAO/stick.json", "EFI/" + configPath} {
 		if got, want := f.read(f.path("Volumes", name)), f.read(f.path("py", name)); got != want {
 			t.Errorf("%s differs:\n%s", name, diff(t, f.path("py", name), f.path("Volumes", name)))
+		}
+	}
+	// Go launchers invoke HAO/hao-app directly (no Python), while keeping the same HAO manifest format
+	// that both Go and Python check_manifest verify cleanly.
+	for _, name := range []string{"HAO/install", "HAO/report"} {
+		got := f.read(f.path("Volumes", name))
+		if !strings.Contains(got, `"$BIN"`) || strings.Contains(got, "python") {
+			t.Errorf("%s must launch hao-app without Python:\n%s", name, got)
 		}
 	}
 	for _, v := range []string{"EFI", "HAOBOOT"} {

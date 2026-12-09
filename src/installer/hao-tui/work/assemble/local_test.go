@@ -25,11 +25,7 @@ func stagedKit(t *testing.T) *Kit {
 	must(t, err)
 	put("kit.json", string(kit), 0o644)
 	put("overlay-plan.json", `{"format":1,"steps":[]}`, 0644)
-	put("py/bin/python3.12", "#!/bin/sh\n", 0o755)
-	put("py/lib/python3.12/site-packages/pkg.py", "x = 1\n", 0o644)
-	put("assembly-source/recovery-tools.py", "tools\n", 0o644)
 	put("assembly-source/fl", "fl\n", 0o755)
-	put("site/oclp.py", "site\n", 0o644)
 	put("hooks/01-darwin27-kernel/kc-hook.sh", "hook\n", 0o755)
 	put("hooks/01-darwin27-kernel/inputs/small", "small\n", 0o644)
 	put("hooks/02-golden-gate-userspace/inputs/golden_gate_userspace/filesystem.dmg", "25 GB\n", 0o644)
@@ -69,11 +65,15 @@ func TestLocalIsMadeFreshFromTheKit(t *testing.T) {
 	if real, _ := filepath.EvalSymlinks(local.Dir); real != mustEval(t, dir) {
 		t.Fatalf("LOCAL is %s, not the folder that was given", real)
 	}
-	for name, want := range map[string]string{"py/bin/python3.12": "#!/bin/sh\n", "source/fl": "fl\n", "site/oclp.py": "site\n",
-		"hooks/01-darwin27-kernel/inputs/small": "small\n", "post/04-hao-opencore/apply.sh": "post\n",
-		"py/lib/python3.12/site-packages/sitecustomize.py": "import sys\nsys.dont_write_bytecode = True\n"} {
+	for name, want := range map[string]string{"source/fl": "fl\n",
+		"hooks/01-darwin27-kernel/inputs/small": "small\n", "post/04-hao-opencore/apply.sh": "post\n"} {
 		if got := read(t, local.Dir, name); got != want {
 			t.Errorf("%s: %q", name, got)
+		}
+	}
+	for _, absent := range []string{"py", "site", "recovery-bin"} {
+		if _, err := os.Stat(filepath.Join(local.Dir, absent)); !os.IsNotExist(err) {
+			t.Errorf("%s must not be staged in LOCAL: %v", absent, err)
 		}
 	}
 	if st, _ := os.Stat(filepath.Join(local.Dir, "source/fl")); st.Mode().Perm() != 0o755 {
@@ -93,12 +93,7 @@ func TestLocalIsMadeFreshFromTheKit(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(local.Dir, "work-before")); err != nil {
 		t.Error("an earlier run's work folder is gone")
 	}
-	wrapper := read(t, local.Dir, "recovery-bin/shasum")
-	if wrapper != "#!/bin/sh\nexec \""+local.Dir+"/py/bin/python3.12\" -I -B \""+local.Dir+"/source/recovery-tools.py\" shasum \"$@\"\n" {
-		t.Errorf("the wrapper: %q", wrapper)
-	}
-	want := []string{"HOME=/var/root", "PATH=" + local.Dir + "/recovery-bin:" + bin + ":" + local.Dir + "/py/bin", "PYTHONDONTWRITEBYTECODE=1",
-		"PYTHONPATH=" + local.Dir + "/site", "TMPDIR=" + local.Dir + "/tmp"}
+	want := []string{"HOME=/var/root", "PATH=" + bin, "PYTHONPATH=/elsewhere", "TMPDIR=" + local.Dir + "/tmp"}
 	if got := slices.Sorted(slices.Values(local.Environ)); !slices.Equal(got, want) {
 		t.Errorf("environment: %v", got)
 	}
@@ -109,16 +104,8 @@ func TestLocalIsMadeFreshFromTheKit(t *testing.T) {
 	c, err := k.Render(Rendering{Local: local.Dir})
 	must(t, err)
 	must(t, c.WriteConfig(filepath.Join(local.Dir, "config.json")))
-	if c.Python != local.Dir+"/py/bin/python3.12" {
-		t.Errorf("python: %s", c.Python)
-	}
-	// a kit without this machine's Python, and an input that points out of its recipe
-	s.Machine, s.Local = "x86_64", local.Dir
-	if err := inStep(t, func(ctx context.Context, rep *work.Report) error { _, err := s.Stage(ctx, rep); return err }); err == nil ||
-		!strings.Contains(err.Error(), "the kit has no py-x86_64/ CPython") {
-		t.Errorf("without py-x86_64: %v", err)
-	}
-	s.Machine = "arm64"
+	// an input that points out of its recipe is refused
+	s.Local = local.Dir
 	must(t, os.WriteFile(filepath.Join(k.Dir, "hooks/01-darwin27-kernel/read-from-share.txt"), []byte("../../../etc\n"), 0o644))
 	must(t, os.Remove(filepath.Join(k.Dir, files.ListName)))
 	must(t, files.Record(t.Context(), nil, k.Dir))
@@ -138,7 +125,7 @@ func mustEval(t *testing.T, p string) string {
 func TestDamagedKitStopsBeforeLocalProgramsAndBuild(t *testing.T) {
 	k := stagedKit(t)
 	local := filepath.Join(t.TempDir(), "local")
-	must(t, os.WriteFile(filepath.Join(k.Dir, "py/bin/python3.12"), []byte("changed"), 0755))
+	must(t, os.WriteFile(filepath.Join(k.Dir, "assembly-source/fl"), []byte("changed"), 0755))
 	r := &background{}
 	s := Staging{Kit: k, Local: local, Runner: r}
 	err := inStep(t, func(ctx context.Context, rep *work.Report) error { _, err := s.Stage(ctx, rep); return err })

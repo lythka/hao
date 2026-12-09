@@ -1,0 +1,158 @@
+package root
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
+)
+
+func (q *assembleRequest) check() error {
+	if q == nil {
+		return errors.New("no assembly request")
+	}
+	for name, p := range map[string]string{"kit": q.KitDir, "local": q.LocalDir, "volgroup": q.VolGroup} {
+		if p == "" || !path.IsAbs(p) || path.Clean(p) != p || strings.ContainsAny(p, "\x00\n") {
+			return fmt.Errorf("%s path is not a plain absolute path", name)
+		}
+	}
+	for _, k := range q.Finish {
+		if !slices.Contains(assemble.FinishKinds, k) {
+			return fmt.Errorf("unknown finish kind %q", k)
+		}
+	}
+	if slices.Contains(q.Finish, "firmlinks") && !slices.Contains(q.Finish, "snapshot") {
+		return errors.New("firmlinks finish requires snapshot finish")
+	}
+	return nil
+}
+
+// assembler runs work/assemble into an image file LOCAL/target.img inside the root helper.
+// It never renders a Disk target; only an image file can be written.
+type assembler struct {
+	owner    int
+	gid      int
+	runner   assemble.Runner
+	log      func(string)
+	progress func(phase string, done, total int64)
+}
+
+func newAssembler(owner, gid int, runner assemble.Runner) *assembler {
+	if runner == nil {
+		runner = assemble.System{}
+	}
+	return &assembler{owner: owner, gid: gid, runner: runner}
+}
+
+func (a *assembler) say(s string) {
+	if a.log != nil {
+		a.log(s)
+	}
+}
+
+func (a *assembler) stepProgress(phase string, done, total int64) {
+	if a.progress != nil {
+		a.progress(phase, done, total)
+	}
+}
+
+func (a *assembler) make(ctx context.Context, q *assembleRequest) error {
+	if err := q.check(); err != nil {
+		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+	// Check that volgroup cannot be altered by another user before root runs it.
+	if err := files.OthersCanChange(ctx, q.VolGroup, true); err != nil {
+		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+	kit, err := assemble.ReadKit(q.KitDir)
+	if err != nil {
+		return &work.Stop{What: "the installation files could not be read", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+
+	var made *assemble.Local
+	stagePlan := work.Plan{Title: "Preparing installation files", Steps: []work.Step{{ID: "stage", Name: "Preparing installation files"}}}
+	stageJob := work.Begin(ctx, stagePlan, func(r *work.Run) error {
+		return r.Step("stage", func(sctx context.Context, rep *work.Report) (err error) {
+			made, err = assemble.Staging{Kit: kit, Local: q.LocalDir, Runner: a.runner}.Stage(context.WithoutCancel(sctx), rep)
+			return err
+		})
+	})
+	for batch := range stageJob.Events() {
+		for _, ev := range batch {
+			if l, ok := ev.(work.Line); ok {
+				a.say(l.Text)
+			}
+		}
+	}
+	if err := stageJob.Wait(); err != nil {
+		return err
+	}
+
+	// Render strictly for an image target (never a physical disk).
+	cfg, err := kit.Render(assemble.Rendering{
+		Local:          made.Dir,
+		Finish:         q.Finish,
+		NoCryptexCache: true,
+	})
+	if err != nil {
+		return &work.Stop{What: "the image configuration could not be prepared", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+	if err := cfg.WriteConfig(filepath.Join(made.Dir, "config.json")); err != nil {
+		return &work.Stop{What: "the image configuration could not be written", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+
+	b := &assemble.Build{
+		Config:   cfg,
+		Runner:   a.runner,
+		Environ:  made.Environ,
+		VolGroup: q.VolGroup,
+	}
+	plan, err := b.Plan()
+	if err != nil {
+		return err
+	}
+	totalSteps := int64(len(plan.Steps))
+	var doneSteps int64
+	job := work.Begin(ctx, plan, b.Run)
+	for batch := range job.Events() {
+		for _, ev := range batch {
+			switch e := ev.(type) {
+			case work.Start:
+				a.stepProgress(string(e.Step), doneSteps, totalSteps)
+				a.say("step: " + string(e.Step))
+			case work.End:
+				doneSteps++
+				a.stepProgress(string(e.Step), doneSteps, totalSteps)
+			case work.Line:
+				a.say(e.Text)
+			}
+		}
+	}
+	if err := job.Wait(); err != nil {
+		return err
+	}
+
+	// Hand target.img and work/build.json back to the invoking user so the app can bundle and clean them up.
+	if a.owner > 0 {
+		for _, target := range []string{
+			q.LocalDir,
+			made.Dir,
+			filepath.Join(made.Dir, "target.img"),
+			filepath.Join(made.Dir, "work"),
+			filepath.Join(made.Dir, "work", "build.json"),
+		} {
+			if _, serr := os.Lstat(target); serr == nil {
+				_ = os.Chown(target, a.owner, a.gid)
+			}
+		}
+	}
+	return nil
+}

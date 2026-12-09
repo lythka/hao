@@ -29,7 +29,6 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/oclp"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pysite"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/quad"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
@@ -239,10 +238,6 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		return made(func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error {
 			return j.apple.Kernel(ctx, rep, filepath.Join(j.images.Dir, "filesystem.dmg"), out, pin)
 		})
-	case rows[0] == pysite.Row:
-		return func(ctx context.Context, rep *work.Report) error {
-			return pysite.Make(ctx, rep, pysite.Config{Top: j.Top, Tree: j.tree, Work: j.dir, Commit: j.record.HaoCommit})
-		}
 	case rows[0] == oclp.Row:
 		return j.oclp
 	case slices.Contains(tahoe.Rows, rows[0]):
@@ -597,9 +592,29 @@ func (j *job) write(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return err
 	}
+	appBin := j.appBinary()
 	r := j.record
 	r.Created, r.BaseSystem = time.Now().Format("2006-01-02T15:04:05"), filepath.Base(base)
-	return j.drive.WriteKit(ctx, rep, write.Kit{Staged: j.share(), Rows: []write.Row{j.row}, Hao: j.Top, Release: j.Signed.Path, Startup: startup, Record: r})
+	return j.drive.WriteKit(ctx, rep, write.Kit{Staged: j.share(), Rows: []write.Row{j.row}, Hao: j.Top, App: appBin, Release: j.Signed.Path, Startup: startup, Record: r})
+}
+
+func (j *job) appBinary() string {
+	if j.tree != nil {
+		if row, ok := j.tree.Find("hao_app"); ok {
+			if st, err := os.Stat(row.Path); err == nil && st.Mode().IsRegular() {
+				return row.Path
+			}
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
+		}
+		if st, err := os.Stat(exe); err == nil && st.Mode().IsRegular() && !strings.HasSuffix(exe, ".test") {
+			return exe
+		}
+	}
+	return ""
 }
 
 func (j *job) verify(ctx context.Context, rep *work.Report) error {
