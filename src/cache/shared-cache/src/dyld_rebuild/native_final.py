@@ -149,3 +149,38 @@ def finish_family(worker, main, records, images, subcaches, exclusions, output, 
     receipt_path.unlink()
     print('native operation finish-family', flush=True)
     return receipt
+
+
+def finish_loaders(worker, manifest, layout, capture, views, selection, provenance, recipe, build, output):
+    """The native 'loaders' operation from the conformance family (MANIFEST) to the finished family in OUTPUT: the
+    program inputs, the loader sets, the header links, the pool and trie, signing, the sidecars, the metadata files
+    and the read-back. Returns the verified receipt {cache_uuid, files}."""
+    from uuid import UUID
+    from .artifacts import helper
+    from .exports import require
+    from .native_session import dispatch
+    from .run_inputs import pin
+    manifest, capture_doc = json.loads(Path(manifest).read_text()), json.loads(Path(capture['path']).read_text())
+    generator = helper('generator')
+    request = dict(operation='loaders', family=str(Path(manifest['_path']).parent / 'dyld_shared_cache_x86_64'),
+                   images=manifest['images'], subcaches=len(manifest['original_files']) - 1, layout=str(layout),
+                   source=capture_doc['main'], capture=capture['path'], build=build, selection=str(selection),
+                   provenance=str(provenance), generator=str(generator), out=str(output))
+    request['source-images'] = capture_doc['images']
+    request['source-subcaches'] = capture_doc['cache_files'] - 1
+    request['generator-sha256'] = pin(generator)['sha256']
+    if recipe:
+        request['recipe'] = str(recipe)
+        runtime = Path(recipe).parent / 'runtime/recipe.json'
+        if runtime.is_file():
+            request['runtime-recipe'] = str(runtime)
+    request.update({view: str(path) for view, path in views.items() if path is not None})
+    Path(output).mkdir(mode=0o700)
+    files = {row['path']: row for row in dispatch(worker, output, request)}
+    names = {p.name for p in Path(output).iterdir()}
+    require(names == set(files), 'native loaders file list differs')
+    family_files = {name: row['sha256'] for name, row in files.items() if name.startswith('dyld_shared_cache_x86_64')}
+    with (Path(output) / 'dyld_shared_cache_x86_64').open('rb') as stream:
+        uuid = str(UUID(bytes=stream.read(104)[88:104]))
+    print('native operation loaders', flush=True)
+    return dict(cache_uuid=uuid, files=dict(sorted(family_files.items())))

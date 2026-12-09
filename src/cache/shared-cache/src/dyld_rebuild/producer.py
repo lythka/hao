@@ -228,7 +228,8 @@ def _destination(output, combined):
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
           swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), workers=None):
     from .native_session import current
-    combined = current() is not None and {'write-family', 'sidecars', 'verify'} <= (workers or {}).keys()
+    combined = current() is not None and ({'write-family', 'sidecars', 'verify'} <= (workers or {}).keys()
+                                           or 'loaders' in (workers or {}))
     with _destination(output, combined) as destination:
         _build(system, os_root, app, data, build_id, selection, work, destination, program_files,
                swift_catalog, swift_runtime_toolchain, prebuilt_loaders, guest_catalogs, workers, combined)
@@ -275,6 +276,20 @@ def _build(system, os_root, app, data, build_id, selection, work, output, progra
     from .swift_conformance import regenerate
     print('Rebuild Swift conformance lookups', flush=True)
     assembly = regenerate(assembly['path'], work / 'conformance', worker=workers.get('swift-conformance'))
+    if 'loaders' in workers:
+        # Everything after the conformance stage in one native operation, into the staged output folder.
+        from .native_final import finish_loaders
+        require(combined and prebuilt_loaders and swift_catalog and not guest_catalogs and program_files is None,
+                'the native loaders phase covers the release build only')
+        manifest = dict(json.loads(Path(assembly['path']).read_text()), _path=assembly['path'])
+        md = read(meta)
+        recipe = md['outputs']['swift/recipe.json']['path']
+        receipt = finish_loaders(workers['loaders'], manifest, md['outputs']['metadata-layout.json']['path'],
+                                 intake['capture-manifest.json'], dict(system=system, os=os_root, app=app, data=data),
+                                 selection, intake['run-provenance.json']['path'],
+                                 recipe, build_id, output)
+        write(work / 'verified-family.json', receipt)
+        return output
     md = read(meta)
     allocation = md['outputs']['metadata-layout.json']
     layout = read(allocation)

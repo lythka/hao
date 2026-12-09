@@ -11,7 +11,7 @@ configure_file("${DYLD_SOURCE}/include/mach-o/dyld_cache_format.h" "${CMAKE_CURR
 include(CTest)
 add_subdirectory(core)
 # Each phase is one operation in its folder; a new file there is picked up without a change here.
-file(GLOB PHASES CONFIGURE_DEPENDS prepare/*.cpp emit/*.cpp programs/*.cpp sidecars/*.cpp metadata/*.cpp tables/*.cpp)
+file(GLOB PHASES CONFIGURE_DEPENDS prepare/*.cpp emit/*.cpp programs/*.cpp sidecars/*.cpp metadata/*.cpp tables/*.cpp loaders/*.cpp)
 add_executable(cache-rebuild main.cpp files.cpp inputs.cpp audit.cpp package_objc.cpp table_check.cpp worker.cpp ${PHASES} "${HAO_WORKER_DIR}/hao_worker.c")
 target_link_libraries(cache-rebuild PRIVATE cache-core)
 target_compile_features(cache-rebuild PRIVATE cxx_std_17)

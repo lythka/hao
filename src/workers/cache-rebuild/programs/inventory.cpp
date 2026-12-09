@@ -105,24 +105,11 @@ json::Object identity(View set) {
 }
 } // namespace
 
-std::map<std::string, std::string>
-programInventory(const fs::path &source, const std::string &expected) {
-  File f(source);
-  require(f.size >= 16 && f.size <= (384ULL << 20), "program-inventory-size",
-          source);
-  auto bytes = f.read(0, f.size);
-  f.verify();
-  require(digest(bytes) == expected, "program-inventory-changed", source);
-  View input(bytes);
-  auto poolSize = word<uint64_t>(input, 0);
-  auto trieSize = word<uint64_t>(input, 8);
-  auto pool = span(input, 16, poolSize);
-  auto trie = span(input, 16 + poolSize, trieSize);
-  require(poolSize && trieSize && trieSize == input.size() - 16 - poolSize,
-          "program-inventory-size");
+json::Object programInventoryOf(llvm::ArrayRef<uint8_t> pool, llvm::ArrayRef<uint8_t> trie) {
+  require(!pool.empty() && !trie.empty(), "program-inventory-size");
+  uint64_t poolSize = pool.size();
   Trie tree{trie, poolSize};
   tree.visit(0, "");
-  hao_total(tree.byOffset.size());
   json::Object rows, keys;
   for (const auto &[offset, names] : tree.byOffset) {
     running();
@@ -141,10 +128,28 @@ programInventory(const fs::path &source, const std::string &expected) {
     info["size"] = int64_t(size);
     info["keys"] = std::move(aliases);
     rows[path] = std::move(info);
-    hao_add(1);
   }
-  json::Object result{{"rows", std::move(rows)}, {"keys", std::move(keys)}};
-  return {{"inventory.json",
-           llvm::formatv("{0}\n", json::Value(std::move(result))).str()}};
+  return json::Object{{"rows", std::move(rows)}, {"keys", std::move(keys)}};
+}
+
+std::map<std::string, std::string>
+programInventory(const fs::path &source, const std::string &expected) {
+  File f(source);
+  require(f.size >= 16 && f.size <= (384ULL << 20), "program-inventory-size",
+          source);
+  auto bytes = f.read(0, f.size);
+  f.verify();
+  require(digest(bytes) == expected, "program-inventory-changed", source);
+  View input(bytes);
+  auto poolSize = word<uint64_t>(input, 0);
+  auto trieSize = word<uint64_t>(input, 8);
+  auto pool = span(input, 16, poolSize);
+  auto trie = span(input, 16 + poolSize, trieSize);
+  require(poolSize && trieSize && trieSize == input.size() - 16 - poolSize,
+          "program-inventory-size");
+  auto inventory = programInventoryOf(pool, trie);
+  hao_total(int64_t(inventory.getObject("rows")->size()));
+  hao_add(int64_t(inventory.getObject("rows")->size()));
+  return {{"inventory.json", llvm::formatv("{0}\n", json::Value(std::move(inventory))).str()}};
 }
 } // namespace intake
