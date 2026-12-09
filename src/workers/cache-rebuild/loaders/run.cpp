@@ -152,9 +152,11 @@ json::Value facts(intake::File &file) {
 
 struct Request {
   std::string family, source, layout, generator, generatorSha, selection, provenance, build, runtimeRecipe, recipe,
-      capture;
+      capture, scratchDir;
   int64_t images, subcaches, sourceImages, sourceSubcaches, threads;
   std::map<std::string, std::string> views;
+  uint64_t guestProviderOffset = 0, guestRegionOffset = 0, guestRegionSize = 0;
+  bool keepExistingSubcaches = false;
   bool read() {
     family = hao_req_string("family"), source = hao_req_string("source"), layout = hao_req_string("layout");
     generator = hao_req_string("generator"), generatorSha = hao_req_string("generator-sha256");
@@ -190,8 +192,11 @@ class Rebuild {
   const unsigned threads;
   Made made;
   const fs::path scratch;
-  const json::Value layout;
-  const cache::Family family, source;
+  const json::Value ownedLayout;
+  const json::Value &layout;
+  const cache::Family family;
+  std::unique_ptr<cache::Family> ownedSource;
+  const cache::Family &source;
   const Views views;
   const std::string imageCount, fileCount;
   // what the steps find, in the order they find it
@@ -221,13 +226,19 @@ class Rebuild {
   }
 
 public:
-  explicit Rebuild(const Request &request)
-      : r(request), threads(unsigned(request.threads)), made{hao_out()}, scratch(made.add(".loaders")),
-        layout(readJson(request.layout)),
+  explicit Rebuild(const Request &request, const cache::Family *extSource = nullptr,
+                   const json::Value *extLayout = nullptr)
+      : r(request), threads(unsigned(request.threads)), made{hao_out()},
+        scratch(request.scratchDir.empty() ? made.add(".loaders") : fs::path(request.scratchDir)),
+        ownedLayout(extLayout ? json::Value() : readJson(request.layout)),
+        layout(extLayout ? *extLayout : ownedLayout),
         family(request.family, cache::Contract{uint32_t(request.images), uint32_t(request.subcaches)}),
-        source(request.source, cache::Contract{uint32_t(request.sourceImages), uint32_t(request.sourceSubcaches)}),
-        views(request.views), imageCount(std::to_string(request.images)),
-        fileCount(std::to_string(request.subcaches + 1)) {
+        ownedSource(extSource ? nullptr
+                              : std::make_unique<cache::Family>(
+                                    request.source, cache::Contract{uint32_t(request.sourceImages),
+                                                                    uint32_t(request.sourceSubcaches)})),
+        source(extSource ? *extSource : *ownedSource), views(request.views),
+        imageCount(std::to_string(request.images)), fileCount(std::to_string(request.subcaches + 1)) {
     require(fs::create_directory(scratch), "cannot-write", scratch.string());
     pblAddress = slot("cached_pbl").address;
   }
@@ -450,14 +461,15 @@ public:
             "program-slot");
   }
 
-  // The finished family: 32 files cloned, the metadata subcache and main written and signed once each.
+  // The finished family: 32 files cloned (or already written in place), the metadata subcache and main written once.
   void writeFamily() {
     worker::Step step("write-family");
     const auto ro = slot("ro"), pbl = slot("cached_pbl"), poolSlot = slot("program_pbl"),
                trieSlot = slot("program_trie");
     hao_total(int64_t(family.main().bytes().size + family.files.back()->bytes().size));
-    for (size_t i = 1; i + 1 < family.files.size(); ++i)
-      cloneFile(family.files[i]->file.path, made.add(family.files[i]->name()));
+    if (!r.keepExistingSubcaches)
+      for (size_t i = 1; i + 1 < family.files.size(); ++i)
+        cloneFile(family.files[i]->file.path, made.add(family.files[i]->name()));
     auto last = writeFile(made.add(family.files.back()->name()), *family.files.back(),
                           {{metadataOffset(ro.address, header.size()), cache::Span(header)},
                            {metadataOffset(pbl.address, cached.size()), cache::Span(cached)},
@@ -510,7 +522,7 @@ public:
     provenance.set("provider_sources", readJson(r.provenance).at("provider_sources"));
     out["provider-provenance.json"] = json::dump(json::Value(std::move(provenance))) + "\n";
     out["build.json"] = buildRecord(selection) + "\n";
-    if (!r.runtimeRecipe.empty())
+    if (!r.runtimeRecipe.empty() || r.guestProviderOffset != 0)
       out["hao-cache-provider"] = providerSidecar(finished);
     if (!r.recipe.empty()) {
       hao_phase("recipes"); // kept for developers: make runtime-probes reads them
@@ -536,8 +548,9 @@ public:
     record.set("git_dirty", nullptr);
     record.set("images", r.images);
     if (!r.capture.empty()) { // the source cache's files with the sha256 read-cache checked: the builder VM's fold
+      const auto capture = readJson(r.capture);
       json::Array inputs;
-      for (const auto &row : readJson(r.capture).at("files").list())
+      for (const auto &row : capture.at("files").list())
         inputs.push_back(row);
       record.set("inputs", json::Value(std::move(inputs)));
     }
@@ -551,15 +564,20 @@ public:
   }
 
   std::string providerSidecar(const cache::Family &finished) const {
-    const auto runtime = readJson(r.runtimeRecipe);
-    const auto &provider = runtime.at("guest_provider");
-    uint64_t offset = provider.at("offset").u64();
+    uint64_t offset = r.guestProviderOffset, regOffset = r.guestRegionOffset, regSize = r.guestRegionSize;
+    if (!r.runtimeRecipe.empty()) {
+      const auto runtime = readJson(r.runtimeRecipe);
+      const auto &provider = runtime.at("guest_provider");
+      offset = provider.at("offset").u64();
+      regOffset = provider.at("region_offset").u64();
+      regSize = provider.at("region_size").u64();
+    }
     require(offset && offset % 8 == 0, "guest-provider-offset");
     auto head = finished.read(finished.base + offset, 48);
     auto version = head.u32(8), size = head.u32(12);
     require(head.u64(0) == 0x315056444d535748 && ((version == 2 && size == 40) || (version == 3 && size == 48)) &&
                 head.u64(16) == 0 && (version == 2 || head.u64(40) == 0) &&
-                head.u64(24) == provider.at("region_offset").u64() && head.u64(32) == provider.at("region_size").u64(),
+                head.u64(24) == regOffset && head.u64(32) == regSize,
             "guest-provider-header");
     std::string sidecar("HAOCACHE", 8);
     uint32_t words[2] = {1, 48};
@@ -615,4 +633,48 @@ int run() {
 }
 cache::Operation operation("loaders", run);
 } // namespace
+
+void runDirect(const DirectRequest &dr, const cache::Family &source, const cache::json::Value &layout) {
+  Request r;
+  r.family = dr.family;
+  r.generator = dr.generator;
+  r.generatorSha = dr.generatorSha;
+  r.selection = dr.selection;
+  r.provenance = dr.provenance;
+  r.build = dr.build;
+  r.capture = dr.capture;
+  r.images = dr.images;
+  r.subcaches = dr.subcaches;
+  r.sourceImages = int64_t(source.images.size());
+  r.sourceSubcaches = int64_t(source.files.size() - 1);
+  r.threads = dr.threads;
+  r.views = dr.views;
+  r.guestProviderOffset = dr.guestProviderOffset;
+  r.guestRegionOffset = dr.guestRegionOffset;
+  r.guestRegionSize = dr.guestRegionSize;
+  r.keepExistingSubcaches = dr.keepExistingSubcaches;
+  r.scratchDir = dr.scratchDir;
+  try {
+    Rebuild rebuild(r, &source, &layout);
+    hao_phase("program-inputs");
+    rebuild.programInputs();
+    hao_phase("cached-loaders");
+    rebuild.cachedLoaderSet();
+    rebuild.cachedFamily();
+    hao_phase("programs");
+    rebuild.poolAndTrie(rebuild.programSets());
+    hao_phase("write-family");
+    rebuild.writeFamily();
+    hao_phase("sidecars");
+    rebuild.sidecars();
+    if (dr.runVerify) {
+      hao_phase("verify");
+      intake::inspectFamily(hao_out(), dr.threads, true);
+    }
+    rebuild.keep();
+  } catch (const intake::Stop &e) {
+    cache::refuse(e.reason, e.path.string());
+  }
+}
+
 } // namespace loaders

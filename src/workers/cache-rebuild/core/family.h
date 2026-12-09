@@ -65,6 +65,9 @@ public:
   // the 64-bit Mach-O magic (Python's CandidateFamily). Without, the header's counts are taken within the limits
   // of an Apple family: 1..64 subcaches, fewer than 65,536 images (Python's CacheFamily).
   explicit Family(const std::string &path, std::optional<Contract> contract = {});
+  // In-memory structural view: explicit member files (main first) and final image list, checking mapping non-overlap
+  // and image path uniqueness without rewriting unchanged subcaches to disk.
+  Family(std::vector<std::unique_ptr<CacheFile>> members, std::vector<ImageEntry> imageList);
 
   const CacheFile &main() const { return *files[0]; }
   // Refuses "unmapped-cache-address" unless one mapping of one file holds the whole range.

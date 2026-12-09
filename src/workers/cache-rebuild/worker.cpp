@@ -172,9 +172,11 @@ Outputs::~Outputs() {
   }
 }
 
+std::string Outputs::baseDir() const { return customRoot.empty() ? std::string(hao_out()) : customRoot; }
+
 void Outputs::add(const std::string &name, std::string_view bytes) {
   running();
-  std::string scratch = std::string(hao_out()) + "/.cache-rebuild.XXXXXX";
+  std::string scratch = baseDir() + "/.cache-rebuild.XXXXXX";
   int fd = mkstemp(scratch.data());
   if (fd < 0)
     throw std::system_error(errno, std::generic_category());
@@ -204,7 +206,7 @@ void Outputs::add(const std::string &name, std::string_view bytes) {
 
 Outputs::Stream::Stream(Outputs &o, const std::string &n) : owner(o), name(n) {
   running();
-  std::string scratch = std::string(hao_out()) + "/.cache-rebuild.XXXXXX";
+  std::string scratch = owner.baseDir() + "/.cache-rebuild.XXXXXX";
   fd = mkstemp(scratch.data());
   if (fd < 0)
     throw std::system_error(errno, std::generic_category());
@@ -246,11 +248,11 @@ void Outputs::Stream::close() {
 
 void Outputs::adopt(const std::string &name, uint64_t size, const std::string &sha256) {
   rows.push_back({name, "", sha256, size});
-  published.push_back(std::string(hao_out()) + "/" + name);
+  published.push_back(baseDir() + "/" + name);
 }
 
 void Outputs::publish() {
-  const std::string out = hao_out();
+  const std::string out = baseDir();
   // Threads add files in any order; the result lists them by name.
   std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.name < b.name; });
   for (auto &row : rows) {
@@ -271,7 +273,8 @@ void Outputs::publish() {
         throw std::system_error(errno, std::generic_category());
       row.scratch.clear();
     }
-    hao_file_known(row.name.c_str(), static_cast<int64_t>(row.size), row.sha256.c_str());
+    if (customRoot.empty())
+      hao_file_known(row.name.c_str(), static_cast<int64_t>(row.size), row.sha256.c_str());
   }
 }
 

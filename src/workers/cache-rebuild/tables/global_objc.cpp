@@ -719,16 +719,19 @@ GlobalObjCResult buildGlobalObjC(const Family &source, const Family &candidate, 
   uint64_t selectorBase = add(source.base, orig.fields[7]);
   for (int ti = 0; ti < 3; ++ti) {
     worker::running();
-    const auto &t = orig.tables[ti];
+    auto &t = orig.tables[ti];
+    std::string kind = t.kind;
     std::vector<NameEntry> entries;
     std::vector<std::string> objOrder;
     const std::vector<std::string> *orderPtr = nullptr;
     if (ti == 0) {
-      std::unordered_map<std::string, size_t> byName;
-      entries = t.entries;
+      entries = std::move(t.entries);
+      t.entries.shrink_to_fit();
+      entries.reserve(entries.size() + input.selectors.size());
+      std::unordered_map<std::string_view, size_t> byName;
       byName.reserve(entries.size() + input.selectors.size());
       for (size_t i = 0; i < entries.size(); ++i)
-        byName[entries[i].name] = i;
+        byName.emplace(entries[i].name, i);
       for (const auto &s : input.selectors) {
         int64_t rel = int64_t(s.address - selectorBase);
         require(rel >= -(1ll << 31) && rel < (1ll << 31), "selector-relative-range", s.name);
@@ -736,8 +739,9 @@ GlobalObjCResult buildGlobalObjC(const Family &source, const Family &candidate, 
         if (it != byName.end())
           require(entries[it->second].address == s.address, "existing-selector-moved", s.name);
         else {
-          byName[s.name] = entries.size();
+          size_t idx = entries.size();
           entries.push_back({s.name, s.address, {}});
+          byName.emplace(entries[idx].name, idx);
         }
       }
     } else {
@@ -760,9 +764,13 @@ GlobalObjCResult buildGlobalObjC(const Family &source, const Family &candidate, 
         if (!objs.empty())
           result[e.name] = {e.name, e.address, std::move(objs)};
       }
+      t.entries.clear();
+      t.entries.shrink_to_fit();
       for (const auto &n : t.objectOrder)
         if (result.count(n))
           objOrder.push_back(n);
+      t.objectOrder.clear();
+      t.objectOrder.shrink_to_fit();
       const auto &adds = (ti == 1) ? input.classes : input.protocols;
       for (const auto &a : adds) {
         auto fi = finalIdx.find(a.image);
@@ -786,26 +794,31 @@ GlobalObjCResult buildGlobalObjC(const Family &source, const Family &candidate, 
       orderPtr = &objOrder;
     }
 
-    const auto &slot = layout.slots.at(t.kind);
+    const auto &slot = layout.slots.at(kind);
     std::string fixture = buildOtw1Fixture(entries, unsigned(ti + 1), source.base, slot.address, slot.reserve, orderPtr);
-    fs::path inPath = tabDir / (t.kind + ".input"), outPath = tabDir / (t.kind + ".bin");
+    uint64_t entryCount = entries.size(), valCount = 0;
+    for (const auto &e : entries)
+      valCount += e.objects.size();
+    entries.clear();
+    entries.shrink_to_fit();
+    objOrder.clear();
+    objOrder.shrink_to_fit();
+    fs::path inPath = tabDir / (kind + ".input"), outPath = tabDir / (kind + ".bin");
     worker::writeNew(inPath.string(), fixture);
     auto proc = worker::runProcess({objcWriterPath, inPath.string(), outPath.string()});
     require(proc.code == 0, "objc-writer-failed", proc.err);
     std::string blob = cache::readFile(outPath.string(), 1u << 29);
-    uint64_t valCount = 0;
-    for (const auto &e : entries)
-      valCount += e.objects.size();
-    verifyObjCTable(Span(fixture), Span(blob), entries.size(), valCount);
+    verifyObjCTable(Span(fixture), Span(blob), entryCount, valCount);
+    std::string().swap(fixture);
     auto j = json::parse(proc.out);
-    require(j.at("bytes").u64() == blob.size() && j.at("source_lookup_keys").u64() == entries.size() &&
+    require(j.at("bytes").u64() == blob.size() && j.at("source_lookup_keys").u64() == entryCount &&
                 j.at("source_lookup_values").u64() == valCount,
-            "objc-writer-counts-differ", t.kind);
+            "objc-writer-counts-differ", kind);
     if (!keepArtifacts) {
       fs::remove(inPath);
       fs::remove(outPath);
     }
-    res.blobs.push_back({t.kind, slot.address, std::move(blob)});
+    res.blobs.push_back({kind, slot.address, std::move(blob)});
   }
 
   // 4. Relative list-list owner index edits (including Swift template class objects) + scalar slide check.

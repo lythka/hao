@@ -64,6 +64,7 @@ public:
 struct Request {
   std::string intake, build, pins, publishedAt; // pins: the intake pins as JSON text
   bool baselines = true;
+  bool writeBaselines = true; // false: skip 313 MB JSON baseline dumps while keeping transfer + source audit
   unsigned threads = 4;
 };
 
@@ -79,6 +80,7 @@ struct Preparation {
   std::vector<ProviderInput> providers;
   std::unique_ptr<Family> family;
   Plan plan;
+  json::Value planDoc;  // provider-plan.json document
   json::Value transfer; // the ObjC transfer plan, still as a document
   const json::Object &selected() const { return pins.at("providers").dict(); }
 };

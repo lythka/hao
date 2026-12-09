@@ -3,6 +3,8 @@
 // program_pool.py, tools/finalize-cached-loaders.py and tools/finalize-program-loaders.py.
 #pragma once
 #include "../core/check.h"
+#include "../core/family.h"
+#include "../core/json.h"
 #include "../intake.h"
 #include <array>
 #include <map>
@@ -49,4 +51,19 @@ struct MainIdentity {
 MainIdentity mainIdentity(cache::Span set);
 // The dyld path trie of ENTRIES (path -> value below LIMIT), as lookup_tables.write_path_trie writes it.
 std::string writePathTrie(const std::map<std::string, uint64_t> &entries, uint64_t limit);
+
+// Direct in-process invocation of the loaders + sidecars + verify stage from unified "rebuild".
+struct DirectRequest {
+  std::string family; // conformance family main path
+  std::string generator, generatorSha;
+  std::string selection, provenance, build, capture;
+  uint32_t images = 0, subcaches = 0;
+  unsigned threads = 2;
+  std::map<std::string, std::string> views;
+  uint64_t guestProviderOffset = 0, guestRegionOffset = 0, guestRegionSize = 0;
+  bool keepExistingSubcaches = false; // true: .01..32 are already written in hao_out()
+  bool runVerify = true;
+  std::string scratchDir;             // optional scratch dir outside hao_out()
+};
+void runDirect(const DirectRequest &req, const cache::Family &source, const cache::json::Value &layout);
 } // namespace loaders

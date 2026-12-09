@@ -118,6 +118,27 @@ Family::Family(const std::string &path, std::optional<Contract> contract) {
   }
 }
 
+Family::Family(std::vector<std::unique_ptr<CacheFile>> members, std::vector<ImageEntry> imageList)
+    : files(std::move(members)), images(std::move(imageList)) {
+  require(!files.empty() && !images.empty() && images.size() < 65536, "family-contract");
+  base = main().mappings.at(0).address;
+  for (size_t f = 0; f < files.size(); f++)
+    for (const Mapping &m : files[f]->mappings)
+      extents.push_back({m.address, m.size, m.offset, f});
+  std::sort(extents.begin(), extents.end(), [](const Extent &a, const Extent &b) {
+    return a.address != b.address ? a.address < b.address : a.size < b.size;
+  });
+  for (size_t i = 0; i + 1 < extents.size(); i++)
+    require(extents[i].address + extents[i].size <= extents[i + 1].address, "cache-mappings-overlap");
+  std::set<std::string_view> seen;
+  for (size_t i = 0; i < images.size(); i++) {
+    require(!images[i].path.empty() && images[i].path[0] == '/' && seen.insert(images[i].path).second,
+            "duplicate-image-path", [&] { return images[i].path; });
+    require(read(images[i].address, 4).u32(0) == 0xfeedfacf, "image-header-missing", [&] { return images[i].path; });
+    byAddress.emplace(images[i].address, uint32_t(i));
+  }
+}
+
 Location Family::locate(uint64_t address, uint64_t size) const {
   auto it = std::upper_bound(extents.begin(), extents.end(), address,
                              [](uint64_t a, const Extent &e) { return a < e.address; });

@@ -11,6 +11,7 @@ switched on by name. `core/` is what every phase reads and writes through ([core
 | `prepare` | `run_prepare.prepare_producer` but for its report | `make --worker W --native-phases prepare` |
 | `emit` | `tools/build-cache.py --stage family` | `make --worker W --native-phases emit` (or `prepare,emit`) |
 | `loaders` | everything after the Swift conformance stage: `producer._loaders` and the end of `producer._build` | `make --worker W --native-phases ...,loaders --threads N` |
+| `rebuild` | entire shared-cache rebuild (zero Python processes) | single `"operation":"rebuild"` request |
 
 The native `read-cache` phase validates the x86_64 cache family, opens the selected Mach-O providers, and records digests, installation names and provenance. The existing producer can consume its three manifests and continue with preparation. Its default intake is Python.
 
@@ -187,3 +188,19 @@ Left out on purpose, because the release's pins of all 36 files decide them: Pyt
 (`optimizations.json`), the interpose-section scan, the guest region's parse (the provider header is still checked),
 the calibration of the atlas and map against the source family's (the two exclusion rules are taken from it), and
 the re-hash of every program and of the conformance family between steps.
+
+## Rebuild: complete single-worker rebuild (zero Python)
+
+`rebuild` runs the entire shared-cache rebuild in one worker invocation without starting any Python process:
+intake (`read-cache`), provider planning and source audit (`prepare`, skipping the 313 MB JSON baseline dumps),
+in-memory structural `emit` planning (writing only the 31 MB provider subcaches `.07`..`.32` to scratch, never
+writing 6.0 GB of structural `.01`..`.06`), ObjC + Swift + witness metadata (`metadata`), patch tables and path
+trie (`patch-tables`), global ObjC tables and bootstrap (`tables`), single-write `assemble` (writing `.01`..`.32`
+once straight into `out/` reusing verified source page hashes, then releasing front-half memory), Swift conformance
+regeneration (`swift-conformance`), loaders and sidecars (`program-inputs`, `cached-loaders`, `programs`,
+`write-family`, `sidecars`), and independent readback (`verify`).
+
+Pinned native helpers (`swift-catalog`, `generator`, `objc-writer`, `swift-table-writer`, `swift-conformance-writer`,
+`relocate`, `runtime-o`, `witness-template`, `disasm-lib`) are passed by path and SHA-256 and verified before use.
+Closing stdin during any phase kills child helper process groups, removes scratch and output files, and exits cleanly
+with stop code `stopped`.

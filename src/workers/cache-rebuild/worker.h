@@ -36,10 +36,15 @@ class Outputs {
   std::vector<Row> rows;
   std::vector<std::string> published, folders;
   std::mutex lock; // streams of several threads add rows
+  std::string customRoot;
   bool accepted = false;
+  std::string baseDir() const;
 
 public:
+  explicit Outputs(std::string root = {}) : customRoot(std::move(root)) {}
   ~Outputs();
+  std::string root() const { return baseDir(); }
+  void keep() { accepted = true; }
   // NAME may contain folders ("source-metadata/objc-baseline.json"); they are made on publish.
   void add(const std::string &name, std::string_view bytes);
   // A file written in pieces: write() any number of times, then close(). Nothing is held in memory.

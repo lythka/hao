@@ -5,6 +5,7 @@
 #include "../core/json.h"
 #include "../core/slide.h"
 #include "../core/writer.h"
+#include "../emit/emit.h"
 #include <cstdint>
 #include <map>
 #include <string>
@@ -99,7 +100,8 @@ void checkSmallMethodTypes(const cache::Family &candidate, uint64_t selectorBase
 // Builds and signs the fresh metadata subcache (.33) directly to META_PATH without materializing zero reservations.
 cache::Written writeMetadataSubcache(const std::string &metaPath, const cache::Family &family,
                                      const MetadataLayout &layout, const std::vector<Blob> &blobs,
-                                     const std::vector<NewPointer> &fields, unsigned threads);
+                                     const std::vector<NewPointer> &fields, unsigned threads,
+                                     const std::vector<emit::Record> *overrideRecords = nullptr);
 
 // Assembles structural FAMILY + IN into fresh OUT_DIR and runs all readback checks.
 AssembleResult assembleFamily(const cache::Family &family, const json::Value &plan, const MetadataLayout &layout,

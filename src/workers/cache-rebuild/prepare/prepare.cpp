@@ -81,8 +81,8 @@ bool emptyFolder(const std::string &path) {
 const char *const INTAKE[] = {"capture-manifest.json", "provider-inputs.json", "run-provenance.json"};
 
 // The intake documents, each checked against its pin and for this build.
-void readIntake(Preparation &p, const Request &request) {
-  p.intake = realPath(request.intake), p.out = realPath(hao_out());
+void readIntake(Preparation &p, const Request &request, const std::string &outDir) {
+  p.intake = realPath(request.intake), p.out = realPath(outDir);
   require(request.publishedAt.empty() || request.publishedAt[0] == '/', "published-at-not-absolute");
   p.named = request.publishedAt.empty() ? p.out : request.publishedAt;
   p.intakePins = json::parse(request.pins);
@@ -200,6 +200,7 @@ void planProviders(Preparation &p, bool transfer, worker::Outputs &outputs) {
   json::Value document = planDocument(p.plan, inputs);
   document.dict().set("source_manifest", O({{"path", p.intake + "/capture-manifest.json"},
                                             {"sha256", p.intakePins.at("capture-manifest.json").at("sha256")}}));
+  p.planDoc = document;
   outputs.add("provider-plan.json", json::dump(document) + "\n");
   worker::running();
   if (transfer) { // needs the cache's ObjC tables, like the baselines
@@ -230,7 +231,7 @@ namespace prepare {
 
 void prepareProducer(Preparation &p, const Request &request, worker::Outputs &outputs) {
   unsigned threads = request.threads;
-  readIntake(p, request);
+  readIntake(p, request, outputs.root());
   {
     worker::Step step("verify-sources");
     verifySources(p, threads);
@@ -250,10 +251,11 @@ void prepareProducer(Preparation &p, const Request &request, worker::Outputs &ou
   p.family->aliases(); // read once here: the jobs below share the family
   worker::running();
   // Three jobs that share nothing but the read-only family: the plan, the source baselines, the source audit.
-  parallel(request.baselines ? 3 : 1, threads, [&](size_t job) {
+  size_t jobs = !request.baselines ? 1 : (request.writeBaselines ? 3 : 2);
+  parallel(jobs, threads, [&](size_t job) {
     if (job == 0) {
       planProviders(p, request.baselines, outputs);
-    } else if (job == 1) {
+    } else if (request.writeBaselines && job == 1) {
       worker::Step step("source-baselines");
       sourceMetadata(*p.family, outputs, p.named, std::max(1u, threads - 1));
     } else {

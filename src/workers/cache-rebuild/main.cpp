@@ -252,15 +252,7 @@ int runSession() {
 
 } // namespace
 
-int main(int argc, char **argv) {
-  if (argc == 1)
-    return hao_begin("cache-rebuild", "1") ? runOperation(false) : HAO_EXIT_STOP;
-  if (argc != 2 || std::string_view(argv[1]) != "--session") {
-    std::fprintf(stderr, "usage: cache-rebuild [--session]\n");
-    return 2;
-  }
-  cache::RunInputs inputs;
-  int result = runSession();
+void printInputStats(const cache::RunInputs &inputs) {
   auto s = inputs.stats();
   std::fprintf(stderr, "cache-rebuild input stats {\"opens\":%" PRIu64 ",\"openHits\":%" PRIu64
                ",\"wholeHashes\":%" PRIu64 ",\"wholeBytes\":%" PRIu64 ",\"hashHits\":%" PRIu64
@@ -269,5 +261,21 @@ int main(int argc, char **argv) {
                ",\"programFirstOpens\":%" PRIu64 ",\"programOpenHits\":%" PRIu64 "}\n",
                s.opens, s.openHits, s.wholeHashes, s.wholeBytes, s.hashHits, s.freshHashes, s.freshBytes,
                s.sourceHashes, s.sourceBytes, s.sourceHashHits, s.programOpens, s.programFirstOpens, s.programOpenHits);
+}
+
+int main(int argc, char **argv) {
+  if (argc == 1) {
+    cache::RunInputs inputs;
+    int result = hao_begin("cache-rebuild", "1") ? runOperation(false) : HAO_EXIT_STOP;
+    printInputStats(inputs);
+    return result;
+  }
+  if (argc != 2 || std::string_view(argv[1]) != "--session") {
+    std::fprintf(stderr, "usage: cache-rebuild [--session]\n");
+    return 2;
+  }
+  cache::RunInputs inputs;
+  int result = runSession();
+  printInputStats(inputs);
   return result;
 }

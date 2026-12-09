@@ -387,14 +387,15 @@ void checkSmallMethodTypes(const Family &candidate, uint64_t selectorBase, uint6
 
 cache::Written writeMetadataSubcache(const std::string &metaPath, const Family &family, const MetadataLayout &layout,
                                      const std::vector<Blob> &blobs, const std::vector<NewPointer> &fields,
-                                     unsigned threads) {
+                                     unsigned threads, const std::vector<emit::Record> *overrideRecords) {
   const auto &rows = layout.mappings;
   uint64_t limit = add(rows[2].fileOffset, rows[2].size);
   std::string identifier = cache::inspectSignature(family.main().bytes(), false).identifier;
   uint64_t sigSize = cache::signatureGeometry(limit, identifier).size;
 
   // Header + mappings + slide mappings + non-compact image lists in Mapping 0.
-  auto records = imageRecordsFromFamily(family);
+  auto ownedRecords = overrideRecords ? std::vector<emit::Record>{} : imageRecordsFromFamily(family);
+  const auto &records = overrideRecords ? *overrideRecords : ownedRecords;
   uint32_t header = family.main().headerSize;
   uint32_t slideTable = header + 32 * 3;
   uint32_t imagesOff = slideTable + 56 * 3;
