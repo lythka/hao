@@ -1,6 +1,7 @@
 #include "repair.h"
 #include "passes.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/AsmParser/Parser.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/Constants.h"
@@ -9,6 +10,7 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/Support/MemoryBufferRef.h"
 #include "llvm/Support/SHA256.h"
+#include "llvm/Support/SourceMgr.h"
 #include <map>
 #include <regex>
 #include <stdexcept>
@@ -44,8 +46,8 @@ std::vector<CallInst *> calls(Function &f) {
   }
   return result;
 }
-void replaceCall(CallInst &old, Function &target, ArrayRef<Value *> args,
-                 AttributeList attrs) {
+CallInst *replaceCall(CallInst &old, Function &target, ArrayRef<Value *> args,
+                      AttributeList attrs) {
   auto *c = CallInst::Create(target.getFunctionType(), &target, args, "", &old);
   c->setCallingConv(old.getCallingConv());
   c->setAttributes(attrs);
@@ -55,6 +57,7 @@ void replaceCall(CallInst &old, Function &target, ArrayRef<Value *> args,
   c->takeName(&old);
   old.replaceAllUsesWith(c);
   old.eraseFromParent();
+  return c;
 }
 void dropParameters(Function &old, const Indices &drop) {
   auto sites = calls(old);
@@ -171,6 +174,35 @@ static void checkEntries(const Module &m, const std::vector<Entry> &entries) {
   }
 }
 
+// Metal files a compiled shader under a hash of its function's bitcode. The
+// bitcode writer numbers types, constants, metadata and attributes in the
+// order the module met them in memory, so the same code built by different
+// steps has different bytes. Printing the module and parsing the text leaves
+// only what LLVM's assembly says. Writing that with the use-list order kept,
+// as llvm-as does, gives the bytes the shader caches in use were keyed by.
+// The parsed module needs a context of its own: in the first one its named
+// types would meet themselves and be renamed.
+static std::unique_ptr<Module> reparsed(std::unique_ptr<Module> m,
+                                        LLVMContext &ctx) {
+  std::string ir;
+  raw_string_ostream printer(ir);
+  m->print(printer, nullptr);
+  printer.flush();
+  const std::string id = m->getModuleIdentifier(),
+                    source = m->getSourceFileName();
+  m.reset();
+  SMDiagnostic problem;
+  auto parsed = parseAssembly(MemoryBufferRef(ir, id), problem, ctx);
+  if (!parsed) {
+    problem.print("shader-repair", errs());
+    throw InputError("unsupported-air", "repaired module is not assembly");
+  }
+  // The assembly has no line for an empty source name, and the parser would
+  // put the buffer's name there.
+  parsed->setSourceFileName(source);
+  return parsed;
+}
+
 Bytes repair(View bitcode, const std::vector<Entry> &entries,
              const std::string &profile) {
   LLVMContext ctx;
@@ -190,12 +222,12 @@ Bytes repair(View bitcode, const std::vector<Entry> &entries,
   if (profile != "legacy-sync") {
     for (auto &f : make_early_inc_range(m))
       changed |= sampler(f);
-    for (auto &f : make_early_inc_range(m))
-      changed |= textureWidth(f);
+    changed |= textureWidth(m);
     changed |= validity(m);
+    Names names(m);
     for (auto &f : m)
       if (!f.isDeclaration())
-        changed |= halfVector(f);
+        changed |= halfVector(f, names);
     changed |= storage(m);
   }
   if (profile != "hello")
@@ -226,9 +258,14 @@ Bytes repair(View bitcode, const std::vector<Entry> &entries,
   checkEntries(m, entries);
   check(exports(m) == originalExports, "public shader ABI changed");
   check(!verifyModule(m, &errs()), "invalid repaired module");
+  LLVMContext fresh;
+  fresh.setOpaquePointers(false);
+  auto final = reparsed(std::move(*result), fresh);
+  checkEntries(*final, entries);
+  check(!verifyModule(*final, &errs()), "invalid repaired module");
   SmallVector<char, 0> out;
   raw_svector_ostream stream(out);
-  WriteBitcodeToFile(m, stream);
+  WriteBitcodeToFile(*final, stream, /*ShouldPreserveUseListOrder=*/true);
   return Bytes(out.begin(), out.end());
 }
 } // namespace shader

@@ -56,7 +56,7 @@ static std::vector<LoadInst *> privateLoads(Module &m, bool scalar = false) {
       loads, [&](auto *ld) { return !dynamic.count(ld->getPointerOperand()); });
   return loads;
 }
-static bool constantTable(LoadInst &ld) {
+static bool constantTable(LoadInst &ld, Names &names) {
   auto *g = dyn_cast<GetElementPtrInst>(ld.getPointerOperand());
   auto *root = g ? dyn_cast<AllocaInst>(g->getPointerOperand()) : nullptr;
   auto *arr = root ? dyn_cast<ArrayType>(root->getAllocatedType()) : nullptr;
@@ -99,10 +99,15 @@ static bool constantTable(LoadInst &ld) {
   if (llvm::is_contained(init, nullptr))
     return false;
   IRBuilder<NoFolder> b(&ld);
+  Function &f = *ld.getFunction();
+  names.read(f);
+  const std::string own = "compat.half2." + names.of(&ld);
   Value *v = init.back(), *index = g->getOperand(2);
   for (size_t k = init.size() - 1; k--;) {
-    auto *test = b.CreateICmpEQ(index, ConstantInt::get(index->getType(), k));
-    v = b.CreateSelect(test, init[k], v);
+    auto *test = b.CreateICmpEQ(index, ConstantInt::get(index->getType(), k),
+                                unused(f, own + ".is" + Twine(k)));
+    v = b.CreateSelect(test, init[k], v,
+                       k ? unused(f, own + ".v" + Twine(k)) : std::string());
   }
   if (init.size() == 1)
     v = b.CreateSelect(b.getTrue(), v, v);
@@ -119,7 +124,18 @@ static Type *widenStorage(Type *ty) {
       return ArrayType::get(elem, arr->getNumElements());
   return nullptr;
 }
-static bool wideRoot(AllocaInst &root) {
+// A store has no name of its own: its values are named after its line.
+struct Listing {
+  Names names;
+  std::map<Function *, std::map<const Instruction *, unsigned>> lines;
+  explicit Listing(Module &m) : names(m) {}
+  void read(Function &f) {
+    names.read(f);
+    if (!lines.count(&f))
+      lines[&f] = shader::lines(f);
+  }
+};
+static bool wideRoot(AllocaInst &root, Listing &listing) {
   Type *oldTy = root.getAllocatedType();
   auto *record = dyn_cast<StructType>(oldTy);
   if (record && (record->isPacked() || record->getNumElements() != 1))
@@ -185,6 +201,8 @@ static bool wideRoot(AllocaInst &root) {
     }
   if (!hasLoad)
     return false;
+  Function &f = *root.getFunction();
+  listing.read(f);
   IRBuilder<NoFolder> b(&root);
   auto *newRoot = b.CreateAlloca(newTy);
   newRoot->setAlignment(root.getAlign());
@@ -209,13 +227,20 @@ static bool wideRoot(AllocaInst &root) {
       v->takeName(c);
       map[c] = v;
     } else if (auto *l = dyn_cast<LoadInst>(ins)) {
-      auto *wide = b.CreateAlignedLoad(i32v, map.at(l->getPointerOperand()),
-                                       l->getAlign(), true);
-      auto *v = b.CreateBitCast(b.CreateTrunc(wide, i16v), l->getType());
+      const std::string own = "compat.wide." + listing.names.of(l);
+      auto *wide =
+          b.CreateAlignedLoad(i32v, map.at(l->getPointerOperand()),
+                              l->getAlign(), true, unused(f, own + ".bits"));
+      auto *v = b.CreateBitCast(
+          b.CreateTrunc(wide, i16v, unused(f, own + ".half")), l->getType());
       v->takeName(l);
       l->replaceAllUsesWith(v);
     } else if (auto *s = dyn_cast<StoreInst>(ins)) {
-      auto *v = b.CreateZExt(b.CreateBitCast(s->getValueOperand(), i16v), i32v);
+      const std::string own =
+          ("compat.wide.store." + Twine(listing.lines.at(&f).at(s))).str();
+      auto *bits =
+          b.CreateBitCast(s->getValueOperand(), i16v, unused(f, own + ".bits"));
+      auto *v = b.CreateZExt(bits, i32v, unused(f, own + ".wide"));
       b.CreateAlignedStore(v, map.at(s->getPointerOperand()), s->getAlign(),
                            s->isVolatile());
     } else {
@@ -237,10 +262,12 @@ static bool wideRoot(AllocaInst &root) {
   return true;
 }
 static void privateStorage(Module &m) {
+  Names names(m);
   for (auto *ld : privateLoads(m))
-    constantTable(*ld);
+    constantTable(*ld, names);
   if (privateLoads(m).empty())
     return;
+  Listing listing(m);
   std::set<Function *> changed;
   std::vector<AllocaInst *> roots;
   for (auto &f : m)
@@ -250,7 +277,7 @@ static void privateStorage(Module &m) {
           roots.push_back(a);
   for (auto *a : roots) {
     auto *f = a->getFunction();
-    if (wideRoot(*a))
+    if (wideRoot(*a, listing))
       changed.insert(f);
   }
   relax(m, changed);

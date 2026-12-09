@@ -124,20 +124,31 @@ static Axes vectorChoices(Value *v, bool tables, std::set<Value *> &active) {
   active.erase(v);
   return axes;
 }
+static bool sampled(Function &f) {
+  auto name = f.getName();
+  return (name.startswith("air.sample_texture_2d_array.") ||
+          name.startswith("air.sample_texture_2d.")) &&
+         (name.endswith(".v4f16") || name.endswith(".v4f32"));
+}
 bool sampleOffsets(Module &m, bool tables) {
   bool changed = false;
-  for (auto &f : m) {
-    auto name = f.getName();
-    bool array = name.startswith("air.sample_texture_2d_array.");
-    if (!(array || name.startswith("air.sample_texture_2d.")) ||
-        !(name.endswith(".v4f16") || name.endswith(".v4f32")))
+  for (auto &f : m)
+    if (sampled(f))
+      calls(f);
+  // The rewritten calls are counted in the assembly's order.
+  unsigned count = 0;
+  for (auto &callee : callsInOrder(m)) {
+    Function &f = *callee.first;
+    if (!sampled(f))
       continue;
-    unsigned slot = array ? 5 : 4;
-    for (auto *c : calls(f)) {
+    auto name = f.getName();
+    unsigned slot = name.startswith("air.sample_texture_2d_array.") ? 5 : 4;
+    for (auto *c : callee.second) {
       check(c->arg_size() > slot, "missing sample offset");
       auto *off = c->getArgOperand(slot);
       if (isa<Constant>(off))
         continue;
+      const std::string own = ("offset" + Twine(count++) + ".").str();
       IRBuilder<NoFolder> b(c);
       check(off->getType() == FixedVectorType::get(b.getInt32Ty(), 2),
             "unknown sample offset type");
@@ -152,30 +163,35 @@ bool sampleOffsets(Module &m, bool tables) {
       check(!axes[0].empty() && !axes[1].empty() &&
                 axes[0].size() * axes[1].size() <= (tables ? 9 : 4),
             "unproven offset combinations");
-      auto *x = b.CreateExtractElement(off, b.getInt32(0));
-      auto *y = b.CreateExtractElement(off, b.getInt32(1));
+      auto *x = named(b.CreateExtractElement(off, b.getInt32(0)), own + "x");
+      auto *y = named(b.CreateExtractElement(off, b.getInt32(1)), own + "y");
       Value *pixel = nullptr, *status = nullptr;
+      unsigned j = 0;
       for (int64_t a : axes[0])
         for (int64_t d : axes[1]) {
+          const std::string n = std::to_string(j++);
           check(a >= -8 && a <= 7 && d >= -8 && d <= 7,
                 "offset outside sampler range");
           auto *sample = cast<CallInst>(c->clone());
           sample->insertBefore(c);
           sample->setArgOperand(
               slot, ConstantVector::get({b.getInt32(a), b.getInt32(d)}));
-          auto *p = b.CreateExtractValue(sample, 0),
-               *s = b.CreateExtractValue(sample, 1);
+          named(sample, own + "r" + n);
+          auto *p = named(b.CreateExtractValue(sample, 0), own + "p" + n),
+               *s = named(b.CreateExtractValue(sample, 1), own + "s" + n);
           if (pixel) {
-            auto *cx = b.CreateICmpEQ(x, b.getInt32(a));
-            auto *cy = b.CreateICmpEQ(y, b.getInt32(d));
-            auto *match = b.CreateAnd(cx, cy);
-            p = b.CreateSelect(match, p, pixel);
-            s = b.CreateSelect(match, s, status);
+            auto *cx = named(b.CreateICmpEQ(x, b.getInt32(a)), own + "cx" + n);
+            auto *cy = named(b.CreateICmpEQ(y, b.getInt32(d)), own + "cy" + n);
+            auto *match = named(b.CreateAnd(cx, cy), own + "c" + n);
+            p = named(b.CreateSelect(match, p, pixel), own + "selp" + n);
+            s = named(b.CreateSelect(match, s, status), own + "sels" + n);
           }
           pixel = p;
           status = s;
         }
-      auto *v = b.CreateInsertValue(UndefValue::get(c->getType()), pixel, 0);
+      auto *v =
+          named(b.CreateInsertValue(UndefValue::get(c->getType()), pixel, 0),
+                own + "result");
       v = b.CreateInsertValue(v, status, 1);
       v->takeName(c);
       c->replaceAllUsesWith(v);
