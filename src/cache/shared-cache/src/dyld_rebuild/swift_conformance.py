@@ -54,17 +54,29 @@ def writer(directory):
     return compile_adapter(directory, 'swift-conformance-writer', [ROOT/'tools/swift-conformance-writer.cpp'])
 
 
-def emit(binary, directory, kind, rows, read_name):
+def emit(binary, directory, kind, rows, read_name, *, worker=None):
     directory = Path(directory)
-    rows, names = canonical_rows(kind, rows, read_name)
-    data = bytearray(struct.pack('<III', 0x31435753, KINDS.index(kind), len(rows)))
-    for a, b, raw in rows:
-        data += struct.pack('<QQQ', a, b, raw)
-        if kind == 'foreign':
-            data += names[a]
     source, destination = directory/(kind+'.input'), directory/(kind+'.bin')
     require(not source.exists() and not destination.exists(), 'conformance output must be fresh')
-    source.write_bytes(data)
+    if worker:
+        from .native_swift_rows import canonical_input, canonical_words
+        require(kind in KINDS, 'unknown conformance table kind')
+        count = canonical_input(worker, KINDS.index(kind), rows, read_name, source)
+        expected = canonical_words(source, KINDS.index(kind), count)
+    else:
+        rows, names = canonical_rows(kind, rows, read_name)
+        count, expected = len(rows), iter(rows)
+        data = bytearray(struct.pack('<III', 0x31435753, KINDS.index(kind), len(rows)))
+        for a, b, raw in rows:
+            data += struct.pack('<QQQ', a, b, raw)
+            if kind == 'foreign':
+                data += names[a]
+        source.write_bytes(data)
+    return emit_input(binary, source, destination, kind, count, expected)
+
+
+def emit_input(binary, source, destination, kind, count, expected):
+    require(not destination.exists(), 'conformance output must be fresh')
     result = subprocess.run([str(binary), str(source), str(destination)], capture_output=True, text=True, timeout=300)
     require(result.returncode == 0, 'Apple conformance writer refused: ' + result.stderr)
     blob = destination.read_bytes()
@@ -73,9 +85,11 @@ def emit(binary, directory, kind, rows, read_name):
         return blob[address:address+size]
     table = read_table(read, 0, kind)
     require(len(table.data) == len(blob), 'trailing conformance output')
-    require([(a, b, raw & ~1) for _, a, b, raw in table.rows] == rows, 'conformance roundtrip differs')
+    require(len(table.rows) == count and
+            all((a, b, raw & ~1) == want for (_, a, b, raw), want in zip(table.rows, expected, strict=True)),
+            'conformance roundtrip differs')
     stats = json.loads(result.stdout)
-    require(stats == dict(keys=len(table.groups), values=len(rows), bytes=len(blob), misses_checked=len(table.groups)),
+    require(stats == dict(keys=len(table.groups), values=count, bytes=len(blob), misses_checked=len(table.groups)),
             'Apple conformance oracle counts differ')
     return blob, stats
 
@@ -103,10 +117,8 @@ def foreign_identity(read_string, read, address, import_info):
     return start, bytes(read(start, end-start))
 
 
-def collect(family):
-    """Read all __TEXT,__swift5_proto entries, resolving weak and indirect references."""
-    base, _ = swift_roots(family)
-    reader = FamilyReader(family)
+def objc_context(family, base):
+    """Return final image owner indexes and the class table used by both scanners."""
     _, _, header = objc_header(family)
     ro = base + header[2]
     count, stride = struct.unpack('<II', family.read(ro, 8))
@@ -119,6 +131,14 @@ def collect(family):
         owners[mh] = index
     require(set(owners) <= {mh for _, mh in family.images}, 'ObjC owner not in final image list')
     classes = objc_table(family.read, lambda a: family_string(family, a), base+header[5], 'class', base)
+    return owners, classes
+
+
+def collect(family):
+    """Read all __TEXT,__swift5_proto entries, resolving weak and indirect references."""
+    base, _ = swift_roots(family)
+    reader = FamilyReader(family)
+    owners, classes = objc_context(family, base)
     by_name = {entry.name: [a for a, _ in entry.objects] for entry in classes.entries}
     rows = {kind: [] for kind in KINDS}
     canonical = {}
@@ -176,7 +196,7 @@ def collect(family):
     return rows, dict(stats)
 
 
-def regenerate(manifest, output, binary=None):
+def regenerate(manifest, output, binary=None, *, worker=None):
     """Fresh, signed family stage before loader generation; refuse table growth.
 
     Existing table extents are the reservations. This preserves every VM address
@@ -203,14 +223,27 @@ def regenerate(manifest, output, binary=None):
         tables = output/'tables'; tables.mkdir()
         binary = binary or writer(output/'writer')
         base, roots = swift_roots(family)
-        rows, scan = collect(family)
+        if worker:
+            from .native_swift_rows import scan_inputs, canonical_words
+            owners, classes = objc_context(family, base)
+            counts, scan = scan_inputs(worker, family, pins, owners, classes, tables, KINDS)
+        else:
+            rows, scan = collect(family)
         edits, reports = {}, {}
         extents = []
         reader = FamilyReader(family)
         for kind in KINDS:
             old = read_table(family.read, base+roots[kind], kind)
             extents.append((old.address, old.address+len(old.data)))
-            blob, stats = emit(binary, tables, kind, rows[kind], lambda a,n: family.read(base+a,n))
+            if worker:
+                source = tables/(kind+'.input')
+                words = canonical_words(source, KINDS.index(kind), counts[kind])
+                blob, stats = emit_input(binary, source, tables/(kind+'.bin'), kind, counts[kind], words)
+                # collect records the first foreign name offset, so canonicalization only sorts those rows.
+                after = Counter(canonical_words(source, KINDS.index(kind), counts[kind]))
+            else:
+                blob, stats = emit(binary, tables, kind, rows[kind], lambda a,n: family.read(base+a,n))
+                after = Counter(rows[kind])
             require(len(blob) <= len(old.data), 'regenerated '+kind+' table exceeds original reservation')
             replacement = blob + bytes(len(old.data)-len(blob))
             file, at = family.locate(old.address, len(old.data))
@@ -222,7 +255,6 @@ def regenerate(manifest, output, binary=None):
             if replacement != old.data:
                 edits.setdefault(file.path.name, []).append((at, replacement))
             before = Counter((a,b,raw & ~1) for _,a,b,raw in old.rows)
-            after = Counter(rows[kind])
             reports[kind] = dict(stats, address=old.address, original_bytes=len(old.data),
                                  added=sum((after-before).values()), removed=sum((before-after).values()),
                                  sha256=hashlib.sha256(blob).hexdigest())

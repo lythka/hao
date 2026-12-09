@@ -63,7 +63,7 @@ class IntakeTests(unittest.TestCase):
     def run_worker(self, **options):
         req = dict(os=str(self.os), system=str(self.system), out=str(self.out),
                    build='26B131', selection=str(self.selection))
-        if options.get('operation') == 'source-audit':
+        if options.get('operation'):
             req = {'out': str(self.out)}
         req.update(options)
         with subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" >&2', 'worker', WORKER],
@@ -74,6 +74,84 @@ class IntakeTests(unittest.TestCase):
             code = proc.wait(timeout=10)
             self.assertEqual(events[0]['worker'], 'cache-rebuild')
             return code, events[-1]
+
+    def start_session(self):
+        return subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" --session >&2', 'worker', WORKER],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def send_request(self, proc, **request):
+        proc.stdin.write(json.dumps(request).encode() + b'\n')
+        proc.stdin.flush()
+        self.assertEqual(json.loads(proc.stdout.readline())['worker'], 'cache-rebuild')
+
+    def test_session_dispatches_sequential_requests(self):
+        second = self.root / 'second'
+        second.mkdir()
+        requests = [(self.out, dict(operation='read-cache', threads=16, os=str(self.os),
+                                    system=str(self.system), build='26B131', selection=str(self.selection))),
+                    (second, dict(operation='verify', family=str(self.members)))]
+        with self.start_session() as proc:
+            for out, request in requests:
+                self.send_request(proc, out=str(out), **request)
+                progress = []
+                for line in proc.stdout:
+                    event = json.loads(line)
+                    self.assertNotIn('stop', event)
+                    if 'result' in event:
+                        files = event['result']['files']
+                        break
+                    if 'at' in event:
+                        progress.append(event)
+                else:
+                    self.fail('worker exited before the result')
+                self.assertTrue(any(e['at'] == request['operation'] for e in progress))
+                self.assertEqual({r['path'] for r in files}, {p.name for p in out.iterdir()})
+                for record in files:
+                    self.assertEqual(record['sha256'], hashlib.sha256((out / record['path']).read_bytes()).hexdigest())
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=10), 0)
+        self.assertTrue((self.out / 'capture-manifest.json').is_file())
+        self.assertTrue((second / 'family.json').is_file())
+
+    def test_session_stops_an_active_request(self):
+        capture = self.root / 'paths.json'
+        capture.write_text(json.dumps({str(i): str(self.provider) for i in range(8192)}))
+        with self.start_session() as proc:
+            self.send_request(proc, operation='program-dependencies', out=str(self.out),
+                              capture=str(capture), **{'capture-sha256': hashlib.sha256(capture.read_bytes()).hexdigest()})
+            for line in proc.stdout:
+                if json.loads(line).get('at') == 'program-inputs':
+                    break
+            else:
+                self.fail('worker exited before entering the phase')
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=10), 1)
+            self.assertEqual([json.loads(line) for line in proc.stdout][-1]['stop']['code'], 'stopped')
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_finished_family_inventory(self):
+        code, result = self.run_worker(operation='verify', family=str(self.members))
+        self.assertEqual(code, 0, result)
+        got = json.loads((self.out / 'family.json').read_bytes())
+        self.assertEqual(got['cache_uuid'], '00010203-0405-0607-0809-0a0b0c0d0e0f')
+        self.assertEqual(got['files'], {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                       for p in self.members.iterdir()})
+
+    def test_finished_family_rejects_symlink(self):
+        (self.members / (BASE + '.alias')).symlink_to(self.members / BASE)
+        code, _ = self.run_worker(operation='verify', family=str(self.members))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_member_copy_preserves_existing_destination(self):
+        for suffix in ('.atlas', '.map'):
+            (self.members / (BASE + suffix)).unlink()
+        collision = self.out / (BASE + '.01')
+        collision.write_bytes(b'preexisting')
+        code, _ = self.run_worker(operation='write-family', family=str(self.members))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(list(self.out.iterdir()), [collision])
+        self.assertEqual(collision.read_bytes(), b'preexisting')
 
     def test_source_audit_checks_each_page(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'cache/shared-cache/src'))
@@ -104,6 +182,84 @@ class IntakeTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual(terminal['stop']['facts']['reason'], 'audit-page-hash')
         self.assertFalse(doc.exists())
+
+    def test_objc_name_pool_locations(self):
+        def put(name, data):
+            path = self.root / name
+            path.write_text(json.dumps(data))
+            return str(path)
+
+        layout = {key: dict(address=address, reserve=8) for key, address in
+                  [('selector_names', 1024), ('class_names', 2048), ('protocol_names', 4096)]}
+        args = dict(operation='objc-names', allocation=put('layout', layout),
+                    missing=put('missing', dict(selectors=['b', 'a'], classes=[], protocols=[])),
+                    methods=put('methods', ['c', 'b']))
+        code, terminal = self.run_worker(**args)
+        self.assertEqual(code, 0, terminal)
+        self.assertEqual((self.out / 'selectors.bin').read_bytes(), b'a\0b\0c\0')
+        self.assertEqual(json.loads((self.out / 'method-offsets.json').read_bytes()), {'b': 1026, 'c': 1028})
+        self.assertEqual(json.loads((self.out / 'names.json').read_bytes())['selectors'], {'a': 1024, 'b': 1026})
+        for path in self.out.iterdir():
+            path.unlink()
+        layout['selector_names']['reserve'] = 5
+        put('layout', layout)
+        code, terminal = self.run_worker(**args)
+        self.assertEqual((code, terminal['stop']['facts']['reason']), (1, 'objc-name-overflow'))
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_objc_package_rejects_mismatched_allocation(self):
+        for key in ('tables', 'headers', 'names'):
+            (self.root / key).mkdir()
+        for name, doc in [('tables/report.json', {'allocation': {'sha256': 'different'}}),
+                          ('headers/report.json', {}), ('names/names.json', {}), ('provider', {}), ('layout', {})]:
+            (self.root / name).write_text(json.dumps(doc))
+        code, terminal = self.run_worker(operation='objc-package', tables=str(self.root/'tables'),
+                                        headers=str(self.root/'headers'), names=str(self.root/'names'),
+                                        provider=str(self.root/'provider'), allocation=str(self.root/'layout'))
+        self.assertEqual((code, terminal['stop']['facts']['reason']), (1, 'objc-package-allocation'))
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_objc_table_key_and_empty_buckets(self):
+        fixture = self.root / 'selector.input'
+        fixture.write_bytes(struct.pack('<4sIIIQQQQII', b'OTW1', 1, 1, 0, 0x1100, 0x1000, 0x800, 8192, 0, 1) + b'a\0')
+        table = self.root / 'selector.bin'
+        data = bytearray(1056 + 1 + 2 + 8)
+        struct.pack_into('<5I', data, 0, 0, 2, 1, 63, 0)
+        data[1057] = 33
+        struct.pack_into('<i', data, 1059, 0x100)
+        table.write_bytes(data)
+        args = dict(operation='objc-table-check', fixture=str(fixture), table=str(table))
+        code, terminal = self.run_worker(**args)
+        self.assertEqual(code, 0, terminal)
+        receipt = self.out / 'table-check.json'
+        self.assertEqual(json.loads(receipt.read_bytes())['sha256'], hashlib.sha256(data).hexdigest())
+        receipt.unlink()
+        data[1058] = 33
+        table.write_bytes(data)
+        self.assertEqual(self.run_worker(**args)[1]['stop']['facts']['reason'], 'objc-table-empty-bucket')
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_objc_header_requires_distinct_final_loader(self):
+        path = self.root / 'rows.json'
+        row = dict(mh=0x800, pbl=0x1018, version=0, flags=8)
+        record = dict(bootstrap=False, addresses=dict(ro=0x1000,rw=0x1100,imageinfo=0x2000), rows=[row])
+        path.write_text(json.dumps(record))
+        args = dict(operation='objc-headers', input=str(path))
+        self.assertEqual(self.run_worker(**args)[1]['stop']['facts']['reason'], 'objc-header-loader-alias')
+        row['pbl'] = 0x200
+        path.write_text(json.dumps(record))
+        self.assertEqual(self.run_worker(**args)[0], 0)
+        self.assertEqual((self.out/'ro.bin').read_bytes(), struct.pack('<II3q', 1,24,0x800-0x1008,0x2000-0x1010,0x200-0x1018))
+        self.assertEqual((self.out/'imageinfo.bin').read_bytes(), struct.pack('<II',0,8))
+
+    def test_source_objc_requires_the_pinned_capture(self):
+        path = self.root/'capture.json'
+        path.write_text('{"schema":2}')
+        for digest, reason in [('0'*64, 'objc-source-capture'),
+                               (hashlib.sha256(path.read_bytes()).hexdigest(), 'objc-source-schema')]:
+            code, terminal = self.run_worker(operation='objc-source', capture=str(path), **{'capture-sha256':digest})
+            self.assertEqual((code, terminal['stop']['facts']['reason']), (1, reason))
+            self.assertFalse(list(self.out.iterdir()))
 
     def test_native_pins_and_distinct_views(self):
         code, event = self.run_worker()

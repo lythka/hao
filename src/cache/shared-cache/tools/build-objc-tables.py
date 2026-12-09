@@ -67,33 +67,55 @@ def read_original(c):
     return base,opts,fields,tables,rows,order
 
 
+def original_inputs(args, family, work, *, with_tables, with_swift=False):
+    worker = getattr(args, 'objc_worker', None)
+    if worker and getattr(args, 'source_manifest', None):
+        from dyld_rebuild.native_source_objc import read_original as native_original
+        return native_original(worker, family, args.source_manifest, args.source_manifest_sha256,
+                               work, with_tables=with_tables, with_swift=with_swift)
+    original = read_original(family)
+    return (original, None) if with_swift else original
+
+
 def writer(out):
     spec=importlib.util.spec_from_file_location('objc_writer_build',ROOT/'tools/objc-table-writers/build.py')
     m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
     return m.build(out/'writer')
 
 
-def emit_table(binary,out,name,entries,kind,base,address,reserve,order=None):
+def emit_table(binary,out,name,entries,kind,base,address,reserve,order=None,worker=None):
     fixture=writer_fixture(entries,kind,base,address,reserve,order)
     input_path=out/(name+'.input');output_path=out/(name+'.bin')
     input_path.write_bytes(fixture)
     command=[str(binary),str(input_path),str(output_path)]
     p=subprocess.run(command,capture_output=True,text=True)
     require(p.returncode==0,'Apple writer refused: '+p.stderr)
-    data=output_path.read_bytes();keymap={e.address:e.name for e in entries}
-    def read(a,n):
-        require(address<=a and a+n<=address+len(data),'emitted table read outside blob')
-        return data[a-address:a-address+n]
-    parsed=read_table(read,keymap.__getitem__,address,kind,base)
-    expected={e.name:(e.address,e.objects) for e in entries}
-    actual={e.name:(e.address,e.objects) for e in parsed.entries}
-    require(expected==actual,'independent ObjC table roundtrip differs')
-    return dict(file=output_path.name,address=hex(address),bytes=len(data),sha256=sha(output_path),
-                input_sha256=sha(input_path),source_lookup=json.loads(p.stdout),
+    data=output_path.read_bytes()
+    input_hash=hashlib.sha256(fixture).hexdigest()
+    output_hash=hashlib.sha256(data).hexdigest()
+    if worker:
+        from dyld_rebuild.native_intake import check_native_table
+        result=check_native_table(worker,input_path,output_path)
+        require(result==dict(input_sha256=input_hash,sha256=output_hash,names=len(entries),
+                             values=sum(len(e.objects) for e in entries)),'native table verification differs')
+    else:
+        keymap={e.address:e.name for e in entries}
+        def read(a,n):
+            require(address<=a and a+n<=address+len(data),'emitted table read outside blob')
+            return data[a-address:a-address+n]
+        parsed=read_table(read,keymap.__getitem__,address,kind,base)
+        expected={e.name:(e.address,e.objects) for e in entries}
+        actual={e.name:(e.address,e.objects) for e in parsed.entries}
+        require(expected==actual,'independent ObjC table roundtrip differs')
+    return dict(file=output_path.name,address=hex(address),bytes=len(data),sha256=output_hash,
+                input_sha256=input_hash,source_lookup=json.loads(p.stdout),
                 independent_roundtrip=True,command=command),data
 
 
-def candidate_order(path,subcache_count,image_count):
+def candidate_order(path,subcache_count,image_count,*,worker=None,work=None):
+    if worker:
+        from dyld_rebuild.native_intake import native_candidate_order
+        return native_candidate_order(worker,path,subcache_count,image_count,work)
     c=CandidateFamily(path,image_count=image_count,subcache_count=subcache_count)
     identities=[]
     try:
@@ -156,10 +178,11 @@ def oracle(args):
 def tables(args):
     out=fresh(args.output_dir);recipe=json.loads(args.metadata_plan.read_text());allocation=json.loads(args.allocation.read_text())
     require(recipe['schema']==allocation['schema']==1,'unknown ObjC input schema')
-    identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images']);final_order=[p for _,p,_ in identities]
+    identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images'],
+                                                  worker=getattr(args,'objc_worker',None),work=out);final_order=[p for _,p,_ in identities]
     c,pins=source_family(args)
     try:
-        base,opts,fields,original,headerrows,order=read_original(c)
+        base,opts,fields,original,headerrows,order=original_inputs(args,c,out,with_tables=True)
         replacement=set(recipe['replaced_images'])
         # Replaced images with no ObjC header in the final family (26B131: OCLP's IO80211 shim).
         dropped=(replacement&set(order))-set(final_order)
@@ -181,7 +204,7 @@ def tables(args):
                 # Replaced images without ObjC (26B131: libsystem_kernel/platform/pthread) own no table objects.
                 entries,object_order=rewrite_objects(table,order,final_order,replacement&set(order),additions)
             a=allocation[kind]
-            record,data=emit_table(binary,out,kind,entries,kind,base,number(a['address']),number(a['reserve']),object_order)
+            record,data=emit_table(binary,out,kind,entries,kind,base,number(a['address']),number(a['reserve']),object_order,worker=getattr(args,'objc_worker',None))
             record['original_bytes']=len(table.data);record['names']=len(entries);record['values']=sum(len(e.objects) for e in entries)
             results[kind]=record
         from dyld_rebuild.swift_refs import image_index_map
@@ -223,9 +246,11 @@ def headers(args):
     out=fresh(args.output_dir);recipe=json.loads(args.metadata_plan.read_text());allocation=json.loads(args.allocation.read_text())
     bootstrap_only=args.mode=='bootstrap'
     require(recipe['schema']==allocation['schema']==1,'unknown ObjC input schema')
-    identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images']);c,pins=source_family(args)
+    identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images'],
+                                                  worker=getattr(args,'objc_worker',None),work=out);c,pins=source_family(args)
     try:
-        base,opts,fields,original,headerrows,order=read_original(c)
+        original,owners=original_inputs(args,c,out,with_tables=False,with_swift=True)
+        base,opts,fields,_,headerrows,order=original
         require(set(recipe['replaced_images'])=={path for path,mh in c.images if final_images.get(path)!=mh},
                 'header replacement image set differs from actual MH replacements')
         final_order=[p for _,p,_ in identities]
@@ -251,7 +276,11 @@ def headers(args):
         require(set(final_order)<=infos.keys() and set(final_order)<=pbl.keys(),'missing final imageinfo/PBL identity')
         rows=[(mh,infos[p],number(pbl[p])) for mh,p,_ in identities]
         addresses={k:number(allocation[k]['address']) for k in ('ro','rw','imageinfo')}
-        blobs=emit_header_info(rows,addresses['ro'],addresses['rw'],addresses['imageinfo'],bootstrap_only=bootstrap_only)
+        if getattr(args,'objc_worker',None):
+            from dyld_rebuild.native_intake import native_headers
+            blobs=native_headers(args.objc_worker,rows,addresses,bootstrap_only,out)
+        else:
+            blobs=emit_header_info(rows,addresses['ro'],addresses['rw'],addresses['imageinfo'],bootstrap_only=bootstrap_only)
         outputs={}
         for kind,data in blobs.items():
             require(len(data)<=number(allocation[kind]['reserve']),'header allocation too small')
@@ -267,19 +296,25 @@ def headers(args):
         # Preserve every Swift key/descriptor/protocol address. Only owner indexes
         # change, under the separately proved pinned-input Swift preservation plan.
         from dyld_rebuild.swift_refs import (PRESPECIALIZATION_ABIS,optimization_header,read_table as read_swift,image_index_map,
-                                             remap_conformance_indexes,remap_descriptor_indexes)
-        mapping=image_index_map(order,final_order,dropped);reader=CachedReader(c)
-        swift=optimization_header(c.read(base+struct.unpack_from('<Q',c.main.data,376)[0],104))
+                                             remap_conformance_indexes)
+        mapping=image_index_map(order,final_order,dropped)
+        if owners is None:
+            swift=optimization_header(c.read(base+struct.unpack_from('<Q',c.main.data,376)[0],104))
         swift_outputs={}
         for kind in ('type','metadata','foreign'):
-            table=read_swift(c.read,base+swift[kind],kind);data=remap_conformance_indexes(table,mapping)
+            table=owners.table(kind) if owners is not None else read_swift(c.read,base+swift[kind],kind)
+            data=remap_conformance_indexes(table,mapping)
             path=out/('swift-'+kind+'.bin');path.write_bytes(data)
             swift_outputs[kind]=dict(file=path.name,address=hex(table.address),bytes=len(data),sha256=sha(path),
                                     expected_sha256=hashlib.sha256(table.data).hexdigest())
-        data_root=base+swift['prespecialization']
-        require(struct.unpack('<II',c.read(data_root,8)) in PRESPECIALIZATION_ABIS,'prespecialized data version differs')
-        descriptor=reader.ptr(data_root+40)
-        aux_address,aux,new_aux,descriptor_counts=descriptor_index_bytes(c,reader,descriptor,mapping,legacy_contract=getattr(args,'source_manifest',None) is None)
+        if owners is not None:
+            aux_address,aux,new_aux,descriptor_counts=owners.descriptor_indexes(mapping)
+        else:
+            reader=CachedReader(c)
+            data_root=base+swift['prespecialization']
+            require(struct.unpack('<II',c.read(data_root,8)) in PRESPECIALIZATION_ABIS,'prespecialized data version differs')
+            descriptor=reader.ptr(data_root+40)
+            aux_address,aux,new_aux,descriptor_counts=descriptor_index_bytes(c,reader,descriptor,mapping,legacy_contract=getattr(args,'source_manifest',None) is None)
         path=out/'swift-descriptor-indexes.bin';path.write_bytes(new_aux)
         swift_outputs['descriptor_indexes']=dict(file=path.name,address=hex(aux_address),bytes=len(new_aux),sha256=sha(path),
                                                 expected_sha256=hashlib.sha256(aux).hexdigest())
@@ -317,10 +352,16 @@ def main():
         if mode!='oracle':
             p.add_argument('--subcache-count',type=int,required=True);p.add_argument('--candidate',type=Path,required=True);p.add_argument('--metadata-plan',type=Path,required=True)
             p.add_argument('--allocation',type=Path,required=True)
+        if mode in ('tables','headers','bootstrap'):
+            p.add_argument('--worker',dest='objc_worker',type=Path)
+            p.add_argument('--native-channel', nargs=3, type=int, help=argparse.SUPPRESS)
         if mode=='headers':
             p.add_argument('--pbl-addresses',type=Path,required=True);p.add_argument('--cached-pbl',type=Path,required=True)
     args=ap.parse_args()
-    try:(headers if args.mode=='bootstrap' else globals()[args.mode])(args)
+    from dyld_rebuild.native_session import attached
+    try:
+        with attached(getattr(args, 'objc_worker', None), getattr(args, 'native_channel', None)):
+            (headers if args.mode=='bootstrap' else globals()[args.mode])(args)
     except (Refusal,ValueError,KeyError) as e:print('REFUSED: '+str(e),file=sys.stderr);return 2
     return 0
 if __name__=='__main__':sys.exit(main())

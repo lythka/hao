@@ -12,14 +12,14 @@ include(CTest)
 add_subdirectory(core)
 # Each phase is one operation in its folder; a new file there is picked up without a change here.
 file(GLOB PHASES CONFIGURE_DEPENDS prepare/*.cpp emit/*.cpp programs/*.cpp sidecars/*.cpp metadata/*.cpp tables/*.cpp)
-add_executable(cache-rebuild main.cpp files.cpp inputs.cpp audit.cpp worker.cpp ${PHASES} "${HAO_WORKER_DIR}/hao_worker.c")
+add_executable(cache-rebuild main.cpp files.cpp inputs.cpp audit.cpp package_objc.cpp table_check.cpp worker.cpp ${PHASES} "${HAO_WORKER_DIR}/hao_worker.c")
 target_link_libraries(cache-rebuild PRIVATE cache-core)
 target_compile_features(cache-rebuild PRIVATE cxx_std_17)
 target_include_directories(cache-rebuild PRIVATE "${HAO_WORKER_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/dyld-format" ${LLVM_INCLUDE_DIRS})
 target_compile_definitions(cache-rebuild PRIVATE ${LLVM_DEFINITIONS})
 target_compile_options(cache-rebuild PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>")
 llvm_map_components_to_libnames(libs support)
-target_link_libraries(cache-rebuild PRIVATE ${libs} "-framework CoreFoundation")
+target_link_libraries(cache-rebuild PRIVATE ${libs} "-lAppleArchive" "-lz" "-framework CoreFoundation")
 add_custom_command(TARGET cache-rebuild POST_BUILD
   COMMAND codesign --force --sign - --timestamp=none --identifier org.hao.cache-rebuild "$<TARGET_FILE:cache-rebuild>"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LLVM_BUILD_MAIN_SRC_DIR}/LICENSE.TXT" "$<TARGET_FILE_DIR:cache-rebuild>/LLVM-LICENSE.TXT"

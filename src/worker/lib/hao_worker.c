@@ -1,4 +1,5 @@
 /* hao_worker.c: see hao_worker.h. One file, the C library and pthreads only (the checksum is libSystem's). */
+#define HAO_WORKER_SESSION_API
 #include "hao_worker.h"
 
 #include <CommonCrypto/CommonDigest.h>
@@ -148,7 +149,7 @@ typedef struct {
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static atomic_bool stopping;
-static bool begun, ended, checked;
+static bool begun, ended, checked, session_mode;
 static uint64_t stop_ns; /* when standard input closed */
 
 static field *fields;
@@ -177,11 +178,30 @@ static uint64_t now_ns(void) {
 
 /* ---- Sending; mu is held ------------------------------------------------------------------------------------ */
 
+/* mu serializes every status write. In a session the client can stop while
+ * the status pipe is full. Wait on both pipes, then write one atomic chunk. */
+static bool session_writable(void) {
+    struct pollfd channels[] = {{MESSAGES, POLLOUT, 0}, {STDIN_FILENO, POLLIN, 0}};
+    for (;;) {
+        int n = poll(channels, 2, -1);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 || channels[0].revents & (POLLHUP | POLLERR | POLLNVAL)) return false;
+        if (channels[0].revents & POLLOUT) return true;
+        if (channels[1].revents & (POLLHUP | POLLERR | POLLNVAL)) return false;
+    }
+}
+
 static void send_line(buf *b) {
     buf_add(b, "\n", 1);
     for (size_t off = 0; off < b->n;) {
-        ssize_t w = write(MESSAGES, b->p + off, b->n - off);
-        if (w < 0 && errno == EINTR) continue;
+        size_t chunk = b->n - off;
+        if (session_mode && chunk > PIPE_BUF) chunk = PIPE_BUF;
+        ssize_t w;
+        if (session_mode && !session_writable()) w = -1;
+        else {
+            w = write(MESSAGES, b->p + off, chunk);
+            if (w < 0 && errno == EINTR) continue;
+        }
         if (w < 0) { /* nobody reads any more: the app is gone */
             if (!atomic_exchange(&stopping, true)) stop_ns = now_ns();
             break;
@@ -255,21 +275,27 @@ static void paced(void) {
 /* ---- Watching standard input -------------------------------------------------------------------------------- */
 
 static void *watch(void *unused) {
-    (void)unused;
+    /* The one-shot watcher consumes trailing input. In a session the main thread
+     * owns every request byte, so the watcher only observes the pipe closing. */
+    const bool session = unused != NULL;
     bool open = true;
     for (;;) {
         struct pollfd p = {.fd = 0, .events = POLLIN};
         int r = open ? poll(&p, 1, 100) : poll(NULL, 0, 100);
         if (r > 0) {
             char drop[4096];
-            ssize_t n = read(0, drop, sizeof drop); /* anything after the request means nothing */
+            ssize_t n;
+            if (session) {
+                n = p.revents & (POLLHUP | POLLERR | POLLNVAL) ? 0 : 1;
+                if (n > 0) poll(NULL, 0, 10); /* main consumes the next request */
+            } else n = read(0, drop, sizeof drop);
             if (n == 0 || (n < 0 && errno != EINTR && errno != EAGAIN)) {
                 open = false;
-                if (!atomic_exchange(&stopping, true)) {
-                    pthread_mutex_lock(&mu);
-                    stop_ns = now_ns();
-                    pthread_mutex_unlock(&mu);
-                }
+                pthread_mutex_lock(&mu);
+                /* A session client may close immediately after reading result.
+                 * That published operation has already been accepted. */
+                if ((!session || !ended) && !atomic_exchange(&stopping, true)) stop_ns = now_ns();
+                pthread_mutex_unlock(&mu);
             }
         }
         pthread_mutex_lock(&mu);
@@ -662,15 +688,44 @@ bool hao_req_check(void) {
     return ok;
 }
 
-bool hao_begin(const char *worker, const char *build) {
-    pthread_mutex_lock(&mu);
-    if (begun) fault("hao_begin twice");
-    /* Without descriptor 3 (a worker run by hand) the messages go to standard error, and no file the worker opens
-     * later can take the number. A program the worker starts never gets the descriptor. */
-    if (fcntl(MESSAGES, F_GETFD) < 0) dup2(2, MESSAGES);
-    fcntl(MESSAGES, F_SETFD, FD_CLOEXEC);
-    fcntl(MESSAGES, F_SETNOSIGPIPE, 1);
-    begun = true;
+/* Called with mu held after the operation returned and all its threads joined. */
+static void clear_request(void) {
+    for (size_t i = 0; i < nfields; i++) {
+        field *f = &fields[i];
+        free(f->key);
+        free(f->text);
+        free(f->json);
+        for (size_t j = 0; j < f->count; j++) free(f->list[j]);
+        free(f->list);
+    }
+    free(fields);
+    fields = NULL;
+    nfields = 0;
+    out_dir = "";
+    free(bad_field);
+    free(bad_problem);
+    bad_field = bad_problem = NULL;
+    for (size_t i = 0; i < nplan; i++) {
+        free((void *)plan[i].id);
+        free((void *)plan[i].unit);
+    }
+    free(plan);
+    plan = NULL;
+    nplan = 0;
+    at = -1;
+    for (size_t i = 0; i < nfiles; i++) free(files[i].path);
+    free(files);
+    files = NULL;
+    nfiles = 0;
+    for (size_t i = 0; i < ncounts; i++) free(counts[i].name);
+    free(counts);
+    counts = NULL;
+    ncounts = 0;
+    ended = checked = dirty = false;
+    sent_ns = 0;
+}
+
+static void hello(const char *worker, const char *build) {
     buf b = {0};
     buf_str(&b, "{\"hao\":");
     buf_int(&b, HAO_WORKER_VERSION);
@@ -680,7 +735,23 @@ bool hao_begin(const char *worker, const char *build) {
     buf_json(&b, build, MAX_ID);
     buf_add(&b, "}", 1);
     send_line(&b);
+}
 
+static hao_session_state begin_request(const char *worker, const char *build, bool session) {
+    pthread_mutex_lock(&mu);
+    const bool first = !begun;
+    if (!first) {
+        if (!session || !ended) fault("hao_begin twice");
+        clear_request();
+    } else {
+        /* A worker started by hand sends its messages to standard error. */
+        if (fcntl(MESSAGES, F_GETFD) < 0) dup2(2, MESSAGES);
+        fcntl(MESSAGES, F_SETFD, FD_CLOEXEC);
+        fcntl(MESSAGES, F_SETNOSIGPIPE, 1);
+        begun = true;
+        session_mode = session;
+    }
+    if (!session) hello(worker, build);
     buf line = {0};
     bool closed = false, whole = false;
     while (!whole && !closed && line.n <= MAX_REQUEST) {
@@ -695,8 +766,15 @@ bool hao_begin(const char *worker, const char *build) {
         whole = nl != NULL;
         buf_add(&line, chunk, nl ? (size_t)(nl - chunk) : (size_t)n);
     }
+    if (session && line.n == 0 && closed) {
+        free(line.p);
+        pthread_mutex_unlock(&mu);
+        return HAO_SESSION_END;
+    }
+    if (session) hello(worker, build);
     const char *problem = NULL;
-    if (line.n > MAX_REQUEST) problem = "too-long";
+    if (session && closed) problem = ""; /* interrupted while submitting this request */
+    else if (line.n > MAX_REQUEST) problem = "too-long";
     else if (line.n == 0 && closed) problem = ""; /* the app went away before it asked for anything */
     else problem = parse((const unsigned char *)line.p, line.n);
     free(line.p);
@@ -719,11 +797,22 @@ bool hao_begin(const char *worker, const char *build) {
             out_dir = f->text;
         }
     }
+    if (first && !ended) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, watch, session ? (void *)&begun : NULL) == 0) pthread_detach(t);
+        else if (session) send_stop_pairs("fault", NULL, 0);
+    }
     bool ok = !ended;
-    pthread_t t;
-    if (ok && pthread_create(&t, NULL, watch, NULL) == 0) pthread_detach(t);
     pthread_mutex_unlock(&mu);
-    return ok;
+    return ok ? HAO_SESSION_REQUEST : HAO_SESSION_STOP;
+}
+
+bool hao_begin(const char *worker, const char *build) {
+    return begin_request(worker, build, false) == HAO_SESSION_REQUEST;
+}
+
+hao_session_state hao_session_next(const char *worker, const char *build) {
+    return begin_request(worker, build, true);
 }
 
 /* ---- How far it is ------------------------------------------------------------------------------------------ */

@@ -1,6 +1,6 @@
 // Writing one file of a family, once: its bytes are put together from the source mapping and what the phases
-// add, hashed page by page for the code signature, then streamed to disk with the SHA-256 of the file taken on
-// the way. Nothing is kept in memory but the windows being worked on.
+// add, hashed page by page for the code signature, then streamed to disk with an optional whole-file SHA-256.
+// Nothing is kept in memory but the windows being worked on.
 #pragma once
 #include "edits.h"
 #include "sign.h"
@@ -43,15 +43,18 @@ private:
 
 struct Written {
   uint64_t size;
-  std::string sha256;
+  std::string sha256; // empty when the caller hashes on independent readback
   std::array<uint8_t, 16> uuid; // zero for a file written without a signature
   std::string cdhash;
+  uint64_t reusedPages = 0;
 };
 
 struct WriteOptions {
   unsigned threads = 1;                     // for the page hashes; the bytes do not depend on it
   std::function<void(uint64_t)> wrote;      // called with the count of bytes just written
   std::function<bool()> stopping;           // true: stop, remove the file, refuse "stopped"
+  bool hashOnWrite = true;
+  const MappedFile *original = nullptr; // optional original member verified during this run
 };
 
 // Writes PATH (which must not exist) from CONTENT with dyld's cache signature. The content's header must already

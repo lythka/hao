@@ -1,7 +1,8 @@
 """Build one shared-cache artifact from explicit mounted filesystem views."""
+from contextlib import contextmanager
 import json
-import os
 from pathlib import Path
+from uuid import UUID
 import shutil
 import subprocess
 
@@ -108,13 +109,19 @@ def clear_same_uuid_overrides(blob, views, images):
     return cleared
 
 
-def serialize(helper, manifest, collection, directory, *, programs=False, cached=None, views=None):
+def serialize(helper, manifest, collection, directory, *, programs=False, cached=None, views=None, worker=None):
     directory.mkdir()
     main, count, images, inputs = cache_manifest(manifest)
-    files, paths = load_root_manifest(collection['root']['path'])
     mapping = directory / 'root.tsv'
-    mapping.write_text(''.join(f"{path}\t{row['physical_path']}\n" for path, row in sorted(files.items())))
-    command = [str(helper), str(main), files[paths[0]]['physical_path'], paths[0]]
+    if worker:
+        from .native_program_inventory import serializer_inputs
+        from .loader_generation import ROOT
+        first, paths = serializer_inputs(worker, collection['root'], ROOT, directory, programs)
+    else:
+        files, paths = load_root_manifest(collection['root']['path'])
+        mapping.write_text(''.join(f"{path}\t{row['physical_path']}\n" for path, row in sorted(files.items())))
+        first = files[paths[0]]['physical_path']
+    command = [str(helper), str(main), first, paths[0]]
     if not programs:
         blob = directory / 'cached-dylibs.pbl'
         subprocess.run([*command, str(blob), 'cached', str(images), str(count), str(mapping), '-'], check=True)
@@ -124,7 +131,8 @@ def serialize(helper, manifest, collection, directory, *, programs=False, cached
         return write(directory / 'result.json', dict(mode='cached', cache_inputs=inputs, not_overridable=cleared,
                      cached_set=dict(file=blob.name, size=blob.stat().st_size, sha256=sha(blob))))
     batch = directory / 'batch.tsv'
-    batch.write_text(''.join(f'{path}\t{directory}/program-{i:04d}.pbl\t{directory}/program-{i:04d}.log\n'
+    if not worker:
+        batch.write_text(''.join(f'{path}\t{directory}/program-{i:04d}.pbl\t{directory}/program-{i:04d}.log\n'
                              for i, path in enumerate(paths)))
     subprocess.run([*command, str(directory / 'batch-output'), 'program-batch', str(images), str(count),
                     str(mapping), str(cached), str(batch)], check=True)
@@ -162,14 +170,14 @@ def serialize(helper, manifest, collection, directory, *, programs=False, cached
                  retired_programs=retired, program_trie_entries=entries))
 
 
-def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work):
+def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work, workers):
     """Cached and program prebuilt loaders (dyld-1378 serializer); returns the final program-input collection."""
     views = FilesystemViews(system=system, os_root=os_root, app=app, data=data, program_files=program_files)
     collection = collect_program_inputs(intake['capture-manifest.json']['path'], assembly['path'],
-                                        views, work / 'program-inputs')
+                                        views, work / 'program-inputs', worker=workers.get('program-inputs'))
     print('Build host loader serializer', flush=True)
     helper = loader(work / 'loader')
-    cached = serialize(helper, assembly['path'], collection, work / 'cached', views=views)
+    cached = serialize(helper, assembly['path'], collection, work / 'cached', views=views, worker=workers.get('loader-serializer'))
     md = read(meta)
     allocation = md['outputs']['metadata-layout.json']
     layout = read(allocation)
@@ -187,14 +195,14 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
          '--subcache-count', files - 1, '--metadata-plan', md['outputs']['provider-objc/tables-input.json']['path'],
          '--allocation', allocation['path'], '--pbl-addresses', addresses, '--cached-pbl', blob,
          '--output-dir', work / 'headers', '--source-manifest', source['path'],
-         '--source-manifest-sha256', source['sha256'])
+         '--source-manifest-sha256', source['sha256'], *(['--worker', workers['headers']] if 'headers' in workers else []))
     _run(work, 'cached-finalize', 'tools/finalize-cached-loaders.py', '--bootstrap-manifest', assembly['path'],
          '--header-report', work / 'headers/report.json', '--pbl-report', cached['path'], '--output', work / 'cached-family')
     cached_manifest = work / 'cached-family/build-report.json'
-    final_collection = collect_program_inputs(source['path'], cached_manifest, views, work / 'final-program-inputs')
-    serialize(helper, cached_manifest, final_collection, work / 'cached-final', views=views)
+    final_collection = collect_program_inputs(source['path'], cached_manifest, views, work / 'final-program-inputs', worker=workers.get('program-inputs'))
+    serialize(helper, cached_manifest, final_collection, work / 'cached-final', views=views, worker=workers.get('loader-serializer'))
     programs = serialize(helper, cached_manifest, final_collection, work / 'programs', programs=True,
-                         cached=work / 'cached-final/cached-dylibs.pbl')
+                         cached=work / 'cached-final/cached-dylibs.pbl', worker=workers.get('loader-serializer'))
     _run(work, 'program-finalize', 'tools/finalize-program-loaders.py', '--cache-manifest', cached_manifest,
          '--program-report', programs['path'], '--program-report-sha256', programs['sha256'],
          '--source-manifest', source['path'], '--source-manifest-sha256', source['sha256'],
@@ -202,44 +210,62 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
     return final_collection
 
 
-NATIVE_PHASES = ('prepare', 'emit')
-
-
-def native_phases(worker, phases):
-    """{phase: worker} for --native-worker PATH --native-phases a,b; every name must be a phase that has a native form."""
-    names = [name for name in (phases or '').split(',') if name]
-    require(all(name in NATIVE_PHASES for name in names) and len(set(names)) == len(names), 'unknown or repeated native phase')
-    require(bool(names) == (worker is not None), '--native-worker and --native-phases go together')
-    return {name: Path(worker).resolve(strict=True) for name in names}
+@contextmanager
+def _destination(output, combined):
+    if not combined:
+        yield output
+        return
+    from tempfile import TemporaryDirectory
+    from .native_emit import _publish
+    require(not output.exists() and not output.is_symlink(), 'output already exists')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.cache-family-', dir=output.parent) as scratch:
+        stage = Path(scratch) / 'family'
+        yield stage
+        _publish(stage, output)
 
 
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
-          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None,
-          native=None):
-    # native: {phase: worker path} for the phases a native worker does at their old seams (native_phases below).
-    native = native or {}
+          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), workers=None):
+    from .native_session import current
+    combined = current() is not None and {'write-family', 'sidecars', 'verify'} <= (workers or {}).keys()
+    with _destination(output, combined) as destination:
+        _build(system, os_root, app, data, build_id, selection, work, destination, program_files,
+               swift_catalog, swift_runtime_toolchain, prebuilt_loaders, guest_catalogs, workers, combined)
+    return output
+
+
+def _build(system, os_root, app, data, build_id, selection, work, output, program_files, swift_catalog,
+           swift_runtime_toolchain, prebuilt_loaders, guest_catalogs, workers, combined):
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
+    workers = workers or {}
+    if workers:
+        executable = next(iter(workers.values()))
+        write(work / 'native-selection.json', dict(worker=pin(executable), phases=sorted(workers),
+              producer=pin(Path(__file__)), entry=pin(Path(__file__).resolve().parents[2]/'make')))
+    read_cache_worker = workers.get('read-cache')
+    write_family_worker = workers.get('write-family')
+    map_worker = workers.get('sidecars')
     if read_cache_worker is None:
         intake = prepare_inputs(os_root, system, build_id, work / 'intake', provider_profile=selection)
     else:
         from .native_intake import prepare_native
         intake = prepare_native(read_cache_worker, os_root, system, build_id, work / 'intake', selection)
-    prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id, source_audit_worker=source_audit_worker,
-                                prepare_worker=native.get('prepare'))
+    prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id, prepare_worker=workers.get('prepare'))
     prep = prepared['report']
     structure = emit_structural(prep['path'], work / 'structural', preparation_sha256=prep['sha256'],
-                                emit_worker=native.get('emit'))['structural_manifest']
+                                emit_worker=workers.get('emit'))['structural_manifest']
     meta = prepare_metadata(prep['path'], structure['path'], work / 'metadata',
                             preparation_sha256=prep['sha256'], structural_sha256=structure['sha256'],
                             swift_catalog=swift_catalog,swift_runtime_toolchain=swift_runtime_toolchain,
-                            guest_catalogs=guest_catalogs)['report']
+                            guest_catalogs=guest_catalogs, objc_worker=workers.get('metadata'))['report']
     patch = prepare_patch(prep['path'], meta['path'], structure['path'], work / 'patch',
                           preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
                           structural_sha256=structure['sha256'])
     global_ = prepare_global_objc(prep['path'], meta['path'], structure['path'], work / 'global',
                                  preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
-                                 structural_sha256=structure['sha256'])['report']
+                                 structural_sha256=structure['sha256'], workers=workers)['report']
     assembly = assemble_bootstrap(prep['path'], meta['path'], global_['path'], structure['path'],
                                  patch['patch_report']['path'], patch['lookup_report']['path'], work / 'assembled',
                                  preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
@@ -248,13 +274,13 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
                                  lookup_sha256=patch['lookup_report']['sha256'])['assembled_manifest']
     from .swift_conformance import regenerate
     print('Rebuild Swift conformance lookups', flush=True)
-    assembly = regenerate(assembly['path'], work / 'conformance')
+    assembly = regenerate(assembly['path'], work / 'conformance', worker=workers.get('swift-conformance'))
     md = read(meta)
     allocation = md['outputs']['metadata-layout.json']
     layout = read(allocation)
     source = intake['capture-manifest.json']
     if prebuilt_loaders:
-        final_collection = _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work)
+        final_collection = _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work, workers)
     else:
         # fold-in v1 (pm 2026-11-14): no loader sets. Nothing from the source cache's sets is carried; dyld uses
         # JIT loaders. The program-file views are not needed.
@@ -262,19 +288,22 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         _run(work, 'no-loaders', 'tools/finalize-no-loaders.py', '--bootstrap-manifest', assembly['path'],
              '--output', work / 'final')
         final_collection = None
-    main, files, images, _ = cache_manifest(work / 'final/build-report.json')
+    main, files, images, final_records = cache_manifest(work / 'final/build-report.json')
     source_info = read(source)
     original = CandidateFamily(source_info['main'], image_count=source_info['images'], subcache_count=source_info['cache_files'] - 1)
     try:
         exclusions = sidecars.calibrate(original, atlas.read(Path(source_info['main'] + '.atlas'), bytes(original.main.data[88:104])),
-                                        Path(source_info['main'] + '.map').read_text())
+                                        Path(source_info['main'] + '.map').read_text(), map_worker=map_worker)
     finally:
         original.close()
     family = CandidateFamily(main, image_count=images, subcache_count=files - 1)
     try:
+        if combined:
+            expected_uuid = str(UUID(bytes=bytes(family.main.data[88:104])))
         left = interpose_sections(family)
         require(not left, f'interpose section left in cache images (dyld ignores it there): {left[:4]}')
-        value, text, _ = sidecars.derive(family, exclusions)
+        if not map_worker:
+            value, text, _ = sidecars.derive(family, exclusions)
         swift_recipe = read(md['outputs']['swift/recipe.json']) if swift_catalog else None
         optimizations = inspect_optimizations(family, layout, swift_recipe, prebuilt_loaders=prebuilt_loaders)
         # The guest metadata provider, read back from the built cache: header v2 at the recipe's offset and the
@@ -292,21 +321,38 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
                                                   region_size=region_size, entries=entries)
     finally:
         family.close()
-    output.mkdir(parents=True)
-    for path in main.parent.glob(BASE + '*'):
-        subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
-    atlas.write(output / (BASE + '.atlas'), value)
-    (output / (BASE + '.map')).write_text(text)
+    metadata_dir = output.parent / 'metadata' if combined else output
+    metadata_dir.mkdir(parents=True)
+    if not combined:
+        if write_family_worker:
+            from .native_final import copy_members
+            copy_members(write_family_worker, main, final_records, output)
+        else:
+            for path in main.parent.glob(BASE + '*'):
+                subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
+        if map_worker:
+            from .native_final import derive_sidecars
+            derive_sidecars(map_worker, output / main.name, images, files - 1, exclusions, output)
+        else:
+            atlas.write(output / (BASE + '.atlas'), value)
+            (output / (BASE + '.map')).write_text(text)
     if side:
         from .guest_region import SIDECAR_NAME
-        (output / SIDECAR_NAME).write_bytes(side)
+        (metadata_dir / SIDECAR_NAME).write_bytes(side)
     selected = json.loads(Path(selection).read_text())['providers']
-    (output / 'retired-roots.txt').write_text(''.join(path.lstrip('/') + '\n' for path in selected.values()))
+    (metadata_dir / 'retired-roots.txt').write_text(''.join(path.lstrip('/') + '\n' for path in selected.values()))
     optimizations['swift']['conformance'] = read(assembly)['conformance']
-    write(output / 'optimizations.json', optimizations)
-    kept = keep_swift_recipes(md['outputs']['swift/recipe.json']['path'], output) if swift_catalog else {}
+    write(metadata_dir / 'optimizations.json', optimizations)
+    kept = {}
+    if swift_catalog:
+        recipe = md['outputs']['swift/recipe.json']['path']
+        if write_family_worker:
+            from .native_final import keep_recipes
+            kept = keep_recipes(write_family_worker, recipe, metadata_dir)
+        else:
+            kept = keep_swift_recipes(recipe, metadata_dir)
     run = read(intake['run-provenance.json'])
-    write(output / 'provider-provenance.json', dict(schema=1, build=build_id, provider_sources=run['provider_sources']))
+    write(metadata_dir / 'provider-provenance.json', dict(schema=1, build=build_id, provider_sources=run['provider_sources']))
     # Include the inputs actually used for the family and executable loaders,
     # not just paths to a build machine's mounted volumes.
     plan = read(read(prep)['artifacts']['provider-plan.json'])
@@ -339,7 +385,18 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     if marker.is_file():
         # a development builder (its own runtime object and template; maybe class records): never shippable
         record['development'] = dict(json.loads(marker.read_text()), class_records=_class_development())
-    write(output / 'build.json', record)
+    write(metadata_dir / 'build.json', record)
+    if combined:
+        from .native_final import finish_family
+        from .native_emit import _publish
+        output.mkdir()
+        receipt = finish_family(write_family_worker, main, final_records, images, files - 1, exclusions, output, expected_uuid)
+        for item in metadata_dir.iterdir():
+            _publish(item, output / item.name)
+        write(work / 'verified-family.json', receipt)
+    elif 'verify' in workers:
+        from .native_final import inventory
+        write(work / 'verified-family.json', inventory(workers['verify'], output))
     return output
 
 

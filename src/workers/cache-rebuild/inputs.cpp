@@ -5,9 +5,7 @@
 #include "llvm/Support/FormatVariadic.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <algorithm>
-#include <atomic>
 #include <cstring>
-#include <future>
 #include <libkern/OSByteOrder.h>
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
@@ -292,6 +290,8 @@ Version version(File &f, const std::string &build) {
 }
 } // namespace
 
+void selectIntelSlice(File &file) { slice(file); }
+
 std::map<std::string, std::string> readInputs(const Request &r) {
   require(std::regex_match(r.build, std::regex("[0-9]{2}[A-Z][0-9]+[a-z]?")),
           "build-id");
@@ -302,6 +302,8 @@ std::map<std::string, std::string> readInputs(const Request &r) {
           "view-roots", out);
   Files files;
   auto family = cache(os, files);
+  for (const auto *file : family.files)
+    file->retainSource();
   auto &selection = add(files, r.selection);
   auto profile = parseJson(text(selection), selection.path);
   auto &dict = object(profile, selection.path);
@@ -353,28 +355,7 @@ std::map<std::string, std::string> readInputs(const Request &r) {
     total += f->size;
   }
   hao_total(total);
-  std::atomic<size_t> next{0};
-  std::atomic<bool> failed{false};
-  auto hashNext = [&] {
-    try {
-      while (!failed) {
-        auto i = next++;
-        if (i >= files.size())
-          return;
-        hao_item(files[i]->path.filename().c_str());
-        files[i]->hash();
-      }
-    } catch (...) {
-      failed = true;
-      throw;
-    }
-  };
-  std::vector<std::future<void>> readers;
-  for (unsigned i = 1; i < r.threads; ++i)
-    readers.push_back(std::async(std::launch::async, hashNext));
-  hashNext();
-  for (auto &reader : readers)
-    reader.get();
+  hashFiles(files, r.threads);
   for (const auto &f : files)
     f->verify();
   json::Object evidence;

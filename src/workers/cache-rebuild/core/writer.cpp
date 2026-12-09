@@ -88,7 +88,8 @@ public:
   void write(const uint8_t *data, uint64_t n) {
     if (options.stopping && options.stopping())
       refuse("stopped");
-    hash.update(data, n);
+    if (options.hashOnWrite)
+      hash.update(data, n);
     uint64_t done = 0;
     while (done < n) {
       ssize_t w = ::write(fd, data + done, n - done);
@@ -101,6 +102,7 @@ public:
     if (options.wrote)
       options.wrote(n);
   }
+  std::string digest() { return options.hashOnWrite ? hash.hex() : std::string(); }
   void keep() {
     int result = close(fd);
     fd = -1;
@@ -110,16 +112,23 @@ public:
 };
 
 // The hash of every page, the same whatever the thread count: each page is hashed alone.
-std::vector<PageHash> pageHashes(const Content &content, const WriteOptions &options) {
+std::vector<PageHash> pageHashes(const Content &content, const WriteOptions &options, uint64_t &reused) {
   uint64_t pages = content.size() / PAGE;
   std::vector<PageHash> hashes(pages);
   uint64_t windows = (content.size() + WINDOW - 1) / WINDOW;
+  Span original, digests;
+  if (options.original && options.original->pagesVerified()) {
+    original = options.original->bytes();
+    digests = inspectSignature(original, false).pageDigests;
+  }
+  std::atomic<uint64_t> reusedTotal{0};
   std::atomic<uint64_t> next{0};
   std::atomic<bool> failed{false};
   std::exception_ptr error;
   std::atomic_flag reported = ATOMIC_FLAG_INIT;
   auto work = [&] {
     std::vector<uint8_t> buffer(WINDOW);
+    uint64_t reusedHere = 0;
     try {
       while (!failed) {
         uint64_t w = next++;
@@ -129,9 +138,18 @@ std::vector<PageHash> pageHashes(const Content &content, const WriteOptions &opt
           refuse("stopped");
         uint64_t offset = w * WINDOW, size = std::min(WINDOW, content.size() - offset);
         content.read(offset, buffer.data(), size);
-        for (uint64_t p = 0; p < size / PAGE; p++)
-          hashes[offset / PAGE + p] = Sha256::of(Span(buffer.data() + p * PAGE, PAGE));
+        for (uint64_t p = 0; p < size; p += PAGE) {
+          uint64_t index = (offset + p) / PAGE;
+          Span bytes(buffer.data() + p, PAGE);
+          if (index < digests.size / 32 && bytes.equals(original.sub(offset + p, PAGE))) {
+            std::memcpy(hashes[index].data(), digests.at(index * 32, 32), 32);
+            ++reusedHere;
+          } else {
+            hashes[index] = Sha256::of(bytes);
+          }
+        }
       }
+      reusedTotal += reusedHere;
     } catch (...) {
       if (!reported.test_and_set())
         error = std::current_exception();
@@ -147,6 +165,9 @@ std::vector<PageHash> pageHashes(const Content &content, const WriteOptions &opt
     t.join();
   if (error)
     std::rethrow_exception(error);
+  if (options.original)
+    options.original->unchanged();
+  reused = reusedTotal.load();
   return hashes;
 }
 
@@ -162,7 +183,8 @@ Written writeSigned(const std::string &path, const Content &content, std::string
   Span head(first.data(), PAGE);
   require(head.u64(40) == limit && head.u64(48) == geometry.size && head.sub(88, 16).zero(),
           "signing-needs-unset-uuid-and-exact-extent");
-  std::vector<PageHash> hashes = pageHashes(content, options);
+  uint64_t reused = 0;
+  std::vector<PageHash> hashes = pageHashes(content, options, reused);
   std::array<uint8_t, 16> uuid = uuidFromDirectory(signatureBlob(hashes, limit, identifier, textSize));
   std::memcpy(first.data() + 88, uuid.data(), 16);
   hashes[0] = Sha256::of(Span(first.data(), PAGE));
@@ -183,7 +205,7 @@ Written writeSigned(const std::string &path, const Content &content, std::string
     out.write(buffer.data(), size);
   }
   out.write(reinterpret_cast<const uint8_t *>(signature.data()), signature.size());
-  Written result{out.size, out.hash.hex(), uuid, cdhash};
+  Written result{out.size, out.digest(), uuid, cdhash, reused};
   out.keep();
   return result;
 }
@@ -196,7 +218,7 @@ Written writePlain(const std::string &path, const Content &content, const WriteO
     content.read(offset, buffer.data(), size);
     out.write(buffer.data(), size);
   }
-  Written result{out.size, out.hash.hex(), {}, {}};
+  Written result{out.size, out.digest(), {}, {}};
   out.keep();
   return result;
 }

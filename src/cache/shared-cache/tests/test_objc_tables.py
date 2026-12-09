@@ -29,6 +29,18 @@ class ObjCTables(unittest.TestCase):
             return bytes(b[a-self.address:a-self.address+n])
         return b,strings,read
 
+    def test_project_native_source_table(self):
+        from types import SimpleNamespace
+        from dyld_rebuild.native_source_objc import source_table
+        for kind in ('selector', 'class', 'protocol'):
+            blob, names, read = self.fixture(kind)
+            old = read_table(read, names.__getitem__, self.address, kind, self.base)
+            logical = writer_fixture(old.entries,kind,self.base,self.address,len(blob),old.object_order)
+            desc = dict(address=self.address,capacity=4,bytes=len(blob),offsets=1064,entries=2,
+                        owners=sum(len(e.objects) for e in old.entries))
+            family = SimpleNamespace(main=SimpleNamespace(mappings=[SimpleNamespace(address=self.base)]),read=read)
+            self.assertEqual(source_table(family,kind,desc,logical),old)
+
     def test_full_object_decode_and_fixture_order(self):
         b,names,read=self.fixture();t=read_table(read,names.__getitem__,self.address,'class',self.base)
         self.assertEqual(t.object_order,(b'Beta',b'Alpha'))

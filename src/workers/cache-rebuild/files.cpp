@@ -4,6 +4,8 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <future>
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
@@ -58,35 +60,23 @@ std::string field(const json::Object &value, llvm::StringRef key,
   require(s && !s->contains('\0'), "expected-string", path);
   return s->str();
 }
-static bool same(const struct stat &a, const struct stat &b) {
-  return a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
-         a.st_size == b.st_size &&
-         a.st_mtimespec.tv_sec == b.st_mtimespec.tv_sec &&
-         a.st_mtimespec.tv_nsec == b.st_mtimespec.tv_nsec &&
-         a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec &&
-         a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec;
-}
-File::File(const fs::path &input)
-    : logical(fs::absolute(input)), path(fs::canonical(input)) {
-  fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-  require(fd >= 0, "source-open", path);
-  if (fstat(fd, &initial) != 0 || !S_ISREG(initial.st_mode) ||
-      initial.st_size < 0) {
-    close(fd);
-    throw Stop("source-type", path);
+File::File(const fs::path &name, cache::InputUse use)
+    : logical(fs::absolute(name)), path(fs::canonical(name)) {
+  try {
+    input = std::make_unique<cache::InputFile>(path, true, use);
+  } catch (const cache::Refusal &r) {
+    if (r.reason == "source-changed")
+      throw Stop("source-changed", path);
+    throw Stop(r.reason == "source-not-a-file" ? "source-type" : "source-open", path);
   }
-  size = initial.st_size;
-}
-File::~File() {
-  if (fd >= 0)
-    close(fd);
+  size = input->size();
 }
 Bytes File::read(uint64_t offset, size_t length) const {
   require(offset <= size && length <= size - offset, "file-range", path);
   Bytes data(length);
   for (size_t pos = 0; pos < length;) {
     running();
-    auto n = pread(fd, data.data() + pos,
+    auto n = pread(input->descriptor(), data.data() + pos,
                    std::min<size_t>(length - pos, 1 << 20), offset + pos);
     if (n < 0 && errno == EINTR)
       continue;
@@ -96,34 +86,72 @@ Bytes File::read(uint64_t offset, size_t length) const {
   return data;
 }
 void File::verify() const {
-  struct stat a{}, b{};
-  require(!fstat(fd, &a) && !stat(logical.c_str(), &b) && same(initial, a) &&
-              same(initial, b) && fs::canonical(logical) == path,
-          "source-changed", logical);
+  try {
+    input->unchanged();
+  } catch (const cache::Refusal &) {
+    throw Stop("source-changed", logical);
+  }
+  std::error_code ec;
+  require(fs::canonical(logical, ec) == path && !ec, "source-changed", logical);
+}
+void File::retainSource() const {
+  try {
+    input->retainSource();
+  } catch (const cache::Refusal &) {
+    throw Stop("source-changed", logical);
+  }
+}
+void File::recordPageAudit(const std::string &hash) const {
+  try {
+    input->recordPageAudit(hash);
+  } catch (const cache::Refusal &r) {
+    throw Stop(r.reason == "audit-source-hash" ? "audit-source-hash" : "source-changed", logical);
+  }
 }
 void File::hash() {
-  CC_SHA256_CTX whole, slice;
-  CC_SHA256_Init(&whole);
-  CC_SHA256_Init(&slice);
-  for (uint64_t at = 0; at < size;) {
-    auto block = read(at, std::min<uint64_t>(size - at, 1 << 20));
-    CC_SHA256_Update(&whole, block.data(), block.size());
-    if (sliceSize && (sliceOffset || sliceSize != size)) {
-      auto start = std::max(at, sliceOffset),
-           end = std::min<uint64_t>(at + block.size(), sliceOffset + sliceSize);
-      if (end > start)
-        CC_SHA256_Update(&slice, block.data() + (start - at), end - start);
-    }
-    hao_add(block.size());
-    at += block.size();
+  try {
+    std::tie(sha, sliceSha) = input->hashes(sliceOffset, sliceSize, [](uint64_t n) {
+      running();
+      hao_add(n);
+    });
+  } catch (const cache::Refusal &r) {
+    throw Stop(r.reason == "source-changed" ? "source-changed" : "source-read", path);
   }
-  uint8_t result[CC_SHA256_DIGEST_LENGTH];
-  CC_SHA256_Final(result, &whole);
-  sha = llvm::toHex(result, true);
-  CC_SHA256_Final(result, &slice);
-  sliceSha =
-      (!sliceOffset && sliceSize == size) ? sha : llvm::toHex(result, true);
   verify();
+}
+std::string File::audit(const std::function<void(cache::Sha256 *)> &check) const {
+  try {
+    auto hash = input->audit(check);
+    verify();
+    return hash;
+  } catch (const cache::Refusal &) {
+    throw Stop("source-changed", logical);
+  }
+}
+
+void hashFiles(const Files &files, unsigned threads) {
+  std::atomic<size_t> next{0};
+  std::atomic<bool> failed{false};
+  auto hashNext = [&] {
+    try {
+      while (!failed) {
+        auto i = next++;
+        if (i >= files.size())
+          return;
+        hao_item(files[i]->path.filename().c_str());
+        files[i]->hash();
+      }
+    } catch (...) {
+      failed = true;
+      throw;
+    }
+  };
+  std::vector<std::future<void>> readers;
+  for (unsigned i = 1; i < threads && i < files.size(); ++i)
+    readers.push_back(std::async(std::launch::async, hashNext));
+  hashNext();
+  for (auto &reader : readers)
+    reader.get();
 }
 json::Object File::record() const {
   return json::Object{{"path", path.string()}, {"size", size}, {"sha256", sha}};

@@ -58,7 +58,10 @@ def segment_name(raw):
     return name.decode('ascii')
 
 
-def images(family):
+def images(family, worker=None):
+    if worker:
+        from .native_final import sidecar_images
+        return sidecar_images(worker, family)
     result = []
     for path, address in family.images:
         segments, identities = [], []
@@ -163,10 +166,10 @@ def verify_mapping_coverage(cache):
     return dict(images=len(cache['imgs']), segments=checked, flattened_mappings_ordered=True)
 
 
-def calibrate(family, atlas_value, original_map):
+def calibrate(family, atlas_value, original_map, *, map_worker=None):
     """Prove every original value and text byte; produce bounded exclusion rules."""
     original = atlas_value['names'][BASE]
-    decoded = images(family)
+    decoded = images(family, map_worker)
     require(len(decoded) == len(original['imgs']), 'original atlas image count differs')
     exclusions = []
     for actual, expected in zip(decoded, original['imgs']):
@@ -190,7 +193,7 @@ def calibrate(family, atlas_value, original_map):
     # libobjc's __OBJC_RO/__OBJC_RW: 26 leaves them out of atlas and map; 27 lists them in the atlas, not in the map.
     require(len(exclusions) == 2 and {r['name'] for r in exclusions} == {'__OBJC_RO','__OBJC_RW'},
             'unexpected synthetic exclusion inventory')
-    value, text, _ = derive(family, exclusions)
+    value, text, _ = derive(family, exclusions, map_worker=map_worker, decoded=decoded)
     # A source family re-signed in place (hao images: 4 KiB code pages) keeps Apple's atlas while its files grow. Only the
     # signature may differ: Apple's recorded size must lie past this file's (unchanged) signature start.
     signature_starts = {f.path.name: f.signature_offset for f in family.files}
@@ -204,7 +207,7 @@ def calibrate(family, atlas_value, original_map):
     return exclusions
 
 
-def derive(family, exclusions):
+def derive(family, exclusions, *, map_worker=None, decoded=None):
     require(len(exclusions) == 2, 'missing calibrated exclusion contract')
     map_only = family.main.mapping_offset == 568
     main = family.main
@@ -219,6 +222,7 @@ def derive(family, exclusions):
         cache['cput'] = cpu << 32 | sub
         cache['psze'] = 8   # as in 26B131's atlas (26: 4)
     lines, omitted, anomalies = [], [], []
+    map_images, map_mappings = [], []
     for file in family.files:
         first = file.mappings[0].address
         end = max(m.address + m.size for m in file.mappings)
@@ -227,13 +231,16 @@ def derive(family, exclusions):
         for mapping in file.mappings:
             require(mapping.maximum in (1,3,5), 'unsupported map protection')
             maps.append(dict(size=mapping.size, padr=mapping.address, foff=mapping.offset, prot=mapping.maximum))
-            prot = {1:'RO',3:'RW',5:'EX'}[mapping.maximum]
-            divisor, unit = (1024*1024,'MB') if mapping.size > 1024*1024 else (1024,'KB')
-            lines.append(f'mapping  {prot} {mapping.size//divisor:4d}{unit} 0x{mapping.address:X} -> 0x{mapping.address+mapping.size:X}\n')
+            if map_worker:
+                map_mappings.append(maps[-1])
+            else:
+                prot = {1:'RO',3:'RW',5:'EX'}[mapping.maximum]
+                divisor, unit = (1024*1024,'MB') if mapping.size > 1024*1024 else (1024,'KB')
+                lines.append(f'mapping  {prot} {mapping.size//divisor:4d}{unit} 0x{mapping.address:X} -> 0x{mapping.address+mapping.size:X}\n')
         cache['dscs'].append(dict(name=file.path.name, uuid=bytes(file.data[88:104]), voff=first-start,
             fsze=len(file.data), padr=first, maps=maps, size=end-first))
     lines.append('\n\n')
-    for image in images(family):
+    for image in (images(family, map_worker) if decoded is None else decoded):
         retained = []
         for segment in image['segs']:
             rules = [r for r in exclusions if r['image'] == image['name'] and r['name'] == segment['name']]
@@ -248,18 +255,28 @@ def derive(family, exclusions):
                 anomalies.append(dict(image=image['name'], raw_name=segment['raw_name'], factory_name=segment['name']))
             retained.append(clean_segment(segment))
         image['segs'] = [{k: v for k, v in s.items() if k != 'map'} for s in retained]
-        if map_only:
+        if map_only and 'cput' not in image:
             cpu, sub = struct.unpack('<II', family.read(image['padr'] + 4, 8))
             image['cput'] = cpu << 32 | sub
         cache['imgs'].append(image)
-        lines.append(image['name']+'\n')
-        for seg in (s for s in retained if s.get('map', True)):
-            lines.append(f"\t{seg['name']:>16} 0x{seg['padr']:08X} -> 0x{seg['padr']+seg['size']:08X}\n")
-        lines.append('\n')
+        visible = [s for s in retained if s.get('map', True)]
+        if map_worker:
+            map_images.append(dict(name=image['name'], segments=[
+                {k: seg[k] for k in ('name', 'padr', 'size')} for seg in visible]))
+        else:
+            lines.append(image['name']+'\n')
+            for seg in visible:
+                lines.append(f"\t{seg['name']:>16} 0x{seg['padr']:08X} -> 0x{seg['padr']+seg['size']:08X}\n")
+            lines.append('\n')
     require(len(omitted) == len(exclusions), 'calibrated synthetic segment missing')
     cache['dscs'], mapping_runs = ordered_mapping_runs(cache['dscs'])
     coverage = verify_mapping_coverage(cache)
     identity = str(uuid.UUID(bytes=cache_uuid)).upper()
-    return dict(names={BASE:cache}, uuids={identity:cache}), ''.join(lines), dict(
+    if map_worker:
+        from .native_final import render_map
+        text = render_map(map_worker, map_mappings, map_images)
+    else:
+        text = ''.join(lines)
+    return dict(names={BASE:cache}, uuids={identity:cache}), text, dict(
         exclusions=omitted, embedded_name_suffixes=anomalies, mapping_runs=mapping_runs,
         mapping_coverage=coverage)

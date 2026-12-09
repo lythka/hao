@@ -125,6 +125,9 @@ void Outputs::publish() {
       if (link(row.scratch.c_str(), destination.c_str()) != 0)
         throw std::system_error(errno, std::generic_category());
       published.push_back(destination);
+      if (unlink(row.scratch.c_str()) != 0)
+        throw std::system_error(errno, std::generic_category());
+      row.scratch.clear();
     }
     hao_file_known(row.name.c_str(), static_cast<int64_t>(row.size), row.sha256.c_str());
   }
@@ -132,7 +135,7 @@ void Outputs::publish() {
 
 int Outputs::accept() {
   // The result must be deliverable: wait until the status channel can take it, and stop if the app goes away.
-  pollfd channels[] = {{STDIN_FILENO, 0, 0}, {3, POLLOUT, 0}};
+  pollfd channels[] = {{STDIN_FILENO, POLLIN, 0}, {3, POLLOUT, 0}};
   while (true) {
     running();
     int n = poll(channels, 2, 100);

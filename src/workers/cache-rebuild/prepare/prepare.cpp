@@ -236,6 +236,8 @@ void prepareProducer(Preparation &p, const Request &request, worker::Outputs &ou
     verifySources(p, threads);
   }
   checkOrigins(p);
+  for (const auto &row : p.capture.at("files").list())
+    p.sources.file(row.at("path").str()).retainSource();
   // The audit counts the cache's files; the providers count twice, read and planned.
   hao_total(static_cast<int64_t>(2 * p.selected().size() + (request.baselines ? p.capture.at("cache_files").u64() : 0)));
   {

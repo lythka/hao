@@ -40,12 +40,14 @@ void readBack(FileOut &file, const std::string &path, std::string_view identifie
   require(data.size == file.written.size, "written-file-size", [&] { return file.name; });
   file.signature = cache::inspectSignature(data, false);
   uint64_t limit = file.signature.codeLimit;
+  cache::Sha256 fileHash;
   std::vector<cache::PageHash> hashes(limit / 4096);
   const uint64_t window = 4 << 20;
   for (uint64_t at = 0; at < limit; at += window) {
     if (cancel(index))
       cache::refuse("stopped");
     uint64_t end = std::min(limit, at + window);
+    fileHash.update(data.sub(at, end - at));
     for (uint64_t page = at; page < end; page += 4096)
       hashes[page / 4096] = cache::Sha256::of(data.sub(page, 4096));
     hao_add(static_cast<int64_t>(end - at));
@@ -59,6 +61,8 @@ void readBack(FileOut &file, const std::string &path, std::string_view identifie
   require(found.equals(Span(expected)) && file.signature.cdhash == file.written.cdhash &&
               !std::memcmp(data.at(88, 16), file.written.uuid.data(), 16),
           "written-signature-differs", [&] { return file.name; });
+  fileHash.update(found);
+  file.written.sha256 = fileHash.hex();
   hao_add(static_cast<int64_t>(found.size));
 }
 
@@ -111,9 +115,12 @@ void planFamily(Emission &e, unsigned threads) {
 
 const uint8_t NO_UUID[16] = {};
 
-cache::WriteOptions writeOptions(unsigned hashThreads, const Cancel *cancel, size_t index) {
+cache::WriteOptions writeOptions(unsigned hashThreads, const Cancel *cancel, size_t index,
+                                 const cache::MappedFile *original = nullptr) {
   cache::WriteOptions o;
   o.threads = hashThreads;
+  o.original = original;
+  o.hashOnWrite = false; // readBack hashes each complete output on disk
   o.wrote = [](uint64_t n) { hao_add(static_cast<int64_t>(n)); };
   o.stopping = [cancel, index] { return cancel ? (*cancel)(index) : hao_stopping(); };
   return o;
@@ -132,7 +139,7 @@ void writeSubcache(Emission &e, size_t i, const std::string &path, const Cancel 
     content.overlay(plan.listsOffset, plan.lists.span().sub(0, plan.listEnd - plan.listsOffset));
     content.edits(e.edits, static_cast<uint32_t>(i));
     content.seal();
-    e.files[i].written = cache::writeSigned(path, content, plan.identifier, plan.textSize, writeOptions(1, &cancel, job));
+    e.files[i].written = cache::writeSigned(path, content, plan.identifier, plan.textSize, writeOptions(1, &cancel, job, &source.file));
   } else {
     ProviderFile &provider = e.providerFiles[i - originals];
     cache::Content content(provider.limit);
@@ -155,7 +162,7 @@ void writeMain(Emission &e, const std::string &path, unsigned threads) {
   content.overlay(88, Span(NO_UUID, 16));
   content.edits(e.edits, 0);
   content.seal();
-  e.files[0].written = cache::writeSigned(path, content, e.mainPlan.identifier, e.mainPlan.textSize, writeOptions(threads, nullptr, 0));
+  e.files[0].written = cache::writeSigned(path, content, e.mainPlan.identifier, e.mainPlan.textSize, writeOptions(threads, nullptr, 0, &main.file));
   e.made.add(path);
 }
 
@@ -318,6 +325,10 @@ int run() {
     hao_count("files", static_cast<int64_t>(e.files.size() + 2));
     hao_count("images", static_cast<int64_t>(e.records.size()));
     hao_count("libraries", static_cast<int64_t>(e.providerFiles.size()));
+    int64_t reused = 0;
+    for (const auto &file : e.files)
+      reused += static_cast<int64_t>(file.written.reusedPages);
+    hao_count("source-pages-reused", reused);
     return outputs.accept();
   });
 }

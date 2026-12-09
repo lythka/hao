@@ -73,7 +73,7 @@ std::vector<Mapping> mappings(const File &f, Ref h, uint64_t limit) {
 }
 
 json::Object signature(const File &f, Ref blob, uint64_t limit,
-                       uint64_t textSize, CC_SHA256_CTX &whole) {
+                       uint64_t textSize, cache::Sha256 *whole) {
   const auto length = be(blob, 4);
   require(be(blob, 0) == 0xfade0cc0 && be(blob, 8) == 3 && length >= 36 &&
               length <= blob.size() && blob.size() % 16384 == 0 &&
@@ -124,7 +124,8 @@ json::Object signature(const File &f, Ref blob, uint64_t limit,
   for (uint64_t at = 0; at < limit;) {
     running();
     auto data = f.read(at, std::min<uint64_t>(1 << 20, limit - at));
-    CC_SHA256_Update(&whole, data.data(), data.size());
+    if (whole)
+      whole->update(data.data(), data.size());
     for (size_t n = 0; n < data.size(); n += pageSize) {
       CC_SHA256(data.data() + n, pageSize, sha);
       require(span(cd, hashes + ((at + n) / pageSize) * 32, 32) == Ref(sha),
@@ -132,7 +133,8 @@ json::Object signature(const File &f, Ref blob, uint64_t limit,
     }
     at += data.size();
   }
-  CC_SHA256_Update(&whole, blob.data(), blob.size());
+  if (whole)
+    whole->update(blob.data(), blob.size());
   return json::Object{{"identifier", std::string(name.begin(), name.end() - 1)},
                       {"code_limit", limit},
                       {"signature_size", int64_t(blob.size())},
@@ -227,15 +229,11 @@ std::map<std::string, std::string> auditSources(const fs::path &capture,
             "audit-signature-range", p);
     auto maps = mappings(f, h, limit);
     auto sig = f.read(limit, ss);
-    CC_SHA256_CTX whole;
-    CC_SHA256_Init(&whole);
-    signs.push_back(json::Object{
-        {"path", p.string()},
-        {"signature", signature(f, sig, limit, maps.front().size, whole)}});
-    uint8_t hash[32];
-    CC_SHA256_Final(hash, &whole);
-    require(llvm::toHex(Ref(hash), true) == field(row, "sha256", capture),
-            "audit-source-hash", p);
+    auto hash = f.audit([&](cache::Sha256 *whole) {
+      signs.push_back(json::Object{
+          {"path", p.string()}, {"signature", signature(f, sig, limit, maps.front().size, whole)}});
+    });
+    require(hash == field(row, "sha256", capture), "audit-source-hash", p);
     for (auto &m : maps)
       if (m.infoSize)
         slides.push_back(json::Object{{"file", p.string()},
@@ -243,6 +241,7 @@ std::map<std::string, std::string> auditSources(const fs::path &capture,
                                       {"size", m.size},
                                       {"chain_members", members(f, m)}});
     f.verify();
+    f.recordPageAudit(hash);
     hao_add(1);
   }
   json::Object out{{"schema", 1},

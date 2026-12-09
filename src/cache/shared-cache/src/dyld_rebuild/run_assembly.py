@@ -33,8 +33,16 @@ def _fresh(output):
 
 def _run(out,name,tool,*argv):
     print(name, flush=True)
-    with (out/(name+'.log')).open('w') as log:
-        subprocess.run([sys.executable,str(ROOT/tool),*map(str,argv)],stdout=log,stderr=subprocess.STDOUT,check=True)
+    log_path = out/(name+'.log')
+    from .native_session import child_channel
+    channel, fds = child_channel() if '--worker' in argv else ([], ())
+    with log_path.open('w') as log:
+        subprocess.run([sys.executable,str(ROOT/tool),*map(str,argv),*channel],pass_fds=fds,stdout=log,stderr=subprocess.STDOUT,check=True)
+    if '--worker' in argv:
+        with log_path.open() as log:
+            for line in log:
+                if line.startswith(('native operation ', 'native progress ')):
+                    print(line.rstrip(), flush=True)
 
 
 def _record(out,kind,inputs,results):
@@ -66,7 +74,7 @@ def emit_structural(preparation_report, output, *, preparation_sha256, emit_work
 
 
 def prepare_global_objc(preparation_report, metadata_report, structural_manifest, output, *,
-                        preparation_sha256, metadata_sha256, structural_sha256):
+                        preparation_sha256, metadata_sha256, structural_sha256, workers=None):
     """Generate global lookup/header blobs with current-source Apple roundtrips."""
     prep_path,prep=_document(preparation_report,preparation_sha256,'dyld-cache-build/producer-preparation')
     metadata_path,metadata=_document(metadata_report,metadata_sha256,'dyld-cache-build/metadata-preparation')
@@ -81,11 +89,18 @@ def prepare_global_objc(preparation_report, metadata_report, structural_manifest
     explicit=['--source-manifest',source['path'],'--source-manifest-sha256',source['sha256']]
     common=['--candidate',main,'--subcache-count',str(files-1),'--metadata-plan',tables_input['path'],
             '--allocation',allocation['path'],*explicit]
-    _run(out,'tables','tools/build-objc-tables.py','tables',*common,'--output-dir',tables)
-    _run(out,'bootstrap','tools/build-objc-tables.py','bootstrap',*common,'--output-dir',bootstrap)
-    _run(out,'package','tools/package-objc-recipe.py','--tables',tables,'--headers',bootstrap,
-         '--names',Path(metadata['outputs']['canonical-additions/names.json']['path']).parent,
-         '--provider-recipe',component['path'],'--allocation',allocation['path'],'--output',recipe)
+    workers = workers or {}
+    _run(out,'tables','tools/build-objc-tables.py','tables',*common,'--output-dir',tables,
+         *(['--worker', workers['tables']] if 'tables' in workers else []))
+    _run(out,'bootstrap','tools/build-objc-tables.py','bootstrap',*common,'--output-dir',bootstrap,
+         *(['--worker', workers['bootstrap']] if 'bootstrap' in workers else []))
+    names = Path(metadata['outputs']['canonical-additions/names.json']['path']).parent
+    if 'package' not in workers:
+        _run(out,'package','tools/package-objc-recipe.py','--tables',tables,'--headers',bootstrap,
+             '--names',names,'--provider-recipe',component['path'],'--allocation',allocation['path'],'--output',recipe)
+    else:
+        from .native_intake import package_native
+        package_native(workers['package'], tables, bootstrap, names, component['path'], allocation['path'], recipe)
     return _record(out,'dyld-cache-build/global-objc-stage',dict(preparation=pin(prep_path),metadata=pin(metadata_path),structural=pin(manifest)),
                    dict(tables_report=pin(tables/'report.json'),bootstrap_report=pin(bootstrap/'report.json'),global_recipe=pin(recipe)))
 

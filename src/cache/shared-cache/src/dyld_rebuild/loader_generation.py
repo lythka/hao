@@ -30,6 +30,10 @@ TREAT_AS_WEAK = (
 
 
 def sha(path):
+    from .native_session import current
+    if current() is not None:
+        from .run_inputs import pin
+        return pin(path)['sha256']
     h = hashlib.sha256()
     with Path(path).open('rb') as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b''):
