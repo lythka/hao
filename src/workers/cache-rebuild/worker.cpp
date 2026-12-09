@@ -3,11 +3,15 @@
 #include "hao_worker.h"
 #include <algorithm>
 #include <cerrno>
+#include <copyfile.h>
 #include <ctime>
 #include <cstdio>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
+#include <spawn.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <system_error>
 #include <unistd.h>
 
@@ -16,6 +20,144 @@ namespace worker {
 void running() {
   if (hao_stopping())
     cache::refuse("stopped");
+}
+
+void writeNew(const std::string &path, std::string_view bytes, mode_t mode) {
+  int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
+  cache::require(fd >= 0, "cannot-write", [&] { return path; });
+  size_t at = 0;
+  int error = 0;
+  while (at < bytes.size()) {
+    ssize_t n = ::write(fd, bytes.data() + at, bytes.size() - at);
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n <= 0) {
+      error = n < 0 ? errno : EIO;
+      break;
+    }
+    at += static_cast<size_t>(n);
+  }
+  if (close(fd) != 0 && !error)
+    error = errno;
+  if (error) {
+    unlink(path.c_str());
+    cache::refuse("cannot-write", path);
+  }
+}
+
+void cloneFile(const std::string &from, const std::string &to) {
+  if (copyfile(from.c_str(), to.c_str(), nullptr, COPYFILE_CLONE | COPYFILE_EXCL) == 0)
+    return;
+  cache::require(copyfile(from.c_str(), to.c_str(), nullptr, COPYFILE_DATA | COPYFILE_EXCL) == 0, "cannot-write",
+                 [&] { return to; });
+}
+
+ProcessResult runProcess(const std::vector<std::string> &argv) {
+  cache::require(!argv.empty(), "process-argv-empty");
+  int outPipe[2] = {-1, -1}, errPipe[2] = {-1, -1};
+  auto closeFd = [](int &fd) {
+    if (fd >= 0) {
+      close(fd);
+      fd = -1;
+    }
+  };
+  cache::require(pipe(outPipe) == 0 && pipe(errPipe) == 0, "process-pipe");
+  for (int fd : {outPipe[0], outPipe[1], errPipe[0], errPipe[1]})
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+  fcntl(outPipe[0], F_SETFL, O_NONBLOCK);
+  fcntl(errPipe[0], F_SETFL, O_NONBLOCK);
+
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+  posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1);
+  posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2);
+  posix_spawnattr_t attr;
+  posix_spawnattr_init(&attr);
+  posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT);
+  posix_spawnattr_setpgroup(&attr, 0);
+
+  std::vector<char *> args;
+  args.reserve(argv.size() + 1);
+  for (const auto &a : argv)
+    args.push_back(const_cast<char *>(a.c_str()));
+  args.push_back(nullptr);
+  char pathEnv[] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
+  char *env[] = {pathEnv, nullptr};
+  pid_t pid = 0;
+  int err = posix_spawn(&pid, argv[0].c_str(), &actions, &attr, args.data(), env);
+  posix_spawn_file_actions_destroy(&actions);
+  posix_spawnattr_destroy(&attr);
+  closeFd(outPipe[1]);
+  closeFd(errPipe[1]);
+  if (err != 0) {
+    closeFd(outPipe[0]);
+    closeFd(errPipe[0]);
+    cache::refuse("helper-start", argv[0]);
+  }
+
+  struct Guard {
+    pid_t pid;
+    int &o, &e;
+    ~Guard() {
+      if (pid > 0) {
+        killpg(pid, SIGKILL);
+        waitpid(pid, nullptr, 0);
+      }
+      if (o >= 0)
+        close(o);
+      if (e >= 0)
+        close(e);
+    }
+  } guard{pid, outPipe[0], errPipe[0]};
+
+  ProcessResult res;
+  auto drain = [](int &fd, std::string &dst) {
+    char buf[16384];
+    for (;;) {
+      ssize_t n = read(fd, buf, sizeof buf);
+      if (n > 0)
+        dst.append(buf, static_cast<size_t>(n));
+      else if (n == 0) {
+        close(fd);
+        fd = -1;
+        return;
+      } else if (errno == EAGAIN || errno == EWOULDBLOCK)
+        return;
+      else if (errno != EINTR) {
+        close(fd);
+        fd = -1;
+        return;
+      }
+    }
+  };
+  int status = 0;
+  bool reaped = false;
+  while (outPipe[0] >= 0 || errPipe[0] >= 0 || !reaped) {
+    running();
+    pollfd fds[2];
+    nfds_t nfds = 0;
+    if (outPipe[0] >= 0)
+      fds[nfds++] = {outPipe[0], POLLIN, 0};
+    if (errPipe[0] >= 0)
+      fds[nfds++] = {errPipe[0], POLLIN, 0};
+    if (nfds > 0)
+      poll(fds, nfds, 50);
+    if (outPipe[0] >= 0)
+      drain(outPipe[0], res.out);
+    if (errPipe[0] >= 0)
+      drain(errPipe[0], res.err);
+    if (!reaped) {
+      pid_t w = waitpid(pid, &status, WNOHANG);
+      if (w == pid) {
+        reaped = true;
+        guard.pid = 0;
+      } else if (nfds == 0)
+        usleep(10000);
+    }
+  }
+  res.code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  return res;
 }
 
 Outputs::~Outputs() {

@@ -6,12 +6,25 @@
 #include <mutex>
 #include <functional>
 #include <string>
+#include <sys/types.h>
 #include <vector>
 
 namespace worker {
 
 // Throws cache::Refusal("stopped") once the app has closed standard input.
 void running();
+
+struct ProcessResult {
+  int code = -1;
+  std::string out, err;
+};
+
+// Runs ARGV in its own process group, polling hao_stopping() while draining stdout and stderr.
+// A stop kills the child's process group before throwing cache::Refusal("stopped").
+ProcessResult runProcess(const std::vector<std::string> &argv);
+
+void writeNew(const std::string &path, std::string_view bytes, mode_t mode = 0644);
+void cloneFile(const std::string &from, const std::string &to);
 
 // Files of one operation below hao_out(). A file is written under a private name; publish() gives every file its
 // name at once and tells the app size and sha256. Unless accept() ran, the destructor removes all of them.
