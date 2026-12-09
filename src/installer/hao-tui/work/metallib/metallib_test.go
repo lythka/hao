@@ -74,7 +74,7 @@ func fixture(t *testing.T) (Config, string) {
 		t.Fatal(err)
 	}
 	c := Config{Top: top, Tree: tree, Repair: w, Rows: Rows, Image: "/the/image.dmg", Work: t.TempDir(), Commit: "c0ffee", Threads: 3,
-		mount: func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error) error {
+		mount: func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, _ ...string) error {
 			if image != "/the/image.dmg" {
 				return fmt.Errorf("attached %s", image)
 			}

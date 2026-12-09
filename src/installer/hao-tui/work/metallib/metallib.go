@@ -57,7 +57,7 @@ type Config struct {
 	Commit  string        // hao's commit, for the rows' records
 	Threads int           // modules repaired at once, 1 to 16; 0: this Mac's processors
 
-	mount func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error) error // a test gives a folder
+	mount func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error // tests
 	run   func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error)
 }
 
@@ -81,9 +81,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		}
 	}()
 	if c.mount == nil {
-		c.mount = func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error) error {
-			return apple27.Mounted(ctx, rep, dir, image, fn)
-		}
+		c.mount = apple27.Mounted
 	}
 	if c.run == nil {
 		c.run = func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error) {
@@ -198,15 +196,7 @@ func read(file, row string) ([]shaderrepair.Library, error) {
 
 // hashSources is the sha256 of each System library the parts repair, by its path in the System.
 func hashSources(ctx context.Context, rep *work.Report, sys *os.Root, parts []part) (map[string]string, error) {
-	var total int64
-	for _, p := range parts {
-		for _, l := range p.libs {
-			if st, err := sys.Stat(l.Path); err == nil {
-				total += st.Size()
-			}
-		}
-	}
-	rep.Phase("checking", total)
+	rep.Phase("checking", 0)
 	out := map[string]string{}
 	for _, p := range parts {
 		for _, l := range p.libs {
