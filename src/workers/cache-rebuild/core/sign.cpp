@@ -130,7 +130,7 @@ SignatureInfo inspectSignature(Span code, bool verifyPages) {
     }
   PageHash whole = Sha256::of(cd);
   return {std::string(identity.text().substr(0, identity.size - 1)), hexBytes(whole.data(), 20), limit, size, textSize,
-          pages};
+          pages, cd.sub(hashes, uint64_t(pages) * 32)};
 }
 
 } // namespace cache

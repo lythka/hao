@@ -1,9 +1,12 @@
+#include "core/files.h"
 #include "core/operation.h"
+#define HAO_WORKER_SESSION_API
 #include "hao_worker.h"
 #include "intake.h"
 #include "programs/phases.h"
 #include "sidecars/write.h"
 #include <cerrno>
+#include <cinttypes>
 #include <cstdio>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
@@ -21,7 +24,8 @@ class Outputs {
 public:
   ~Outputs() {
     for (const auto &p : scratch)
-      unlink(p.c_str());
+      if (!p.empty())
+        unlink(p.c_str());
     if (!accepted)
       for (const auto &p : published)
         unlink(p.c_str());
@@ -60,13 +64,17 @@ public:
     for (const auto &[name, bytes] : docs) {
       running();
       auto dest = out / name;
-      if (link(scratch[i++].c_str(), dest.c_str()) != 0)
+      auto &temporary = scratch[i++];
+      if (link(temporary.c_str(), dest.c_str()) != 0)
         throw std::system_error(errno, std::generic_category());
       published.push_back(dest);
+      if (unlink(temporary.c_str()) != 0)
+        throw std::system_error(errno, std::generic_category());
+      temporary.clear();
     }
   }
   int finish() {
-    pollfd channels[] = {{STDIN_FILENO, 0, 0}, {3, POLLOUT, 0}};
+    pollfd channels[] = {{STDIN_FILENO, POLLIN, 0}, {3, POLLOUT, 0}};
     while (true) {
       running();
       auto n = poll(channels, 2, 100);
@@ -90,10 +98,7 @@ fs::path executable() {
   require(_NSGetExecutablePath(result.data(), &n) == 0, "worker-path");
   return fs::canonical(result.data());
 }
-} // namespace
-int main() {
-  if (!hao_begin("cache-rebuild", "1"))
-    return HAO_EXIT_STOP;
+int runOperation(bool session) {
   std::string operation = hao_req_string_or("operation", "read-cache");
   if (const auto *op = cache::findOperation(operation))
     return op->run();
@@ -164,7 +169,7 @@ int main() {
   auto threads = hao_req_int_or("threads", 2);
   if (!hao_req_check())
     return HAO_EXIT_STOP;
-  const int maxThreads = operation == "read-cache" ? 8 : 16;
+  const int maxThreads = !session && operation == "read-cache" ? 8 : 16;
   if (threads < 1 || threads > maxThreads)
     return hao_stop("bad-request", "field", "threads", "problem", "range",
                     nullptr);
@@ -202,7 +207,7 @@ int main() {
     else if (map)
       documents = renderMap(model);
     else if (verify)
-      documents = inspectFamily(family);
+      documents = inspectFamily(family, r.threads);
     else if (lookup)
       documents = lookup->run(capture, captureSha);
     else if (audit)
@@ -226,4 +231,40 @@ int main() {
     std::fprintf(stderr, "cache-rebuild: %s\n", e.what());
     return hao_stop("worker-failed", "worker", "cache-rebuild", nullptr);
   }
+}
+
+int runSession() {
+  for (;;) {
+    switch (hao_session_next("cache-rebuild", "1")) {
+    case HAO_SESSION_END:
+      return HAO_EXIT_OK;
+    case HAO_SESSION_STOP:
+      return HAO_EXIT_STOP;
+    case HAO_SESSION_REQUEST:
+      if (chdir(hao_out()) != 0)
+        return hao_stop_io(hao_out(), errno);
+      int result = runOperation(true);
+      if (result != HAO_EXIT_OK)
+        return result;
+    }
+  }
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  if (argc == 1)
+    return hao_begin("cache-rebuild", "1") ? runOperation(false) : HAO_EXIT_STOP;
+  if (argc != 2 || std::string_view(argv[1]) != "--session") {
+    std::fprintf(stderr, "usage: cache-rebuild [--session]\n");
+    return 2;
+  }
+  cache::RunInputs inputs;
+  int result = runSession();
+  auto s = inputs.stats();
+  std::fprintf(stderr, "cache-rebuild input stats {\"opens\":%" PRIu64 ",\"openHits\":%" PRIu64
+               ",\"wholeHashes\":%" PRIu64 ",\"wholeBytes\":%" PRIu64 ",\"hashHits\":%" PRIu64
+               ",\"freshHashes\":%" PRIu64 ",\"freshBytes\":%" PRIu64 "}\n",
+               s.opens, s.openHits, s.wholeHashes, s.wholeBytes, s.hashHits, s.freshHashes, s.freshBytes);
+  return result;
 }

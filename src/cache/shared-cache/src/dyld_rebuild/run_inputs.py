@@ -27,8 +27,18 @@ def rooted(root, virtual):
     return path
 
 
+def _identity(st):
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
 def pin(path):
+    from .native_session import current
     path = Path(path).resolve(strict=True)
+    channel = current()
+    if channel is not None:
+        cached = channel.pins.get(path)
+        if cached and cached[0] == _identity(path.stat()):
+            return dict(cached[1])
     digest = hashlib.sha256()
     with path.open('rb') as stream:
         before = os.fstat(stream.fileno())
@@ -36,9 +46,12 @@ def pin(path):
             digest.update(data)
         after = os.fstat(stream.fileno())
         path_after = path.stat()
-    identity = lambda st: (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-    require(identity(before) == identity(after) == identity(path_after), 'source changed while hashing: '+str(path))
-    return dict(path=str(path), size=after.st_size, sha256=digest.hexdigest())
+    identity = _identity(after)
+    require(_identity(before) == identity == _identity(path_after), 'source changed while hashing: '+str(path))
+    record = dict(path=str(path), size=after.st_size, sha256=digest.hexdigest())
+    if channel is not None:
+        channel.pins[path] = identity, record.copy()
+    return record
 
 
 def build_record(root, build):

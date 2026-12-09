@@ -34,12 +34,14 @@ def _fresh(output):
 def _run(out,name,tool,*argv):
     print(name, flush=True)
     log_path = out/(name+'.log')
+    from .native_session import child_channel
+    channel, fds = child_channel() if '--worker' in argv else ([], ())
     with log_path.open('w') as log:
-        subprocess.run([sys.executable,str(ROOT/tool),*map(str,argv)],stdout=log,stderr=subprocess.STDOUT,check=True)
+        subprocess.run([sys.executable,str(ROOT/tool),*map(str,argv),*channel],pass_fds=fds,stdout=log,stderr=subprocess.STDOUT,check=True)
     if '--worker' in argv:
         with log_path.open() as log:
             for line in log:
-                if line.startswith('native operation '):
+                if line.startswith(('native operation ', 'native progress ')):
                     print(line.rstrip(), flush=True)
 
 

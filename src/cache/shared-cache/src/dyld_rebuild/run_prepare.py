@@ -363,8 +363,9 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None, sourc
     pristine, patched = [Path(provenance[k]).resolve(strict=True) for k in ('pristine_os','patched_system')]
     require(not out.exists() and not any(out.is_relative_to(p) for p in (pristine,patched,intake)), 'preparation output must be fresh and outside sources/intake')
     verified = {}
-    for row in capture['files'] + [pins['inputs'][key] for key in selected] + [provenance['target_dyld']] + list(provenance['build_evidence'].values()):
-        verified[row['path']] = _verified(row)
+    if prepare_worker is None:
+        for row in capture['files'] + [pins['inputs'][key] for key in selected] + [provenance['target_dyld']] + list(provenance['build_evidence'].values()):
+            verified[row['path']] = _verified(row)
     require(all(Path(r['path']).is_relative_to(pristine) for r in capture['files']), 'cache source outside supplied pristine OS')
     # A provider read from a built file (features `sources`, run_inputs) is outside the System view by design; it must
     # be recorded as such in the run provenance with the same path and hash as its pinned input.
@@ -396,19 +397,17 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None, sourc
                 normalizations[key] = dict(**prepared[key],transformation=transformation,verification=verification)
             else: prepared[key] = _verified(record)
             providers[key] = Provider(key,raw,canonical)
-    family = CandidateFamily(capture['main'],image_count=capture['images'],subcache_count=capture['cache_files']-1)
-    try:
-        if prepare_worker is None:
+    if prepare_worker is not None:
+        # The native preparation verifies the same source rows and their identities at return.
+        from .native_prepare import plan_native
+        plan_native(prepare_worker, intake, intake_pins, build, out)
+    else:
+        family = CandidateFamily(capture['main'],image_count=capture['images'],subcache_count=capture['cache_files']-1)
+        try:
             _json(out/'import-closure.json',import_closure(family,providers))
             plan = producer_plan(family,pins,providers,prepared,intake/'provider-inputs.json',normalizations,verified)
             plan['source_manifest'] = dict(path=str(intake/'capture-manifest.json'),sha256=intake_pins['capture-manifest.json']['sha256'])
             _json(out/'provider-plan.json',plan)
-        else:
-            # The native worker's `prepare` at the same seam: producer-inputs, import-closure.json, provider-plan.json
-            # source-metadata/ (with its audit) and objc-transfer.json. Only the report below is left to Python.
-            from .native_prepare import plan_native
-            plan = plan_native(prepare_worker,intake,intake_pins,build,out)
-        if prepare_worker is None:
             baseline = out/'source-metadata'; baseline.mkdir()
             audit = None
             if source_audit_worker is not None:
@@ -416,12 +415,12 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None, sourc
                 from .native_intake import audit_native
                 audit = partial(audit_native, source_audit_worker, intake_pins['capture-manifest.json'])
             source_metadata(family, baseline, audit)
-        if prepare_worker is None:
             from .objc_transfer import inspect as transfer
             readers = {p.canonical:p.reader for p in providers.values()}
             targets = {r['path'] for r in plan['path_trie']['replacements']}
             _json(out/'objc-transfer.json',transfer(family,{p.canonical:p.image for p in providers.values()},readers,targets))
-    finally: family.close()
+        finally:
+            family.close()
     for row in verified.values(): _verified(row)
     for row in intake_pins.values(): _verified(row)
     artifacts = {str(p.relative_to(out)):pin(p) for p in sorted(out.rglob('*')) if p.is_file()}

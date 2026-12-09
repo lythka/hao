@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -56,6 +57,109 @@ static void removeTree(const std::string &directory) {
 }
 
 static std::string cachePath(const std::string &d) { return d + "/dyld_shared_cache_x86_64"; }
+
+static void testRunInputs(const std::string &dir) {
+  const auto path = dir + "/run-input", replacement = dir + "/run-replacement";
+  const std::string bytes(2 << 20, 'x');
+  std::ofstream(path, std::ios::binary) << bytes;
+  const auto expected = Sha256::hexOf(Span(bytes));
+  auto countReads = [](const InputFile &file, const std::string &digest) {
+    size_t calls = 0;
+    uint64_t counted = 0;
+    CHECK(file.sha256([&](uint64_t size) { ++calls; counted += size; }) == digest);
+    CHECK(counted == file.size());
+    return calls;
+  };
+  {
+    RunInputs run(1);
+    InputFile first(path);
+    CHECK(countReads(first, expected) == 2);
+    InputFile again(path);
+    CHECK(first.descriptor() == again.descriptor());
+    CHECK(countReads(again, expected) == 1);
+    MappedFile a(path), b(path);
+    CHECK(a.bytes().data == b.bytes().data);
+    InputFile independent(path, true, true);
+    CHECK(independent.descriptor() != first.descriptor());
+    CHECK(countReads(independent, expected) == 2);
+
+    std::ofstream(replacement, std::ios::binary) << "new";
+    InputFile intermediate(replacement);
+    // With a one-file limit the first input was evicted; its active readers still own it.
+    CHECK(InputFile(path).descriptor() != first.descriptor());
+    CHECK(rename(replacement.c_str(), path.c_str()) == 0);
+    CHECK(refuses("source-changed", [&] { first.sha256(); }));
+    MappedFile changed(path);
+    CHECK(changed.bytes().text() == "new");
+    CHECK(changed.sha256() == Sha256::hexOf(Span("new")));
+    CHECK(truncate(path.c_str(), 0) == 0);
+    CHECK(refuses("source-changed", [&] { changed.unchanged(); }));
+    CHECK(refuses("source-empty", [&] { MappedFile empty(path); }));
+    CHECK(InputFile(path).sha256() == Sha256::hexOf(Span("")));
+    CHECK(symlink(path.c_str(), replacement.c_str()) == 0);
+    InputFile link(replacement);
+    CHECK(refuses("source-open", [&] { InputFile prohibited(replacement, true); }));
+    unlink(replacement.c_str());
+  }
+  std::ofstream(path, std::ios::binary) << bytes;
+  {
+    RunInputs small(8, 1 << 20);
+    InputFile oversized(path);
+    CHECK(InputFile(path).descriptor() != oversized.descriptor());
+  }
+  {
+    InputFile oneShot(path), second(path);
+    CHECK(oneShot.descriptor() != second.descriptor());
+    CHECK(countReads(oneShot, expected) == 2);
+    CHECK(countReads(oneShot, expected) == 2);
+  }
+  CHECK(unlink(path.c_str()) == 0);
+}
+
+static void testRunHashes(const std::string &dir) {
+  const std::string path = dir + "/hash-input";
+  std::string bytes(1 << 20, 'a');
+  bytes.append(1 << 20, 'b');
+  std::ofstream(path, std::ios::binary) << bytes;
+  auto digest = Sha256::hexOf(Span(bytes));
+  const uint64_t start = (1 << 20) - 2;
+  const auto part = Sha256::hexOf(Span(bytes).sub(start, 5));
+  RunInputs run;
+  InputFile file(path);
+  CHECK(refuses("stopped", [&] { file.sha256([](uint64_t) { refuse("stopped"); }); }));
+  CHECK(run.stats().wholeHashes == 0);
+  CHECK(file.hashes(start, 5, {}) == std::make_pair(digest, part));
+  CHECK(file.hashes(start, 5, {}) == std::make_pair(digest, part));
+  CHECK(file.hashes(start, 1, {}).second == Sha256::hexOf(Span("a")));
+  file.retainSource();
+  CHECK(!file.pagesVerified());
+  CHECK(refuses("audit-source-hash", [&] { file.recordPageAudit("different"); }));
+  CHECK(!file.pagesVerified());
+  bool visited = false;
+  CHECK(file.audit([&](Sha256 *whole) { visited = true; CHECK(whole == nullptr); }) == digest);
+  CHECK(visited);
+  file.recordPageAudit(digest);
+  CHECK(file.pagesVerified());
+  CHECK(refuses("audit-page-hash", [&] { file.audit([](Sha256 *) { refuse("audit-page-hash"); }); }));
+
+  std::vector<std::future<std::string>> hashes;
+  for (size_t i = 0; i < 4; ++i)
+    hashes.push_back(std::async(std::launch::async, [&] { return InputFile(path).sha256(); }));
+  for (auto &hash : hashes)
+    CHECK(hash.get() == digest);
+  InputFile fresh(path, true, true);
+  CHECK(!fresh.pagesVerified());
+  CHECK(fresh.audit([&](Sha256 *whole) { CHECK(whole); whole->update(Span(bytes)); }) == digest);
+  const auto stats = run.stats();
+  CHECK(stats.opens == 2 && stats.openHits == 4 && stats.wholeHashes == 2 && stats.hashHits == 7);
+  CHECK(stats.wholeBytes == 2 * bytes.size() && stats.freshHashes == 1 && stats.freshBytes == bytes.size());
+  CHECK(stats.sourceHashes == 1 && stats.sourceBytes == bytes.size() && stats.sourceHashHits == 7);
+  CHECK(unlink(path.c_str()) == 0);
+  std::ofstream(path) << "replacement";
+  CHECK(refuses("source-changed", [&] { InputFile reopened(path); }));
+  CHECK(refuses("source-changed", [&] { file.pagesVerified(); }));
+  unlink(path.c_str());
+}
 
 static void testChecks() {
   uint8_t bytes[] = {0xe5, 0x8e, 0x26, 0x7f, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02};
@@ -568,6 +672,8 @@ int main(int argc, char **argv) {
     std::string d = scratch();
     fixture::family(d);
     testChecks();
+    testRunInputs(d);
+    testRunHashes(d);
     testJson();
     testFamily(d);
     testRefusals(d);

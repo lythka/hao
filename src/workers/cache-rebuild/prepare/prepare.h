@@ -38,7 +38,7 @@ public:
     }
     parallel(fresh.size(), threads, [&](size_t i) {
       fresh[i]->file = std::make_unique<MappedFile>(fresh[i]->path);
-      fresh[i]->sha256 = Sha256::hexOf(fresh[i]->file->bytes());
+      fresh[i]->sha256 = fresh[i]->file->sha256([](uint64_t) { worker::running(); });
       fresh[i]->file->unchanged();
     });
     for (auto *record : records) {
@@ -48,14 +48,14 @@ public:
     }
   }
   const MappedFile &file(const std::string &path) const { return *files.at(path).file; }
-  // Hashes every file again: nothing may have changed while the plan was made.
+  // Every pin and file identity must still agree after planning.
   void again(unsigned threads) {
     std::vector<Source *> all;
     for (auto &entry : files)
       all.push_back(&entry.second);
     parallel(all.size(), threads, [&](size_t i) {
       all[i]->file->unchanged();
-      require(Sha256::hexOf(all[i]->file->bytes()) == all[i]->sha256, "input-pin-drift", [&] { return all[i]->path; });
+      require(all[i]->file->sha256([](uint64_t) { worker::running(); }) == all[i]->sha256, "input-pin-drift", [&] { return all[i]->path; });
       all[i]->file->unchanged();
     });
   }

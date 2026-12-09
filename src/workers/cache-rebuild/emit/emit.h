@@ -193,7 +193,7 @@ struct Made {
 
 struct FileOut {
   std::string name;
-  cache::Written written; // size, SHA-256, UUID and cdhash, taken while writing
+  cache::Written written; // size, UUID and cdhash from writing, whole SHA-256 from readback
   std::unique_ptr<cache::CacheFile> readBack;
   cache::SignatureInfo signature; // as read back
 };

@@ -1,12 +1,10 @@
 // The plan, the source manifest and every file they pin. Python reads each cache file several times on the way
-// (verify_file, pin, the plan's inputs); here each file is hashed once, the family's own files from the very
-// mapping the emitter then reads, and every opened file is checked again for a change before the result is given.
+// (verify_file, pin, the plan's inputs). Reuse checked input descriptors and whole-file hashes across the run.
 #include "../worker.h"
 #include "emit.h"
 #include <algorithm>
 #include <climits>
 #include <cstdlib>
-#include <fcntl.h>
 #include <map>
 #include <set>
 #include <sys/stat.h>
@@ -46,41 +44,13 @@ Hashed hashBytes(Span bytes, const std::function<void(uint64_t)> &add, const Can
 // A file that is only pinned, not read later: hashed from the open file, which must be a plain file and the
 // same before and after.
 Hashed hashFile(const std::string &path, const std::function<void(uint64_t)> &add, const Cancel &cancel, size_t index) {
-  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  require(fd >= 0, "source-open", [&] { return path; });
-  struct Close {
-    int fd;
-    ~Close() { close(fd); }
-  } closer{fd};
-  struct stat before{}, after{}, named{};
-  require(fstat(fd, &before) == 0 && S_ISREG(before.st_mode), "source-not-a-file", [&] { return path; });
-  cache::Sha256 hash;
-  std::vector<uint8_t> buffer(1 << 20);
-  uint64_t size = 0;
-  while (true) {
+  cache::InputFile file(path);
+  auto hash = file.sha256([&](uint64_t n) {
     if (cancel(index))
       refuse("stopped");
-    ssize_t n = read(fd, buffer.data(), buffer.size());
-    if (n < 0 && errno == EINTR)
-      continue;
-    require(n >= 0, "source-open", [&] { return path; });
-    if (n == 0)
-      break;
-    hash.update(buffer.data(), static_cast<size_t>(n));
-    size += static_cast<uint64_t>(n);
-    add(static_cast<uint64_t>(n));
-  }
-  auto same = [&](const struct stat &now) {
-    return now.st_dev == before.st_dev && now.st_ino == before.st_ino && now.st_size == before.st_size &&
-           now.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec &&
-           now.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec &&
-           now.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec &&
-           now.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec;
-  };
-  require(fstat(fd, &after) == 0 && same(after) && stat(path.c_str(), &named) == 0 && same(named) &&
-              size == static_cast<uint64_t>(before.st_size),
-          "source-changed", [&] { return path; });
-  return {size, hash.hex()};
+    add(n);
+  });
+  return {file.size(), std::move(hash)};
 }
 
 std::string baseName(const std::string &path) {
@@ -117,7 +87,7 @@ void readInputs(Inputs &in, const std::string &plan, const std::string &planSha2
   {
     // Read from the mapping: the text is large, and the tree made from it is all that is kept.
     cache::MappedFile text(in.planPath);
-    require(planSha256.size() == 64 && cache::Sha256::hexOf(text.bytes()) == planSha256, "plan-digest");
+    require(planSha256.size() == 64 && text.sha256() == planSha256, "plan-digest");
     in.plan = json::parse(text.bytes().text());
     text.unchanged();
   }
@@ -180,9 +150,9 @@ void readInputs(Inputs &in, const std::string &plan, const std::string &planSha2
 
   in.family = std::make_unique<cache::Family>(
       main, cache::Contract{static_cast<uint32_t>(images), static_cast<uint32_t>(cacheFiles - 1)});
-  std::map<std::string, Span> mapped;
+  std::map<std::string, const cache::MappedFile *> mapped;
   for (auto &file : in.family->files)
-    mapped.emplace(file->file.path, file->bytes());
+    mapped.emplace(file->file.path, &file->file);
 
   // Every pinned file once: the manifest's and the plan's.
   std::vector<std::string> paths(members.begin(), members.end());
@@ -205,7 +175,7 @@ void readInputs(Inputs &in, const std::string &plan, const std::string &planSha2
   for (auto &path : paths) {
     struct stat status{};
     require(stat(path.c_str(), &status) == 0 && S_ISREG(status.st_mode), "source-not-a-file", [&] { return path; });
-    total += mapped.count(path) ? mapped.at(path).size : static_cast<uint64_t>(status.st_size);
+    total += mapped.count(path) ? mapped.at(path)->size() : static_cast<uint64_t>(status.st_size);
   }
   for (auto &provider : in.providers)
     total += provider.raw.size;
@@ -226,7 +196,16 @@ void readInputs(Inputs &in, const std::string &plan, const std::string &planSha2
   parallel(paths.size(), threads, [&](size_t i, const Cancel &cancel) {
     const std::string &path = paths[order[i]];
     auto at = mapped.find(path);
-    found[order[i]] = at != mapped.end() ? hashBytes(at->second, add, cancel, i) : hashFile(path, add, cancel, i);
+    if (at == mapped.end())
+      found[order[i]] = hashFile(path, add, cancel, i);
+    else {
+      const auto &file = *at->second;
+      found[order[i]] = {file.size(), file.sha256([&](uint64_t n) {
+        if (cancel(i))
+          refuse("stopped");
+        add(n);
+      })};
+    }
   });
   std::map<std::string, const Hashed *> byPath;
   for (size_t i = 0; i < paths.size(); i++)
@@ -242,7 +221,13 @@ void readInputs(Inputs &in, const std::string &plan, const std::string &planSha2
   }
   parallel(in.providers.size(), threads, [&](size_t i, const Cancel &cancel) {
     ProviderInput &provider = in.providers[i];
-    require(hashBytes(provider.raw, add, cancel, i).sha256 == provider.plan->at("input_sha256").str(),
+    const auto whole = provider.raw.size == provider.file->size();
+    const auto hash = whole ? provider.file->sha256([&](uint64_t n) {
+      if (cancel(i))
+        refuse("stopped");
+      add(n);
+    }) : hashBytes(provider.raw, add, cancel, i).sha256;
+    require(hash == provider.plan->at("input_sha256").str(),
             "provider-slice-digest", [&] { return provider.plan->at("key").str(); });
   });
   // What was counted short (a file that shrank is refused above; this keeps the count whole).

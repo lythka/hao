@@ -352,11 +352,16 @@ def main():
         if mode!='oracle':
             p.add_argument('--subcache-count',type=int,required=True);p.add_argument('--candidate',type=Path,required=True);p.add_argument('--metadata-plan',type=Path,required=True)
             p.add_argument('--allocation',type=Path,required=True)
-        if mode in ('tables','headers','bootstrap'):p.add_argument('--worker',dest='objc_worker',type=Path)
+        if mode in ('tables','headers','bootstrap'):
+            p.add_argument('--worker',dest='objc_worker',type=Path)
+            p.add_argument('--native-channel', nargs=3, type=int, help=argparse.SUPPRESS)
         if mode=='headers':
             p.add_argument('--pbl-addresses',type=Path,required=True);p.add_argument('--cached-pbl',type=Path,required=True)
     args=ap.parse_args()
-    try:(headers if args.mode=='bootstrap' else globals()[args.mode])(args)
+    from dyld_rebuild.native_session import attached
+    try:
+        with attached(getattr(args, 'objc_worker', None), getattr(args, 'native_channel', None)):
+            (headers if args.mode=='bootstrap' else globals()[args.mode])(args)
     except (Refusal,ValueError,KeyError) as e:print('REFUSED: '+str(e),file=sys.stderr);return 2
     return 0
 if __name__=='__main__':sys.exit(main())

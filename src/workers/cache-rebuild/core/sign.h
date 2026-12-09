@@ -32,6 +32,7 @@ std::array<uint8_t, 16> uuidFromDirectory(std::string_view blobWithZeroUuid);
 struct SignatureInfo {
   std::string identifier, cdhash; // cdhash: the first 40 hex digits of the CodeDirectory's SHA-256
   uint64_t codeLimit, signatureSize, textSize, pages;
+  Span pageDigests; // borrows the checked SHA-256 table from the input span
 };
 // Reads the signature of a whole cache file back, independently of the writer above; with VERIFYPAGES every
 // page is hashed and compared.

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/files.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/Support/JSON.h"
 #include <filesystem>
@@ -30,22 +31,24 @@ std::string field(const json::Object &value, llvm::StringRef key,
                   const fs::path &path);
 
 class File {
-  int fd = -1;
-  struct stat initial{};
+  std::unique_ptr<cache::InputFile> input;
 
 public:
   fs::path logical, path;
   uint64_t size, sliceOffset = 0, sliceSize = 0;
   std::string sha, sliceSha;
-  explicit File(const fs::path &input);
-  ~File();
+  explicit File(const fs::path &input, bool fresh = false);
   File(const File &) = delete;
   Bytes read(uint64_t offset, size_t length) const;
   void verify() const;
+  void retainSource() const;
+  void recordPageAudit(const std::string &hash) const;
   void hash();
+  std::string audit(const std::function<void(cache::Sha256 *)> &check) const;
   json::Object record() const;
 };
 using Files = std::vector<std::unique_ptr<File>>;
+void hashFiles(const Files &files, unsigned threads);
 struct Request {
   fs::path system, os, selection, executable, identity;
   std::string build, identitySha;
@@ -54,7 +57,7 @@ struct Request {
 std::map<std::string, std::string> readInputs(const Request &);
 std::map<std::string, std::string> auditSources(const fs::path &,
                                                 const std::string &, bool total = true);
-std::map<std::string, std::string> inspectFamily(const fs::path &);
+std::map<std::string, std::string> inspectFamily(const fs::path &, unsigned threads);
 std::map<std::string, std::string> renderMap(const fs::path &);
 std::map<std::string, std::string> renderAtlas(const fs::path &);
 std::map<std::string, std::string> preserveRecipes(const fs::path &);

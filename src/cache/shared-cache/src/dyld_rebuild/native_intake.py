@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import struct
 import shutil
-import subprocess
+from .native_session import dispatch
 
 from .exports import require
 from .run_inputs import pin
@@ -100,23 +100,7 @@ def _invoke(worker, out, request, expected):
     executable = Path(worker).resolve(strict=True)
     out.mkdir(mode=0o700)
     try:
-        with subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" >&2', 'cache-intake', str(executable)],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=out) as proc:
-            proc.stdin.write(json.dumps(request).encode() + b'\n')
-            proc.stdin.flush()
-            terminal = None
-            try:
-                for line in proc.stdout:
-                    event = json.loads(line)
-                    require(terminal is None, 'native cache worker sent data after its terminal message')
-                    if 'result' in event or 'stop' in event:
-                        terminal = event
-            finally:
-                proc.stdin.close()
-            code = proc.wait()
-        require(code == 0 and terminal and 'result' in terminal,
-                'native cache worker stopped: ' + str(terminal))
-        files = terminal['result']['files']
+        files = dispatch(executable, out, request)
         require(len(files) == len(expected) and {r['path'] for r in files} == expected and
                 {p.name for p in out.iterdir()} == expected, 'native cache worker file list differs')
         pins = {}

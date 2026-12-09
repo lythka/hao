@@ -75,6 +75,60 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual(events[0]['worker'], 'cache-rebuild')
             return code, events[-1]
 
+    def start_session(self):
+        return subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" --session >&2', 'worker', WORKER],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def send_request(self, proc, **request):
+        proc.stdin.write(json.dumps(request).encode() + b'\n')
+        proc.stdin.flush()
+        self.assertEqual(json.loads(proc.stdout.readline())['worker'], 'cache-rebuild')
+
+    def test_session_dispatches_sequential_requests(self):
+        second = self.root / 'second'
+        second.mkdir()
+        requests = [(self.out, dict(operation='read-cache', threads=16, os=str(self.os),
+                                    system=str(self.system), build='26B131', selection=str(self.selection))),
+                    (second, dict(operation='verify', family=str(self.members)))]
+        with self.start_session() as proc:
+            for out, request in requests:
+                self.send_request(proc, out=str(out), **request)
+                progress = []
+                for line in proc.stdout:
+                    event = json.loads(line)
+                    self.assertNotIn('stop', event)
+                    if 'result' in event:
+                        files = event['result']['files']
+                        break
+                    if 'at' in event:
+                        progress.append(event)
+                else:
+                    self.fail('worker exited before the result')
+                self.assertTrue(any(e['at'] == request['operation'] for e in progress))
+                self.assertEqual({r['path'] for r in files}, {p.name for p in out.iterdir()})
+                for record in files:
+                    self.assertEqual(record['sha256'], hashlib.sha256((out / record['path']).read_bytes()).hexdigest())
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=10), 0)
+        self.assertTrue((self.out / 'capture-manifest.json').is_file())
+        self.assertTrue((second / 'family.json').is_file())
+
+    def test_session_stops_an_active_request(self):
+        capture = self.root / 'paths.json'
+        capture.write_text(json.dumps({str(i): str(self.provider) for i in range(8192)}))
+        with self.start_session() as proc:
+            self.send_request(proc, operation='program-dependencies', out=str(self.out),
+                              capture=str(capture), **{'capture-sha256': hashlib.sha256(capture.read_bytes()).hexdigest()})
+            for line in proc.stdout:
+                if json.loads(line).get('at') == 'program-inputs':
+                    break
+            else:
+                self.fail('worker exited before entering the phase')
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=10), 1)
+            self.assertEqual([json.loads(line) for line in proc.stdout][-1]['stop']['code'], 'stopped')
+        self.assertEqual(list(self.out.iterdir()), [])
+
     def test_finished_family_inventory(self):
         code, result = self.run_worker(operation='verify', family=str(self.members))
         self.assertEqual(code, 0, result)

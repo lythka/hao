@@ -58,6 +58,14 @@ typedef struct {
  * was sent and the worker returns HAO_EXIT_STOP. Call it once, first, from the main thread. */
 bool hao_begin(const char *worker, const char *build);
 
+/* Opt-in cache-producer session: submit one request and read its complete
+ * normal message stream before submitting the next. EOF between requests ends
+ * the run. EOF during a request cancels that operation. */
+#ifdef HAO_WORKER_SESSION_API
+typedef enum { HAO_SESSION_REQUEST, HAO_SESSION_END, HAO_SESSION_STOP } hao_session_state;
+hao_session_state hao_session_next(const char *worker, const char *build);
+#endif
+
 /* ---- The request -------------------------------------------------------------------------------------------- */
 
 /* The folder to write below, absolute: the request's "out". It is also the working directory the app starts a worker

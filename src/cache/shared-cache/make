@@ -89,6 +89,8 @@ def main():
     parser.add_argument('run', nargs='?', type=Path)
     parser.add_argument('--revision', help='ssdimg commit when the input is an image store')
     add_options(parser)
+    parser.add_argument('--threads', type=int, choices=range(1, 17), metavar='1..16',
+                        help='run the selected native phases in one worker with this thread limit')
     parser.add_argument('--system', type=Path)
     parser.add_argument('--os', type=Path)
     parser.add_argument('--app', type=Path)
@@ -119,6 +121,8 @@ def main():
         workers = workers_for(args.worker, args.native_phases)
     except ValueError as e:
         parser.error(str(e))
+    if args.threads is not None and not workers:
+        parser.error('--threads requires selected native phases')
     if args.development_class_records:
         from dyld_rebuild.artifacts import REPO as builder_root
         from dyld_rebuild import swift_class
@@ -164,6 +168,9 @@ def main():
             os_root = stack.enter_context(mounted(cryptex / 'os.dmg'))[0]
             app = stack.enter_context(mounted(cryptex / 'app.dmg'))[0]
         version = plistlib.loads((system / 'System/Library/CoreServices/SystemVersion.plist').read_bytes())
+        if args.threads is not None:
+            from dyld_rebuild.native_session import session
+            stack.enter_context(session(args.worker, args.threads))
         result = build(system, os_root, app, data, version['ProductBuildVersion'], selection,
                        args.work / 'build', args.output.resolve(), program_files=args.program_files,
                        swift_catalog=args.swift_catalog,swift_runtime_toolchain=args.swift_runtime_toolchain,

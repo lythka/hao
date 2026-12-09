@@ -1,6 +1,9 @@
 #include "files.h"
 #include <algorithm>
 #include <fcntl.h>
+#include <list>
+#include <map>
+#include <mutex>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -22,53 +25,286 @@ std::array<uint8_t, 32> Sha256::digest() {
   return out;
 }
 
-MappedFile::MappedFile(const std::string &name) : path(name) {
-  fd = open(name.c_str(), O_RDONLY | O_CLOEXEC);
-  require(fd >= 0, "source-open", [&] { return name; });
-  if (fstat(fd, &initial) != 0 || !S_ISREG(initial.st_mode)) {
-    close(fd);
-    refuse("source-not-a-file", name);
-  }
-  length = static_cast<uint64_t>(initial.st_size);
-  if (length == 0) {
-    close(fd);
-    refuse("source-empty", name);
-  }
-  void *p = mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
-  if (p == MAP_FAILED) {
-    close(fd);
-    refuse("source-map", name);
-  }
-  base = static_cast<const uint8_t *>(p);
+namespace {
+bool sameFile(const struct stat &a, const struct stat &b) {
+  return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
+         a.st_mtimespec.tv_sec == b.st_mtimespec.tv_sec && a.st_mtimespec.tv_nsec == b.st_mtimespec.tv_nsec &&
+         a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec && a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec;
+}
+// A run owns the entire process. The lock also covers lookup/eviction by parallel phase readers.
+std::mutex scopeLock;
+RunInputs *active = nullptr;
 }
 
-MappedFile::~MappedFile() {
-  if (base)
-    munmap(const_cast<uint8_t *>(base), length);
-  if (fd >= 0)
+struct InputFile::State {
+  int fd;
+  struct stat initial {};
+  uint64_t length;
+  void *mapping = MAP_FAILED;
+  std::mutex mapLock, digestLock;
+  std::string digest, sliceDigest;
+  bool verifiedPages = false; // protected by digestLock
+  uint64_t sliceOffset = 0, sliceLength = 0;
+  bool original = false; // protected by scopeLock, as are the per-file counters
+  uint64_t hashes = 0, hits = 0;
+
+  State(const std::string &path, bool noFollow) {
+    fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | (noFollow ? O_NOFOLLOW : 0));
+    require(fd >= 0, "source-open", [&] { return path; });
+    if (fstat(fd, &initial) || !S_ISREG(initial.st_mode) || initial.st_size < 0) {
+      close(fd);
+      refuse("source-not-a-file", path);
+    }
+    length = static_cast<uint64_t>(initial.st_size);
+  }
+  ~State() {
+    if (mapping != MAP_FAILED)
+      munmap(mapping, length);
     close(fd);
+  }
+  bool matches(const std::string &path, bool noFollow) const {
+    struct stat opened {}, named {};
+    return fstat(fd, &opened) == 0 && sameFile(initial, opened) &&
+           (noFollow ? lstat(path.c_str(), &named) : stat(path.c_str(), &named)) == 0 && sameFile(initial, named);
+  }
+};
+
+struct RunInputs::Store {
+  using Entry = std::pair<std::string, std::shared_ptr<InputFile::State>>;
+  std::list<Entry> lru;
+  std::map<std::string, std::list<Entry>::iterator> paths;
+  const size_t countLimit;
+  const uint64_t byteLimit;
+  uint64_t bytes = 0, originalBytes = 0;
+  std::map<std::string, std::shared_ptr<InputFile::State>> originals;
+
+  Store(size_t count, uint64_t size) : countLimit(count), byteLimit(size) {}
+  void drop(std::list<Entry>::iterator it) {
+    bytes -= it->second->length;
+    paths.erase(it->first);
+    lru.erase(it);
+  }
+  std::shared_ptr<InputFile::State> open(const std::string &name, bool noFollow, Stats &stats) {
+    if (auto pinned = originals.find(name); pinned != originals.end()) {
+      require(pinned->second->matches(name, noFollow), "source-changed", [&] { return name; });
+      ++stats.openHits;
+      return pinned->second;
+    }
+    auto found = paths.find(name);
+    if (found != paths.end()) {
+      auto it = found->second;
+      if (it->second->matches(name, noFollow)) {
+        ++stats.openHits;
+        lru.splice(lru.begin(), lru, it);
+        return it->second;
+      }
+      // A modified or replaced intermediate gets a new descriptor. Existing readers keep their old identity.
+      drop(it);
+    }
+    if (countLimit && lru.size() >= countLimit)
+      drop(std::prev(lru.end()));
+    auto file = std::make_shared<InputFile::State>(name, noFollow);
+    ++stats.opens;
+    if (countLimit && file->length <= byteLimit) {
+      while (bytes > byteLimit - file->length)
+        drop(std::prev(lru.end()));
+      lru.emplace_front(name, file);
+      paths.emplace(name, lru.begin());
+      bytes += file->length;
+    }
+    return file;
+  }
+};
+
+RunInputs::RunInputs(size_t retainedFiles, uint64_t retainedBytes)
+    : counts(std::make_shared<Stats>()), store(std::make_unique<Store>(retainedFiles, retainedBytes)) {
+  std::lock_guard guard(scopeLock);
+  require(!active, "input-run-already-active");
+  active = this;
+}
+RunInputs::~RunInputs() {
+  std::lock_guard guard(scopeLock);
+  active = nullptr;
 }
 
-void MappedFile::unchanged() const {
-  auto same = [&](const struct stat &now) {
-    return now.st_dev == initial.st_dev && now.st_ino == initial.st_ino && now.st_size == initial.st_size &&
-           now.st_mtimespec.tv_sec == initial.st_mtimespec.tv_sec &&
-           now.st_mtimespec.tv_nsec == initial.st_mtimespec.tv_nsec &&
-           now.st_ctimespec.tv_sec == initial.st_ctimespec.tv_sec &&
-           now.st_ctimespec.tv_nsec == initial.st_ctimespec.tv_nsec;
-  };
-  struct stat open {}, named {};
-  require(fstat(fd, &open) == 0 && same(open) && stat(path.c_str(), &named) == 0 && same(named), "source-changed",
-          [&] { return path; });
+RunInputs::Stats RunInputs::stats() const {
+  std::lock_guard guard(scopeLock);
+  return *counts;
 }
+
+InputFile::InputFile(const std::string &name, bool noFollow, bool fresh)
+    : noSymlinks(noFollow), independent(fresh), path(name) {
+  {
+    std::lock_guard guard(scopeLock);
+    if (active) {
+      counts = active->counts;
+      if (!fresh && !name.empty() && name.front() == '/') {
+        state = active->store->open(name, noFollow, *counts);
+        reusable = true;
+        return;
+      }
+    }
+  }
+  state = std::make_shared<State>(name, noFollow);
+  if (counts) {
+    std::lock_guard guard(scopeLock);
+    ++counts->opens;
+  }
+}
+void InputFile::retainSource() const {
+  if (!reusable)
+    return;
+  std::lock_guard guard(scopeLock);
+  if (!active || active->counts != counts)
+    return;
+  unchanged();
+  auto &store = *active->store;
+  if (store.originals.count(path))
+    return;
+  // Intake admits at most 128 cache members plus two sidecars. Bigger families still use the ordinary LRU.
+  constexpr uint64_t byteLimit = 16ull << 30;
+  if (store.originals.size() >= 130 || size() > byteLimit - store.originalBytes)
+    return;
+  store.originals.emplace(path, state);
+  store.originalBytes += size();
+  if (auto it = store.paths.find(path); it != store.paths.end())
+    store.drop(it->second);
+  state->original = true;
+  counts->sourceHashes += state->hashes;
+  counts->sourceBytes += state->hashes * size();
+  counts->sourceHashHits += state->hits;
+}
+
+int InputFile::descriptor() const { return state->fd; }
+uint64_t InputFile::size() const { return state->length; }
+void InputFile::unchanged() const {
+  require(state->matches(path, noSymlinks), "source-changed", [&] { return path; });
+}
+
+Span InputFile::map() const {
+  std::lock_guard guard(state->mapLock);
+  require(size() != 0, "source-empty", [&] { return path; });
+  if (state->mapping == MAP_FAILED) {
+    state->mapping = mmap(nullptr, size(), PROT_READ, MAP_PRIVATE, descriptor(), 0);
+    require(state->mapping != MAP_FAILED, "source-map", [&] { return path; });
+  }
+  return {static_cast<const uint8_t *>(state->mapping), size()};
+}
+
+void InputFile::recordPageAudit(const std::string &expected) const {
+  if (!reusable)
+    return;
+  std::lock_guard guard(state->digestLock);
+  unchanged();
+  require(!state->digest.empty() && state->digest == expected, "audit-source-hash", [&] { return path; });
+  state->verifiedPages = true;
+}
+
+bool InputFile::pagesVerified() const {
+  if (!reusable)
+    return false;
+  std::lock_guard guard(state->digestLock);
+  unchanged();
+  return state->verifiedPages;
+}
+
+void InputFile::countHash(bool known) const {
+  if (!counts)
+    return;
+  std::lock_guard guard(scopeLock);
+  if (known) {
+    ++counts->hashHits;
+    ++state->hits;
+    if (state->original)
+      ++counts->sourceHashHits;
+  } else {
+    ++state->hashes;
+    if (state->original) {
+      ++counts->sourceHashes;
+      counts->sourceBytes += size();
+    }
+    ++counts->wholeHashes;
+    counts->wholeBytes += size();
+    if (independent) {
+      ++counts->freshHashes;
+      counts->freshBytes += size();
+    }
+  }
+}
+
+std::string InputFile::audit(const std::function<void(Sha256 *)> &check) const {
+  std::lock_guard guard(state->digestLock);
+  unchanged();
+  const bool known = reusable && !state->digest.empty();
+  Sha256 whole;
+  check(known ? nullptr : &whole);
+  unchanged();
+  auto result = known ? state->digest : whole.hex();
+  if (reusable)
+    state->digest = result;
+  countHash(known);
+  return result;
+}
+
+std::pair<std::string, std::string> InputFile::hashes(uint64_t offset, uint64_t length,
+                                                      const Progress &progress) const {
+  require(within(0, size(), offset, length), "file-range", [&] { return path; });
+  const bool partial = length != 0 && length != size();
+  std::lock_guard guard(state->digestLock);
+  unchanged();
+  const bool wholeKnown = reusable && !state->digest.empty();
+  const bool sliceKnown = wholeKnown && state->sliceOffset == offset && state->sliceLength == length;
+  const bool needSlice = partial && !sliceKnown;
+  const uint64_t first = wholeKnown ? offset : 0;
+  const uint64_t end = wholeKnown ? (needSlice ? offset + length : first) : size();
+  Sha256 whole, slice;
+  std::vector<uint8_t> block(std::min<uint64_t>(end - first, 1 << 20));
+  for (uint64_t at = first; at < end;) {
+    const size_t count = std::min<uint64_t>(block.size(), end - at);
+    const ssize_t n = pread(descriptor(), block.data(), count, static_cast<off_t>(at));
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n == 0)
+      unchanged(); // a concurrent truncation
+    require(n > 0, "source-read", [&] { return path; });
+    const auto read = static_cast<size_t>(n);
+    if (!wholeKnown)
+      whole.update(block.data(), read);
+    if (needSlice) {
+      const auto left = std::max(at, offset), right = std::min(at + read, offset + length);
+      if (left < right)
+        slice.update(block.data() + (left - at), right - left);
+    }
+    at += read;
+    if (progress)
+      progress(read);
+  }
+  if (progress && size() > end - first)
+    progress(size() - (end - first)); // these bytes already have a verified digest
+  unchanged();
+  auto digest = wholeKnown ? state->digest : whole.hex();
+  auto part = length == size() ? digest : (partial && sliceKnown ? state->sliceDigest : slice.hex());
+  if (reusable) {
+    state->digest = digest;
+    if (needSlice) {
+      state->sliceOffset = offset;
+      state->sliceLength = length;
+      state->sliceDigest = part;
+    }
+  }
+  countHash(wholeKnown);
+  return {std::move(digest), std::move(part)};
+}
+
+MappedFile::MappedFile(const std::string &name) : input(name), contents(input.map()), path(input.path) {}
 
 void MappedFile::release(uint64_t offset, uint64_t size) const {
   const uint64_t page = static_cast<uint64_t>(getpagesize());
   uint64_t begin = (offset + page - 1) / page * page;
-  uint64_t end = offset + size > length ? length : offset + size;
+  uint64_t end = offset + size > contents.size ? contents.size : offset + size;
   end = end / page * page;
   if (begin < end)
-    madvise(const_cast<uint8_t *>(base) + begin, end - begin, MADV_DONTNEED);
+    madvise(const_cast<uint8_t *>(contents.data) + begin, end - begin, MADV_DONTNEED);
 }
 
 std::string readFile(const std::string &path, uint64_t limit) {
