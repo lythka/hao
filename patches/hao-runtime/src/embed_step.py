@@ -14,6 +14,9 @@ unchanged. Exit 1 on any error, as hao-install.py.
 """
 import hashlib
 import importlib.util
+import json
+from pathlib import Path
+import subprocess
 import os
 import sys
 
@@ -49,7 +52,19 @@ def run(system, payload):
     staged = H.Staging()
     try:
         manifest, replace, record_path = H.load_payload(system, payload, admitted, staged)
-        installed, errors = installed_root(H, system, staged)
+        tool = None
+        if os.environ.get('HAO_ASSEMBLE_STEP_TOOL'):
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from assembler_step import assembler_step_tool
+            tool = assembler_step_tool()
+        if tool:
+            receipt = json.loads(subprocess.check_output([tool, 'recipe-step', 'runtime-files', system, payload]))
+            expected = {r[len('root/'):]: admitted[r][0] for r in staged if r.startswith('root/')}
+            if receipt != expected:
+                raise ValueError('installed runtime file receipt differs from staged payload')
+            installed, errors = len(receipt), []
+        else:
+            installed, errors = installed_root(H, system, staged)
         targets = []
         emb = H.embed_programs(system, manifest, staged, targets, errors)
         done, native, missing, bound, restubbed, kept_stubs = (emb[k] for k in (

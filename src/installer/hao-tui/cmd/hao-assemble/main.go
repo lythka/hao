@@ -10,6 +10,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -22,6 +24,8 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/programs"
 )
 
 func main() { os.Exit(run()) }
@@ -117,6 +121,53 @@ func recipeStep(args []string) int {
 			return fail(err)
 		}
 		fmt.Println(string(out))
+		return 0
+	}
+	if len(args) == 3 && args[0] == "runtime-files" {
+		sys, err := os.OpenRoot(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		defer sys.Close()
+		payload, err := os.OpenRoot(args[2])
+		if err != nil {
+			return fail(err)
+		}
+		defer payload.Close()
+		hashes, err := programs.RuntimeFiles(ctx, sys, payload)
+		if err != nil {
+			return fail(err)
+		}
+		if err = json.NewEncoder(os.Stdout).Encode(hashes); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
+	if len(args) == 4 && args[0] == "audit-config" {
+		espPath := filepath.Dir(filepath.Dir(filepath.Dir(args[1])))
+		if filepath.Clean(args[1]) != filepath.Join(espPath, opencore.Config) {
+			return fail(errors.New("expected EFI/OC/config.plist"))
+		}
+		esp, err := os.OpenRoot(espPath)
+		if err != nil {
+			return fail(err)
+		}
+		defer esp.Close()
+		recipe, err := os.OpenRoot(args[2])
+		if err != nil {
+			return fail(err)
+		}
+		defer recipe.Close()
+		var target []byte
+		if args[3] != "" {
+			target, err = os.ReadFile(args[3])
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fail(err)
+			}
+		}
+		if err = opencore.Audit(ctx, esp, recipe, target); err != nil {
+			return fail(err)
+		}
 		return 0
 	}
 	return fail(fmt.Errorf("expected recipe-step seal IMAGE or cache-manifest DIRECTORY SPEC"))

@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from assembler_step import assembler_step_tool
 from macho import combine
 from cache_pages import resign_file
 from legacy_trackpad import plan_cache_family, apply_edits
@@ -191,21 +192,6 @@ def logical_size(root):
 
 
 APFS_RESOURCES = '/System/Library/Filesystems/apfs.fs/Contents/Resources'
-
-
-def assembler_step_tool():
-    """Use the Go helper only when root controls its executable and path."""
-    value = os.environ.get('HAO_ASSEMBLE_STEP_TOOL')
-    if not value:
-        return None
-    tool = Path(value).resolve(strict=True)
-    if tool.name != 'hao-assemble' or not tool.is_file():
-        return None
-    for item in (tool, *tool.parents):
-        st = item.stat()
-        if st.st_uid != 0 or st.st_mode & 0o022:
-            return None
-    return str(tool)
 
 
 def seal_image(image):
