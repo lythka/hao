@@ -17,6 +17,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/bundle"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/installer"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/netboot"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/report"
 )
@@ -178,12 +179,51 @@ func (t *tools) Cables(ctx context.Context) ([]engine.Link, error) {
 	return engine.Ethernet(ctx, t.hao.Host), context.Cause(ctx)
 }
 
+// Serve offers IMAGE over the cable from this app (work/netboot): the MacBook Pro's installer finds it, both Macs show six
+// digits, the person here says whether they are the same, and only then does the image go. It stops after one verified
+// install. The installation files (no image) are still served by the release's hao command.
 func (t *tools) Serve(_ engine.Link, image *engine.Image) tui.Task {
-	args := []string{"create-installer", "--netboot"}
-	if image != nil {
-		args = append(args, "--bundle", "'"+strings.ReplaceAll(image.Path, "'", `'\''`)+"'")
+	if image == nil {
+		return t.typed("Serving NetBoot", "NetBoot", "create-installer", "--netboot")
 	}
-	return t.typed("Serving NetBoot", "NetBoot", args...)
+	name := image.Name
+	plan := work.Plan{Title: "Serving " + name, Layers: []work.Layer{{ID: "one", Name: name, Source: work.Hao}},
+		Steps: []work.Step{{ID: "one", Layer: "one", Name: name, Doing: "waiting for the MacBook Pro", Weight: 1}}}
+	return tui.Task{Plan: plan, Leaves: func(*work.Board) string { return "The image stays as it is." },
+		Done: tui.Result{Title: "The MacBook Pro has macOS 27", Facts: []engine.Row{{Label: "Image", Value: name}},
+			Next: []string{"The MacBook Pro restarts into macOS 27 by itself."}},
+		Work: func(r *work.Run) error {
+			return r.Step("one", func(ctx context.Context, rep *work.Report) error { return serve(ctx, r, rep, image) })
+		}}
+}
+
+// serve runs the image server for IMAGE until one verified install, counting the image's bytes as they are sent.
+func serve(ctx context.Context, r *work.Run, rep *work.Report, image *engine.Image) error {
+	srv := &netboot.Server{Bundles: []string{image.Path}, FindPort: 4012, Once: true,
+		Confirm: func(ctx context.Context, q netboot.Request) (bool, error) {
+			return r.Confirm(ctx, "Does the MacBook Pro show "+q.Code+"?",
+				fmt.Sprintf("The Mac at %s asks for %s. Say yes only if its screen shows the same six digits.", q.Client, q.Image))
+		},
+		Log: func(line string) { r.Log(work.Info, line) }}
+	total := image.Bytes
+	rep.Phase("sending", total)
+	ended := make(chan error, 1)
+	go func() { ended <- srv.Run(ctx) }()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-ended:
+			if err != nil {
+				return &work.Stop{What: "NetBoot could not offer " + image.Name, Why: err.Error(), Left: "the image stays as it is", Err: err}
+			}
+			return context.Cause(ctx)
+		case <-tick.C:
+			if total > 0 {
+				rep.Set(min(srv.Sent(), total), total)
+			}
+		}
+	}
 }
 
 // release is the Configure and Update panes' side: there Verify is the release's, not an image's.
