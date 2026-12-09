@@ -296,7 +296,14 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     (output / 'retired-roots.txt').write_text(''.join(path.lstrip('/') + '\n' for path in selected.values()))
     optimizations['swift']['conformance'] = read(assembly)['conformance']
     write(output / 'optimizations.json', optimizations)
-    kept = keep_swift_recipes(md['outputs']['swift/recipe.json']['path'], output) if swift_catalog else {}
+    kept = {}
+    if swift_catalog:
+        recipe = md['outputs']['swift/recipe.json']['path']
+        if write_family_worker:
+            from .native_final import keep_recipes
+            kept = keep_recipes(write_family_worker, recipe, output)
+        else:
+            kept = keep_swift_recipes(recipe, output)
     run = read(intake['run-provenance.json'])
     write(output / 'provider-provenance.json', dict(schema=1, build=build_id, provider_sources=run['provider_sources']))
     # Include the inputs actually used for the family and executable loaders,

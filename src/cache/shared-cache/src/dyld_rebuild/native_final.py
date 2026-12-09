@@ -63,3 +63,24 @@ def write_atlas(worker, value, destination):
         out = Path(scratch) / 'rendered'
         _invoke(worker, out, dict(operation='render-atlas', model=str(input_path), out=str(out)), {'cache.atlas'})
         destination.hardlink_to(out / 'cache.atlas')
+
+
+def keep_recipes(worker, recipe, output):
+    recipe = Path(recipe).resolve()
+    names = {'swift-recipe.json.gz'}
+    if (recipe.parent / 'runtime/recipe.json').is_file():
+        names.add('swift-runtime-recipe.json')
+    with TemporaryDirectory(prefix='.recipes-', dir=output) as scratch:
+        out = Path(scratch) / 'saved'
+        pins = _invoke(worker, out, dict(operation='preserve-recipes', recipe=str(recipe), out=str(out)), names)
+        linked = []
+        try:
+            for name in sorted(names):
+                path = output / name
+                path.hardlink_to(out / name)
+                linked.append(path)
+        except BaseException:
+            for path in linked:
+                path.unlink()
+            raise
+        return {name: pins[name]['sha256'] for name in names}

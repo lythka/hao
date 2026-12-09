@@ -103,9 +103,13 @@ int main() {
   bool copy = operation == "write-family";
   bool map = operation == "render-map";
   bool atlas = operation == "render-atlas";
-  fs::path model;
+  bool recipes = operation == "preserve-recipes";
+  fs::path model, recipe;
   hao_phase_t phase = {"read-cache", "bytes", HAO_UNKNOWN, 1};
-  if (map || atlas) {
+  if (recipes) {
+    phase.id = "write-family";
+    recipe = hao_req_string("recipe");
+  } else if (map || atlas) {
     phase.id = "sidecars";
     phase.unit = map ? "images" : nullptr;
     model = hao_req_string("model");
@@ -151,7 +155,9 @@ int main() {
       return result;
     }
     std::map<std::string, std::string> documents;
-    if (atlas)
+    if (recipes)
+      documents = preserveRecipes(recipe);
+    else if (atlas)
       documents = renderAtlas(model);
     else if (map)
       documents = renderMap(model);
