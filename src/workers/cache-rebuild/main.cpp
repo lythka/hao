@@ -106,7 +106,22 @@ int main() {
   bool recipes = operation == "preserve-recipes";
   fs::path model, recipe;
   hao_phase_t phase = {"read-cache", "bytes", HAO_UNKNOWN, 1};
-  if (recipes) {
+  bool pools = operation == "objc-names";
+  bool package = operation == "objc-package";
+  fs::path tables, headers, names, provider, allocation, missing, methods;
+  if (pools || package) {
+    phase.id = pools ? "metadata" : "package";
+    allocation = hao_req_string("allocation");
+    if (pools) {
+      missing = hao_req_string("missing");
+      methods = hao_req_string("methods");
+    } else {
+      tables = hao_req_string("tables");
+      headers = hao_req_string("headers");
+      names = hao_req_string("names");
+      provider = hao_req_string("provider");
+    }
+  } else if (recipes) {
     phase.id = "write-family";
     recipe = hao_req_string("recipe");
   } else if (map || atlas) {
@@ -155,7 +170,11 @@ int main() {
       return result;
     }
     std::map<std::string, std::string> documents;
-    if (recipes)
+    if (pools)
+      documents = canonicalNames(allocation, missing, methods, hao_out());
+    else if (package)
+      documents = packageObjC(tables, headers, names, provider, allocation, r.executable);
+    else if (recipes)
       documents = preserveRecipes(recipe);
     else if (atlas)
       documents = renderAtlas(model);

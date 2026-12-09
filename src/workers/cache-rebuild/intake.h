@@ -58,4 +58,12 @@ std::map<std::string, std::string> inspectFamily(const fs::path &);
 std::map<std::string, std::string> renderMap(const fs::path &);
 std::map<std::string, std::string> renderAtlas(const fs::path &);
 std::map<std::string, std::string> preserveRecipes(const fs::path &);
+std::map<std::string, std::string>
+packageObjC(const fs::path &tables, const fs::path &headers,
+            const fs::path &names, const fs::path &provider,
+            const fs::path &allocation, const fs::path &executable);
+std::map<std::string, std::string> canonicalNames(const fs::path &allocation,
+                                                  const fs::path &missing,
+                                                  const fs::path &methods,
+                                                  const fs::path &out);
 } // namespace intake

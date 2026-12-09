@@ -1,5 +1,6 @@
 """Read verified worker results at the optional native producer seams."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,6 +27,33 @@ def audit_native(worker, capture, output):
                    'capture-sha256': capture['sha256'], 'out': str(out)}
         _invoke(worker, out, request, {'source-audit.json'})
         (out / 'source-audit.json').rename(output / 'source-audit.json')
+
+
+def package_native(worker, tables, headers, names, provider, allocation, output):
+    """Package checked metadata reports and refuse overlapping ranges."""
+    from tempfile import TemporaryDirectory
+    require(not output.exists(), 'ObjC package destination exists')
+    with TemporaryDirectory(dir=output.parent) as scratch:
+        out = Path(scratch) / 'package'
+        request = dict(operation='objc-package', tables=str(tables), headers=str(headers), names=str(names),
+                       provider=str(provider), allocation=str(allocation), out=str(out))
+        _invoke(worker, out, request, {'recipe.json'})
+        os.link(out / 'recipe.json', output)
+
+
+def native_names(worker, allocation, missing, methods, out):
+    """Return selector/class/protocol pools and the offsets needed by method lists."""
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=out.parent) as scratch:
+        method_file = Path(scratch) / 'method-types.json'
+        method_file.write_text(json.dumps(methods))
+        req = dict(operation='objc-names', allocation=str(allocation), missing=str(missing),
+                   methods=str(method_file), out=str(out))
+        _invoke(worker, out, req, {'selectors.bin','classes.bin','protocols.bin','names.json','method-offsets.json'})
+        offsets = out / 'method-offsets.json'
+        values = json.loads(offsets.read_bytes())
+        offsets.unlink()
+        return json.loads((out / 'names.json').read_bytes()), values
 
 
 def _invoke(worker, out, request, expected):

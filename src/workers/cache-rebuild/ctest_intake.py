@@ -129,6 +129,42 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(terminal['stop']['facts']['reason'], 'audit-page-hash')
         self.assertFalse(doc.exists())
 
+    def test_objc_name_pool_locations(self):
+        def put(name, data):
+            path = self.root / name
+            path.write_text(json.dumps(data))
+            return str(path)
+
+        layout = {key: dict(address=address, reserve=8) for key, address in
+                  [('selector_names', 1024), ('class_names', 2048), ('protocol_names', 4096)]}
+        args = dict(operation='objc-names', allocation=put('layout', layout),
+                    missing=put('missing', dict(selectors=['b', 'a'], classes=[], protocols=[])),
+                    methods=put('methods', ['c', 'b']))
+        code, terminal = self.run_worker(**args)
+        self.assertEqual(code, 0, terminal)
+        self.assertEqual((self.out / 'selectors.bin').read_bytes(), b'a\0b\0c\0')
+        self.assertEqual(json.loads((self.out / 'method-offsets.json').read_bytes()), {'b': 1026, 'c': 1028})
+        self.assertEqual(json.loads((self.out / 'names.json').read_bytes())['selectors'], {'a': 1024, 'b': 1026})
+        for path in self.out.iterdir():
+            path.unlink()
+        layout['selector_names']['reserve'] = 5
+        put('layout', layout)
+        code, terminal = self.run_worker(**args)
+        self.assertEqual((code, terminal['stop']['facts']['reason']), (1, 'objc-name-overflow'))
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_objc_package_rejects_mismatched_allocation(self):
+        for key in ('tables', 'headers', 'names'):
+            (self.root / key).mkdir()
+        for name, doc in [('tables/report.json', {'allocation': {'sha256': 'different'}}),
+                          ('headers/report.json', {}), ('names/names.json', {}), ('provider', {}), ('layout', {})]:
+            (self.root / name).write_text(json.dumps(doc))
+        code, terminal = self.run_worker(operation='objc-package', tables=str(self.root/'tables'),
+                                        headers=str(self.root/'headers'), names=str(self.root/'names'),
+                                        provider=str(self.root/'provider'), allocation=str(self.root/'layout'))
+        self.assertEqual((code, terminal['stop']['facts']['reason']), (1, 'objc-package-allocation'))
+        self.assertFalse(list(self.out.iterdir()))
+
     def test_native_pins_and_distinct_views(self):
         code, event = self.run_worker()
         self.assertEqual(code, 0, event)
