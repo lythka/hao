@@ -14,7 +14,6 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from assembler_step import assembler_step_tool
 from macho import combine
 from cache_pages import resign_file
 from legacy_trackpad import plan_cache_family, apply_edits
@@ -126,10 +125,6 @@ def restore_special_modes(source, target):
 
 def replace_tree(source, target, keep, relative='', anchors=frozenset()):
     """Replace complete subtrees, recursing only around explicitly retained paths."""
-    if source is not None and not relative and not anchors and keep == CRYPTEX_KEEP:
-        if tool := assembler_step_tool():
-            run(tool, 'recipe-step', 'copy-cryptex', source, target)
-            return
     if target.is_symlink():
         raise ValueError(f'Retained-path ancestor is a symlink: {relative}')
     target.mkdir(mode=0o755, parents=True, exist_ok=True)
@@ -206,8 +201,6 @@ def seal_image(image):
     type: 4) is not allowed"). A sealed image grafts with
     authenticated-root disabled even when its hash differs from the ticket's
     (Apple's 27.0 SystemOS grafts with Tahoe's root_hash sidecar), so the combined image only has to be sealed."""
-    if tool := assembler_step_tool():
-        return run(tool, 'recipe-step', 'seal', image, output=True).decode().rstrip('\n')
     attached = plistlib.loads(run('hdiutil', 'attach', '-nomount', '-plist',
                                   '-imagekey', 'diskimage-class=CRawDiskImage', image, output=True))
     entities = attached['system-entities']
@@ -226,9 +219,6 @@ def seal_image(image):
 def new_image(work, size, like):
     """A new raw image WORK of SIZE bytes (rounded up to 1 MiB) with one APFS volume named and owned like the mounted
     volume LIKE. Resizing a source container hangs in APFSContainerGetMinimalSize: never resize a live one."""
-    if tool := assembler_step_tool():
-        run(tool, 'recipe-step', 'new-image', work, size, like)
-        return
     with work.open('xb') as stream:
         stream.truncate((size+(1 << 20)-1)//(1 << 20)*(1 << 20))
     metadata = like.stat()

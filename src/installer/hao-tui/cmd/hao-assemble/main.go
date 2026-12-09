@@ -10,29 +10,22 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
 )
 
 func main() { os.Exit(run()) }
 
 func run() int {
-	if len(os.Args) > 1 && os.Args[1] == "recipe-step" {
-		return recipeStep(os.Args[2:])
-	}
-
 	volgroup := flag.String("volgroup", "", "our program that groups System and Data (src/build volgroup)")
 	finish := flag.String("finish", "", "what is left to the target: firmlinks,snapshot")
 	noCache := flag.Bool("no-cryptex-cache", false, "neither reuse nor store sealed cryptex images")
@@ -84,11 +77,7 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return fail(err)
-	}
-	b := &assemble.Build{StepTool: self, Config: config, Runner: assemble.System{}, Environ: made.Environ, VolGroup: program, CheckKit: check}
+	b := &assemble.Build{Config: config, Runner: assemble.System{}, Environ: made.Environ, VolGroup: program, CheckKit: check}
 	if plan, err = b.Plan(); err != nil {
 		return fail(err)
 	}
@@ -96,66 +85,6 @@ func run() int {
 		return fail(err)
 	}
 	return 0
-}
-
-// recipeStep serves the operations the two cryptex recipes' Python still asks this program for, until their parents are
-// here too.
-func recipeStep(args []string) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if len(args) == 3 && args[0] == "copy-cryptex" {
-		if err := cryptex.CopyTree(ctx, args[1], args[2]); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	if len(args) == 4 && args[0] == "new-image" {
-		size, err := strconv.ParseInt(args[2], 10, 64)
-		if err != nil {
-			return fail(err)
-		}
-		if err = cryptex.NewImage(ctx, args[1], size, args[3]); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	if len(args) == 4 && args[0] == "install-cryptex" {
-		pre, err := os.OpenRoot(args[1])
-		if err != nil {
-			return fail(err)
-		}
-		defer pre.Close()
-		if err = cryptex.Install(ctx, pre, args[2], args[3]); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	if len(args) == 2 && args[0] == "seal" {
-		out, err := cryptex.Seal(ctx, args[1])
-		if err != nil {
-			return fail(err)
-		}
-		fmt.Println(out)
-		return 0
-	}
-	if len(args) == 3 && args[0] == "cache-manifest" {
-		dir, err := os.OpenRoot(args[1])
-		if err != nil {
-			return fail(err)
-		}
-		defer dir.Close()
-		spec, err := os.ReadFile(args[2])
-		if err != nil {
-			return fail(err)
-		}
-		out, err := cryptex.CacheManifest(ctx, dir, spec)
-		if err != nil {
-			return fail(err)
-		}
-		fmt.Println(string(out))
-		return 0
-	}
-	return fail(errors.New("expected recipe-step copy-cryptex, new-image, install-cryptex, seal or cache-manifest with its arguments"))
 }
 
 // follow prints the job's steps and its log until it ends.
