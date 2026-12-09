@@ -1,6 +1,8 @@
 """Build one shared-cache artifact from explicit mounted filesystem views."""
+from contextlib import contextmanager
 import json
 from pathlib import Path
+from uuid import UUID
 import shutil
 import subprocess
 
@@ -208,8 +210,33 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
     return final_collection
 
 
+@contextmanager
+def _destination(output, combined):
+    if not combined:
+        yield output
+        return
+    from tempfile import TemporaryDirectory
+    from .native_emit import _publish
+    require(not output.exists() and not output.is_symlink(), 'output already exists')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.cache-family-', dir=output.parent) as scratch:
+        stage = Path(scratch) / 'family'
+        yield stage
+        _publish(stage, output)
+
+
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
           swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), workers=None):
+    from .native_session import current
+    combined = current() is not None and {'write-family', 'sidecars', 'verify'} <= (workers or {}).keys()
+    with _destination(output, combined) as destination:
+        _build(system, os_root, app, data, build_id, selection, work, destination, program_files,
+               swift_catalog, swift_runtime_toolchain, prebuilt_loaders, guest_catalogs, workers, combined)
+    return output
+
+
+def _build(system, os_root, app, data, build_id, selection, work, output, program_files, swift_catalog,
+           swift_runtime_toolchain, prebuilt_loaders, guest_catalogs, workers, combined):
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
     workers = workers or {}
@@ -271,6 +298,8 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         original.close()
     family = CandidateFamily(main, image_count=images, subcache_count=files - 1)
     try:
+        if combined:
+            expected_uuid = str(UUID(bytes=bytes(family.main.data[88:104])))
         left = interpose_sections(family)
         require(not left, f'interpose section left in cache images (dyld ignores it there): {left[:4]}')
         if not map_worker:
@@ -292,36 +321,38 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
                                                   region_size=region_size, entries=entries)
     finally:
         family.close()
-    output.mkdir(parents=True)
-    if write_family_worker:
-        from .native_final import copy_members
-        copy_members(write_family_worker, main, final_records, output)
-    else:
-        for path in main.parent.glob(BASE + '*'):
-            subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
-    if map_worker:
-        from .native_final import derive_sidecars
-        derive_sidecars(map_worker, output / main.name, images, files - 1, exclusions, output)
-    else:
-        atlas.write(output / (BASE + '.atlas'), value)
-        (output / (BASE + '.map')).write_text(text)
+    metadata_dir = output.parent / 'metadata' if combined else output
+    metadata_dir.mkdir(parents=True)
+    if not combined:
+        if write_family_worker:
+            from .native_final import copy_members
+            copy_members(write_family_worker, main, final_records, output)
+        else:
+            for path in main.parent.glob(BASE + '*'):
+                subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
+        if map_worker:
+            from .native_final import derive_sidecars
+            derive_sidecars(map_worker, output / main.name, images, files - 1, exclusions, output)
+        else:
+            atlas.write(output / (BASE + '.atlas'), value)
+            (output / (BASE + '.map')).write_text(text)
     if side:
         from .guest_region import SIDECAR_NAME
-        (output / SIDECAR_NAME).write_bytes(side)
+        (metadata_dir / SIDECAR_NAME).write_bytes(side)
     selected = json.loads(Path(selection).read_text())['providers']
-    (output / 'retired-roots.txt').write_text(''.join(path.lstrip('/') + '\n' for path in selected.values()))
+    (metadata_dir / 'retired-roots.txt').write_text(''.join(path.lstrip('/') + '\n' for path in selected.values()))
     optimizations['swift']['conformance'] = read(assembly)['conformance']
-    write(output / 'optimizations.json', optimizations)
+    write(metadata_dir / 'optimizations.json', optimizations)
     kept = {}
     if swift_catalog:
         recipe = md['outputs']['swift/recipe.json']['path']
         if write_family_worker:
             from .native_final import keep_recipes
-            kept = keep_recipes(write_family_worker, recipe, output)
+            kept = keep_recipes(write_family_worker, recipe, metadata_dir)
         else:
-            kept = keep_swift_recipes(recipe, output)
+            kept = keep_swift_recipes(recipe, metadata_dir)
     run = read(intake['run-provenance.json'])
-    write(output / 'provider-provenance.json', dict(schema=1, build=build_id, provider_sources=run['provider_sources']))
+    write(metadata_dir / 'provider-provenance.json', dict(schema=1, build=build_id, provider_sources=run['provider_sources']))
     # Include the inputs actually used for the family and executable loaders,
     # not just paths to a build machine's mounted volumes.
     plan = read(read(prep)['artifacts']['provider-plan.json'])
@@ -354,8 +385,16 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     if marker.is_file():
         # a development builder (its own runtime object and template; maybe class records): never shippable
         record['development'] = dict(json.loads(marker.read_text()), class_records=_class_development())
-    write(output / 'build.json', record)
-    if 'verify' in workers:
+    write(metadata_dir / 'build.json', record)
+    if combined:
+        from .native_final import finish_family
+        from .native_emit import _publish
+        output.mkdir()
+        receipt = finish_family(write_family_worker, main, final_records, images, files - 1, exclusions, output, expected_uuid)
+        for item in metadata_dir.iterdir():
+            _publish(item, output / item.name)
+        write(work / 'verified-family.json', receipt)
+    elif 'verify' in workers:
         from .native_final import inventory
         write(work / 'verified-family.json', inventory(workers['verify'], output))
     return output

@@ -7,7 +7,8 @@ class FamilyCopies {
   std::vector<fs::path> published;
 public:
   ~FamilyCopies();
-  void copy(const fs::path &family);
+  size_t copy(const fs::path &family, bool hashOnCopy = true);
+  void addSidecar(const fs::path &name, std::string_view data);
   void accept() { published.clear(); }
 };
 }

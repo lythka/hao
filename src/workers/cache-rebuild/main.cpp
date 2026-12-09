@@ -264,7 +264,9 @@ int main(int argc, char **argv) {
   auto s = inputs.stats();
   std::fprintf(stderr, "cache-rebuild input stats {\"opens\":%" PRIu64 ",\"openHits\":%" PRIu64
                ",\"wholeHashes\":%" PRIu64 ",\"wholeBytes\":%" PRIu64 ",\"hashHits\":%" PRIu64
-               ",\"freshHashes\":%" PRIu64 ",\"freshBytes\":%" PRIu64 "}\n",
-               s.opens, s.openHits, s.wholeHashes, s.wholeBytes, s.hashHits, s.freshHashes, s.freshBytes);
+               ",\"freshHashes\":%" PRIu64 ",\"freshBytes\":%" PRIu64 ",\"sourceHashes\":%" PRIu64
+               ",\"sourceBytes\":%" PRIu64 ",\"sourceHashHits\":%" PRIu64 "}\n",
+               s.opens, s.openHits, s.wholeHashes, s.wholeBytes, s.hashHits, s.freshHashes, s.freshBytes,
+               s.sourceHashes, s.sourceBytes, s.sourceHashHits);
   return result;
 }

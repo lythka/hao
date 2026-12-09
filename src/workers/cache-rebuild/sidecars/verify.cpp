@@ -22,7 +22,7 @@ std::set<std::string> members(const fs::path &root) {
 }
 }
 
-std::map<std::string, std::string> inspectFamily(const fs::path &root, unsigned threads) {
+std::map<std::string, std::string> inspectFamily(const fs::path &root, unsigned threads, bool reportMembers) {
   const auto names = members(root);
   require(names.count(base), "missing-main-cache", root);
   Files opened;
@@ -44,7 +44,10 @@ std::map<std::string, std::string> inspectFamily(const fs::path &root, unsigned 
   require(names == members(root), "family-changed", root);
   for (const auto &file : opened) {
     file->verify();
-    hashes[file->logical.filename().string()] = file->sha;
+    const auto name = file->logical.filename().string();
+    hashes[name] = file->sha;
+    if (reportMembers)
+      hao_file_known(name.c_str(), file->size, file->sha.c_str());
   }
   hao_count("files", opened.size());
   json::Value report(json::Object{{"cache_uuid", uuid}, {"files", std::move(hashes)}});

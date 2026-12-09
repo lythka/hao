@@ -5,6 +5,7 @@
 #include <map>
 #include <mutex>
 #include <sys/mman.h>
+#include <tuple>
 #include <unistd.h>
 
 namespace cache {
@@ -26,11 +27,18 @@ std::array<uint8_t, 32> Sha256::digest() {
 }
 
 namespace {
-bool sameFile(const struct stat &a, const struct stat &b) {
-  return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
-         a.st_mtimespec.tv_sec == b.st_mtimespec.tv_sec && a.st_mtimespec.tv_nsec == b.st_mtimespec.tv_nsec &&
-         a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec && a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec;
+auto identity(const struct stat &s) {
+  return std::make_tuple(s.st_dev, s.st_ino, s.st_gen, s.st_size, s.st_mtimespec.tv_sec, s.st_mtimespec.tv_nsec,
+                         s.st_ctimespec.tv_sec, s.st_ctimespec.tv_nsec, s.st_birthtimespec.tv_sec,
+                         s.st_birthtimespec.tv_nsec);
 }
+using Identity = decltype(identity(std::declval<const struct stat &>()));
+struct FileDigest {
+  std::mutex lock;
+  std::string sha256;
+  bool original = false; // protected by scopeLock, as are the per-identity counters
+  uint64_t hashes = 0, hits = 0;
+};
 // A run owns the entire process. The lock also covers lookup/eviction by parallel phase readers.
 std::mutex scopeLock;
 RunInputs *active = nullptr;
@@ -41,12 +49,11 @@ struct InputFile::State {
   struct stat initial {};
   uint64_t length;
   void *mapping = MAP_FAILED;
-  std::mutex mapLock, digestLock;
-  std::string digest, sliceDigest;
-  bool verifiedPages = false; // protected by digestLock
+  std::mutex mapLock;
+  std::shared_ptr<FileDigest> digest = std::make_shared<FileDigest>();
+  std::string sliceDigest;
+  bool verifiedPages = false; // local to this open descriptor; protected by digest->lock
   uint64_t sliceOffset = 0, sliceLength = 0;
-  bool original = false; // protected by scopeLock, as are the per-file counters
-  uint64_t hashes = 0, hits = 0;
 
   State(const std::string &path, bool noFollow) {
     fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | (noFollow ? O_NOFOLLOW : 0));
@@ -64,8 +71,8 @@ struct InputFile::State {
   }
   bool matches(const std::string &path, bool noFollow) const {
     struct stat opened {}, named {};
-    return fstat(fd, &opened) == 0 && sameFile(initial, opened) &&
-           (noFollow ? lstat(path.c_str(), &named) : stat(path.c_str(), &named)) == 0 && sameFile(initial, named);
+    return fstat(fd, &opened) == 0 && identity(initial) == identity(opened) &&
+           (noFollow ? lstat(path.c_str(), &named) : stat(path.c_str(), &named)) == 0 && identity(initial) == identity(named);
   }
 };
 
@@ -77,6 +84,30 @@ struct RunInputs::Store {
   const uint64_t byteLimit;
   uint64_t bytes = 0, originalBytes = 0;
   std::map<std::string, std::shared_ptr<InputFile::State>> originals;
+
+  // Digest records own no descriptor or mapping. Keep enough to cover all programs even when their handles turn over.
+  std::list<Identity> digestOrder;
+  struct DigestEntry {
+    std::shared_ptr<FileDigest> value;
+    std::list<Identity>::iterator position;
+  };
+  std::map<Identity, DigestEntry> digests;
+
+  void shareDigest(InputFile::State &file) {
+    auto key = identity(file.initial);
+    if (auto it = digests.find(key); it != digests.end()) {
+      file.digest = it->second.value;
+      digestOrder.splice(digestOrder.begin(), digestOrder, it->second.position);
+      return;
+    }
+    constexpr size_t digestLimit = 16384;
+    if (digestOrder.size() == digestLimit) {
+      digests.erase(digestOrder.back());
+      digestOrder.pop_back();
+    }
+    digestOrder.push_front(key);
+    digests.emplace(key, DigestEntry{file.digest, digestOrder.begin()});
+  }
 
   Store(size_t count, uint64_t size) : countLimit(count), byteLimit(size) {}
   void drop(std::list<Entry>::iterator it) {
@@ -105,6 +136,7 @@ struct RunInputs::Store {
       drop(std::prev(lru.end()));
     auto file = std::make_shared<InputFile::State>(name, noFollow);
     ++stats.opens;
+    shareDigest(*file);
     if (countLimit && file->length <= byteLimit) {
       while (bytes > byteLimit - file->length)
         drop(std::prev(lru.end()));
@@ -169,10 +201,12 @@ void InputFile::retainSource() const {
   store.originalBytes += size();
   if (auto it = store.paths.find(path); it != store.paths.end())
     store.drop(it->second);
-  state->original = true;
-  counts->sourceHashes += state->hashes;
-  counts->sourceBytes += state->hashes * size();
-  counts->sourceHashHits += state->hits;
+  if (!state->digest->original) {
+    state->digest->original = true;
+    counts->sourceHashes += state->digest->hashes;
+    counts->sourceBytes += state->digest->hashes * size();
+    counts->sourceHashHits += state->digest->hits;
+  }
 }
 
 int InputFile::descriptor() const { return state->fd; }
@@ -194,16 +228,16 @@ Span InputFile::map() const {
 void InputFile::recordPageAudit(const std::string &expected) const {
   if (!reusable)
     return;
-  std::lock_guard guard(state->digestLock);
+  std::lock_guard guard(state->digest->lock);
   unchanged();
-  require(!state->digest.empty() && state->digest == expected, "audit-source-hash", [&] { return path; });
+  require(!state->digest->sha256.empty() && state->digest->sha256 == expected, "audit-source-hash", [&] { return path; });
   state->verifiedPages = true;
 }
 
 bool InputFile::pagesVerified() const {
   if (!reusable)
     return false;
-  std::lock_guard guard(state->digestLock);
+  std::lock_guard guard(state->digest->lock);
   unchanged();
   return state->verifiedPages;
 }
@@ -214,12 +248,12 @@ void InputFile::countHash(bool known) const {
   std::lock_guard guard(scopeLock);
   if (known) {
     ++counts->hashHits;
-    ++state->hits;
-    if (state->original)
+    ++state->digest->hits;
+    if (state->digest->original)
       ++counts->sourceHashHits;
   } else {
-    ++state->hashes;
-    if (state->original) {
+    ++state->digest->hashes;
+    if (state->digest->original) {
       ++counts->sourceHashes;
       counts->sourceBytes += size();
     }
@@ -233,15 +267,15 @@ void InputFile::countHash(bool known) const {
 }
 
 std::string InputFile::audit(const std::function<void(Sha256 *)> &check) const {
-  std::lock_guard guard(state->digestLock);
+  std::lock_guard guard(state->digest->lock);
   unchanged();
-  const bool known = reusable && !state->digest.empty();
+  const bool known = reusable && !state->digest->sha256.empty();
   Sha256 whole;
   check(known ? nullptr : &whole);
   unchanged();
-  auto result = known ? state->digest : whole.hex();
+  auto result = known ? state->digest->sha256 : whole.hex();
   if (reusable)
-    state->digest = result;
+    state->digest->sha256 = result;
   countHash(known);
   return result;
 }
@@ -250,9 +284,9 @@ std::pair<std::string, std::string> InputFile::hashes(uint64_t offset, uint64_t 
                                                       const Progress &progress) const {
   require(within(0, size(), offset, length), "file-range", [&] { return path; });
   const bool partial = length != 0 && length != size();
-  std::lock_guard guard(state->digestLock);
+  std::lock_guard guard(state->digest->lock);
   unchanged();
-  const bool wholeKnown = reusable && !state->digest.empty();
+  const bool wholeKnown = reusable && !state->digest->sha256.empty();
   const bool sliceKnown = wholeKnown && state->sliceOffset == offset && state->sliceLength == length;
   const bool needSlice = partial && !sliceKnown;
   const uint64_t first = wholeKnown ? offset : 0;
@@ -282,10 +316,10 @@ std::pair<std::string, std::string> InputFile::hashes(uint64_t offset, uint64_t 
   if (progress && size() > end - first)
     progress(size() - (end - first)); // these bytes already have a verified digest
   unchanged();
-  auto digest = wholeKnown ? state->digest : whole.hex();
+  auto digest = wholeKnown ? state->digest->sha256 : whole.hex();
   auto part = length == size() ? digest : (partial && sliceKnown ? state->sliceDigest : slice.hex());
   if (reusable) {
-    state->digest = digest;
+    state->digest->sha256 = digest;
     if (needSlice) {
       state->sliceOffset = offset;
       state->sliceLength = length;

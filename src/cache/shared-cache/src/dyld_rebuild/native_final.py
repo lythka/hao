@@ -1,5 +1,7 @@
 """Optional native operations on the finished, read-only family."""
+import hashlib
 import json
+import stat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -114,3 +116,36 @@ def derive_sidecars(worker, main, image_count, subcache_count, exclusions, outpu
         except BaseException:
             atlas.unlink()
             raise
+
+
+def finish_family(worker, main, records, images, subcaches, exclusions, output, expected_uuid):
+    """Check the final readback against the source records before publishing the private directory."""
+    from .exports import require
+    from .native_session import dispatch
+
+    expected = {Path(r['path']).name: r for r in records}
+    members = set(expected) | {main.name + '.map', main.name + '.atlas'}
+    with TemporaryDirectory(dir=output.parent) as scratch:
+        rules = Path(scratch) / 'exclusions.json'
+        rules.write_text(json.dumps(exclusions))
+        request = dict(operation='finish-family', family=str(main.resolve()), images=images,
+                       subcaches=subcaches, exclusions=str(rules.resolve()), out=str(output.resolve()))
+        result = dispatch(worker, output, request)
+    rows = {row['path']: row for row in result}
+    require(len(rows) == len(result) and rows.keys() == members | {'family.json'} and
+            {p.name for p in output.iterdir()} == rows.keys(), 'native final file list differs')
+    for name, row in rows.items():
+        st = (output / name).lstat()
+        require(stat.S_ISREG(st.st_mode) and st.st_size == row['size'], 'native final file differs: ' + name)
+    receipt_path = output / 'family.json'
+    data = receipt_path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == rows['family.json']['sha256'], 'native final receipt differs')
+    receipt = json.loads(data)
+    require(receipt == dict(cache_uuid=expected_uuid, files={name: rows[name]['sha256'] for name in members}),
+            'native readback differs')
+    for name, wanted in expected.items():
+        require(all(rows[name][key] == wanted[key] for key in ('size', 'sha256')),
+                'copied cache member differs: ' + name)
+    receipt_path.unlink()
+    print('native operation finish-family', flush=True)
+    return receipt

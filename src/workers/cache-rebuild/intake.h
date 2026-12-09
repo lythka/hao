@@ -57,7 +57,7 @@ struct Request {
 std::map<std::string, std::string> readInputs(const Request &);
 std::map<std::string, std::string> auditSources(const fs::path &,
                                                 const std::string &, bool total = true);
-std::map<std::string, std::string> inspectFamily(const fs::path &, unsigned threads);
+std::map<std::string, std::string> inspectFamily(const fs::path &, unsigned threads, bool reportMembers = false);
 std::map<std::string, std::string> renderMap(const fs::path &);
 std::map<std::string, std::string> renderAtlas(const fs::path &);
 std::map<std::string, std::string> preserveRecipes(const fs::path &);

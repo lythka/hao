@@ -152,8 +152,7 @@ void checkBacking(const cache::Family &family, const Object &seg) {
   }
   cache::refuse("sidecar-backing");
 }
-std::pair<std::string, std::string> derive(const cache::Family &family,
-                                           const Array &rules) {
+std::pair<std::string, std::string> buildSidecars(const cache::Family &family, const Array &rules) {
   auto main = family.main().bytes();
   uint64_t region = main.u64(232);
   cache::require(family.base == main.u64(224) && region &&
@@ -219,6 +218,27 @@ std::pair<std::string, std::string> derive(const cache::Family &family,
   family.unchanged();
   return {std::move(atlas), std::move(map)};
 }
+} // namespace
+
+std::pair<std::string, std::string> sidecars::derive(const std::string &main, unsigned count, unsigned subs,
+                                                    const std::string &exclusions) {
+  cache::Family family(main, cache::Contract{count, subs});
+  auto doc = llvm::json::parse(cache::readFile(exclusions, 1 << 16));
+  if (!doc) {
+    llvm::consumeError(doc.takeError());
+    cache::refuse("sidecar-exclusions");
+  }
+  auto *rules = doc->getAsArray();
+  cache::require(rules && rules->size() == 2, "sidecar-exclusions");
+  // Convert serializer errors to the same structured refusal as a core read.
+  try {
+    return buildSidecars(family, *rules);
+  } catch (const intake::Stop &e) {
+    cache::refuse(e.reason, e.path.string());
+  }
+}
+
+namespace {
 int run() {
   std::string main = hao_req_string("family"),
               exclusions = hao_req_string("exclusions");
@@ -234,22 +254,7 @@ int run() {
   hao_plan(&phase, 1);
   hao_phase(phase.id);
   return worker::guarded([&] {
-    cache::Family family(main,
-                         cache::Contract{uint32_t(count), uint32_t(subs)});
-    auto doc = llvm::json::parse(cache::readFile(exclusions, 1 << 16));
-    if (!doc) {
-      llvm::consumeError(doc.takeError());
-      cache::refuse("sidecar-exclusions");
-    }
-    auto *rules = doc->getAsArray();
-    cache::require(rules && rules->size() == 2, "sidecar-exclusions");
-    // Convert serializer errors to the same structured refusal as a core read.
-    std::pair<std::string, std::string> derived;
-    try {
-      derived = derive(family, *rules);
-    } catch (const intake::Stop &e) {
-      cache::refuse(e.reason, e.path.string());
-    }
+    const auto derived = sidecars::derive(main, static_cast<unsigned>(count), static_cast<unsigned>(subs), exclusions);
     const auto &[atlas, map] = derived;
     worker::Outputs out;
     out.add("cache.atlas", atlas);

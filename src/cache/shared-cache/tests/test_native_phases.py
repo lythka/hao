@@ -22,3 +22,32 @@ class NativeSelectionTests(TestCase):
                                    (sys.executable, 'sidecars,sidecars'), (sys.executable, 'unknown')]:
             with self.subTest(phases=phases), self.assertRaises(ValueError):
                 workers_for(executable, phases)
+
+
+class FamilyPublicationTests(TestCase):
+    def test_failed_readback_discards_private_family(self):
+        from tempfile import TemporaryDirectory
+        from dyld_rebuild.exports import Refusal
+        from dyld_rebuild.producer import _destination
+
+        with TemporaryDirectory() as root:
+            dest = Path(root) / 'family'
+            with self.assertRaises(Refusal), _destination(dest, True) as stage:
+                stage.mkdir()
+                (stage / 'member').write_bytes(b'partial')
+                raise Refusal('member digest differs')
+            self.assertFalse(dest.exists())
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_concurrent_publisher_keeps_its_output(self):
+        from tempfile import TemporaryDirectory
+        from dyld_rebuild.producer import _destination
+
+        with TemporaryDirectory() as root:
+            dest = Path(root) / 'family'
+            with self.assertRaises(FileExistsError), _destination(dest, True) as stage:
+                stage.mkdir()
+                (stage / 'member').write_bytes(b'ours')
+                dest.mkdir()
+                (dest / 'member').write_bytes(b'theirs')
+            self.assertEqual((dest / 'member').read_bytes(), b'theirs')

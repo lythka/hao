@@ -116,6 +116,33 @@ static void testRunInputs(const std::string &dir) {
   CHECK(unlink(path.c_str()) == 0);
 }
 
+static void testDigestAfterEviction(const std::string &dir) {
+  const std::string name = dir + "/digest", alias = dir + "/digest-link", other = dir + "/digest-other";
+  std::ofstream(name) << "first value";
+  std::ofstream(other) << "other";
+  CHECK(link(name.c_str(), alias.c_str()) == 0);
+  RunInputs run(1);
+  const auto first = Sha256::hexOf(Span("first value"));
+  CHECK(InputFile(name).sha256() == first);
+  InputFile(other).sha256(); // release the family's only transient descriptor
+  CHECK(InputFile(name).sha256() == first);
+  CHECK(InputFile(alias).sha256() == first);
+  CHECK(run.stats().wholeHashes == 2 && run.stats().hashHits == 2);
+  CHECK(InputFile(name, true, true).sha256() == first);
+  CHECK(run.stats().freshHashes == 1 && run.stats().wholeHashes == 3);
+
+  InputFile old(alias);
+  std::ofstream(name) << "other value"; // in-place, same inode and length
+  CHECK(refuses("source-changed", [&] { old.sha256(); }));
+  const auto changed = Sha256::hexOf(Span("other value"));
+  CHECK(InputFile(alias).sha256() == changed);
+  CHECK(InputFile(name).sha256() == changed);
+  CHECK(run.stats().wholeHashes == 4 && run.stats().hashHits == 3);
+  unlink(alias.c_str());
+  unlink(name.c_str());
+  unlink(other.c_str());
+}
+
 static void testRunHashes(const std::string &dir) {
   const std::string path = dir + "/hash-input";
   std::string bytes(1 << 20, 'a');
@@ -674,6 +701,7 @@ int main(int argc, char **argv) {
     testChecks();
     testRunInputs(d);
     testRunHashes(d);
+    testDigestAfterEviction(d);
     testJson();
     testFamily(d);
     testRefusals(d);
