@@ -203,7 +203,7 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
 
 
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
-          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None):
+          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None, write_family_worker=None, map_worker=None):
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
     if read_cache_worker is None:
@@ -246,7 +246,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         _run(work, 'no-loaders', 'tools/finalize-no-loaders.py', '--bootstrap-manifest', assembly['path'],
              '--output', work / 'final')
         final_collection = None
-    main, files, images, _ = cache_manifest(work / 'final/build-report.json')
+    main, files, images, final_records = cache_manifest(work / 'final/build-report.json')
     source_info = read(source)
     original = CandidateFamily(source_info['main'], image_count=source_info['images'], subcache_count=source_info['cache_files'] - 1)
     try:
@@ -258,7 +258,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     try:
         left = interpose_sections(family)
         require(not left, f'interpose section left in cache images (dyld ignores it there): {left[:4]}')
-        value, text, _ = sidecars.derive(family, exclusions)
+        value, text, _ = sidecars.derive(family, exclusions, map_worker=map_worker)
         swift_recipe = read(md['outputs']['swift/recipe.json']) if swift_catalog else None
         optimizations = inspect_optimizations(family, layout, swift_recipe, prebuilt_loaders=prebuilt_loaders)
         # The guest metadata provider, read back from the built cache: header v2 at the recipe's offset and the
@@ -277,9 +277,17 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     finally:
         family.close()
     output.mkdir(parents=True)
-    for path in main.parent.glob(BASE + '*'):
-        subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
-    atlas.write(output / (BASE + '.atlas'), value)
+    if write_family_worker:
+        from .native_final import copy_members
+        copy_members(write_family_worker, main, final_records, output)
+    else:
+        for path in main.parent.glob(BASE + '*'):
+            subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
+    if map_worker:
+        from .native_final import write_atlas
+        write_atlas(map_worker, value, output / (BASE + '.atlas'))
+    else:
+        atlas.write(output / (BASE + '.atlas'), value)
     (output / (BASE + '.map')).write_text(text)
     if side:
         from .guest_region import SIDECAR_NAME

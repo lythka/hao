@@ -1,0 +1,65 @@
+"""Optional native operations on the finished, read-only family."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .native_intake import _invoke
+
+
+def inventory(worker, family):
+    with TemporaryDirectory(prefix='cache-verify-') as scratch:
+        out = Path(scratch) / 'receipt'
+        _invoke(worker, out, dict(operation='verify', family=str(Path(family).resolve()),
+                                  out=str(out)), {'family.json'})
+        return json.loads((out / 'family.json').read_bytes())
+
+
+def copy_members(worker, main, records, output):
+    """Publish the cloned members after checking them against program-finalize."""
+    from .exports import require
+    from os import rename
+    expected = {Path(row['path']).name: row for row in records}
+    with TemporaryDirectory(prefix='.family-stage-', dir=output.parent) as scratch:
+        stage = Path(scratch) / 'members'
+        pins = _invoke(worker, stage, dict(operation='write-family', family=str(main.parent.resolve()),
+                                           out=str(stage)), set(expected))
+        for name, pin in pins.items():
+            require(all(pin[k] == expected[name][k] for k in ('sha256', 'size')),
+                    'copied cache member differs: ' + name)
+        # The producer has reserved this empty output directory.
+        stage.chmod(output.stat().st_mode & 0o7777)
+        rename(stage, output)
+
+
+def render_map(worker, mappings, images):
+    with TemporaryDirectory(prefix='cache-map-') as scratch:
+        model = Path(scratch) / 'map-model.json'
+        model.write_text(json.dumps(dict(mappings=mappings, images=images)))
+        out = Path(scratch) / 'rendered'
+        _invoke(worker, out, dict(operation='render-map', model=str(model), out=str(out)), {'cache.map'})
+        return (out / 'cache.map').read_text()
+
+
+def write_atlas(worker, value, destination):
+    # JSON has no byte strings, shared containers, or portable dictionary order.
+    containers = {}
+
+    def model(node):
+        if isinstance(node, bytes):
+            return {'bytes': node.hex()}
+        if isinstance(node, (list, dict)):
+            identity = id(node)
+            if identity in containers:
+                return {'ref': containers[identity]}
+            containers[identity] = len(containers)
+            if isinstance(node, dict):
+                return {'pairs': [[key, model(item)] for key, item in node.items()]}
+            return [model(item) for item in node]
+        return node
+
+    with TemporaryDirectory(prefix='.atlas-', dir=destination.parent) as scratch:
+        input_path = Path(scratch) / 'atlas-model.json'
+        input_path.write_text(json.dumps(dict(uuid=next(iter(value['uuids'])), tree=model(value))))
+        out = Path(scratch) / 'rendered'
+        _invoke(worker, out, dict(operation='render-atlas', model=str(input_path), out=str(out)), {'cache.atlas'})
+        destination.hardlink_to(out / 'cache.atlas')

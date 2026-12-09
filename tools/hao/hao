@@ -1208,6 +1208,7 @@ def main():
                        help='(developers) build: on this Mac from views of the image\'s volumes before the fold, with '
                             'this checkout\'s pinned rows (no builder VM); needs --work, a new folder')
         q.add_argument('--build', default='26B131', help='(developers) build --views: the spec (pipeline/cache-rebuild)')
+        q.add_argument('--verify-worker', help='(developers) build --views: inspect the finished family with this native worker')
         q.add_argument('--pin', action='store_true', help='(developers) build --views: write a new family\'s UUID and '
                                                           'hashes into the spec')
         q.add_argument('--seed', help='(developers) build --views: keep the family in this family store '

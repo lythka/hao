@@ -8,13 +8,13 @@ if(NOT EXISTS "${DYLD_SOURCE}/include/mach-o/dyld_cache_format.h")
   message(FATAL_ERROR "Set DYLD_SOURCE to the pinned dyld checkout")
 endif()
 configure_file("${DYLD_SOURCE}/include/mach-o/dyld_cache_format.h" "${CMAKE_CURRENT_BINARY_DIR}/dyld-format/dyld_cache_format.h" COPYONLY)
-add_executable(cache-rebuild main.cpp files.cpp inputs.cpp audit.cpp "${HAO_WORKER_DIR}/hao_worker.c")
+add_executable(cache-rebuild main.cpp files.cpp inputs.cpp audit.cpp sidecars/atlas.cpp sidecars/map.cpp sidecars/verify.cpp sidecars/write.cpp "${HAO_WORKER_DIR}/hao_worker.c")
 target_compile_features(cache-rebuild PRIVATE cxx_std_17)
 target_include_directories(cache-rebuild PRIVATE "${HAO_WORKER_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/dyld-format" ${LLVM_INCLUDE_DIRS})
 target_compile_definitions(cache-rebuild PRIVATE ${LLVM_DEFINITIONS})
 target_compile_options(cache-rebuild PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>")
 llvm_map_components_to_libnames(libs support)
-target_link_libraries(cache-rebuild PRIVATE ${libs} "-framework CoreFoundation")
+target_link_libraries(cache-rebuild PRIVATE ${libs} "-lAppleArchive" "-framework CoreFoundation")
 add_custom_command(TARGET cache-rebuild POST_BUILD
   COMMAND codesign --force --sign - --timestamp=none --identifier org.hao.cache-rebuild "$<TARGET_FILE:cache-rebuild>"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LLVM_BUILD_MAIN_SRC_DIR}/LICENSE.TXT" "$<TARGET_FILE_DIR:cache-rebuild>/LLVM-LICENSE.TXT"

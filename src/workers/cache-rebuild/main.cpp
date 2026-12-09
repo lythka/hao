@@ -1,5 +1,6 @@
 #include "hao_worker.h"
 #include "intake.h"
+#include "sidecars/write.h"
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -92,22 +93,37 @@ int main() {
   if (!hao_begin("cache-rebuild", "1"))
     return HAO_EXIT_STOP;
   std::string operation = hao_req_string_or("operation", "read-cache");
-  if (operation != "read-cache" && operation != "source-audit")
-    return hao_stop("bad-request", "field", "operation", "problem", "unknown",
-                    nullptr);
   bool audit = operation == "source-audit";
   Request r;
   std::string capture, captureSha;
-  if (audit) {
+  fs::path family;
+  bool verify = operation == "verify";
+  bool copy = operation == "write-family";
+  bool map = operation == "render-map";
+  bool atlas = operation == "render-atlas";
+  fs::path model;
+  hao_phase_t phase = {"read-cache", "bytes", HAO_UNKNOWN, 1};
+  if (map || atlas) {
+    phase.id = "sidecars";
+    phase.unit = map ? "images" : nullptr;
+    model = hao_req_string("model");
+  } else if (verify || copy) {
+    phase.id = copy ? "write-family" : "verify";
+    family = hao_req_string("family");
+  } else if (audit) {
+    phase.id = "prepare";
+    phase.unit = "files";
     capture = hao_req_string("capture");
     captureSha = hao_req_string("capture-sha256");
-  } else {
+  } else if (operation == "read-cache") {
     r.os = hao_req_string("os");
     r.system = hao_req_string("system");
     r.selection = hao_req_string("selection");
     r.build = hao_req_string("build");
     r.identity = hao_req_string_or("pristine-identity", "");
     r.identitySha = hao_req_string_or("pristine-sha256", "");
+  } else {
+    return hao_stop("bad-request", "field", "operation", "problem", "unknown", nullptr);
   }
   auto threads = hao_req_int_or("threads", 2);
   if (!hao_req_check())
@@ -119,14 +135,29 @@ int main() {
     return hao_stop("bad-request", "field", "pristine-identity", "problem",
                     "missing-pair", nullptr);
   r.threads = threads;
-  hao_phase_t phase = {audit ? "prepare" : "read-cache",
-                       audit ? "files" : "bytes", HAO_UNKNOWN, 1};
   hao_plan(&phase, 1);
   hao_phase(phase.id);
   try {
     r.executable = executable();
-    auto documents = audit ? auditSources(capture, captureSha) : readInputs(r);
     Outputs out;
+    if (copy) {
+      FamilyCopies copies;
+      copies.copy(family);
+      auto result = out.finish();
+      if (result == HAO_EXIT_OK) copies.accept();
+      return result;
+    }
+    std::map<std::string, std::string> documents;
+    if (atlas)
+      documents = renderAtlas(model);
+    else if (map)
+      documents = renderMap(model);
+    else if (verify)
+      documents = inspectFamily(family);
+    else if (audit)
+      documents = auditSources(capture, captureSha);
+    else
+      documents = readInputs(r);
     out.write(documents);
     hao_count("manifests", documents.size());
     return out.finish();
