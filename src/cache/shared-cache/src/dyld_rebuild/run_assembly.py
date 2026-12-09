@@ -44,7 +44,7 @@ def _record(out,kind,inputs,results):
     return dict(report=_json(out/'stage.json',record),**results)
 
 
-def emit_structural(preparation_report, output, *, preparation_sha256):
+def emit_structural(preparation_report, output, *, preparation_sha256, emit_worker=None):
     """Emit structural family and run all existing XNU/ipsw/signature checks."""
     prep_path,prep=_document(preparation_report,preparation_sha256,'dyld-cache-build/producer-preparation')
     for row in prep['artifacts'].values():_verified(row)
@@ -52,8 +52,14 @@ def emit_structural(preparation_report, output, *, preparation_sha256):
     plan=prep['artifacts']['provider-plan.json'];source=prep['intake_pins']['capture-manifest.json']
     out=_fresh(output);family=out/'family';oracle=out/'oracle'
     explicit=['--source-manifest',source['path'],'--source-manifest-sha256',source['sha256']]
-    _run(out,'emit','tools/build-cache.py','--stage','family','--plan',plan['path'],'--plan-sha256',plan['sha256'],
-         '--output',family,*explicit)
+    if emit_worker is not None:
+        # The native worker's `emit` at the same seam: the same files in FAMILY as tools/build-cache.py writes.
+        from .native_emit import emit_native
+        print('emit', flush=True)
+        emit_native(emit_worker, plan, source, family)
+    else:
+        _run(out,'emit','tools/build-cache.py','--stage','family','--plan',plan['path'],'--plan-sha256',plan['sha256'],
+             '--output',family,*explicit)
     manifest=family/'build-report.json';cache_manifest(manifest)
     return _record(out,'dyld-cache-build/structural-stage',dict(preparation=pin(prep_path)),
                    dict(structural_manifest=pin(manifest)))
