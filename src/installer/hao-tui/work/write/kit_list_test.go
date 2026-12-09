@@ -18,6 +18,7 @@ func TestInstalledListChecksTheWrittenKit(t *testing.T) {
 	d := f.open()
 	im := writeImages(t, d, plan)
 	stageLinks(t, f, im.Dir)
+	must(t, os.Chmod(im.Dir, 0700))
 	must(t, os.Chmod(filepath.Join(im.Dir, "filesystem.dmg"), 0664))
 	executable := f.path("kit/py-x86_64/bin/python3.12")
 	// Group 80 (admin) may write the staging file. The installer takes that

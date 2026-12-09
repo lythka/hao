@@ -220,8 +220,14 @@ func (v *volume) closeTree(ctx context.Context) error {
 		return err
 	}
 	for _, e := range all {
-		if !e.isLink() && e.info.Mode()&kitlayout.OtherWrite != 0 {
-			if err := v.root.Chmod(e.name, e.info.Mode()&^kitlayout.OtherWrite); err != nil {
+		mode := e.info.Mode() &^ kitlayout.OtherWrite
+		if e.info.IsDir() && (e.name == "kit" || strings.HasPrefix(e.name, "kit/")) {
+			// A restrictive process umask may have removed traversal permissions
+			// when making these directories. The installed kit specifies 0755.
+			mode = fs.ModeDir | 0755
+		}
+		if !e.isLink() && e.info.Mode() != mode {
+			if err := v.root.Chmod(e.name, mode); err != nil {
 				return err
 			}
 		}
