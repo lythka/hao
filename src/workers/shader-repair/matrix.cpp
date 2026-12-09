@@ -68,6 +68,7 @@ static std::map<Function *, MatrixBindings> matrixBindings(Module &m) {
   return bindings;
 }
 class MatrixOperand {
+  const Names &names;
   Value *ptr, *index = nullptr, *lane;
   Type *storage, *result;
   unsigned scale = 0;
@@ -115,7 +116,7 @@ class MatrixOperand {
       throw InputError("unsupported-air", "unknown shared matrix pointer");
   }
   Value *offsetAt(IRBuilder<NoFolder> &b, Value *v, Value *newLane,
-                  std::map<Value *, Value *> &cache) {
+                  std::map<Value *, Value *> &cache, const Twine &tag) {
     if (v == lane)
       return newLane;
     if (!depends(v))
@@ -140,17 +141,17 @@ class MatrixOperand {
     }
     SmallVector<Value *, 2> args;
     for (Value *op : ins->operand_values())
-      args.push_back(offsetAt(b, op, newLane, cache));
+      args.push_back(offsetAt(b, op, newLane, cache, tag));
     auto *copy = ins->clone();
     for (unsigned i = 0; i < args.size(); ++i)
       copy->setOperand(i, args[i]);
     b.Insert(copy);
-    return cache[v] = copy;
+    return cache[v] = named(copy, tag + names.of(v));
   }
 
 public:
-  MatrixOperand(Value *value, Value *lane, Type *result)
-      : lane(lane), storage(result), result(result) {
+  MatrixOperand(Value *value, Value *lane, Type *result, const Names &names)
+      : names(names), lane(lane), storage(result), result(result) {
     if (auto *c = dyn_cast<CallInst>(value)) {
       check(c->getCalledFunction() &&
                 c->getCalledFunction()->getName() ==
@@ -169,19 +170,25 @@ public:
     trace(ptr);
     check(index, "missing matrix index");
   }
-  Value *fetch(IRBuilder<NoFolder> &b, Value *newLane, unsigned component) {
+  Value *fetch(IRBuilder<NoFolder> &b, Value *newLane, unsigned component,
+               const Twine &tag) {
     std::map<Value *, Value *> cache;
-    auto *other = offsetAt(b, index, newLane, cache);
-    auto *delta = b.CreateSub(other, index);
+    auto *other = offsetAt(b, index, newLane, cache, tag);
+    auto *delta = named(b.CreateSub(other, index), tag + "delta");
     if (scale != 1)
-      delta = b.CreateMul(delta, b.getInt64(scale));
+      delta = named(b.CreateMul(delta, b.getInt64(scale)), tag + "scaled");
     if (component)
-      delta = b.CreateAdd(delta, b.getInt64(component));
-    auto *base = b.CreateBitCast(ptr, storage->getPointerTo(3));
-    auto *addr = b.CreateGEP(storage, base, delta);
-    Value *v =
-        b.CreateAlignedLoad(storage, addr, Align(storage->isFloatTy() ? 4 : 2));
-    return result != storage ? b.CreateFPExt(v, result) : v;
+      delta =
+          named(b.CreateAdd(delta, b.getInt64(component)), tag + "component");
+    auto *base =
+        named(b.CreateBitCast(ptr, storage->getPointerTo(3)), tag + "base");
+    auto *addr = named(b.CreateGEP(storage, base, delta), tag + "addr");
+    Value *v = named(
+        b.CreateAlignedLoad(storage, addr, Align(storage->isFloatTy() ? 4 : 2)),
+        tag + "value");
+    return result != storage
+               ? named(b.CreateFPExt(v, result), tag + "converted")
+               : v;
   }
 };
 bool matrix(Module &m) {
@@ -199,15 +206,24 @@ bool matrix(Module &m) {
     check(f.isDeclaration() && !f.isVarArg() &&
               std::regex_match(f.getName().str(), signature),
           "unknown matrix multiply");
-    for (auto *c : calls(f))
-      sites.push_back({c, f.getName().contains("4x4") ? 4u : 8u});
+    calls(f);
   }
+  // The rewritten calls are counted in the assembly's order.
+  for (auto &callee : callsInOrder(m))
+    if (callee.first->getName().startswith("llvm.agx2.") &&
+        callee.first->getName().contains("matmad"))
+      for (auto *c : callee.second)
+        sites.push_back({c, callee.first->getName().contains("4x4") ? 4u : 8u});
   if (sites.empty())
     return false;
   auto bindings = matrixBindings(m);
   std::set<Function *> changed;
+  Names names(m);
+  unsigned count = 0;
   for (auto site : sites) {
     auto *c = site.call;
+    names.read(*c->getFunction());
+    const std::string own = ("sharedmatrix" + Twine(count++) + ".").str();
     auto binding = bindings[c->getFunction()];
     auto *lane = binding.lane, *local = binding.local;
     IRBuilder<NoFolder> b(c);
@@ -225,8 +241,8 @@ bool matrix(Module &m) {
                   [vec](const Use &arg) { return arg->getType() == vec; }),
           "unknown matrix signature");
     Type *t = vec->getElementType();
-    MatrixOperand a(c->getArgOperand(0), lane, t),
-        d(c->getArgOperand(1), lane, t);
+    MatrixOperand a(c->getArgOperand(0), lane, t, names),
+        d(c->getArgOperand(1), lane, t, names);
     StringRef symbol = t->isFloatTy() ? "air.fma.f32" : "air.fma.f16";
     auto *type = FunctionType::get(t, {t, t, t}, false);
     auto *fma = m.getFunction(symbol);
@@ -237,22 +253,30 @@ bool matrix(Module &m) {
     }
     check(fma->isDeclaration() && fma->getFunctionType() == type,
           "incompatible matrix fma");
-    auto *row = b.CreateAnd(lane, b.getInt16(site.size == 4 ? -2 : 22));
-    auto *col = b.CreateAnd(lane, b.getInt16(site.size == 4 ? -7 : 9));
-    Value *acc[2] = {
-        b.CreateExtractElement(c->getArgOperand(2), b.getInt32(0)),
-        b.CreateExtractElement(c->getArgOperand(2), b.getInt32(1))};
+    auto *row = named(b.CreateAnd(lane, b.getInt16(site.size == 4 ? -2 : 22)),
+                      own + "arow");
+    auto *col = named(b.CreateAnd(lane, b.getInt16(site.size == 4 ? -7 : 9)),
+                      own + "bcol");
+    Value *acc[2];
+    for (unsigned j = 0; j < 2; ++j)
+      acc[j] = named(b.CreateExtractElement(c->getArgOperand(2), b.getInt32(j)),
+                     own + "c" + Twine(j));
     for (unsigned k = 0; k < site.size; ++k) {
-      auto *ai = b.CreateOr(row, b.getInt16((k & 3) / 2 + (k & 4) * 2));
-      auto *bi = b.CreateOr(col, b.getInt16((k & 3) * 2 + (k & 4) * 4));
-      auto *av = a.fetch(b, ai, k & 1);
+      auto *ai = named(b.CreateOr(row, b.getInt16((k & 3) / 2 + (k & 4) * 2)),
+                       own + "ai" + Twine(k));
+      auto *bi = named(b.CreateOr(col, b.getInt16((k & 3) * 2 + (k & 4) * 4)),
+                       own + "bi" + Twine(k));
+      auto *av = a.fetch(b, ai, k & 1, own + "a" + Twine(k) + ".");
       for (unsigned j = 0; j < 2; ++j) {
-        auto *dv = d.fetch(b, bi, j);
-        acc[j] = b.CreateCall(fma, {av, dv, acc[j]});
+        auto *dv =
+            d.fetch(b, bi, j, own + "b" + Twine(k) + "_" + Twine(j) + ".");
+        acc[j] = named(b.CreateCall(fma, {av, dv, acc[j]}),
+                       own + "acc" + Twine(k) + "_" + Twine(j));
       }
     }
-    auto *v =
-        b.CreateInsertElement(UndefValue::get(vec), acc[0], b.getInt32(0));
+    auto *v = named(
+        b.CreateInsertElement(UndefValue::get(vec), acc[0], b.getInt32(0)),
+        own + "result");
     v = b.CreateInsertElement(v, acc[1], b.getInt32(1));
     v->takeName(c);
     changed.insert(c->getFunction());
@@ -262,8 +286,10 @@ bool matrix(Module &m) {
   for (auto *f : changed) {
     auto b = bindings.at(f);
     IRBuilder<NoFolder> build(&*f->getEntryBlock().getFirstInsertionPt());
-    auto *x = build.CreateExtractElement(b.local, build.getInt32(0));
-    b.lane->replaceAllUsesWith(build.CreateTrunc(x, build.getInt16Ty()));
+    auto *x = named(build.CreateExtractElement(b.local, build.getInt32(0)),
+                    "matrix.local_x");
+    b.lane->replaceAllUsesWith(
+        named(build.CreateTrunc(x, build.getInt16Ty()), "matrix.logical_lane"));
   }
   return true;
 }

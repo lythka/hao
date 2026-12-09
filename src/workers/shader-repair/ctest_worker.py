@@ -142,6 +142,43 @@ define void @dilateFlow({{ <4 x float>, i8 }}* %out) {{
                 self.assertIn(f'<i32 {expected}, i32 0>'.encode(), result.stdout)
                 path.unlink()
 
+    def test_inserted_values_are_named_after_their_instruction(self):
+        # A loaded device pointer is compared with null: once by name, once by number,
+        # and %valid.bits.q is taken. The entry block is %0, so the second load is %1.
+        self.assemble('''define void @a() { ret void }
+define i1 @compare(i8 addrspace(1)** %slot, i8 addrspace(1)** %other) {
+  %valid.bits.q = add i32 0, 0
+  %q = load i8 addrspace(1)*, i8 addrspace(1)** %slot
+  %1 = load i8 addrspace(1)*, i8 addrspace(1)** %other
+  %a = icmp eq i8 addrspace(1)* %q, null
+  %b = icmp ne i8 addrspace(1)* %1, null
+  %c = and i1 %a, %b
+  ret i1 %c
+}
+''')
+        code, msgs = self.invoke(profile='golden-gate')
+        self.assertEqual(code, 0, msgs)
+        data = (self.out / 'default.metallib').read_bytes()
+        lib = mtlb.check(data)
+        air = bytes(mtlb.bitcode(data, lib, lib['fns'][0]))
+        tool = lambda name, stdin: subprocess.run(
+            [llvm_as.with_name(name), '-opaque-pointers=0', '-o', '-', '-'],
+            input=stdin, capture_output=True, check=True).stdout
+        text = tool('llvm-dis', air)
+        for line in ['%valid.address.q = bitcast i8 addrspace(1)** %slot to i64*',
+                     '%valid.bits.q.1 = load i64, i64* %valid.address.q',
+                     '%q = inttoptr i64 %valid.bits.q.1 to i8 addrspace(1)*',
+                     '%validq = icmp ne i64 %valid.bits.q.1, 0',
+                     '%valid.address.1 = bitcast i8 addrspace(1)** %other to i64*',
+                     '%valid.bits.1 = load i64, i64* %valid.address.1',
+                     '%1 = inttoptr i64 %valid.bits.1 to i8 addrspace(1)*',
+                     '%valid1 = icmp ne i64 %valid.bits.1, 0',
+                     '%a = xor i1 %validq, true',
+                     '%b = xor i1 %valid1, false']:
+            self.assertIn(b'  ' + line.encode(), text)
+        # The bytes are the ones llvm-as writes for this assembly.
+        self.assertEqual(air, tool('llvm-as', text))
+
     def test_corruption_and_invalid_requests(self):
         self.assemble(BARRIER)
         original = self.source.read_bytes()

@@ -21,8 +21,28 @@ ctest --test-dir "$BUILD" --output-on-failure
 The default worker protocol source is `src/worker/lib`. Set the CMake path
 `HAO_WORKER_DIR` to the corresponding directory when building the two branches
 before integration. The output is an ad-hoc signed arm64/x86_64 executable and
-LLVM's `LICENSE.TXT`. The worker uses the static LLVM 15.0.7 reader, writer and
-passes, and the system C and C++ libraries. Python and Xcode are producer tools.
+LLVM's `LICENSE.TXT`. The worker uses the static LLVM 15.0.7 reader, writer,
+assembly parser and passes, and the system C and C++ libraries. Python and
+Xcode are producer tools.
+
+## Bytes of a repaired module
+
+Metal files a compiled shader under a hash of its function's bitcode, so the
+bytes of a repaired module decide whether an existing shader cache is found.
+Two rules keep them fixed, and equal to those of the libraries the caches in
+use were made from:
+
+- A changed module is printed as LLVM assembly, parsed in a new context,
+  verified and written with the use-list order kept, as `llvm-as` writes it
+  (`reparsed` in `repair.cpp`). The bytes then depend on the assembly alone and
+  not on the order in which the passes built the module in memory.
+- A pass names every value it inserts after the instruction it works on, as the
+  assembly shows that instruction when the pass begins: by its name, or by its
+  number (`names.cpp`). A rewritten store has no name and gives its line in the
+  function instead. Counted names (`tcwN`, `sharedmatrixN`, `offsetN`) count in
+  the assembly's order from top to bottom. A wanted name that is taken gets
+  `.1`, `.2`, the next count, or LLVM's next free name where the pass has no
+  rule of its own; no cache was made from such a module.
 
 ## Request
 

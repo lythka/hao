@@ -16,6 +16,7 @@ class Validity {
   std::set<Value *> explored;
   std::set<Function *> spills;
   std::vector<ICmpInst *> comparisons;
+  Names names;
 
   static Value *compared(ICmpInst &cmp) {
     if (!cmp.isEquality() || !cmp.getOperand(0)->getType()->isPointerTy() ||
@@ -56,15 +57,21 @@ class Validity {
     IRBuilder<NoFolder> b(before);
     check(module.getDataLayout().getPointerSizeInBits(1) == 64,
           "unsupported device pointer size");
-    auto *slot = b.CreateAlloca(v->getType(), nullptr, "valid.slot");
+    Function &f = *before->getFunction();
+    const std::string name = names.of(v);
+    auto *slot =
+        b.CreateAlloca(v->getType(), nullptr, unused(f, "valid.slot." + name));
     slot->setAlignment(Align(8));
     b.CreateAlignedStore(v, slot, Align(8), true);
-    auto *addr =
-        b.CreateBitCast(slot, b.getInt64Ty()->getPointerTo(), "valid.addr");
-    auto *bits =
-        b.CreateAlignedLoad(b.getInt64Ty(), addr, Align(8), true, "valid.bits");
-    spills.insert(before->getFunction());
-    return b.CreateICmpNE(bits, b.getInt64(0), "valid");
+    auto *addr = b.CreateBitCast(slot, b.getInt64Ty()->getPointerTo(),
+                                 unused(f, "valid.address." + name));
+    auto *bits = b.CreateAlignedLoad(b.getInt64Ty(), addr, Align(8), true,
+                                     unused(f, "valid.bits." + name));
+    spills.insert(&f);
+    return b.CreateICmpNE(bits, b.getInt64(0), unused(f, "valid" + name));
+  }
+  std::string own(Instruction *pointer) {
+    return unused(*pointer->getFunction(), "valid" + names.of(pointer));
   }
   Value *flag(Value *v) {
     if (flags.count(v))
@@ -89,14 +96,14 @@ class Validity {
     } else if (auto *p = dyn_cast<PHINode>(v)) {
       auto *phi =
           PHINode::Create(Type::getInt1Ty(ctx), p->getNumIncomingValues(),
-                          "valid", p->getNextNode());
+                          own(p), p->getNextNode());
       flags[v] = phi;
       for (unsigned i = 0; i < p->getNumIncomingValues(); ++i)
         phi->addIncoming(flag(p->getIncomingValue(i)), p->getIncomingBlock(i));
       return phi;
     } else if (auto *s = dyn_cast<SelectInst>(v)) {
-      result = SelectInst::Create(s->getCondition(), flag(s->getTrueValue()),
-                                  flag(s->getFalseValue()), "valid",
+      auto *yes = flag(s->getTrueValue()), *no = flag(s->getFalseValue());
+      result = SelectInst::Create(s->getCondition(), yes, no, own(s),
                                   s->getNextNode());
     } else if (auto *gep = dyn_cast<GetElementPtrInst>(v);
                gep && gep->isInBounds())
@@ -109,7 +116,7 @@ class Validity {
                 module.getDataLayout().getPointerSizeInBits(1)),
             "unrepresentable pointer width");
       result = new ICmpInst(i->getNextNode(), CmpInst::ICMP_NE, bits,
-                            ConstantInt::get(bits->getType(), 0), "valid");
+                            ConstantInt::get(bits->getType(), 0), own(i));
     } else if (auto *ld = dyn_cast<LoadInst>(v)) {
       check(!ld->isAtomic(), "atomic device pointer load");
       if (ld->getMetadata(LLVMContext::MD_nonnull) ||
@@ -133,15 +140,19 @@ class Validity {
                 "unsupported pointer-load metadata");
         IRBuilder<NoFolder> b(ld);
         auto *ty = module.getDataLayout().getIntPtrType(ctx, 1);
-        auto *addr = b.CreateBitCast(
-            ld->getPointerOperand(),
-            ty->getPointerTo(ld->getPointerAddressSpace()), "valid.address");
-        auto *bits =
-            b.CreateAlignedLoad(ty, addr, ld->getAlign(), false, "valid.bits");
+        Function &f = *ld->getFunction();
+        const std::string name = names.of(ld);
+        auto *addr =
+            b.CreateBitCast(ld->getPointerOperand(),
+                            ty->getPointerTo(ld->getPointerAddressSpace()),
+                            unused(f, "valid.address." + name));
+        auto *bits = b.CreateAlignedLoad(ty, addr, ld->getAlign(), false,
+                                         unused(f, "valid.bits." + name));
         bits->copyMetadata(*ld);
         auto *ptr = b.CreateIntToPtr(bits, ld->getType());
         ptr->takeName(ld);
-        result = b.CreateICmpNE(bits, ConstantInt::get(ty, 0), "valid");
+        result = b.CreateICmpNE(bits, ConstantInt::get(ty, 0),
+                                unused(f, "valid" + name));
         flags[ptr] = result;
         ld->replaceAllUsesWith(ptr);
         // Erase later: other calls to flag may still hold this instruction.
@@ -177,13 +188,16 @@ class Validity {
       for (auto &a : old.args()) {
         auto *b = f->getArg(a.getArgNo());
         b->takeName(&a);
+        names.moved(&a, b);
         a.replaceAllUsesWith(b);
       }
       unsigned i = old.arg_size();
+      const bool only = needed.at(&old).size() == 1;
       for (auto index : needed.at(&old)) {
-        auto *extra = f->getArg(i++);
-        extra->setName("valid");
-        flags[f->getArg(index)] = extra;
+        auto *extra = f->getArg(i++), *pointer = f->getArg(index);
+        extra->setName(
+            unused(*f, only ? Twine("valid") : "valid." + names.of(pointer)));
+        flags[pointer] = extra;
       }
       funcs.emplace_back(&old, f);
     }
@@ -194,7 +208,7 @@ class Validity {
           extra.push_back(flag(c->getArgOperand(i)));
         SmallVector<Value *, 8> args(c->arg_begin(), c->arg_end());
         args.append(extra);
-        replaceCall(*c, *f, args, c->getAttributes());
+        names.moved(c, replaceCall(*c, *f, args, c->getAttributes()));
       }
       old->eraseFromParent();
     }
@@ -229,7 +243,7 @@ public:
     spills = changed;
     effects();
   }
-  explicit Validity(Module &m) : module(m) {}
+  explicit Validity(Module &m) : module(m), names(m) {}
   bool rewrite() {
     for (auto &f : module)
       for (auto &bb : f)
@@ -241,6 +255,8 @@ public:
             }
     if (comparisons.empty())
       return false;
+    for (auto &f : module)
+      names.read(f);
     thread();
     for (auto *cmp : comparisons) {
       auto *v = flag(compared(*cmp));

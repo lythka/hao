@@ -2,6 +2,7 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/NoFolder.h"
+#include "llvm/IR/ValueSymbolTable.h"
 #include <map>
 #include <stdexcept>
 
@@ -59,21 +60,45 @@ bool sampler(Function &f) {
   dropParameters(f, drop);
   return true;
 }
-bool textureWidth(Function &f) {
+static Function *wider(Function &f) {
   auto name = f.getName();
   auto pos = name.find(".i16.");
   if (!name.startswith("air.read_") || pos == StringRef::npos ||
       !f.isDeclaration() || !f.getReturnType()->isStructTy())
-    return false;
+    return nullptr;
   auto *wide = f.getParent()->getFunction(
       (name.take_front(pos) + name.drop_front(pos + 4)).str());
   if (!wide)
-    return false;
+    return nullptr;
   check(wide->isDeclaration() && wide->getReturnType() == f.getReturnType() &&
             f.arg_size() == wide->arg_size() && !f.isVarArg() &&
             !wide->isVarArg() && !f.isUsedByMetadata(),
         "different texture overloads: " + name);
-  for (auto *c : calls(f)) {
+  calls(f);
+  return wide;
+}
+bool textureWidth(Module &m) {
+  std::map<Function *, Function *> overloads;
+  for (auto &f : m)
+    if (auto *wide = wider(f))
+      overloads[&f] = wide;
+  if (overloads.empty())
+    return false;
+  // The widened coordinates are counted through the module from top to bottom.
+  std::vector<CallInst *> sites;
+  for (auto &f : m)
+    for (auto &bb : f)
+      for (auto &i : bb)
+        if (auto *c = dyn_cast<CallInst>(&i);
+            c && overloads.count(c->getCalledFunction()))
+          sites.push_back(c);
+  Names names(m);
+  unsigned counter = 0;
+  for (auto *c : sites) {
+    Function &f = *c->getCalledFunction(), *wide = overloads.at(&f),
+             &caller = *c->getFunction();
+    auto name = f.getName();
+    names.read(caller);
     IRBuilder<> b(c);
     SmallVector<Value *, 8> args;
     auto attrs = c->getAttributes();
@@ -108,15 +133,22 @@ bool textureWidth(Function &f) {
                        !cast<ConstantInt>(element)->isNegative()),
                   "negative or unknown texture coordinate: " + name);
           }
+          v = b.CreateZExt(v, to);
+        } else {
+          std::string wanted;
+          do
+            wanted = ("tcw" + Twine(++counter) + "." + names.of(c)).str();
+          while (caller.getValueSymbolTable()->lookup(wanted));
+          v = b.CreateZExt(v, to, wanted);
         }
-        v = b.CreateZExt(v, to);
         attrs = attrs.removeParamAttribute(f.getContext(), i, Attribute::ZExt);
       }
       args.push_back(v);
     }
     replaceCall(*c, *wide, args, attrs);
   }
-  f.eraseFromParent();
+  for (auto &pair : overloads)
+    pair.first->eraseFromParent();
   return true;
 }
 } // namespace shader

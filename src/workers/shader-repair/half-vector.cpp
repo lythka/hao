@@ -8,7 +8,7 @@
 using namespace llvm;
 namespace shader {
 // Scalarize only connected integer operations rooted in a half-vector bitcast.
-bool halfVector(Function &f) {
+bool halfVector(Function &f, Names &names) {
   std::map<Value *, Value *> roots;
   SmallPtrSet<Instruction *, 32> island;
   std::set<Value *> used;
@@ -61,6 +61,7 @@ bool halfVector(Function &f) {
   } while (again);
   if (island.empty())
     return false;
+  names.read(f);
   std::map<Value *, SmallVector<Value *, 4>> lanes;
   std::vector<Instruction *> remove;
   for (auto &bb : f)
@@ -73,6 +74,8 @@ bool halfVector(Function &f) {
         continue;
       auto *ty = cast<FixedVectorType>(ins.getType());
       IRBuilder<NoFolder> b(root ? ins.getNextNode() : &ins);
+      const std::string own = "mlfx." + names.of(&ins);
+      unsigned extracted = 0;
       auto lane = [&](Value *v, unsigned k) -> Value * {
         if (lanes.count(v))
           return lanes.at(v)[k];
@@ -82,7 +85,9 @@ bool halfVector(Function &f) {
           if (auto *e = c->getAggregateElement(k))
             return e;
         }
-        return b.CreateExtractElement(v, b.getInt32(k));
+        return named(b.CreateExtractElement(v, b.getInt32(k)),
+                     "mlfx." + names.of(v) + ".x" + Twine(extracted++) + "." +
+                         Twine(k));
       };
       SmallVector<Value *, 4> values, left, right;
       if (op)
@@ -92,16 +97,21 @@ bool halfVector(Function &f) {
       for (unsigned k = 0; k < ty->getNumElements(); ++k) {
         Value *v;
         if (root)
-          v = b.CreateBitCast(
-              b.CreateExtractElement(roots.at(&ins), b.getInt32(k)),
-              b.getInt16Ty());
+          v = named(b.CreateBitCast(named(b.CreateExtractElement(roots.at(&ins),
+                                                                 b.getInt32(k)),
+                                          own + ".h" + Twine(k)),
+                                    b.getInt16Ty()),
+                    own + ".l" + Twine(k));
         else if (exit)
-          v = b.CreateBitCast(lane(ins.getOperand(0), k), b.getHalfTy());
+          v = named(b.CreateBitCast(lane(ins.getOperand(0), k), b.getHalfTy()),
+                    own + ".h" + Twine(k));
         else if (auto *cmp = dyn_cast<ICmpInst>(&ins))
-          v = b.CreateICmp(cmp->getPredicate(), left[k], right[k]);
+          v = named(b.CreateICmp(cmp->getPredicate(), left[k], right[k]),
+                    own + ".c" + Twine(k));
         else {
-          v = b.CreateBinOp(cast<BinaryOperator>(ins).getOpcode(), left[k],
-                            right[k]);
+          v = named(b.CreateBinOp(cast<BinaryOperator>(ins).getOpcode(),
+                                  left[k], right[k]),
+                    own + ".l" + Twine(k));
           cast<Instruction>(v)->copyIRFlags(&ins);
         }
         values.push_back(v);
@@ -111,8 +121,11 @@ bool halfVector(Function &f) {
         continue;
       }
       Value *vec = UndefValue::get(ty);
-      for (unsigned k = 0; k < values.size(); ++k)
+      for (unsigned k = 0; k < values.size(); ++k) {
         vec = b.CreateInsertElement(vec, values[k], b.getInt32(k));
+        if (k + 1 < values.size())
+          named(vec, own + ".v" + Twine(k));
+      }
       if (op && !isa<ICmpInst>(ins))
         lanes[vec] = values;
       vec->takeName(&ins);
