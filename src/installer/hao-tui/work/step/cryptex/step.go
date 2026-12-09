@@ -47,6 +47,7 @@ type Step struct {
 	DriverKit     string // the Tahoe DriverKit donor folder
 	Target        cachefix.Target
 	Temp          string // where the mount points are made; empty for the system's
+	Threads       int    // worker threads for native cache rebuild; 0 chooses automatically
 
 	now     func() time.Time
 	euid    func() int

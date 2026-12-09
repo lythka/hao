@@ -652,3 +652,118 @@ func TestDeveloperFamilyStore(t *testing.T) {
 		}
 	}
 }
+
+func TestOneImageWithNativeCacheWorker(t *testing.T) {
+	w := newWorld(t)
+	c := newFixture(t, w, true)
+	// Remove Python and Start completely to prove zero Python processes are invoked.
+	c.s.Python = ""
+	c.s.Start = nil
+	c.s.Threads = 2
+
+	// Stage a native-worker release spec with all pinned helper roles and a fake POSIX sh worker.
+	fakeStage := filepath.Join(t.TempDir(), "staged-family")
+	var filesJSON []string
+	for name, body := range c.family {
+		put(t, filepath.Join(fakeStage, name), body)
+		filesJSON = append(filesJSON, fmt.Sprintf(`{"path":%q,"size":%d,"sha256":%q}`, name, len(body), sum([]byte(body))))
+	}
+	reqCapture := filepath.Join(t.TempDir(), "request.json")
+	workerScript := fmt.Sprintf(`#!/bin/sh
+set -eu
+read -r req
+printf '%%s\n' "$req" > %q
+out=$(printf '%%s' "$req" | sed -n 's/.*"out":"\([^"]*\)".*/\1/p')
+printf '{"hao":1,"worker":"cache-rebuild","build":"test"}\n' >&3
+printf '{"plan":[{"id":"read-cache","unit":"bytes","weight":1},{"id":"verify","unit":"bytes","weight":1}]}\n' >&3
+printf '{"at":"read-cache","done":0,"total":1}\n' >&3
+cp %q/* "$out/"
+printf '{"at":"read-cache","done":1}\n' >&3
+printf '{"at":"verify","done":1,"total":1}\n' >&3
+printf '{"result":{"files":[%s],"counts":{}}}\n' >&3
+`, reqCapture, fakeStage, strings.Join(filesJSON, ","))
+
+	rows := map[string]string{
+		"catalog":                  "catalog_row",
+		"worker":                   "cache_rebuild_worker",
+		"generator":                "shared_cache_generator",
+		"objc_writer":              "shared_cache_objc_writer",
+		"swift_table_writer":       "shared_cache_swift_table_writer",
+		"swift_conformance_writer": "shared_cache_swift_conformance_writer",
+		"relocate":                 "shared_cache_relocate",
+		"runtime_object":           "shared_cache_runtime_object",
+		"witness_template":         "shared_cache_witness_template",
+		"llvm_disasm":              "llvm_disasm",
+	}
+	for role, row := range rows {
+		if role == "catalog" {
+			continue
+		}
+		body := "asset-" + role
+		mode := os.FileMode(0o644)
+		if role == "worker" {
+			body = workerScript
+			mode = 0o755
+		}
+		p := filepath.Join(c.s.Cache, "inputs", row)
+		put(t, p, body)
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(c.s.Cache, "build/cache", row+".pin"), sum([]byte(body))+" store/"+row+"\n")
+	}
+	put(t, filepath.Join(c.s.Cache, "build/cache/selection.json"), `{"providers":{}}`)
+	rowsObj := pyjson.New()
+	for _, role := range []string{"catalog", "worker", "generator", "objc_writer", "swift_table_writer",
+		"swift_conformance_writer", "relocate", "runtime_object", "witness_template", "llvm_disasm"} {
+		rowsObj.Set(role, rows[role])
+	}
+	spec := fmt.Sprintf(`{"format": 1, "build": "26B131", "source_cache_uuid": %q, "cache_uuid": %q, "features": "fold-in", "space_bytes": 38000000000,
+ "rows": %s, "files": {%q: %q}}`, sourceUUID, familyUUID, string(pyjson.Dumps(rowsObj, -1, false)), cachefix.Stem, sum(c.main))
+	put(t, filepath.Join(c.s.Cache, "build/cache/config.json"), spec)
+
+	if err := c.run(); err != nil {
+		t.Fatalf("native worker rebuild failed: %v\n%s", err, strings.Join(w.log, "\n"))
+	}
+	// Verify the worker received the pinned request and the family was installed & providers retired.
+	gotReq := read(t, reqCapture)
+	for _, want := range []string{`"operation":"rebuild"`, `"threads":2`, `"generator-sha256":"` + sum([]byte("asset-generator")), `"selection":"`} {
+		if !strings.Contains(gotReq, want) {
+			t.Errorf("native worker request missing %s:\n%s", want, gotReq)
+		}
+	}
+	osVolume := w.volume(filepath.Join(c.current, "os.dmg"))
+	if got := read(t, filepath.Join(osVolume, dyldDir, cachefix.Stem)); got != string(c.main) {
+		t.Error("rebuilt cache from native worker was not installed")
+	}
+	if exists(filepath.Join(c.s.System, rootFile)) {
+		t.Error("provider root was not retired after native rebuild")
+	}
+
+	// Tampered helper pin must stop cleanly before starting the worker.
+	w2 := newWorld(t)
+	c2 := newFixture(t, w2, true)
+	c2.s.Python, c2.s.Start = "", nil
+	put(t, filepath.Join(c2.s.Cache, "build/cache/config.json"), spec)
+	put(t, filepath.Join(c2.s.Cache, "build/cache/selection.json"), `{"providers":{}}`)
+	for role, row := range rows {
+		if role == "catalog" {
+			continue
+		}
+		body := "asset-" + role
+		if role == "worker" {
+			body = workerScript
+		}
+		put(t, filepath.Join(c2.s.Cache, "inputs", row), body)
+		put(t, filepath.Join(c2.s.Cache, "build/cache", row+".pin"), sum([]byte(body))+" store/"+row+"\n")
+	}
+	put(t, filepath.Join(c2.s.Cache, "inputs/shared_cache_generator"), "tampered-generator")
+	if err := c2.s.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	err := c2.s.Apply(context.Background(), nil)
+	var h *Halt
+	if !errors.As(err, &h) || h.Code != 4 || !strings.Contains(h.Text, "cache rebuild asset hash differs: generator") {
+		t.Fatalf("expected generator pin refusal, got %v", err)
+	}
+}

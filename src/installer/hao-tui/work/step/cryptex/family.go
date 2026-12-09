@@ -40,6 +40,12 @@ func halt(code int, format string, a ...any) *Halt {
 // metadataFiles are the producer's records beside the cache files; the fold reads them.
 var metadataFiles = []string{"build.json", "provider-provenance.json", "retired-roots.txt"}
 
+// nativeRoles are the pinned roles a release stages for the standalone C++ cache-rebuild worker (zero Python).
+var nativeRoles = []string{
+	"worker", "generator", "objc_writer", "swift_table_writer", "swift_conformance_writer",
+	"relocate", "runtime_object", "witness_template", "llvm_disasm",
+}
+
 // Spec is the release's record of the cache rebuild (config.json), checked.
 type Spec struct {
 	doc      *pyjson.Object
@@ -108,16 +114,19 @@ func ReadSpec(data []byte) (*Spec, error) {
 		s.Files[name] = digest
 	}
 	rows := doc.Obj("rows")
-	if rows == nil || !rows.Has("builder") || !rows.Has("catalog") {
+	if rows == nil || !rows.Has("catalog") {
 		return nil, halt(4, "invalid cache rebuild asset rows")
 	}
 	used := map[string]bool{}
 	for _, role := range rows.Keys() {
 		row, ok := rows.Get(role).(string)
-		if !ok || role != "builder" && role != "catalog" && !guestRole.MatchString(role) {
+		if !ok || role != "builder" && role != "catalog" && !slices.Contains(nativeRoles, role) && !guestRole.MatchString(role) {
 			return nil, halt(4, "invalid cache rebuild asset rows")
 		}
 		s.Rows[role], used[row] = row, true
+	}
+	if !rows.Has("builder") && !s.HasNativeWorker() {
+		return nil, halt(4, "invalid cache rebuild asset rows")
 	}
 	if len(used) != len(s.Rows) {
 		return nil, halt(4, "cache builder, catalog and guest catalogs must use separate rows")
@@ -129,6 +138,16 @@ func ReadSpec(data []byte) (*Spec, error) {
 		return nil, halt(4, "invalid cache feature name")
 	}
 	return s, nil
+}
+
+// HasNativeWorker reports whether the spec stages the native cache-rebuild worker and every pinned helper it needs.
+func (s *Spec) HasNativeWorker() bool {
+	for _, role := range nativeRoles {
+		if s.Rows[role] == "" {
+			return false
+		}
+	}
+	return s.Rows["catalog"] != ""
 }
 
 // roles are the spec's rows by role, in order.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -15,6 +16,8 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/cacherebuild"
+	"golang.org/x/sys/unix"
 )
 
 // The part of the step a set with golden-gate-shared-cache-install adds: the x86_64 family rebuilt from the target's
@@ -26,6 +29,7 @@ type rebuild struct {
 	spec      *Spec
 	text      []byte // config.json
 	inventory *pyjson.Object
+	digests   map[string]string // verified sha256 per spec role
 	reviewed  *reviewed
 	space     int64     // what the image needs free on the target, after the rebuild
 	store     *families // a developer build's; nil for none
@@ -71,6 +75,7 @@ func (s *Step) readRebuild() (*rebuild, error) {
 			return nil, halt(4, "cache rebuild asset hash differs: %s", role)
 		}
 	}
+	c.digests = digests
 	if c.reviewed, err = readReviewed(filepath.Join(s.Cache, "build/fold/providers.txt")); err != nil {
 		return nil, err
 	}
@@ -136,7 +141,7 @@ func (s *Step) rebuild(ctx context.Context, rep *work.Report, c *rebuild, source
 		if err := os.Mkdir(filepath.Join(workspace, "scratch"), 0o700); err != nil {
 			return nil, err
 		}
-		if err := s.buildFamily(ctx, source, app, workspace); err != nil {
+		if err := s.buildFamily(ctx, rep, c, source, app, workspace); err != nil {
 			return nil, err
 		}
 		s.item("Checking the cache UUID and the file list against the release")
@@ -341,11 +346,26 @@ func discard(workspace string, names ...string) error {
 	return nil
 }
 
-// buildFamily runs the rebuild itself: the pinned builder archive on the target's own files, into WORKSPACE/family.
-// It is the release's cachebuild.py build, started with the kit's Python as rebuild.py calls it, with the same views
-// and the workspace's scratch folder for temporary files; the builder's own output is WORKSPACE/build.log. The
-// rebuild as a worker of its own takes this function's place.
-func (s *Step) buildFamily(ctx context.Context, osRoot, app, workspace string) error {
+// rebuildThreads chooses the thread count for the native cache-rebuild worker: capped at 4 on Macs with <= 10 GiB RAM
+// so the program-loader serializer keeps whole-tree memory around ~1.5 GiB (leaving headroom on an 8 GB MacBookPro9,2).
+func (s *Step) rebuildThreads() int {
+	if s.Threads > 0 {
+		return min(s.Threads, 16)
+	}
+	n := min(max(runtime.NumCPU(), 1), 16)
+	if mem, err := unix.SysctlUint64("hw.memsize"); err == nil && mem > 0 && mem <= 10<<30 {
+		n = min(n, 4)
+	}
+	return n
+}
+
+// buildFamily runs the rebuild itself into WORKSPACE/family. When the release stages the native cache-rebuild worker
+// and its pinned helpers, the worker runs directly with zero Python processes; otherwise it falls back to the pinned
+// Python builder archive (kept as reference and for legacy releases).
+func (s *Step) buildFamily(ctx context.Context, rep *work.Report, c *rebuild, osRoot, app, workspace string) error {
+	if c.spec.HasNativeWorker() {
+		return s.buildFamilyNative(ctx, rep, c, osRoot, app, workspace)
+	}
 	if s.Start == nil || s.Python == "" {
 		return errors.New("the kit's Python is not known")
 	}
@@ -371,4 +391,84 @@ except (Stopped, OSError, ValueError) as error:
 `
 	return s.Start(ctx, s.Python, "-I", "-c", code, filepath.Join(s.Cache, "build/cache"), filepath.Join(s.Cache, "inputs"),
 		s.System, osRoot, app, s.Data, workspace)
+}
+
+// buildFamilyNative runs the standalone C++ cache-rebuild worker (operation "rebuild") straight into WORKSPACE/family
+// without starting any Python interpreter.
+func (s *Step) buildFamilyNative(ctx context.Context, rep *work.Report, c *rebuild, osRoot, app, workspace string) error {
+	selection := filepath.Join(s.Cache, "build/cache/selection.json")
+	if !regular(selection) {
+		return halt(4, "missing cache rebuild provider selection: %s", selection)
+	}
+	familyDir := filepath.Join(workspace, "family")
+	if err := os.Mkdir(familyDir, 0o700); err != nil {
+		return err
+	}
+	asset := func(role string) (string, string) {
+		return filepath.Join(s.Cache, "inputs", c.spec.Rows[role]), c.digests[role]
+	}
+	workerPath, workerSHA := asset("worker")
+	catPath, catSHA := asset("catalog")
+	genPath, genSHA := asset("generator")
+	objcPath, objcSHA := asset("objc_writer")
+	stblPath, stblSHA := asset("swift_table_writer")
+	sconfPath, sconfSHA := asset("swift_conformance_writer")
+	relocPath, relocSHA := asset("relocate")
+	rtoPath, rtoSHA := asset("runtime_object")
+	witPath, witSHA := asset("witness_template")
+	disPath, disSHA := asset("llvm_disasm")
+
+	req := cacherebuild.NativeRequest{
+		Operation:                    "rebuild",
+		OS:                           osRoot,
+		System:                       s.System,
+		App:                          app,
+		Data:                         s.Data,
+		Selection:                    selection,
+		Build:                        c.spec.Build,
+		Scratch:                      filepath.Join(workspace, "scratch"),
+		SwiftCatalog:                 catPath,
+		SwiftCatalogSHA256:           catSHA,
+		Generator:                    genPath,
+		GeneratorSHA256:              genSHA,
+		ObjCWriter:                   objcPath,
+		ObjCWriterSHA256:             objcSHA,
+		SwiftConformanceWriter:       sconfPath,
+		SwiftConformanceWriterSHA256: sconfSHA,
+		SwiftTableWriter:             stblPath,
+		SwiftTableWriterSHA256:       stblSHA,
+		Relocate:                     relocPath,
+		RelocateSHA256:               relocSHA,
+		RuntimeO:                     rtoPath,
+		RuntimeOSHA256:               rtoSHA,
+		WitnessTemplate:              witPath,
+		WitnessTemplateSHA256:        witSHA,
+		DisasmLib:                    disPath,
+		DisasmLibSHA256:              disSHA,
+		Threads:                      s.rebuildThreads(),
+	}
+	w := cacherebuild.Native(workerPath, workerSHA, c.spec.Files)
+	run := func(r *work.Report) error {
+		_, err := w.Run(ctx, r, req, familyDir)
+		return err
+	}
+	if rep != nil {
+		return run(rep)
+	}
+	// Callers without an active work.Report (e.g., unit tests) run inside a throwaway job so Worker.Run can report.
+	plan := work.Plan{Layers: []work.Layer{{ID: "cache"}}, Steps: []work.Step{{ID: "rebuild", Layer: "cache", Name: "Rebuild", Weight: 1}}}
+	var runErr error
+	j := work.Begin(ctx, plan, func(r *work.Run) error {
+		runErr = r.Step("rebuild", func(_ context.Context, r *work.Report) error { return run(r) })
+		return runErr
+	})
+	for batch := range j.Events() {
+		for _, e := range batch {
+			if l, ok := e.(work.Line); ok {
+				s.say("%s", l.Text)
+			}
+		}
+	}
+	_ = j.Wait()
+	return runErr
 }
