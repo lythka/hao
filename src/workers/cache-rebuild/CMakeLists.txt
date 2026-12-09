@@ -8,7 +8,12 @@ if(NOT EXISTS "${DYLD_SOURCE}/include/mach-o/dyld_cache_format.h")
   message(FATAL_ERROR "Set DYLD_SOURCE to the pinned dyld checkout")
 endif()
 configure_file("${DYLD_SOURCE}/include/mach-o/dyld_cache_format.h" "${CMAKE_CURRENT_BINARY_DIR}/dyld-format/dyld_cache_format.h" COPYONLY)
-add_executable(cache-rebuild main.cpp files.cpp inputs.cpp audit.cpp "${HAO_WORKER_DIR}/hao_worker.c")
+include(CTest)
+add_subdirectory(core)
+# Each phase is one operation in its folder; a new file there is picked up without a change here.
+file(GLOB PHASES CONFIGURE_DEPENDS prepare/*.cpp emit/*.cpp programs/*.cpp sidecars/*.cpp metadata/*.cpp tables/*.cpp)
+add_executable(cache-rebuild main.cpp files.cpp inputs.cpp audit.cpp worker.cpp ${PHASES} "${HAO_WORKER_DIR}/hao_worker.c")
+target_link_libraries(cache-rebuild PRIVATE cache-core)
 target_compile_features(cache-rebuild PRIVATE cxx_std_17)
 target_include_directories(cache-rebuild PRIVATE "${HAO_WORKER_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/dyld-format" ${LLVM_INCLUDE_DIRS})
 target_compile_definitions(cache-rebuild PRIVATE ${LLVM_DEFINITIONS})
@@ -20,7 +25,6 @@ add_custom_command(TARGET cache-rebuild POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LLVM_BUILD_MAIN_SRC_DIR}/LICENSE.TXT" "$<TARGET_FILE_DIR:cache-rebuild>/LLVM-LICENSE.TXT"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${DYLD_SOURCE}/APPLE_LICENSE" "$<TARGET_FILE_DIR:cache-rebuild>/dyld-APPLE_LICENSE"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../../cache/shared-cache/licenses/dyld-APSL-NOTICE.txt" "$<TARGET_FILE_DIR:cache-rebuild>/dyld-APSL-NOTICE.txt")
-include(CTest)
 if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   add_test(NAME cache-intake COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/ctest_intake.py" "$<TARGET_FILE:cache-rebuild>")
