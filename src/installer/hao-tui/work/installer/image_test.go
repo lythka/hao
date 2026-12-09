@@ -159,3 +159,55 @@ func TestBuildImagePreflightStopsOnLowDiskSpace(t *testing.T) {
 		t.Fatalf("expected low disk space Stop, got %v", err)
 	}
 }
+
+func TestBuildImageResolvesSymlinkedStoreTmp(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realStore := filepath.Join(base, "real-store")
+	if err := os.MkdirAll(filepath.Join(realStore, "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	top := filepath.Join(base, "checkout")
+	if err := os.MkdirAll(top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realStore, filepath.Join(top, "store")); err != nil {
+		t.Fatal(err)
+	}
+	kitDir := filepath.Join(base, "kit")
+	if err := os.MkdirAll(kitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	vg := filepath.Join(base, "volgroup")
+	if err := os.WriteFile(vg, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeAssemblerRoot{onMake: func(req work.AssembleRequest) error {
+		if err := os.MkdirAll(filepath.Join(req.LocalDir, "work"), 0o755); err != nil {
+			return err
+		}
+		writeFakeGPT(t, filepath.Join(req.LocalDir, "target.img"), 1024*1024)
+		return nil
+	}}
+	o := &Order{
+		Hao:     Hao{Top: top, Host: &engine.Fake{}},
+		Release: &engine.Release{Version: "v0.0.1-test", GoldenBuild: "26B131", OCLP: "2.4.1"},
+		Data:    engine.Data{MacOS: map[string]string{"26B131": "27.2.1"}},
+		record:  write.Record{Model: "MacBookPro9,2", Target: "mbp92", GoldenBuild: "26B131"},
+		admin:   func(_ *work.Run, _ string) (work.Privileged, error) { return fake, nil },
+	}
+	outDir := filepath.Join(base, "out", "symlink-store-test")
+	plan := o.ImagePlan("symlink-store-test", true)
+	job := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "symlink-store-test", OutDir: outDir, KitDir: kitDir, VolGroup: vg}))
+	for range job.Events() {
+	}
+	if err := job.Wait(); err != nil {
+		t.Fatalf("BuildImage failed: %v", err)
+	}
+	wantPrefix := filepath.Join(realStore, "tmp", "image-")
+	if !strings.HasPrefix(fake.gotReq.LocalDir, wantPrefix) {
+		t.Fatalf("expected canonical LocalDir under %s, got %s", wantPrefix, fake.gotReq.LocalDir)
+	}
+}

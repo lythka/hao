@@ -1,7 +1,10 @@
 package assemble
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,5 +28,36 @@ func TestAssemblePreflightCatchesMissingRosettaBeforeLayout(t *testing.T) {
 	}
 	if index(joined(w.calls), "hdiutil attach") >= 0 || index(joined(w.calls), "diskutil partitionDisk") >= 0 {
 		t.Fatalf("layout ran despite preflight failure:\n%s", strings.Join(joined(w.calls), "\n"))
+	}
+}
+
+func TestRefreshMountMatchesSymlinkedMountPoint(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realMnt := filepath.Join(base, "real", "mnt", "preboot")
+	if err := os.MkdirAll(realMnt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkRoot := filepath.Join(base, "link")
+	if err := os.Symlink(filepath.Join(base, "real"), linkRoot); err != nil {
+		t.Fatal(err)
+	}
+	b, w := firstLayers(t)
+	w.volumes = append(w.volumes, &fakeVolume{device: "disk71s3", uuid: "PREBOOT-UUID", name: "Preboot", roles: []string{"Preboot"}, mount: realMnt})
+	a, _, err := b.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.cmd = &commands{runner: w, now: b.now}
+	a.devices["preboot"] = "disk71s3"
+	a.mounts["preboot"] = filepath.Join(linkRoot, "mnt", "preboot")
+	if err := a.refreshMount(context.Background(), "preboot"); err != nil {
+		t.Fatalf("refreshMount failed: %v", err)
+	}
+	calls := joined(w.calls)
+	if index(calls, "diskutil unmount") >= 0 || index(calls, "diskutil mount") >= 0 {
+		t.Fatalf("refreshMount remounted symlink-equivalent mount point:\n%s", strings.Join(calls, "\n"))
 	}
 }

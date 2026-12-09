@@ -359,6 +359,15 @@ func (s *Step) rebuildThreads() int {
 	return n
 }
 
+// resolvePath canonicalizes PATH when it exists on disk so worker inputs and build.json match provider-provenance.json
+// even when a workspace parent (such as checkout/store) is a symlink.
+func resolvePath(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
+}
+
 // buildFamily runs the release's C++ cache-rebuild worker (operation "rebuild") on the target's own files, straight
 // into WORKSPACE/family, with the pinned helpers the spec names; no interpreter is started. The Python producer the
 // builder archive carries stays the reference (the recipe's rebuild.py) and runs only on the Python install path.
@@ -372,8 +381,8 @@ func (s *Step) buildFamily(ctx context.Context, rep *work.Report, c *rebuild, os
 		return err
 	}
 	path, sum := func(role string) string { return filepath.Join(s.Cache, "inputs", c.spec.Rows[role]) }, c.digests
-	req := cacherebuild.NativeRequest{Operation: "rebuild", OS: osRoot, System: s.System, App: app, Data: s.Data,
-		Selection: selection, Build: c.spec.Build, Scratch: filepath.Join(workspace, "scratch"), Threads: s.rebuildThreads(),
+	req := cacherebuild.NativeRequest{Operation: "rebuild", OS: resolvePath(osRoot), System: resolvePath(s.System), App: resolvePath(app), Data: resolvePath(s.Data),
+		Selection: selection, Build: c.spec.Build, Scratch: resolvePath(filepath.Join(workspace, "scratch")), Threads: s.rebuildThreads(),
 		SwiftCatalog: path("catalog"), SwiftCatalogSHA256: sum["catalog"],
 		Generator: path("generator"), GeneratorSHA256: sum["generator"],
 		ObjCWriter: path("objc_writer"), ObjCWriterSHA256: sum["objc_writer"],

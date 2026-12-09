@@ -151,6 +151,9 @@ func (ij *imageJob) build() error {
 		if err != nil {
 			return err
 		}
+		if real, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = real
+		}
 		ij.kitDir = abs
 	}
 
@@ -263,6 +266,9 @@ func (ij *imageJob) prepareImage() error {
 	tmp := filepath.Join(ij.Top, "store", "tmp")
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return &work.Stop{What: "hao has no folder to work in", Why: err.Error(), Left: "nothing was built", Err: err}
+	}
+	if real, err := filepath.EvalSymlinks(tmp); err == nil {
+		tmp = real
 	}
 	if err := ij.preflightImage(tmp); err != nil {
 		return err

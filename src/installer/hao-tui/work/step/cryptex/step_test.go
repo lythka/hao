@@ -714,3 +714,44 @@ printf '{"result":{"files":[%s],"counts":{}}}\n' >&3
 		t.Error("the worker's family is not installed, or its provider was not retired")
 	}
 }
+
+func TestLoadArtifactAcceptsSymlinkedSystemAndRejectsEscape(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realSys := filepath.Join(base, "real-store", "mnt", "system")
+	if err := os.MkdirAll(filepath.Join(realSys, "System/Library"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkStore := filepath.Join(base, "checkout", "store")
+	if err := os.MkdirAll(filepath.Dir(linkStore), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "real-store"), linkStore); err != nil {
+		t.Fatal(err)
+	}
+	linkedSys := filepath.Join(linkStore, "mnt", "system")
+
+	art := filepath.Join(base, "artifact")
+	put(t, filepath.Join(art, cachefix.Stem), "cache")
+	put(t, filepath.Join(art, "retired-roots.txt"), "/System/Library/Provider\n")
+	put(t, filepath.Join(art, "build.json"), fmt.Sprintf(`{"system": %q, "revision": 1}`, linkedSys))
+	// Provider path canonicalized through real-store matches symlinked system root.
+	put(t, filepath.Join(art, "provider-provenance.json"), fmt.Sprintf(
+		`{"schema": 1, "provider_sources": {"Provider": {"origin": "system", "path": %q, "install_path": "/System/Library/Provider", "sha256": %q}}}`,
+		filepath.Join(realSys, "System/Library/Provider"), sum([]byte("p")),
+	))
+	if _, err := loadArtifact(art); err != nil {
+		t.Fatalf("loadArtifact rejected canonical provider under symlinked system: %v", err)
+	}
+
+	// Provider outside both linked and canonical system roots is still refused.
+	put(t, filepath.Join(art, "provider-provenance.json"), fmt.Sprintf(
+		`{"schema": 1, "provider_sources": {"Provider": {"origin": "system", "path": %q, "install_path": "/System/Library/Provider", "sha256": %q}}}`,
+		filepath.Join(base, "other", "System/Library/Provider"), sum([]byte("p")),
+	))
+	if _, err := loadArtifact(art); err == nil || !strings.Contains(err.Error(), "not under the artifact system") {
+		t.Fatalf("expected escape refusal, got %v", err)
+	}
+}

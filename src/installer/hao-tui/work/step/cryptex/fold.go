@@ -107,7 +107,12 @@ func loadArtifact(dir string) (*artifact, error) {
 	if !build.Has("system") {
 		return nil, refuse("build.json names no system")
 	}
-	system := strings.TrimRight(text(build.Get("system")), "/") + "/"
+	rawSystem := text(build.Get("system"))
+	system := strings.TrimRight(rawSystem, "/") + "/"
+	realSystem := ""
+	if r, err := filepath.EvalSymlinks(rawSystem); err == nil {
+		realSystem = strings.TrimRight(r, "/") + "/"
+	}
 	a := &artifact{dir: dir, providers: map[string]string{},
 		revision: build.Get("revision"), commit: build.Get("git_commit"), dirty: build.Get("git_dirty")}
 	roots, err := os.ReadFile(filepath.Join(dir, "retired-roots.txt"))
@@ -133,8 +138,9 @@ func loadArtifact(dir string) (*artifact, error) {
 			return nil, refuse("provider %s: its record is no object", name)
 		}
 		origin, _ := entry.Get("origin").(string)
-		if origin == "system" && !strings.HasPrefix(text(entry.Get("path")), system) {
-			return nil, refuse("provider %s: %s is not under the artifact system %s", name, text(entry.Get("path")), system)
+		entryPath := text(entry.Get("path"))
+		if origin == "system" && !strings.HasPrefix(entryPath, system) && (realSystem == "" || !strings.HasPrefix(entryPath, realSystem)) {
+			return nil, refuse("provider %s: %s is not under the artifact system %s", name, entryPath, system)
 		}
 		if origin != "system" && origin != "file" {
 			return nil, refuse("provider %s: unknown origin %s", name, pyRepr(entry.Get("origin")))

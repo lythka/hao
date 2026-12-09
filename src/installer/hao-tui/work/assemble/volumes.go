@@ -167,7 +167,7 @@ func (a *assembler) refreshMount(ctx context.Context, key string) error {
 		return err
 	}
 	actual := info.Str("MountPoint")
-	if actual == a.mounts[key] {
+	if actual != "" && samePath(actual, a.mounts[key]) {
 		if !slices.Contains(a.mounted, key) {
 			a.mounted = append(a.mounted, key)
 		}
