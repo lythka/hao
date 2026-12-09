@@ -61,10 +61,14 @@ func newImage(ctx context.Context, image string, size int64, like string, run co
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return withRaw(ctx, image, run, func(whole string, _ []any, _ []string) error {
+	err = withRaw(ctx, image, run, func(whole string, _ []any, _ []string) error {
 		_, err := run(ctx, apfsTools+"/newfs_apfs", "-i", "-U", fmt.Sprint(meta.Uid), "-G", fmt.Sprint(meta.Gid), "-v", volume, whole)
 		return err
 	})
+	if err != nil { // the file is this call's own: a failed format leaves none
+		err = errors.Join(err, os.Remove(image))
+	}
+	return err
 }
 
 func alias(pre *os.Root) error {
@@ -92,9 +96,18 @@ func alias(pre *os.Root) error {
 
 // Install places the finished images in the prepared Preboot group. It makes the new OS clone before replacing the old one.
 func Install(ctx context.Context, pre *os.Root, group, kind string) error {
-	return install(ctx, pre, group, kind, apple)
+	_, err := install(ctx, pre, group, kind, apple)
+	return err
 }
-func install(ctx context.Context, pre *os.Root, group, kind string, run command) error {
+
+// install returns whether a new image took an old one's place: until then a failure leaves Preboot's images as they
+// were.
+func install(ctx context.Context, pre *os.Root, group, kind string, run command) (placed bool, err error) {
+	err = place(ctx, pre, group, kind, run, &placed)
+	return placed, err
+}
+
+func place(ctx context.Context, pre *os.Root, group, kind string, run command, placed *bool) error {
 	if !fs.ValidPath(group) || group == "." || strings.Contains(group, "/") {
 		return errors.New("invalid Preboot group")
 	}
@@ -162,6 +175,7 @@ func install(ctx context.Context, pre *os.Root, group, kind string, run command)
 			if err = dir.Rename(pair[0], pair[1]); err != nil {
 				return err
 			}
+			*placed = true
 		}
 	}
 	return nil

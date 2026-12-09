@@ -50,6 +50,7 @@ const Grace = 30 * time.Second
 var places = map[string]string{
 	"bless":             "/usr/sbin/bless",
 	"caffeinate":        "/usr/bin/caffeinate",
+	"chflags":           "/usr/bin/chflags",
 	"chmod":             "/bin/chmod",
 	"chown":             "/usr/sbin/chown",
 	"cp":                "/bin/cp",
@@ -65,8 +66,12 @@ var places = map[string]string{
 	"/sbin/reboot":      "/sbin/reboot",
 	"rm":                "/bin/rm",
 	"sh":                "/bin/sh",
+	"sw_vers":           "/usr/bin/sw_vers",
 	"sync":              "/bin/sync",
 	"umount":            "/sbin/umount",
+	// the two tools that format and seal a cryptex image
+	"/System/Library/Filesystems/apfs.fs/Contents/Resources/newfs_apfs":           "/System/Library/Filesystems/apfs.fs/Contents/Resources/newfs_apfs",
+	"/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_prepare_cryptex": "/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_prepare_cryptex",
 }
 
 const toolPath = "/usr/bin:/bin:/usr/sbin:/sbin"

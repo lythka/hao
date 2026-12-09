@@ -56,6 +56,14 @@ func withRaw(ctx context.Context, image string, run command, body func(string, [
 	whole := engine.AsDict(entries[0]).Str("dev-entry")
 	devices, err := plistCommand(ctx, run, hdi, "info", "-plist")
 	if err != nil {
+		// macOS did not say which devices are this image's. The one it just named for this attachment is let go
+		// again, so that the image is not left attached; a device that macOS lists for another image is not.
+		if strings.HasPrefix(whole, "/dev/") {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			_, e := run(cleanup, hdi, "detach", whole)
+			err = errors.Join(err, e)
+		}
 		return err
 	}
 	ours := engine.ImageDevices(devices, image)

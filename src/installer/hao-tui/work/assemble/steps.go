@@ -122,11 +122,11 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 			if it.phase != "" {
 				a.cachePhase = it.phase
 			}
-			fn = func(ctx context.Context, _ *work.Report) error {
+			fn = func(ctx context.Context, rep *work.Report) error {
 				// A kit's recipes are the ones this program knows. A configuration that was written by hand may name a
 				// script of its own under a recipe's name: it is started as it is, here and for the posts below.
 				if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
-					return native(a, ctx, it)
+					return native(a, ctx, rep, it)
 				}
 				return a.hookScript(ctx, it)
 			}

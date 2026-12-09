@@ -553,7 +553,18 @@ func TestRenderedKitInstallsCheckedCollections(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(h, "prelinked/prelinked.json"), dumps(newObject().set("files", files).set("kernel_sha256", sha256Hex(k)), 2, true), 0644))
 	c.kitDir = h
 	c.Hooks[0].Script = filepath.Join(h, "kc-hook.sh")
+	// a kit's userspace step is this program's too; here it only has to be reached, with its recipe's folder
+	var reached []string
+	step := nativeHooks["golden-gate-userspace"]
+	nativeHooks["golden-gate-userspace"] = func(_ *assembler, _ context.Context, _ *work.Report, it item) error {
+		reached = append(reached, filepath.Dir(it.script))
+		return nil
+	}
+	defer func() { nativeHooks["golden-gate-userspace"] = step }()
 	must(t, began(t, b))
+	if step == nil || !slices.Equal(reached, []string{"/staged/userspace"}) {
+		t.Fatalf("the kit's userspace step was not this program's: %v", reached)
+	}
 	if read(t, c.Work, "kc/BootKernelExtensions.kc") != "checked boot" || read(t, c.Work, "mnt/preboot/DATA-UUID/boot/System/Library/KernelCollections/BootKernelExtensions.kc") != "checked boot" {
 		t.Fatal("checked boot collection not installed or kept")
 	}

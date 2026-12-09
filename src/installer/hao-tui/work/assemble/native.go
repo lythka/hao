@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/folders"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/kernel"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
@@ -14,8 +16,9 @@ import (
 // The target steps this program does itself, by recipe. A recipe that is not here runs its own script.
 
 // nativeHooks are the steps of oclp-hook recipes, with the System writable.
-var nativeHooks = map[string]func(a *assembler, ctx context.Context, it item) error{
+var nativeHooks = map[string]func(a *assembler, ctx context.Context, rep *work.Report, it item) error{
 	"darwin27-kernel":                   (*assembler).linkCollections,
+	"golden-gate-userspace":             (*assembler).buildCryptexes,
 	"hao-runtime-fold-catalog":          (*assembler).embedRuntime,
 	"golden-gate-control-center-guards": (*assembler).guardControlCenter,
 	"golden-gate-native-identities":     (*assembler).listNativeIdentities,
@@ -29,13 +32,15 @@ var nativeHooks = map[string]func(a *assembler, ctx context.Context, it item) er
 // checks the whole System for launchers that are bound to nothing, and writes usr/lib/hao/install.json, the AOT caches'
 // folder and private/var/db/hao. It reads the row hao_runtime_fold_catalog beside its script (inputs/), and writes that
 // row's embed/manifest.json.
-func (a *assembler) embedRuntime(ctx context.Context, it item) error { return a.hookScript(ctx, it) }
+func (a *assembler) embedRuntime(ctx context.Context, _ *work.Report, it item) error {
+	return a.hookScript(ctx, it)
+}
 
 // guardControlCenter rebuilds Control Center's program on the System from Apple's original (the row
 // golden_gate_userspace beside its script) after embedRuntime gave it its launcher: the arm64e slice with the guards,
 // signed again, and the launcher bound to that slice. It writes the program and
 // System/Library/CoreServices/golden-gate-control-center-guards.json.
-func (a *assembler) guardControlCenter(ctx context.Context, it item) error {
+func (a *assembler) guardControlCenter(ctx context.Context, _ *work.Report, it item) error {
 	return a.hookScript(ctx, it)
 }
 
@@ -43,7 +48,7 @@ func (a *assembler) guardControlCenter(ctx context.Context, it item) error {
 // their Apple-signed originals below usr/lib/hao/originals and writes usr/lib/hao/native-identities and
 // System/Library/CoreServices/golden-gate-native-identities.json. It reads Apple's originals from the row
 // golden_gate_userspace beside its script and from the native donor folder (TAHOE_NATIVE_ARTIFACT).
-func (a *assembler) listNativeIdentities(ctx context.Context, it item) error {
+func (a *assembler) listNativeIdentities(ctx context.Context, _ *work.Report, it item) error {
 	return a.hookScript(ctx, it)
 }
 
@@ -75,7 +80,7 @@ var nativePosts = map[string]func(a *assembler, ctx context.Context, rep *work.R
 }
 
 // linkCollections links the two kernel collections around the Darwin 27 kernel and installs them.
-func (a *assembler) linkCollections(ctx context.Context, it item) error {
+func (a *assembler) linkCollections(ctx context.Context, _ *work.Report, it item) error {
 	sys, err := a.root(ctx, "system")
 	if err != nil {
 		return err
@@ -150,4 +155,59 @@ func (a *assembler) bindRepairs(ctx context.Context, _ *work.Report, it item, en
 	}
 	return opencore.Step{System: sys, ESP: esp, SystemPath: a.mounts["system"], ESPPath: a.mounts["esp"], RecipePath: it.folder,
 		Output: env["PATCH_OUTPUT_DIR"], Target: target, Kit: opencore.Kit{Python: python, Run: run}, Say: a.cmd.say}.Apply(ctx)
+}
+
+// stepTools are the programs a cryptex step starts: macOS's own tools from their places, and the kit's programs with
+// the environment ENV, which is what the recipe's own script would get.
+func (a *assembler) stepTools(env map[string]string) cryptex.Tools {
+	return cryptex.Tools{
+		Apple: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if places[filepath.Base(name)] == name { // the runner knows macOS's tools by their names
+				name = filepath.Base(name)
+			}
+			return a.cmd.call(ctx, Call{Argv: append([]string{name}, args...), Capture: true})
+		},
+		Kit: func(ctx context.Context, argv ...string) ([]byte, error) {
+			return a.cmd.call(ctx, Call{Argv: argv, Env: env, Capture: true})
+		},
+		Python: env["OCLP_PYTHON"],
+		Say:    a.cmd.say,
+	}
+}
+
+// stepTarget is the Mac the image is made for, as the recipes' scripts get it in their environment.
+func stepTarget(env map[string]string) (cachefix.Target, error) {
+	target := cachefix.Target{Model: env["HAO_TARGET_MODEL"]}
+	if name := env["HAO_TARGET_DATA"]; name != "" {
+		if st, err := os.Stat(name); err == nil && st.Mode().IsRegular() {
+			data, err := os.ReadFile(name)
+			if err != nil {
+				return target, err
+			}
+			target.Data = data
+		}
+	}
+	return target, nil
+}
+
+// buildCryptexes is golden-gate-userspace's step: the combined OS cryptex and the App cryptex, sealed and put on
+// Preboot, and the step's record on the System. The kit's Python still runs the recipe programs named in
+// work/step/cryptex/python.go.
+func (a *assembler) buildCryptexes(ctx context.Context, rep *work.Report, it item) error {
+	env := a.hookEnvironment(it)
+	target, err := stepTarget(env)
+	if err != nil {
+		return err
+	}
+	if err := a.refreshMount(ctx, "preboot"); err != nil {
+		return err
+	}
+	pre, err := a.root(ctx, "preboot")
+	if err != nil {
+		return err
+	}
+	step := cryptex.Userspace{Tools: a.stepTools(env), System: a.mounts["system"], Preboot: a.mounts["preboot"], PrebootRoot: pre,
+		PrebootDevice: env["PBU"], Group: a.group, Recipe: filepath.Dir(it.script), DriverKit: env["TAHOE_DRIVERKIT_ARTIFACT"],
+		DonorTool: env["TAHOE_DONOR_TOOL"], Store: env["GOLDEN_CRYPTEX_CACHE"], Target: target}
+	return step.Apply(ctx, rep)
 }
