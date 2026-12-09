@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-PHASES = ('read-cache', 'prepare', 'metadata', 'tables', 'bootstrap', 'package',
+PHASES = ('read-cache', 'prepare', 'emit', 'metadata', 'tables', 'bootstrap', 'package',
           'swift-conformance', 'program-inputs', 'loader-serializer', 'headers',
           'sidecars', 'write-family', 'verify')
 

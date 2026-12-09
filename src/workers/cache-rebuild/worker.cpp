@@ -1,7 +1,9 @@
 #include "worker.h"
 #include "core/files.h"
 #include "hao_worker.h"
+#include <algorithm>
 #include <cerrno>
+#include <ctime>
 #include <cstdio>
 #include <fcntl.h>
 #include <poll.h>
@@ -34,7 +36,10 @@ void Outputs::add(const std::string &name, std::string_view bytes) {
   int fd = mkstemp(scratch.data());
   if (fd < 0)
     throw std::system_error(errno, std::generic_category());
-  rows.push_back({name, scratch, cache::Sha256::hexOf(cache::Span(bytes)), bytes.size()});
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    rows.push_back({name, scratch, cache::Sha256::hexOf(cache::Span(bytes)), bytes.size()});
+  }
   int error = 0;
   size_t at = 0;
   while (at < bytes.size()) {
@@ -55,6 +60,48 @@ void Outputs::add(const std::string &name, std::string_view bytes) {
     throw std::system_error(error, std::generic_category());
 }
 
+Outputs::Stream::Stream(Outputs &o, const std::string &n) : owner(o), name(n) {
+  running();
+  std::string scratch = std::string(hao_out()) + "/.cache-rebuild.XXXXXX";
+  fd = mkstemp(scratch.data());
+  if (fd < 0)
+    throw std::system_error(errno, std::generic_category());
+  std::lock_guard<std::mutex> guard(owner.lock);
+  row = owner.rows.size();
+  owner.rows.push_back({name, scratch, "", 0});
+}
+
+Outputs::Stream::~Stream() {
+  if (fd >= 0)
+    ::close(fd);
+}
+
+void Outputs::Stream::write(std::string_view bytes) {
+  hash.update(bytes.data(), bytes.size());
+  size += bytes.size();
+  size_t at = 0;
+  while (at < bytes.size()) {
+    ssize_t n = ::write(fd, bytes.data() + at, bytes.size() - at);
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n <= 0)
+      throw std::system_error(n < 0 ? errno : EIO, std::generic_category());
+    at += static_cast<size_t>(n);
+  }
+}
+
+void Outputs::Stream::close() {
+  int error = fchmod(fd, 0644) ? errno : 0;
+  if (::close(fd) && !error)
+    error = errno;
+  fd = -1;
+  if (error)
+    throw std::system_error(error, std::generic_category());
+  std::lock_guard<std::mutex> guard(owner.lock);
+  owner.rows[row].sha256 = hash.hex();
+  owner.rows[row].size = size;
+}
+
 void Outputs::adopt(const std::string &name, uint64_t size, const std::string &sha256) {
   rows.push_back({name, "", sha256, size});
   published.push_back(std::string(hao_out()) + "/" + name);
@@ -62,6 +109,8 @@ void Outputs::adopt(const std::string &name, uint64_t size, const std::string &s
 
 void Outputs::publish() {
   const std::string out = hao_out();
+  // Threads add files in any order; the result lists them by name.
+  std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.name < b.name; });
   for (auto &row : rows) {
     running();
     if (!row.scratch.empty()) {
@@ -98,6 +147,10 @@ int Outputs::accept() {
   accepted = hao_done() == HAO_EXIT_OK && !hao_stopping();
   return accepted ? HAO_EXIT_OK : HAO_EXIT_STOP;
 }
+
+static uint64_t nanoseconds() { return clock_gettime_nsec_np(CLOCK_MONOTONIC); }
+Step::Step(const char *n) : name(n), started(nanoseconds()) {}
+Step::~Step() { hao_log(HAO_INFO, "step %s %.2f s", name, static_cast<double>(nanoseconds() - started) / 1e9); }
 
 int guarded(const std::function<int()> &body) {
   try {

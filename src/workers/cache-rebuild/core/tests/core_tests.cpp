@@ -95,6 +95,27 @@ static void testJson() {
   CHECK(refuses("json-invalid", [] { js::parse("[1] 2"); }));
   CHECK(refuses("json-duplicate-key", [] { js::parse("{\"a\":1,\"a\":2}"); }));
   CHECK(refuses("json-integer-range", [] { js::parse("18446744073709551616"); }));
+  {
+    // The stream writes what dump writes, piece by piece.
+    std::string text;
+    js::Stream stream([&](std::string_view piece) { text += piece; });
+    stream.beginObject();
+    stream.key("a"), stream.beginObject(), stream.end();
+    stream.key("b"), stream.beginArray();
+    stream.number(1), stream.integer(-2), stream.string("\xc3\xa9\xff"), stream.boolean(true), stream.null();
+    stream.beginArray(), stream.end();
+    stream.value(js::parse("{\"z\":[1,{\"y\":2}],\"x\":null}"));
+    stream.end();
+    stream.end();
+    stream.finish();
+    CHECK(text == js::dump(js::parse("{\"b\":[1,-2,\"\\u00e9\\udcff\",true,null,[],{\"z\":[1,{\"y\":2}],\"x\":null}],\"a\":{}}")) + "\n");
+    js::Stream unordered([](std::string_view) {});
+    unordered.beginObject();
+    unordered.key("b"), unordered.number(1);
+    CHECK(refuses("json-stream-key-order", [&] { unordered.key("a"); }));
+    CHECK(js::keyBefore("a", "b") && !js::keyBefore("b", "a") && js::keyBefore("\xef\xbf\xbd", "\xf0\x9f\x98\x80") &&
+          js::keyBefore("\xff", "\xee\x80\x80") && !js::keyBefore("\xff", "\xc3\xa9"));
+  }
   js::Value copy = v;
   copy.dict().set("a", 5);
   CHECK(v.at("a").dict().size() == 0 && copy.at("a").u64() == 5 && copy != v);

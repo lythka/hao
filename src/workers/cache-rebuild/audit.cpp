@@ -183,7 +183,8 @@ uint64_t members(const File &f, const Mapping &m) {
 } // namespace
 
 std::map<std::string, std::string> auditSources(const fs::path &capture,
-                                                const std::string &expected) {
+                                                const std::string &expected,
+                                                bool total) {
   File doc(capture);
   require(doc.size <= 8 * 1024 * 1024, "audit-manifest-size", capture);
   auto bytes = doc.read(0, doc.size);
@@ -201,7 +202,8 @@ std::map<std::string, std::string> auditSources(const fs::path &capture,
   const fs::path main = field(root, "main", capture);
   const std::string stem = "dyld_shared_cache_x86_64";
   require(main.filename() == stem, "audit-family-name", capture);
-  hao_total(*count);
+  if (total) // within another operation the caller's total includes the files
+    hao_total(*count);
   std::set<fs::path> seen;
   json::Array signs, slides;
   for (int64_t i = 0; i < *count; ++i) {

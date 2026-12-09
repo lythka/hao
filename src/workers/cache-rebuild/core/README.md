@@ -33,6 +33,7 @@ What every phase of `cache-rebuild` reads and writes through. Namespace `cache`;
   parallel, each page alone.
 - **JSON as Python writes it** (`json.h`): `dump` gives the bytes of `json.dumps(..., indent=2, sort_keys=True)` or
   of the compact form, so a document at a seam is the same from either side. Objects keep insertion order.
+  `Stream` writes the same text piece by piece, for documents too large to hold.
 
 Each header says which refusals its functions make. The rules are those of the Python they replace
 (`src/cache/shared-cache/src/dyld_rebuild`: `cache`, `candidate`, `exports`, `cache_exports`, `imports`, `slides`,

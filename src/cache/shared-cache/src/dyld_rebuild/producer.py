@@ -225,9 +225,10 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     else:
         from .native_intake import prepare_native
         intake = prepare_native(read_cache_worker, os_root, system, build_id, work / 'intake', selection)
-    prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id, source_audit_worker=workers.get('prepare'))
+    prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id, prepare_worker=workers.get('prepare'))
     prep = prepared['report']
-    structure = emit_structural(prep['path'], work / 'structural', preparation_sha256=prep['sha256'])['structural_manifest']
+    structure = emit_structural(prep['path'], work / 'structural', preparation_sha256=prep['sha256'],
+                                emit_worker=workers.get('emit'))['structural_manifest']
     meta = prepare_metadata(prep['path'], structure['path'], work / 'metadata',
                             preparation_sha256=prep['sha256'], structural_sha256=structure['sha256'],
                             swift_catalog=swift_catalog,swift_runtime_toolchain=swift_runtime_toolchain,

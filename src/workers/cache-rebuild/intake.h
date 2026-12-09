@@ -53,7 +53,7 @@ struct Request {
 };
 std::map<std::string, std::string> readInputs(const Request &);
 std::map<std::string, std::string> auditSources(const fs::path &,
-                                                const std::string &);
+                                                const std::string &, bool total = true);
 std::map<std::string, std::string> inspectFamily(const fs::path &);
 std::map<std::string, std::string> renderMap(const fs::path &);
 std::map<std::string, std::string> renderAtlas(const fs::path &);
