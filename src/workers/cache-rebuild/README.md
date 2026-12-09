@@ -8,7 +8,7 @@ switched on by name. `core/` is what every phase reads and writes through ([core
 |---|---|---|
 | `read-cache` | `run_inputs.prepare_inputs` | `make --read-cache-worker W` |
 | `source-audit` | `run_prepare.source_audit` | `make --source-audit-worker W` |
-| `prepare` | `run_prepare.prepare_producer` up to the ObjC transfer plan | `make --native-worker W --native-phases prepare` |
+| `prepare` | `run_prepare.prepare_producer` but for its report | `make --native-worker W --native-phases prepare` |
 | `emit` | `tools/build-cache.py --stage family` | `make --native-worker W --native-phases emit` (or `prepare,emit`) |
 
 The native `read-cache` phase validates the x86_64 cache family, opens the selected Mach-O providers, and records digests, installation names and provenance. The existing producer can consume its three manifests and continue with preparation. Its default intake is Python.
@@ -55,9 +55,9 @@ The default producer continues to use its Python audit.
 `prepare` reads the three intake documents, checks every source file against its pin (before reading it, and again at
 the end), reads the providers, and writes into its output folder what `prepare_producer` writes:
 `producer-inputs/KEY` (a provider whose install name had to be rewritten), `import-closure.json`,
-`provider-plan.json` and `source-metadata/` (Apple's ObjC and Swift tables and loader sets decoded, and the source
-audit). The ObjC transfer plan (`objc-transfer.json`) and the report over the folder (`preparation.json`) are still
-written by Python, which reads the worker's files back by size and SHA-256 first.
+`provider-plan.json`, `objc-transfer.json` and `source-metadata/` (Apple's ObjC and Swift tables and loader sets
+decoded, and the source audit). Only the report over the folder (`preparation.json`) is still written by Python,
+which reads the worker's files back by size and SHA-256 first.
 
 ```json
 {"operation":"prepare","intake":"/work/intake","intake-pins":{"capture-manifest.json":{"path":"...","size":1,"sha256":"..."},
@@ -66,7 +66,7 @@ written by Python, which reads the worker's files back by size and SHA-256 first
 
 The output folder must exist and be empty. `threads` is 1 to 16; the files do not depend on it. Two optional fields:
 `published-at` names the folder the documents say their files are in (default: the output folder; the plan names
-rewritten provider inputs and program baselines by path), and `baselines: false` leaves out `source-metadata/` (for
+rewritten provider inputs and program baselines by path), and `baselines: false` leaves out `source-metadata/` and `objc-transfer.json` (for
 a made-up cache without ObjC, Swift and loader tables, as in the tests). Refusals are the stop `input-differs` with a
 `reason` id and a `detail`; nothing is left in the output folder.
 

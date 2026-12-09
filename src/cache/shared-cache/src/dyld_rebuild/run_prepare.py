@@ -405,16 +405,9 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None, sourc
             _json(out/'provider-plan.json',plan)
         else:
             # The native worker's `prepare` at the same seam: producer-inputs, import-closure.json, provider-plan.json
-            # and source-metadata/ (with its audit). The providers are read again here for the ObjC transfer plan.
+            # source-metadata/ (with its audit) and objc-transfer.json. Only the report below is left to Python.
             from .native_prepare import plan_native
             plan = plan_native(prepare_worker,intake,intake_pins,build,out)
-            for row in plan['providers']:
-                key = row['key']; record = plan['normalization'].get(key, pins['inputs'][key])
-                require(selected.get(key) == row['path'] and row['input_path'] == record['path'], 'native plan names another provider input')
-                raw = Path(record['path']).read_bytes()
-                require(hashlib.sha256(raw).hexdigest() == record['sha256'], 'provider changed after verification')
-                providers[key] = Provider(key,raw,row['path'])
-            require(list(providers) == list(selected), 'native plan provider list differs')
         if prepare_worker is None:
             baseline = out/'source-metadata'; baseline.mkdir()
             audit = None
@@ -423,10 +416,11 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None, sourc
                 from .native_intake import audit_native
                 audit = partial(audit_native, source_audit_worker, intake_pins['capture-manifest.json'])
             source_metadata(family, baseline, audit)
-        from .objc_transfer import inspect as transfer
-        readers = {p.canonical:p.reader for p in providers.values()}
-        targets = {r['path'] for r in plan['path_trie']['replacements']}
-        _json(out/'objc-transfer.json',transfer(family,{p.canonical:p.image for p in providers.values()},readers,targets))
+        if prepare_worker is None:
+            from .objc_transfer import inspect as transfer
+            readers = {p.canonical:p.reader for p in providers.values()}
+            targets = {r['path'] for r in plan['path_trie']['replacements']}
+            _json(out/'objc-transfer.json',transfer(family,{p.canonical:p.image for p in providers.values()},readers,targets))
     finally: family.close()
     for row in verified.values(): _verified(row)
     for row in intake_pins.values(): _verified(row)

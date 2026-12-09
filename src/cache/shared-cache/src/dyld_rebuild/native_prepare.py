@@ -35,7 +35,7 @@ def plan_native(worker, intake, intake_pins, build, out):
         'selector-canonical.json', 'class-canonical.json', 'protocol-canonical.json', 'protocol-objects.json',
         'objc-baseline.json', 'swift-baseline.json', 'cached-loader-baseline.json', 'program-inventory.json',
         'source-audit.json')}
-    required = {'import-closure.json', 'provider-plan.json'} | baselines
+    required = {'import-closure.json', 'provider-plan.json', 'objc-transfer.json'} | baselines
     require(required <= set(files) == present and
             all(n in required or n.startswith(('producer-inputs/', 'source-metadata/program-baselines/')) for n in files),
             'native cache worker file list differs')

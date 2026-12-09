@@ -7,6 +7,7 @@
 #include "../core/operation.h"
 #include "../intake.h"
 #include "baselines.h"
+#include "transfer.h"
 #include "../worker.h"
 #include "hao_worker.h"
 #include "plan.h"
@@ -134,7 +135,8 @@ int run() {
   // The plan names the rewritten provider inputs by path. They are named below this folder: the output folder,
   // or the place the caller will move its contents to.
   std::string publishedAt = hao_req_string_or("published-at", "");
-  // False leaves out source-metadata/: for a made-up cache without ObjC, Swift and loader tables (the tests).
+  // False leaves out source-metadata/ and objc-transfer.json: for a made-up cache without ObjC, Swift and loader
+  // tables (the tests).
   bool baselines = hao_req_bool_or("baselines", true);
   int64_t threadCount = hao_req_int_or("threads", 4);
   if (!hao_req_check())
@@ -267,6 +269,12 @@ int run() {
                                               {"sha256", intakePins.at("capture-manifest.json").at("sha256")}}));
         bindUses = plan.at("resolved_pointer_bind_uses").u64();
         outputs.add("provider-plan.json", json::dump(plan) + "\n");
+        std::set<std::string> targets;
+        for (auto &row : plan.at("path_trie").at("replacements").list())
+          targets.insert(row.at("path").str());
+        worker::running();
+        if (baselines) // needs the cache's ObjC tables, like the baselines
+          outputs.add("objc-transfer.json", json::dump(objcTransfer(family, providers, targets)) + "\n");
         hao_add(static_cast<int64_t>(selected.size()));
       } else if (job == 1) {
         sourceMetadata(family, outputs, named, std::max(1u, threads - 1));
