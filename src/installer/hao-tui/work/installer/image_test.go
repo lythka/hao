@@ -12,7 +12,6 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/bundle"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
 )
 
@@ -102,12 +101,8 @@ func TestBuildImageGoNoPython(t *testing.T) {
 		Release: &engine.Release{Version: "v0.0.1-test", GoldenBuild: "26B131", OCLP: "2.4.1"},
 		Data:    engine.Data{MacOS: map[string]string{"26B131": "27.2.1"}},
 		record:  write.Record{Model: "MacBookPro9,2", Target: "mbp92", GoldenBuild: "26B131"},
-		admin: func(_ *work.Run, _ string, files root.Files) (work.Privileged, error) {
-			if files.Python != "" || files.Livepatch != "" {
-				t.Errorf("BuildImage must not pass Python or Livepatch to root helper: %+v", files)
-			}
-			return fake, nil
-		},
+		// the root helper takes no files since 1B: no Python or livepatch.py can be passed to it
+		admin: func(_ *work.Run, _ string) (work.Privileged, error) { return fake, nil },
 	}
 
 	outDir := filepath.Join(t.TempDir(), "macOS-27-26B131-MacBookPro9-2")

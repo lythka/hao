@@ -192,7 +192,7 @@ func (ij *imageJob) prepareImage() error {
 		if ij.admin == nil {
 			ij.admin = root.Start
 		}
-		ij.root, err = ij.admin(ij.run, "hao assembles the macOS 27 image", root.Files{})
+		ij.root, err = ij.admin(ij.run, "hao assembles the macOS 27 image")
 		if err != nil {
 			return err
 		}
