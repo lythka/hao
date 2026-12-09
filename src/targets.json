@@ -921,7 +921,10 @@
     "files": [
      "volgroup"
     ]
-   }
+   },
+   "rows": [
+    "volgroup"
+   ]
   },
   "autool": {
    "group": "host-tools",

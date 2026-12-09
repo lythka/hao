@@ -894,6 +894,12 @@
    "producer": "src/build hao-app",
    "reason": "The hao app, compiled from src/installer/hao-tui (our source) with the Go modules go.sum pins, for both architectures, ad hoc signed; `hao-app licenses` prints the licences of what is linked in. No Apple files."
   },
+  "volgroup": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build volgroup",
+   "reason": "The volume-group tool the Go assembler uses to put System and Data into one volume group, compiled from src/host-tools/pristine-tools/volgroup.c (our source) for arm64 and x86_64, ad hoc signed. No Apple binaries."
+  },
   "cache_rebuild_worker": {
    "class": "ours",
    "publish": "file",
