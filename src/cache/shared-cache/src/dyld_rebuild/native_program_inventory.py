@@ -1,5 +1,7 @@
 """Read Apple's existing program pool and path trie through the native worker."""
+import hashlib
 import json
+import posixpath
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
@@ -56,3 +58,35 @@ def program_dependencies(worker, files):
         result = json.loads((out/'dependencies.json').read_bytes())
         require(result.keys() == files.keys(), 'native program metadata inventory differs')
         return result
+
+
+
+def program_closure(worker, family, programs, metadata, files, ensure):
+    """Resolve disk candidates only through the caller's current explicit filesystem views."""
+    address,size=struct.unpack_from('<QQ',family.main.data,0x108)
+    spec=dict(main=str(family.main.path), images=len(family.images), files=len(family.files),
+              trie_sha256=hashlib.sha256(family.read(address,size)).hexdigest(), programs=programs)
+    disk=dict(metadata)
+    while True:
+        with TemporaryDirectory() as temp:
+            directory=Path(temp)
+            capture=directory/'inputs.json'
+            capture.write_text(json.dumps(dict(spec,disk=disk),separators=(',',':')))
+            out=directory/'closure'
+            _invoke(worker,out,{'operation':'program-closure','capture':str(capture),
+                                'capture-sha256':pin(capture)['sha256'],'out':str(out)}, {'closure.json'})
+            reply=json.loads((out/'closure.json').read_bytes())
+        if 'requests' not in reply:
+            return reply['edges'],reply['unresolved'],reply['order']
+        found={}
+        requests=reply['requests']
+        require(requests and len(set(requests))==len(requests),'invalid closure lookup requests')
+        for path in requests:
+            require(path.startswith('/') and path==posixpath.normpath(path) and path not in disk,
+                    'invalid or repeated closure lookup path')
+            if ensure(path,batch=True):
+                found[path]=files[path]
+            else:
+                disk[path]=None
+        if found:
+            disk.update(program_dependencies(worker,found))

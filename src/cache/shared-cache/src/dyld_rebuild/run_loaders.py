@@ -272,12 +272,42 @@ def retirement_records(original, original_keys, views):
     return rows
 
 
+def python_program_closure(programs,graph,metadata,ensure):
+    edges={};unresolved=[]
+    for main in programs:
+        require(graph.canonical(main) is None,'required program unexpectedly became a cached dylib')
+        queue=deque([(main,())]);seen=set()
+        while queue:
+            loader,inherited=queue.popleft()
+            deps,rpaths=metadata[loader]
+            stack=rpath_stack(rpaths,loader,inherited);key=(loader,stack)
+            if key in seen:continue
+            seen.add(key);require(len(seen)<10000,'current program closure runaway')
+            for dep,weak in deps:
+                candidates=[];selected=None
+                for path in dependency_candidates(dep,loader,main,stack):
+                    candidates.append(path)
+                    if graph.canonical(path):selected=(path,'cache');break
+                    if ensure(path):selected=(path,'disk');break
+                if selected is None:
+                    require(weak,'required current dependency missing: '+repr((main,loader,dep,candidates)))
+                    unresolved.append(dict(main=main,loader=loader,dependency=dep,weak=True,candidates=candidates,
+                                           reason='unresolved_in_explicit_views'))
+                    continue
+                path,source=selected;edge=dict(main=main,loader=loader,dependency=dep,selected=path,source=source,weak=weak)
+                identity=(main,loader,dep)
+                require(identity not in edges or edges[identity]==edge,'context-dependent closure target is ambiguous')
+                edges[identity]=edge
+                if source=='disk':queue.append((path,stack))
+    return list(edges.values()),unresolved
+
+
 def collect_program_inputs(source_manifest, candidate_manifest, views, output, *, worker=None):
     out=Path(output).resolve();require(not out.exists(),'program intake output must be fresh')
     original,original_pins=open_family(source_manifest)
     try:
         if worker:
-            from .native_program_inventory import original_inventory as native_inventory, program_dependencies
+            from .native_program_inventory import original_inventory as native_inventory, program_closure, program_dependencies
             required,keys=native_inventory(worker, original)
         else:
             required,keys=original_inventory(original)
@@ -288,9 +318,8 @@ def collect_program_inputs(source_manifest, candidate_manifest, views, output, *
     programs=sorted(set(required)-{r['path'] for r in retired})
     require(programs,'current source has no retained programs')
     candidate,candidate_pins=open_family(candidate_manifest)
-    files={};lookups={};metadata={};edges={};unresolved=[]
+    files={};lookups={};metadata={}
     try:
-        graph=FinalGraph(candidate,{})
         def ensure(path, *, batch=False):
             if path in files:return True
             lookup=views.resolve(path);lookups[path]=lookup
@@ -308,41 +337,18 @@ def collect_program_inputs(source_manifest, candidate_manifest, views, output, *
                 record=pin(physical)
             files[path]=dict(record,virtual_path=path,physical_path=str(physical))
             if not batch:
-                if worker:
-                    metadata.update(program_dependencies(worker, {path:files[path]}))
-                else:
-                    metadata[path] = dependencies(physical.read_bytes())
+                metadata[path] = dependencies(physical.read_bytes())
             return True
         missing=[path for path in programs if not ensure(path, batch=bool(worker))]
         require(not missing,'required current program input missing; no sets dropped: '+repr(missing))
         if worker:
             metadata.update(program_dependencies(worker, files))
-        for main in programs:
-            require(graph.canonical(main) is None,'required program unexpectedly became a cached dylib')
-            queue=deque([(main,())]);seen=set()
-            while queue:
-                loader,inherited=queue.popleft()
-                if loader not in metadata:metadata[loader]=dependencies(Path(files[loader]['physical_path']).read_bytes())
-                deps,rpaths=metadata[loader]
-                stack=rpath_stack(rpaths,loader,inherited);key=(loader,stack)
-                if key in seen:continue
-                seen.add(key);require(len(seen)<10000,'current program closure runaway')
-                for dep,weak in deps:
-                    candidates=[];selected=None
-                    for path in dependency_candidates(dep,loader,main,stack):
-                        candidates.append(path)
-                        if graph.canonical(path):selected=(path,'cache');break
-                        if ensure(path):selected=(path,'disk');break
-                    if selected is None:
-                        require(weak,'required current dependency missing: '+repr((main,loader,dep,candidates)))
-                        unresolved.append(dict(main=main,loader=loader,dependency=dep,weak=True,candidates=candidates,
-                                               reason='unresolved_in_explicit_views'))
-                        continue
-                    path,source=selected;edge=dict(main=main,loader=loader,dependency=dep,selected=path,source=source,weak=weak)
-                    identity=(main,loader,dep)
-                    require(identity not in edges or edges[identity]==edge,'context-dependent closure target is ambiguous')
-                    edges[identity]=edge
-                    if source=='disk':queue.append((path,stack))
+            edges,unresolved,order=program_closure(worker,candidate,programs,metadata,files,ensure)
+            ordered=dict.fromkeys([*programs,*order])
+            require(ordered.keys()==lookups.keys(),'closure lookup coverage differs')
+            files={path:files[path] for path in ordered if path in files}
+        else:
+            edges,unresolved=python_program_closure(programs,FinalGraph(candidate,{}),metadata,ensure)
         for row in files.values():verify_file(row['physical_path'],row)
         require(pin(Path(views.firmlink_pin['path']))==views.firmlink_pin,'firmlink source changed')
     finally:candidate.close()
@@ -350,7 +356,7 @@ def collect_program_inputs(source_manifest, candidate_manifest, views, output, *
     root=dict(schema=1,coverage='explicit-inputs',files=list(files.values()),programs=programs,
               original_required_path_count=len(required),retired_programs=retired)
     closure=dict(schema=1,classification='fresh complete explicit-view recursive closure; no host fallback',
-                 program_count=len(programs),edges=list(edges.values()),unresolved=unresolved,
+                 program_count=len(programs),edges=edges,unresolved=unresolved,
                  views=views.provenance(),lookups=lookups,cache_inputs=candidate_pins)
     inventory=dict(schema=1,required_program_paths=sorted(required),original_programs=required,original_keys=keys,
                    retired_programs=retired,original_cache_inputs=original_pins)

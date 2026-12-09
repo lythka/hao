@@ -1,6 +1,7 @@
 #pragma once
 #include "../metadata/swift_rows.h"
 #include "dependencies.h"
+#include "closure.h"
 #include "hao_worker.h"
 #include "inventory.h"
 #include "serializer.h"
@@ -20,6 +21,8 @@ inline std::optional<LookupPhase> lookupPhase(const std::string &operation) {
     return LookupPhase{"swift-conformance", "images", scanSwift};
   if (operation == "swift-conformance-rows")
     return LookupPhase{"swift-conformance", "rows", swiftRows};
+  if (operation == "program-closure")
+    return LookupPhase{"program-inputs", "programs", programClosure};
   if (operation == "program-inventory")
     return LookupPhase{"program-inputs", "programs", programInventory};
   if (operation == "program-dependencies")
