@@ -2,8 +2,11 @@ package assemble
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -54,8 +57,15 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	defer os.RemoveAll(scratch)
+	// Stage the System's generator and libhao dylibs into a plain scratch dir without SF_RESTRICTED: on a SIP-enabled
+	// build Mac, executing an SF_RESTRICTED binary causes dyld to strip DYLD_LIBRARY_PATH and refuse @rpath expansion.
+	toolDir, tool, err := stageAOTTool(sys)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(toolDir)
 	mount := a.mounts["system"]
-	env := map[string]string{"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "DYLD_LIBRARY_PATH": filepath.Join(mount, aot.Lib)}
+	env := map[string]string{"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "DYLD_LIBRARY_PATH": toolDir}
 	// one generator per core at a time, each its own program's cache; a failure stops none of the others
 	rep.PhaseOf("translating", "programs", int64(len(todo)))
 	ok := make([]bool, len(todo))
@@ -63,7 +73,7 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 	g.SetLimit(runtime.GOMAXPROCS(0))
 	for i, p := range todo {
 		g.Go(func() error {
-			argv := []string{filepath.Join(mount, aot.Tool), "--aot", "--cache", scratch, "--cpu=baseline", "--", filepath.Join(mount, p.Path)}
+			argv := []string{tool, "--aot", "--cache", scratch, "--cpu=baseline", "--", filepath.Join(mount, p.Path)}
 			_, err := a.cmd.call(ctx, Call{Argv: argv, Env: env})
 			ok[i] = err == nil
 			rep.Add(1)
@@ -109,4 +119,108 @@ func rootScratch() (string, error) {
 		parent = "/private/tmp"
 	}
 	return os.MkdirTemp(parent, "hao-aot-")
+}
+
+// stageAOTTool copies usr/libexec/hao and usr/lib/hao/libhao*.dylib from SRC into a private scratch folder as plain
+// 0755 files without BSD flags (such as SF_RESTRICTED), so dyld loads the staged libhao dylibs beside the generator
+// even on a SIP-enabled build Mac.
+func stageAOTTool(src *os.Root) (dir, tool string, err error) {
+	bin, err := src.ReadFile(aot.Tool)
+	if err != nil {
+		return "", "", fmt.Errorf("read %s: %w", aot.Tool, err)
+	}
+	libDir, err := src.Open(aot.Lib)
+	if err != nil {
+		return "", "", fmt.Errorf("open %s: %w", aot.Lib, err)
+	}
+	entries, err := libDir.ReadDir(-1)
+	libDir.Close()
+	if err != nil {
+		return "", "", fmt.Errorf("list %s: %w", aot.Lib, err)
+	}
+	dir, err = rootScratch()
+	if err != nil {
+		return "", "", err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	tool = filepath.Join(dir, "hao")
+	if err = os.WriteFile(tool, bin, 0o755); err != nil {
+		return "", "", err
+	}
+	foundLib := false
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, "libhao") || !strings.HasSuffix(name, ".dylib") {
+			continue
+		}
+		info, ierr := src.Lstat(path.Join(aot.Lib, name))
+		if ierr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		data, rerr := src.ReadFile(path.Join(aot.Lib, name))
+		if rerr != nil {
+			err = fmt.Errorf("read %s/%s: %w", aot.Lib, name, rerr)
+			return "", "", err
+		}
+		if err = os.WriteFile(filepath.Join(dir, name), data, 0o755); err != nil {
+			return "", "", err
+		}
+		if name == "libhao.dylib" {
+			foundLib = true
+		}
+	}
+	if !foundLib {
+		err = fmt.Errorf("%s/libhao.dylib is missing", aot.Lib)
+		return "", "", err
+	}
+	return dir, tool, nil
+}
+
+// preflightAOT verifies that the kit's staged hao AOT generator executes cleanly with its staged libhao dylibs before
+// layout erases a disk or copies macOS 27's System.
+func (a *assembler) preflightAOT(ctx context.Context) (bool, error) {
+	hasRuntime := false
+	for _, h := range a.config.Hooks {
+		if runtimeRecipes[h.Name] {
+			hasRuntime = true
+			break
+		}
+	}
+	if !hasRuntime || a.config.Overlays == nil || a.config.Overlays.Files == "" {
+		return false, nil
+	}
+	filesRoot, err := os.OpenRoot(a.config.Overlays.Files)
+	if err != nil {
+		return false, nil
+	}
+	defer filesRoot.Close()
+	if _, err := filesRoot.Lstat(aot.Tool); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	toolDir, tool, err := stageAOTTool(filesRoot)
+	if err != nil {
+		return false, &work.Stop{
+			What: "the staged AOT cache generator is incomplete",
+			Why:  err.Error(),
+			Left: "nothing was erased or written",
+			Do:   []string{"Stage the kit again from verified inputs, then build again."},
+			Err:  err,
+		}
+	}
+	defer os.RemoveAll(toolDir)
+	env := map[string]string{"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "DYLD_LIBRARY_PATH": toolDir}
+	if _, err := a.cmd.call(ctx, Call{Argv: []string{tool, "--help"}, Env: env, Capture: true}); err != nil {
+		return false, &work.Stop{
+			What: "the AOT cache generator cannot run on this Mac",
+			Why:  err.Error(),
+			Left: "nothing was erased or written",
+			Do:   []string{"Verify Rosetta and the staged hao runtime libraries, then build again."},
+			Err:  err,
+		}
+	}
+	return true, nil
 }

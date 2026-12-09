@@ -481,6 +481,11 @@ func (a *assembler) preflight(ctx context.Context) error {
 		}
 		checked = append(checked, "rosetta")
 	}
+	if ok, err := a.preflightAOT(ctx); err != nil {
+		return err
+	} else if ok {
+		checked = append(checked, "aot-generator")
+	}
 	if _, isSys := a.build.Runner.(System); isSys && needsCryptex {
 		for _, tool := range []string{
 			"/System/Library/Filesystems/apfs.fs/Contents/Resources/newfs_apfs",

@@ -1,9 +1,14 @@
 package assemble
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
@@ -57,5 +62,81 @@ func TestAOTCachesFollowTheLastRecipe(t *testing.T) {
 		if slices.Contains(itemSteps(items), stepAOT) {
 			t.Fatalf("%s has an AOT step without the runtime", layer)
 		}
+	}
+}
+
+func TestStageAOTToolCopiesGeneratorAndLibsPlain(t *testing.T) {
+	sysDir := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(sysDir, "usr/libexec"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(sysDir, "usr/lib/hao"), 0o755))
+	must(t, os.WriteFile(filepath.Join(sysDir, "usr/libexec/hao"), []byte("hao-bin"), 0o755))
+	must(t, os.WriteFile(filepath.Join(sysDir, "usr/lib/hao/libhao.dylib"), []byte("libhao"), 0o755))
+	must(t, os.WriteFile(filepath.Join(sysDir, "usr/lib/hao/libhao_identity.dylib"), []byte("libid"), 0o755))
+	must(t, os.WriteFile(filepath.Join(sysDir, "usr/lib/hao/unrelated.txt"), []byte("ignore"), 0o644))
+
+	sys, err := os.OpenRoot(sysDir)
+	must(t, err)
+	defer sys.Close()
+
+	dir, tool, err := stageAOTTool(sys)
+	must(t, err)
+	defer os.RemoveAll(dir)
+
+	if filepath.Dir(tool) != dir || filepath.Base(tool) != "hao" {
+		t.Fatalf("unexpected tool path %q in %q", tool, dir)
+	}
+	for name, want := range map[string]string{"hao": "hao-bin", "libhao.dylib": "libhao", "libhao_identity.dylib": "libid"} {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		must(t, err)
+		if string(got) != want {
+			t.Fatalf("%s: got %q, want %q", name, got, want)
+		}
+		st, err := os.Stat(filepath.Join(dir, name))
+		must(t, err)
+		if st.Mode().Perm() != 0o755 {
+			t.Fatalf("%s mode %o, want 0755", name, st.Mode().Perm())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "unrelated.txt")); !os.IsNotExist(err) {
+		t.Fatalf("unrelated file should not be copied: %v", err)
+	}
+
+	// Missing libhao.dylib must fail and clean up scratch.
+	must(t, os.Remove(filepath.Join(sysDir, "usr/lib/hao/libhao.dylib")))
+	if badDir, _, err := stageAOTTool(sys); err == nil {
+		_ = os.RemoveAll(badDir)
+		t.Fatal("expected error when libhao.dylib is missing")
+	}
+}
+
+func TestAssemblePreflightChecksAOTGeneratorBeforeLayout(t *testing.T) {
+	b, w := firstLayers(t)
+	b.darwin = 27
+	b.machine = "arm64"
+	b.Config.kitDir = "/kit"
+
+	stage := t.TempDir()
+	filesDir := filepath.Join(stage, "overlay-files")
+	must(t, os.MkdirAll(filepath.Join(filesDir, "usr/libexec"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(filesDir, "usr/lib/hao"), 0o755))
+	must(t, os.WriteFile(filepath.Join(filesDir, "usr/libexec/hao"), []byte("hao-bin"), 0o755))
+	must(t, os.WriteFile(filepath.Join(filesDir, "usr/lib/hao/libhao.dylib"), []byte("libhao"), 0o755))
+	planFile := filepath.Join(stage, "overlay-plan.json")
+	must(t, os.WriteFile(planFile, []byte(`{"format": 1, "steps": [{"name": "hao-runtime-fold-catalog", "mode": "hook"}]}`), 0o644))
+
+	b.Config = b.Config.with("hooks", []any{
+		pyjson.New().Set("name", "hao-runtime-fold-catalog").Set("folder", "/staged/rt").Set("kc_hook", "/staged/rt/kc-hook.sh"),
+	}).with("overlays", pyjson.New().Set("plan", planFile).Set("files", filesDir))
+	w.config = b.Config
+	w.fail = func(a []string) bool { return len(a) == 2 && filepath.Base(a[0]) == "hao" && a[1] == "--help" }
+
+	err := began(t, b)
+	var stop *work.Stop
+	if !errors.As(err, &stop) || !strings.Contains(stop.What, "AOT cache generator") {
+		t.Fatalf("expected AOT generator preflight Stop, got %v", err)
+	}
+	calls := joined(w.calls)
+	if index(calls, "hdiutil attach") >= 0 || index(calls, "diskutil partitionDisk") >= 0 {
+		t.Fatalf("layout ran despite AOT preflight failure:\n%s", strings.Join(calls, "\n"))
 	}
 }
