@@ -91,6 +91,30 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(self.run_worker()[1]['stop']['facts']['reason'], 'product-build')
         self.assertFalse(list(self.out.iterdir()))
 
+    def test_embedded_nul_in_version_fields(self):
+        for view in (self.os, self.system):
+            path = view / self.version
+            original = path.read_bytes()
+            for field in ('ProductBuildVersion', 'ProductVersion'):
+                with self.subTest(view=view.name, field=field):
+                    fields = plistlib.loads(original)
+                    fields[field] += '\0different'
+                    path.write_bytes(plistlib.dumps(fields, fmt=plistlib.FMT_BINARY))
+                    code, terminal = self.run_worker()
+                    self.assertEqual(code, 1)
+                    self.assertEqual(terminal['stop']['facts'], {'reason': 'plist-string', 'path': str(path.resolve())})
+                    self.assertFalse(list(self.out.iterdir()))
+                    path.write_bytes(original)
+
+    def test_absent_and_empty_product_versions(self):
+        for view, fields in [(self.os, {}), (self.system, dict(ProductVersion=''))]:
+            (view / self.version).write_bytes(plistlib.dumps(dict(ProductBuildVersion='26B131', **fields)))
+        code, msg = self.run_worker()
+        self.assertEqual(code, 0, msg)
+        evidence = json.loads((self.out / 'run-provenance.json').read_text())['build_evidence']
+        self.assertIsNone(evidence['pristine_os']['product_version'])
+        self.assertEqual(evidence['patched_system']['product_version'], '')
+
     def test_pinned_pristine_manifest(self):
         (self.os / self.version).unlink()
         files = [dict(path=str(p), size=p.stat().st_size, sha256=hashlib.sha256(p.read_bytes()).hexdigest())

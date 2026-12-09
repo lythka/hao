@@ -239,30 +239,37 @@ std::string text(File &f) {
   auto data = f.read(0, f.size);
   return {data.begin(), data.end()};
 }
-std::string cfString(CFDictionaryRef dict, CFStringRef key,
-                     bool optional = false) {
+std::optional<std::string> cfString(CFDictionaryRef dict, CFStringRef key,
+                                    const fs::path &path) {
   auto *value = static_cast<CFStringRef>(CFDictionaryGetValue(dict, key));
-  if (!value && optional)
-    return {};
-  require(value && CFGetTypeID(value) == CFStringGetTypeID(), "plist-string");
-  auto bytes = CFStringGetMaximumSizeForEncoding(CFStringGetLength(value),
-                                                 kCFStringEncodingUTF8);
-  std::vector<char> out(bytes + 1);
-  require(
-      CFStringGetCString(value, out.data(), out.size(), kCFStringEncodingUTF8),
-      "plist-string");
-  return out.data();
+  if (!value)
+    return std::nullopt;
+  require(CFGetTypeID(value) == CFStringGetTypeID(), "plist-string", path);
+  const auto length = CFStringGetLength(value);
+  const auto capacity =
+      CFStringGetMaximumSizeForEncoding(length, kCFStringEncodingUTF8);
+  require(capacity >= 0, "plist-string", path);
+  std::string out(capacity, '\0');
+  CFIndex used = 0;
+  auto converted = CFStringGetBytes(
+      value, CFRangeMake(0, length), kCFStringEncodingUTF8, 0, false,
+      reinterpret_cast<UInt8 *>(out.data()), capacity, &used);
+  require(converted == length, "plist-string", path);
+  out.resize(used);
+  require(out.find('\0') == std::string::npos, "plist-string", path);
+  return out;
 }
 struct Version {
   File *file;
-  std::string build, version;
+  std::string build;
+  std::optional<std::string> version;
   json::Object record() const {
     auto o = file->record();
     o["product_build"] = build;
-    if (version.empty())
+    if (!version)
       o["product_version"] = nullptr;
     else
-      o["product_version"] = version;
+      o["product_version"] = *version;
     return o;
   }
 };
@@ -279,9 +286,9 @@ Version version(File &f, const std::string &build) {
   require(v && CFGetTypeID(v) == CFDictionaryGetTypeID(), "invalid-plist",
           f.path);
   auto dict = static_cast<CFDictionaryRef>(v);
-  auto b = cfString(dict, CFSTR("ProductBuildVersion"));
+  auto b = cfString(dict, CFSTR("ProductBuildVersion"), f.path);
   require(b == build, "product-build", f.path);
-  return {&f, b, cfString(dict, CFSTR("ProductVersion"), true)};
+  return {&f, *b, cfString(dict, CFSTR("ProductVersion"), f.path)};
 }
 } // namespace
 
