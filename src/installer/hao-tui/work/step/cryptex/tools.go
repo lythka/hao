@@ -92,7 +92,8 @@ func (t *Tools) attach(ctx context.Context, image, dir string, writable bool) (d
 		device = engine.AsDict(entries[0]).Str("dev-entry")
 	}
 	listed, err := plistCommand(ctx, run, hdiutil, "info", "-plist")
-	if err == nil && (!strings.HasPrefix(device, "/dev/") || !slices.Contains(engine.ImageDevices(listed, image), strings.TrimPrefix(device, "/dev/"))) {
+	if err == nil && !strings.HasPrefix(device, "/dev/") || err == nil && !mountedHere(listed, device, dir) &&
+		!slices.Contains(engine.ImageDevices(listed, image), strings.TrimPrefix(device, "/dev/")) {
 		err = fmt.Errorf("cannot establish that %s belongs to %s", device, image)
 	}
 	if err != nil {
@@ -104,6 +105,31 @@ func (t *Tools) attach(ctx context.Context, image, dir string, writable bool) (d
 		return nil, errors.Join(err, os.Remove(dir))
 	}
 	return func() error { return end(device) }, nil
+}
+
+// mountedHere says macOS lists DEVICE in the one attachment that has a volume mounted at DIR. The folder is the
+// step's own, so this holds however macOS spells the image's path (an image of the kit can be reached through a link).
+func mountedHere(listed engine.Dict, device, dir string) bool {
+	want, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	for _, i := range listed.List("images") {
+		has, here := false, false
+		for _, e := range engine.AsDict(i).List("system-entities") {
+			entity := engine.AsDict(e)
+			has = has || entity.Str("dev-entry") == device
+			if at := entity.Str("mount-point"); at != "" {
+				if real, err := filepath.EvalSymlinks(at); err == nil && real == want {
+					here = true
+				}
+			}
+		}
+		if has && here {
+			return true
+		}
+	}
+	return false
 }
 
 // remove deletes PATH, a file, link or tree, whatever flags protect it. Nothing there is no error.

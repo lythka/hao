@@ -349,8 +349,12 @@ func (u *Userspace) fillOS(ctx context.Context, rep *work.Report, mount, goldenO
 	}
 	counts.Set("added_subtrees", m.added).Set("universal_files", m.universal)
 	// 27.x ships DriverKit only for arm64e: the Tahoe x86_64 DriverKit cache family is added from its donor folder
-	if _, err := u.Kit(ctx, u.Python, "-I", u.DonorTool, "install-driverkit", "--artifact", u.DriverKit, "--cryptex", mount); err != nil {
+	said, err := u.Kit(ctx, u.Python, "-I", u.DonorTool, "install-driverkit", "--artifact", u.DriverKit, "--cryptex", mount)
+	if err != nil {
 		return err
+	}
+	for line := range strings.Lines(string(said)) {
+		u.say("%s", strings.TrimRight(line, "\n"))
 	}
 	driverkit := []any{}
 	if entries, err := os.ReadDir(filepath.Join(mount, driverKitDir)); err == nil {

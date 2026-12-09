@@ -158,7 +158,12 @@ func (w *world) apple(_ context.Context, tool string, args ...string) ([]byte, e
 		case "info":
 			var images []any
 			for device, image := range w.attached {
-				images = append(images, map[string]any{"image-path": image, "system-entities": []any{map[string]any{"dev-entry": device}}})
+				entity := map[string]any{"dev-entry": device}
+				if mount, ok := w.mounts[device]; ok {
+					entity["mount-point"] = mount
+				}
+				// macOS may spell an image's path another way than the step did: a mounted one is known by its mount point
+				images = append(images, map[string]any{"image-path": w.spelled(image, mount(w, device)), "system-entities": []any{entity}})
 			}
 			return plist.Marshal(map[string]any{"images": images}, plist.XMLFormat)
 		case "detach":
@@ -270,4 +275,14 @@ func read(t *testing.T, path string) string {
 func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
+}
+
+func mount(w *world, device string) bool { _, ok := w.mounts[device]; return ok }
+
+// spelled is the image's path as the stand-in reports it: another spelling for a mounted image.
+func (w *world) spelled(image string, mounted bool) string {
+	if mounted {
+		return "/another/spelling/of" + image
+	}
+	return image
 }
