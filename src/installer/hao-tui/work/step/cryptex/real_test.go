@@ -40,20 +40,21 @@ func need(t *testing.T, names ...string) map[string]string {
 	return out
 }
 
-// realTools runs macOS's tools and the kit's Python as they are, with the recipes' environment.
+// realTools runs macOS's tools with the recipes' environment.
 func realTools(t *testing.T, python string) Tools {
-	env := append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	return Tools{Python: python, Say: func(s string) { t.Log(s) },
-		Kit: func(ctx context.Context, argv ...string) ([]byte, error) {
-			cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-			cmd.Env = env
-			out, err := cmd.Output()
-			var exit *exec.ExitError
-			if errors.As(err, &exit) {
-				err = errors.New(err.Error() + ": " + string(exit.Stderr))
-			}
-			return out, err
-		}}
+	return Tools{Python: python, Say: func(s string) { t.Log(s) }}
+}
+
+// runPython starts the kit's Python for a reference answer, as the recipe's program would be started.
+func runPython(ctx context.Context, argv ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		err = errors.New(err.Error() + ": " + string(exit.Stderr))
+	}
+	return out, err
 }
 
 func realTarget(t *testing.T) cachefix.Target {
@@ -77,15 +78,14 @@ func entryOf(t *testing.T, path string) *pyjson.Object {
 	return o
 }
 
-// TestRealRepair makes every repair of Apple's x86_64 family as the step makes them, with the recipe's own programs
-// for the three planners that stay Python, and compares the files with the Python step's on the same family and the
-// record with the one the Python step wrote in a real build.
+// TestRealRepair makes every repair of Apple's x86_64 family as the step makes them, all in Go, and compares the files
+// with the Python step's on the same family and the record with the one the Python step wrote in a real build.
 //
 //	HAO_CRYPTEX_FAMILY     the x86_64 family as RosettaOS ships it
 //	HAO_CRYPTEX_ARM64E     the folder of the arm64e family of the same build
 //	HAO_CRYPTEX_REFERENCE  cachefix/testdata/reference.py's result for the same family
 func TestRealRepair(t *testing.T) {
-	e := need(t, "HAO_CRYPTEX_FAMILY", "HAO_CRYPTEX_ARM64E", "HAO_CRYPTEX_REFERENCE", "HAO_CRYPTEX_RECIPE", "HAO_CRYPTEX_PYTHON", "HAO_CRYPTEX_ENTRY", "HAO_CRYPTEX_WORK")
+	e := need(t, "HAO_CRYPTEX_FAMILY", "HAO_CRYPTEX_ARM64E", "HAO_CRYPTEX_REFERENCE", "HAO_CRYPTEX_RECIPE", "HAO_CRYPTEX_ENTRY", "HAO_CRYPTEX_WORK")
 	dir := filepath.Join(e["HAO_CRYPTEX_WORK"], "repair")
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestRealRepair(t *testing.T) {
 			t.Fatal(err, string(out))
 		}
 	}
-	u := &Step{Tools: realTools(t, e["HAO_CRYPTEX_PYTHON"]), Recipe: e["HAO_CRYPTEX_RECIPE"], Target: realTarget(t)}
+	u := &Step{Tools: Tools{Say: func(s string) { t.Log(s) }}, Recipe: e["HAO_CRYPTEX_RECIPE"], Target: realTarget(t)}
 	counts := pyjson.New()
 	if err := u.repair(context.Background(), dir, e["HAO_CRYPTEX_ARM64E"], counts); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestRealGate(t *testing.T) {
 	g, err := cachefix.GatePrespecialization(e["HAO_CRYPTEX_SYSTEM"], dyld, &data)
 	code := "import json, sys\nsys.path.insert(0, sys.argv[1])\nimport prespecialization\ntry:\n    print(json.dumps(prespecialization.gate(sys.argv[2], sys.argv[3])))\n" +
 		"except SystemExit as error:\n    print(json.dumps({'refused': str(error)}))\n"
-	out, kitErr := realTools(t, e["HAO_CRYPTEX_PYTHON"]).Kit(context.Background(), e["HAO_CRYPTEX_PYTHON"], "-I", "-B", "-c", code, e["HAO_CRYPTEX_RECIPE"], e["HAO_CRYPTEX_SYSTEM"], dyld)
+	out, kitErr := runPython(context.Background(), e["HAO_CRYPTEX_PYTHON"], "-I", "-B", "-c", code, e["HAO_CRYPTEX_RECIPE"], e["HAO_CRYPTEX_SYSTEM"], dyld)
 	if kitErr != nil {
 		t.Fatal(kitErr)
 	}
@@ -284,12 +284,12 @@ func (r *realImages) run(ctx context.Context, tool string, args ...string) ([]by
 //	HAO_CRYPTEX_RECIPE   a copy of golden-gate-userspace's staged folder (Apple's images in it: clones of one's own)
 //	HAO_STEP_SYSTEM      a System one may change: a copy of a System before the fold
 //	HAO_STEP_WORK        an empty folder for everything the step writes
-//	HAO_STEP_DRIVERKIT, HAO_STEP_DONOR_TOOL   the Tahoe DriverKit donor folder and the donor tool
+//	HAO_STEP_DRIVERKIT   the Tahoe DriverKit donor folder
 //	HAO_STEP_CACHE       a copy of golden-gate-shared-cache-install's staged folder; unset for RosettaOS's repaired cache
-//	HAO_STEP_FAIL        a part of a command of the image tools, "kit " and a part of a kit program's arguments, or
-//	                     "rebuild": that command fails, and the test shows what the stop left
+//	HAO_STEP_FAIL        a part of a command of the image tools, or "rebuild": that command fails, and the test shows
+//	                     what the stop left
 func TestRealStep(t *testing.T) {
-	e := need(t, "HAO_CRYPTEX_RECIPE", "HAO_CRYPTEX_PYTHON", "HAO_STEP_SYSTEM", "HAO_STEP_WORK", "HAO_STEP_DRIVERKIT", "HAO_STEP_DONOR_TOOL")
+	e := need(t, "HAO_CRYPTEX_RECIPE", "HAO_STEP_SYSTEM", "HAO_STEP_WORK", "HAO_STEP_DRIVERKIT")
 	base := e["HAO_STEP_WORK"]
 	preboot, data := filepath.Join(base, "preboot"), filepath.Join(base, "data")
 	current := filepath.Join(preboot, group, "cryptex1/current")
@@ -307,29 +307,11 @@ func TestRealStep(t *testing.T) {
 	defer root.Close()
 	r := &realImages{t: t, folders: filepath.Join(base, "images"), devices: map[string]string{}, mounts: map[string]string{}, sealed: map[string]bool{}, fail: os.Getenv("HAO_STEP_FAIL"),
 		apples: filepath.Join(e["HAO_CRYPTEX_RECIPE"], "inputs/golden_gate_userspace")}
-	tools := realTools(t, e["HAO_CRYPTEX_PYTHON"])
-	tools.Apple = r.run
-	kit := tools.Kit
-	tools.Kit = func(ctx context.Context, argv ...string) ([]byte, error) {
-		if part, ok := strings.CutPrefix(r.fail, "kit "); ok && strings.Contains(strings.Join(argv, " "), part) {
-			return nil, errors.New("a program of the kit failed for the test: " + part)
-		}
-		if !slices.Contains(argv, "install-driverkit") {
-			return kit(ctx, argv...)
-		}
-		// the donor tool gives its files to root; here its three files are copied as it copies them
-		from, to := filepath.Join(e["HAO_STEP_DRIVERKIT"], "payload/driverkit-cache"), filepath.Join(argv[len(argv)-1], driverKitDir)
-		for _, name := range names(from) {
-			if err := errors.Join(os.RemoveAll(filepath.Join(to, name)), exec.Command("/bin/cp", "-X", filepath.Join(from, name), filepath.Join(to, name)).Run()); err != nil {
-				return nil, err
-			}
-		}
-		return nil, nil
-	}
+	tools := Tools{Apple: r.run, Python: os.Getenv("HAO_CRYPTEX_PYTHON"), Say: func(s string) { t.Log(s) }}
 	var owned []string
 	s := &Step{Tools: tools, System: e["HAO_STEP_SYSTEM"], Preboot: preboot, PrebootRoot: root, PrebootDevice: "preboot", Data: data, DataDevice: "data", Group: group,
-		Recipe: e["HAO_CRYPTEX_RECIPE"], Cache: os.Getenv("HAO_STEP_CACHE"), Families: os.Getenv("HAO_STEP_FAMILIES"), DriverKit: e["HAO_STEP_DRIVERKIT"],
-		DonorTool: e["HAO_STEP_DONOR_TOOL"], Target: realTarget(t), Temp: filepath.Join(base, "mounts"),
+		Recipe: e["HAO_CRYPTEX_RECIPE"], Cache: os.Getenv("HAO_STEP_CACHE"), Families: os.Getenv("HAO_STEP_FAMILIES"), DriverKit: ownDonor(t, e["HAO_STEP_DRIVERKIT"], base),
+		Target: realTarget(t), Temp: filepath.Join(base, "mounts"),
 		euid: func() int { return 0 }, private: func(context.Context, string) (string, error) { return "", nil },
 		Start: func(ctx context.Context, argv ...string) error {
 			if r.fail == "rebuild" {
@@ -387,6 +369,29 @@ func TestRealStep(t *testing.T) {
 	if s.Cache != "" {
 		t.Logf("the fold's record:\n%s", read(t, filepath.Join(s.System, foldRecord)))
 	}
+}
+
+// ownDonor is a copy of the donor folder DONOR in BASE whose manifest gives the files to this account and no flags: the
+// owners and system flags are root's to give, and are said in the log. The files are clones, their checksums the donor's.
+func ownDonor(t *testing.T, donor, base string) string {
+	dir := filepath.Join(base, "driverkit")
+	if out, err := exec.Command("/bin/cp", "-c", "-R", donor+"/", dir).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	var m map[string]any
+	if err := readJSON(filepath.Join(donor, "manifest.json"), &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range m["entries"].([]any) {
+		r := v.(map[string]any)
+		t.Logf("as root the step gives %s: owner %v:%v, mode %v, flags %v", r["path"], r["uid"], r["gid"], r["mode"], r["flags"])
+		r["uid"], r["gid"], r["flags"] = os.Getuid(), os.Getgid(), "0"
+	}
+	b, _ := json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 func names(dir string) []string {

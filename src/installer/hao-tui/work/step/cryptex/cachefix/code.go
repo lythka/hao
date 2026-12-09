@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"os"
 	"path/filepath"
@@ -61,54 +62,90 @@ func parseShape(text string) (shape, error) {
 	return s, nil
 }
 
+// each yields every place in CODE where the shape matches, left to right, overlapping ones too.
+func (s shape) each(code []byte) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		// the longest run of fixed bytes finds the candidates
+		best, bestAt, run := 0, 0, 0
+		for i := 0; i <= len(s); i++ {
+			if i < len(s) && s[i] != nil {
+				run++
+				continue
+			}
+			if run > best {
+				best, bestAt = run, i-run
+			}
+			run = 0
+		}
+		anchor := make([]byte, best)
+		for i := range anchor {
+			anchor[i] = *s[bestAt+i]
+		}
+		for at := 0; at+len(s) <= len(code); at++ {
+			if best > 0 {
+				k := bytes.Index(code[at+bestAt:], anchor)
+				if k < 0 {
+					return
+				}
+				if at += k; at+len(s) > len(code) {
+					return
+				}
+			}
+			ok := true
+			for i, b := range s {
+				if b != nil && code[at+i] != *b {
+					ok = false
+					break
+				}
+			}
+			if ok && !yield(at) {
+				return
+			}
+		}
+	}
+}
+
 // count gives the number of places in CODE where the shape matches, overlapping ones too, and the first.
 func (s shape) count(code []byte) (n, first int) {
-	// the longest run of fixed bytes finds the candidates
-	best, bestAt, run := 0, 0, 0
-	for i := 0; i <= len(s); i++ {
-		if i < len(s) && s[i] != nil {
-			run++
-			continue
+	for at := range s.each(code) {
+		if n == 0 {
+			first = at
 		}
-		if run > best {
-			best, bestAt = run, i-run
-		}
-		run = 0
-	}
-	anchor := make([]byte, best)
-	for i := range anchor {
-		anchor[i] = *s[bestAt+i]
-	}
-	for at := 0; at+len(s) <= len(code); at++ {
-		if best > 0 {
-			k := bytes.Index(code[at+bestAt:], anchor)
-			if k < 0 {
-				break
-			}
-			if at += k; at+len(s) > len(code) {
-				break
-			}
-		}
-		ok := true
-		for i, b := range s {
-			if b != nil && code[at+i] != *b {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			if n == 0 {
-				first = at
-			}
-			n++
-		}
+		n++
 	}
 	return n, first
 }
 
+// matches are the places where the shape matches CODE and OK (nil: any) accepts the bytes there, left to right and
+// none inside the one before: what re.finditer finds for a pattern of the same bytes.
+func (s shape) matches(code []byte, ok func(at []byte) bool) []int {
+	var out []int
+	next := 0
+	for at := range s.each(code) {
+		if at >= next && (ok == nil || ok(code[at:at+len(s)])) {
+			out, next = append(out, at), at+len(s)
+		}
+	}
+	return out
+}
+
+func mustShape(text string) shape {
+	s, err := parseShape(text)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+// ripTarget is the address the 32-bit RIP-relative field at FIELD of the instruction bytes CODE, found at ADDRESS,
+// reaches: the field is the instruction's last 4 bytes.
+func ripTarget(code []byte, address uint64, field int) uint64 {
+	return uint64(int64(address) + int64(field) + 4 + i32(code[field:]))
+}
+
 // sites is code_sites: one match of every shape of IMAGE in the __text of the image at BASE, or a refusal.
 func (x *X86) sites(base uint64, image string, locators Locators) ([]found, error) {
-	_, sections, err := x.layout(base)
+	_, sections, _, err := x.layout(base)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +277,7 @@ func (x *X86) EndpointSecurity(locators Locators) (*Plan, error) {
 // CoreRoutine sets CoreRoutine's console UID to zero before its lookup, which may fail (core_routine.py).
 func (x *X86) CoreRoutine(locators Locators) (*Plan, error) {
 	return x.plan(coreRoutine, func(base uint64) ([]site, error) {
-		headerEnd, sections, err := x.layout(base)
+		headerEnd, sections, _, err := x.layout(base)
 		if err != nil {
 			return nil, err
 		}
@@ -342,7 +379,7 @@ func (x *X86) ModelGates(gates Gates, target Target) (*Plan, error) {
 	needle := append(append([]byte{0}, model...), 0)
 	for _, image := range gates.Images {
 		p, err := x.plan(image.Path, func(base uint64) ([]site, error) {
-			_, sections, err := x.layout(base)
+			_, sections, _, err := x.layout(base)
 			if err != nil {
 				return nil, err
 			}
@@ -553,7 +590,7 @@ func GatePrespecialization(system, dir string, data *Prespecialization) (*Gate, 
 		for _, p := range append(slices.Clone(added), gone...) {
 			swift := false
 			if _, err := x.plan(p, func(base uint64) ([]site, error) {
-				_, sections, err := x.layout(base)
+				_, sections, _, err := x.layout(base)
 				for name := range sections {
 					swift = swift || strings.HasPrefix(name, "__swift5")
 				}

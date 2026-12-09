@@ -313,108 +313,6 @@ func TestADiskWithoutTheFailedRunsVolumesIsRefused(t *testing.T) {
 	}
 }
 
-// installed runs installDonor from a donor folder with ROWS into a new folder.
-func installed(t *testing.T, rows []any, payload map[string]string, before func(artifact, target string), policy string) (string, error) {
-	t.Helper()
-	dir := t.TempDir()
-	artifact, target := filepath.Join(dir, "donor"), filepath.Join(dir, "volume")
-	must(t, os.MkdirAll(target, 0o755))
-	for name, text := range payload {
-		p := filepath.Join(artifact, "payload/system", name)
-		must(t, os.MkdirAll(filepath.Dir(p), 0o755))
-		must(t, os.WriteFile(p, []byte(text), 0o644))
-	}
-	must(t, os.MkdirAll(artifact, 0o755))
-	manifest := pyjson.New().Set("entries", rows)
-	if policy != "" {
-		manifest.Set("replacement_policy", policy)
-	}
-	must(t, os.WriteFile(filepath.Join(artifact, "manifest.json"), pyjson.Dumps(manifest, 1, false), 0o644))
-	if before != nil {
-		before(artifact, target)
-	}
-	root, err := os.OpenRoot(target)
-	must(t, err)
-	defer root.Close()
-	a := &assembler{}
-	return target, inStep(t, func(ctx context.Context, rep *work.Report) error {
-		return a.installDonor(ctx, rep, artifact, root, "system")
-	})
-}
-
-func donorFile(name, text string) *pyjson.Object {
-	return pyjson.New().Set("role", "system").Set("path", name).Set("kind", "file").Set("uid", os.Getuid()).Set("gid", os.Getgid()).
-		Set("mode", "644").Set("flags", "0").Set("mtime_ns", nil).Set("xattrs", pyjson.New()).Set("sha256", work.SHA256([]byte(text)))
-}
-
-func TestDonorFilesAreCheckedWhileTheyAreInstalled(t *testing.T) {
-	good := []any{donorFile("usr/lib/a.dylib", "a")}
-	if target, err := installed(t, good, map[string]string{"usr/lib/a.dylib": "a"}, nil, ""); err != nil || read(t, target, "usr/lib/a.dylib") != "a" {
-		t.Fatalf("a good donor: %v", err)
-	}
-	cases := map[string]struct {
-		why    string
-		rows   []any
-		before func(artifact, target string)
-		policy string
-	}{
-		"a file that is not the manifest's": {why: "donor file differs from manifest", rows: []any{donorFile("usr/lib/a.dylib", "another")}},
-		"a payload file that is a link": {why: "is no plain file", rows: good, before: func(artifact, _ string) {
-			p := filepath.Join(artifact, "payload/system/usr/lib/a.dylib")
-			must(t, os.Remove(p))
-			must(t, os.Symlink("/etc/hosts", p))
-		}},
-		"a path out of the volume": {why: "expected relative donor path: ../escape", rows: []any{donorFile("../escape", "a")}},
-		"an absolute path":         {why: "expected relative donor path: /etc/escape", rows: []any{donorFile("/etc/escape", "a")}},
-		"an unknown kind":          {why: "unknown donor entry kind: device", rows: []any{donorFile("usr/lib/a.dylib", "a").Set("kind", "device")}},
-		"another policy":           {why: "unsupported donor replacement policy", rows: good, policy: "merge"},
-		"no entry of the role":     {why: "artifact has no requested donor role: system", rows: []any{donorFile("usr/lib/a.dylib", "a").Set("role", "extensions")}},
-		"a link in the volume on the way": {why: "", rows: good, before: func(_, target string) {
-			// usr is a link out of the volume: nothing is written through it
-			must(t, os.Symlink(t.TempDir(), filepath.Join(target, "usr")))
-		}},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			target, err := installed(t, tc.rows, map[string]string{"usr/lib/a.dylib": "a"}, tc.before, tc.policy)
-			if err == nil || !strings.Contains(err.Error(), tc.why) {
-				t.Fatalf("got %v, want %q", err, tc.why)
-			}
-			if link, lerr := os.Readlink(filepath.Join(target, "usr")); lerr == nil {
-				if names, _ := os.ReadDir(link); len(names) != 0 {
-					t.Fatalf("something was written outside the volume: %v", names)
-				}
-			}
-		})
-	}
-}
-
-// What a declared top entry replaces goes first, whole, also when it is locked.
-func TestADonorReplacesWhatIsThere(t *testing.T) {
-	rows := []any{
-		pyjson.New().Set("role", "system").Set("path", "Kexts").Set("kind", "directory").Set("uid", os.Getuid()).Set("gid", os.Getgid()).
-			Set("mode", "750").Set("flags", "8000").Set("mtime_ns", 1600000000123456789).Set("xattrs", pyjson.New()),
-		donorFile("Kexts/new", "new"),
-	}
-	target, err := installed(t, rows, map[string]string{"Kexts/new": "new"}, func(_, target string) {
-		must(t, os.MkdirAll(filepath.Join(target, "Kexts/old.kext"), 0o755))
-		locked := filepath.Join(target, "Kexts/old.kext/binary")
-		must(t, os.WriteFile(locked, []byte("old"), 0o644))
-		must(t, unix.Chflags(locked, 0x2))
-	}, "")
-	must(t, err)
-	if _, err := os.Stat(filepath.Join(target, "Kexts/old.kext")); err == nil {
-		t.Fatal("what was there is still there")
-	}
-	st := lstat(t, target, "Kexts")
-	if st.Mode&0o7777 != 0o750 || st.Flags != 0x8000 || st.Mtim.Sec != 1600000000 || st.Mtim.Nsec != 123456789 {
-		t.Fatalf("Kexts: mode %o flags %x mtime %d.%d", st.Mode&0o7777, st.Flags, st.Mtim.Sec, st.Mtim.Nsec)
-	}
-	if read(t, target, "Kexts/new") != "new" {
-		t.Fatal("the new file")
-	}
-}
-
 func TestOnlyUnknownOwnersChange(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.MkdirAll(filepath.Join(dir, "Ext/A.kext/Contents"), 0o755))
@@ -554,6 +452,10 @@ func TestRenderedKitInstallsCheckedCollections(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(h, "prelinked/prelinked.json"), pyjson.Dumps(pyjson.New().Set("files", files).Set("kernel_sha256", work.SHA256(k)), 2, true), 0644))
 	c.kitDir = h
 	c.Hooks[0].Script = filepath.Join(h, "kc-hook.sh")
+	// a kit build prepares the KDK and applies the hardware overlay in this program: an empty KDK, no overlay
+	c.KDK = t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(c.KDK, "System/Library/Extensions"), 0755))
+	c.Hardware = nil
 	// a kit's userspace step is this program's too; here it only has to be reached, with its recipe's folder
 	var reached []string
 	step := nativeHooks["golden-gate-userspace"]

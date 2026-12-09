@@ -3,7 +3,7 @@
 # where: third_party/NAME for a submodule (its commit is the gitlink; licence text is a path inside it, linked at
 # the pinned commit), or a path in this repository (licence text is then a path here). source: the project's URL
 # for a row that is not a submodule.
-llvm-project-15	LLVM	third_party/llvm-project-15	llvmorg-15.0.7	Apache-2.0 WITH LLVM-exception	llvm/LICENSE.TXT	-	llvm-as, llvm-dis and opt for the AIR tools (src/metal/llvm/metal-llvm); the licence ships with them
+llvm-project-15	LLVM	third_party/llvm-project-15	llvmorg-15.0.7	Apache-2.0 WITH LLVM-exception	llvm/LICENSE.TXT	-	llvm-as, llvm-dis and opt for the AIR tools (src/metal/llvm/metal-llvm), and the static libraries the shader-repair worker links (src/workers/shader-repair); the licence ships with them
 llvm-project-21	LLVM	third_party/llvm-project-21	llvmorg-21.1.8	Apache-2.0 WITH LLVM-exception	llvm/LICENSE.TXT	-	clang, lld and the binary tools that build every helper (src/host-tools/llvm-toolchain), the X86 decoder libhao-x86-disasm and the static LLVM libraries of the Swift static toolchain and demangler (src/cache/shared-cache/llvm-disasm/llvm-disasm); the licence ships with them
 dyld	dyld (Apple open source)	third_party/dyld	dyld-1378	APSL 2.0	APPLE_LICENSE	-	the shared-cache builder and serializers (src/cache/shared-cache/toolchain/toolchain, with toolchain/source.patch); the licence ships in the cache-builder bundle
 AvailabilityVersions	AvailabilityVersions (Apple open source)	third_party/AvailabilityVersions	AvailabilityVersions-157.2	APSL 2.0 (stated in each file)	templates/Availability.h	-	dyld's generated VersionMap.h (src/cache/shared-cache/toolchain/toolchain)

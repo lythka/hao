@@ -21,6 +21,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/shaderrepair"
 )
 
 // Row is the row the step completes.
@@ -48,7 +49,7 @@ var rewrites = [][2]string{
 type Config struct {
 	Tree   *place.Tree   // where the row is and what it must be
 	System string        // macOS 27's System image: filesystem.dmg of golden_gate_userspace
-	Repair worker.Worker // the shader-repair worker with its words; what it must make is set here
+	Repair worker.Worker // the shader-repair worker: shaderrepair.New; what it must make is set here
 	Work   string        // a folder of this user's on the row's volume
 
 	mount  func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error // tests
@@ -133,7 +134,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if err != nil {
 		return err
 	}
-	lib := filepath.Join(repaired, "default.metallib")
+	lib := filepath.Join(repaired, "MPSNDArray.metallib")
 	if err := os.Chmod(lib, 0o644); err != nil { // the mode the row's sha256 records
 		return err
 	}
@@ -146,11 +147,12 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	return nil
 }
 
-// run has the shader-repair worker repair SOURCE's legacy synchronization into OUT/default.metallib, which must be WANT.
+// run has the shader-repair worker repair SOURCE's legacy synchronization into OUT/MPSNDArray.metallib, which must be WANT.
 func (c Config) run(ctx context.Context, rep *work.Report, source, out, want string) error {
 	w := c.Repair
-	w.Want = map[string]string{"default.metallib": want}
-	_, err := w.Run(ctx, rep, map[string]string{"source": source, "profile": "legacy-sync", "library": "MPSNDArray"}, out)
+	w.Want = map[string]string{"MPSNDArray.metallib": want}
+	lib := shaderrepair.Library{Source: source, Path: "MPSNDArray.metallib", Profile: "legacy-sync"}
+	_, err := w.Run(ctx, rep, shaderrepair.Request{Libraries: []shaderrepair.Library{lib}}, out)
 	return err
 }
 

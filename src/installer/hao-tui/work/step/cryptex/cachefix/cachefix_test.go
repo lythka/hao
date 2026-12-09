@@ -146,10 +146,13 @@ func python(t *testing.T, env []string, expression, dir string) (plan map[string
 		t.Skip("no python3")
 	}
 	src, _ := filepath.Abs(recipe)
+	mps, _ := filepath.Abs(top + "/tools/metal-fixes/lib")
+	audio, _ := filepath.Abs(top + "/tools/audiomxd-fix/src")
 	code := `import json, sys
 from pathlib import Path
-sys.path.insert(0, sys.argv[1])
+sys.path[:0] = [sys.argv[1], sys.argv[3], sys.argv[4]]
 import legacy_trackpad, endpoint_security, core_routine, model_gates, swift_refs, prespecialization
+import mps_matrix_initializer, audio_no_console
 d = Path(sys.argv[2])
 try:
     plan = ` + expression + `
@@ -157,7 +160,7 @@ try:
 except (ValueError, OSError, LookupError, SystemExit) as error:
     print(json.dumps({'refused': str(error)}))
 `
-	cmd := exec.Command(py, "-I", "-B", "-c", code, src, dir)
+	cmd := exec.Command(py, "-I", "-B", "-c", code, src, dir, mps, audio)
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.Output()
 	if err != nil {
@@ -540,6 +543,14 @@ func TestShape(t *testing.T) {
 	}
 	if n, _ := s.count([]byte{0xaa, 0}); n != 0 {
 		t.Fatal(n)
+	}
+	// as re.finditer: a place inside the one before is not one, and a place the test refuses takes none
+	code := []byte{0xaa, 1, 0xaa, 2, 0xaa, 3, 0xaa, 0xaa, 4, 0xaa}
+	if got := s.matches(code, nil); !reflect.DeepEqual(got, []int{0, 4, 7}) {
+		t.Fatal(got)
+	}
+	if got := s.matches(code, func(at []byte) bool { return at[1] != 1 }); !reflect.DeepEqual(got, []int{2, 7}) {
+		t.Fatal(got)
 	}
 	if _, err := parseShape("zz"); err == nil {
 		t.Fatal("a shape that is no hex was read")

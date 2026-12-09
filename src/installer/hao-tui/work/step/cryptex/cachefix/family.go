@@ -142,11 +142,16 @@ type span struct {
 	file                 *file
 }
 
-// X86 is the x86_64 family of a folder as the code planners read it (legacy_trackpad.py plan_cache_family).
+// X86 is the x86_64 family of a folder as the code planners read it (legacy_trackpad.py plan_cache_family, with the
+// slide info of tools/metal-fixes/lib/dyld_cache.py).
 type X86 struct {
-	dir   string
-	files []*file
-	spans []span
+	dir    string
+	files  []*file
+	spans  []span
+	slides []span // the mappings with slide info: offset is where the info is
+	// slideErr is a table of mappings with slide info that could not be read; only a planner that follows pointers
+	// refuses for it, as only its Python reads the table
+	slideErr error
 }
 
 // OpenX86 maps the x86_64 cache family in DIR.
@@ -180,8 +185,57 @@ func OpenX86(dir string) (_ *X86, err error) {
 			row := table[i*32:]
 			x.spans = append(x.spans, span{le.Uint64(row), le.Uint64(row[8:]), le.Uint64(row[16:]), f})
 		}
+		// dyld_cache_header.mappingWithSlideOffset/Count
+		if len(head) < 0x140 {
+			x.slideErr = errors.New("dyld cache: truncated header")
+			continue
+		}
+		off, count = uint64(le.Uint32(head[0x138:])), uint64(le.Uint32(head[0x13c:]))
+		if table = f.at(off, count*56); uint64(len(table)) != count*56 {
+			x.slideErr = errors.New("dyld cache: truncated slide info table")
+			continue
+		}
+		for i := range count {
+			if row := table[i*56:]; le.Uint64(row[32:]) != 0 {
+				x.slides = append(x.slides, span{le.Uint64(row), le.Uint64(row[8:]), le.Uint64(row[24:]), f})
+			}
+		}
 	}
 	return x, nil
+}
+
+// pointer is the unslid target of the pointer at ADDRESS: slide info v2 of the one mapping with slide info that
+// holds it, or the raw value when none or more than one does (dyld_cache.py pointer).
+func (x *X86) pointer(address uint64) (uint64, error) {
+	b, err := x.read(address, 8)
+	if err != nil || x.slideErr != nil {
+		return 0, errors.Join(err, x.slideErr)
+	}
+	raw := le.Uint64(b)
+	var found *span
+	n := 0
+	for i := range x.slides {
+		if s := &x.slides[i]; s.base <= address && address+8 <= s.base+s.length {
+			found, n = s, n+1
+		}
+	}
+	if n != 1 {
+		return raw, nil
+	}
+	info := found.file.at(found.offset, 40)
+	if len(info) < 4 {
+		return 0, errors.New("dyld cache: truncated slide info")
+	}
+	if v := le.Uint32(info); v != 2 {
+		return 0, fmt.Errorf("dyld cache: unsupported slide info v%d", v)
+	}
+	if len(info) < 40 {
+		return 0, errors.New("dyld cache: truncated slide info")
+	}
+	if v := raw &^ le.Uint64(info[24:]); v != 0 {
+		return v + le.Uint64(info[32:]), nil
+	}
+	return 0, nil
 }
 
 // Close lets the files go.
@@ -292,36 +346,40 @@ func (x *X86) plan(image string, check func(address uint64) ([]site, error)) (*P
 	return p, nil
 }
 
-// layout is image_layout: the end of the load commands and the sections of __TEXT by name.
-func (x *X86) layout(base uint64) (headerEnd uint64, sections map[string][2]uint64, err error) {
+// layout is image_layout: the end of the load commands, the sections of __TEXT by name and the last LC_UUID's bytes
+// (nil without one; audio_no_console.py's image_layout names the image by it).
+func (x *X86) layout(base uint64) (headerEnd uint64, sections map[string][2]uint64, uuid []byte, err error) {
 	header, err := x.read(base, 32)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	if le.Uint32(header) != 0xfeedfacf || le.Uint32(header[4:]) != 0x1000007 {
-		return 0, nil, errors.New("MISSING/unsupported: native x86_64 Mach-O")
+		return 0, nil, nil, errors.New("MISSING/unsupported: native x86_64 Mach-O")
 	}
 	count, size := le.Uint32(header[16:]), uint64(le.Uint32(header[20:]))
 	commands, err := x.read(base+32, size)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	sections = map[string][2]uint64{}
 	at, text, haveText := uint64(0), uint64(0), false
 	for range count {
 		if at+8 > size {
-			return 0, nil, errors.New("MISSING/unsupported: truncated load commands")
+			return 0, nil, nil, errors.New("MISSING/unsupported: truncated load commands")
 		}
 		command, length := le.Uint32(commands[at:]), uint64(le.Uint32(commands[at+4:]))
 		if length < 8 || at+length > size {
-			return 0, nil, errors.New("MISSING/unsupported: invalid load command")
+			return 0, nil, nil, errors.New("MISSING/unsupported: invalid load command")
+		}
+		if command == 0x1b {
+			uuid = commands[at+8 : min(at+24, size)]
 		}
 		if command == 0x19 && length >= 72 && name16(commands[at+8:at+24]) == "__TEXT" {
 			text, haveText = le.Uint64(commands[at+24:]), true
 			for i := range uint64(le.Uint32(commands[at+64:])) {
 				row := at + 72 + i*80
 				if row+80 > at+length {
-					return 0, nil, errors.New("MISSING/unsupported: invalid section table")
+					return 0, nil, nil, errors.New("MISSING/unsupported: invalid section table")
 				}
 				sections[name16(commands[row:row+16])] = [2]uint64{le.Uint64(commands[row+32:]), le.Uint64(commands[row+40:])}
 			}
@@ -329,9 +387,9 @@ func (x *X86) layout(base uint64) (headerEnd uint64, sections map[string][2]uint
 		at += length
 	}
 	if _, ok := sections["__text"]; !haveText || text != base || !ok {
-		return 0, nil, errors.New("MISSING/unsupported: __TEXT/__text layout")
+		return 0, nil, nil, errors.New("MISSING/unsupported: __TEXT/__text layout")
 	}
-	return size + 32, sections, nil
+	return size + 32, sections, uuid, nil
 }
 
 func name16(b []byte) string { return string(bytes.TrimRight(b, "\x00")) }

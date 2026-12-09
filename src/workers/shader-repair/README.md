@@ -1,6 +1,8 @@
 # Shader repair
 
-The installer runs one worker per Metal library. It validates the MTLB function
+The hao app runs the worker once for all the Metal libraries of a step
+(`work/metallib`: the rows `hello_metallib_golden_gate` and
+`metallib_repairs_golden_gate`). For each library it validates the MTLB function
 table, embedded hashes, shared AIR modules, metadata ranges and trailers before
 starting the repair. Each thread owns an LLVM context. The writer puts the
 modules back in their original order, updates the offsets and revalidates the
@@ -17,6 +19,10 @@ cmake -S src/workers/shader-repair -B "$BUILD" -DCMAKE_BUILD_TYPE=MinSizeRel \
 cmake --build "$BUILD" --parallel 4
 ctest --test-dir "$BUILD" --output-on-failure
 ```
+
+The release's copy is `src/build shader-repair --with metal-llvm=$LLVM_OUT`
+(src/targets.json; its sha256 is in src/outputs.lock and the row
+`shader_repair`). It links only the LLVM code the worker reaches (`-dead_strip`).
 
 The default worker protocol source is `src/worker/lib`. Set the CMake path
 `HAO_WORKER_DIR` to the corresponding directory when building the two branches
@@ -50,24 +56,27 @@ Send one JSON line on standard input. The app keeps the pipe open during the
 job and reads status messages from file descriptor 3.
 
 ```json
-{"source":"/inputs/default.metallib","profile":"golden-gate","library":"VectorKit","threads":4,"out":"/output"}
+{"libraries":[{"source":"/System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib","path":"repairs/System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib","profile":"golden-gate"}],"threads":4,"out":"/output"}
 ```
 
 | Field | Meaning |
 |---|---|
-| `source` | The input MTLB file |
+| `libraries` | The libraries, repaired in this order. Each is `source`, the input MTLB file; `path`, where its repair goes below `out` (relative, no `..`, each once); and `profile`: `golden-gate` for the 11 library repairs, `hello` for Setup Assistant, or `legacy-sync` for Live Text |
 | `out` | The existing private output directory |
-| `profile` | `golden-gate` for the 11 library repairs, `hello` for Setup Assistant, or `legacy-sync` for Live Text |
-| `library` | Optional library name for the progress display. Defaults to the input filename |
 | `threads` | Parallel modules, 1 through 16. Defaults to 4 |
 
-The `repair` phase counts the table's exported functions, including aliases of
-a shared module. The result lists `default.metallib`, its checksum and byte
-size, and the counts `libraries` and `functions`. An unsupported AIR shape
-reports `input-differs` with `library`, the module's first exported `function`
-and a machine-readable `reason`. A missing AIR export names the actual missing
-table entry, including for shared modules. Detailed diagnostics go to stderr. The worker uses the shared protocol's write and cancellation
-errors. A successful result is published into a new file.
+Every library is read and its table checked before the first repair, so the
+`repair` phase knows its total: the tables' exported functions, including
+aliases of a shared module. The item is the library's framework, or its file
+name. The worker makes the folders on the way to each `path` 0755 and each file
+0644, whatever the umask, and never replaces a file. The result lists each
+`path` with its checksum and byte size, and the counts `libraries` and
+`functions`. An unsupported AIR shape reports `input-differs` with `library`,
+the module's first exported `function` and a machine-readable `reason`. A
+missing AIR export names the actual missing table entry, including for shared
+modules. Detailed diagnostics go to stderr. The worker uses the shared
+protocol's write and cancellation errors. A stop removes every file and folder
+the worker made.
 
 ## Relationship to the runtime repairs
 

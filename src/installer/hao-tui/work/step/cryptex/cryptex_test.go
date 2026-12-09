@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"howett.net/plist"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"howett.net/plist"
 )
 
 func TestSealConfirmsDeviceAndDetaches(t *testing.T) {

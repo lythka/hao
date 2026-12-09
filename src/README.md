@@ -22,3 +22,4 @@ python3.14 -I src/build --check-table       # what pipeline/ci checks: the table
 | `host-tools/` | what the build Mac and the builder VM run: the LLVM 21 compiler every producer uses instead of Xcode (llvm-toolchain, with the SDK packer), ripatch, the builder VM's pristine tools (fl, autool, hmeta), OCLP's hardware files and its integration, the OCLP source archive, cache-dylib |
 | `vm/` | the builder VM's launcher (ssdvm) and the QEMU boot tool (qemu-vm) |
 | `worker/` | the one API between the hao app and its heavy programs: the C library every worker is built with (lib), the test worker and the worker that breaks the contract (test-worker), the layer that gives the Python cache rebuild the same messages (cache-rebuild) |
+| `workers/` | the heavy programs themselves, one folder each: the Metal library repairs on LLVM 15's library (shader-repair), the native shared-cache rebuild (cache-rebuild) |

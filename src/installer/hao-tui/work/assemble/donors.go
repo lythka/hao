@@ -2,7 +2,6 @@ package assemble
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -20,7 +18,9 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/hardware"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/tahoe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -120,7 +120,7 @@ func firmlinks(system *os.Root) ([]firmlink, error) {
 	return links, nil
 }
 
-// kdkPrepare is how golden-pristine.sh starts the pinned preparer, which leaves out debug symbols and thins the kexts.
+// kdkPrepare is how golden-pristine.sh starts the pinned preparer, for a configuration written by hand, which leaves out debug symbols and thins the kexts.
 const kdkPrepare = `import json,runpy,sys; print(json.dumps(runpy.run_path(sys.argv[1])["prepare"](sys.argv[2],sys.argv[3]),indent=2))`
 
 // finalize fills Data from the System's template, sets the firmlinks (or lists them for the target), installs Tahoe's
@@ -136,7 +136,7 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 	if strings.HasPrefix(sys+"/", data+"/") || strings.HasPrefix(data+"/", sys+"/") {
 		return errors.New("System/Data roots overlap")
 	}
-	if c.FL == "" || c.Kernel == "" || c.KDK == "" || c.KDKPreparer == "" || c.Donors["extensions"] == "" {
+	if c.FL == "" || c.Kernel == "" || c.KDK == "" || c.KDKPreparer == "" && a.config.kitDir == "" || c.Donors["extensions"] == "" {
 		return errors.New("finalize input missing")
 	}
 	if err := a.cmd.run(ctx, "diskutil", "enableOwnership", data); err != nil {
@@ -186,7 +186,7 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 		}
 	}
 	rep.Item("Tahoe extensions")
-	if err := a.installDonor(ctx, rep, c.Donors["extensions"], system, "extensions"); err != nil {
+	if err := tahoe.Install(ctx, rep, c.Donors["extensions"], system, "extensions"); err != nil {
 		return err
 	}
 	rep.Item("Intel kexts of the KDK")
@@ -201,7 +201,7 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 	}
 	if native := c.Donors["native"]; native != "" {
 		rep.Item("Tahoe native roots")
-		if err := a.installDonor(ctx, rep, native, system, "system"); err != nil {
+		if err := tahoe.Install(ctx, rep, native, system, "system"); err != nil {
 			return err
 		}
 	}
@@ -210,17 +210,23 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 
 func (a *assembler) intelKDK(ctx context.Context, sys string) (err error) {
 	c := a.config
-	if sum, herr := work.HashFile(ctx, nil, c.KDKPreparer, nil); herr == nil {
-		a.cmd.say("KDK preparer: " + c.KDKPreparer + " " + sum)
-	}
 	scratch := filepath.Join(a.work, "kdk")
 	if err := os.Mkdir(scratch, 0o755); err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	out := filepath.Join(scratch, "kdk-intel")
-	if err := a.kit(ctx, nil, c.Python, "-I", "-c", kdkPrepare, c.KDKPreparer, filepath.Join(c.KDK, "System/Library/Extensions"), out); err != nil {
-		return err
+	if a.config.kitDir == "" { // a configuration written by hand: the kit's own preparer
+		if err := a.kit(ctx, nil, c.Python, "-I", "-c", kdkPrepare, c.KDKPreparer, filepath.Join(c.KDK, "System/Library/Extensions"), out); err != nil {
+			return err
+		}
+	} else {
+		k, err := hardware.IntelKDK(ctx, nil, filepath.Join(c.KDK, "System/Library/Extensions"), out)
+		if err != nil {
+			return err
+		}
+		said, _ := json.MarshalIndent(k, "", "  ")
+		a.cmd.say(string(said))
 	}
 	// only the new local copy gets its owner; the kit is never changed
 	if err := a.cmd.run(ctx, "chown", "-R", "root:wheel", out); err != nil {
@@ -238,7 +244,7 @@ func (a *assembler) installKernel(ctx context.Context, rep *work.Report, system 
 		return err
 	}
 	if _, err := system.Lstat(kernelPath); err == nil {
-		if err := unlock(system, kernelPath); err != nil {
+		if err := vol.Unlock(system, kernelPath); err != nil {
 			return err
 		}
 		if err := system.Remove(kernelPath); err != nil {
@@ -273,217 +279,6 @@ func asRoot(fn func() error) error {
 	return fn()
 }
 
-// unlock takes the flags off NAME, and off everything in it, that stop it from being replaced: links are not followed.
-func unlock(root *os.Root, name string) error {
-	one := func(rel string) error {
-		n, err := vol.At(root, rel)
-		if err != nil {
-			return err
-		}
-		defer n.Close()
-		st, err := n.Lstat()
-		if err != nil || st.Flags&vol.FlagsLocked == 0 {
-			return err
-		}
-		return n.Chflags(st.Flags &^ vol.FlagsLocked)
-	}
-	info, err := root.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return one(name)
-	}
-	// a locked folder cannot be changed inside: folders first, on the way down
-	return fs.WalkDir(root.FS(), name, func(rel string, _ fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		return one(rel)
-	})
-}
-
-// donorRow is one entry of a donor folder's manifest: a file, link or folder with everything an unprivileged copy cannot
-// carry.
-type donorRow struct {
-	Role       string            `json:"role"`
-	Path       string            `json:"path"`
-	Kind       string            `json:"kind"`
-	UID        int               `json:"uid"`
-	GID        int               `json:"gid"`
-	Mode       string            `json:"mode"`
-	Flags      string            `json:"flags"`
-	MtimeNS    *int64            `json:"mtime_ns"`
-	Xattrs     map[string]string `json:"xattrs"`
-	LinkTarget string            `json:"link_target"`
-	SHA256     string            `json:"sha256"`
-}
-
-type donorManifest struct {
-	Entries  []donorRow `json:"entries"`
-	Policy   string     `json:"replacement_policy"`
-	Required []string   `json:"required_driverkit_families"`
-}
-
-func depth(p string) int { return strings.Count(p, "/") + 1 }
-
-// installDonor installs the entries of ROLE from the donor folder ARTIFACT into ROOT, with the owners, modes, attributes
-// and flags its manifest records. What a declared top entry replaces is removed first, whole. Every file is compared with
-// its sha256 while it is copied, and the payload's file itself is read: a link in its place is refused.
-func (a *assembler) installDonor(ctx context.Context, rep *work.Report, artifact string, root *os.Root, role string) error {
-	if artifact == "" {
-		return fmt.Errorf("the kit names no donor folder for %s", role)
-	}
-	art, err := os.OpenRoot(artifact)
-	if err != nil {
-		return err
-	}
-	defer art.Close()
-	f, err := vol.OpenPlain(art, "manifest.json")
-	if err != nil {
-		return err
-	}
-	data, err := vol.ReadAll(f, 1<<30)
-	f.Close()
-	if err != nil {
-		return err
-	}
-	var manifest donorManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return fmt.Errorf("%s: its manifest cannot be read: %w", artifact, err)
-	}
-	var rows []donorRow
-	for _, r := range manifest.Entries {
-		if r.Role != role {
-			continue
-		}
-		clean := path.Clean(r.Path)
-		if r.Path == "" || strings.HasPrefix(r.Path, "/") || clean == "." || slices.Contains(strings.Split(r.Path, "/"), "..") {
-			return errors.New("expected relative donor path: " + r.Path)
-		}
-		r.Path = clean
-		rows = append(rows, r)
-	}
-	if len(rows) == 0 {
-		return errors.New("artifact has no requested donor role: " + role)
-	}
-	if manifest.Policy != "" && manifest.Policy != "replace-maximal-declared-roots" {
-		return errors.New("unsupported donor replacement policy")
-	}
-	slices.SortStableFunc(rows, func(x, y donorRow) int {
-		if d := depth(x.Path) - depth(y.Path); d != 0 {
-			return d
-		}
-		return strings.Compare(x.Path, y.Path)
-	})
-	declared := map[string]bool{}
-	for _, r := range rows {
-		declared[r.Path] = true
-	}
-	for _, r := range rows {
-		below := false
-		for p := path.Dir(r.Path); p != "."; p = path.Dir(p) {
-			below = below || declared[p]
-		}
-		if below {
-			continue
-		}
-		if err := root.MkdirAll(path.Dir(r.Path), 0o755); err != nil {
-			return err
-		}
-		if _, err := root.Lstat(r.Path); err == nil {
-			if err := unlock(root, r.Path); err != nil {
-				return err
-			}
-			if err := root.RemoveAll(r.Path); err != nil {
-				return err
-			}
-		}
-	}
-	for _, r := range rows {
-		if err := context.Cause(ctx); err != nil {
-			return err
-		}
-		if err := root.MkdirAll(path.Dir(r.Path), 0o755); err != nil {
-			return err
-		}
-		switch r.Kind {
-		case "directory":
-			if err := root.MkdirAll(r.Path, 0o755); err != nil {
-				return err
-			}
-		case "symlink":
-			if err := root.Symlink(r.LinkTarget, r.Path); err != nil {
-				return err
-			}
-		case "file":
-			src, err := vol.OpenPlain(art, path.Join("payload", role, r.Path))
-			if err != nil {
-				return err
-			}
-			sum, _, err := work.NewFile(ctx, root, r.Path, 0o644, src, rep.Add)
-			src.Close()
-			if err != nil {
-				return err
-			}
-			if sum != r.SHA256 {
-				return errors.New("donor file differs from manifest: " + path.Join(artifact, "payload", role, r.Path))
-			}
-		default:
-			return errors.New("unknown donor entry kind: " + r.Kind)
-		}
-	}
-	for _, r := range slices.Backward(rows) { // what is inside before the folder that holds it
-		if err := donorMetadata(root, r); err != nil {
-			return fmt.Errorf("/%s: %w", r.Path, err)
-		}
-	}
-	return nil
-}
-
-func donorMetadata(root *os.Root, r donorRow) error {
-	n, err := vol.At(root, r.Path)
-	if err != nil {
-		return err
-	}
-	defer n.Close()
-	if err := n.Chown(r.UID, r.GID); err != nil {
-		return err
-	}
-	mode, err := strconv.ParseUint(r.Mode, 8, 32)
-	if err != nil {
-		return fmt.Errorf("mode %q", r.Mode)
-	}
-	if err := n.Chmod(uint32(mode)); err != nil {
-		return err
-	}
-	for _, name := range slices.Sorted(maps.Keys(r.Xattrs)) {
-		value, err := hex.DecodeString(r.Xattrs[name])
-		if err != nil {
-			return fmt.Errorf("attribute %s is no hexadecimal", name)
-		}
-		if err := n.Setxattr(name, value, false); err != nil {
-			return fmt.Errorf("attribute %s: %w", name, err)
-		}
-	}
-	if r.MtimeNS != nil {
-		ts := unix.NsecToTimespec(*r.MtimeNS)
-		if err := unix.UtimesNanoAt(n.Fd(), n.Leaf, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			return err
-		}
-	}
-	flags, err := strconv.ParseUint(r.Flags, 16, 32)
-	if err != nil {
-		return fmt.Errorf("flags %q", r.Flags)
-	}
-	st, err := n.Lstat()
-	if err != nil {
-		return err
-	}
-	// as the System copy: the file's own compression state stays, and a firmlink is made by APFS
-	return n.Chflags(metadataFlags(uint32(flags), st.Flags, true))
-}
-
 // bootstrap installs Tahoe's Intel Preboot and Recovery files into the group's folders, and copies the generated OpenCore
 // partition.
 func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
@@ -509,7 +304,7 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 			return err
 		}
 		rep.Item("Tahoe " + role + " files")
-		err = a.installDonor(ctx, rep, artifact, folder, role)
+		err = tahoe.Install(ctx, rep, artifact, folder, role)
 		folder.Close()
 		if err != nil {
 			return err
@@ -521,8 +316,8 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 
 var baseVolumes = []string{"system", "data", "preboot", "recovery"}
 
-// hardware applies OCLP's legacy hardware overlay with the kit's program, or says that the target selects none.
-func (a *assembler) hardware(ctx context.Context, _ *work.Report) error {
+// hardware applies OCLP's legacy hardware overlay (work/step/hardware), or says that the target selects none.
+func (a *assembler) hardware(ctx context.Context, rep *work.Report) error {
 	c := a.config
 	report := filepath.Join(a.work, "hardware.json")
 	if c.Hardware == nil {
@@ -531,9 +326,30 @@ func (a *assembler) hardware(ctx context.Context, _ *work.Report) error {
 			return err
 		}
 		a.cmd.say("hardware: no OCLP hardware overlay (the target selects no patch sets)")
-	} else if err := a.kit(ctx, nil, c.Python, "-I", c.Hardware.Tool, "apply", "--artifact", c.Hardware.Artifact,
-		"--system-root", a.mounts["system"], "--data-root", a.mounts["data"], "--report", report); err != nil {
-		return err
+	} else if a.config.kitDir == "" { // a configuration written by hand: the kit's own program
+		if err := a.kit(ctx, nil, c.Python, "-I", c.Hardware.Tool, "apply", "--artifact", c.Hardware.Artifact,
+			"--system-root", a.mounts["system"], "--data-root", a.mounts["data"], "--report", report); err != nil {
+			return err
+		}
+	} else {
+		system, err := a.root(ctx, "system")
+		if err != nil {
+			return err
+		}
+		data, err := a.root(ctx, "data")
+		if err != nil {
+			return err
+		}
+		uid, gid := 0, 0
+		if os.Geteuid() != 0 { // an ordinary account's test, as asRoot
+			uid, gid = os.Getuid(), os.Getgid()
+		}
+		body, err := hardware.Apply(ctx, rep, hardware.Config{Artifact: c.Hardware.Artifact, System: system, Data: data,
+			Report: report, UID: uid, GID: gid})
+		if err != nil {
+			return err
+		}
+		a.cmd.say(strings.TrimSuffix(string(body), "\n"))
 	}
 	return a.fixOwners(ctx, "base layers", baseVolumes)
 }

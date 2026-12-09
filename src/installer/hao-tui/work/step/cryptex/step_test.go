@@ -3,6 +3,7 @@ package cryptex
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
 )
@@ -25,6 +27,7 @@ const (
 	rootFile    = "usr/lib/libroot.dylib"
 	keptFile    = "usr/lib/libkept.dylib"
 	helper      = "usr/libexec/helper"
+	safari      = "Applications/Safari.app/Contents/MacOS/Safari"
 	versionText = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>ProductBuildVersion</key><string>26B131</string></dict></plist>`
 )
 
@@ -92,6 +95,30 @@ func cacheFile(t *testing.T, fill byte, images ...string) []byte {
 	return []byte(read(t, path))
 }
 
+// launcher is a thin x86_64 program signed with one CodeDirectory whose special slot -1 binds INFO (nil: nothing), as a
+// hao launcher of a bundle's main program binds its Info.plist.
+func launcher(info []byte) []byte {
+	const at = 48 // the header and LC_CODE_SIGNATURE
+	cd := make([]byte, 44+32)
+	for i, v := range []uint32{0xfade0c02, uint32(len(cd)), 0x20400, 2, uint32(len(cd)), 0, 1} {
+		bigEndian.PutUint32(cd[4*i:], v)
+	}
+	cd[36], cd[37], cd[39] = 32, 2, 12
+	if info != nil {
+		h := sha256.Sum256(info)
+		copy(cd[44:], h[:])
+	}
+	sig := make([]byte, 20, 20+len(cd))
+	for i, v := range []uint32{0xfade0cc0, uint32(20 + len(cd)), 1, 0, 20} {
+		bigEndian.PutUint32(sig[4*i:], v)
+	}
+	mo := make([]byte, at)
+	for i, v := range []uint32{0xfeedfacf, 0x1000007, 3, 2, 1, 16, 0, 0, 0x1d, 16, at, uint32(len(sig) + len(cd))} {
+		littleEndian.PutUint32(mo[4*i:], v)
+	}
+	return append(append(mo, sig...), cd...)
+}
+
 // fixture is a target before the step, the two recipes' staged folders and the step for them.
 type fixture struct {
 	s       *Step
@@ -102,13 +129,19 @@ type fixture struct {
 	source  []byte
 	main    []byte
 	builds  int
+	// the OS cryptex's program with a launcher, before and after; the same for the App cryptex's
+	guest, result, app, appResult []byte
 }
 
 // newFixture makes them. CACHE: the set has the cache recipe; without it RosettaOS's repaired cache is installed.
 func newFixture(t *testing.T, w *world, cache bool) *fixture {
 	t.Helper()
 	base := t.TempDir()
-	c := &fixture{w: w, source: cacheFile(t, 0x11, "/usr/lib/libsystem.dylib"), main: cacheFile(t, 0x22, "/"+rootFile, "/"+keptFile, "/usr/lib/dyld")}
+	c := &fixture{w: w, source: cacheFile(t, 0x11, "/usr/lib/libsystem.dylib"), main: cacheFile(t, 0x22, "/"+rootFile, "/"+keptFile, "/usr/lib/dyld"),
+		guest: []byte(thin(0x100000c, 7)), app: []byte(thin(0x100000c, 8))}
+	stub, appStub := launcher([]byte("<plist/>")), launcher(nil)
+	c.result, _ = codesig.Combine(c.guest, stub, false)
+	c.appResult, _ = codesig.Combine(c.app, appStub, false)
 	system, preboot, data, recipe, rebuild := filepath.Join(base, "system"), filepath.Join(base, "preboot"), filepath.Join(base, "data"), filepath.Join(base, "userspace"), filepath.Join(base, "cache")
 	c.current = filepath.Join(preboot, group, "cryptex1/current")
 	c.work = filepath.Join(data, "private/var/db/hao/cache-install", group)
@@ -116,8 +149,8 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 	spec := fmt.Sprintf(`{"format": 1, "build": "26B131", "source_cache_uuid": %q, "cache_uuid": %q, "features": "fold-in", "space_bytes": 38000000000,
  "rows": {"builder": "builder_row", "catalog": "catalog_row"}, "files": {%q: %q}}`, sourceUUID, familyUUID, cachefix.Stem, sum(c.main))
 	inventory := fmt.Sprintf(`{"format": 1, "build": "26B131", "install_space_bytes": 1000, "files": [
- {"view": "system", "path": "/%s", "sha256": %q, "size": 4}, {"view": "os", "path": "/%s", "sha256": %q, "size": 15},
- {"view": "os", "path": "/%s/%s", "sha256": %q, "size": %d}]}`, rootFile, sum([]byte("root")), helper, sum([]byte("helper+launcher")), dyldDir, cachefix.Stem, sum(c.source), len(c.source))
+ {"view": "system", "path": "/%s", "sha256": %q, "size": 4}, {"view": "os", "path": "/%s", "sha256": %q, "size": %d},
+ {"view": "os", "path": "/%s/%s", "sha256": %q, "size": %d}]}`, rootFile, sum([]byte("root")), helper, sum(c.result), len(c.result), dyldDir, cachefix.Stem, sum(c.source), len(c.source))
 	for path, body := range map[string]string{
 		filepath.Join(system, versionPlist):                                  versionText,
 		filepath.Join(system, coreWiFi):                                      "tahoe",
@@ -129,17 +162,25 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 		filepath.Join(c.current, "app.dmg"):                                  "the earlier App image",
 		filepath.Join(recipe, "inputs/golden_gate_userspace/userspace.json"): `{"unit": "u", "build": "26B131", "components": {"os": {"size": 1}}}`,
 		filepath.Join(recipe, "prespecialization-26B131.json"):               `{"cache_uuid": "` + strings.Repeat("AB", 16) + `", "overridden": [], "descriptor_slots_dropped": {"a": 2}, "blocked": {"apple_entries": 0}, "files": {}}`,
-		filepath.Join(recipe, "inputs/hao_runtime/embed/manifest.json"): `{"files": [{"path": "` + stubs + helper + `", "bound": [{"file": "` + stubs + `usr/libexec/Info.plist"}, {"uuid": "x"}]},
- {"path": "System/Applications/Other.app/Contents/MacOS/Other"}]}`,
-		filepath.Join(rebuild, "build/cache/config.json"):     spec,
-		filepath.Join(rebuild, "build/cache/inputs.json"):     inventory,
-		filepath.Join(rebuild, "build/cache/builder_row.pin"): "# the builder\n" + sum([]byte("builder")) + " store/builder.tar.gz\n",
-		filepath.Join(rebuild, "build/cache/catalog_row.pin"): sum([]byte("catalog")) + " store/catalog.bin\n",
-		filepath.Join(rebuild, "inputs/builder_row"):          "builder",
-		filepath.Join(rebuild, "inputs/catalog_row"):          "catalog",
-		filepath.Join(rebuild, "build/fold/providers.txt"):    "# reviewed\nR " + rootFile + "\nC usr/lib/libcompanion.dylib\nN usr/lib/libkept*\n",
-		filepath.Join(data, "private/var/db/hao/.keep"):       "",
-		filepath.Join(base, "driverkit/cache"):                "driverkit",
+		filepath.Join(recipe, "inputs/hao_runtime/embed/manifest.json"): fmt.Sprintf(`{"files": [{"path": "%s", "stub": "stubs/helper.stub", "source_sha256": %q,
+ "result_sha256": %q, "bound": [{"slot": -1, "file": "%susr/libexec/Info.plist", "sha256": %q}]},
+ {"path": "System/Applications/Other.app/Contents/MacOS/Other", "stub": "stubs/helper.stub"},
+ {"path": "System/Volumes/Preboot/Cryptexes/App/%s", "stub": "stubs/safari.stub", "source_sha256": %q, "result_sha256": %q}]}`,
+			stubs+helper, sum(c.guest), sum(c.result), stubs, sum([]byte("<plist/>")), safari, sum(c.app), sum(c.appResult)),
+		filepath.Join(recipe, "inputs/hao_runtime/embed/stubs/helper.stub"):     string(stub),
+		filepath.Join(recipe, "inputs/hao_runtime/embed/stubs/safari.stub"):     string(appStub),
+		filepath.Join(rebuild, "build/cache/config.json"):                       spec,
+		filepath.Join(rebuild, "build/cache/inputs.json"):                       inventory,
+		filepath.Join(rebuild, "build/cache/builder_row.pin"):                   "# the builder\n" + sum([]byte("builder")) + " store/builder.tar.gz\n",
+		filepath.Join(rebuild, "build/cache/catalog_row.pin"):                   sum([]byte("catalog")) + " store/catalog.bin\n",
+		filepath.Join(rebuild, "inputs/builder_row"):                            "builder",
+		filepath.Join(rebuild, "inputs/catalog_row"):                            "catalog",
+		filepath.Join(rebuild, "build/fold/providers.txt"):                      "# reviewed\nR " + rootFile + "\nC usr/lib/libcompanion.dylib\nN usr/lib/libkept*\n",
+		filepath.Join(data, "private/var/db/hao/.keep"):                         "",
+		filepath.Join(base, "driverkit/payload/driverkit-cache", cachefix.Stem): "driverkit",
+		filepath.Join(base, "driverkit/manifest.json"): fmt.Sprintf(`{"entries": [{"role": "driverkit-cache", "path": %q, "kind": "file", "uid": %d, "gid": %d,
+ "mode": "755", "flags": "0", "mtime_ns": null, "xattrs": {}, "sha256": %q}], "replacement_policy": "replace-maximal-declared-roots",
+ "required_driverkit_families": [%[1]q]}`, cachefix.Stem, os.Getuid(), os.Getgid(), sum([]byte("driverkit"))),
 	} {
 		put(t, path, body)
 	}
@@ -149,7 +190,7 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 		"usr/bin/tool":                        thin(0x100000c, 1),
 		"usr/bin/script":                      "#!/bin/sh\n",
 		"usr/lib/link":                        "->tool",
-		helper:                                "helper",
+		helper:                                string(c.guest),
 		"usr/libexec/Info.plist":              "<plist/>",
 	})
 	w.image(filepath.Join(payload, "rosetta.dmg"), map[string]string{
@@ -159,28 +200,7 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 		"usr/libexec/intel":           "only in RosettaOS",
 		".hidden":                     "not copied",
 	})
-	w.image(filepath.Join(payload, "app.dmg"), map[string]string{"Applications/Safari.app/Contents/MacOS/Safari": "safari"})
-	w.kit = func(argv []string) ([]byte, error) {
-		code := strings.Join(argv, " ")
-		switch {
-		case strings.Contains(code, "cryptex_stubs.entries"):
-			return []byte(answer + "2\n"), nil
-		case strings.Contains(code, "cryptex_stubs.embed"):
-			mount, name := argv[len(argv)-1], argv[len(argv)-2]
-			if name == "OS" { // the launcher goes into the program, as the payload's installer writes it
-				if read(t, filepath.Join(mount, "usr/libexec/Info.plist")) != "<plist/>" {
-					return nil, errors.New("the launcher's bound file is missing")
-				}
-				put(t, filepath.Join(mount, helper), "helper+launcher")
-			}
-			put(t, filepath.Join(mount, "launchers-"+name), "embedded")
-			return []byte(name + " cryptex: embedded 2 hao stubs (0 already)\n" + answer + `{"embedded": 2, "already": 0}` + "\n"), nil
-		case strings.Contains(code, "install-driverkit"):
-			put(t, filepath.Join(argv[len(argv)-1], driverKitDir, cachefix.Stem), "driverkit")
-			return nil, nil
-		}
-		return nil, errors.New("the test's kit does not know: " + code)
-	}
+	w.image(filepath.Join(payload, "app.dmg"), map[string]string{safari: string(c.app)})
 	c.family = map[string]string{
 		cachefix.Stem: string(c.main),
 		sidecar:       "guest metadata",
@@ -195,7 +215,7 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 	}
 	t.Cleanup(func() { root.Close() })
 	c.s = &Step{Tools: w.tools(), System: system, Preboot: preboot, PrebootRoot: root, PrebootDevice: "preboot-uuid", Data: data, DataDevice: "data-uuid",
-		Group: group, Recipe: recipe, DriverKit: filepath.Join(base, "driverkit"), DonorTool: "/kit/tahoe-donors/make", Temp: filepath.Join(base, "temp"),
+		Group: group, Recipe: recipe, DriverKit: filepath.Join(base, "driverkit"), Temp: filepath.Join(base, "temp"),
 		Target: cachefix.Target{Model: "MacBookPro9,2", Data: []byte(`{"model_gates": {"renamed": "NacBookPro9,2"}}`)},
 		now:    func() time.Time { return time.Unix(1_800_000_000, 0) }, euid: func() int { return 0 }, machine: "arm64",
 		private: func(context.Context, string) (string, error) { return "", nil },
@@ -215,7 +235,7 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 				return errors.New("the rebuild failed for the test")
 			}
 			// the builder's OS view is the working folder: the repaired family and the programs with their launchers
-			if read(t, filepath.Join(view, helper)) != "helper+launcher" || !bytes.Equal([]byte(read(t, filepath.Join(view, dyldDir, cachefix.Stem))), c.source) {
+			if read(t, filepath.Join(view, helper)) != string(c.result) || !bytes.Equal([]byte(read(t, filepath.Join(view, dyldDir, cachefix.Stem))), c.source) {
 				return errors.New("the rebuild's OS view lacks its files")
 			}
 			c.builds++
@@ -290,8 +310,7 @@ func TestOneImageWithRosettasRepairedCache(t *testing.T) {
 		dyldDir + "/" + cachefix.Stem:         string(c.source),
 		"usr/bin/script":                      "#!/bin/sh\n", // not a Mach-O: the cryptex's own stays
 		"usr/libexec/intel":                   "only in RosettaOS",
-		helper:                                "helper+launcher",
-		"launchers-OS":                        "embedded",
+		helper:                                string(c.result),
 		driverKitDir + "/" + cachefix.Stem:    "driverkit",
 	} {
 		if got := read(t, filepath.Join(osVolume, rel)); got != want {
@@ -311,7 +330,7 @@ func TestOneImageWithRosettasRepairedCache(t *testing.T) {
 		t.Error("the OS image is not sealed, or the clone is not the new OS image")
 	}
 	appVolume := w.volume(filepath.Join(c.current, "app.dmg"))
-	if read(t, filepath.Join(appVolume, "launchers-App")) != "embedded" || read(t, filepath.Join(appVolume, "Applications/Safari.app/Contents/MacOS/Safari")) != "safari" {
+	if read(t, filepath.Join(appVolume, safari)) != string(c.appResult) {
 		t.Error("the App image lacks its files")
 	}
 	if link, _ := os.Readlink(filepath.Join(c.s.Preboot, "Cryptexes/Rosetta/System/Library/dyld")); link != "../../../OS/System/Library/dyld" {
@@ -344,6 +363,12 @@ func TestOneImageWithRosettasRepairedCache(t *testing.T) {
 		string(pyjson.Dumps(o.Get("prespecialization"), -1, false)) != `{"overridden": 0, "descriptor_slots_dropped": 2, "blocked": {"apple_entries": 0}, "ignored_without_swift": [], "gone_null_slots": []}` {
 		t.Error("record:", got, string(pyjson.Dumps(o.Get("prespecialization"), -1, false)))
 	}
+	// one launcher in each cryptex, each said in the log as the recipe's Python printed it
+	stubs := func(o *pyjson.Object) string { return string(pyjson.Dumps(o.Get("hao_stubs"), -1, false)) }
+	if stubs(k) != `{"embedded": 1, "already": 0}` || stubs(k.Obj("app")) != `{"embedded": 1, "already": 0}` ||
+		count(w.log, "say OS cryptex: embedded 1 hao stubs (0 already)") != 1 || count(w.log, "say App cryptex: embedded 1 hao stubs (0 already)") != 1 {
+		t.Error("the launchers' record or log:", stubs(k), stubs(k.Obj("app")), strings.Join(w.log, "\n"))
+	}
 }
 
 func TestOneImageWithTheRebuiltCache(t *testing.T) {
@@ -370,7 +395,7 @@ func TestOneImageWithTheRebuiltCache(t *testing.T) {
 		dyldDir + "/" + cachefix.Stem:         string(c.main), // the rebuilt family, never RosettaOS's
 		dyldDir + "/" + sidecar:               "guest metadata",
 		dyldDir + "/dyld_shared_cache_arm64e": "arm",
-		helper:                                "helper+launcher",
+		helper:                                string(c.result),
 		"usr/libexec/intel":                   "only in RosettaOS",
 	} {
 		if got := read(t, filepath.Join(osVolume, rel)); got != want {
@@ -459,6 +484,30 @@ func TestStopsLeaveTheTarget(t *testing.T) {
 
 func must[T any](v T, _ error) T { return v }
 
+// A program that is not the one the payload's launcher was made for, or a DriverKit file that is not the donor's, stops
+// the step before anything is placed.
+func TestLaunchersAndDriverKitAreChecked(t *testing.T) {
+	for _, k := range []struct{ name, why, file, body string }{
+		{"a program of another build", "OS cryptex: 1 of 1 hao stubs not embedded: System/Volumes/Preboot/Cryptexes/OS/" + helper + " (source hash differs)", helper, "another"},
+		{"a DriverKit file of another donor", "donor file differs from manifest", "", "another"},
+	} {
+		t.Run(k.name, func(t *testing.T) {
+			w := newWorld(t)
+			c := newFixture(t, w, false)
+			if k.file != "" {
+				put(t, filepath.Join(w.volume(filepath.Join(c.s.Recipe, "inputs/golden_gate_userspace/os.dmg")), k.file), k.body)
+			} else {
+				put(t, filepath.Join(c.s.DriverKit, "payload/driverkit-cache", cachefix.Stem), k.body)
+			}
+			var stop *work.Stop
+			if err := c.run(); !errors.As(err, &stop) || !strings.Contains(stop.Why, k.why) {
+				t.Fatalf("got %v, want a stop with %q", err, k.why)
+			}
+			c.unchanged(t, k.name)
+		})
+	}
+}
+
 func TestRefusals(t *testing.T) {
 	check := func(name string, code int, text string, change func(c *fixture)) {
 		t.Run(name, func(t *testing.T) {
@@ -497,7 +546,7 @@ func TestRefusals(t *testing.T) {
 		os.WriteFile(filepath.Join(c.s.System, rootFile), []byte("r00t"), 0o644)
 	})
 	check("a program without the pinned launcher", 4, "cache source differs from the verified build: /"+helper, func(c *fixture) {
-		rewrite(c, "build/cache/inputs.json", sum([]byte("helper+launcher")), sum([]byte("helper")))
+		rewrite(c, "build/cache/inputs.json", sum(c.result), sum(c.guest))
 	})
 	check("a source path that leaves the view", 4, "invalid cache source inventory", func(c *fixture) { rewrite(c, "build/cache/inputs.json", `"/`+helper+`"`, `"/usr/../x"`) })
 	check("another System build", 5, "needs macOS build 26B131, found 26A428", func(c *fixture) {

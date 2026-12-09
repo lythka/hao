@@ -2119,6 +2119,67 @@
      "x86_64/hao-broken-worker"
     ]
    }
+  },
+  "shader-repair": {
+   "group": "workers",
+   "dir": "src/workers/shader-repair",
+   "arch": "arm64 and x86_64",
+   "note": "the worker the hao app runs to repair Golden Gate's Metal libraries for the HD 4000 compiler (rows hello_metallib_golden_gate and metallib_repairs_golden_gate, work/metallib), linked against the static LLVM 15.0.7 libraries of a metal-llvm build with CMake and Xcode; LICENSE.TXT is LLVM's",
+   "sources": [
+    "CMakeLists.txt",
+    "main.cpp",
+    "container.cpp",
+    "container.h",
+    "repair.cpp",
+    "repair.h",
+    "passes.h",
+    "half-vector.cpp",
+    "matrix.cpp",
+    "metadata.cpp",
+    "names.cpp",
+    "nulls.cpp",
+    "offsets.cpp",
+    "optimize.cpp",
+    "storage.cpp",
+    "textures.cpp",
+    "/src/worker/lib/hao_worker.h",
+    "/src/worker/lib/hao_worker.c"
+   ],
+   "outputs": [
+    "shader-repair",
+    "LICENSE.TXT"
+   ],
+   "rows": [
+    "shader_repair"
+   ],
+   "needs": {
+    "metal-llvm": "a src/build metal-llvm folder: its work/build holds the static LLVM 15.0.7 libraries and their CMake package (the metal_llvm row's artifact folder is one)"
+   },
+   "steps": [
+    [
+     "cmake",
+     "-S",
+     "{dir}",
+     "-B",
+     "{out}/work",
+     "-DCMAKE_BUILD_TYPE=MinSizeRel",
+     "-DBUILD_TESTING=OFF",
+     "-DLLVM_DIR={metal-llvm}/work/build/lib/cmake/llvm"
+    ],
+    [
+     "cmake",
+     "--build",
+     "{out}/work",
+     "--parallel",
+     "8"
+    ],
+    [
+     "cp",
+     "{out}/work/shader-repair",
+     "{out}/work/LICENSE.TXT",
+     "{out}"
+    ]
+   ]
   }
-}
+ }
 }
