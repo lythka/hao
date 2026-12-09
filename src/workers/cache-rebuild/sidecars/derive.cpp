@@ -238,6 +238,15 @@ std::pair<std::string, std::string> sidecars::derive(const std::string &main, un
   }
 }
 
+std::pair<std::string, std::string> sidecars::derive(const cache::Family &family, const llvm::json::Array &rules) {
+  cache::require(rules.size() == 2, "sidecar-exclusions");
+  try {
+    return buildSidecars(family, rules);
+  } catch (const intake::Stop &e) {
+    cache::refuse(e.reason, e.path.string());
+  }
+}
+
 namespace {
 int run() {
   std::string main = hao_req_string("family"),

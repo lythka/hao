@@ -192,6 +192,27 @@ struct Walk {
 };
 } // namespace
 
+std::vector<std::string>
+closureFiles(const cache::Family &family, const std::vector<std::string> &programs,
+             const std::function<cache::json::Value(const std::string &)> &facts) {
+  Object disk;
+  for (const auto &program : programs)
+    disk.set(program, facts(program));
+  for (;;) {
+    Walk walk{family, disk};
+    for (const auto &program : programs)
+      walk.program(program);
+    if (walk.pending.empty()) {
+      std::vector<std::string> order;
+      for (const auto &path : walk.order)
+        order.push_back(path.str());
+      return order;
+    }
+    for (const auto &path : walk.requests)
+      disk.set(path.str(), facts(path.str()));
+  }
+}
+
 std::map<std::string, std::string> programClosure(const fs::path &path,
                                                   const std::string &expected) {
   try {

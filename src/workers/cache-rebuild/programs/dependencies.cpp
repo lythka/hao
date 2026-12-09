@@ -21,6 +21,7 @@ std::string name(llvm::ArrayRef<uint8_t> b, uint32_t off) {
           "program-command-name");
   return std::string(first, last);
 }
+} // namespace
 json::Array dependencies(File &f) {
   selectIntelSlice(f);
   auto h =
@@ -74,7 +75,6 @@ json::Array dependencies(File &f) {
   out.push_back(std::move(rpaths));
   return out;
 }
-} // namespace
 std::map<std::string, std::string>
 programDependencies(const fs::path &manifest, const std::string &expected) {
   File f(manifest);

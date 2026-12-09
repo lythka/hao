@@ -10,10 +10,14 @@ switched on by name. `core/` is what every phase reads and writes through ([core
 | `source-audit` | `run_prepare.source_audit` | Included in `prepare` |
 | `prepare` | `run_prepare.prepare_producer` but for its report | `make --worker W --native-phases prepare` |
 | `emit` | `tools/build-cache.py --stage family` | `make --worker W --native-phases emit` (or `prepare,emit`) |
+| `loaders` | everything after the Swift conformance stage: `producer._loaders` and the end of `producer._build` | `make --worker W --native-phases ...,loaders --threads N` |
 
 The native `read-cache` phase validates the x86_64 cache family, opens the selected Mach-O providers, and records digests, installation names and provenance. The existing producer can consume its three manifests and continue with preparation. Its default intake is Python.
 
 ## Build
+
+`src/build cache-rebuild --with llvm=LLVM_OUT/work/build` builds the locked outputs (row `cache_rebuild_worker`):
+the universal executable and its three licence notices. By hand:
 
 Use the pinned dyld-1378 checkout, the universal static LLVM 15.0.7 package used by the shader worker, and the shared C worker library. This phase uses dyld's unmodified cache format header, LLVM Support for JSON, the system Mach-O headers, CommonCrypto and CoreFoundation. The CMake target copies the applicable license notices beside the ad-hoc signed universal executable.
 
@@ -149,3 +153,37 @@ once with its signature; the written files are then read back and checked.
 
 Unlike Python, which clones the original subcaches and edits them in place, the worker writes every file whole: a
 native family takes its full size on disk (about 7 GB for 26B131).
+
+## Loaders: from the conformance family to the finished family
+
+`loaders` takes the family the conformance stage wrote and writes the finished family into its output folder, which
+must be empty: the 34 cache files, `.atlas`, `.map`, `build.json`, `provider-provenance.json`, `retired-roots.txt`,
+`hao-cache-provider`, and, when `recipe` is given (developers: `make runtime-probes` reads them),
+`swift-recipe.json.gz` and `swift-runtime-recipe.json`. The result names every file with its size and sha256; the
+36 family files are read back once, independently, for it.
+
+```json
+{"operation":"loaders","family":"/work/conformance/family/dyld_shared_cache_x86_64","images":3961,"subcaches":33,
+ "layout":"/work/metadata/metadata-layout.json","source":"/views/os/System/Library/dyld/dyld_shared_cache_x86_64",
+ "source-images":3945,"source-subcaches":6,"capture":"/work/intake/capture-manifest.json",
+ "system":"/views/system","os":"/views/os","app":"/views/app","data":"/views/data",
+ "generator":"/inputs/shared_cache_generator","generator-sha256":"...","selection":"/work/selection.json",
+ "provenance":"/work/intake/run-provenance.json","runtime-recipe":"/work/metadata/swift/runtime/recipe.json",
+ "build":"26B131","threads":16,"out":"/work/family"}
+```
+
+Phases: `program-inputs` (programs), `cached-loaders` (bytes), `programs` (programs), `write-family` (bytes),
+`sidecars` (images), `recipes` (bytes, only with `recipe`), `verify` (bytes). In one call it does what the producer
+did in nine steps and six processes: Apple's program inventory and the programs this System retires; the closure of
+the others through the views (each program's load commands read once); the cached loader set from the pinned
+generator, with the same-UUID override bits cleared; the ObjC header links to the cached loaders; the program sets,
+the generator started in `threads / 4` slices of the program list (each forks four serializers; a set does not depend
+on the slice); the pool and its trie; the metadata subcache and the main file written and signed once each, the other
+32 files cloned; the atlas and map; the files beside the family. The cached-family the program sets are serialized
+against is written to a scratch folder below the output and removed. A stop kills the generators' process groups and
+removes everything the operation made.
+
+Left out on purpose, because the release's pins of all 36 files decide them: Python's readback report
+(`optimizations.json`), the interpose-section scan, the guest region's parse (the provider header is still checked),
+the calibration of the atlas and map against the source family's (the two exclusion rules are taken from it), and
+the re-hash of every program and of the conformance family between steps.

@@ -6,6 +6,8 @@
 namespace sidecars {
 std::pair<std::string, std::string> derive(const std::string &main, unsigned images, unsigned subcaches,
                                            const std::string &exclusions);
+// The same for a family already open, with the two exclusion rules in memory.
+std::pair<std::string, std::string> derive(const cache::Family &family, const llvm::json::Array &rules);
 llvm::json::Object imageRecord(const cache::Family &,
                                const cache::ImageEntry &);
 }

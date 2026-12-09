@@ -1,0 +1,3 @@
+# src/build cache-rebuild (compilers.py's default: Xcode 27.2's clang and SDK; LLVM 15.0.7 Support from the work tree
+# src/build metal-llvm leaves): the shared-cache rebuild worker, universal, ad-hoc signed, with its licence notices.
+402accae7f0180f27ba194f9978f667187b5c16f7c032cf0b666ce549b228c2a store/artifacts/cache-rebuild-20261209-114c85240bbb/cache-rebuild

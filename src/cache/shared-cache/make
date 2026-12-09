@@ -177,7 +177,7 @@ def main():
                        prebuilt_loaders=not args.no_prebuilt_loaders,guest_catalogs=args.swift_guest_catalog, workers=workers)
     if workers:
         (args.work/'build/native-selection.json').rename(args.work/'native-selection.json')
-    if 'verify' in workers:
+    if 'verify' in workers or 'loaders' in workers:
         (args.work/'build/verified-family.json').rename(args.work/'verified-family.json')
     if not args.keep_work:
         disk_guard.remove_intermediates(args.work)

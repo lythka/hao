@@ -4,7 +4,7 @@ from pathlib import Path
 
 PHASES = ('read-cache', 'prepare', 'emit', 'metadata', 'tables', 'bootstrap', 'package',
           'swift-conformance', 'program-inputs', 'loader-serializer', 'headers',
-          'sidecars', 'write-family', 'verify')
+          'sidecars', 'write-family', 'verify', 'loaders')
 
 
 def workers_for(worker, phases):

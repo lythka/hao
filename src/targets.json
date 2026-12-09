@@ -2180,6 +2180,51 @@
      "{out}"
     ]
    ]
+  },
+  "cache-rebuild": {
+   "group": "workers",
+   "dir": "src/workers/cache-rebuild",
+   "arch": "arm64 and x86_64",
+   "note": "the shared-cache rebuild worker (C++; dyld-1378's cache format, LLVM 15.0.7 Support), with its licence notices; the pinned generator and table writers stay programs of their own that it starts",
+   "sources": [
+    "CMakeLists.txt",
+    "target.py",
+    "core",
+    "emit",
+    "loaders",
+    "metadata",
+    "prepare",
+    "programs",
+    "sidecars",
+    "tables",
+    "audit.cpp",
+    "files.cpp",
+    "inputs.cpp",
+    "intake.h",
+    "main.cpp",
+    "package_objc.cpp",
+    "table_check.cpp",
+    "worker.cpp",
+    "worker.h",
+    "/src/worker/lib/hao_worker.h",
+    "/src/worker/lib/hao_worker.c",
+    "/src/cache/shared-cache/licenses/dyld-APSL-NOTICE.txt",
+    "/third_party/dyld.sparse",
+    "/src/host-tools/llvm-toolchain/compilers.py"
+   ],
+   "outputs": [
+    "cache-rebuild",
+    "LLVM-LICENSE.TXT",
+    "dyld-APPLE_LICENSE",
+    "dyld-APSL-NOTICE.txt"
+   ],
+   "rows": [
+    "cache_rebuild_worker"
+   ],
+   "needs": {
+    "llvm": "the LLVM 15.0.7 build tree src/build metal-llvm leaves in its work folder (work/build)"
+   },
+   "function": "src/workers/cache-rebuild/target.py:target"
   }
  }
 }
