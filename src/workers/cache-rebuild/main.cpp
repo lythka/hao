@@ -93,19 +93,29 @@ int main() {
     return HAO_EXIT_STOP;
   std::string operation = hao_req_string_or("operation", "read-cache");
   if (operation != "read-cache" && operation != "source-audit" &&
-      operation != "objc-package" && operation != "objc-names")
+      operation != "objc-package" && operation != "objc-names" &&
+      operation != "objc-table-check" && operation != "objc-headers")
     return hao_stop("bad-request", "field", "operation", "problem", "unknown",
                     nullptr);
+  const bool tableCheck = operation == "objc-table-check";
+  const bool headerRows = operation == "objc-headers";
+  fs::path fixture, table, rows, poolRoot;
   bool audit = operation == "source-audit";
   const bool namePools = operation == "objc-names";
   const bool packaging = operation == "objc-package";
   fs::path tables, headers, names, provider, allocation, missing, methods;
   Request r;
   std::string capture, captureSha;
-  if (namePools) {
+  if (headerRows) {
+    rows = hao_req_string("input");
+  } else if (tableCheck) {
+    fixture = hao_req_string("fixture");
+    table = hao_req_string("table");
+  } else if (namePools) {
     allocation = hao_req_string("allocation");
     missing = hao_req_string("missing");
     methods = hao_req_string("methods");
+    poolRoot = hao_req_string_or("pool-root", ".");
   } else if (packaging) {
     tables = hao_req_string("tables");
     headers = hao_req_string("headers");
@@ -126,28 +136,32 @@ int main() {
   auto threads = hao_req_int_or("threads", 2);
   if (!hao_req_check())
     return HAO_EXIT_STOP;
-  if (threads < 1 || threads > 8)
+  if (threads < 1 || threads > (operation == "read-cache" ? 8 : 16))
     return hao_stop("bad-request", "field", "threads", "problem", "range",
                     nullptr);
   if (r.identity.empty() != r.identitySha.empty())
     return hao_stop("bad-request", "field", "pristine-identity", "problem",
                     "missing-pair", nullptr);
   r.threads = threads;
-  hao_phase_t phase = {namePools   ? "metadata"
-                       : packaging ? "package"
-                       : audit     ? "prepare"
-                                   : "read-cache",
+  hao_phase_t phase = {headerRows   ? "objc-headers"
+                       : tableCheck ? "tables"
+                       : namePools  ? "metadata"
+                       : packaging  ? "package"
+                       : audit      ? "prepare"
+                                    : "read-cache",
                        audit ? "files" : "bytes", HAO_UNKNOWN, 1};
   hao_plan(&phase, 1);
   hao_phase(phase.id);
   try {
     r.executable = executable();
     auto documents =
-        namePools   ? canonicalNames(allocation, missing, methods, hao_out())
-        : packaging ? packageObjC(tables, headers, names, provider, allocation,
-                                  r.executable)
-        : audit     ? auditSources(capture, captureSha)
-                    : readInputs(r);
+        headerRows   ? objcHeaders(rows)
+        : tableCheck ? checkObjCTable(fixture, table)
+        : namePools  ? canonicalNames(allocation, missing, methods, poolRoot)
+        : packaging  ? packageObjC(tables, headers, names, provider, allocation,
+                                   r.executable)
+        : audit      ? auditSources(capture, captureSha)
+                     : readInputs(r);
     Outputs out;
     out.write(documents);
     hao_count("manifests", documents.size());

@@ -282,6 +282,8 @@ canonicalNames(const fs::path &allocationPath, const fs::path &missingPath,
   auto sorted = [](const Value &arrayValue) {
     std::set<std::string> strings;
     for (auto &v : array(arrayValue)) {
+      if (!(strings.size() % 65536))
+        running();
       auto text = v.getAsString();
       require(text && !text->empty() && !text->contains('\0') &&
                   strings.insert(text->str()).second,
@@ -330,5 +332,53 @@ canonicalNames(const fs::path &allocationPath, const fs::path &missingPath,
       "method-offsets.json",
       llvm::formatv("{0:2}\n", Value(std::move(methodAddresses))).str());
   return files;
+}
+std::map<std::string, std::string> objcHeaders(const fs::path &input) {
+  auto doc = document(input);
+  const auto &rows = array(value(doc.obj(), "rows"));
+  auto bootstrap = doc.obj().getBoolean("bootstrap");
+  require(bootstrap && !rows.empty() && rows.size() < 65536,
+          "objc-header-rows");
+  const auto &addresses = child(doc.obj(), "addresses");
+  auto ro = num(addresses, "ro"), rw = num(addresses, "rw"),
+       info = num(addresses, "imageinfo");
+  for (auto start : {ro, rw, info})
+    require(start > 0 && start % 8 == 0, "objc-header-alignment");
+  require(ro <= INT64_MAX - (8 + 24 * int64_t(rows.size())) &&
+              info <= INT64_MAX - 8 * int64_t(rows.size()),
+          "objc-header-range");
+  auto append = [](std::string &target, uint64_t value, unsigned bytes) {
+    while (bytes--) {
+      target.push_back(static_cast<char>(value & 255));
+      value >>= 8;
+    }
+  };
+  std::string header, writable, infos;
+  append(header, rows.size(), 4);
+  append(header, 24, 4);
+  append(writable, rows.size(), 4);
+  append(writable, 8, 4);
+  writable.resize(8 + 8 * rows.size());
+  int64_t prev = 0;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    const auto &row = dict(rows[i]);
+    auto mh = num(row, "mh"), pbl = num(row, "pbl"),
+         version = num(row, "version"), flags = num(row, "flags");
+    require(mh > prev && (*bootstrap ? pbl == 0 : pbl > 0),
+            "objc-header-identity");
+    require(version == 0 && flags <= UINT32_MAX && (flags & 8),
+            "objc-header-imageinfo");
+    auto field = ro + 8 + 24 * static_cast<int64_t>(i);
+    require(*bootstrap || pbl != field + 16, "objc-header-loader-alias");
+    append(header, mh - field, 8);
+    append(header, info + 8 * static_cast<int64_t>(i) - (field + 8), 8);
+    append(header, *bootstrap ? 0 : pbl - (field + 16), 8);
+    append(infos, version, 4);
+    append(infos, flags, 4);
+    prev = mh;
+  }
+  return {{"ro.bin", std::move(header)},
+          {"rw.bin", std::move(writable)},
+          {"imageinfo.bin", std::move(infos)}};
 }
 } // namespace intake

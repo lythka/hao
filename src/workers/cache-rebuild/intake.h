@@ -62,4 +62,7 @@ std::map<std::string, std::string> canonicalNames(const fs::path &allocation,
                                                   const fs::path &missing,
                                                   const fs::path &methods,
                                                   const fs::path &out);
+std::map<std::string, std::string> checkObjCTable(const fs::path &fixture,
+                                                  const fs::path &table);
+std::map<std::string, std::string> objcHeaders(const fs::path &input);
 } // namespace intake

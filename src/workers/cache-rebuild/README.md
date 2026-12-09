@@ -49,3 +49,12 @@ The package operation takes the tables, headers, and name-pool directories plus
 the provider recipe and allocation file. It checks hashes, allocation bounds,
 image ordering, and overlaps before publishing the global Objective-C recipe.
 The recipe records the worker executable's digest as its source identity.
+
+
+With the same option, `tables` compares each emitted Apple lookup-table bucket
+with the logical OTW1 writer input. It checks the canonical name address,
+check byte, ordered class/protocol owner records, duplicate ranges, and unused
+buckets. The Apple perfect-hash writer also performs lookups. The `bootstrap`
+and final `headers` stages pass their decoded image rows to the worker to emit
+read-only headers, writable headers and optimized image-info bytes. The Python
+reader independently decodes each emitted header set before recording it.

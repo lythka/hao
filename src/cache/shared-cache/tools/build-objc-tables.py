@@ -73,23 +73,32 @@ def writer(out):
     return m.build(out/'writer')
 
 
-def emit_table(binary,out,name,entries,kind,base,address,reserve,order=None):
+def emit_table(binary,out,name,entries,kind,base,address,reserve,order=None,worker=None):
     fixture=writer_fixture(entries,kind,base,address,reserve,order)
     input_path=out/(name+'.input');output_path=out/(name+'.bin')
     input_path.write_bytes(fixture)
     command=[str(binary),str(input_path),str(output_path)]
     p=subprocess.run(command,capture_output=True,text=True)
     require(p.returncode==0,'Apple writer refused: '+p.stderr)
-    data=output_path.read_bytes();keymap={e.address:e.name for e in entries}
-    def read(a,n):
-        require(address<=a and a+n<=address+len(data),'emitted table read outside blob')
-        return data[a-address:a-address+n]
-    parsed=read_table(read,keymap.__getitem__,address,kind,base)
-    expected={e.name:(e.address,e.objects) for e in entries}
-    actual={e.name:(e.address,e.objects) for e in parsed.entries}
-    require(expected==actual,'independent ObjC table roundtrip differs')
-    return dict(file=output_path.name,address=hex(address),bytes=len(data),sha256=sha(output_path),
-                input_sha256=sha(input_path),source_lookup=json.loads(p.stdout),
+    data=output_path.read_bytes()
+    input_hash=hashlib.sha256(fixture).hexdigest()
+    output_hash=hashlib.sha256(data).hexdigest()
+    if worker:
+        from dyld_rebuild.native_intake import check_native_table
+        result=check_native_table(worker,input_path,output_path)
+        require(result==dict(input_sha256=input_hash,sha256=output_hash,names=len(entries),
+                             values=sum(len(e.objects) for e in entries)),'native table verification differs')
+    else:
+        keymap={e.address:e.name for e in entries}
+        def read(a,n):
+            require(address<=a and a+n<=address+len(data),'emitted table read outside blob')
+            return data[a-address:a-address+n]
+        parsed=read_table(read,keymap.__getitem__,address,kind,base)
+        expected={e.name:(e.address,e.objects) for e in entries}
+        actual={e.name:(e.address,e.objects) for e in parsed.entries}
+        require(expected==actual,'independent ObjC table roundtrip differs')
+    return dict(file=output_path.name,address=hex(address),bytes=len(data),sha256=output_hash,
+                input_sha256=input_hash,source_lookup=json.loads(p.stdout),
                 independent_roundtrip=True,command=command),data
 
 
@@ -181,7 +190,7 @@ def tables(args):
                 # Replaced images without ObjC (26B131: libsystem_kernel/platform/pthread) own no table objects.
                 entries,object_order=rewrite_objects(table,order,final_order,replacement&set(order),additions)
             a=allocation[kind]
-            record,data=emit_table(binary,out,kind,entries,kind,base,number(a['address']),number(a['reserve']),object_order)
+            record,data=emit_table(binary,out,kind,entries,kind,base,number(a['address']),number(a['reserve']),object_order,worker=getattr(args,'objc_worker',None))
             record['original_bytes']=len(table.data);record['names']=len(entries);record['values']=sum(len(e.objects) for e in entries)
             results[kind]=record
         from dyld_rebuild.swift_refs import image_index_map
@@ -251,7 +260,11 @@ def headers(args):
         require(set(final_order)<=infos.keys() and set(final_order)<=pbl.keys(),'missing final imageinfo/PBL identity')
         rows=[(mh,infos[p],number(pbl[p])) for mh,p,_ in identities]
         addresses={k:number(allocation[k]['address']) for k in ('ro','rw','imageinfo')}
-        blobs=emit_header_info(rows,addresses['ro'],addresses['rw'],addresses['imageinfo'],bootstrap_only=bootstrap_only)
+        if getattr(args,'objc_worker',None):
+            from dyld_rebuild.native_intake import native_headers
+            blobs=native_headers(args.objc_worker,rows,addresses,bootstrap_only,out)
+        else:
+            blobs=emit_header_info(rows,addresses['ro'],addresses['rw'],addresses['imageinfo'],bootstrap_only=bootstrap_only)
         outputs={}
         for kind,data in blobs.items():
             require(len(data)<=number(allocation[kind]['reserve']),'header allocation too small')
@@ -317,6 +330,7 @@ def main():
         if mode!='oracle':
             p.add_argument('--subcache-count',type=int,required=True);p.add_argument('--candidate',type=Path,required=True);p.add_argument('--metadata-plan',type=Path,required=True)
             p.add_argument('--allocation',type=Path,required=True)
+        if mode in ('tables','headers','bootstrap'):p.add_argument('--objc-worker',type=Path)
         if mode=='headers':
             p.add_argument('--pbl-addresses',type=Path,required=True);p.add_argument('--cached-pbl',type=Path,required=True)
     args=ap.parse_args()

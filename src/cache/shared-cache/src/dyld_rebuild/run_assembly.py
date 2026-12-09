@@ -75,8 +75,10 @@ def prepare_global_objc(preparation_report, metadata_report, structural_manifest
     explicit=['--source-manifest',source['path'],'--source-manifest-sha256',source['sha256']]
     common=['--candidate',main,'--subcache-count',str(files-1),'--metadata-plan',tables_input['path'],
             '--allocation',allocation['path'],*explicit]
-    _run(out,'tables','tools/build-objc-tables.py','tables',*common,'--output-dir',tables)
-    _run(out,'bootstrap','tools/build-objc-tables.py','bootstrap',*common,'--output-dir',bootstrap)
+    _run(out,'tables','tools/build-objc-tables.py','tables',*common,'--output-dir',tables,
+         *(['--objc-worker',objc_worker] if objc_worker else []))
+    _run(out,'bootstrap','tools/build-objc-tables.py','bootstrap',*common,'--output-dir',bootstrap,
+         *(['--objc-worker',objc_worker] if objc_worker else []))
     names = Path(metadata['outputs']['canonical-additions/names.json']['path']).parent
     if objc_worker is None:
         _run(out,'package','tools/package-objc-recipe.py','--tables',tables,'--headers',bootstrap,

@@ -63,7 +63,7 @@ class IntakeTests(unittest.TestCase):
     def run_worker(self, **options):
         req = dict(os=str(self.os), system=str(self.system), out=str(self.out),
                    build='26B131', selection=str(self.selection))
-        if options.get('operation') in ('source-audit', 'objc-names', 'objc-package'):
+        if options.get('operation') in ('source-audit', 'objc-names', 'objc-package', 'objc-headers', 'objc-table-check'):
             req = {'out': str(self.out)}
         req.update(options)
         with subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" >&2', 'worker', WORKER],
@@ -140,6 +140,39 @@ class IntakeTests(unittest.TestCase):
                                         provider=str(self.root/'provider'), allocation=str(self.root/'layout'))
         self.assertEqual((code, terminal['stop']['facts']['reason']), (1, 'objc-package-allocation'))
         self.assertFalse(list(self.out.iterdir()))
+
+    def test_objc_table_key_and_empty_buckets(self):
+        fixture = self.root / 'selector.input'
+        fixture.write_bytes(struct.pack('<4sIIIQQQQII', b'OTW1', 1, 1, 0, 0x1100, 0x1000, 0x800, 8192, 0, 1) + b'a\0')
+        table = self.root / 'selector.bin'
+        data = bytearray(1056 + 1 + 2 + 8)
+        struct.pack_into('<5I', data, 0, 0, 2, 1, 63, 0)
+        data[1057] = 33
+        struct.pack_into('<i', data, 1059, 0x100)
+        table.write_bytes(data)
+        args = dict(operation='objc-table-check', fixture=str(fixture), table=str(table))
+        code, terminal = self.run_worker(**args)
+        self.assertEqual(code, 0, terminal)
+        receipt = self.out / 'table-check.json'
+        self.assertEqual(json.loads(receipt.read_bytes())['sha256'], hashlib.sha256(data).hexdigest())
+        receipt.unlink()
+        data[1058] = 33
+        table.write_bytes(data)
+        self.assertEqual(self.run_worker(**args)[1]['stop']['facts']['reason'], 'objc-table-empty-bucket')
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_objc_header_requires_distinct_final_loader(self):
+        path = self.root / 'rows.json'
+        row = dict(mh=0x800, pbl=0x1018, version=0, flags=8)
+        record = dict(bootstrap=False, addresses=dict(ro=0x1000,rw=0x1100,imageinfo=0x2000), rows=[row])
+        path.write_text(json.dumps(record))
+        args = dict(operation='objc-headers', input=str(path))
+        self.assertEqual(self.run_worker(**args)[1]['stop']['facts']['reason'], 'objc-header-loader-alias')
+        row['pbl'] = 0x200
+        path.write_text(json.dumps(record))
+        self.assertEqual(self.run_worker(**args)[0], 0)
+        self.assertEqual((self.out/'ro.bin').read_bytes(), struct.pack('<II3q', 1,24,0x800-0x1008,0x2000-0x1010,0x200-0x1018))
+        self.assertEqual((self.out/'imageinfo.bin').read_bytes(), struct.pack('<II',0,8))
 
     def test_native_pins_and_distinct_views(self):
         code, event = self.run_worker()

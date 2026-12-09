@@ -162,7 +162,7 @@ def serialize(helper, manifest, collection, directory, *, programs=False, cached
                  retired_programs=retired, program_trie_entries=entries))
 
 
-def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work):
+def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work, objc_worker=None):
     """Cached and program prebuilt loaders (dyld-1378 serializer); returns the final program-input collection."""
     views = FilesystemViews(system=system, os_root=os_root, app=app, data=data, program_files=program_files)
     collection = collect_program_inputs(intake['capture-manifest.json']['path'], assembly['path'],
@@ -187,7 +187,7 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
          '--subcache-count', files - 1, '--metadata-plan', md['outputs']['provider-objc/tables-input.json']['path'],
          '--allocation', allocation['path'], '--pbl-addresses', addresses, '--cached-pbl', blob,
          '--output-dir', work / 'headers', '--source-manifest', source['path'],
-         '--source-manifest-sha256', source['sha256'])
+         '--source-manifest-sha256', source['sha256'], *(['--objc-worker', objc_worker] if objc_worker else []))
     _run(work, 'cached-finalize', 'tools/finalize-cached-loaders.py', '--bootstrap-manifest', assembly['path'],
          '--header-report', work / 'headers/report.json', '--pbl-report', cached['path'], '--output', work / 'cached-family')
     cached_manifest = work / 'cached-family/build-report.json'
@@ -238,7 +238,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     layout = read(allocation)
     source = intake['capture-manifest.json']
     if prebuilt_loaders:
-        final_collection = _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work)
+        final_collection = _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work, objc_worker)
     else:
         # fold-in v1 (pm 2026-11-14): no loader sets. Nothing from the source cache's sets is carried; dyld uses
         # JIT loaders. The program-file views are not needed.

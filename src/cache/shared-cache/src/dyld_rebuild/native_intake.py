@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import struct
 import shutil
 import subprocess
 
@@ -48,12 +49,39 @@ def native_names(worker, allocation, missing, methods, out):
         method_file = Path(scratch) / 'method-types.json'
         method_file.write_text(json.dumps(methods))
         req = dict(operation='objc-names', allocation=str(allocation), missing=str(missing),
-                   methods=str(method_file), out=str(out))
+                   methods=str(method_file), out=str(out), **{'pool-root': str(out.resolve())})
         _invoke(worker, out, req, {'selectors.bin','classes.bin','protocols.bin','names.json','method-offsets.json'})
         offsets = out / 'method-offsets.json'
         values = json.loads(offsets.read_bytes())
         offsets.unlink()
         return json.loads((out / 'names.json').read_bytes()), values
+
+
+def check_native_table(worker, fixture, table):
+    """Compare each emitted Apple lookup-table entry with its logical writer input."""
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=table.parent) as scratch:
+        out = Path(scratch) / 'check'
+        req = dict(operation='objc-table-check', fixture=str(fixture.resolve()), table=str(table.resolve()), out=str(out))
+        _invoke(worker, out, req, {'table-check.json'})
+        return json.loads((out/'table-check.json').read_bytes())
+
+
+def native_headers(worker, rows, addresses, bootstrap, work):
+    """Emit relative header fields from the checked MH order and optimized image-info bytes."""
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=work) as scratch:
+        out = Path(scratch) / 'headers'
+        source = Path(scratch) / 'rows.json'
+        records = []
+        for mh, info, pbl in rows:
+            version, flags = struct.unpack('<II', info)
+            records.append(dict(mh=mh, pbl=pbl, version=version, flags=flags))
+        source.write_text(json.dumps(dict(bootstrap=bootstrap, addresses=addresses, rows=records)))
+        request = dict(operation='objc-headers', input=str(source.resolve()), out=str(out))
+        kinds = ('ro', 'rw', 'imageinfo')
+        _invoke(worker, out, request, {k+'.bin' for k in kinds})
+        return {k: (out/(k+'.bin')).read_bytes() for k in kinds}
 
 
 def _invoke(worker, out, request, expected):
