@@ -72,3 +72,17 @@ func TestKitStageChoosesReleaseImplementation(t *testing.T) {
 		})
 	}
 }
+
+// A distributed source tree can omit source-only files used when the release
+// was cut. The kit must retain that release's authenticated recipe identity.
+func TestNativeKitUsesReleaseRecipeDigest(t *testing.T) {
+	digest := engine.Ref(strings.Repeat("0123456789abcdef", 4))
+	j := job{Order: &Order{Hao: Hao{Edits: noKitEdits{}}, Release: &engine.Release{
+		Assets:  []engine.Asset{{Row: "efi_record"}},
+		Recipes: map[string]engine.Ref{"hao-command": digest},
+	}}}
+	config, ok := j.goKit()
+	if !ok || config.Digests["hao-command"] != string(digest) {
+		t.Fatalf("release recipe digest missing from native staging: %v", config.Digests)
+	}
+}
