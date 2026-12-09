@@ -1,5 +1,6 @@
 #include "hao_worker.h"
 #include "intake.h"
+#include "metadata/swift_rows.h"
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -92,13 +93,15 @@ int main() {
   if (!hao_begin("cache-rebuild", "1"))
     return HAO_EXIT_STOP;
   std::string operation = hao_req_string_or("operation", "read-cache");
-  if (operation != "read-cache" && operation != "source-audit")
+  if (operation != "read-cache" && operation != "source-audit" &&
+      operation != "swift-conformance-rows")
     return hao_stop("bad-request", "field", "operation", "problem", "unknown",
                     nullptr);
   bool audit = operation == "source-audit";
+  bool swift = operation == "swift-conformance-rows";
   Request r;
   std::string capture, captureSha;
-  if (audit) {
+  if (audit || swift) {
     capture = hao_req_string("capture");
     captureSha = hao_req_string("capture-sha256");
   } else {
@@ -119,13 +122,20 @@ int main() {
     return hao_stop("bad-request", "field", "pristine-identity", "problem",
                     "missing-pair", nullptr);
   r.threads = threads;
-  hao_phase_t phase = {audit ? "prepare" : "read-cache",
-                       audit ? "files" : "bytes", HAO_UNKNOWN, 1};
+  hao_phase_t phase = {swift   ? "swift-conformance"
+                       : audit ? "prepare"
+                               : "read-cache",
+                       swift   ? "rows"
+                       : audit ? "files"
+                               : "bytes",
+                       HAO_UNKNOWN, 1};
   hao_plan(&phase, 1);
   hao_phase(phase.id);
   try {
     r.executable = executable();
-    auto documents = audit ? auditSources(capture, captureSha) : readInputs(r);
+    auto documents = swift   ? swiftRows(capture, captureSha)
+                     : audit ? auditSources(capture, captureSha)
+                             : readInputs(r);
     Outputs out;
     out.write(documents);
     hao_count("manifests", documents.size());
