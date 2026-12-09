@@ -4,11 +4,14 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 )
 
 func sourceKitForTest(t *testing.T, j *job) {
@@ -112,5 +116,55 @@ func TestNativeKitUsesReleaseRecipeDigest(t *testing.T) {
 	config, ok := j.goKit()
 	if !ok || config.Digests["hao-command"] != string(digest) {
 		t.Fatalf("release recipe digest missing from native staging: %v", config.Digests)
+	}
+}
+
+type stopBeforeDisk struct {
+	work.Privileged
+	reached bool
+}
+
+func (s *stopBeforeDisk) Erase(context.Context, work.Target, int) (work.Volumes, error) {
+	s.reached = true
+	return work.Volumes{}, errors.New("all loose files were verified")
+}
+
+func TestMakePlansLooseAssetsBeforeTheDrive(t *testing.T) {
+	dir := t.TempDir()
+	source := []byte("fixture")
+	digest := fmt.Sprintf("%x", sha256.Sum256(source))
+	cache := filepath.Join(dir, "cache")
+	p := fetch.Path(cache, digest)
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, source, 0644); err != nil {
+		t.Fatal(err)
+	}
+	item := func(name, row string) map[string]any {
+		return map[string]any{"name": name, "file": name, "row": row, "size": len(source), "sha256": digest, "url": "https://example.invalid/" + name}
+	}
+	row := map[string]string{"arm64": "python_arm64", "amd64": "python_x86_64"}[runtime.GOARCH]
+	data, err := json.Marshal(map[string]any{"downloads": []any{item("python", row)}, "assets": []any{item("efi.json", "efi_record"), item("COPYING", "efi_record_license")}, "bootstrap": map[string]any{"kit": item("source.tgz", "hao_builder_kit")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var release engine.Release
+	if err := json.Unmarshal(data, &release); err != nil {
+		t.Fatal(err)
+	}
+	set, err := fetch.Read(data, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock := &stopBeforeDisk{}
+	o := Order{Hao: Hao{Top: dir, Fetch: fetch.Options{Cache: cache, Strict: true}}, Release: &release, set: set,
+		admin: func(*work.Run, string, root.Files) (work.Privileged, error) { return mock, nil }}
+	task := work.Begin(t.Context(), o.Plan(), o.Make(work.Target{}))
+	for range task.Events() {
+	}
+	err = task.Wait()
+	if !mock.reached || err == nil || !strings.Contains(err.Error(), "all loose files were verified") {
+		t.Fatalf("did not reach the stub after verification: %v", err)
 	}
 }

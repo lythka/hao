@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"golang.org/x/sys/unix"
 
@@ -119,7 +120,32 @@ func (o *Order) Model() string { return o.record.Model }
 func (o *Order) Unproven() []string { return o.record.Unproven }
 
 // Plan is the job's plan.
-func (o *Order) Plan() work.Plan { return work.InstallerPlan(o.Release, o.Data, o.Fetch.Given == "") }
+func (o *Order) Plan() work.Plan {
+	r := *o.Release
+	// Every standalone release asset is fetched as an individual get step.
+	// A bundled member has no separate download step.
+	if o.set != nil {
+		rows := map[string]string{}
+		for _, asset := range r.Assets {
+			rows[asset.File] = asset.Row
+		}
+		if o.set.SourceKit != nil {
+			rows[o.set.SourceKit.Name] = "hao_builder_kit"
+		}
+		seen := map[string]bool{}
+		for _, download := range r.Downloads {
+			seen[download.Name] = true
+		}
+		r.Downloads = slices.Clone(r.Downloads)
+		for _, f := range o.set.Files {
+			if seen[f.Name] {
+				continue
+			}
+			r.Downloads = append(r.Downloads, engine.Download{Row: rows[f.Name], Name: f.Name, URL: f.URLs[0], Size: f.Size, SHA256: f.SHA256})
+		}
+	}
+	return work.InstallerPlan(&r, o.Data, o.Fetch.Given == "")
+}
 
 // Missing is what has to be downloaded yet.
 func (o *Order) Missing() (files int, bytes int64) {
