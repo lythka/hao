@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
@@ -143,7 +144,7 @@ func (m *maker) prepare(p, real string) (pr *prepared, skip string, err error) {
 	if err := pagezeroCheck(arm); err != nil {
 		return nil, "", err
 	}
-	mo, err := fillSkeleton(m.skeletons, sections, sha(data))
+	mo, err := fillSkeleton(m.skeletons, sections, work.SHA256(data))
 	if err != nil {
 		return nil, "", err
 	}
@@ -227,7 +228,7 @@ func (m *maker) prepare(p, real string) (pr *prepared, skip string, err error) {
 			out.reqs[slot] = reqs
 			continue
 		}
-		dp := pin{codesig.ConstraintSlots[slot], fmt.Sprintf("%x", sig.CDHash), sha(have[slot])}
+		dp := pin{codesig.ConstraintSlots[slot], fmt.Sprintf("%x", sig.CDHash), work.SHA256(have[slot])}
 		out.dropped = append(out.dropped, dp)
 		if !mayDrop[dp] {
 			refused = append(refused, dp.slot)
@@ -338,7 +339,7 @@ func (pr *prepared) sign(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	pr.source, pr.result = sha(pr.data), sha(merged)
+	pr.source, pr.result = work.SHA256(pr.data), work.SHA256(merged)
 	pr.data, pr.arm, pr.unsigned = nil, nil, nil // the program is not needed again: 963 of them are not kept
 	return signed, nil
 }
@@ -381,14 +382,14 @@ func (pr *prepared) entry(stub []byte, x *libraries, tree *Root, root string) (*
 		return nil, err
 	}
 	e := pyjson.New().Set("path", rel).Set("identifier", pr.ident).Set("stub", "stubs/"+stubName(rel)).
-		Set("stub_sha256", sha(stub)).Set("source_sha256", pr.source).Set("result_sha256", pr.result).
+		Set("stub_sha256", work.SHA256(stub)).Set("source_sha256", pr.source).Set("result_sha256", pr.result).
 		Set("entitlements", keys)
 	bounds := []any{}
 	for _, b := range pr.bound {
 		if b.source == "" {
 			continue
 		}
-		o := pyjson.New().Set("slot", -int(b.slot)).Set("sha256", sha(b.data))
+		o := pyjson.New().Set("slot", -int(b.slot)).Set("sha256", work.SHA256(b.data))
 		if b.source == infoSection {
 			o.Set("section", b.source)
 		} else {
@@ -419,4 +420,4 @@ func (pr *prepared) entry(stub []byte, x *libraries, tree *Root, root string) (*
 }
 
 // stubName is the file name of the stub of the program at REL under the root.
-func stubName(rel string) string { return sha([]byte(rel))[:24] + ".stub" }
+func stubName(rel string) string { return work.SHA256([]byte(rel))[:24] + ".stub" }

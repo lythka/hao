@@ -2,7 +2,6 @@ package opencore
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -201,12 +200,11 @@ func AMFIDyld(kc, config []byte) ([]byte, *AMFIPolicy, error) {
 	if len(amfi.uuid) > 0 {
 		uuid, shown = hex.EncodeToString(amfi.uuid), hex.EncodeToString(amfi.uuid)
 	}
-	sum, config256 := sha256.Sum256(kc), sha256.Sum256(written)
 	offset := "0x" + strconv.FormatInt(int64(site.offset), 16)
 	record := append(pyjson.Dumps(pyjson.New().Set("unit", "patches/hao-opencore").Set("operation", "amfi-dyld").
-		Set("boot_kc_sha256", hex.EncodeToString(sum[:])).Set("amfi_uuid", uuid).Set("darwin_version", darwin).
+		Set("boot_kc_sha256", work.SHA256(kc)).Set("amfi_uuid", uuid).Set("darwin_version", darwin).
 		Set("site_fileoff", offset).Set("hardening_enabled", site.target).Set("find", hex.EncodeToString(site.find)).
-		Set("replace", hex.EncodeToString(site.replace)).Set("config_sha256", hex.EncodeToString(config256[:])), 1, false), '\n')
+		Set("replace", hex.EncodeToString(site.replace)).Set("config_sha256", work.SHA256(written)), 1, false), '\n')
 	return written, &AMFIPolicy{Record: record, Line: fmt.Sprintf("amfi_dyld: hardened programs keep the dyld environment policy (AMFI %s, Darwin %s, site %s)", shown, darwin, offset)}, nil
 }
 

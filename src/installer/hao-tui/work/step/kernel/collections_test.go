@@ -71,11 +71,11 @@ func TestPrelinked(t *testing.T) {
 	}
 	put(h, "inputs/darwin27_kernel", []byte("kernel"))
 	put(sys, kernelPath, []byte("kernel"))
-	k, _ := digest(h, "inputs/darwin27_kernel")
+	k, _ := digest(t.Context(), h, "inputs/darwin27_kernel")
 	files := map[string]string{}
 	for _, n := range names {
 		put(h, "prelinked/"+n, []byte(n))
-		files[n], _ = digest(h, "prelinked/"+n)
+		files[n], _ = digest(t.Context(), h, "prelinked/"+n)
 	}
 	manifest, _ := json.Marshal(map[string]any{"kernel_sha256": k, "files": files})
 	put(h, "prelinked/prelinked.json", manifest)

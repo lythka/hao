@@ -469,15 +469,15 @@ func TestARecipesFilesComeFromTheOverlays(t *testing.T) {
 			{"name": "darwin27-kernel", "mode": "hook", "files": []}, {"name": "golden-gate-userspace", "mode": "hook", "files": []},
 			{"name": "hao", "mode": "overlay", "files": [], "step": {"script": "src/kc-hook.sh"}},
 			{"name": "selectors", "mode": "overlay", "dirs": {}, "files": [{"path": "usr/lib/selectors.dylib", "volume": "system", "mode": "0755",
-				"owner": "root:wheel", "flags": [], "sha256": "`+sha256Hex([]byte("selectors"))+`"}]},
+				"owner": "root:wheel", "flags": [], "sha256": "`+work.SHA256([]byte("selectors"))+`"}]},
 			{"name": "metal", "mode": "hook", "files": []},
-			{"name": "esp", "mode": "overlay", "files": [{"path": "EFI/OC/hao.plist", "volume": "esp", "sha256": "`+sha256Hex([]byte("for the EFI partition"))+`"}]}]}`), 0o644))
+			{"name": "esp", "mode": "overlay", "files": [{"path": "EFI/OC/hao.plist", "volume": "esp", "sha256": "`+work.SHA256([]byte("for the EFI partition"))+`"}]}]}`), 0o644))
 		makeDonors(t, c)
 		b, _ := worldBuild(t, c)
 		err := began(t, b)
 		record, rerr := os.ReadFile(filepath.Join(c.Work, "overlays/selectors.json"))
 		must(t, rerr)
-		for _, part := range []string{`"recipe": "selectors"`, `"path": "usr/lib/selectors.dylib"`, `"before": null`, `"after": "` + sha256Hex([]byte("selectors")) + `"`} {
+		for _, part := range []string{`"recipe": "selectors"`, `"path": "usr/lib/selectors.dylib"`, `"before": null`, `"after": "` + work.SHA256([]byte("selectors")) + `"`} {
 			if !strings.Contains(string(record), part) {
 				t.Errorf("the record of selectors has no %s:\n%s", part, record)
 			}

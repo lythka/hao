@@ -2,9 +2,7 @@ package root
 
 import (
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -198,7 +196,6 @@ func (r *recovery) receive(ctx context.Context, dir string, files []sentFile, in
 		return n, err
 	})
 	want := map[string]string{pythonFile: r.sums[0], livepatchFile: r.sums[1]}
-	block := make([]byte, maxData)
 	for _, f := range files {
 		if err := context.Cause(ctx); err != nil {
 			return err
@@ -206,16 +203,11 @@ func (r *recovery) receive(ctx context.Context, dir string, files []sentFile, in
 		if err := top.MkdirAll(path.Dir(f.Name), 0o700); err != nil {
 			return err
 		}
-		w, err := top.OpenFile(f.Name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		got, _, err := work.NewFile(ctx, top, f.Name, 0o600, &exactly{r: counted, left: f.Size}, nil)
 		if err != nil {
 			return err
 		}
-		h := sha256.New()
-		_, err = io.CopyBuffer(io.MultiWriter(w, h), &exactly{r: counted, left: f.Size}, block)
-		if err := errors.Join(err, w.Close()); err != nil {
-			return err
-		}
-		if sum, ours := want[f.Name]; ours && (sum == "" || hex.EncodeToString(h.Sum(nil)) != sum) {
+		if sum, ours := want[f.Name]; ours && (sum == "" || got != sum) {
 			return &work.Stop{What: "the installer's Recovery was not prepared", Why: f.Name + " is not the one of this version of hao, so it was not run",
 				Do: []string{"Run the install command again: it puts hao's files back in place."}, Err: errors.New("sha256 differs")}
 		}

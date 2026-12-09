@@ -243,7 +243,7 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 		if err != nil {
 			return err
 		}
-		if a.manifests, err = writeManifests(declared, system, data, rep.Add); err != nil {
+		if a.manifests, err = writeManifests(ctx, declared, system, data, rep.Add); err != nil {
 			return err
 		}
 		a.cmd.say(fmt.Sprintf("manifests for %d recipes in %s", a.manifests.Len(), manifestsDir))

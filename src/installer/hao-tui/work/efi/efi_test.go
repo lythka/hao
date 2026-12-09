@@ -124,16 +124,16 @@ func newFixture(t *testing.T) *fixture {
 		if err := os.WriteFile(p, f.files[name], 0o644); err != nil {
 			t.Fatal(err)
 		}
-		archives[name] = map[string]any{"sha256": sumOf(f.files[name]), "size": len(f.files[name]), "kind": kind}
-		f.Archives[name] = Archive{Path: p, Pin: apple27.Pin{SHA256: sumOf(f.files[name])}}
+		archives[name] = map[string]any{"sha256": work.SHA256(f.files[name]), "size": len(f.files[name]), "kind": kind}
+		f.Archives[name] = Archive{Path: p, Pin: apple27.Pin{SHA256: work.SHA256(f.files[name])}}
 	}
 	from := func(content string, where ...string) string {
-		f.blobs[sumOf([]byte(content))] = map[string]any{"size": len(content), "from": where}
-		return sumOf([]byte(content))
+		f.blobs[work.SHA256([]byte(content))] = map[string]any{"size": len(content), "from": where}
+		return work.SHA256([]byte(content))
 	}
 	text := func(content string) string {
-		f.blobs[sumOf([]byte(content))] = map[string]any{"size": len(content), "text": content}
-		return sumOf([]byte(content))
+		f.blobs[work.SHA256([]byte(content))] = map[string]any{"size": len(content), "text": content}
+		return work.SHA256([]byte(content))
 	}
 	settings := map[string]any{"showpicker": false, "oc_timeout": 0, "serial_settings": "None"}
 	f.record = map[string]any{
@@ -176,7 +176,7 @@ func (f *fixture) save(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.RecordPin = apple27.Pin{SHA256: sumOf(b)}
+	f.RecordPin = apple27.Pin{SHA256: work.SHA256(b)}
 }
 
 func (f *fixture) part(name string) []row { return f.record["parts"].(map[string]any)[name].([]row) }
@@ -309,7 +309,7 @@ func TestAgreesWithPython(t *testing.T) {
 
 func TestRefuses(t *testing.T) {
 	blob := func(f *fixture, content string) map[string]any {
-		return f.blobs[sumOf([]byte(content))].(map[string]any)
+		return f.blobs[work.SHA256([]byte(content))].(map[string]any)
 	}
 	for name, c := range map[string]struct {
 		change func(t *testing.T, f *fixture)
@@ -320,15 +320,15 @@ func TestRefuses(t *testing.T) {
 		"a machine's own OpenCore":            {func(t *testing.T, f *fixture) { f.Base = "user" }, `of the kind "user"`},
 		"other settings":                      {func(t *testing.T, f *fixture) { f.Settings["showpicker"] = true }, "other OpenCore settings"},
 		"settings where none were recorded":   {func(t *testing.T, f *fixture) { f.Base, f.Name = BaseTested, "generic" }, "other OpenCore settings"},
-		"a record that is not the pinned one": {func(t *testing.T, f *fixture) { f.RecordPin.SHA256 = sumOf(nil) }, "not the file this release names"},
+		"a record that is not the pinned one": {func(t *testing.T, f *fixture) { f.RecordPin.SHA256 = work.SHA256(nil) }, "not the file this release names"},
 		"a record of another format":          {func(t *testing.T, f *fixture) { f.record["format"] = 2; f.save(t) }, "written for another hao"},
 		"a record that is not JSON": {func(t *testing.T, f *fixture) {
 			os.WriteFile(f.Config.Record, []byte("{"), 0o644)
-			f.RecordPin.SHA256 = sumOf([]byte("{"))
+			f.RecordPin.SHA256 = work.SHA256([]byte("{"))
 		}, "cannot be read"},
 		"an archive pinned otherwise than recorded": {func(t *testing.T, f *fixture) {
 			a := f.Archives[OpenCore]
-			a.Pin.SHA256 = sumOf(nil)
+			a.Pin.SHA256 = work.SHA256(nil)
 			f.Archives[OpenCore] = a
 		}, "made from another"},
 		"an archive that is not there":      {func(t *testing.T, f *fixture) { os.Remove(f.Archives[OpenCore].Path) }, "could not be opened"},
@@ -359,7 +359,7 @@ func TestRefuses(t *testing.T) {
 		"a set-id mode":                     {func(t *testing.T, f *fixture) { f.part("drivers")[1][1] = 0o4755; f.save(t) }, "not whole"},
 		"a file this user could not read":   {func(t *testing.T, f *fixture) { f.part("drivers")[1][1] = 0o044; f.save(t) }, "not whole"},
 		"a part that is not there":          {func(t *testing.T, f *fixture) { delete(f.record["parts"].(map[string]any), "k"); f.save(t) }, "not whole"},
-		"a file the record says nothing of": {func(t *testing.T, f *fixture) { f.part("usb")[1][2] = sumOf([]byte("?")); f.save(t) }, "not whole"},
+		"a file the record says nothing of": {func(t *testing.T, f *fixture) { f.part("usb")[1][2] = work.SHA256([]byte("?")); f.save(t) }, "not whole"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)

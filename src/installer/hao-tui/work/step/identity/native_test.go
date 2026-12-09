@@ -231,7 +231,7 @@ func TestInstall(t *testing.T) {
 		Sources []string
 		Sum     string `json:"list_sha256"`
 	}
-	if err = json.Unmarshal(record, &parsed); err != nil || len(parsed.Rows) != 1 || len(got.Rows) != 1 || parsed.Sum != sha256hex(list) || len(parsed.Skipped) != 4 {
+	if err = json.Unmarshal(record, &parsed); err != nil || len(parsed.Rows) != 1 || len(got.Rows) != 1 || parsed.Sum != work.SHA256(list) || len(parsed.Skipped) != 4 {
 		t.Fatalf("%s: %v", record, err)
 	}
 	// an installed original is not itself scanned, so a second run gives the same list

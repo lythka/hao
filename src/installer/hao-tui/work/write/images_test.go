@@ -46,7 +46,7 @@ func rowOf(t *testing.T, f *fixture) Row {
 	r := Row{Name: row, Without: []string{"userspace.json"}}
 	root := get[*os.Root](t)(os.OpenRoot(f.path("made")))
 	defer root.Close()
-	r.SHA256 = get[string](t)(contentSHA256(t.Context(), root, ".", r.Without, func(n string) (string, error) { return digest([]byte(files[n])), nil }))
+	r.SHA256 = get[string](t)(contentSHA256(t.Context(), root, ".", r.Without, func(n string) (string, error) { return work.SHA256([]byte(files[n])), nil }))
 	return r
 }
 
@@ -70,7 +70,7 @@ func writeImages(t *testing.T, d *Drive, p string) *Images {
 		}
 		rep.Phase("writing", 8000)
 		for n, data := range files {
-			want := digest([]byte(data))
+			want := work.SHA256([]byte(data))
 			if n == "userspace.json" {
 				want = ""
 			}
@@ -173,7 +173,7 @@ func TestAnImageThatIsNotThePinnedOneIsNotKept(t *testing.T) {
 		file, data string
 		size       int64
 		want       string
-	}{"sha256": {"os.dmg", "abc", 3, digest([]byte("abd"))}, "short": {"os.dmg", "abc", 4, digest([]byte("abc"))},
+	}{"sha256": {"os.dmg", "abc", 3, work.SHA256([]byte("abd"))}, "short": {"os.dmg", "abc", 4, work.SHA256([]byte("abc"))},
 		"long": {"os.dmg", "abc", 2, ""}, "name": {"../os.dmg", "abc", 3, ""}} {
 		err, _ := step(t, func(ctx context.Context, rep *work.Report) error {
 			return im.Write(ctx, rep, c.file, strings.NewReader(c.data), c.size, c.want)

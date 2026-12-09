@@ -402,7 +402,7 @@ func (w *fetcher) take(ctx context.Context, rep *work.Report, r io.Reader, f Fil
 		return err
 	}
 	defer p.Close()
-	if _, err = copyAll(ctx, p, r, rep.Add); err == nil {
+	if _, err = work.Copy(ctx, p, r, rep.Add); err == nil {
 		err = w.cache.place(ctx, p, f, rep.Add)
 	}
 	if err != nil {

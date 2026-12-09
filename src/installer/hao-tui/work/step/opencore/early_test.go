@@ -2,11 +2,12 @@ package opencore
 
 import (
 	"bytes"
-	"howett.net/plist"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"howett.net/plist"
 )
 
 func TestEarlyKextsPythonControl(t *testing.T) {

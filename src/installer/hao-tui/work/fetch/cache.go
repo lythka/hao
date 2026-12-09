@@ -2,8 +2,6 @@ package fetch
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -209,40 +207,8 @@ func matches(ctx context.Context, p *os.File, f File, count func(int64)) (bool, 
 	if err != nil || !st.Mode().IsRegular() || st.Size() != f.Size {
 		return false, err
 	}
-	got, err := sum(ctx, io.NewSectionReader(p, 0, f.Size+1), count)
+	got, _, err := work.Hash(ctx, io.NewSectionReader(p, 0, f.Size+1), count)
 	return got == f.SHA256, err
-}
-
-// sum is the sha256 of everything in R. COUNT gets the bytes as they are hashed; it ends soon after CTX does.
-func sum(ctx context.Context, r io.Reader, count func(int64)) (string, error) {
-	h := sha256.New()
-	if _, err := copyAll(ctx, h, r, count); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func copyAll(ctx context.Context, w io.Writer, r io.Reader, count func(int64)) (n int64, err error) {
-	buf := make([]byte, 2<<20)
-	for {
-		if ctx.Err() != nil {
-			return n, context.Cause(ctx)
-		}
-		k, rerr := r.Read(buf)
-		if k > 0 {
-			if _, err := w.Write(buf[:k]); err != nil {
-				return n, err
-			}
-			n += int64(k)
-			count(int64(k))
-		}
-		if rerr == io.EOF {
-			return n, nil
-		}
-		if rerr != nil {
-			return n, rerr
-		}
-	}
 }
 
 // local is the Stop for a failure on this Mac, which no other source of the file can help; nil for any other error.

@@ -93,7 +93,7 @@ func TestTheLayoutForVirtualMachines(t *testing.T) {
 	b := f.bootOf()
 	b.OpenCore = tarOf(t, f.path("generic.tar"), "EFI/OC/OpenCore.efi", "MZ", configPath, xml(t, config(true)), "EFI/BOOT/BOOTx64.efi", "generic")
 	top := f.written(b, f.kitOf())
-	if there(f.vols.EFI.Mount+"/System") || stickJSON(f, top)["bootstrap_sha256"] != digest([]byte("generic")) {
+	if there(f.vols.EFI.Mount+"/System") || stickJSON(f, top)["bootstrap_sha256"] != work.SHA256([]byte("generic")) {
 		t.Error("not the generic layout")
 	}
 	c := configOf(t, f.vols.EFI.Mount)

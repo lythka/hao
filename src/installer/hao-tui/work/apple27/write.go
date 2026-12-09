@@ -109,34 +109,6 @@ func (p *part) drop() {
 	}
 }
 
-// sum is the sha256 of R, counted in REP.
-func sum(ctx context.Context, r io.Reader, rep *work.Report) (string, error) {
-	h, buf := sha256.New(), make([]byte, block)
-	for {
-		if ctx.Err() != nil {
-			return "", context.Cause(ctx)
-		}
-		n, err := r.Read(buf)
-		h.Write(buf[:n])
-		rep.Add(int64(n))
-		if err == io.EOF {
-			return hex.EncodeToString(h.Sum(nil)), nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-}
-
-func sumFile(ctx context.Context, path string, rep *work.Report) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	return sum(ctx, f, rep)
-}
-
 // treeSum is the row sha256 (pipeline/lock.py content_sha256) of a folder of plain 0644 files, NAME to sha256.
 func treeSum(files map[string]string) string {
 	h := sha256.New()

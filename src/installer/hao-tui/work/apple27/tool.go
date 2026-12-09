@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -70,7 +69,7 @@ func openTool(ctx context.Context, c Config) (_ *tool, err error) {
 	if err != nil {
 		return nil, bad(err)
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(b)); got != c.ToolPin.SHA256 {
+	if got := work.SHA256(b); got != c.ToolPin.SHA256 {
 		return nil, bad(fmt.Errorf("%s: sha256 %s, want %s", c.Tool, got, c.ToolPin.SHA256))
 	}
 	if err := untool(b, t.path); err != nil {

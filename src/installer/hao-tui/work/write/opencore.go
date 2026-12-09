@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"howett.net/plist"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 const (
@@ -89,7 +91,7 @@ func readESP(ctx context.Context, from string) (*esp, string, error) {
 			defer f.Close()
 			data, err := io.ReadAll(f)
 			e.set(name, data)
-			return digest(data), err
+			return work.SHA256(data), err
 		})
 		if err != nil {
 			return nil, "", err
@@ -109,7 +111,7 @@ func readESP(ctx context.Context, from string) (*esp, string, error) {
 	for t := tar.NewReader(bytes.NewReader(raw)); ; {
 		h, err := t.Next()
 		if err == io.EOF {
-			return e, digest(raw), nil
+			return e, work.SHA256(raw), nil
 		}
 		if err != nil {
 			return nil, "", fmt.Errorf("%s: %w", from, err)

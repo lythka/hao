@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/programs"
@@ -81,7 +82,7 @@ func CacheManifest(ctx context.Context, dir *os.Root, spec []byte) ([]byte, erro
 				return "", err
 			}
 		}
-		sum, err := programs.Hash(ctx, f, st.Size())
+		sum, err := work.HashAt(ctx, f, 0, st.Size(), nil)
 
 		if err != nil {
 			return "", err

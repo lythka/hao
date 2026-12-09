@@ -67,7 +67,7 @@ func (s *Step) readRebuild() (*rebuild, error) {
 			return nil, err
 		}
 		path := filepath.Join(s.Cache, "inputs", c.spec.Rows[role])
-		if got, err := fileSHA256(context.Background(), path); err != nil || !regular(path) || got != digests[role] {
+		if got, err := work.HashFile(context.Background(), nil, path, nil); err != nil || !regular(path) || got != digests[role] {
 			return nil, halt(4, "cache rebuild asset hash differs: %s", role)
 		}
 	}
@@ -258,7 +258,7 @@ func auditSources(ctx context.Context, inventory *pyjson.Object, system, osRoot 
 		size, _ := row.Int("size")
 		same := st.Size() == size
 		if same {
-			sum, err := fileSHA256(ctx, path)
+			sum, err := work.HashFile(ctx, nil, path, nil)
 			if err != nil {
 				return nil, err
 			}

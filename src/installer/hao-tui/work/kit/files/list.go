@@ -30,7 +30,7 @@ type File struct {
 	SHA256 string `json:"sha256,omitempty"`
 }
 
-// Digest hashes a regular file opened beneath a checked root.
+// Digest hashes a regular file opened beneath a checked root. Not work.HashFile: the kit check shows its own error text.
 func Digest(ctx context.Context, root *os.Root, name string, rep *work.Report) (string, error) {
 	before, err := root.Lstat(name)
 	if err != nil {
@@ -51,27 +51,12 @@ func Digest(ctx context.Context, root *os.Root, name string, rep *work.Report) (
 	if !os.SameFile(before, st) {
 		return "", fmt.Errorf("%s changed while opening it", name)
 	}
-	h := sha256.New()
-	var buf [128 << 10]byte
-	for {
-		if err := context.Cause(ctx); err != nil {
-			return "", err
-		}
-		n, err := f.Read(buf[:])
-		if n > 0 {
-			h.Write(buf[:n])
-			if rep != nil {
-				rep.Add(int64(n))
-			}
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
+	var count func(int64)
+	if rep != nil {
+		count = rep.Add
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	sum, _, err := work.Hash(ctx, f, count)
+	return sum, err
 }
 
 func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string) error, inPlace string) error {

@@ -219,7 +219,7 @@ func TestTheCutOfApplesCache(t *testing.T) {
 		d.jobs[0].src: "7d8694dd20f714e2f182afbd06296053d220fa6183355b2380dd557a0e64ef08",
 		filepath.Join(d.dir, "cache-images.json"): "9f9f5e7e3d1babe4e4f8d67f1e55b7e187a31249c0183c384a45270c3de3add2",
 	} {
-		if got, err := hashFile(context.Background(), file, func(int64) {}); err != nil || got != want {
+		if got, err := work.HashFile(context.Background(), nil, file, nil); err != nil || got != want {
 			t.Errorf("%s: sha256 %s %v, the row's file has %s", filepath.Base(file), got, err, want)
 		}
 	}

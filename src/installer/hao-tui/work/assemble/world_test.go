@@ -438,7 +438,7 @@ func makeDonors(t *testing.T, c *Config) {
 			pyjson.New().Set("role", role).Set("path", "sub").Set("kind", "directory").Set("uid", uid).Set("gid", gid).Set("mode", "755").
 				Set("flags", "0").Set("mtime_ns", nil).Set("xattrs", pyjson.New()),
 			pyjson.New().Set("role", role).Set("path", "sub/fixture").Set("kind", "file").Set("uid", uid).Set("gid", gid).Set("mode", "640").
-				Set("flags", "8000").Set("mtime_ns", nil).Set("xattrs", pyjson.New().Set("hao.test.donor", "6b6579")).Set("sha256", sha256Hex([]byte(text))),
+				Set("flags", "8000").Set("mtime_ns", nil).Set("xattrs", pyjson.New().Set("hao.test.donor", "6b6579")).Set("sha256", work.SHA256([]byte(text))),
 			pyjson.New().Set("role", role).Set("path", "sub/link").Set("kind", "symlink").Set("uid", uid).Set("gid", gid).Set("mode", "755").
 				Set("flags", "0").Set("mtime_ns", nil).Set("xattrs", pyjson.New()).Set("link_target", "fixture"),
 		}

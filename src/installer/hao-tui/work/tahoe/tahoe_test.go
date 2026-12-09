@@ -133,7 +133,7 @@ var small = sync.OnceValue(func() (in installer) {
 	image(at("kdk/dmg"), at("images/kdk.dmg"))
 	in.pkg = at("InstallAssistant.pkg")
 	if in.err == nil {
-		in.sum, in.err = hashFile(context.Background(), in.pkg, func(int64) {})
+		in.sum, in.err = work.HashFile(context.Background(), nil, in.pkg, nil)
 	}
 	return in
 })
@@ -396,7 +396,7 @@ func TestARealInstallerInSmall(t *testing.T) {
 func TestTheImageIsKept(t *testing.T) {
 	sums := learn(t)
 	c := newConfig(t, sums)
-	sum, err := hashFile(t.Context(), filepath.Join(small().dir, "pkg", imageName), func(int64) {})
+	sum, err := work.HashFile(t.Context(), nil, filepath.Join(small().dir, "pkg", imageName), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -98,8 +98,8 @@ func (d *Drive) writeBoot(ctx context.Context, rep *work.Report, b Boot) error {
 		return err
 	}
 	for k, v := range map[string]any{"basesystem_sha256": base, "basesystem_bytes": info.Size(), "opencore_sha256": sum,
-		"boot_args": vars["boot-args"], "config_sha256": digest(e.get(configPath).data),
-		"bootstrap_sha256":        digest(e.get(removablePath).data),
+		"boot_args": vars["boot-args"], "config_sha256": work.SHA256(e.get(configPath).data),
+		"bootstrap_sha256":        work.SHA256(e.get(removablePath).data),
 		"opencore_log":            c["Misc"].(map[string]any)["Debug"].(map[string]any)["Target"],
 		"opencore_picker_timeout": c["Misc"].(map[string]any)["Boot"].(map[string]any)["Timeout"],
 		"automatic_startup":       b.Startup != ""} {

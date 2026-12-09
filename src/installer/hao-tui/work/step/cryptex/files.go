@@ -2,11 +2,8 @@ package cryptex
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strconv"
 	"time"
@@ -17,31 +14,6 @@ import (
 
 // appleApp is the record of an App cryptex that is Apple's image as it is.
 const appleApp = "Apple's app.dmg"
-
-func fileSHA256(ctx context.Context, path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, contextReader{ctx, f}); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-type contextReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (c contextReader) Read(b []byte) (int, error) {
-	if err := context.Cause(c.ctx); err != nil {
-		return 0, err
-	}
-	return c.r.Read(b)
-}
 
 // writeNew puts DATA at PATH through a new file beside it.
 func writeNew(path string, data []byte, mode os.FileMode) error {
@@ -80,17 +52,11 @@ func copyFile(ctx context.Context, rep *work.Report, source, target string) (str
 		return "", 0, err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return "", 0, err
-	}
-	h := sha256.New()
-	var w io.Writer = out
+	var count func(int64)
 	if rep != nil {
-		w = rep.Writer(out)
+		count = rep.Add
 	}
-	n, err := io.Copy(io.MultiWriter(w, h), contextReader{ctx, in})
-	return hex.EncodeToString(h.Sum(nil)), n, errors.Join(err, out.Close())
+	return work.NewFile(ctx, nil, target, 0o644, in, count)
 }
 
 // readObject reads the JSON object in the file at PATH, its keys in their order.

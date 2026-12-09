@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	hrt "github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/runtime"
 )
@@ -118,7 +119,7 @@ func installRepairs(config []byte, artifact *os.Root, collection []byte) ([]byte
 		return nil, 0, err
 	}
 	capture := record.Obj("inputs").Obj("early_vm_repair").Obj("capture")
-	if capture == nil || sha(collection) != capture.Str("collection_sha256") {
+	if capture == nil || work.SHA256(collection) != capture.Str("collection_sha256") {
 		return nil, 0, errors.New("Target BootKC differs from the recorded kernel collection")
 	}
 	donorBytes, err := artifact.ReadFile(configPath)

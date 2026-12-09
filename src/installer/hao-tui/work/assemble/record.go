@@ -2,8 +2,6 @@ package assemble
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
@@ -209,17 +208,12 @@ func syncPath(path string) error {
 	return errors.Join(f.Sync(), f.Close())
 }
 
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
 // record is build.json for the assembler as it is now.
 func (a *assembler) record(status, failure string, cleanup []string) *pyjson.Object {
 	c := a.config
 	r := pyjson.New().Set("unit", "pipeline").Set("revision", 1).Set("operation", "golden-first-image").
 		Set("configuration", c.raw).Set("date", a.started).
-		Set("configuration_sha256", sha256Hex(pyjson.Dumps(c.raw, -1, true))).Set("source_sha256", a.build.Source).
+		Set("configuration_sha256", work.SHA256(pyjson.Dumps(c.raw, -1, true))).Set("source_sha256", a.build.Source).
 		Set("status", status).Set("validation", "BUILD ONLY; boot and complete product acceptance remain untested")
 	if a.resumed != nil {
 		r.Set("resumed", a.resumed)

@@ -2,7 +2,6 @@ package identity
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 )
 
@@ -51,11 +51,6 @@ func hashOf(hashType byte, data []byte) []byte {
 		return nil
 	}
 	return h
-}
-
-func sha256hex(data []byte) string {
-	h := sha256.Sum256(data)
-	return hex.EncodeToString(h[:])
 }
 
 // sub is data[from:to] as Python slices it: cut to the data, empty when from is past to.
@@ -453,7 +448,7 @@ func contentDigest(data []byte) (string, error) {
 	if dataoff < 0 || dataoff > int64(len(data)) {
 		return "", errors.New("no code signature")
 	}
-	return sha256hex(data[:dataoff]), nil
+	return work.SHA256(data[:dataoff]), nil
 }
 
 // sameProgram says whether at least 90% of the reference's signed bytes after the load commands, compared in 64-byte

@@ -92,7 +92,7 @@ func (p *Patch) apply(ctx context.Context, src Source, w io.Writer) (Result, err
 			return res, fmt.Errorf("%s cannot be read: %w", e.Sources[0].Name, err)
 		}
 		p.count(int64(len(data)))
-		if got := sum(data); got != e.Sources[0].SHA256 {
+		if got := work.SHA256(data); got != e.Sources[0].SHA256 {
 			return res, wrongInput(e, e.Sources[0], fmt.Sprintf("its sha256 is %s, not %s", got, e.Sources[0].SHA256))
 		}
 		body, err := p.body(ctx)
@@ -128,7 +128,7 @@ func (p *Patch) apply(ctx context.Context, src Source, w io.Writer) (Result, err
 		}
 	default:
 		for i, s := range e.Sources {
-			got, err := hashRange(ctx, readers[i], 0, s.Size, p.count)
+			got, err := work.HashAt(ctx, readers[i], 0, s.Size, p.count)
 			if err != nil {
 				return res, fmt.Errorf("%s cannot be read: %w", s.Name, err)
 			}
@@ -185,11 +185,6 @@ func wrongInput(e *Entry, s SourceRef, why string) error {
 		Why:  fmt.Sprintf("%s is not the file the patch was made for: %s", s.Name, why),
 		Left: "what was written for it is not complete and must not be used",
 		Do:   []string{"use the macOS and the hao release that belong together"}}
-}
-
-func sum(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
 }
 
 // sink writes the output and hashes what was written.

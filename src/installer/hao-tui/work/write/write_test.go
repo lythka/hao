@@ -560,7 +560,7 @@ func TestTheReleaseGoesOnWithItsSignatureAndSums(t *testing.T) {
 		}
 	}
 	m := readJSON(t, top+"/manifest.json")
-	if m["release_sha256"] != digest([]byte("{}")) || stickJSON(f, top)["release_sha256"] != digest([]byte("{}")) {
+	if m["release_sha256"] != work.SHA256([]byte("{}")) || stickJSON(f, top)["release_sha256"] != work.SHA256([]byte("{}")) {
 		t.Error("the release's sha256 is not recorded")
 	}
 	if i := get[fs.FileInfo](t)(os.Stat(top + "/ssdtools/ssdinstall")); i.Mode().Perm() != 0o755 {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 func TestLateListIsClosedAndWellFormed(t *testing.T) {
@@ -49,11 +51,11 @@ func TestLateCalls(t *testing.T) {
 		"kc.bind":           {"kernel_collection": bootKC, "add": []any{"IntelCommpage.kext"}},
 		"hao.stamp":         {"kernel_collection": bootKC, "section": "__DATA,__hao_identity"},
 		"cryptex.build":     {"cryptex": "os", "step": "resign-cache-4k-pages", "reads": []any{"usr/lib/a", "usr/lib/b"}},
-		"cryptex.stub":      {"identifier": "com.apple.Safari.History", "stub": "stubs/c952.stub", "stub_sha256": sum(srcA), "source_sha256": sum(srcB), "result_sha256": sum(nil)},
+		"cryptex.stub":      {"identifier": "com.apple.Safari.History", "stub": "stubs/c952.stub", "stub_sha256": work.SHA256(srcA), "source_sha256": work.SHA256(srcB), "result_sha256": work.SHA256(nil)},
 		"opencore.config":   {"changes": `[{"do":"opencore.set","group":0,"key":["Misc","Debug","Target"],"value":0}]`, "kernel_collection": bootKC},
 		"sign.adhoc":        {"preserve": []any{"identifier", "entitlements"}, "entitlements_from": "System/Library/x"},
 		"identities.record": {"programs": []any{"usr/libexec/a"}},
-		"installed.check":   {"paths": []any{"usr/lib/dyld"}, "sha256": []any{sum(srcA)}},
+		"installed.check":   {"paths": []any{"usr/lib/dyld"}, "sha256": []any{work.SHA256(srcA)}},
 	}
 	for name, args := range good {
 		c := LateCall{Name: name, Args: args}
@@ -72,7 +74,7 @@ func TestLateCalls(t *testing.T) {
 		"empty list":          {Name: "identities.record", Args: map[string]any{"programs": []any{}}},
 		"list with a number":  {Name: "identities.record", Args: map[string]any{"programs": []any{json.Number("1")}}},
 		"absolute path":       {Name: "hao.stamp", Args: map[string]any{"kernel_collection": "/" + bootKC, "section": "a,b"}},
-		"sha256 too short":    {Name: "cryptex.stub", Args: map[string]any{"identifier": "a", "stub": "a", "stub_sha256": "00", "source_sha256": sum(nil), "result_sha256": sum(nil)}},
+		"sha256 too short":    {Name: "cryptex.stub", Args: map[string]any{"identifier": "a", "stub": "a", "stub_sha256": "00", "source_sha256": work.SHA256(nil), "result_sha256": work.SHA256(nil)}},
 		"changes not changes": {Name: "opencore.config", Args: map[string]any{"changes": `[{"do":"shell.run","group":0}]`}},
 		"changes not text":    {Name: "opencore.config", Args: map[string]any{"changes": []any{"x"}}},
 		"object argument":     {Name: "kc.link", Args: map[string]any{"collection": map[string]any{"a": 1}, "arch": "x86_64"}},

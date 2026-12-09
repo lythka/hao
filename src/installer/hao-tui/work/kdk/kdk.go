@@ -11,10 +11,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -134,26 +132,20 @@ func take(ctx context.Context, rep *work.Report, c Config, dst string) error {
 		return apple27.Failed(notRead, err)
 	}
 	rep.Phase("checking", st.Size())
-	h := sha256.New()
+	var got string
 	if c.clone(src, dst) == nil {
-		var f *os.File
-		if f, err = os.Open(dst); err == nil {
-			err = copyCounted(ctx, h, f, rep.Add)
-			f.Close()
-		}
+		got, err = work.HashFile(ctx, nil, dst, rep.Add)
 	} else {
-		var in, out *os.File
+		var in *os.File
 		if in, err = os.Open(src); err == nil {
-			if out, err = os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
-				err = errors.Join(copyCounted(ctx, io.MultiWriter(out, h), in, rep.Add), out.Close())
-			}
+			got, _, err = work.NewFile(ctx, nil, dst, 0o600, in, rep.Add)
 			in.Close()
 		}
 	}
 	if err != nil {
 		return apple27.Failed(notRead, err)
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != pin.SHA256 {
+	if got != pin.SHA256 {
 		return &work.Stop{What: "the Kernel Debug Kit is not the file this release expects", Why: "the checksum is different",
 			Left: "nothing was made from it", Do: []string{"Start again: hao downloads it again when it is not the right one."},
 			Err: fmt.Errorf("%s: sha256 %s, want %s", src, got, pin.SHA256)}
@@ -194,7 +186,7 @@ func unpack(ctx context.Context, rep *work.Report, aa string, root *os.Root, tre
 	if err := cmd.Start(); err != nil {
 		return apple27.Failed(notExpanded, err)
 	}
-	fed := copyCounted(ctx, in, payload, rep.Add)
+	_, fed := work.Copy(ctx, in, payload, rep.Add)
 	in.Close()
 	if err := cmd.Wait(); err != nil {
 		return apple27.Failed(notExpanded, fmt.Errorf("aa: %w: %s", errors.Join(err, fed), bytes.TrimSpace(said.Bytes())))
@@ -242,28 +234,6 @@ func lacks(why string) error {
 // fault is a wrong call: nothing was read or written.
 func fault(what string, err error) error {
 	return &work.Stop{What: what, Left: "nothing was made", Do: []string{"Send a report: it is a fault in hao."}, Err: err}
-}
-
-func copyCounted(ctx context.Context, w io.Writer, r io.Reader, count func(int64)) error {
-	buf := make([]byte, 1<<20)
-	for {
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
-		}
-		n, err := r.Read(buf)
-		if n > 0 {
-			if _, err := w.Write(buf[:n]); err != nil {
-				return err
-			}
-			count(int64(n))
-		}
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-	}
 }
 
 // removeAll removes the private folder DIR. A folder of the kit may be closed to writing.

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // The operations of a body, once inflated. A number is a varint in its shortest form.
@@ -172,7 +174,7 @@ func walk(ctx context.Context, e *Entry, body io.Reader, piece func(p Piece, dat
 // error, where the inflated bytes are more or fewer than the index says.
 func (p *Patch) body(ctx context.Context) (io.Reader, error) {
 	b := p.entry.Body
-	got, err := hashRange(ctx, p.pack.r, b.Offset, b.Length, nil)
+	got, err := work.HashAt(ctx, p.pack.r, b.Offset, b.Length, nil)
 	if err != nil {
 		return nil, err
 	}

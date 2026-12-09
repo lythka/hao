@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
@@ -78,7 +79,7 @@ func readCollection(data []byte) (*collection, error) {
 	if err != nil {
 		return nil, &bindError{err.Error()}
 	}
-	kc := &collection{data: data, sha256: sha(data), members: map[string]*member{}}
+	kc := &collection{data: data, sha256: work.SHA256(data), members: map[string]*member{}}
 	for _, e := range entries {
 		m := &member{name: e.name, address: e.address, offset: e.offset}
 		cmds, err := loadCommands(data, int(e.offset), true)
@@ -215,7 +216,7 @@ func (kc *collection) checkCode(item string, point *pyjson.Object, memberName st
 	for i := range raw {
 		masked[i] = raw[i] & mask[i]
 	}
-	if sha(masked) != check.Str("masked_sha256") {
+	if work.SHA256(masked) != check.Str("masked_sha256") {
 		return b, 0, nil, refuse("%s: bytes at %#x differ from the recipe (masked)", item, b.address)
 	}
 	if check.Get("fields") == nil {
@@ -291,7 +292,7 @@ func readRecipe(stage *os.Root, name string) (*binderRecipe, error) {
 		if err != nil {
 			return nil, err
 		}
-		if sha(data) != reference.Str("sha256") {
+		if work.SHA256(data) != reference.Str("sha256") {
 			return nil, refuse("%s differs from the sha256 the binder recipe names", reference.Str("path"))
 		}
 		return o, nil

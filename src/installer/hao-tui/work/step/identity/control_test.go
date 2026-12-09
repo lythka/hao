@@ -106,7 +106,7 @@ func tree(t *testing.T, dir string) string {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(&b, " %d %s", len(data), sha256hex(data))
+			fmt.Fprintf(&b, " %d %s", len(data), work.SHA256(data))
 		case info.Mode()&fs.ModeSymlink != 0:
 			to, _ := os.Readlink(p)
 			fmt.Fprintf(&b, " -> %s", to)
@@ -221,7 +221,7 @@ func TestRealProgramsPythonControl(t *testing.T) {
 		t.Errorf("the trees differ\nGo:\n%s\nPython:\n%s", a, b)
 	}
 	list, _ := gotSys.ReadFile(List)
-	t.Logf("%d rows, %d skipped; list sha256 %s\n%s", len(got.Rows), len(got.Skipped.Paths), sha256hex(list), list)
+	t.Logf("%d rows, %d skipped; list sha256 %s\n%s", len(got.Rows), len(got.Skipped.Paths), work.SHA256(list), list)
 	for _, r := range got.Rows {
 		if ok, why, err := verifyApple(ctx, filepath.Join(gotSys.Name(), Originals, r.Path), r.arch()); !ok || err != nil {
 			t.Errorf("%s: its original fails anchor apple: %s", r.Path, why)
@@ -252,5 +252,5 @@ func TestWholeSystemScanPythonControl(t *testing.T) {
 		t.Fatalf("the scans differ (%d bytes, Python %d)", len(got.JSON()), len(want))
 	}
 	t.Logf("%d entries, %d executables read; %d rows, %d skipped, %d refused; scan output sha256 %s", got.walk.entries, got.walk.executables,
-		len(got.Rows), len(got.Skipped.Paths), len(got.Refused.Paths), sha256hex(got.JSON()))
+		len(got.Rows), len(got.Skipped.Paths), len(got.Refused.Paths), work.SHA256(got.JSON()))
 }

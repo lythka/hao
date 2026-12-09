@@ -285,7 +285,7 @@ func (t *Tree) put(ctx context.Context, rep *work.Report, i item, row Row, src s
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() != *i.Size {
 		return fmt.Errorf("%s is not a file of the %d bytes the release pins", src, *i.Size)
 	}
-	got, err := hash(ctx, f, rep.Add)
+	got, _, err := work.Hash(ctx, f, rep.Add)
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func (t *Tree) put(ctx context.Context, rep *work.Report, i item, row Row, src s
 	if how != nil {
 		strip = how.Strip
 	}
-	in := &reader{ctx, f, rep.Add}
+	in := work.Reader(ctx, f, rep.Add)
 	if err := unpack(ctx, root, in, strip); err != nil {
 		return err
 	}
@@ -411,7 +411,7 @@ func duplicate(ctx context.Context, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, &reader{ctx, in, func(int64) {}})
+	_, err = work.Copy(ctx, out, in, nil)
 	return errors.Join(err, out.Close())
 }
 

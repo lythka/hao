@@ -3,7 +3,6 @@ package opencore
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
@@ -207,7 +207,7 @@ func checkRuntime(sys *os.Root) error {
 	if err != nil {
 		return err
 	}
-	if fmt.Sprintf("%x", sha256.Sum256(b)) != expected {
+	if work.SHA256(b) != expected {
 		return errors.New("Live Text differs from manifest")
 	}
 	found := false

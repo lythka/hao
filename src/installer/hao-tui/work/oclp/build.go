@@ -63,33 +63,6 @@ func (p *profile) selected() []string {
 	return slices.Compact(out)
 }
 
-// reader ends when the job does and counts what was read.
-type reader struct {
-	ctx   context.Context
-	r     io.Reader
-	count func(int64)
-}
-
-func (r *reader) Read(b []byte) (int, error) {
-	if r.ctx.Err() != nil {
-		return 0, context.Cause(r.ctx)
-	}
-	n, err := r.r.Read(b)
-	r.count(int64(n))
-	return n, err
-}
-
-func hashFile(ctx context.Context, name string, count func(int64)) (string, error) {
-	f, err := os.Open(name)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	_, err = io.CopyBuffer(h, &reader{ctx, f, count}, make([]byte, 1<<20))
-	return hex.EncodeToString(h.Sum(nil)), err
-}
-
 // open checks the two inputs and begins the row with the repair program. Nothing is made before PatcherSupportPkg's
 // image is known to be the one the map was written for.
 func (m *maker) open(ctx context.Context) error {
@@ -104,7 +77,7 @@ func (m *maker) open(ctx context.Context) error {
 	}
 	m.rep.Phase("opening", total)
 	m.rep.Item(filepath.Base(m.Image))
-	sum, err := hashFile(ctx, m.Image, m.rep.Add)
+	sum, err := work.HashFile(ctx, nil, m.Image, m.rep.Add)
 	if err != nil {
 		return unusable(image, "it could not be read", err)
 	}
@@ -141,7 +114,7 @@ func (m *maker) takeRepair(ctx context.Context, dst string) (sum, got string, er
 	}
 	defer f.Close()
 	whole := sha256.New()
-	all := io.TeeReader(&reader{ctx, f, m.rep.Add}, whole)
+	all := io.TeeReader(work.Reader(ctx, f, m.rep.Add), whole)
 	found := false
 	for r := tar.NewReader(all); ; {
 		h, err := r.Next()
@@ -167,12 +140,10 @@ func (m *maker) takeRepair(ctx context.Context, dst string) (sum, got string, er
 		if err != nil {
 			return "", "", err
 		}
-		one := sha256.New()
-		_, err = io.Copy(io.MultiWriter(out, one), r)
+		got, _, err = work.CopyHash(ctx, out, r, nil)
 		if err := errors.Join(err, out.Chmod(mode|0o600), out.Close(), os.Chtimes(dst, h.ModTime, h.ModTime)); err != nil {
 			return "", "", err
 		}
-		got = hex.EncodeToString(one.Sum(nil))
 	}
 	if _, err := io.Copy(io.Discard, all); err != nil { // the archive's padding belongs to its sha256
 		return "", "", err
@@ -348,7 +319,7 @@ func (m *maker) record(ctx context.Context) error {
 			}
 			files[rel] = map[string]any{"type": "symlink", "target": target, "mode": modeBits(st.Mode())}
 		case d.Type().IsRegular():
-			sum, err := hashFile(ctx, name, m.rep.Add)
+			sum, err := work.HashFile(ctx, nil, name, m.rep.Add)
 			if err != nil {
 				return err
 			}
@@ -371,7 +342,7 @@ func (m *maker) record(ctx context.Context) error {
 			return nil
 		}
 		rel, _ := filepath.Rel(from, name)
-		sources[rel], err = hashFile(ctx, name, func(int64) {})
+		sources[rel], err = work.HashFile(ctx, nil, name, nil)
 		return err
 	})
 	if err != nil {

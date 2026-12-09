@@ -11,8 +11,6 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -99,7 +97,7 @@ func (w Worker) Run(ctx context.Context, rep *work.Report, request any, out stri
 	if err != nil {
 		return nil, err
 	}
-	held, before, err := w.checked()
+	held, before, err := w.checked(ctx)
 	if err != nil {
 		return nil, w.stop(rep, "not-this-release", map[string]string{"file": filepath.Base(w.Path)}, err)
 	}
@@ -181,7 +179,7 @@ func requestLine(request any, out string) ([]byte, error) {
 }
 
 // checked opens the program and reads all of it: the file that is returned open has the checksum the release names.
-func (w Worker) checked() (*os.File, os.FileInfo, error) {
+func (w Worker) checked(ctx context.Context) (*os.File, os.FileInfo, error) {
 	if !filepath.IsAbs(w.Path) || !shaForm.MatchString(w.SHA256) {
 		return nil, nil, errors.New("a fault in hao: a worker needs an absolute path and its sha256")
 	}
@@ -193,11 +191,11 @@ func (w Worker) checked() (*os.File, os.FileInfo, error) {
 	if err == nil && !info.Mode().IsRegular() {
 		err = errors.New("not a file")
 	}
-	h := sha256.New()
+	var got string
 	if err == nil {
-		_, err = io.Copy(h, f)
+		got, _, err = work.Hash(ctx, f, nil)
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); err == nil && got != w.SHA256 {
+	if err == nil && got != w.SHA256 {
 		err = fmt.Errorf("%s has the sha256 %s, the release names %s", w.Path, got, w.SHA256)
 	}
 	if err != nil {
@@ -580,7 +578,7 @@ func (w Worker) readBack(ctx context.Context, rep *work.Report, res *Result, out
 }
 
 // hashIn reads the plain file PATH below ROOT, counting its bytes, and returns its sha256 and size. A link is not a
-// file a worker made.
+// file a worker made. Not vol.OpenPlain: the contract's error already names the file.
 func hashIn(ctx context.Context, root *os.Root, path string, rep *work.Report) (string, int64, error) {
 	info, err := root.Lstat(path)
 	if err != nil {
@@ -594,20 +592,5 @@ func hashIn(ctx context.Context, root *os.Root, path string, rep *work.Report) (
 		return "", 0, err
 	}
 	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, rep.Reader(&alive{ctx: ctx, r: f}))
-	return hex.EncodeToString(h.Sum(nil)), n, err
-}
-
-// alive is a reader that ends when its context does.
-type alive struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (a *alive) Read(b []byte) (int, error) {
-	if err := context.Cause(a.ctx); err != nil {
-		return 0, err
-	}
-	return a.r.Read(b)
+	return work.Hash(ctx, f, rep.Add)
 }

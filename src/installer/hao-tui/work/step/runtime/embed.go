@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -516,8 +517,8 @@ func mappedPair(code, pin, ordinary string) bool {
 		// Translation sizes and layouts may differ, identities may not.
 		ok = len(h) == 144 && len(standard) == 144 && bytes.Equal(h[:64], standard[:64]) && bytes.Equal(h[96:144], standard[96:144]) && le.u64(h, 80) == ls
 	}
-	digest, _ := hex.DecodeString(sha(data))
-	return ok && bytes.Equal(head(pin, 33), digest)
+	digest := sha256.Sum256(data)
+	return ok && bytes.Equal(head(pin, 33), digest[:])
 }
 
 // checkBound says why the stub's special slots -1 (Info.plist) and -3 (resource seal) are not what the manifest
@@ -584,7 +585,7 @@ func checkBound(system string, e *pyjson.Object, stub []byte) string {
 		if err != nil {
 			return fmt.Sprintf("bound %s missing", name)
 		}
-		differs := sha(blob) != get(b, "sha256")
+		differs := work.SHA256(blob) != get(b, "sha256")
 		for t, h := range have {
 			d, _ := codesig.Digest(t, blob)
 			differs = differs || !bytes.Equal(d, h)
@@ -726,7 +727,7 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 			if err != nil {
 				return err
 			}
-			digest := sha(data)
+			digest := work.SHA256(data)
 			if digest == result {
 				out.done, out.already = append(out.done, p), append(out.already, p)
 				return nil
@@ -741,7 +742,7 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 				switch {
 				case found: // a hao stub of another build: this payload's, if that gives the recorded result
 					merged, _ = codesig.Combine(data, stub, true)
-					if sha(merged) != result {
+					if work.SHA256(merged) != result {
 						if old != "" {
 							fail("%s (%s; not replaced: the payload's stub is for another file)", p, old)
 						} else {
@@ -761,7 +762,7 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 					return nil
 				}
 			}
-			if sha(merged) != result {
+			if work.SHA256(merged) != result {
 				fail("%s (merge result differs)", p)
 				return nil
 			}
@@ -821,11 +822,11 @@ func replacedFiles(system string, replace *pyjson.Object, staged *staging, errs 
 			return nil, err
 		}
 		switch result, source := get(e, "result_sha256"), get(e, "source_sha256"); {
-		case sha(fresh) != result:
+		case work.SHA256(fresh) != result:
 			fail("%s (replacement file corrupt)", p)
-		case sha(data) == result:
+		case work.SHA256(data) == result:
 			replaced = append(replaced, p)
-		case sha(data) != source:
+		case work.SHA256(data) != source:
 			fail("%s (source hash differs; fix not applicable)", p)
 		case nlink != 1:
 			fail("%s (has another hard link; not replaced)", p)

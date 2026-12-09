@@ -2,9 +2,7 @@ package runtime
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -75,8 +73,6 @@ func u64(b []byte, at int) uint64 {
 	copy(v[:], sub(b, uint64(at), uint64(at)+8))
 	return le.Uint64(v[:])
 }
-
-func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
 // eligible says why DATA gets no stub slice, or "" if it gets one.
 func eligible(data []byte) string {

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
@@ -87,23 +88,6 @@ func (r *Refused) Error() string { return r.Why }
 
 func refusef(format string, a ...any) error { return &Refused{fmt.Sprintf(format, a...)} }
 
-func hashFile(ctx context.Context, f File) (string, error) {
-	h := sha256.New()
-	buf := make([]byte, 256<<10)
-	for off := int64(0); off < f.Size; {
-		if err := ctx.Err(); err != nil {
-			return "", context.Cause(ctx)
-		}
-		n := int(min(int64(len(buf)), f.Size-off))
-		if _, err := io.ReadFull(io.NewSectionReader(f.R, off, int64(n)), buf[:n]); err != nil {
-			return "", fmt.Errorf("%s: %w", f.Name, err)
-		}
-		h.Write(buf[:n])
-		off += int64(n)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
 func putUvarint(w *bytes.Buffer, x uint64) {
 	var b [binary.MaxVarintLen64]byte
 	w.Write(b[:binary.PutUvarint(b[:], x)])
@@ -133,9 +117,9 @@ func (b *Builder) Add(ctx context.Context, p Patch) (patch.Entry, error) {
 		e.Groups = append(e.Groups, patch.Group{ID: r.ID, Reason: r.Text})
 	}
 	for _, s := range p.Sources {
-		sum, err := hashFile(ctx, s)
+		sum, err := work.HashAt(ctx, s.R, 0, s.Size, nil)
 		if err != nil {
-			return e, err
+			return e, fmt.Errorf("%s: %w", s.Name, err)
 		}
 		e.Sources = append(e.Sources, patch.SourceRef{Name: s.Name, Size: s.Size, SHA256: sum})
 		if s.Name == patch.InputName {
@@ -178,9 +162,9 @@ func (b *Builder) Add(ctx context.Context, p Patch) (patch.Entry, error) {
 		return e, fmt.Errorf("%s: %q is not a kind of patch", p.Path, p.Kind)
 	}
 	if p.Kind != patch.KindLate && p.Kind != patch.KindFile {
-		sum, err := hashFile(ctx, p.Target)
+		sum, err := work.HashAt(ctx, p.Target.R, 0, p.Target.Size, nil)
 		if err != nil {
-			return e, err
+			return e, fmt.Errorf("%s: %w", p.Target.Name, err)
 		}
 		e.Output.Size, e.Output.SHA256 = p.Target.Size, sum
 	}
@@ -195,8 +179,7 @@ func (b *Builder) Add(ctx context.Context, p Patch) (patch.Entry, error) {
 			return e, err
 		}
 		body = z.Bytes()
-		sum := sha256.Sum256(body)
-		e.Body = &patch.Body{Offset: patch.HeaderSize, Length: int64(len(body)), SHA256: hex.EncodeToString(sum[:]), Size: int64(raw.Len())}
+		e.Body = &patch.Body{Offset: patch.HeaderSize, Length: int64(len(body)), SHA256: work.SHA256(body), Size: int64(raw.Len())}
 		if e.Body.Length > e.Output.Size {
 			return e, refusef("%s: its patch is %d bytes and the file it makes is %d: that is shipping the file itself, not a patch",
 				p.Path, e.Body.Length, e.Output.Size)

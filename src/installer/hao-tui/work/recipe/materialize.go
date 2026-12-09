@@ -189,7 +189,7 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 				if err := whole(c.src.moved(str(get(o, "moved_from")))); err != nil {
 					return nil, err
 				}
-				f.base = pyjson.New().Set("path", get(o, "moved_from")).Set("sha256", sha256hex(data))
+				f.base = pyjson.New().Set("path", get(o, "moved_from")).Set("sha256", work.SHA256(data))
 			case !truthy(get(o, "row")):
 				return nil, &deferred{fmt.Sprintf("%s generates %s on the target", w.Recipe, e.Path), after}
 			case w.Unpack: // as `tar -xp` / `ditto -x` unpacks SOURCE (ARCHIVE!MEMBER)
@@ -264,12 +264,12 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 				if data, err = c.src.base(str(get(w.Input, "path")), str(get(w.Input, "kind"))); err != nil {
 					return nil, err
 				}
-				f.base = pyjson.New().Set("path", get(w.Input, "path")).Set("sha256", sha256hex(data))
+				f.base = pyjson.New().Set("path", get(w.Input, "path")).Set("sha256", work.SHA256(data))
 			default:
 				if data, err = c.src.base(e.Path, e.Base.Kind); err != nil {
 					return nil, err
 				}
-				f.base = pyjson.New().Set("path", e.Path).Set("sha256", sha256hex(data))
+				f.base = pyjson.New().Set("path", e.Path).Set("sha256", work.SHA256(data))
 			}
 			have = true
 		}
@@ -461,7 +461,7 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 			add(rep, int64(len(data)))
 			if f.archive != nil {
 				entry := maps.Clone(f.archive.meta[p])
-				entry["sha256"] = sha256hex(data)
+				entry["sha256"] = work.SHA256(data)
 				sub(m, "files")[p] = entry
 				continue
 			}
@@ -478,7 +478,7 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 			if isMachO(data) {
 				mode = "0755"
 			}
-			entry := map[string]any{"sha256": sha256hex(data), "mode": first("mode", mode), "owner": first("owner", "root:wheel"), "flags": []any{}}
+			entry := map[string]any{"sha256": work.SHA256(data), "mode": first("mode", mode), "owner": first("owner", "root:wheel"), "flags": []any{}}
 			if has(install, "flags") {
 				entry["flags"] = get(install, "flags")
 			}
@@ -508,7 +508,7 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 		} else if _, one := files[path]; one && len(files) == 1 {
 			// a whole file that replaces one a layer installed: what is expected to be there
 			if data, err := c.src.base(path, e.Base.Kind); err == nil {
-				r.Set("base", pyjson.New().Set("path", path).Set("sha256", sha256hex(data)).Set("edited", false))
+				r.Set("base", pyjson.New().Set("path", path).Set("sha256", work.SHA256(data)).Set("edited", false))
 			} else if !errors.As(err, &un) && !errors.As(err, &df) && !errors.As(err, &pe) {
 				return nil, err
 			}

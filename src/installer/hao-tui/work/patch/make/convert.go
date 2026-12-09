@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
@@ -271,10 +272,10 @@ func Prove(ctx context.Context, recipe string, old, converted *Spec, input, enti
 			return Proof{}, err
 		}
 	}
-	p := Proof{Input: sumHex(input), Output: sumHex(b.Output), Equal: bytes.Equal(a.Output, b.Output), Expect: "none"}
+	p := Proof{Input: work.SHA256(input), Output: work.SHA256(b.Output), Equal: bytes.Equal(a.Output, b.Output), Expect: "none"}
 	if want, ok := old.Expect[p.Input]; ok {
 		p.Expect = "differs"
-		if want == sumHex(a.Edited) {
+		if want == work.SHA256(a.Edited) {
 			p.Expect = "match"
 		}
 	}

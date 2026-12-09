@@ -91,7 +91,7 @@ func (d *Drive) writeBundle(ctx context.Context, rep *work.Report, b Bundle) err
 		return err
 	}
 	b.Record.fill(d.record)
-	maps.Copy(d.record, map[string]any{"bundle": name, "bundle_image_sha256": digest(image), "bundle_bytes": bytesOf(before.entries),
+	maps.Copy(d.record, map[string]any{"bundle": name, "bundle_image_sha256": work.SHA256(image), "bundle_bytes": bytesOf(before.entries),
 		"finish": keys["sha256.FINISH.json"] != ""})
 	d.ours = []string{"hao", name}
 	return d.finish(ctx, rep)

@@ -422,7 +422,7 @@ func stubProgram(ctx context.Context, sys *os.Root, rel string, sig *signature, 
 			ours, errOurs := sys.ReadFile(name)
 			theirs, errTheirs := source.ReadFile(name)
 			if special[0][b.slot] == nil || !bytes.Equal(special[0][b.slot], special[1][b.slot]) || !isFile(sys, name) || errOurs != nil ||
-				sha256hex(ours) != hex.EncodeToString(special[0][b.slot]) || !isFile(source, name) || errTheirs != nil || !bytes.Equal(theirs, ours) {
+				work.SHA256(ours) != hex.EncodeToString(special[0][b.slot]) || !isFile(source, name) || errTheirs != nil || !bytes.Equal(theirs, ours) {
 				return refused("special slot -%d does not bind the original's %s, as Apple's signature does", b.slot, b.name)
 			}
 		}
@@ -792,7 +792,7 @@ func install(ctx context.Context, rep *work.Report, sys *os.Root, sources []*os.
 	if err != nil {
 		return got, nil, err
 	}
-	return got, recordJSON(got, sources, sha256hex(back)), nil
+	return got, recordJSON(got, sources, work.SHA256(back)), nil
 }
 
 func (r *Row) object() *pyjson.Object {

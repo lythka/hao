@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // The cases of patches/golden-gate-userspace/tests/test_codeid_carrier.py. Its RunTests (the linked carrier run in an
@@ -89,7 +91,7 @@ func TestObjectsMustMatchBuildJSON(t *testing.T) {
 	sh(t, "libtool", "-static", "-o", dir+"/libhao_codeid.a", dir+"/carrier.o")
 	sum := func(name string) string {
 		b, _ := os.ReadFile(dir + "/" + name)
-		return sha256hex(b)
+		return work.SHA256(b)
 	}
 	record, _ := json.Marshal(map[string]any{"carrier_o": sum("carrier.o"), "hao_runtime": map[string]any{"libhao_codeid_a": sum("libhao_codeid.a")}})
 	os.WriteFile(dir+"/build.json", record, 0644)
@@ -162,7 +164,7 @@ func planJSON(plan *CarrierPlan, err error) string {
 		for _, f := range plan.Files {
 			edits := []any{}
 			for _, e := range f.Edits {
-				edits = append(edits, []any{e.Offset, sha256hex(e.Before), len(e.Before), sha256hex(e.After), len(e.After), e.Reason})
+				edits = append(edits, []any{e.Offset, work.SHA256(e.Before), len(e.Before), work.SHA256(e.After), len(e.After), e.Reason})
 			}
 			files = append(files, []any{f.Name, edits})
 		}
@@ -219,7 +221,7 @@ func TestCarrierPlanPythonControl(t *testing.T) {
 		if len(plan.Hooks) != 2 || plan.Hooks[0][0] != "SecCodeCheckValidityWithErrors" || plan.Hooks[1][0] != "SecStaticCodeCheckValidityWithErrors" {
 			t.Fatalf("%v", plan.Hooks)
 		}
-		t.Logf("%s: text %s, data %s, %d stubs, %d edits; plan sha256 %s", folder, plan.Text, plan.Data, plan.Stubs, len(edits), sha256hex([]byte(planJSON(plan, nil))))
+		t.Logf("%s: text %s, data %s, %d stubs, %d edits; plan sha256 %s", folder, plan.Text, plan.Data, plan.Stubs, len(edits), work.SHA256([]byte(planJSON(plan, nil))))
 	}
 }
 

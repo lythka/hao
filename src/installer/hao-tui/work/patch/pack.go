@@ -15,9 +15,7 @@ package patch
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -191,7 +189,7 @@ func Open(r io.ReaderAt, size int64, want string) (*Pack, error) {
 		return nil, refuse("the patch pack cannot be used", fmt.Sprintf("a pack of %d bytes is not a pack", size))
 	}
 	// A pack is tens of megabytes: hashing it is not a wait a person can stop.
-	got, err := hashRange(context.Background(), r, 0, size, nil)
+	got, err := work.HashAt(context.Background(), r, 0, size, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -456,24 +454,3 @@ func (p *Pack) Find(recipe, path, input string) (*Patch, error) {
 
 // Entry is a copy of what the pack says about this patch.
 func (p *Patch) Entry() Entry { return p.entry.clone() }
-
-// hashRange is the sha256 of LENGTH bytes of R from OFFSET, read in pieces so that a stopped job is noticed.
-func hashRange(ctx context.Context, r io.ReaderAt, offset, length int64, count func(int64)) (string, error) {
-	h := sha256.New()
-	buf := make([]byte, chunk)
-	for length > 0 {
-		if err := ctx.Err(); err != nil {
-			return "", context.Cause(ctx)
-		}
-		n := int(min(length, int64(len(buf))))
-		if _, err := io.ReadFull(io.NewSectionReader(r, offset, int64(n)), buf[:n]); err != nil {
-			return "", fmt.Errorf("reading %d bytes at %d: %w", n, offset, err)
-		}
-		h.Write(buf[:n])
-		if count != nil {
-			count(int64(n))
-		}
-		offset, length = offset+int64(n), length-int64(n)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}

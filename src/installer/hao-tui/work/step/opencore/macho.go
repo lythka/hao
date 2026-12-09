@@ -1,9 +1,7 @@
 package opencore
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,11 +22,6 @@ const (
 	lcFilesetEntry = 0x80000035
 	kernelMember   = "com.apple.kernel"
 )
-
-func sha(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
 
 type loadCommand struct {
 	cmd       uint32

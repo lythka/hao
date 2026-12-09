@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 )
 
@@ -103,9 +104,9 @@ func newFixture(t *testing.T) *fixture {
 	put(t, f.payload+"/root/usr/lib/hao/libhao.dylib", executable(codesig.CPUX8664, "1", "libhao"))
 	put(t, f.payload+"/root/usr/libexec/hao", []byte("launcher"))
 	put(t, f.payload+"/embed/stubs/prog.stub", f.stub)
-	f.entry = map[string]any{"path": "usr/bin/prog", "stub": "stubs/prog.stub", "stub_sha256": sha(f.stub),
-		"source_sha256": sha(f.guest), "result_sha256": sha(f.result)}
-	f.manifest = map[string]any{"files": []any{f.entry}, "required": []any{"usr/bin/prog"}, "stub_sha256": sha(f.stub)}
+	f.entry = map[string]any{"path": "usr/bin/prog", "stub": "stubs/prog.stub", "stub_sha256": work.SHA256(f.stub),
+		"source_sha256": work.SHA256(f.guest), "result_sha256": work.SHA256(f.result)}
+	f.manifest = map[string]any{"files": []any{f.entry}, "required": []any{"usr/bin/prog"}, "stub_sha256": work.SHA256(f.stub)}
 	f.victim = f.outside + "/victim"
 	put(t, f.victim, []byte("not the installer's to write"))
 	return f
@@ -142,7 +143,7 @@ func (f *fixture) run() (Embedded, error) {
 		rel, _ := filepath.Rel(f.payload, p)
 		if err == nil && info.Mode().IsRegular() && rel != "payload-manifest.json" {
 			data, _ := os.ReadFile(p)
-			files[rel] = sha(data)
+			files[rel] = work.SHA256(data)
 		}
 		return nil
 	})
@@ -255,7 +256,7 @@ func TestManifestNamesAreRelative(t *testing.T) {
 		f := newFixture(t)
 		f.overlays()
 		put(t, f.payload+"/replace/new", []byte("replacement"))
-		good := map[string]any{"path": "usr/bin/prog", "file": "new", "source_sha256": sha(f.guest), "result_sha256": sha([]byte("replacement"))}
+		good := map[string]any{"path": "usr/bin/prog", "file": "new", "source_sha256": work.SHA256(f.guest), "result_sha256": work.SHA256([]byte("replacement"))}
 		good[c[0]] = c[1]
 		f.replace = map[string]any{"files": []any{good}}
 		f.refused("install refused: replace/manifest.json")
@@ -527,7 +528,7 @@ func TestLegacyStubRestubbed(t *testing.T) {
 	f.stub = haoStub("6", false)
 	put(t, f.payload+"/embed/stubs/prog.stub", f.stub)
 	merged, _ := codesig.Combine(f.guest, f.stub, false)
-	f.entry["stub_sha256"], f.entry["result_sha256"] = sha(f.stub), sha(merged)
+	f.entry["stub_sha256"], f.entry["result_sha256"] = work.SHA256(f.stub), work.SHA256(merged)
 	f.refused("usr/bin/prog (the payload's stub is a hao stub without a __hao_slice record")
 	if b, _ := os.ReadFile(f.system + "/usr/bin/prog"); !bytes.Equal(b, f.guest) {
 		t.Error("embedded a stub bound to nothing")
@@ -571,7 +572,7 @@ func TestLinksAreNotFollowed(t *testing.T) {
 	put(t, f.payload+"/replace/new", []byte("replacement"))
 	os.Symlink(f.victim, f.system+"/usr/bin/tool")
 	f.replace = map[string]any{"files": []any{map[string]any{"path": "usr/bin/tool", "file": "new",
-		"source_sha256": sha([]byte("not the installer's to write")), "result_sha256": sha([]byte("replacement"))}}}
+		"source_sha256": work.SHA256([]byte("not the installer's to write")), "result_sha256": work.SHA256([]byte("replacement"))}}}
 	f.refused("usr/bin/tool is a symbolic link")
 }
 
@@ -583,7 +584,7 @@ func TestReplacementsComeFromTheOverlays(t *testing.T) {
 	fresh := []byte("replacement")
 	put(t, f.payload+"/replace/new", fresh)
 	put(t, f.system+"/usr/bin/tool", fresh)
-	f.replace = map[string]any{"files": []any{map[string]any{"path": "usr/bin/tool", "file": "new", "source_sha256": sha([]byte("old tool")), "result_sha256": sha(fresh)}}}
+	f.replace = map[string]any{"files": []any{map[string]any{"path": "usr/bin/tool", "file": "new", "source_sha256": work.SHA256([]byte("old tool")), "result_sha256": work.SHA256(fresh)}}}
 	if _, err := f.run(); err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"howett.net/plist"
 )
@@ -330,8 +331,8 @@ func signatureProfile(data []byte, pageShift byte, bound ...uint32) (*profile, e
 	text := pyjson.Dumps(fromXML.value(), -1, true)
 	h := sha256.Sum256(cd)
 	return &profile{cdhash: fmt.Sprintf("%x", h[:20]), identifier: string(ident),
-		policy:  sha256hex(slices.Concat(fixed, []byte("\x00requirements\x00"), blobs[2])),
-		slackAt: dataoff + total, slack: blob[total:], entitlements: sha256hex(text)}, nil
+		policy:  work.SHA256(slices.Concat(fixed, []byte("\x00requirements\x00"), blobs[2])),
+		slackAt: dataoff + total, slack: blob[total:], entitlements: work.SHA256(text)}, nil
 }
 
 // slackProblem says why the signature's slack is not exactly the one this layout allows, or "". codesign leaves the

@@ -158,7 +158,7 @@ func (d *Drive) writeKit(ctx context.Context, rep *work.Report, k Kit) error {
 		}
 		kernel = map[string]any{"source": "prelinked", "key": p.Key}
 	}
-	maps.Copy(d.record, map[string]any{"kit_json_sha256": digest(kitJSON), "kit_bytes": size, "hard_links": links,
+	maps.Copy(d.record, map[string]any{"kit_json_sha256": work.SHA256(kitJSON), "kit_bytes": size, "hard_links": links,
 		"made_on_drive": made, "kit_files_verified": files, "kernel_collections": kernel})
 	d.ours = []string{"hao", "kit", "ssdtools"}
 	return d.finish(ctx, rep)

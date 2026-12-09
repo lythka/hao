@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
@@ -92,7 +93,7 @@ func plistSame(a, b any) bool {
 
 func describe(v any) string {
 	if b, ok := v.([]byte); ok {
-		return fmt.Sprintf("%d bytes sha256 %s", len(b), sha(b)[:16])
+		return fmt.Sprintf("%d bytes sha256 %s", len(b), work.SHA256(b)[:16])
 	}
 	return fmt.Sprintf("%#v", v)
 }
@@ -141,7 +142,7 @@ func repairDifferences(patches []kernelPatch, config []byte, capture *pyjson.Obj
 		}
 	}
 	if !bytes.Equal(config, recordedBytes) {
-		bad = append(bad, fmt.Sprintf("config.plist bytes: %d bytes sha256 %s", len(recordedBytes), sha(recordedBytes)[:16]))
+		bad = append(bad, fmt.Sprintf("config.plist bytes: %d bytes sha256 %s", len(recordedBytes), work.SHA256(recordedBytes)[:16]))
 	}
 	build, _, err := readObject(artifact, "build.json")
 	if errors.Is(err, fs.ErrNotExist) {
@@ -235,7 +236,7 @@ func (b Binding) Bind() (record []byte, mode string, err error) {
 	if err != nil || profile == nil {
 		return nil, "", errors.New("the binding profile is no JSON object")
 	}
-	if sha(b.Header) != profile.Str("abi_header_sha256") {
+	if work.SHA256(b.Header) != profile.Str("abi_header_sha256") {
 		return nil, "", errors.New("the commpage_abi.hpp given is not the one the binding profile (and IntelCommpage.kext) pins")
 	}
 	rowKext, err := kextFiles(b.Row)
@@ -265,7 +266,7 @@ func (b Binding) Bind() (record []byte, mode string, err error) {
 		if err != nil {
 			return nil, "", err
 		}
-		if sha(content) != stagedFiles.Str(relative) {
+		if work.SHA256(content) != stagedFiles.Str(relative) {
 			return nil, "", fmt.Errorf("staged kc-binder file %s differs from stage.json", relative)
 		}
 	}
@@ -300,8 +301,8 @@ func (b Binding) Bind() (record []byte, mode string, err error) {
 		return nil, "", err
 	}
 	result := pyjson.New().Set("unit", "patches/hao-opencore").Set("operation", "kc-bind").Set("date", pyTime(b.Now())).
-		Set("boot_kc_sha256", kc.sha256).Set("kernel_uuid", kc.kernelUUID()).Set("row_record_sha256", sha(rowRecord)).
-		Set("profile_sha256", sha(b.Profile)).Set("abi_header_sha256", sha(b.Header)).Set("binder", stagedFiles).
+		Set("boot_kc_sha256", kc.sha256).Set("kernel_uuid", kc.kernelUUID()).Set("row_record_sha256", work.SHA256(rowRecord)).
+		Set("profile_sha256", work.SHA256(b.Profile)).Set("abi_header_sha256", work.SHA256(b.Header)).Set("binder", stagedFiles).
 		Set("row_bound", b.RowBound != "")
 	var bound *os.Root
 	if b.RowBound != "" {
@@ -492,10 +493,10 @@ func (b Binding) Bind() (record []byte, mode string, err error) {
 	}
 	var tableDigest any
 	if tableData != nil {
-		tableDigest = sha(tableData)
+		tableDigest = work.SHA256(tableData)
 	}
 	result.Set("commpage_table", pyjson.New().Set("load_time", loadTime).Set("restamped", restamped).Set("sha256", tableDigest).
-		Set("kext_binary_sha256", pyjson.New().Set("row", sha(binary)).Set("installed", sha(stamped))))
+		Set("kext_binary_sha256", pyjson.New().Set("row", work.SHA256(binary)).Set("installed", work.SHA256(stamped))))
 	captureBytes := append(pyjson.Dumps(capture, 2, false), '\n')
 	if err = out.WriteFile("capture.json", captureBytes, 0o644); err != nil {
 		return nil, "", err
@@ -508,9 +509,9 @@ func (b Binding) Bind() (record []byte, mode string, err error) {
 		replacements = append(replacements, pyjson.New().Set("comment", p.comment).Set("find", hex.EncodeToString(p.find)).
 			Set("replace", hex.EncodeToString(p.replace)))
 		sites = append(sites, pyjson.New().Set("comment", p.comment).Set("offset", hexText(uint64(bytes.Index(data, p.find)))).
-			Set("length", num(uint64(len(p.find)))).Set("find_sha256", sha(p.find)).Set("replace_sha256", sha(p.replace)))
+			Set("length", num(uint64(len(p.find)))).Set("find_sha256", work.SHA256(p.find)).Set("replace_sha256", work.SHA256(p.replace)))
 	}
-	early := pyjson.New().Set("capture", capture).Set("capture_sha256", sha(captureBytes)).Set("replacements", replacements)
+	early := pyjson.New().Set("capture", capture).Set("capture_sha256", work.SHA256(captureBytes)).Set("replacements", replacements)
 	result.Set("mode", mode).Set("recipe", recipe.path).Set("points", report).Set("patches", sites)
 	build := pyjson.New().Set("unit", "patches/hao-opencore").Set("operation", "kc-bind").Set("mode", mode).
 		Set("inputs", pyjson.New().Set("early_vm_repair", early)).

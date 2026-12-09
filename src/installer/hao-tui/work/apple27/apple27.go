@@ -146,7 +146,7 @@ func openSource(ctx context.Context, rep *work.Report, path string, pin Pin) (_ 
 	}
 	rep.Phase("checking", st.Size())
 	rep.Item(filepath.Base(path))
-	got, err := sum(ctx, f, rep)
+	got, _, err := work.Hash(ctx, f, rep.Add)
 	if err != nil {
 		return nil, stopped(ctx, bad("it could not be read", err))
 	}
@@ -391,7 +391,7 @@ func (m *Maker) keepUserspace(ctx context.Context, rep *work.Report, dir string,
 	names := map[string]string{}
 	for _, name := range rowFiles() {
 		rep.Item(name)
-		got, err := sumFile(ctx, filepath.Join(dir, name), rep)
+		got, err := work.HashFile(ctx, nil, filepath.Join(dir, name), rep.Add)
 		if err != nil {
 			return false, stopped(ctx, failed(name+" could not be read", err))
 		}
@@ -498,7 +498,7 @@ func keep(ctx context.Context, rep *work.Report, out string, pin Pin) (bool, err
 		return false, nil
 	}
 	rep.Phase("checking", st.Size())
-	got, err := sumFile(ctx, out, rep)
+	got, err := work.HashFile(ctx, nil, out, rep.Add)
 	if err != nil {
 		return false, stopped(ctx, failed(filepath.Base(out)+" could not be read", err))
 	}

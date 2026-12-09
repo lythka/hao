@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // The code identity carrier: the Go form of patches/golden-gate-userspace/src/codeid_carrier.py.
@@ -977,7 +979,7 @@ func loadObjects(folder *os.Root) []*object {
 		name, want string
 		data       []byte
 	}{{"carrier.o", record.Carrier, carrier}, {"libhao_codeid.a", record.Runtime.Archive, archive}} {
-		if sha256hex(c.data) != c.want {
+		if work.SHA256(c.data) != c.want {
 			unsupported("%s is not the %s its build.json records", under(folder.Name(), c.name), c.name)
 		}
 	}

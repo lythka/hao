@@ -2,7 +2,6 @@ package kit
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // buildInputs stages recipe helper sources. The remaining make scripts in the
@@ -138,7 +139,7 @@ func stageBinder(top, out string) error {
 		if err != nil {
 			return err
 		}
-		sum := fmt.Sprintf("%x", sha256.Sum256(b))
+		sum := work.SHA256(b)
 		if pin != "" && sum != pin {
 			return fmt.Errorf("binder input %s differs from its pinned SHA-256", name)
 		}

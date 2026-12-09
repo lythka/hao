@@ -137,7 +137,7 @@ func TestMakeRefusesAnotherOriginal(t *testing.T) {
 	}
 	out, facts, err := Make(context.Background(), fat, fat, nil, nil, t.TempDir())
 	var refused Refused
-	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "the original is not 26B131's ControlCenter (sha256 "+sum(fat)+")") || out != nil || facts != nil {
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "the original is not 26B131's ControlCenter (sha256 "+work.SHA256(fat)+")") || out != nil || facts != nil {
 		t.Fatal(err)
 	}
 	if already(fat, fat) {
@@ -211,7 +211,7 @@ func TestMakeRealProgram(t *testing.T) {
 	}
 	want, _ := os.ReadFile(control)
 	if !bytes.Equal(out, want) {
-		t.Errorf("the program differs from cc_guards.py's (%s, Python %s)", facts.SHA256, sum(want))
+		t.Errorf("the program differs from cc_guards.py's (%s, Python %s)", facts.SHA256, work.SHA256(want))
 	}
 	if got := strings.Join(facts.Lines(), "\n") + "\n"; got != string(said) {
 		t.Errorf("the lines differ:\n%s%s", got, said)
@@ -378,7 +378,7 @@ func TestInstallRealProgram(t *testing.T) {
 	}
 	got, _ := sys.ReadFile(Path)
 	record, _ := sys.ReadFile(Record)
-	if after, m := inode(t, sys, Path); after != ino || m != mode || sum(got) != done.Facts.SHA256 || !bytes.Equal(record, done.Facts.JSON()) {
+	if after, m := inode(t, sys, Path); after != ino || m != mode || work.SHA256(got) != done.Facts.SHA256 || !bytes.Equal(record, done.Facts.JSON()) {
 		t.Fatal("not written in place with its record")
 	}
 	if _, m := inode(t, sys, Record); m.Perm() != 0644 {
@@ -388,7 +388,7 @@ func TestInstallRealProgram(t *testing.T) {
 	if err = json.Unmarshal(record, &parsed); err != nil || parsed["path"] != Path || parsed["sha256"] != done.Facts.SHA256 {
 		t.Fatalf("%s: %v", record, err)
 	}
-	t.Logf("program %s, record %s", done.Facts.SHA256, sum(record))
+	t.Logf("program %s, record %s", done.Facts.SHA256, work.SHA256(record))
 	// A second run writes nothing.
 	if err = sys.Remove(Record); err != nil {
 		t.Fatal(err)

@@ -2,13 +2,13 @@ package dsc
 
 import (
 	"context"
-	"crypto/sha256"
 	"debug/macho"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 const (
@@ -170,8 +170,7 @@ func (c *Cache) Cut(ctx context.Context, path string, o Options) ([]byte, *Repor
 	if err != nil {
 		return nil, nil, err
 	}
-	sum := sha256.Sum256(data)
-	return data, x.report(hex.EncodeToString(sum[:])), nil
+	return data, x.report(work.SHA256(data)), nil
 }
 
 // fail keeps the first fault of the cache itself; the cut ends with it.
