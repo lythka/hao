@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -681,37 +680,25 @@ func (r *run) copyTemp(dir *os.File, tmp, path string, src io.Reader) (string, e
 		return "", err
 	}
 	out := os.NewFile(uintptr(fd), tmp)
-	h := sha256.New()
-	buf := make([]byte, 1<<20)
-	for {
-		if err := context.Cause(r.ctx); err != nil {
-			out.Close()
-			return "", err
-		}
-		n, rerr := src.Read(buf)
-		if n > 0 {
-			if r.fault != nil {
-				if err := r.fault("copy", path); err != nil {
-					out.Close()
-					return "", err
-				}
-			}
-			h.Write(buf[:n])
-			if _, err := out.Write(buf[:n]); err != nil {
-				out.Close()
-				return "", err
-			}
-			r.add(int64(n))
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			out.Close()
-			return "", rerr
-		}
+	var w io.Writer = out
+	if r.fault != nil {
+		w = faulty{out, func() error { return r.fault("copy", path) }}
 	}
-	return hex.EncodeToString(h.Sum(nil)), out.Close()
+	sum, _, err := work.CopyHash(r.ctx, w, src, r.add)
+	return sum, errors.Join(err, out.Close())
+}
+
+// faulty asks a test's fault before each write.
+type faulty struct {
+	io.Writer
+	ask func() error
+}
+
+func (f faulty) Write(b []byte) (int, error) {
+	if err := f.ask(); err != nil {
+		return 0, err
+	}
+	return f.Writer.Write(b)
 }
 
 // file installs one file and returns its entry of the record.

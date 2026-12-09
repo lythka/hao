@@ -2,8 +2,6 @@ package cryptex
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,8 +34,7 @@ func familyKey(spec, inventory *pyjson.Object, digests map[string]string) string
 	for _, role := range slices.Sorted(mapKeys(digests)) {
 		assets.Set(role, digests[role])
 	}
-	sum := sha256.Sum256(pyjson.Dumps(pyjson.New().Set("schema", 1).Set("spec", spec).Set("inventory", inventory).Set("assets", assets), -1, true))
-	return hex.EncodeToString(sum[:])[:24]
+	return work.SHA256(pyjson.Dumps(pyjson.New().Set("schema", 1).Set("spec", spec).Set("inventory", inventory).Set("assets", assets), -1, true))[:24]
 }
 
 func (f *families) result(outcome string, details *pyjson.Object) {
@@ -88,7 +85,7 @@ func unpinned(ctx context.Context, dir string, pins map[string]string) error {
 		if _, pinned := pins[name]; pinned {
 			continue
 		}
-		if sum, err := fileSHA256(ctx, filepath.Join(dir, name)); err != nil {
+		if sum, err := work.HashFile(ctx, nil, filepath.Join(dir, name), nil); err != nil {
 			return err
 		} else if sum != files.Obj(name).Str("sha256") {
 			return errors.New(name + " is not the file the entry recorded")

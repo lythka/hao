@@ -2,11 +2,8 @@ package assemble
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -292,8 +289,9 @@ func (b *Build) Run(run *work.Run) (err error) {
 	}
 	a.cmd = &commands{runner: b.Runner, work: a.work, now: b.now, say: func(s string) { run.Log(work.Info, s) }}
 	a.started = b.now().UTC().Format("2006-01-02T15:04:05.000000+00:00")
-	if b.Source == "" {
-		b.Source = ownSHA256()
+	if b.Source == "" { // the sha256 of the running program; none when it cannot be read
+		self, _ := os.Executable()
+		b.Source, _ = work.HashFile(ctx, nil, self, nil)
 	}
 	if b.Prior != nil {
 		why := resumable[Layers[start].Name]
@@ -492,24 +490,6 @@ func (a *assembler) setDevice(key, device string) {
 		a.deviceOrder = append(a.deviceOrder, key)
 	}
 	a.devices[key] = device
-}
-
-// ownSHA256 is the sha256 of the running program.
-func ownSHA256() string {
-	path, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return ""
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 // fromOverlays reports whether the overlay plan installs NAME's files instead of running its hook.

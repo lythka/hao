@@ -1,8 +1,6 @@
 package detect
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
 )
 
@@ -313,7 +312,6 @@ func (t *Tree) Compose(p *Profile, model string, golden bool) (*Target, error) {
 	if err != nil {
 		return nil, damaged("src/host-tools/oclp-hardware/models.json", err)
 	}
-	sum := sha256.Sum256(sorted)
 	commit := str(get(models, "source_commit"))
 	facts := obj("gpu", anys(families), "firmware", "none", "cpu", obj("flags", anys(flags), "why", why))
 	if p != nil {
@@ -332,7 +330,7 @@ func (t *Tree) Compose(p *Profile, model string, golden bool) (*Target, error) {
 	out.Doc = obj("model", model, "board_id", get(row, "board_id"), "gpu", gpu,
 		"composed", obj("by", composedBy,
 			"from", fmt.Sprintf("src/host-tools/oclp-hardware/models.json (OCLP %s, %s)", pyStr(get(models, "oclp_version")), commit[:min(9, len(commit))]),
-			"models_sha256", hex.EncodeToString(sum[:]), "kept", anys(out.Kept), "deferred", anys(out.Deferred),
+			"models_sha256", work.SHA256(sorted), "kept", anys(out.Kept), "deferred", anys(out.Deferred),
 			"marketing_name", get(row, "marketing_name")),
 		"facts", facts,
 		"efi_build", obj("source", efiSource, "settings", efiSettings()),

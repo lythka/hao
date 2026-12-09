@@ -204,7 +204,7 @@ func (m *maker) putTogether(ctx context.Context) error {
 						return err
 					}
 				}
-				j.rec.SHA256, err = hashFile(gctx, j.dst, m.rep.Add)
+				j.rec.SHA256, err = work.HashFile(gctx, nil, j.dst, m.rep.Add)
 				return err
 			})
 		}

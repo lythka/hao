@@ -4,7 +4,6 @@ package kernel
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"debug/macho"
 	"encoding/binary"
 	"encoding/json"
@@ -18,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 const collections = "System/Library/KernelCollections"
@@ -74,17 +75,15 @@ func Members(f io.ReaderAt) ([]string, error) {
 	return ids, nil
 }
 
-func digest(r *os.Root, p string) (string, error) {
+// digest is the sha256 of P. Unlike work.HashFile it follows a link that stays inside the root.
+func digest(ctx context.Context, r *os.Root, p string) (string, error) {
 	f, err := r.Open(p)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err = io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
+	sum, _, err := work.Hash(ctx, f, nil)
+	return sum, err
 }
 
 func install(from *os.Root, src string, to *os.Root, dst string, mode os.FileMode) error {
@@ -116,7 +115,7 @@ func install(from *os.Root, src string, to *os.Root, dst string, mode os.FileMod
 	return to.Rename(tmp, dst)
 }
 
-func checkPrelinked(h *os.Root, kernel string) error {
+func checkPrelinked(ctx context.Context, h *os.Root, kernel string) error {
 	b, err := h.ReadFile("prelinked/prelinked.json")
 	if err != nil {
 		return err
@@ -132,7 +131,7 @@ func checkPrelinked(h *os.Root, kernel string) error {
 		return errors.New("prelinked kernel or inventory differs")
 	}
 	for _, name := range names {
-		got, err := digest(h, path.Join("prelinked", name))
+		got, err := digest(ctx, h, path.Join("prelinked", name))
 		if err != nil {
 			return err
 		}
@@ -280,11 +279,11 @@ func Link(ctx context.Context, sys, pre, h *os.Root, group string, run Run) erro
 	if group == "" || group == "." || group == ".." || path.Base(group) != group {
 		return errors.New("invalid preboot group")
 	}
-	want, err := digest(h, "inputs/darwin27_kernel")
+	want, err := digest(ctx, h, "inputs/darwin27_kernel")
 	if err != nil {
 		return err
 	}
-	got, err := digest(sys, kernelPath)
+	got, err := digest(ctx, sys, kernelPath)
 	if err != nil {
 		return err
 	}
@@ -293,7 +292,7 @@ func Link(ctx context.Context, sys, pre, h *os.Root, group string, run Run) erro
 	}
 	from, dir := h, "prelinked"
 	if _, err = h.Stat("prelinked/prelinked.json"); err == nil {
-		if err = checkPrelinked(h, got); err != nil {
+		if err = checkPrelinked(ctx, h, got); err != nil {
 			return err
 		}
 	} else if errors.Is(err, os.ErrNotExist) {

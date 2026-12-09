@@ -437,7 +437,7 @@ func makeDonors(t *testing.T, c *Config) {
 			newObject().set("role", role).set("path", "sub").set("kind", "directory").set("uid", uid).set("gid", gid).set("mode", "755").
 				set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()),
 			newObject().set("role", role).set("path", "sub/fixture").set("kind", "file").set("uid", uid).set("gid", gid).set("mode", "640").
-				set("flags", "8000").set("mtime_ns", nil).set("xattrs", newObject().set("hao.test.donor", "6b6579")).set("sha256", sha256Hex([]byte(text))),
+				set("flags", "8000").set("mtime_ns", nil).set("xattrs", newObject().set("hao.test.donor", "6b6579")).set("sha256", work.SHA256([]byte(text))),
 			newObject().set("role", role).set("path", "sub/link").set("kind", "symlink").set("uid", uid).set("gid", gid).set("mode", "755").
 				set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()).set("link_target", "fixture"),
 		}

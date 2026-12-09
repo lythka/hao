@@ -8,11 +8,9 @@ package runtime
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -385,13 +383,13 @@ func makeStubs(ctx context.Context, rep *work.Report, a Archive, root, x86, stub
 	}
 	inputs := pyjson.Object{}
 	for _, f := range []string{"front/stub.o", "libhao.dylib", "libhao_identity.dylib"} {
-		sum, err := hashFile(ctx, nil, filepath.Join(m.build, f))
+		sum, err := work.HashFile(ctx, nil, filepath.Join(m.build, f), nil)
 		if err != nil {
 			return nil, nil, lines, err
 		}
 		inputs.Set(f, sum)
 	}
-	stubSum, err := hashFile(ctx, nil, stub)
+	stubSum, err := work.HashFile(ctx, nil, stub, nil)
 	if err != nil {
 		return nil, nil, lines, err
 	}
@@ -523,8 +521,10 @@ func inventory(ctx context.Context, rep *work.Report, pay string, files map[stri
 	for _, n := range seen {
 		total += n
 	}
+	var count func(int64)
 	if rep != nil {
 		rep.Phase("check", total)
+		count = rep.Add
 	}
 	names := make([]string, 0, len(files))
 	for rel := range files {
@@ -543,7 +543,7 @@ func inventory(ctx context.Context, rep *work.Report, pay string, files map[stri
 		wg.Add(1)
 		go func() {
 			defer func() { <-gate; wg.Done() }()
-			sums[i], errs[i] = hashFile(ctx, rep, filepath.Join(pay, rel))
+			sums[i], errs[i] = work.HashFile(ctx, nil, filepath.Join(pay, rel), count)
 		}()
 	}
 	wg.Wait()
@@ -568,30 +568,4 @@ func inventory(ctx context.Context, rep *work.Report, pay string, files map[stri
 		}
 	}
 	return bad, ok, later, nil
-}
-
-func hashFile(ctx context.Context, rep *work.Report, path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	buf := make([]byte, 1<<20)
-	for {
-		if err := context.Cause(ctx); err != nil {
-			return "", err
-		}
-		n, err := f.Read(buf)
-		h.Write(buf[:n])
-		if rep != nil && n > 0 {
-			rep.Add(int64(n))
-		}
-		if err == io.EOF {
-			return hex.EncodeToString(h.Sum(nil)), nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
 }

@@ -228,7 +228,7 @@ func (m *maker) feed(ctx context.Context, aa io.Writer, pieces []string) error {
 		}
 		if err == nil {
 			m.rep.Add(int64(len(head)))
-			err = copyCounted(ctx, aa, r, m.rep.Add)
+			_, err = work.Copy(ctx, aa, r, m.rep.Add)
 		}
 		r.Close()
 		if err != nil {

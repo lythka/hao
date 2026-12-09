@@ -58,7 +58,7 @@ func TestTheRealTrees(t *testing.T) {
 	}
 	for _, key := range keys {
 		base, name, _ := strings.Cut(key, "/")
-		c := Config{Record: file, RecordPin: apple27.Pin{SHA256: sumOf(raw)}, Base: base, Name: name, Settings: r.Trees[key].Settings,
+		c := Config{Record: file, RecordPin: apple27.Pin{SHA256: work.SHA256(raw)}, Base: base, Name: name, Settings: r.Trees[key].Settings,
 			Archives: archives, Work: workDir, Out: filepath.Join(out, key)}
 		if err := os.MkdirAll(filepath.Dir(c.Out), 0o755); err != nil {
 			t.Fatal(err)

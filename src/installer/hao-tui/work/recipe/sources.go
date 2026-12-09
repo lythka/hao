@@ -1,7 +1,6 @@
 package recipe
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -632,9 +631,4 @@ func (s *sources) archiveTree(row, rel, source string, install, exclude any) (*m
 		}
 	}
 	return out, nil
-}
-
-func sha256hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }

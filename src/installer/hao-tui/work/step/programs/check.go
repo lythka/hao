@@ -3,41 +3,13 @@ package programs
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
-
-// Hash reads exactly size bytes. It also permits cancellation during large cache-file checks.
-func Hash(ctx context.Context, r io.ReaderAt, size int64) (string, error) {
-	h := sha256.New()
-	b := make([]byte, 256<<10)
-	if size < 0 {
-		return "", errors.New("invalid file size")
-	}
-	for pos := int64(0); pos < size; {
-		if err := context.Cause(ctx); err != nil {
-			return "", err
-		}
-		n := min(int64(len(b)), size-pos)
-		p := b[:n]
-		got, err := r.ReadAt(p, pos)
-		if int64(got) != n {
-			return "", io.ErrUnexpectedEOF
-		}
-		if err != nil && err != io.EOF {
-			return "", err
-		}
-		h.Write(p)
-		pos += n
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
 
 type InstalledCheck struct{}
 
@@ -57,7 +29,7 @@ func (c InstalledCheck) Run(ctx context.Context, env patch.LateEnv, path string,
 		if err != nil {
 			return "", err
 		}
-		return Hash(ctx, r, size)
+		return work.HashAt(ctx, r, 0, size, nil)
 	})
 	if err != nil {
 		return err

@@ -2,8 +2,6 @@ package trust
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -173,7 +171,7 @@ func listed(path string, data []byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("SHA256SUMS does not list %s", name)
 	}
-	if h := sha256.Sum256(data); hex.EncodeToString(h[:]) != want {
+	if work.SHA256(data) != want {
 		return nil, fmt.Errorf("%s is not the file SHA256SUMS lists (changed or damaged)", name)
 	}
 	return b, nil

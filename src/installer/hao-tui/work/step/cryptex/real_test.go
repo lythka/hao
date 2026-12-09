@@ -110,7 +110,7 @@ func TestRealRepair(t *testing.T) {
 	}
 	equal := 0
 	for name, want := range reference.Files {
-		got, err := fileSHA256(context.Background(), filepath.Join(dir, name))
+		got, err := work.HashFile(context.Background(), nil, filepath.Join(dir, name), nil)
 		if err != nil || got != want {
 			t.Errorf("%s: sha256 %s, the Python step's %s (%v)", name, got, want, err)
 		} else {

@@ -4,8 +4,6 @@ package workertest
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -69,8 +67,7 @@ func SHA256(path string) string {
 	if err != nil {
 		panic(err)
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return work.SHA256(data)
 }
 
 // Ran is a step as its events told it.

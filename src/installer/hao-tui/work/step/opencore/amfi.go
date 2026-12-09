@@ -3,7 +3,6 @@ package opencore
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -339,13 +338,11 @@ func AMFIDyld(ctx context.Context, rep *work.Report, sys, esp *os.Root) (*AMFIPo
 	if len(member.uuid) > 0 {
 		uuid = hex.EncodeToString(member.uuid)
 	}
-	sum := sha256.Sum256(data)
-	config256 := sha256.Sum256(written)
 	offset := "0x" + strconv.FormatInt(int64(site.offset), 16)
 	record, err := pyjson.Dumps(pyjson.Object{{Key: "unit", Value: "patches/hao-opencore"}, {Key: "operation", Value: "amfi-dyld"},
-		{Key: "boot_kc_sha256", Value: hex.EncodeToString(sum[:])}, {Key: "amfi_uuid", Value: uuid}, {Key: "darwin_version", Value: darwin},
+		{Key: "boot_kc_sha256", Value: work.SHA256(data)}, {Key: "amfi_uuid", Value: uuid}, {Key: "darwin_version", Value: darwin},
 		{Key: "site_fileoff", Value: offset}, {Key: "hardening_enabled", Value: site.target}, {Key: "find", Value: hex.EncodeToString(site.find)},
-		{Key: "replace", Value: hex.EncodeToString(site.replace)}, {Key: "config_sha256", Value: hex.EncodeToString(config256[:])}}, false)
+		{Key: "replace", Value: hex.EncodeToString(site.replace)}, {Key: "config_sha256", Value: work.SHA256(written)}}, false)
 	if err != nil {
 		return nil, err
 	}

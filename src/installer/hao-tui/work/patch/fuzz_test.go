@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"testing"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // A pack is hostile until shown otherwise. These fuzz tests give the reader an index, operations and whole packs that
@@ -53,7 +55,7 @@ func applyAll(t *testing.T, data []byte) {
 		if err != nil {
 			continue
 		}
-		if got := sum(out.buf.Bytes()); got != e.Output.SHA256 || res.SHA256 != got || res.Size != e.Output.Size || int64(out.buf.Len()) != e.Output.Size {
+		if got := work.SHA256(out.buf.Bytes()); got != e.Output.SHA256 || res.SHA256 != got || res.Size != e.Output.Size || int64(out.buf.Len()) != e.Output.Size {
 			t.Fatalf("Apply called an output right that is not the one the index names")
 		}
 		_ = pt.Pieces(context.Background(), func(pc Piece) error {
@@ -71,12 +73,12 @@ func seedPacks() [][]byte {
 	e, raw, _ := splice()
 	one := assemble(Index{Scope: ScopeLocal, Patches: []Entry{e}}, [][]byte{deflate(raw)}, false)
 	file := Entry{Recipe: "r", Path: "usr/lib/ours.dylib", Kind: KindFile, Sources: []SourceRef{ref("kit/ours.dylib", srcB)},
-		Output: Output{Size: int64(len(srcB)), SHA256: sum(srcB), Mode: "0644", Owner: "0:0", Flags: []string{"restricted"}},
+		Output: Output{Size: int64(len(srcB)), SHA256: work.SHA256(srcB), Mode: "0644", Owner: "0:0", Flags: []string{"restricted"}},
 		Groups: []Group{{ID: "ours", Reason: "a file of hao", Pieces: 1, Copied: int64(len(srcB))}}, Copied: int64(len(srcB)), Holds: Ours}
 	changes := []byte(`[{"do":"plist.set","group":0,"key":["Misc","Debug","Target"],"value":0},{"do":"opencore.kernel-add","group":0,"bundles":["A.kext"],"entry":{"Enabled":true}}]` + "\n")
 	made, _ := ChangeDoc([]byte(config), mustChanges(changes))
-	doc := Entry{Recipe: "r", Path: "EFI/OC/config.plist", Input: sum([]byte(config)), Kind: KindDoc, Sources: []SourceRef{ref(InputName, []byte(config))},
-		Output: Output{Size: int64(len(made)), SHA256: sum(made), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
+	doc := Entry{Recipe: "r", Path: "EFI/OC/config.plist", Input: work.SHA256([]byte(config)), Kind: KindDoc, Sources: []SourceRef{ref(InputName, []byte(config))},
+		Output: Output{Size: int64(len(made)), SHA256: work.SHA256(made), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
 		Groups: []Group{{ID: "set", Reason: "two changes", Pieces: 2}}, Holds: Ours, Body: &Body{Size: int64(len(changes))}}
 	late := Entry{Recipe: "r", Path: "kc", Kind: KindLate, Sources: []SourceRef{}, Output: Output{Mode: "0644", Owner: "root:wheel", Flags: []string{}},
 		Groups: []Group{{ID: "g", Reason: "r"}}, Holds: Ours, Late: &LateCall{Name: "kc.link", Args: map[string]any{"collection": "boot", "arch": "x86_64", "allow_missing_kdk": true}}}

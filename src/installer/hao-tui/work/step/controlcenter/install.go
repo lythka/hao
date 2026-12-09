@@ -106,7 +106,7 @@ func Install(ctx context.Context, rep *work.Report, sys, original *os.Root, reco
 		return nil, err
 	}
 	back, err := sys.ReadFile(Path)
-	if err != nil || sum(back) != facts.SHA256 {
+	if err != nil || work.SHA256(back) != facts.SHA256 {
 		return nil, &work.Stop{What: "Control Center does not read back as written", Left: "its program in the image is incomplete",
 			Do: []string{"Build the image again"}, Err: err}
 	}

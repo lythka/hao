@@ -115,9 +115,9 @@ func TestWhatTheLayersPutOnTheVolumes(t *testing.T) {
 	must(t, err)
 	efi := v.(*object)
 	if efi.str("model") != "FixtureModel" || efi.str("os_build") != "26A428" || efi.get("kernel_repairs_applied") != false ||
-		efi.obj("files").str("boot.efi") != sha256Hex([]byte("authored ESP")) || efi.obj("opencore_revision").has("Hardware-Probe") ||
+		efi.obj("files").str("boot.efi") != work.SHA256([]byte("authored ESP")) || efi.obj("opencore_revision").has("Hardware-Probe") ||
 		string(dumps(efi.obj("opencore_revision"), -1, false)) != `{"Build": 7, "Original-Model": "FixtureModel"}` ||
-		efi.str("kernel_collection_sha256") != sha256Hex([]byte("edited by /staged/metal/kc-hook.sh")) {
+		efi.str("kernel_collection_sha256") != work.SHA256([]byte("edited by /staged/metal/kc-hook.sh")) {
 		t.Errorf("boot-efi/manifest.json: %s", dumps(efi, 1, false))
 	}
 	if read(t, c.Work, "post/esp/fixture-producer.json") != `{"generated": true}` {
@@ -133,13 +133,13 @@ func TestWhatTheLayersPutOnTheVolumes(t *testing.T) {
    "mode": "0644",
    "owner": "` + ownerText() + `",
    "reason": "macOS appends to it",
-   "sha256": "` + sha256Hex([]byte("Golden data, not Tahoe")) + `"
+   "sha256": "` + work.SHA256([]byte("Golden data, not Tahoe")) + `"
   },
   "System/Library/Kernels/kernel": {
    "flags": [],
    "mode": "0644",
    "owner": "` + ownerText() + `",
-   "sha256": "` + sha256Hex([]byte("Darwin27 kernel")) + `"
+   "sha256": "` + work.SHA256([]byte("Darwin27 kernel")) + `"
   }
  },
  "format": 1,
@@ -343,7 +343,7 @@ func installed(t *testing.T, rows []any, payload map[string]string, before func(
 
 func donorFile(name, text string) *object {
 	return newObject().set("role", "system").set("path", name).set("kind", "file").set("uid", os.Getuid()).set("gid", os.Getgid()).
-		set("mode", "644").set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()).set("sha256", sha256Hex([]byte(text)))
+		set("mode", "644").set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()).set("sha256", work.SHA256([]byte(text)))
 }
 
 func TestDonorFilesAreCheckedWhileTheyAreInstalled(t *testing.T) {
@@ -548,9 +548,9 @@ func TestRenderedKitInstallsCheckedCollections(t *testing.T) {
 	files := newObject()
 	for name, text := range map[string]string{"BootKernelExtensions.kc": "checked boot", "SystemKernelExtensions.kc": "checked system", "BootKernelExtensions.kc.elides": "test.kext\n"} {
 		must(t, os.WriteFile(filepath.Join(h, "prelinked", name), []byte(text), 0644))
-		files.set(name, sha256Hex([]byte(text)))
+		files.set(name, work.SHA256([]byte(text)))
 	}
-	must(t, os.WriteFile(filepath.Join(h, "prelinked/prelinked.json"), dumps(newObject().set("files", files).set("kernel_sha256", sha256Hex(k)), 2, true), 0644))
+	must(t, os.WriteFile(filepath.Join(h, "prelinked/prelinked.json"), dumps(newObject().set("files", files).set("kernel_sha256", work.SHA256(k)), 2, true), 0644))
 	c.kitDir = h
 	c.Hooks[0].Script = filepath.Join(h, "kc-hook.sh")
 	// a kit's userspace step is this program's too; here it only has to be reached, with its recipe's folder

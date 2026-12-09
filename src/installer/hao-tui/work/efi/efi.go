@@ -138,24 +138,6 @@ func (m *maker) files() (n int) {
 	return n
 }
 
-// reader ends when the job does and counts what was read.
-type reader struct {
-	ctx   context.Context
-	r     io.Reader
-	count func(int64)
-}
-
-func (r *reader) Read(b []byte) (int, error) {
-	if r.ctx.Err() != nil {
-		return 0, context.Cause(r.ctx)
-	}
-	n, err := r.r.Read(b)
-	r.count(int64(n))
-	return n, err
-}
-
-func sumOf(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
-
 // unusable is an input that is not what the release names.
 func unusable(what, why string, err error) error {
 	return &work.Stop{What: what + " cannot be used", Why: why, Left: nothingMade,
@@ -178,7 +160,7 @@ func (m *maker) read(ctx context.Context) error {
 	if err != nil {
 		return unusable("the list of OpenCore files", "it could not be read", err)
 	}
-	if got := sumOf(raw); got != m.RecordPin.SHA256 {
+	if got := work.SHA256(raw); got != m.RecordPin.SHA256 {
 		return unusable("the list of OpenCore files", "it is not the file this release names", fmt.Errorf("%s: sha256 %s, want %s", m.Record, got, m.RecordPin.SHA256))
 	}
 	m.record = &record{}
@@ -258,7 +240,7 @@ func (m *maker) gather(ctx context.Context) error {
 		b := m.record.Blobs[e.SHA256]
 		if len(b.From) == 0 {
 			data, _ := b.carried()
-			if int64(len(data)) != b.Size || sumOf(data) != e.SHA256 {
+			if int64(len(data)) != b.Size || work.SHA256(data) != e.SHA256 {
 				return faulty("it is not whole", fmt.Errorf("%s: the content the record holds is not %s", e.Path, e.SHA256))
 			}
 			m.bytes[e.SHA256] = data
@@ -329,7 +311,7 @@ func (m *maker) take(want string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if int64(len(data)) == size && sumOf(data) == want {
+	if int64(len(data)) == size && work.SHA256(data) == want {
 		if data == nil {
 			data = []byte{}
 		}
@@ -346,7 +328,7 @@ func (m *maker) open(ctx context.Context, path, kind string, w *wanted) (string,
 	}
 	defer f.Close()
 	whole := sha256.New()
-	all := io.TeeReader(&reader{ctx, f, m.rep.Add}, whole)
+	all := io.TeeReader(work.Reader(ctx, f, m.rep.Add), whole)
 	switch kind {
 	case kindFile:
 		if err := m.take(w.direct[""], all); err != nil {
@@ -354,7 +336,7 @@ func (m *maker) open(ctx context.Context, path, kind string, w *wanted) (string,
 		}
 	case kindZip:
 		// hashed first, then read through the same open file: what was checked is what is unpacked
-		if _, err := io.CopyBuffer(io.Discard, all, make([]byte, 1<<20)); err != nil {
+		if _, err := work.Copy(ctx, io.Discard, all, nil); err != nil {
 			return "", err
 		}
 		st, err := f.Stat()
@@ -403,7 +385,7 @@ func (m *maker) open(ctx context.Context, path, kind string, w *wanted) (string,
 	default:
 		return "", fmt.Errorf("the record gives %s the kind %q", path, kind)
 	}
-	if _, err := io.CopyBuffer(io.Discard, all, make([]byte, 1<<20)); err != nil { // an archive's padding belongs to its sha256
+	if _, err := work.Copy(ctx, io.Discard, all, nil); err != nil { // an archive's padding belongs to its sha256
 		return "", err
 	}
 	return hex.EncodeToString(whole.Sum(nil)), nil
@@ -522,16 +504,11 @@ func (m *maker) differences(ctx context.Context, top string) (bad []string, err 
 		if e.dir() {
 			return nil
 		}
-		f, err := os.Open(name)
+		got, err := work.HashFile(ctx, nil, name, m.rep.Add)
 		if err != nil {
 			return err
 		}
-		defer f.Close()
-		h := sha256.New()
-		if _, err := io.CopyBuffer(h, &reader{ctx, f, m.rep.Add}, make([]byte, 1<<20)); err != nil {
-			return err
-		}
-		if got := hex.EncodeToString(h.Sum(nil)); got != e.SHA256 {
+		if got != e.SHA256 {
 			bad = append(bad, fmt.Sprintf("%s has the sha256 %s, not %s", rel, got, e.SHA256))
 		}
 		return nil

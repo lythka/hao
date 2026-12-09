@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
@@ -162,7 +163,7 @@ func TestSpecRules(t *testing.T) {
 
 func TestMatcher(t *testing.T) {
 	in := fixture()
-	edit := fmt.Sprintf(`{"id":"m","kind":"matcher","fn":"x/y.py:plan","resolved":{"%s":[{"at":"0x1100","before":"B0 01","after":"B0 02"},{"at":4608,"before":"B0","after":"B1"}]},"reason":"r"}`, sumHex(in))
+	edit := fmt.Sprintf(`{"id":"m","kind":"matcher","fn":"x/y.py:plan","resolved":{"%s":[{"at":"0x1100","before":"B0 01","after":"B0 02"},{"at":4608,"before":"B0","after":"B1"}]},"reason":"r"}`, work.SHA256(in))
 	out, places, err := spec(t, edit, "").Resolve(in)
 	if err != nil || len(places) != 2 || out[0x1101] != 2 || out[0x1200] != 0xb1 {
 		t.Fatalf("resolved sites: %v", err)

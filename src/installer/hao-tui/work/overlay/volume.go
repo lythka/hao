@@ -2,11 +2,8 @@ package overlay
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"slices"
@@ -14,6 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -75,32 +73,11 @@ func hashOpen(ctx context.Context, f *os.File, count func(int64)) (string, int64
 	if err != nil {
 		return "", 0, err
 	}
-	h := sha256.New()
-	buf := make([]byte, 1<<20)
-	var total int64
-	for {
-		if err := context.Cause(ctx); err != nil {
-			return "", total, err
-		}
-		n, err := f.Read(buf)
-		if n > 0 {
-			h.Write(buf[:n])
-			total += int64(n)
-			if count != nil {
-				count(int64(n))
-			}
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", total, err
-		}
-	}
-	if total != st.Size() {
+	sum, total, err := work.Hash(ctx, f, count)
+	if err == nil && total != st.Size() {
 		return "", total, fmt.Errorf("%d bytes were read of a file of %d", total, st.Size())
 	}
-	return hex.EncodeToString(h.Sum(nil)), total, nil
+	return sum, total, err
 }
 
 // hashAt is the sha256 of the plain file at N; "" when N is missing, a link, a folder or anything else, as livepatch.py

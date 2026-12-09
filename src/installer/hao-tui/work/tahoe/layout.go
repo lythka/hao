@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"howett.net/plist"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // mapped is a layout rule's file: its place on the volume and where its bytes are in the private folder.
@@ -111,7 +113,7 @@ func (m *maker) resolve(ctx context.Context) (out []mapped, lacks []string, err 
 		if len(from) > 1 && !folder {
 			sums := map[string]bool{}
 			for _, f := range from {
-				sum, err := hashFile(ctx, m.path(f), func(int64) {})
+				sum, err := work.HashFile(ctx, nil, m.path(f), nil)
 				if err != nil {
 					return nil, nil, err
 				}

@@ -5,8 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +14,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // OpenSpecEdits opens the exact source kit named by the signed release. Edits
@@ -40,8 +40,7 @@ func OpenSpecEdits(ctx context.Context, file string, size int64, digest, commit 
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(compressed)
-	if int64(len(compressed)) != size || hex.EncodeToString(sum[:]) != digest {
+	if int64(len(compressed)) != size || work.SHA256(compressed) != digest {
 		return nil, errors.New("source kit checksum differs from the release")
 	}
 	z, err := gzip.NewReader(bytes.NewReader(compressed))

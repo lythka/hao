@@ -2,7 +2,6 @@ package make
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
@@ -398,11 +398,6 @@ func (e *Edit) checkMatcher() error {
 	return nil
 }
 
-func sumHex(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
-}
-
 // search gives every offset in [lo, hi) where PATTERN matches DATA under MASK.
 func search(data []byte, lo, hi int, pattern, mask []byte) []int {
 	n := len(pattern)
@@ -630,7 +625,7 @@ func (s *Spec) Resolve(data []byte) ([]byte, []Place, error) {
 		out, err := patch.ChangeDoc(data, changes)
 		return out, nil, err
 	}
-	input := sumHex(data)
+	input := work.SHA256(data)
 	var kept []Place
 	for _, e := range s.Edits {
 		var places []Place

@@ -5,8 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -189,10 +187,9 @@ func fromSpec() *cobra.Command {
 					}
 				}
 			}
-			editedSum := sha256.Sum256(res.Edited)
 			if a.stats {
 				printStats(cmd.OutOrStdout(), "make", e, size, began, map[string]any{"pack_sha256": sum, "input_sha256": e.Input,
-					"edited_sha256": hex.EncodeToString(editedSum[:]), "expect": s.Expect[e.Input]})
+					"edited_sha256": work.SHA256(res.Edited), "expect": s.Expect[e.Input]})
 			} else {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s  %s -> %s  copied %d  inserted %d  pack %d bytes, sha256 %s\n",
 					e.Kind, e.Path, e.Input[:12], e.Output.SHA256[:12], e.Copied, e.Inserted, size, sum)
@@ -318,12 +315,12 @@ func openPack(path string) (*patch.Pack, func(), error) {
 		return nil, nil, err
 	}
 	// A developer's pack has no release that names its sha256: it is hashed here, which checks nothing but reading.
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	sum, _, err := work.Hash(context.Background(), f, nil)
+	if err != nil {
 		f.Close()
 		return nil, nil, err
 	}
-	p, err := patch.Open(f, st.Size(), hex.EncodeToString(h.Sum(nil)))
+	p, err := patch.Open(f, st.Size(), sum)
 	if err != nil {
 		f.Close()
 		return nil, nil, err

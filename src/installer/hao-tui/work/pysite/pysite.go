@@ -11,8 +11,6 @@ package pysite
 import (
 	"archive/zip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,7 +36,6 @@ const Row = "python_site"
 const (
 	prefix = "python_site_"           // the rows that are its wheels
 	common = "pipeline/inputs/common" // the folder that has them
-	block  = 1 << 20
 )
 
 // Config is what the row is made from.
@@ -214,11 +211,11 @@ func open(ctx context.Context, rep *work.Report, rows []place.Row) (wheels []whe
 	rep.Phase("opening", total)
 	for _, w := range wheels {
 		rep.Item(filepath.Base(w.row.Path))
-		h := sha256.New()
-		if err := copyCounted(ctx, h, io.NewSectionReader(w.file, 0, w.size), rep.Add); err != nil {
+		sum, _, err := work.Hash(ctx, io.NewSectionReader(w.file, 0, w.size), rep.Add)
+		if err != nil {
 			return wheels, bad(w.row, "it could not be read", err)
 		}
-		if sum := hex.EncodeToString(h.Sum(nil)); sum != w.row.SHA256 {
+		if sum != w.row.SHA256 {
 			return wheels, bad(w.row, "it is not the file this release names", fmt.Errorf("%s: %s is not %s", w.row.Name, w.row.Path, w.row.SHA256))
 		}
 	}
@@ -333,30 +330,8 @@ func write(ctx context.Context, root *os.Root, m member, count func(int64)) erro
 	if err != nil {
 		return err
 	}
-	return errors.Join(copyCounted(ctx, out, in, count), out.Chmod(m.mode), out.Close())
-}
-
-// copyCounted copies R to its end, counting, and stops soon after CTX ends.
-func copyCounted(ctx context.Context, w io.Writer, r io.Reader, count func(int64)) error {
-	buf := make([]byte, block)
-	for {
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
-		}
-		n, err := r.Read(buf)
-		if n > 0 {
-			if _, err := w.Write(buf[:n]); err != nil {
-				return err
-			}
-			count(int64(n))
-		}
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-	}
+	_, err = work.Copy(ctx, out, in, count)
+	return errors.Join(err, out.Chmod(m.mode), out.Close())
 }
 
 // put gives the checked SITE its place in one step, after the record of who made it: the record is beside the row and

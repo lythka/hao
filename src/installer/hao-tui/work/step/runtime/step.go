@@ -58,7 +58,7 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 		return out, err
 	}
 	defer staged.close()
-	manifest, replace, hasReplace, recordPath, err := loadPayload(system, payload, admitted, staged)
+	manifest, replace, hasReplace, recordPath, err := loadPayload(ctx, system, payload, admitted, staged)
 	if err != nil {
 		return refused(err)
 	}
@@ -91,7 +91,7 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 		if err != nil {
 			return refused(err)
 		}
-		if sha(data) != sha(want) {
+		if work.SHA256(data) != work.SHA256(want) {
 			errs = append(errs, name+" (not the payload's file: the overlays install it)")
 		} else {
 			installed++
@@ -125,7 +125,7 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 	if rep != nil {
 		rep.PhaseOf("check", "", 0)
 	}
-	legacy, err := legacyStubs(ctx, rep, system, func(rel string, d []byte) bool { return rel == "usr/libexec/hao" && sha(d) == cli })
+	legacy, err := legacyStubs(ctx, rep, system, func(rel string, d []byte) bool { return rel == "usr/libexec/hao" && work.SHA256(d) == cli })
 	if err != nil {
 		return out, err
 	}

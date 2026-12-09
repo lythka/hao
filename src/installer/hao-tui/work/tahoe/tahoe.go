@@ -217,7 +217,7 @@ func (m *maker) open(ctx context.Context) (image string, temporary bool, err err
 	if st, err := os.Stat(m.Image); m.Image != "" && err == nil && st.Mode().IsRegular() {
 		m.rep.Phase("opening", st.Size())
 		m.rep.Item(filepath.Base(m.Image))
-		if sum, err := hashFile(ctx, m.Image, m.rep.Add); err != nil || sum == m.ImagePin.SHA256 {
+		if sum, err := work.HashFile(ctx, nil, m.Image, m.rep.Add); err != nil || sum == m.ImagePin.SHA256 {
 			return m.Image, false, err
 		}
 	}
@@ -227,7 +227,7 @@ func (m *maker) open(ctx context.Context) (image string, temporary bool, err err
 	}
 	check := func(file string, pin apple27.Pin) error {
 		m.rep.Item(filepath.Base(file))
-		sum, err := hashFile(ctx, file, m.rep.Add)
+		sum, err := work.HashFile(ctx, nil, file, m.rep.Add)
 		if err != nil {
 			return bad("it could not be read", err)
 		}

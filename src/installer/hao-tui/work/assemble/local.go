@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -294,7 +293,7 @@ func (s Staging) copyTree(ctx context.Context, rep *work.Report, kit, local *os.
 				src.Close()
 				return err
 			}
-			_, err = io.Copy(rep.Writer(dst), src)
+			_, err = work.Copy(ctx, dst, src, rep.Add)
 			src.Close()
 			if err = errors.Join(err, dst.Chmod(info.Mode().Perm()), dst.Close()); err != nil {
 				return err

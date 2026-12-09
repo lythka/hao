@@ -3,7 +3,6 @@ package assemble
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -68,7 +68,7 @@ func ListVolume(ctx context.Context, dir string, w io.Writer, count func(int64))
 			e.Error = walkErr.Error()
 			return enc.Encode(e)
 		}
-		other := listEntry(root, name, &e, count)
+		other := listEntry(ctx, root, name, &e, count)
 		if err := enc.Encode(e); err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ func errorsJoin(a, b error) error {
 }
 
 // listEntry fills E for NAME and returns the device it is on.
-func listEntry(root *os.Root, name string, e *Entry, count func(int64)) int32 {
+func listEntry(ctx context.Context, root *os.Root, name string, e *Entry, count func(int64)) int32 {
 	n, err := vol.At(root, name)
 	if err != nil {
 		e.Error = err.Error()
@@ -114,7 +114,7 @@ func listEntry(root *os.Root, name string, e *Entry, count func(int64)) int32 {
 		}
 	case unix.S_IFREG:
 		e.Type, e.Size, e.Links = "file", st.Size, st.Nlink
-		if e.SHA256, err = hashFile(root, name, count); err != nil {
+		if e.SHA256, err = work.HashFile(ctx, root, name, count); err != nil {
 			e.Error = err.Error()
 		}
 	default:
@@ -132,34 +132,11 @@ func listEntry(root *os.Root, name string, e *Entry, count func(int64)) int32 {
 			if len(v) <= 64 {
 				e.Xattrs[k] = hex.EncodeToString(v)
 			} else {
-				e.Xattrs[k] = "sha256:" + sha256Hex(v)
+				e.Xattrs[k] = "sha256:" + work.SHA256(v)
 			}
 		}
 	}
 	return st.Dev
-}
-
-func hashFile(root *os.Root, name string, count func(int64)) (string, error) {
-	f, err := vol.OpenPlain(root, name)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	buf := make([]byte, 1<<20)
-	for {
-		n, err := f.Read(buf)
-		h.Write(buf[:n])
-		if count != nil && n > 0 {
-			count(int64(n))
-		}
-		if err == io.EOF {
-			return hex.EncodeToString(h.Sum(nil)), nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
 }
 
 // ReadList reads what ListVolume wrote.

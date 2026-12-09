@@ -13,8 +13,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/programs"
 	"howett.net/plist"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 type dict = map[string]any
@@ -223,7 +224,7 @@ func Audit(ctx context.Context, esp, recipe *os.Root, target []byte) error {
 				return err
 			}
 			defer f.Close()
-			sum, err := programs.Hash(ctx, f, st.Size())
+			sum, err := work.HashAt(ctx, f, 0, st.Size(), nil)
 			if err != nil {
 				return err
 			}

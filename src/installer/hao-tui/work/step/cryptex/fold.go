@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
 )
@@ -214,7 +215,7 @@ func checkProviders(ctx context.Context, system string, a *artifact, audited map
 		default:
 			have, err := audited["/"+root], error(nil)
 			if have == "" {
-				have, err = fileSHA256(ctx, path)
+				have, err = work.HashFile(ctx, nil, path, nil)
 			}
 			if err != nil {
 				return nil, err

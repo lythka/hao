@@ -275,7 +275,8 @@ func (v *volume) flush(ctx context.Context) error {
 var blocks = sync.Pool{New: func() any { b := make([]byte, blockSize); return &b }}
 
 // pour copies R to W block by block, counting each once it is written, and stops when CTX ends. REP is nil for the few small
-// files that are not in a step's total.
+// files that are not in a step's total. Not work.Copy: the drive is written and read uncached, so each block is filled
+// whole.
 func pour(ctx context.Context, rep *work.Report, w io.Writer, r io.Reader) (int64, error) {
 	block := blocks.Get().(*[]byte)
 	defer blocks.Put(block)
@@ -348,11 +349,6 @@ func node(i fs.FileInfo) uint64 { return i.Sys().(*syscall.Stat_t).Ino }
 // perm is a file's mode as a manifest has it: 0644, 4755.
 func perm(i fs.FileInfo) string {
 	return fmt.Sprintf("%04o", i.Sys().(*syscall.Stat_t).Mode&0o7777)
-}
-
-func digest(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
 }
 
 // resolved is P with every link followed.

@@ -34,7 +34,7 @@ func assemble(index Index, bodies [][]byte, keep bool) []byte {
 	n := 0
 	for i := range index.Patches {
 		if b := index.Patches[i].Body; b != nil && !keep {
-			b.Length, b.SHA256 = int64(len(bodies[n])), sum(bodies[n])
+			b.Length, b.SHA256 = int64(len(bodies[n])), work.SHA256(bodies[n])
 			n++
 		}
 	}
@@ -71,7 +71,7 @@ func pack(index []byte, bodies [][]byte) []byte {
 
 func open(t testing.TB, data []byte) (*Pack, error) {
 	t.Helper()
-	return Open(bytes.NewReader(data), int64(len(data)), sum(data))
+	return Open(bytes.NewReader(data), int64(len(data)), work.SHA256(data))
 }
 
 type op []byte
@@ -102,16 +102,16 @@ var (
 )
 
 func ref(name string, b []byte) SourceRef {
-	return SourceRef{Name: name, Size: int64(len(b)), SHA256: sum(b)}
+	return SourceRef{Name: name, Size: int64(len(b)), SHA256: work.SHA256(b)}
 }
 
 // splice is a right entry: 100 bytes of A, "ours", 50 bytes of B from 10, 20 bytes of A from 90 (backwards).
 func splice() (Entry, []byte, []byte) {
 	raw := ops(copyOp(0, 0, 100), insertOp([]byte("ours")), groupOp(1), copyOp(1, 10, 50), copyOp(0, -10, 20))
 	want := bytes.Join([][]byte{srcA[:100], []byte("ours"), srcB[10:60], srcA[90:110]}, nil)
-	e := Entry{Recipe: "test-recipe", Path: "usr/lib/thing", Input: sum(srcA), Kind: KindSplice,
+	e := Entry{Recipe: "test-recipe", Path: "usr/lib/thing", Input: work.SHA256(srcA), Kind: KindSplice,
 		Sources: []SourceRef{ref(InputName, srcA), ref("other/b", srcB)},
-		Output:  Output{Size: int64(len(want)), SHA256: sum(want), Mode: "0755", Owner: "root:wheel", Flags: []string{}},
+		Output:  Output{Size: int64(len(want)), SHA256: work.SHA256(want), Mode: "0755", Owner: "root:wheel", Flags: []string{}},
 		Groups: []Group{{ID: "first", Reason: "the first part", Pieces: 2, Copied: 100, Inserted: 4},
 			{ID: "second", Reason: "the second part", Pieces: 2, Copied: 70}},
 		Copied: 170, Inserted: 4, Holds: Ours, Body: &Body{Size: int64(len(raw))}}
@@ -142,7 +142,7 @@ func TestSpliceApplies(t *testing.T) {
 	if err != nil || !bytes.Equal(out.Bytes(), want) {
 		t.Fatalf("apply: %v", err)
 	}
-	if res != (Result{Size: int64(len(want)), SHA256: sum(want), Copied: 170, Inserted: 4}) {
+	if res != (Result{Size: int64(len(want)), SHA256: work.SHA256(want), Copied: 170, Inserted: 4}) {
 		t.Errorf("result %+v", res)
 	}
 	if counted != int64(len(srcA)+len(srcB)+len(want)) {
@@ -159,13 +159,13 @@ func TestSpliceApplies(t *testing.T) {
 
 func TestFileAndDoc(t *testing.T) {
 	file := Entry{Recipe: "r", Path: "usr/lib/ours.dylib", Kind: KindFile, Sources: []SourceRef{ref("kit/ours.dylib", srcB)},
-		Output: Output{Size: int64(len(srcB)), SHA256: sum(srcB), Mode: "0644", Owner: "0:0", Flags: []string{"restricted"}},
+		Output: Output{Size: int64(len(srcB)), SHA256: work.SHA256(srcB), Mode: "0644", Owner: "0:0", Flags: []string{"restricted"}},
 		Groups: []Group{{ID: "ours", Reason: "a file of hao", Pieces: 1, Copied: int64(len(srcB))}}, Copied: int64(len(srcB)), Holds: Ours}
 	text := []byte("alpha\nbeta\n")
 	made := []byte("alpha\ngamma\nbeta\n")
 	changes := []byte(`[{"do":"text.insert","group":0,"after":"alpha\n","text":"gamma\n"}]` + "\n")
-	doc := Entry{Recipe: "r", Path: "etc/list", Input: sum(text), Kind: KindDoc, Sources: []SourceRef{ref(InputName, text)},
-		Output: Output{Size: int64(len(made)), SHA256: sum(made), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
+	doc := Entry{Recipe: "r", Path: "etc/list", Input: work.SHA256(text), Kind: KindDoc, Sources: []SourceRef{ref(InputName, text)},
+		Output: Output{Size: int64(len(made)), SHA256: work.SHA256(made), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
 		Groups: []Group{{ID: "gamma", Reason: "gamma is listed", Pieces: 1}}, Holds: Ours, Body: &Body{Size: int64(len(changes))}}
 	p, err := open(t, assemble(Index{Scope: ScopeRelease, Patches: []Entry{doc, file}}, [][]byte{deflate(changes)}, false))
 	if err != nil {
@@ -190,7 +190,7 @@ func TestFileAndDoc(t *testing.T) {
 	if _, err := pt.Apply(context.Background(), Memory{"kit/ours.dylib": bytes.ToUpper(srcA[:len(srcB)])}, io.Discard); err == nil {
 		t.Error("another file was accepted as the source")
 	}
-	if _, err := p.Find("r", doc.Path, sum(made)); err == nil || !strings.Contains(err.Error(), "another form of this file") {
+	if _, err := p.Find("r", doc.Path, work.SHA256(made)); err == nil || !strings.Contains(err.Error(), "another form of this file") {
 		t.Errorf("a patch for another input: %v", err)
 	}
 	if _, err := p.Find("r", "etc/none", ""); err == nil {
@@ -260,8 +260,8 @@ func (s slow) Open(name string) (io.ReaderAt, int64, error) {
 func TestApplyEndsSoonAfterItsContext(t *testing.T) {
 	big := bytes.Repeat([]byte{7}, 64*chunk)
 	raw := ops(copyOp(0, 0, int64(len(big))))
-	e := Entry{Recipe: "r", Path: "big", Input: sum(big), Kind: KindSplice, Sources: []SourceRef{ref(InputName, big)},
-		Output: Output{Size: int64(len(big)), SHA256: sum(big), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
+	e := Entry{Recipe: "r", Path: "big", Input: work.SHA256(big), Kind: KindSplice, Sources: []SourceRef{ref(InputName, big)},
+		Output: Output{Size: int64(len(big)), SHA256: work.SHA256(big), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
 		Groups: []Group{{ID: "all", Reason: "all of it", Pieces: 1, Copied: int64(len(big))}}, Copied: int64(len(big)), Holds: Ours,
 		Body: &Body{Size: int64(len(raw))}}
 	p, err := one(t, e, raw)
@@ -269,9 +269,10 @@ func TestApplyEndsSoonAfterItsContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	reads := 0
-	p.Count = func(int64) {
-		if reads == 100 { // after the sources were hashed, in the middle of the copy
+	reads, stopped, counted := 0, 0, int64(0)
+	p.Count = func(n int64) {
+		if counted += n; stopped == 0 && counted >= int64(len(big))*3/2 { // the sources were hashed: in the middle of the copy
+			stopped = reads
 			cancel()
 		}
 	}
@@ -279,8 +280,8 @@ func TestApplyEndsSoonAfterItsContext(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error %v", err)
 	}
-	if reads > 102 {
-		t.Errorf("%d reads after the job was stopped at the 100th: one piece more is the most", reads)
+	if reads > stopped+2 {
+		t.Errorf("%d reads after the job was stopped at the %dth: one piece more is the most", reads, stopped)
 	}
 	_ = time.Now
 }
@@ -343,7 +344,7 @@ func TestHostileIndex(t *testing.T) {
 		"path ending in /":       func(x *Index, e *Entry) { e.Path = "usr/lib/" },
 		"path too long":          func(x *Index, e *Entry) { e.Path = strings.Repeat("a", MaxName+1) },
 		"input not a sha256":     func(x *Index, e *Entry) { e.Input = "ABCDEF" },
-		"input not the source's": func(x *Index, e *Entry) { e.Input = sum(srcB) },
+		"input not the source's": func(x *Index, e *Entry) { e.Input = work.SHA256(srcB) },
 		"unknown kind":           func(x *Index, e *Entry) { e.Kind = "script" },
 		"no sources":             func(x *Index, e *Entry) { e.Sources = []SourceRef{} },
 		"sources null":           func(x *Index, e *Entry) { e.Sources = nil },
@@ -387,7 +388,7 @@ func TestHostileIndex(t *testing.T) {
 		"late: wrong type":       func(x *Index, e *Entry) { late(e); e.Late.Args["section"] = true },
 		"late: path with ..":     func(x *Index, e *Entry) { late(e); e.Late.Args["kernel_collection"] = "../../x" },
 		"late: with a source":    func(x *Index, e *Entry) { late(e); e.Sources = []SourceRef{ref("x", srcA)} },
-		"late: with an output":   func(x *Index, e *Entry) { late(e); e.Output.SHA256 = sum(srcA) },
+		"late: with an output":   func(x *Index, e *Entry) { late(e); e.Output.SHA256 = work.SHA256(srcA) },
 		"late: null arguments":   func(x *Index, e *Entry) { late(e); e.Late.Args = nil },
 	}
 	for name, change := range cases {
@@ -459,7 +460,7 @@ func TestHostileLayout(t *testing.T) {
 			t.Errorf("%s: the pack was opened", name)
 		}
 	}
-	if _, err := Open(bytes.NewReader(good), int64(len(good)), sum(good[:len(good)-1])); err == nil {
+	if _, err := Open(bytes.NewReader(good), int64(len(good)), work.SHA256(good[:len(good)-1])); err == nil {
 		t.Error("a pack with another sha256 was opened")
 	}
 	if _, err := Open(bytes.NewReader(good), int64(len(good)), ""); err == nil {
@@ -516,7 +517,11 @@ func TestHostileOperations(t *testing.T) {
 	// The stored bytes: another sha256, more or fewer inflated bytes than the index says, not deflate at all.
 	e, raw, _ := splice()
 	stored := map[string]func(x *Index) [][]byte{
-		"body sha256":     func(x *Index) [][]byte { b := deflate(raw); x.Patches[0].Body.SHA256 = sum(srcA); return [][]byte{b} },
+		"body sha256": func(x *Index) [][]byte {
+			b := deflate(raw)
+			x.Patches[0].Body.SHA256 = work.SHA256(srcA)
+			return [][]byte{b}
+		},
 		"inflates longer": func(x *Index) [][]byte { return [][]byte{deflate(append(bytes.Clone(raw), 0))} },
 		"inflates shorter": func(x *Index) [][]byte {
 			x.Patches[0].Body.Size++
@@ -529,7 +534,7 @@ func TestHostileOperations(t *testing.T) {
 		bodies := change(&x)
 		b := x.Patches[0].Body
 		if b.SHA256 == "" {
-			b.SHA256 = sum(bodies[0])
+			b.SHA256 = work.SHA256(bodies[0])
 		}
 		b.Length = int64(len(bodies[0]))
 		raw1, _ := MarshalIndex(x)
@@ -551,8 +556,8 @@ func TestHostileOperations(t *testing.T) {
 	// A bytes patch never copies backwards.
 	back := ops(copyOp(0, 10, 100), copyOp(0, -20, 1700))
 	want := append(bytes.Clone(srcA[10:110]), srcA[90:1790]...)
-	be := Entry{Recipe: "r", Path: "x", Input: sum(srcA), Kind: KindBytes, Sources: []SourceRef{ref(InputName, srcA)},
-		Output: Output{Size: 1800, SHA256: sum(want), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
+	be := Entry{Recipe: "r", Path: "x", Input: work.SHA256(srcA), Kind: KindBytes, Sources: []SourceRef{ref(InputName, srcA)},
+		Output: Output{Size: 1800, SHA256: work.SHA256(want), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
 		Groups: []Group{{ID: "g", Reason: "r", Pieces: 2, Copied: 1800}}, Copied: 1800, Holds: Ours, Body: &Body{Size: int64(len(back))}}
 	p, err := one(t, be, back)
 	if err != nil {
@@ -572,8 +577,8 @@ func TestHostileOperations(t *testing.T) {
 
 func TestSpliceMayReplaceAFileItDoesNotRead(t *testing.T) {
 	raw := ops(copyOp(0, 10, 50))
-	e := Entry{Recipe: "r", Path: "usr/lib/cut.dylib", Input: sum(srcA), Kind: KindSplice, Sources: []SourceRef{ref("system/cache", srcB)},
-		Output: Output{Size: 50, SHA256: sum(srcB[10:60]), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
+	e := Entry{Recipe: "r", Path: "usr/lib/cut.dylib", Input: work.SHA256(srcA), Kind: KindSplice, Sources: []SourceRef{ref("system/cache", srcB)},
+		Output: Output{Size: 50, SHA256: work.SHA256(srcB[10:60]), Mode: "0644", Owner: "root:wheel", Flags: []string{}},
 		Groups: []Group{{ID: "cut", Reason: "cut out of the cache", Pieces: 1, Copied: 50}}, Copied: 50, Holds: Ours, Body: &Body{Size: int64(len(raw))}}
 	p, err := one(t, e, raw)
 	if err != nil {

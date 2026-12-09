@@ -7,8 +7,8 @@
 package runtime
 
 import (
+	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +24,7 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
 )
@@ -41,8 +42,6 @@ type Unsafe struct{ msg string }
 func (u *Unsafe) Error() string { return u.msg }
 
 func unsafef(format string, a ...any) error { return &Unsafe{fmt.Sprintf(format, a...)} }
-
-func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
 // repr writes a JSON value as Python's repr does, for a refusal's words.
 func repr(v any) string {
@@ -361,7 +360,7 @@ func (s *staging) close() {
 func (s *staging) has(rel string) bool { _, ok := s.files[rel]; return ok }
 
 // add copies the open file SRC as REL and gives the sha256 of what was copied.
-func (s *staging) add(rel string, src io.Reader) (string, error) {
+func (s *staging) add(ctx context.Context, rel string, src io.Reader) (string, error) {
 	name := fmt.Sprint(len(s.files))
 	fd, err := unix.Openat(int(s.dir.Fd()), name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
@@ -369,8 +368,8 @@ func (s *staging) add(rel string, src io.Reader) (string, error) {
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(h, f), src); err != nil {
+	sum, _, err := work.CopyHash(ctx, f, src, nil)
+	if err != nil {
 		return "", err
 	}
 	var st unix.Stat_t
@@ -379,7 +378,7 @@ func (s *staging) add(rel string, src io.Reader) (string, error) {
 	}
 	s.files[rel] = stagedFile{name, st.Dev, st.Ino}
 	s.order = append(s.order, rel)
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return sum, nil
 }
 
 func (s *staging) open(rel string) (*os.File, error) {
@@ -410,7 +409,7 @@ func (s *staging) read(rel string) ([]byte, error) {
 
 // stage adds to OUT each of RELS not yet in it (a file the inventory admitted): read once through a descriptor that
 // follows no link and checked against its sha256 in the manifest. Only the copies are read afterwards.
-func stage(payload string, admitted map[string]admittedFile, rels []string, out *staging) error {
+func stage(ctx context.Context, payload string, admitted map[string]admittedFile, rels []string, out *staging) error {
 	rels = slices.Clone(rels)
 	slices.Sort(rels)
 	for _, rel := range slices.Compact(rels) {
@@ -433,7 +432,7 @@ func stage(payload string, admitted map[string]admittedFile, rels []string, out 
 			f.Close()
 			return unsafef("payload %s is not a regular file", rel)
 		}
-		digest, err := out.add(rel, f)
+		digest, err := out.add(ctx, rel, f)
 		f.Close()
 		if err != nil {
 			return err
@@ -552,7 +551,7 @@ func checkNames(names []string) error {
 
 // hashRest checks the sha256 of every admitted payload file that was not staged (read once, no link followed): the
 // step reads none of them, but the payload is what its manifest says or it is refused.
-func hashRest(payload string, admitted map[string]admittedFile, staged *staging) error {
+func hashRest(ctx context.Context, payload string, admitted map[string]admittedFile, staged *staging) error {
 	var rest []string
 	for rel := range admitted {
 		if !staged.has(rel) {
@@ -560,7 +559,6 @@ func hashRest(payload string, admitted map[string]admittedFile, staged *staging)
 		}
 	}
 	slices.Sort(rest)
-	buf := make([]byte, 1<<20)
 	for _, rel := range rest {
 		p, err := inside(payload, rel, false)
 		if err != nil {
@@ -570,13 +568,12 @@ func hashRest(payload string, admitted map[string]admittedFile, staged *staging)
 		if e != nil {
 			return unsafef("payload %s: not read (%s)", rel, e.strerror())
 		}
-		h := sha256.New()
-		_, err = io.CopyBuffer(h, f, buf)
+		sum, _, err := work.Hash(ctx, f, nil)
 		f.Close()
 		if err != nil {
 			return err
 		}
-		if hex.EncodeToString(h.Sum(nil)) != admitted[rel].sha256 {
+		if sum != admitted[rel].sha256 {
 			return unsafef("payload %s does not match its sha256 in %s", rel, manifestName)
 		}
 	}
@@ -640,12 +637,12 @@ func manifestNames(what string, man pyjson.Object, keys ...string) error {
 
 // loadPayload stages the manifests and every file the step reads, and checks the names they give and the payload's
 // other files, all before the first write.
-func loadPayload(system, payload string, admitted map[string]admittedFile, staged *staging) (manifest pyjson.Object, replace pyjson.Object, hasReplace bool, recordPath string, err error) {
+func loadPayload(ctx context.Context, system, payload string, admitted map[string]admittedFile, staged *staging) (manifest pyjson.Object, replace pyjson.Object, hasReplace bool, recordPath string, err error) {
 	names := []string{"embed/manifest.json"}
 	if _, ok := admitted["replace/manifest.json"]; ok {
 		names, hasReplace = append(names, "replace/manifest.json"), true
 	}
-	if err = stage(payload, admitted, names, staged); err != nil {
+	if err = stage(ctx, payload, admitted, names, staged); err != nil {
 		return
 	}
 	read := func(rel string) (pyjson.Object, error) {
@@ -698,7 +695,7 @@ func loadPayload(system, payload string, admitted map[string]admittedFile, stage
 			rels = append(rels, path.Join("replace", get(e, "file").(string)))
 		}
 	}
-	if err = stage(payload, admitted, rels, staged); err != nil {
+	if err = stage(ctx, payload, admitted, rels, staged); err != nil {
 		return
 	}
 	var rootNames []string
@@ -710,7 +707,7 @@ func loadPayload(system, payload string, admitted map[string]admittedFile, stage
 	if err = checkNames(rootNames); err != nil {
 		return
 	}
-	err = hashRest(payload, admitted, staged)
+	err = hashRest(ctx, payload, admitted, staged)
 	return
 }
 

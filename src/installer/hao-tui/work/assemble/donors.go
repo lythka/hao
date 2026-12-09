@@ -2,12 +2,10 @@ package assemble
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -195,7 +193,7 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 
 func (a *assembler) intelKDK(ctx context.Context, sys string) (err error) {
 	c := a.config
-	if sum, herr := fileSHA256(c.KDKPreparer); herr == nil {
+	if sum, herr := work.HashFile(ctx, nil, c.KDKPreparer, nil); herr == nil {
 		a.cmd.say("KDK preparer: " + c.KDKPreparer + " " + sum)
 	}
 	scratch := filepath.Join(a.work, "kdk")
@@ -213,19 +211,6 @@ func (a *assembler) intelKDK(ctx context.Context, sys string) (err error) {
 	}
 	// ditto merges: existing files replaced, nothing deleted; as root it keeps owners, modes and attributes
 	return a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", out, filepath.Join(sys, "System/Library/Extensions"))
-}
-
-func fileSHA256(name string) (string, error) {
-	f, err := os.Open(name)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 const kernelPath = "System/Library/Kernels/kernel"
@@ -249,7 +234,7 @@ func (a *assembler) installKernel(ctx context.Context, rep *work.Report, system 
 		return err
 	}
 	defer src.Close()
-	if _, err := copyNew(ctx, rep, system, kernelPath, src); err != nil {
+	if _, _, err := work.NewFile(ctx, system, kernelPath, 0o644, src, rep.Add); err != nil {
 		return err
 	}
 	n, err := vol.At(system, kernelPath)
@@ -269,39 +254,6 @@ func asRoot(fn func() error) error {
 		return nil
 	}
 	return fn()
-}
-
-// copyNew writes R to the new file NAME of ROOT and returns its sha256. A file or link that is there is an error.
-func copyNew(ctx context.Context, rep *work.Report, root *os.Root, name string, r io.Reader) (string, error) {
-	dst, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return "", err
-	}
-	h := sha256.New()
-	buf := make([]byte, 8<<20)
-	for {
-		if err := context.Cause(ctx); err != nil {
-			dst.Close()
-			return "", err
-		}
-		n, rerr := r.Read(buf)
-		if n > 0 {
-			h.Write(buf[:n])
-			if _, err := dst.Write(buf[:n]); err != nil {
-				dst.Close()
-				return "", err
-			}
-			rep.Add(int64(n))
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			dst.Close()
-			return "", rerr
-		}
-	}
-	return hex.EncodeToString(h.Sum(nil)), dst.Close()
 }
 
 // unlock takes the flags off NAME, and off everything in it, that stop it from being replaced: links are not followed.
@@ -452,7 +404,7 @@ func (a *assembler) installDonor(ctx context.Context, rep *work.Report, artifact
 			if err != nil {
 				return err
 			}
-			sum, err := copyNew(ctx, rep, root, r.Path, src)
+			sum, _, err := work.NewFile(ctx, root, r.Path, 0o644, src, rep.Add)
 			src.Close()
 			if err != nil {
 				return err
@@ -810,7 +762,7 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return fmt.Errorf("SystemVersion.plist cannot be read: %w", err)
 	}
-	collection, err := hashFile(system, "System/Library/KernelCollections/BootKernelExtensions.kc", rep.Add)
+	collection, err := work.HashFile(ctx, system, "System/Library/KernelCollections/BootKernelExtensions.kc", rep.Add)
 	if err != nil {
 		return err
 	}
@@ -823,7 +775,7 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 			return errors.New("unexpected symlink in FAT EFI payload: " + filepath.Join(payload, name))
 		}
 		if d.Type().IsRegular() {
-			sum, err := hashFile(out, name, rep.Add)
+			sum, err := work.HashFile(ctx, out, name, rep.Add)
 			files.set(name, sum)
 			return err
 		}
@@ -1005,7 +957,7 @@ var flagNames = []struct {
 }{{0x1, "nodump"}, {0x2, "uchg"}, {0x8000, "hidden"}, {0x20000, "schg"}, {0x80000, "restricted"}, {0x100000, "sunlnk"}}
 
 // manifestEntry is {sha256, mode, owner, flags} of REL in the first of ROOTS that has it as a regular file, or nil.
-func manifestEntry(roots []*os.Root, rel string, count func(int64)) (*object, error) {
+func manifestEntry(ctx context.Context, roots []*os.Root, rel string, count func(int64)) (*object, error) {
 	for _, root := range roots {
 		info, err := root.Lstat(rel)
 		if err != nil || !info.Mode().IsRegular() {
@@ -1020,7 +972,7 @@ func manifestEntry(roots []*os.Root, rel string, count func(int64)) (*object, er
 		if err != nil {
 			return nil, err
 		}
-		sum, err := hashFile(root, rel, count)
+		sum, err := work.HashFile(ctx, root, rel, count)
 		if err != nil {
 			return nil, err
 		}
@@ -1040,7 +992,7 @@ func manifestEntry(roots []*os.Root, rel string, count func(int64)) (*object, er
 // writeManifests writes one manifest per recipe of the files it declares, as they are installed now that the System is
 // sealed: Data/private/var/db/hao/manifests/RECIPE.json, root:wheel 0644. A declared seed file (bytes macOS changes after
 // the install) also carries "content": "seed" and its reason.
-func writeManifests(declared []byte, system, data *os.Root, count func(int64)) (*object, error) {
+func writeManifests(ctx context.Context, declared []byte, system, data *os.Root, count func(int64)) (*object, error) {
 	v, err := decodeJSON(declared)
 	top, _ := v.(*object)
 	if err != nil || top == nil {
@@ -1069,7 +1021,7 @@ func writeManifests(declared []byte, system, data *os.Root, count func(int64)) (
 		files := newObject()
 		for _, f := range entry.list("files") {
 			rel, _ := f.(string)
-			found, err := manifestEntry([]*os.Root{system, data}, rel, count)
+			found, err := manifestEntry(ctx, []*os.Root{system, data}, rel, count)
 			if err != nil {
 				return nil, err
 			}

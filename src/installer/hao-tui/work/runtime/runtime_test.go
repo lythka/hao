@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 )
 
@@ -300,7 +301,7 @@ func TestInventory(t *testing.T) {
 	put("a", "1")
 	put("d/b", "2")
 	put("payload-manifest.json", "{}")
-	files := map[string]string{"a": sha([]byte("1")), "d/b": sha([]byte("2")), "root/usr/lib/hao/aot/x.aot": "0", "gone": "0"}
+	files := map[string]string{"a": work.SHA256([]byte("1")), "d/b": work.SHA256([]byte("2")), "root/usr/lib/hao/aot/x.aot": "0", "gone": "0"}
 	bad, ok, later, err := inventory(context.Background(), nil, pay, files)
 	if err != nil || ok != 2 || later != 1 || len(bad) != 1 || bad[0] != "gone: missing" {
 		t.Fatal(bad, ok, later, err)

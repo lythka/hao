@@ -109,7 +109,7 @@ func TestTheLayersRunInOrderAndTheRecordHasPythonsFields(t *testing.T) {
 	if record.str("status") != "assembled" || record.get("attached_device") != nil || record.str("operation") != "golden-first-image" {
 		t.Fatalf("status %q", record.str("status"))
 	}
-	if got, want := record.str("configuration_sha256"), sha256Hex(dumps(b.Config.raw, -1, true)); got != want {
+	if got, want := record.str("configuration_sha256"), work.SHA256(dumps(b.Config.raw, -1, true)); got != want {
 		t.Fatalf("configuration_sha256 %s", got)
 	}
 	if !equalJSON(record.get("configuration"), b.Config.raw) {

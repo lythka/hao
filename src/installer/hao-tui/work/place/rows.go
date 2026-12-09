@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -20,6 +19,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // Row is one input: a file or folder a build reads, and what it must hold.
@@ -349,7 +350,7 @@ func (r Row) hashRow(ctx context.Context, path string, count func(int64)) (strin
 	if st, err := os.Stat(path); err != nil {
 		return "", err
 	} else if !st.IsDir() {
-		return hashFile(ctx, path, count)
+		return work.HashFile(ctx, nil, path, count)
 	}
 	es, err := r.entries(path)
 	if err != nil {
@@ -358,7 +359,7 @@ func (r Row) hashRow(ctx context.Context, path string, count func(int64)) (strin
 	h := sha256.New()
 	for _, e := range es {
 		if e.body == "" {
-			sum, err := hashFile(ctx, filepath.Join(path, e.rel), count)
+			sum, err := work.HashFile(ctx, nil, filepath.Join(path, e.rel), count)
 			if err != nil {
 				return "", err
 			}
@@ -367,39 +368,6 @@ func (r Row) hashRow(ctx context.Context, path string, count func(int64)) (strin
 		fmt.Fprintf(h, "%s %04o %s\n", e.rel, e.mode, e.body)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func hashFile(ctx context.Context, path string, count func(int64)) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	return hash(ctx, f, count)
-}
-
-func hash(ctx context.Context, r io.Reader, count func(int64)) (string, error) {
-	h := sha256.New()
-	if _, err := io.CopyBuffer(h, &reader{ctx, r, count}, make([]byte, 2<<20)); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// reader counts what is read and ends when the job does.
-type reader struct {
-	ctx   context.Context
-	r     io.Reader
-	count func(int64)
-}
-
-func (r *reader) Read(b []byte) (int, error) {
-	if r.ctx.Err() != nil {
-		return 0, context.Cause(r.ctx)
-	}
-	n, err := r.r.Read(b)
-	r.count(int64(n))
-	return n, err
 }
 
 // Check refuses R unless its path holds what its sha256 and its check lines say.
@@ -456,8 +424,7 @@ func (r Row) payload(ctx context.Context, c check, generated []string, count fun
 	if err != nil {
 		return []string{"payload: " + file + " is missing"}
 	}
-	sum := sha256.Sum256(b)
-	if want, ok := c.values["manifest_sha256"]; ok && hex.EncodeToString(sum[:]) != want {
+	if want, ok := c.values["manifest_sha256"]; ok && work.SHA256(b) != want {
 		return []string{file + " is not " + want}
 	}
 	var m map[string]any
@@ -501,7 +468,7 @@ func (r Row) payload(ctx context.Context, c check, generated []string, count fun
 			if !covers(r.without, rel) {
 				bad = append(bad, "payload: "+rel+" is listed but missing")
 			}
-		} else if got, err := hashFile(ctx, f, count); err != nil || got != files[rel] {
+		} else if got, err := work.HashFile(ctx, nil, f, count); err != nil || got != files[rel] {
 			bad = append(bad, "payload: "+rel+" does not match its sha256")
 		}
 	}

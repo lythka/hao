@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
@@ -58,7 +59,7 @@ func TestChains(t *testing.T) {
 func TestConvert(t *testing.T) {
 	in := fixture()
 	old := spec(t, `{"id":"flag","kind":"literal","base":"_one","limit":16,"find":"B0 01 5D","replace":"B0 00 5D","reason":"the flag is off"}`,
-		`,"expect":{"`+sumHex(in)+`":"`+strings.Repeat("0", 64)+`"}`)
+		`,"expect":{"`+work.SHA256(in)+`":"`+strings.Repeat("0", 64)+`"}`)
 	files, err := Convert("fixture", old)
 	if err != nil || len(files) != 1 || files[0].Spec.Kind != patch.KindBytes || files[0].Spec.Holds != patch.Ours || files[0].Spec.Expect != nil {
 		t.Fatalf("%v %+v", err, files)
@@ -115,12 +116,12 @@ func TestFromChainLinksEachRecipeToTheOneBefore(t *testing.T) {
 		}
 	}
 	index := b.Index()
-	w := Chain(index, []string{"first", "second"}, map[string]string{one.Path: sumHex(in)})
-	if len(w.Problems) != 0 || len(w.Used) != 2 || w.Final[one.Path] != sumHex(results[1].Output) {
+	w := Chain(index, []string{"first", "second"}, map[string]string{one.Path: work.SHA256(in)})
+	if len(w.Problems) != 0 || len(w.Used) != 2 || w.Final[one.Path] != work.SHA256(results[1].Output) {
 		t.Errorf("the links do not join: %+v", w)
 	}
 	// The second recipe alone has no patch for the file as it comes: a set without the first needs its own variant.
-	if w := Chain(index, []string{"second"}, map[string]string{one.Path: sumHex(in)}); len(w.Problems) != 1 {
+	if w := Chain(index, []string{"second"}, map[string]string{one.Path: work.SHA256(in)}); len(w.Problems) != 1 {
 		t.Errorf("a set without the first recipe: %v", w.Problems)
 	}
 	if _, err := FromChain(context.Background(), in, []Link{{Recipe: "second", Spec: two}, {Recipe: "again", Spec: two}}); err == nil {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
 )
@@ -433,19 +434,14 @@ func (f *Facts) Lines() []string {
 	return out
 }
 
-func sum(data []byte) string {
-	h := sha256.Sum256(data)
-	return hex.EncodeToString(h[:])
-}
-
 func isARM64e(p part) bool { return p.cpu == cpuARM64 && p.sub&0xff == 2 && p.sub&0x00ffff00 == 0 }
 
 func samePart(a, b part) bool { return a.cpu == b.cpu && a.sub == b.sub && bytes.Equal(a.data, b.data) }
 
 // Make gives the new ControlCenter from the installed EMBEDDED file, Apple's ORIGINAL and the bundle's Info.plist and
-// CodeResources bytes. Anything not exactly as expected is Refused. WORK is a folder of the caller's own, for codesign.
-func Make(ctx context.Context, embedded, original, infoPlist, resources []byte, work string) ([]byte, *Facts, error) {
-	if got := sum(original); got != originalSHA256 {
+// CodeResources bytes. Anything not exactly as expected is Refused. SCRATCH is a folder of the caller's own, for codesign.
+func Make(ctx context.Context, embedded, original, infoPlist, resources []byte, scratch string) ([]byte, *Facts, error) {
+	if got := work.SHA256(original); got != originalSHA256 {
 		return nil, nil, refuse("the original is not 26B131's ControlCenter (sha256 %s)", got)
 	}
 	orig, err := fatSlices(original)
@@ -539,7 +535,7 @@ func Make(ctx context.Context, embedded, original, infoPlist, resources []byte, 
 	if err != nil {
 		return nil, nil, err
 	}
-	signed, err := codesign(ctx, patched, asig.identifier, asig.entitlements, true, work, "arm64e")
+	signed, err := codesign(ctx, patched, asig.identifier, asig.entitlements, true, scratch, "arm64e")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -564,7 +560,7 @@ func Make(ctx context.Context, embedded, original, infoPlist, resources []byte, 
 	if restub, err = setUUID(restub, id); err != nil {
 		return nil, nil, err
 	}
-	if restub, err = codesign(ctx, restub, ssig.identifier, ssig.entitlements, ssig.flags&csRuntime != 0, work, "x86_64"); err != nil {
+	if restub, err = codesign(ctx, restub, ssig.identifier, ssig.entitlements, ssig.flags&csRuntime != 0, scratch, "x86_64"); err != nil {
 		return nil, nil, err
 	}
 	if restub, err = bind(restub, bound); err != nil {
@@ -597,7 +593,7 @@ func Make(ctx context.Context, embedded, original, infoPlist, resources []byte, 
 		return nil, nil, err
 	}
 	u := strings.ToUpper(hex.EncodeToString(newID))
-	return out, &Facts{InstalledSHA256: sum(embedded), SHA256: sum(out), AppleCDHash: hex.EncodeToString(asig.cdhash), CDHash: hex.EncodeToString(nsig.cdhash),
+	return out, &Facts{InstalledSHA256: work.SHA256(embedded), SHA256: work.SHA256(out), AppleCDHash: hex.EncodeToString(asig.cdhash), CDHash: hex.EncodeToString(nsig.cdhash),
 		InstalledStub: hex.EncodeToString(ssig.cdhash), StubCDHash: hex.EncodeToString(rsig.cdhash),
 		StubUUID: u[:8] + "-" + u[8:12] + "-" + u[12:16] + "-" + u[16:20] + "-" + u[20:], Guards: guards}, nil
 }
@@ -646,7 +642,7 @@ func already(installed, original []byte) bool {
 			arms = append(arms, p)
 		}
 	}
-	if len(stubs) != 1 || len(arms) != len(orig) || sum(original) != originalSHA256 {
+	if len(stubs) != 1 || len(arms) != len(orig) || work.SHA256(original) != originalSHA256 {
 		return false
 	}
 	var guarded []byte

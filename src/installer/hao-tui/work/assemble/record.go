@@ -2,8 +2,6 @@ package assemble
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
 // build.json is the record of a run, with golden-image.py's fields: what was configured, every step and command, the
@@ -208,17 +207,12 @@ func syncPath(path string) error {
 	return errors.Join(f.Sync(), f.Close())
 }
 
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
 // record is build.json for the assembler as it is now.
 func (a *assembler) record(status, failure string, cleanup []string) *object {
 	c := a.config
 	r := newObject().set("unit", "pipeline").set("revision", 1).set("operation", "golden-first-image").
 		set("configuration", c.raw).set("date", a.started).
-		set("configuration_sha256", sha256Hex(dumps(c.raw, -1, true))).set("source_sha256", a.build.Source).
+		set("configuration_sha256", work.SHA256(dumps(c.raw, -1, true))).set("source_sha256", a.build.Source).
 		set("status", status).set("validation", "BUILD ONLY; boot and complete product acceptance remain untested")
 	if a.resumed != nil {
 		r.set("resumed", a.resumed)

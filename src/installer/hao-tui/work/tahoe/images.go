@@ -245,7 +245,7 @@ func (m *maker) cutImages(ctx context.Context) error {
 		}
 		made := madeCut{cutImage: item, file: m.path("cut", item.Path)}
 		var err error
-		if made.main, err = hashFile(ctx, main, func(int64) {}); err != nil {
+		if made.main, err = work.HashFile(ctx, nil, main, nil); err != nil {
 			return err
 		}
 		var data []byte
@@ -259,7 +259,7 @@ func (m *maker) cutImages(ctx context.Context) error {
 		if err := sign(ctx, made.file); err != nil {
 			return fmt.Errorf("signing %s: %w", name, err)
 		}
-		sum, err := hashFile(ctx, made.file, func(int64) {})
+		sum, err := work.HashFile(ctx, nil, made.file, nil)
 		if err != nil {
 			return err
 		}

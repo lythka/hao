@@ -5,12 +5,9 @@ package kcbuilder
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -105,7 +102,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	}
 	rep.Phase("opening", st.Size())
 	rep.Item(filepath.Base(c.Cache))
-	sum, err := hashFile(ctx, c.Cache, rep.Add)
+	sum, err := work.HashFile(ctx, nil, c.Cache, rep.Add)
 	if err != nil {
 		return unusable("it could not be read", err)
 	}
@@ -208,7 +205,7 @@ func kept(ctx context.Context, rep *work.Report, row place.Row) (bool, error) {
 // (every symbol bound, by dependency), and build.json, what the row was made from. The row's sha256 is the library's
 // alone.
 func record(ctx context.Context, rep *work.Report, c Config, out, file, cacheSum string, report *dsc.Report) error {
-	sum, err := hashFile(ctx, file, rep.Add)
+	sum, err := work.HashFile(ctx, nil, file, rep.Add)
 	if err != nil {
 		return err
 	}
@@ -236,7 +233,6 @@ func record(ctx context.Context, rep *work.Report, c Config, out, file, cacheSum
 			stats[k] = v
 		}
 	}
-	extraction := sha256.Sum256(text)
 	b, err := json.MarshalIndent(struct {
 		Unit         string            `json:"unit"`
 		MadeBy       string            `json:"made_by"`
@@ -251,7 +247,7 @@ func record(ctx context.Context, rep *work.Report, c Config, out, file, cacheSum
 		map[string]any{"tahoe_os_cache_x86_64h": map[string]string{"path": inTree(c.Top, c.Cache), "sha256": cacheSum}},
 		[]string{"dsc.Cut(" + inTree(c.Top, filepath.Dir(c.Cache)) + ", " + arch + ", " + library + ")", "codesign -f -s - " + filepath.Base(library), "dsc.Pin", "dsc.Check"},
 		stats, map[string]int{"rip_operands": check.RIPOperands, "got_slots_used": check.GOTSlotsUsed, "fixups": check.Fixups, "swift_relative_pointers": check.SwiftPointers},
-		map[string]string{filepath.Base(file): sum, "extraction.json": hex.EncodeToString(extraction[:])}}, "", "  ")
+		map[string]string{filepath.Base(file): sum, "extraction.json": work.SHA256(text)}}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -284,33 +280,6 @@ func inTree(top, p string) string {
 		return rel
 	}
 	return p
-}
-
-// reader ends when the job does and counts what was read.
-type reader struct {
-	ctx   context.Context
-	r     io.Reader
-	count func(int64)
-}
-
-func (r *reader) Read(b []byte) (int, error) {
-	if r.ctx.Err() != nil {
-		return 0, context.Cause(r.ctx)
-	}
-	n, err := r.r.Read(b)
-	r.count(int64(n))
-	return n, err
-}
-
-func hashFile(ctx context.Context, name string, count func(int64)) (string, error) {
-	f, err := os.Open(name)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	_, err = io.CopyBuffer(h, &reader{ctx, f, count}, make([]byte, 1<<20))
-	return hex.EncodeToString(h.Sum(nil)), err
 }
 
 // write makes FILE with MODE whatever the person's umask is.
