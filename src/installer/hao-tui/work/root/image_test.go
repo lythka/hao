@@ -1,19 +1,15 @@
 package root
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -188,34 +184,12 @@ func TestAnUnfinishedImageFileIsRemoved(t *testing.T) {
 	}
 }
 
-// archive makes a stand-in for the release's Python: an archive with python/bin/python3.12, which is SCRIPT.
-func archive(t *testing.T, dir, script string) string {
-	t.Helper()
-	file := filepath.Join(dir, "python.tar.gz")
-	f, err := os.Create(file)
-	must(t, err)
-	z := gzip.NewWriter(f)
-	w := tar.NewWriter(z)
-	must(t, w.WriteHeader(&tar.Header{Name: "python/bin/python3.12", Mode: 0o755, Size: int64(len(script))}))
-	_, err = io.WriteString(w, script)
-	must(t, errors.Join(err, w.Close(), z.Close(), f.Close()))
-	return file
-}
-
 func sum(t *testing.T, file string) string {
 	t.Helper()
 	b, err := os.ReadFile(file)
 	must(t, err)
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
-}
-
-// top is this repository.
-func top(t *testing.T) string {
-	t.Helper()
-	p, err := filepath.Abs("../../../../..")
-	must(t, err)
-	return p
 }
 
 // makeBase makes a small image with a "macOS Base System".
@@ -247,18 +221,16 @@ func makeOverlay(t *testing.T, dir, owner string, links map[string]any) string {
 	return o
 }
 
-// recoverIn runs a whole Recovery with the helper of DIR. The program it runs as Python is PYTHON.
-func recoverIn(t *testing.T, dir, python string, req work.RecoveryRequest) (*person, error) {
+// recoverIn runs a whole Recovery with the helper of DIR.
+func recoverIn(t *testing.T, dir string, req work.RecoveryRequest) (*person, error) {
 	t.Helper()
-	live := filepath.Join(top(t), "tools/hao/src/livepatch.py")
-	must(t, os.WriteFile(filepath.Join(dir, "sums"), []byte(sum(t, python)+" "+sum(t, live)), 0o600))
 	p := &person{}
 	err := job(t, p, func(run *work.Run, ctx context.Context, rep *work.Report) error {
 		self, err := os.Executable()
 		if err != nil {
 			return err
 		}
-		h, err := start(run, "", Files{Python: python, Livepatch: live}, filepath.Join(dir, "sudo"), self)
+		h, err := start(run, "", filepath.Join(dir, "sudo"), self)
 		if err != nil {
 			return err
 		}
@@ -282,18 +254,6 @@ func look(t *testing.T, dir, image string, fn func(mount string)) {
 	fn(mount)
 }
 
-// python is a stand-in archive that runs a Python of this Mac.
-func python(t *testing.T, dir string) string {
-	t.Helper()
-	for _, name := range []string{"python3.14", "python3.13", "python3.12"} {
-		if p, err := exec.LookPath(name); err == nil {
-			return archive(t, dir, "#!/bin/sh\nexec '"+p+"' \"$@\"\n")
-		}
-	}
-	t.Skip("no Python on this Mac")
-	return ""
-}
-
 func TestPrepareARecovery(t *testing.T) {
 	dir := stage(t, "allowed")
 	letGo(t, dir)
@@ -302,7 +262,7 @@ func TestPrepareARecovery(t *testing.T) {
 	req := work.RecoveryRequest{BaseSystem: makeBase(t, dir), Out: out,
 		Overlays: []string{makeOverlay(t, dir, me, map[string]any{"usr/local/link": map[string]any{"target": "ssdtools/a tool", "owner": me}})}}
 	was := sum(t, req.BaseSystem)
-	p, err := recoverIn(t, dir, python(t, dir), req)
+	p, err := recoverIn(t, dir, req)
 	must(t, err)
 	if sum(t, req.BaseSystem) != was {
 		t.Error("BaseSystem itself changed")
@@ -320,7 +280,7 @@ func TestPrepareARecovery(t *testing.T) {
 			t.Errorf("%q %v", b, i.Mode())
 		}
 	})
-	if _, err := recoverIn(t, dir, filepath.Join(dir, "python.tar.gz"), req); stopped(t, err).Why != "its file could not be made" || !exists(out) {
+	if _, err := recoverIn(t, dir, req); stopped(t, err).Why != "its file could not be made" || !exists(out) {
 		t.Error("a file that is there was used or removed:", err)
 	}
 }
@@ -339,10 +299,8 @@ func TestARecoveryThatMustNotBeMade(t *testing.T) {
 		"a link in the overlay": {owner: me, why: "could not be read", spoil: func(dir string, _ *work.RecoveryRequest) {
 			must(t, os.Symlink("/etc/master.passwd", filepath.Join(dir, "overlay/files/secret")))
 		}},
-		"another Python": {owner: me, why: "python.tar.gz is not the one", spoil: func(dir string, _ *work.RecoveryRequest) {
-			must(t, os.Rename(filepath.Join(dir, "python.tar.gz"), filepath.Join(dir, "good")))
-			must(t, os.WriteFile(filepath.Join(dir, "evil"), []byte("evil"), 0o600))
-			must(t, os.Symlink("evil", filepath.Join(dir, "python.tar.gz")))
+		"tampered overlay file": {owner: me, why: "sha256", spoil: func(dir string, _ *work.RecoveryRequest) {
+			must(t, os.WriteFile(filepath.Join(dir, "overlay/files/usr/local/ssdtools/a tool"), []byte("evil\n"), 0o644))
 		}},
 		"no system in the image": {owner: me, why: "0 of its system volume", spoil: func(dir string, req *work.RecoveryRequest) {
 			req.BaseSystem = makeVolume(t, filepath.Join(dir, "other.dmg"), "Another")
@@ -357,15 +315,12 @@ func TestARecoveryThatMustNotBeMade(t *testing.T) {
 			letGo(t, dir)
 			out := filepath.Join(dir, "prepared.dmg")
 			req := work.RecoveryRequest{BaseSystem: makeBase(t, dir), Out: out, Overlays: []string{makeOverlay(t, dir, c.owner, c.links)}}
-			py := python(t, dir)
-			live := filepath.Join(top(t), "tools/hao/src/livepatch.py")
-			must(t, os.WriteFile(filepath.Join(dir, "sums"), []byte(sum(t, py)+" "+sum(t, live)), 0o600))
 			if c.spoil != nil {
 				c.spoil(dir, &req)
 			}
 			err := job(t, &person{}, func(run *work.Run, ctx context.Context, rep *work.Report) error {
 				self, _ := os.Executable()
-				h, err := start(run, "", Files{Python: py, Livepatch: live}, filepath.Join(dir, "sudo"), self)
+				h, err := start(run, "", filepath.Join(dir, "sudo"), self)
 				if err != nil {
 					return err
 				}
@@ -384,22 +339,13 @@ func TestARecoveryThatMustNotBeMade(t *testing.T) {
 	}
 }
 
-// hang is a Python that says it runs and then never ends, with a child that ignores a polite end.
-const hang = `#!/bin/sh
-up="$(dirname "$0")/../../../.."
-(trap '' TERM; exec sh -c 'echo $$ > "$1"; exec sleep 600' child "$up/child.new") &
-until [ -s "$up/child.new" ]; do :; done
-mv "$up/child.new" "$up/child"
-wait
-`
-
-// fakeApp is the app in a process of its own, with a Recovery that hangs. Its Python writes "child" in DIR.
+// fakeApp is the app in a process of its own, with a Recovery that hangs. Its test hook writes "child" in DIR.
 func fakeApp(dir string) {
 	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l"}}}
 	err := work.Begin(context.Background(), plan, func(r *work.Run) error {
 		return r.Step(step, func(ctx context.Context, rep *work.Report) error {
 			self, _ := os.Executable()
-			h, err := start(r, "", Files{Python: filepath.Join(dir, "python.tar.gz"), Livepatch: filepath.Join(dir, "livepatch.py")}, filepath.Join(dir, "sudo"), self)
+			h, err := start(r, "", filepath.Join(dir, "sudo"), self)
 			if err != nil {
 				return err
 			}
@@ -411,16 +357,14 @@ func fakeApp(dir string) {
 	os.Exit(1)
 }
 
-// hanging gets DIR ready for fakeApp.
+// hanging gets DIR ready for a Recovery whose apply step hangs until cancelled.
 func hanging(t *testing.T) string {
 	t.Helper()
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	makeBase(t, dir)
 	makeOverlay(t, dir, "0:0", nil)
-	live := filepath.Join(dir, "livepatch.py")
-	must(t, os.WriteFile(live, nil, 0o600))
-	must(t, os.WriteFile(filepath.Join(dir, "sums"), []byte(sum(t, archive(t, dir, hang))+" "+sum(t, live)), 0o600))
+	must(t, os.WriteFile(filepath.Join(dir, "hang"), nil, 0o600))
 	return dir
 }
 
@@ -435,7 +379,7 @@ func TestTheAppGoesAway(t *testing.T) {
 			app := exec.Command(filepath.Join(dir, "app"))
 			app.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 			must(t, app.Start())
-			until(t, "the helper runs its Python", func() bool { return exists(filepath.Join(dir, "child")) })
+			until(t, "the helper runs its apply hook", func() bool { return exists(filepath.Join(dir, "child")) })
 			if len(attachedIn(t, dir)) != 1 {
 				t.Error("no image is attached")
 			}
@@ -459,7 +403,7 @@ func checkGone(t *testing.T, dir string) {
 	b, _ := os.ReadFile(filepath.Join(dir, "child"))
 	fmt.Sscan(string(b), &pid)
 	if pid <= 1 {
-		t.Error("its Python did not run")
+		t.Error("its apply hook did not run")
 	} else if syscall.Kill(pid, syscall.SIGKILL) == nil {
 		t.Errorf("what the helper started still ran: %d", pid)
 	}
@@ -471,7 +415,7 @@ func TestStoppingARecovery(t *testing.T) {
 	j := work.Begin(t.Context(), plan, func(r *work.Run) error {
 		return r.Step(step, func(ctx context.Context, rep *work.Report) error {
 			self, _ := os.Executable()
-			h, err := start(r, "", Files{Python: filepath.Join(dir, "python.tar.gz"), Livepatch: filepath.Join(dir, "livepatch.py")}, filepath.Join(dir, "sudo"), self)
+			h, err := start(r, "", filepath.Join(dir, "sudo"), self)
 			if err != nil {
 				return err
 			}
@@ -483,10 +427,10 @@ func TestStoppingARecovery(t *testing.T) {
 			return err
 		})
 	})
-	for !exists(filepath.Join(dir, "child")) { // its Python runs
+	for !exists(filepath.Join(dir, "child")) { // its apply hook runs
 		select {
 		case <-j.Done():
-			t.Fatal("it ended before its Python ran: ", everything(j.Wait()))
+			t.Fatal("it ended before its apply hook ran: ", everything(j.Wait()))
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
@@ -498,18 +442,5 @@ func TestStoppingARecovery(t *testing.T) {
 	checkGone(t, dir)
 	if exists(filepath.Join(dir, "prepared.dmg")) {
 		t.Error("half a Recovery is left")
-	}
-}
-
-func TestPins(t *testing.T) {
-	if got := sum(t, filepath.Join(top(t), "tools/hao/src/livepatch.py")); got != livepatchSum {
-		t.Errorf("tools/hao/src/livepatch.py changed: read what changed as something that runs as root, then set livepatchSum to %s", got)
-	}
-	for arch, row := range map[string]string{"arm64": "python_arm64", "amd64": "python_x86_64"} {
-		b, err := os.ReadFile(filepath.Join(top(t), "pipeline/inputs/common", row))
-		must(t, err)
-		if !slices.Contains(strings.Fields(string(b)), pythonSums[arch]) {
-			t.Errorf("the row %s has another Python", row)
-		}
 	}
 }

@@ -17,7 +17,7 @@ import (
 )
 
 // protocol changes with every change of the messages: an app and a helper from two versions of hao do not talk.
-const protocol = 1
+const protocol = 2
 
 const (
 	maxLine = 8 << 20 // one message; the list of a Recovery's files is the longest

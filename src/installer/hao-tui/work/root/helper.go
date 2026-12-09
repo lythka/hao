@@ -1,7 +1,7 @@
 // Package root does what needs an administrator on the Mac that makes the installer: it erases the USB drive and prepares
 // the installer's Recovery. The app starts one helper for a whole job, the same binary through sudo, and talks to it over
 // two pipes (protocol.go). The helper knows three requests. It opens no file that a request names, runs nothing but macOS's
-// own tools and a Python it has checked, and ends when the app does.
+// own tools, and ends when the app does.
 //
 // cmd's main calls Handle before anything else.
 package root
@@ -96,7 +96,7 @@ func serve(set func(*helper)) int {
 	os.Clearenv()
 	os.Setenv("PATH", systemPath)
 	_ = os.Chdir("/")
-	unix.Umask(0o022) // what livepatch makes in the Recovery without a mode of its own; the folder above it is closed
+	unix.Umask(0o022) // what overlay writes in the Recovery without a mode of its own; the folder above it is closed
 	// An app that was killed leaves a broken pipe. Writing to it must be an error and not the end of this process: there may
 	// be an image to detach.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)

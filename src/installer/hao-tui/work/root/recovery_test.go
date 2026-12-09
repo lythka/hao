@@ -2,7 +2,9 @@ package root
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -107,21 +109,20 @@ func TestTheFolderIsMadeWhereNobodyElseCanReplaceIt(t *testing.T) {
 }
 
 func TestARecoveryRequestIsChecked(t *testing.T) {
-	good := []sentFile{{pythonFile, 1}, {livepatchFile, 1}, {baseFile, 1}, {"overlays/0/manifest.json", 1}, {"overlays/0/files/a b/c", 0}, {"overlays/1/manifest.json", 1}}
+	good := []sentFile{{baseFile, 1}, {"overlays/0/manifest.json", 1}, {"overlays/0/files/a b/c", 0}, {"overlays/1/manifest.json", 1}}
 	if n, err := (&recoveryRequest{good}).check(); n != 2 || err != nil {
 		t.Error(n, err)
 	}
 	for _, bad := range []sentFile{{"/etc/passwd", 1}, {"../x", 1}, {"overlays/0/files/../../../x", 1}, {"overlays/0/files//x", 1}, {"overlays/0/other", 1},
-		{"overlays/5/manifest.json", 1}, {"overlays/7/files/x", 1}, {"overlays/02/manifest.json", 1}, {"python/bin/python3.12", 1}, {"state/x", 1}, {baseFile, 1},
+		{"overlays/5/manifest.json", 1}, {"overlays/7/files/x", 1}, {"overlays/02/manifest.json", 1}, {"python.tar.gz", 1}, {"livepatch.py", 1},
+		{"python/bin/python3.12", 1}, {"state/x", 1}, {baseFile, 1},
 		{"overlays/0/files/x", -1}, {"overlays/0/files/x", maxBytes + 1}, {"overlays/0/files/x", maxBytes}} {
 		if _, err := (&recoveryRequest{append(good[:len(good):len(good)], bad)}).check(); err == nil {
 			t.Errorf("%+v: accepted", bad)
 		}
 	}
-	for i := range 3 {
-		if _, err := (&recoveryRequest{append(append([]sentFile{}, good[:i]...), good[i+1:]...)}).check(); err == nil {
-			t.Errorf("without %s: accepted", good[i].Name)
-		}
+	if _, err := (&recoveryRequest{good[1:]}).check(); err == nil {
+		t.Errorf("without %s: accepted", good[0].Name)
 	}
 	// a file that ends early is not taken for a whole one
 	if _, err := io.ReadAll(&exactly{r: strings.NewReader("ab"), left: 3}); err != io.ErrUnexpectedEOF {
@@ -146,5 +147,68 @@ func TestClearWaitsForTransientAttachment(t *testing.T) {
 	must(t, r.clear(t.Context(), dir))
 	if calls != 3 || exists(dir) {
 		t.Errorf("calls %d, kept %v", calls, exists(dir))
+	}
+}
+
+func TestApplyOverlaysInHelper(t *testing.T) {
+	me := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+	stageOverlay := func(t *testing.T, owner string, links map[string]any, tamper bool) (dir, mount string) {
+		t.Helper()
+		dir = t.TempDir()
+		mount = filepath.Join(dir, "mount")
+		must(t, os.Mkdir(mount, 0o755))
+		o := filepath.Join(dir, "overlays/0")
+		must(t, os.MkdirAll(filepath.Join(o, "files/usr/local/ssdtools"), 0o755))
+		tool := filepath.Join(o, "files/usr/local/ssdtools/a tool")
+		must(t, os.WriteFile(tool, []byte("tool\n"), 0o644))
+		folder := map[string]any{"mode": "0755", "owner": owner}
+		manifest, err := json.Marshal(map[string]any{
+			"format": 1, "pack": "recovery", "phase": "installer",
+			"files": map[string]any{"usr/local/ssdtools/a tool": map[string]any{"sha256": sum(t, tool), "mode": "0750", "owner": owner}},
+			"dirs":  map[string]any{"usr": folder, "usr/local": folder, "usr/local/ssdtools": folder},
+			"links": links,
+		})
+		must(t, errors.Join(err, os.WriteFile(filepath.Join(o, "manifest.json"), manifest, 0o644)))
+		if tamper {
+			must(t, os.WriteFile(tool, []byte("evil\n"), 0o644))
+		}
+		return dir, mount
+	}
+
+	t.Run("success", func(t *testing.T) {
+		dir, mount := stageOverlay(t, me, map[string]any{"usr/local/link": map[string]any{"target": "ssdtools/a tool", "owner": me}}, false)
+		var logs []string
+		r := newRecovery(quiet, func(string, int64, int64) {}, func(s string) { logs = append(logs, s) })
+		must(t, r.applyOverlays(t.Context(), dir, mount, 1))
+		b, err := os.ReadFile(filepath.Join(mount, "usr/local/link"))
+		i, e := os.Stat(filepath.Join(mount, "usr/local/ssdtools/a tool"))
+		must(t, errors.Join(err, e))
+		if string(b) != "tool\n" || i.Mode().Perm() != 0o750 {
+			t.Errorf("%q %v", b, i.Mode())
+		}
+		if len(logs) != 1 || logs[0] != "the Recovery's overlays: 2 files" {
+			t.Errorf("logs: %v", logs)
+		}
+	})
+
+	for name, tc := range map[string]struct {
+		owner  string
+		links  map[string]any
+		tamper bool
+		want   string
+	}{
+		"owners cannot be set":       {owner: "0:0", want: "owners or flags were not set"},
+		"a link out of the image":    {owner: me, links: map[string]any{"../../escaped": map[string]any{"target": "/etc"}}, want: "outside the Recovery"},
+		"a link at the top of a Mac": {owner: me, links: map[string]any{"/private/tmp/hao-escaped": map[string]any{"target": "/etc"}}, want: "outside the Recovery"},
+		"tampered overlay file":      {owner: me, tamper: true, want: "sha256"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, mount := stageOverlay(t, tc.owner, tc.links, tc.tamper)
+			r := newRecovery(quiet, func(string, int64, int64) {}, func(string) {})
+			err := r.applyOverlays(t.Context(), dir, mount, 1)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want substring %q", err, tc.want)
+			}
+		})
 	}
 }

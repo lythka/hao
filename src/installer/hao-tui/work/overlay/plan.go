@@ -65,6 +65,8 @@ type File struct {
 	Path, Volume, SHA256 string
 	Meta
 	Base *Base
+
+	from *Volume // per-file source folder (ApplyOverlays); nil uses Installer.Files
 }
 
 // Dir is a folder of a step's "dirs": made when it is missing.
@@ -96,6 +98,7 @@ type Step struct {
 	Preconditions     []Precondition
 	Then              bool // its target step runs after its files
 	dirs              map[string]*Dir
+	strictLinks       bool // livepatch.py: refuse replacing a regular file with a link, skip already-matching links
 }
 
 // Plan is a checked install plan.
@@ -216,25 +219,33 @@ func truthy(v any) bool {
 	return true
 }
 
+// ErrBadPath reports an overlay path that is empty, absolute, non-canonical or leaves its volume.
+var ErrBadPath = errors.New("bad overlay path")
+
+type badPathError string
+
+func (e badPathError) Error() string        { return string(e) }
+func (e badPathError) Is(target error) bool { return target == ErrBadPath }
+
 // CheckPath refuses a path that is not a plain relative one: it names something below the volume's top folder in one
 // way only. Python accepted "a//b" and "a/./b" as other spellings of a/b; no plan hao makes has them.
 func CheckPath(p string) error {
 	switch {
 	case p == "":
-		return errors.New("an empty path")
+		return badPathError("an empty path")
 	case !utf8.ValidString(p) || strings.ContainsRune(p, 0):
-		return fmt.Errorf("the path %q is no text", p)
+		return badPathError(fmt.Sprintf("the path %q is no text", p))
 	case strings.HasPrefix(p, "/"):
-		return fmt.Errorf("the path %s is absolute", p)
+		return badPathError(fmt.Sprintf("the path %s is absolute", p))
 	}
 	for _, part := range strings.Split(p, "/") {
 		switch {
 		case part == "" || part == ".":
-			return fmt.Errorf("the path %s is not in its plain form", p)
+			return badPathError(fmt.Sprintf("the path %s is not in its plain form", p))
 		case part == "..":
-			return fmt.Errorf("the path %s leaves the volume", p)
+			return badPathError(fmt.Sprintf("the path %s leaves the volume", p))
 		case len(part) > 255:
-			return fmt.Errorf("the path %s has a name longer than 255 bytes", p)
+			return badPathError(fmt.Sprintf("the path %s has a name longer than 255 bytes", p))
 		}
 	}
 	return nil

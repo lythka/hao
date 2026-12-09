@@ -124,12 +124,7 @@ func (j *job) prepare() error {
 	}
 	j.run.Undo("removing hao's work files", func(ctx context.Context) error { return errors.Join(detach(ctx, j.dir), removeAll(j.dir)) })
 	j.awake()
-	python, err := j.python()
-	if err != nil {
-		return err
-	}
-	j.root, err = j.admin(j.run, "hao erases the drive and prepares its startup files",
-		root.Files{Python: python, Livepatch: filepath.Join(j.Top, "tools/hao/src/livepatch.py")})
+	j.root, err = j.admin(j.run, "hao erases the drive and prepares its startup files")
 	return err
 }
 

@@ -66,11 +66,7 @@ func TestAWholeInstaller(t *testing.T) {
 	files, bytes := o.Missing()
 	need, free, problems := o.Space()
 	t.Logf("%d files to download, %s; %s needed, %s free; problems %v", files, engine.HumanSize(bytes), engine.HumanSize(need), engine.HumanSize(free), problems)
-	o.admin = func(r *work.Run, _ string, f root.Files) (work.Privileged, error) {
-		tree, err := os.Stat(f.Livepatch)
-		if err != nil || !tree.Mode().IsRegular() {
-			return nil, errors.New("no livepatch.py")
-		}
+	o.admin = func(r *work.Run, _ string) (work.Privileged, error) {
 		return stand{root.WithoutHelper(r), os.Getenv("HAO_INSTALLER_BASE")}, nil
 	}
 	j := work.Begin(t.Context(), o.Plan(), o.Make(work.Target{Policy: engine.External, Minimum: 60 * engine.GB, Image: image, Expect: engine.Identity{Size: 64 * engine.GB}}))

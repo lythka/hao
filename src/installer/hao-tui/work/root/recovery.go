@@ -2,7 +2,6 @@ package root
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,28 +18,14 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
 )
-
-// What root runs besides macOS's own tools, by its sha256. The app sends the bytes; they are run only from a folder that
-// nobody but root can open, and only if they are these. TestPins compares them with the repository's rows and file: a new
-// livepatch.py or Python needs a new value here.
-const livepatchSum = "ac96e2fa5e534e5f4a33aaecd6559b0498b499ed4fda0c49db5286a357224a2d"
-
-var pythonSums = map[string]string{
-	"arm64": "9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277", // row python_arm64
-	"amd64": "0d6a4a299908123f00bc844df737603f047ff9eba14fda6cad83f3cf3cb3a2af", // row python_x86_64
-}
-
-//go:embed install.py
-var installer string
 
 const (
 	recoverySize   = "3200m" // BaseSystem grown to hold the overlays: the Python is the largest
 	recoveryVolume = "macOS Base System"
 
-	baseFile      = "base.dmg"
-	pythonFile    = "python.tar.gz"
-	livepatchFile = "livepatch.py"
+	baseFile = "base.dmg"
 
 	maxFiles = 200_000
 	maxBytes = 16 << 30
@@ -57,12 +41,13 @@ const (
 	phases       = 5
 )
 
-// recovery prepares the installer's Recovery: a copy of BaseSystem with the overlays installed by livepatch, which needs
-// root for the owners and flags. Only the image made here, in a folder only root can open, is ever mounted writable.
+// recovery prepares the installer's Recovery: a copy of BaseSystem with the overlays installed in-process by
+// work/overlay, which needs root for the owners and flags. Only the image made here, in a folder only root can open, is
+// ever mounted writable.
 type recovery struct {
 	run      runner
 	tmp      string // where the folder goes
-	sums     [2]string
+	apply    func(ctx context.Context, mount string, dirs []string) error
 	progress func(phase string, done, total int64)
 	log      func(string)
 	pause    func(context.Context, time.Duration) error
@@ -71,7 +56,7 @@ type recovery struct {
 }
 
 func newRecovery(run runner, progress func(string, int64, int64), log func(string)) *recovery {
-	return &recovery{run: run, tmp: "/private/tmp", sums: [2]string{pythonSums[runtime.GOARCH], livepatchSum}, progress: progress, log: log, pause: sleep}
+	return &recovery{run: run, tmp: "/private/tmp", progress: progress, log: log, pause: sleep}
 }
 
 var (
@@ -99,7 +84,7 @@ func (q *recoveryRequest) check() (overlays int, err error) {
 			} else if n >= overlays {
 				return 0, errors.New("an overlay without its manifest")
 			}
-		case f.Name != baseFile && f.Name != pythonFile && f.Name != livepatchFile:
+		case f.Name != baseFile:
 			return 0, errors.New("a file the Recovery does not need")
 		}
 		seen[f.Name] = true
@@ -107,7 +92,7 @@ func (q *recoveryRequest) check() (overlays int, err error) {
 			return 0, errors.New("more than a Recovery can be")
 		}
 	}
-	if !seen[baseFile] || !seen[pythonFile] || !seen[livepatchFile] {
+	if !seen[baseFile] {
 		return 0, errors.New("a file the Recovery needs is missing")
 	}
 	return overlays, nil
@@ -178,7 +163,7 @@ func (r *recovery) folder() (string, error) {
 	return os.MkdirTemp(r.tmp, "hao-recovery-")
 }
 
-// receive writes the files the app sends, and refuses the programs that are not hao's.
+// receive writes the files the app sends into the helper's private folder.
 func (r *recovery) receive(ctx context.Context, dir string, files []sentFile, in io.Reader) error {
 	top, err := os.OpenRoot(dir)
 	if err != nil {
@@ -196,7 +181,6 @@ func (r *recovery) receive(ctx context.Context, dir string, files []sentFile, in
 		r.progress(phaseCopy, done, total)
 		return n, err
 	})
-	want := map[string]string{pythonFile: r.sums[0], livepatchFile: r.sums[1]}
 	for _, f := range files {
 		if err := context.Cause(ctx); err != nil {
 			return err
@@ -204,13 +188,8 @@ func (r *recovery) receive(ctx context.Context, dir string, files []sentFile, in
 		if err := top.MkdirAll(path.Dir(f.Name), 0o700); err != nil {
 			return err
 		}
-		got, _, err := work.NewFile(ctx, top, f.Name, 0o600, &exactly{r: counted, left: f.Size}, nil)
-		if err != nil {
+		if _, _, err := work.NewFile(ctx, top, f.Name, 0o600, &exactly{r: counted, left: f.Size}, nil); err != nil {
 			return err
-		}
-		if sum, ours := want[f.Name]; ours && (sum == "" || got != sum) {
-			return &work.Stop{What: "the installer's Recovery was not prepared", Why: f.Name + " is not the one of this version of hao, so it was not run",
-				Do: []string{"Run the install command again: it puts hao's files back in place."}, Err: errors.New("sha256 differs")}
 		}
 	}
 	return nil
@@ -275,8 +254,8 @@ func (p *percent) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// install attaches IMAGE, grows its container, mounts its system volume and runs livepatch over it. However it ends, the
-// image is let go of.
+// install attaches IMAGE, grows its container, mounts its system volume and applies the overlays onto it. However it
+// ends, the image is let go of.
 func (r *recovery) install(ctx context.Context, dir, image string, overlays int) (err error) {
 	r.progress(phaseInstall, 0, 0)
 	attached := false
@@ -331,7 +310,7 @@ func (r *recovery) install(ctx context.Context, dir, image string, overlays int)
 	if err != nil {
 		return err
 	}
-	if err := r.livepatch(ctx, dir, mount, overlays); err != nil {
+	if err := r.applyOverlays(ctx, dir, mount, overlays); err != nil {
 		return err
 	}
 	unix.Sync()
@@ -354,24 +333,48 @@ func (r *recovery) letGo(ctx context.Context, image string, attached bool) error
 	return detach(ctx, r.run, devs)
 }
 
-// livepatch unpacks the checked Python and runs the checked livepatch.py with it.
-func (r *recovery) livepatch(ctx context.Context, dir, mount string, overlays int) error {
+// applyOverlays installs the received overlays onto MOUNT in-process with work/overlay.
+func (r *recovery) applyOverlays(ctx context.Context, dir, mount string, overlays int) error {
 	if overlays == 0 {
 		return nil
 	}
-	if _, err := r.run.Run(ctx, "tar", "--no-same-owner", "-xzf", filepath.Join(dir, pythonFile), "-C", dir); err != nil {
+	dirs := make([]string, overlays)
+	for i := range overlays {
+		dirs[i] = filepath.Join(dir, "overlays", strconv.Itoa(i))
+	}
+	if r.apply != nil {
+		return r.apply(ctx, mount, dirs)
+	}
+	tool := func(ctx context.Context, argv ...string) error {
+		if len(argv) == 0 || argv[0] != "/usr/bin/ditto" {
+			return fmt.Errorf("%v is not a program hao runs", argv)
+		}
+		_, err := r.run.Run(ctx, append([]string{"ditto"}, argv[1:]...)...)
 		return err
 	}
-	// -I and -S: nothing from the environment, the user's folders or site-packages is loaded.
-	argv := []string{"python3", "-I", "-S", "-B", "-c", installer, dir, mount, filepath.Join(dir, "state")}
-	for i := range overlays {
-		argv = append(argv, filepath.Join(dir, "overlays", strconv.Itoa(i)))
+	rec, err := overlay.ApplyOverlays(ctx, dirs, mount, &overlay.OverlayOptions{Tool: tool})
+	if err != nil {
+		if errors.Is(err, overlay.ErrBadPath) {
+			return fmt.Errorf("an overlay names a path outside the Recovery: %w", err)
+		}
+		return err
 	}
-	out, err := r.run(ctx, call{argv: argv, prog: filepath.Join(dir, "python", "bin", "python3.12"), limit: 30 * time.Minute})
-	if err == nil {
-		r.log("the Recovery's overlays: " + strings.TrimSpace(string(out)))
+	bad := 0
+	for _, f := range rec.Files {
+		if len(f.NotSet) > 0 {
+			bad++
+		}
 	}
-	return err
+	for _, l := range rec.Links {
+		if len(l.NotSet) > 0 {
+			bad++
+		}
+	}
+	if bad > 0 {
+		return fmt.Errorf("owners or flags were not set on %d Recovery files", bad)
+	}
+	r.log(fmt.Sprintf("the Recovery's overlays: %d files", len(rec.Files)+len(rec.Links)))
+	return nil
 }
 
 // attached is every image attached to this Mac. Cleaning up asks this too, so a cancel does not stop it.

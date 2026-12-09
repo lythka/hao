@@ -18,9 +18,9 @@ import (
 var places = map[string]string{
 	"df":       "/bin/df",
 	"diskutil": "/usr/sbin/diskutil",
+	"ditto":    "/usr/bin/ditto",
 	"hdiutil":  "/usr/bin/hdiutil",
 	"mount":    "/sbin/mount",
-	"tar":      "/usr/bin/tar",
 	"umount":   "/sbin/umount",
 }
 
@@ -33,7 +33,6 @@ const (
 // call is one command.
 type call struct {
 	argv  []string
-	prog  string        // the program itself, when it is not one of macOS's: the Python this helper checked
 	limit time.Duration // 0: usualLimit
 	grace time.Duration // how long it may go on by itself after a cancel
 	out   io.Writer     // gets its output as it comes, besides the result
@@ -59,11 +58,9 @@ func system(log func(string)) runner {
 		if err := context.Cause(ctx); err != nil {
 			return nil, err
 		}
-		prog := c.prog
+		prog := places[c.argv[0]]
 		if prog == "" {
-			if prog = places[c.argv[0]]; prog == "" {
-				return nil, fmt.Errorf("%s is not a program hao runs", c.argv[0])
-			}
+			return nil, fmt.Errorf("%s is not a program hao runs", c.argv[0])
 		}
 		var out, errs bytes.Buffer
 		cmd := &exec.Cmd{Path: prog, Args: c.argv, Dir: "/", Env: []string{"PATH=" + systemPath, "LC_ALL=C"}, Stdout: &out, Stderr: &errs,
@@ -71,7 +68,7 @@ func system(log func(string)) runner {
 		if c.out != nil {
 			cmd.Stdout = io.MultiWriter(&out, c.out)
 		}
-		if c.prog == "" && changes(c.argv) {
+		if changes(c.argv) {
 			log("$ " + strings.Join(c.argv, " "))
 		}
 		if err := cmd.Start(); err != nil {

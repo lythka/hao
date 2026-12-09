@@ -19,17 +19,10 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
-// Files are the two files of hao that the helper runs as root to prepare the Recovery. It takes their bytes only if their
-// sha256 is the one it was built with, wherever they lie.
-type Files struct {
-	Python    string // the release's CPython archive for this Mac: downloads/SHA256 beside the app, or the row python_arm64 or python_x86_64
-	Livepatch string // tools/hao/src/livepatch.py
-}
-
 // Start asks for the administrator password with Run.Password, if macOS wants one, and starts the root helper. WHY is the
 // line that says what it is for. The helper is there until Close, the end of the job or the end of the app, so one password
 // is enough for the whole job. Nothing has been erased when Start fails.
-func Start(run *work.Run, why string, files Files) (work.Privileged, error) {
+func Start(run *work.Run, why string) (work.Privileged, error) {
 	self, err := os.Executable()
 	if err == nil {
 		self, err = filepath.EvalSymlinks(self)
@@ -41,14 +34,14 @@ func Start(run *work.Run, why string, files Files) (work.Privileged, error) {
 		return nil, &work.Stop{What: "hao does not run as root", Why: "it asks for the password itself when it needs it", Left: untouched,
 			Do: []string{"Start hao again without sudo."}}
 	}
-	return start(run, why, files, "/usr/bin/sudo", self)
+	return start(run, why, "/usr/bin/sudo", self)
 }
 
 // sudoTries is how often sudo may give up before it got an answer. A person can be away more than once; a sudo that cannot
 // ask at all would go on for ever.
 const sudoTries = 10
 
-func start(run *work.Run, why string, files Files, sudo, self string) (work.Privileged, error) {
+func start(run *work.Run, why, sudo, self string) (work.Privileged, error) {
 	// A crash of this process must not write its memory to a file while it holds the password.
 	var core unix.Rlimit
 	if unix.Getrlimit(unix.RLIMIT_CORE, &core) == nil {
@@ -73,7 +66,7 @@ func start(run *work.Run, why string, files Files, sudo, self string) (work.Priv
 			s.drop()
 			return nil, err
 		}
-		return newClient(run, files, s, c), nil
+		return newClient(run, s, c), nil
 	}
 }
 

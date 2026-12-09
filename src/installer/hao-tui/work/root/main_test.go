@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -114,8 +115,18 @@ func testHelper(dir string) int {
 			}}
 		h.recovery = newRecovery(h.run, nil, nil)
 		h.recovery.tmp = filepath.Join(dir, "tmp")
-		if b, err := os.ReadFile(filepath.Join(dir, "sums")); err == nil {
-			fmt.Sscan(string(b), &h.recovery.sums[0], &h.recovery.sums[1])
+		if exists(filepath.Join(dir, "hang")) {
+			h.recovery.apply = func(ctx context.Context, _ string, _ []string) error {
+				cmd := exec.Command("/bin/sh", "-c", `trap '' TERM; echo $$ > "$1/child.new"; mv "$1/child.new" "$1/child"; exec sleep 600`, "child", dir)
+				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+				if err := cmd.Start(); err != nil {
+					return err
+				}
+				<-ctx.Done()
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				_ = cmd.Wait()
+				return context.Cause(ctx)
+			}
 		}
 	})
 }

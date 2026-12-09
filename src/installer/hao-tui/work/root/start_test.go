@@ -19,7 +19,7 @@ func startIn(dir string, run *work.Run) (work.Privileged, error) {
 	if err != nil {
 		return nil, err
 	}
-	return start(run, "to erase the drive", Files{}, filepath.Join(dir, "sudo"), self)
+	return start(run, "to erase the drive", filepath.Join(dir, "sudo"), self)
 }
 
 func TestThePassword(t *testing.T) {

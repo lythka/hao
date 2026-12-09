@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 
 	"golang.org/x/sys/unix"
@@ -48,7 +47,7 @@ type Order struct {
 	record   write.Record
 	chosen   *detect.Chosen
 
-	admin func(*work.Run, string, root.Files) (work.Privileged, error) // root.Start; a test has no administrator
+	admin func(*work.Run, string) (work.Privileged, error) // root.Start; a test has no administrator
 }
 
 const untouched = "nothing was downloaded or erased"
@@ -220,17 +219,6 @@ func volume(path string) int32 {
 	for ; unix.Stat(path, &st) != nil && path != filepath.Dir(path); path = filepath.Dir(path) {
 	}
 	return st.Dev
-}
-
-// python is the archive of the Python that the root helper runs: the one the release has for this Mac.
-func (o *Order) python() (string, error) {
-	row := map[string]string{"arm64": "python_arm64", "amd64": "python_x86_64"}[runtime.GOARCH]
-	for _, d := range o.Release.Downloads {
-		if d.Row == row {
-			return fetch.Path(o.Fetch.Cache, d.SHA256), nil
-		}
-	}
-	return "", broken("the administrator helper cannot be used", fmt.Errorf("the release has no %s", row))
 }
 
 // broken is a fault in hao's own files.

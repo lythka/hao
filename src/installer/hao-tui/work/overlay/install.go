@@ -237,8 +237,10 @@ func (in *Installer) Install(ctx context.Context, rep *work.Report, recipe strin
 		r.attr = &Attributes{Privileged: os.Geteuid() == 0}
 	}
 	r.attr.load(in.Volumes[Data], in.Volumes[System])
-	if r.links, r.known, err = firmlinks(in.Volumes[System]); err != nil {
-		return nil, r.stop("", err)
+	if in.Volumes[Data] != nil {
+		if r.links, r.known, err = firmlinks(in.Volumes[System]); err != nil {
+			return nil, r.stop("", err)
+		}
 	}
 	total, err := r.check()
 	if err != nil {
@@ -299,11 +301,15 @@ func (r *run) check() (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		if kind, err := probe(v, l.Path); err != nil || kind == unix.S_IFDIR {
-			if err == nil {
-				err = fmt.Errorf("%s: a folder is there: a link is never put in its place", l.Path)
-			}
+		kind, err := probe(v, l.Path)
+		if err != nil {
 			return 0, err
+		}
+		if kind == unix.S_IFDIR {
+			return 0, fmt.Errorf("%s: a folder is there: a link is never put in its place", l.Path)
+		}
+		if s.strictLinks && kind != 0 && kind != unix.S_IFLNK {
+			return 0, fmt.Errorf("%s is a file or folder where the manifest puts a link: not replacing it", l.Path)
 		}
 		if _, _, err := r.attr.ids(l.Owner); err != nil {
 			return 0, fmt.Errorf("%s: %w", l.Path, err)
@@ -312,11 +318,10 @@ func (r *run) check() (int64, error) {
 	if len(s.Files) == 0 {
 		return 0, nil
 	}
-	if r.Files == nil {
-		return 0, errors.New("a fault in hao: no folder of staged files was given")
-	}
-	if err := r.Files.enter(); err != nil {
-		return 0, fmt.Errorf("the staged files cannot be read: %w", err)
+	if r.Files != nil {
+		if err := r.Files.enter(); err != nil {
+			return 0, fmt.Errorf("the staged files cannot be read: %w", err)
+		}
 	}
 	var total int64
 	sizes := make([]int64, len(s.Files))
@@ -334,7 +339,17 @@ func (r *run) check() (int64, error) {
 		if _, err := r.attr.wanted(f.Meta, 0o644); err != nil {
 			return 0, fmt.Errorf("%s: %w", f.Path, err)
 		}
-		src, err := r.staged(f.Path)
+		srcVol := f.from
+		if srcVol == nil {
+			srcVol = r.Files
+		}
+		if srcVol == nil {
+			return 0, errors.New("a fault in hao: no folder of staged files was given")
+		}
+		if err := srcVol.enter(); err != nil {
+			return 0, fmt.Errorf("the staged files cannot be read: %w", err)
+		}
+		src, err := r.staged(f)
 		if err != nil {
 			return 0, err
 		}
@@ -353,7 +368,7 @@ func (r *run) check() (int64, error) {
 	written := map[string]bool{} // volume and path of the files before this one
 	for i, f := range s.Files {
 		r.item(f.Path)
-		src, err := r.staged(f.Path)
+		src, err := r.staged(f)
 		if err != nil {
 			return 0, err
 		}
@@ -390,18 +405,22 @@ func probe(v *Volume, rel string) (uint32, error) {
 	return n.Kind()
 }
 
-// staged opens the staged file of PATH: a plain file below the staged folder, reached without a link.
-func (r *run) staged(path string) (*os.File, error) {
-	n, err := r.Files.node(path)
+// staged opens the staged file of F: a plain file below its staged folder, reached without a link.
+func (r *run) staged(f File) (*os.File, error) {
+	src := f.from
+	if src == nil {
+		src = r.Files
+	}
+	n, err := src.node(f.Path)
 	if err != nil {
-		return nil, fmt.Errorf("%s: its staged file cannot be reached: %w", path, err)
+		return nil, fmt.Errorf("%s: its staged file cannot be reached: %w", f.Path, err)
 	}
 	defer n.Close()
-	f, err := n.OpenFile()
+	file, err := n.OpenFile()
 	if err != nil {
-		return nil, fmt.Errorf("%s: its staged file cannot be read: %w", path, err)
+		return nil, fmt.Errorf("%s: its staged file cannot be read: %w", f.Path, err)
 	}
-	return f, nil
+	return file, nil
 }
 
 // base refuses F when the file it was made from, or replaces, is not the one that is there now.
@@ -708,7 +727,7 @@ func (r *run) file(f File) (entry FileRecord, err error) {
 		return entry, err
 	}
 	fail := func(err error) (FileRecord, error) { return FileRecord{}, fmt.Errorf("%s: %w", f.Path, err) }
-	src, err := r.staged(f.Path)
+	src, err := r.staged(f)
 	if err != nil {
 		return entry, err
 	}
@@ -900,6 +919,17 @@ func (r *run) link(l Link) (entry LinkRecord, err error) {
 	}
 	if kind == unix.S_IFDIR {
 		return fail(errors.New("a folder is there: a link is never put in its place"))
+	}
+	if r.step.strictLinks {
+		if kind != 0 && kind != unix.S_IFLNK {
+			return fail(errors.New("is a file or folder where the manifest puts a link: not replacing it"))
+		}
+		if kind == unix.S_IFLNK {
+			buf := make([]byte, 1024)
+			if n, err := unix.Readlinkat(int(dir.Fd()), leaf, buf); err == nil && string(buf[:n]) == l.Target {
+				return LinkRecord{Path: l.Path, Volume: l.Volume, Target: l.Target, NotSet: []string{}}, nil
+			}
+		}
 	}
 	uid, gid, err := r.attr.ids(l.Owner)
 	if err != nil {

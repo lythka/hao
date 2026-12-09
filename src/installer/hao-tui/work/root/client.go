@@ -24,7 +24,6 @@ const patience = 40 * time.Second
 // client is the app's side: work.Privileged.
 type client struct {
 	run   *work.Run
-	files Files
 	proc  *process
 	wire  *wire
 	tools runner
@@ -43,9 +42,9 @@ type answer struct {
 	data []byte
 }
 
-func newClient(run *work.Run, files Files, s *process, c *wire) *client {
+func newClient(run *work.Run, s *process, c *wire) *client {
 	log := func(t string) { run.Log(work.Info, plain(t)) }
-	p := &client{run: run, files: files, proc: s, wire: c, tools: system(log), answers: make(chan answer)}
+	p := &client{run: run, proc: s, wire: c, tools: system(log), answers: make(chan answer)}
 	s.mu.Lock()
 	s.said, s.heard = nil, func(t string) { run.Log(work.Warn, t) }
 	s.mu.Unlock()
@@ -342,7 +341,7 @@ func (p *client) collect(req work.RecoveryRequest) ([]localFile, error) {
 		}
 		return err
 	}
-	if err := errors.Join(add(pythonFile, p.files.Python), add(livepatchFile, p.files.Livepatch), add(baseFile, req.BaseSystem)); err != nil {
+	if err := add(baseFile, req.BaseSystem); err != nil {
 		return nil, err
 	}
 	for i, o := range req.Overlays {

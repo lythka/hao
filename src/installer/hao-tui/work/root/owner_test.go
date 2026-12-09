@@ -46,7 +46,7 @@ func TestWithRealRoot(t *testing.T) {
 	self, err := os.Executable()
 	must(t, err)
 	dir := filepath.Dir(resolved(self))
-	files, base := Files{Python: os.Getenv("HAO_PYTHON"), Livepatch: os.Getenv("HAO_LIVEPATCH")}, os.Getenv("HAO_BASESYSTEM")
+	base := os.Getenv("HAO_BASESYSTEM")
 	begin := Start
 	if dry { // the real BaseSystem is root's inside: a small one of this account stands in for it
 		owner, uid = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), uint32(os.Getuid())
@@ -54,8 +54,8 @@ func TestWithRealRoot(t *testing.T) {
 		must(t, os.Symlink(self, filepath.Join(dir, "sudo")))
 		must(t, os.Mkdir(filepath.Join(dir, "tmp"), 0o700))
 		must(t, os.WriteFile(filepath.Join(dir, "mode"), []byte("allowed"), 0o600))
-		begin = func(run *work.Run, why string, files Files) (work.Privileged, error) {
-			return start(run, why, files, filepath.Join(dir, "sudo"), self)
+		begin = func(run *work.Run, why string) (work.Privileged, error) {
+			return start(run, why, filepath.Join(dir, "sudo"), self)
 		}
 	}
 	usb, out := filepath.Join(dir, "usb.img"), filepath.Join(dir, "prepared.dmg")
@@ -75,7 +75,7 @@ func TestWithRealRoot(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			h, err := begin(r, "to test hao's administrator helper", files)
+			h, err := begin(r, "to test hao's administrator helper")
 			if err != nil {
 				return err
 			}
