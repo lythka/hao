@@ -314,13 +314,8 @@ func openPack(path string) (*patch.Pack, func(), error) {
 		f.Close()
 		return nil, nil, err
 	}
-	// A developer's pack has no release that names its sha256: it is hashed here, which checks nothing but reading.
-	sum, _, err := work.Hash(context.Background(), f, nil)
-	if err != nil {
-		f.Close()
-		return nil, nil, err
-	}
-	p, err := patch.Open(f, st.Size(), sum)
+	// A developer's pack has no release that names its sha256; each body is still checked against its index sha256 when read.
+	p, err := patch.OpenUnchecked(f, st.Size())
 	if err != nil {
 		f.Close()
 		return nil, nil, err

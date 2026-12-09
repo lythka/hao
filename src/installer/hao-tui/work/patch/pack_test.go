@@ -607,3 +607,15 @@ func TestIndexIsACopy(t *testing.T) {
 		t.Error("the index is not a copy")
 	}
 }
+
+func TestOpenUnchecked(t *testing.T) {
+	e, raw, _ := splice()
+	data := assemble(Index{Scope: ScopeLocal, Patches: []Entry{e}}, [][]byte{deflate(raw)}, false)
+	p, err := OpenUnchecked(bytes.NewReader(data), int64(len(data)))
+	if err != nil || len(p.Index().Patches) != 1 {
+		t.Fatalf("OpenUnchecked valid pack: %v", err)
+	}
+	if _, err := OpenUnchecked(bytes.NewReader(data[:8]), 8); err == nil {
+		t.Error("OpenUnchecked accepted truncated pack")
+	}
+}

@@ -672,6 +672,22 @@ func TestPayloadRows(t *testing.T) {
 	if err := lockWith(t, good+"\n# hash: without later\n- "+pl+"\n").Check(t.Context(), nothing); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Error(err)
 	}
+	// A payload row with a pinned tree hash checks both the tree and the manifest while reading each covered file once.
+	os.RemoveAll(filepath.Join(pl, "later"))
+	manifest(nil)
+	sum := hashOf(t, pl)
+	r := lockWith(t, good+"\n"+sum+" "+pl+"\n")
+	if err := r.Check(t.Context(), nothing); err != nil {
+		t.Fatalf("pinned payload check: %v", err)
+	}
+	collected := map[string]string{}
+	if _, err := r.hashWith(t.Context(), pl, nil, collected, nothing); err != nil {
+		t.Fatal(err)
+	}
+	var reread int64
+	if bad := r.payload(t.Context(), r.checks[0], nil, collected, func(n int64) { reread += n }); len(bad) != 0 || reread != 0 {
+		t.Errorf("payload reread %d bytes, bad=%v", reread, bad)
+	}
 }
 
 func TestOwners(t *testing.T) {

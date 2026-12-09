@@ -135,7 +135,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if err != nil {
 		return err
 	}
-	rep.Phase("checking", 2*st.Size()) // read once for the record and once for the check
+	rep.Phase("checking", st.Size())
 	staged := row
 	staged.Path = file
 	if c.staged != nil {
@@ -148,7 +148,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		return &work.Stop{What: what + " did not come out as this release expects", Why: "a checksum is different",
 			Left: "it was removed", Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: err}
 	}
-	if err := record(ctx, rep, c, out, file, sum, report); err != nil {
+	if err := record(ctx, c, out, file, row.SHA256, sum, report); err != nil {
 		return err
 	}
 	// The row is one file in a folder of its own, its records beside it: the folder takes its place whole.
@@ -204,11 +204,7 @@ func kept(ctx context.Context, rep *work.Report, row place.Row) (bool, error) {
 // record writes the two records beside the library: extraction.json, the cut's own record as the Python tool wrote it
 // (every symbol bound, by dependency), and build.json, what the row was made from. The row's sha256 is the library's
 // alone.
-func record(ctx context.Context, rep *work.Report, c Config, out, file, cacheSum string, report *dsc.Report) error {
-	sum, err := work.HashFile(ctx, nil, file, rep.Add)
-	if err != nil {
-		return err
-	}
+func record(ctx context.Context, c Config, out, file, sum, cacheSum string, report *dsc.Report) error {
 	check, err := verification(ctx, c, file, sum, report)
 	if err != nil {
 		return err

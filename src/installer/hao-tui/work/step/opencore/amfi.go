@@ -155,6 +155,10 @@ type AMFIPolicy struct {
 // AMFI's dyld policy, bound to the boot collection KC, in place of an earlier one. CONFIG itself is not changed, so a
 // refusal leaves the configuration as it was.
 func AMFIDyld(kc, config []byte) ([]byte, *AMFIPolicy, error) {
+	return amfiDyldSum(kc, "", config)
+}
+
+func amfiDyldSum(kc []byte, sum string, config []byte) ([]byte, *AMFIPolicy, error) {
 	stop := func(err error) error {
 		var refused amfiRefused
 		if errors.As(err, &refused) {
@@ -165,7 +169,7 @@ func AMFIDyld(kc, config []byte) ([]byte, *AMFIPolicy, error) {
 		return err
 	}
 	// The collection is read as the binder reads it: amfi_dyld.py uses kc-binder's own reader.
-	collection, err := readCollection(kc)
+	collection, err := readCollection(kc, sum)
 	var amfi *member
 	if err == nil {
 		amfi, err = collection.member(amfiMember)
@@ -202,7 +206,7 @@ func AMFIDyld(kc, config []byte) ([]byte, *AMFIPolicy, error) {
 	}
 	offset := "0x" + strconv.FormatInt(int64(site.offset), 16)
 	record := append(pyjson.Dumps(pyjson.New().Set("unit", "patches/hao-opencore").Set("operation", "amfi-dyld").
-		Set("boot_kc_sha256", work.SHA256(kc)).Set("amfi_uuid", uuid).Set("darwin_version", darwin).
+		Set("boot_kc_sha256", collection.sha256).Set("amfi_uuid", uuid).Set("darwin_version", darwin).
 		Set("site_fileoff", offset).Set("hardening_enabled", site.target).Set("find", hex.EncodeToString(site.find)).
 		Set("replace", hex.EncodeToString(site.replace)).Set("config_sha256", work.SHA256(written)), 1, false), '\n')
 	return written, &AMFIPolicy{Record: record, Line: fmt.Sprintf("amfi_dyld: hardened programs keep the dyld environment policy (AMFI %s, Darwin %s, site %s)", shown, darwin, offset)}, nil

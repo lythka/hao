@@ -126,7 +126,7 @@ func newTree(t *testing.T) *tree {
 	stampHaoExec = func(_, exe []byte, kext string) ([]byte, string, error) {
 		return append(exe, " stamped"...), "stamped " + kext, nil
 	}
-	amfiDyld = func(_, config []byte) ([]byte, *AMFIPolicy, error) {
+	amfiDyld = func(_ []byte, _ string, config []byte) ([]byte, *AMFIPolicy, error) {
 		if tr.amfiFails {
 			return nil, nil, &work.Stop{What: "AMFI refused", Why: "the test's"}
 		}

@@ -136,9 +136,10 @@ func (m *maker) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	m.rep.Phase("checking", 2*total) // read once for the record and once for the check
+	m.rep.Phase("checking", total)
 	m.rep.Item(Row)
-	if err := m.record(ctx); err != nil {
+	known, err := m.record(ctx)
+	if err != nil {
 		return err
 	}
 	staged := m.row
@@ -146,7 +147,11 @@ func (m *maker) finish(ctx context.Context) error {
 	if m.staged != nil {
 		m.staged(staged)
 	}
-	if err := staged.Check(ctx, m.rep.Add); err != nil {
+	got, err := staged.HashKnown(ctx, m.out, known, nil)
+	if err == nil && got != staged.SHA256 {
+		err = fmt.Errorf("%s: %s, want %s", staged.Name, got, staged.SHA256)
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}

@@ -74,12 +74,15 @@ type collection struct {
 	kernel  *member
 }
 
-func readCollection(data []byte) (*collection, error) {
+func readCollection(data []byte, sum string) (*collection, error) {
 	entries, err := filesetEntries(data, true)
 	if err != nil {
 		return nil, &bindError{err.Error()}
 	}
-	kc := &collection{data: data, sha256: work.SHA256(data), members: map[string]*member{}}
+	if sum == "" {
+		sum = work.SHA256(data)
+	}
+	kc := &collection{data: data, sha256: sum, members: map[string]*member{}}
 	for _, e := range entries {
 		m := &member{name: e.name, address: e.address, offset: e.offset}
 		cmds, err := loadCommands(data, int(e.offset), true)

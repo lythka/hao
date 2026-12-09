@@ -199,6 +199,15 @@ func Open(r io.ReaderAt, size int64, want string) (*Pack, error) {
 	return parse(r, size)
 }
 
+// OpenUnchecked reads a pack's header and index without checking a whole-file sha256. For developer tools reading a
+// local pack that has no release checksum; a release installation uses Open.
+func OpenUnchecked(r io.ReaderAt, size int64) (*Pack, error) {
+	if size < HeaderSize || size > MaxSize {
+		return nil, refuse("the patch pack cannot be used", fmt.Sprintf("a pack of %d bytes is not a pack", size))
+	}
+	return parse(r, size)
+}
+
 // parse reads the header and the index. The fuzz tests begin here.
 func parse(r io.ReaderAt, size int64) (*Pack, error) {
 	bad := func(format string, a ...any) (*Pack, error) {

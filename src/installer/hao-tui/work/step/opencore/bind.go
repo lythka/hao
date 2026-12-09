@@ -32,8 +32,9 @@ import (
 type Binding struct {
 	// Stage is the binder's recipes and pinned files as the recipe's make.sh staged them, with stage.json.
 	Stage *os.Root
-	// Collection is the Boot kernel collection.
-	Collection []byte
+	// Collection is the Boot kernel collection; CollectionSHA is its sha256 if already computed.
+	Collection    []byte
+	CollectionSHA string
 	// Row is the repair artifact (kernel_repair_efi); Profile the binding profile; Header the commpage_abi.hpp the kext
 	// was compiled with.
 	Row     *os.Root
@@ -271,7 +272,7 @@ func (b Binding) Bind() (record []byte, mode string, err error) {
 		}
 	}
 	data := b.Collection
-	kc, err := readCollection(data)
+	kc, err := readCollection(data, b.CollectionSHA)
 	if err != nil {
 		return nil, "", err
 	}

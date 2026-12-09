@@ -469,7 +469,7 @@ func FuzzAMFICollection(f *testing.F) {
 	f.Add(amfiFileset(amfiVersion, amfiImage(true, 2, false)[amfiFileoff:]))
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		kc, err := readCollection(data)
+		kc, err := readCollection(data, "")
 		if err != nil {
 			return
 		}

@@ -26,7 +26,7 @@ func (r Row) runtimeArchive(ctx context.Context, made []madeFile, count func(int
 	}
 	for _, c := range r.checks {
 		if c.kind == "payload" && hex64.MatchString(c.values["manifest_sha256"]) {
-			if bad := r.payload(ctx, c, generated, count); len(bad) != 0 {
+			if bad := r.payload(ctx, c, generated, nil, count); len(bad) != 0 {
 				return errors.New(bad[0])
 			}
 			return nil

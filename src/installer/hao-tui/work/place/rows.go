@@ -347,11 +347,12 @@ func (r Row) size() (n int64) {
 // hashRow is what R's sha256 column says about the file or folder at PATH: a file's sha256; over a folder, a line for
 // each entry with its name, its permission bits and its sha256, link target or "dir". Owners and times are not in it.
 func (r Row) hashRow(ctx context.Context, path string, count func(int64)) (string, error) {
-	return r.hashWith(ctx, path, nil, count)
+	return r.hashWith(ctx, path, nil, nil, count)
 }
 
 // hashWith is hashRow with the sha256 of the files in KNOWN (by path below the folder) taken as they are, not read.
-func (r Row) hashWith(ctx context.Context, path string, known map[string]string, count func(int64)) (string, error) {
+// When COLLECT is non-nil, each regular file's sha256 is stored there by path below the folder.
+func (r Row) hashWith(ctx context.Context, path string, known, collect map[string]string, count func(int64)) (string, error) {
 	if st, err := os.Stat(path); err != nil {
 		return "", err
 	} else if !st.IsDir() {
@@ -363,12 +364,15 @@ func (r Row) hashWith(ctx context.Context, path string, known map[string]string,
 	}
 	h := sha256.New()
 	for _, e := range es {
-		if sum, ok := known[e.rel]; ok && e.body == "" {
-			e.body = "file " + sum
-		} else if e.body == "" {
-			sum, err := work.HashFile(ctx, nil, filepath.Join(path, e.rel), count)
-			if err != nil {
-				return "", err
+		if e.body == "" {
+			sum, ok := known[e.rel]
+			if !ok {
+				if sum, err = work.HashFile(ctx, nil, filepath.Join(path, e.rel), count); err != nil {
+					return "", err
+				}
+			}
+			if collect != nil {
+				collect[e.rel] = sum
 			}
 			e.body = "file " + sum
 		}
@@ -382,11 +386,15 @@ func (r Row) Check(ctx context.Context, count func(int64)) error {
 	if r.err != nil {
 		return r.err
 	}
+	var sums map[string]string
 	if r.SHA256 != "-" {
 		if _, err := os.Stat(r.Path); err != nil {
 			return fmt.Errorf("%s: %s is not there (%s)", r.source, r.Path, r.Name)
 		}
-		got, err := r.hashRow(ctx, r.Path, count)
+		if len(r.checks) > 0 {
+			sums = map[string]string{}
+		}
+		got, err := r.hashWith(ctx, r.Path, nil, sums, count)
 		if err != nil {
 			return err
 		}
@@ -396,7 +404,7 @@ func (r Row) Check(ctx context.Context, count func(int64)) error {
 	}
 	var errs []error
 	for _, c := range r.checks {
-		for _, bad := range r.payload(ctx, c, nil, func(int64) {}) {
+		for _, bad := range r.payload(ctx, c, nil, sums, func(int64) {}) {
 			errs = append(errs, fmt.Errorf("%s: %s: %s", r.source, r.Name, bad))
 		}
 	}
@@ -408,8 +416,8 @@ func (r Row) Check(ctx context.Context, count func(int64)) error {
 
 // payload is what is wrong with a hao-runtime payload by its own manifest (tools/hao-contract, check_payload): built from
 // a clean tree, for this macOS build and install layout, every listed file there and right. A listed file the row's
-// sha256 leaves out may be absent: it is made later.
-func (r Row) payload(ctx context.Context, c check, generated []string, count func(int64)) (bad []string) {
+// sha256 leaves out may be absent: it is made later. KNOWN holds file sha256s already computed by hashWith in this check.
+func (r Row) payload(ctx context.Context, c check, generated []string, known map[string]string, count func(int64)) (bad []string) {
 	if c.kind != "payload" {
 		return []string{"unknown check " + c.kind}
 	}
@@ -475,8 +483,15 @@ func (r Row) payload(ctx context.Context, c check, generated []string, count fun
 			if !covers(r.without, rel) {
 				bad = append(bad, "payload: "+rel+" is listed but missing")
 			}
-		} else if got, err := work.HashFile(ctx, nil, f, count); err != nil || got != files[rel] {
-			bad = append(bad, "payload: "+rel+" does not match its sha256")
+		} else {
+			got, ok := known[rel]
+			var err error
+			if !ok {
+				got, err = work.HashFile(ctx, nil, f, count)
+			}
+			if err != nil || got != files[rel] {
+				bad = append(bad, "payload: "+rel+" does not match its sha256")
+			}
 		}
 	}
 	return bad

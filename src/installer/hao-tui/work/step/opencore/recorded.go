@@ -480,8 +480,10 @@ type Recorded struct {
 	Profile      []byte
 	Artifact     *os.Root
 	ArtifactPath string
-	// Collection is the Boot kernel collection's bytes and CollectionPath its whole path, for the record.
+	// Collection is the Boot kernel collection's bytes, CollectionSHA its sha256 if already computed, and
+	// CollectionPath its whole path, for the record.
 	Collection     []byte
+	CollectionSHA  string
 	CollectionPath string
 	// Output is a folder that does not exist yet; it exists afterwards only when everything held.
 	Output string
@@ -592,7 +594,10 @@ func (r Recorded) Bind() (record []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	target := work.SHA256(data)
+	target := r.CollectionSHA
+	if target == "" {
+		target = work.SHA256(data)
+	}
 	mode := "verified-referenced-members"
 	switch {
 	case target == profile.Str("reference_collection_sha256"):

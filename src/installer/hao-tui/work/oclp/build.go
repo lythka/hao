@@ -289,10 +289,12 @@ func resolved(name string) string {
 	return name
 }
 
-// record writes build.json: what the row was made from and what it holds. The row's sha256 leaves it out; the program that
-// installs the row reads it.
-func (m *maker) record(ctx context.Context) error {
+// record writes build.json: what the row was made from and what it holds, and returns each regular file's sha256 by path
+// below m.out so the row check does not read the files a second time. The row's sha256 leaves build.json out; the program
+// that installs the row reads it.
+func (m *maker) record(ctx context.Context) (map[string]string, error) {
 	files := map[string]any{}
+	known := map[string]string{}
 	err := filepath.WalkDir(m.out, func(name string, d fs.DirEntry, err error) error {
 		if err != nil || name == m.out {
 			return err
@@ -314,12 +316,13 @@ func (m *maker) record(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			known[rel] = sum
 			files[rel] = map[string]any{"type": "file", "sha256": sum, "mode": modeBits(st.Mode()), "mtime_ns": st.ModTime().UnixNano()}
 		}
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sources := map[string]string{}
 	from := filepath.Join(m.Top, unit)
@@ -337,7 +340,7 @@ func (m *maker) record(ctx context.Context) error {
 		return err
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	b, err := json.MarshalIndent(struct {
 		Unit       string            `json:"unit"`
@@ -354,9 +357,9 @@ func (m *maker) record(ctx context.Context) error {
 	}{unit, "the hao app (work/oclp)", 1, m.Commit, sources, m.profile.SourceCommit, m.profile.Policy, m.signed, m.inputs, files,
 		"BUILT ONLY; target boot acceptance remains separate"}, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return work.WriteNew(filepath.Join(m.out, "build.json"), append(b, '\n'), 0o644)
+	return known, work.WriteNew(filepath.Join(m.out, "build.json"), append(b, '\n'), 0o644)
 }
 
 // modeBits are a file's permission bits with its set-id and sticky bits, as a number.

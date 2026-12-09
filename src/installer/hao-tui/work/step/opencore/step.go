@@ -29,7 +29,7 @@ type Run func(ctx context.Context, argv ...string) error
 // step's tests replace them: their synthetic collection has neither.
 var (
 	stampHaoExec = hrt.StampBytes
-	amfiDyld     = AMFIDyld
+	amfiDyld     = amfiDyldSum
 )
 
 // Step is one run of the recipe's step.
@@ -111,15 +111,15 @@ func copyData(from *os.Root, src string, to *os.Root, dst string) error {
 }
 
 // installRepairs is CONFIG with the artifact's recorded kernel repairs and its IntelCommpage entry; everything else of
-// the target's configuration stays (src/repairs.py). COLLECTION must be the one the artifact was bound to: the repairs
-// hold addresses of its layout.
-func installRepairs(config []byte, artifact *os.Root, collection []byte) ([]byte, int, error) {
+// the target's configuration stays (src/repairs.py). COLLECTIONSHA must match the collection the artifact was bound to:
+// the repairs hold addresses of its layout.
+func installRepairs(config []byte, artifact *os.Root, collectionSHA string) ([]byte, int, error) {
 	record, _, err := readObject(artifact, "build.json")
 	if err != nil {
 		return nil, 0, err
 	}
 	capture := record.Obj("inputs").Obj("early_vm_repair").Obj("capture")
-	if capture == nil || work.SHA256(collection) != capture.Str("collection_sha256") {
+	if capture == nil || collectionSHA != capture.Str("collection_sha256") {
 		return nil, 0, errors.New("Target BootKC differs from the recorded kernel collection")
 	}
 	donorBytes, err := artifact.ReadFile(configPath)
@@ -207,15 +207,16 @@ func (s Step) Apply(ctx context.Context) error {
 	if resolved, err := filepath.EvalSymlinks(scratch); err == nil {
 		scratch = resolved
 	}
-	work, err := os.MkdirTemp(scratch, "kernel-repairs.")
+	workDir, err := os.MkdirTemp(scratch, "kernel-repairs.")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(work)
+	defer os.RemoveAll(workDir)
 	collection, err := s.System.ReadFile(bootCollection)
 	if err != nil {
 		return err
 	}
+	collectionSHA := work.SHA256(collection)
 	collectionPath := filepath.Join(s.SystemPath, bootCollection)
 	recipe, err := os.OpenRoot(s.RecipePath)
 	if err != nil {
@@ -271,9 +272,9 @@ func (s Step) Apply(ctx context.Context) error {
 
 	// kmutil writes its build folder and a new UUID into every collection. The recorded repairs bind unchanged only
 	// after every member they use was found identical.
-	rowBound := filepath.Join(work, "artifact")
+	rowBound := filepath.Join(workDir, "artifact")
 	record, err := Recorded{Recipe: recipe, Profile: profile, Artifact: row,
-		ArtifactPath: rowPath, Collection: collection,
+		ArtifactPath: rowPath, Collection: collection, CollectionSHA: collectionSHA,
 		CollectionPath: collectionPath, Output: rowBound, Now: s.Now}.Bind()
 	if err != nil {
 		s.say("hao-opencore: " + err.Error())
@@ -284,8 +285,8 @@ func (s Step) Apply(ctx context.Context) error {
 	}
 	// The binder computes the repairs from this collection. It refuses unless they equal the recorded repairs bound
 	// above or, when those were refused, unless IntelCommpage's compiled facts hold for this collection.
-	boundPath := filepath.Join(work, "bound")
-	record, mode, err := Binding{Stage: stage, Collection: collection, Row: row, Profile: profile, Header: header,
+	boundPath := filepath.Join(workDir, "bound")
+	record, mode, err := Binding{Stage: stage, Collection: collection, CollectionSHA: collectionSHA, Row: row, Profile: profile, Header: header,
 		RowBound: rowBound, Out: boundPath, Now: s.Now}.Bind()
 	if err != nil {
 		return fmt.Errorf("kc_bind: %w", err)
@@ -303,7 +304,7 @@ func (s Step) Apply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	repaired, count, err := installRepairs(config, bound, collection)
+	repaired, count, err := installRepairs(config, bound, collectionSHA)
 	if err != nil {
 		return err
 	}
@@ -327,7 +328,7 @@ func (s Step) Apply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	withAMFI, policy, err := amfiDyld(collection, repaired)
+	withAMFI, policy, err := amfiDyld(collection, collectionSHA, repaired)
 	if err != nil {
 		return err
 	}
