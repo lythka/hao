@@ -67,13 +67,14 @@ def read_original(c):
     return base,opts,fields,tables,rows,order
 
 
-def original_inputs(args, family, work, *, with_tables):
+def original_inputs(args, family, work, *, with_tables, with_swift=False):
     worker = getattr(args, 'objc_worker', None)
     if worker and getattr(args, 'source_manifest', None):
         from dyld_rebuild.native_source_objc import read_original as native_original
         return native_original(worker, family, args.source_manifest, args.source_manifest_sha256,
-                               work, with_tables=with_tables)
-    return read_original(family)
+                               work, with_tables=with_tables, with_swift=with_swift)
+    original = read_original(family)
+    return (original, None) if with_swift else original
 
 
 def writer(out):
@@ -248,7 +249,8 @@ def headers(args):
     identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images'],
                                                   worker=getattr(args,'objc_worker',None),work=out);c,pins=source_family(args)
     try:
-        base,opts,fields,_,headerrows,order=original_inputs(args,c,out,with_tables=False)
+        original,owners=original_inputs(args,c,out,with_tables=False,with_swift=True)
+        base,opts,fields,_,headerrows,order=original
         require(set(recipe['replaced_images'])=={path for path,mh in c.images if final_images.get(path)!=mh},
                 'header replacement image set differs from actual MH replacements')
         final_order=[p for _,p,_ in identities]
@@ -294,19 +296,25 @@ def headers(args):
         # Preserve every Swift key/descriptor/protocol address. Only owner indexes
         # change, under the separately proved pinned-input Swift preservation plan.
         from dyld_rebuild.swift_refs import (PRESPECIALIZATION_ABIS,optimization_header,read_table as read_swift,image_index_map,
-                                             remap_conformance_indexes,remap_descriptor_indexes)
-        mapping=image_index_map(order,final_order,dropped);reader=CachedReader(c)
-        swift=optimization_header(c.read(base+struct.unpack_from('<Q',c.main.data,376)[0],104))
+                                             remap_conformance_indexes)
+        mapping=image_index_map(order,final_order,dropped)
+        if owners is None:
+            swift=optimization_header(c.read(base+struct.unpack_from('<Q',c.main.data,376)[0],104))
         swift_outputs={}
         for kind in ('type','metadata','foreign'):
-            table=read_swift(c.read,base+swift[kind],kind);data=remap_conformance_indexes(table,mapping)
+            table=owners.table(kind) if owners is not None else read_swift(c.read,base+swift[kind],kind)
+            data=remap_conformance_indexes(table,mapping)
             path=out/('swift-'+kind+'.bin');path.write_bytes(data)
             swift_outputs[kind]=dict(file=path.name,address=hex(table.address),bytes=len(data),sha256=sha(path),
                                     expected_sha256=hashlib.sha256(table.data).hexdigest())
-        data_root=base+swift['prespecialization']
-        require(struct.unpack('<II',c.read(data_root,8)) in PRESPECIALIZATION_ABIS,'prespecialized data version differs')
-        descriptor=reader.ptr(data_root+40)
-        aux_address,aux,new_aux,descriptor_counts=descriptor_index_bytes(c,reader,descriptor,mapping,legacy_contract=getattr(args,'source_manifest',None) is None)
+        if owners is not None:
+            aux_address,aux,new_aux,descriptor_counts=owners.descriptor_indexes(mapping)
+        else:
+            reader=CachedReader(c)
+            data_root=base+swift['prespecialization']
+            require(struct.unpack('<II',c.read(data_root,8)) in PRESPECIALIZATION_ABIS,'prespecialized data version differs')
+            descriptor=reader.ptr(data_root+40)
+            aux_address,aux,new_aux,descriptor_counts=descriptor_index_bytes(c,reader,descriptor,mapping,legacy_contract=getattr(args,'source_manifest',None) is None)
         path=out/'swift-descriptor-indexes.bin';path.write_bytes(new_aux)
         swift_outputs['descriptor_indexes']=dict(file=path.name,address=hex(aux_address),bytes=len(new_aux),sha256=sha(path),
                                                 expected_sha256=hashlib.sha256(aux).hexdigest())

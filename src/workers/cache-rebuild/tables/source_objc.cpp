@@ -4,6 +4,7 @@
 #include "hao_worker.h"
 #include "intake.h"
 #include "worker.h"
+#include "source_swift.h"
 #include "llvm/Support/FormatVariadic.h"
 #include <algorithm>
 #include <numeric>
@@ -207,12 +208,15 @@ int run() {
   std::string capture = hao_req_string("capture"),
               expected = hao_req_string("capture-sha256");
   auto fixtures = hao_req_int_or("fixtures", 0),
+       swift = hao_req_int_or("swift-owners", 0),
        threads = hao_req_int_or("threads", 1);
   if (!hao_req_check())
     return HAO_EXIT_STOP;
   if (fixtures < 0 || fixtures > 1)
     return hao_stop("bad-request", "field", "fixtures", "problem", "range",
                     nullptr);
+  if (swift < 0 || swift > 1)
+    return hao_stop("bad-request", "field", "swift-owners", "problem", "range", nullptr);
   if (threads < 1 || threads > 16)
     return hao_stop("bad-request", "field", "threads", "problem", "range",
                     nullptr);
@@ -264,11 +268,13 @@ int run() {
     for (size_t i = 0; i < 3; ++i)
       tables[names[i]] = readTable(family, h.tables[i], i + 1, names[i],
                                    fixtures ? &out : nullptr);
-    family.unchanged();
     Object result{
         {"base", family.base},           {"root", h.root},
         {"fields", std::move(h.fields)}, {"rows", std::move(h.rows)},
         {"order", std::move(h.order)},   {"tables", std::move(tables)}};
+    if (swift)
+      result["swift"] = tables::swiftOwners(family, out);
+    family.unchanged();
     out.add("source-objc.json",
             llvm::formatv("{0:2}\n", Value(std::move(result))).str());
     out.publish();
