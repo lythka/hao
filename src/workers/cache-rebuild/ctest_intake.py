@@ -63,6 +63,8 @@ class IntakeTests(unittest.TestCase):
     def run_worker(self, **options):
         req = dict(os=str(self.os), system=str(self.system), out=str(self.out),
                    build='26B131', selection=str(self.selection))
+        if options.get('operation') == 'source-audit':
+            req = {'out': str(self.out)}
         req.update(options)
         with subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" >&2', 'worker', WORKER],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
@@ -72,6 +74,36 @@ class IntakeTests(unittest.TestCase):
             code = proc.wait(timeout=10)
             self.assertEqual(events[0]['worker'], 'cache-rebuild')
             return code, events[-1]
+
+    def test_source_audit_checks_each_page(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'cache/shared-cache/src'))
+        from dyld_rebuild.codesign import geometry, emit
+        path = self.members / BASE
+        data = bytearray(4096)
+        data[:16] = MAGIC
+        struct.pack_into('<II', data, 16, 568, 1)
+        struct.pack_into('<QQ', data, 40, 4096, geometry(4096, 'audit-fixture')[3])
+        struct.pack_into('<II', data, 312, 640, 1)
+        struct.pack_into('<QQQII', data, 568, 0x10000, 4096, 0, 1, 1)
+        struct.pack_into('<6QII', data, 640, 0x10000, 4096, 0, 0, 0, 0, 1, 1)
+        data += emit(data, 4096, 'audit-fixture', 4096)
+        capture = self.root / 'capture.json'
+        def run():
+            path.write_bytes(data)
+            capture.write_text(json.dumps(dict(main=str(path), cache_files=1,
+                files=[dict(path=str(path),size=len(data),sha256=hashlib.sha256(data).hexdigest())])))
+            return self.run_worker(operation='source-audit', capture=str(capture),
+                                   **{'capture-sha256': hashlib.sha256(capture.read_bytes()).hexdigest()})
+        code, terminal = run()
+        self.assertEqual(code, 0, terminal)
+        doc = self.out / 'source-audit.json'
+        self.assertEqual(json.loads(doc.read_bytes())['signatures'][0]['signature']['pages'], 1)
+        doc.unlink()
+        data[1024] ^= 1
+        code, terminal = run()
+        self.assertNotEqual(code, 0)
+        self.assertEqual(terminal['stop']['facts']['reason'], 'audit-page-hash')
+        self.assertFalse(doc.exists())
 
     def test_native_pins_and_distinct_views(self):
         code, event = self.run_worker()
