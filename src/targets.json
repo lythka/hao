@@ -1582,6 +1582,60 @@
    },
    "function": "src/cache/metallib/metallib:hello_target"
   },
+  "quad-runtime": {
+   "group": "workers",
+   "dir": "src/workers/quad-runtime",
+   "arch": "x86_64",
+   "note": "the worker the hao app runs to make the row metal_quad_runtime_golden_gate (work/quad): it loads OCLP's 3802 libLLVM.dylib to assemble the helpers, so it is x86_64; helpers.py puts their IR in it from src/cache/metallib",
+   "sources": [
+    "quad_runtime.c",
+    "helpers.py",
+    "/src/worker/lib/hao_worker.h",
+    "/src/worker/lib/hao_worker.c",
+    "/src/cache/metallib/lib/collective_runtime.py",
+    "/src/cache/metallib/quad-shuffle"
+   ],
+   "outputs": [
+    "quad-runtime"
+   ],
+   "rows": [
+    "quad_runtime"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/helpers.py",
+     "{out}/helpers.h"
+    ],
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-std=c11",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-I",
+     "{top}/src/worker/lib",
+     "-I",
+     "{out}",
+     "{top}/src/worker/lib/hao_worker.c",
+     "{dir}/quad_runtime.c",
+     "-o",
+     "{out}/quad-runtime"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "quad-runtime"
+    ]
+   }
+  },
   "metal-quad-runtime": {
    "group": "cache",
    "dir": "src/cache/metallib",

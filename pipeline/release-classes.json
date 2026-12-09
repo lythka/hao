@@ -303,12 +303,18 @@
   },
   "metal_quad_runtime_golden_gate": {
    "class": "made-on-mac",
-   "producer": "src/build metal-quad-runtime (src/cache/metallib/metallib runtime-build)",
+   "producer": "the hao app (work/quad): the quad_runtime worker on OCLP's Intel runtime, compiler and 3802 LLVM",
    "inputs": [
     "oclp_hardware",
-    "metal_llvm"
+    "quad_runtime"
    ],
    "reason": "Apple's Intel runtime.igil64.split extended with our bitcode and Apple's iCBE.dylib repaired (both from the legacy Intel GPU drivers OCLP installs)"
+  },
+  "quad_runtime": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build quad-runtime",
+   "reason": "the worker that adds hao's quad and SIMD helpers to OCLP's Intel GPU runtime and repairs its compiler's active-mask emitter (row metal_quad_runtime_golden_gate), compiled from src/workers/quad-runtime (our source, the helpers' IR from src/cache/metallib), x86_64, ad hoc signed; it links nothing of a third party"
   },
   "oclp_hardware": {
    "class": "made-on-mac",
