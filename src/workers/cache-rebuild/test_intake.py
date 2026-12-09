@@ -1,0 +1,155 @@
+"""Exercise the worker protocol and real Darwin file formats with small fixtures."""
+import hashlib
+import json
+from pathlib import Path
+import plistlib
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+WORKER = Path(sys.argv.pop(1))
+BASE = 'dyld_shared_cache_x86_64'
+MAGIC = b'dyld_v1  x86_64\0'
+
+
+def macho(kind, install=None):
+    name = install.encode() + b'\0' if install else b''
+    length = (24 + len(name) + 7) & ~7 if name else 0
+    header = struct.pack('<8I', 0xfeedfacf, 0x1000007, 3, kind, int(bool(name)), length, 0, 0)
+    command = struct.pack('<6I', 13, length, 24, 0, 0, 0) + name if name else b''
+    return header + command.ljust(length, b'\0')
+
+
+class IntakeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.os = self.root / 'os'
+        self.system = self.root / 'system'
+        self.out = self.root / 'out'
+        self.out.mkdir()
+        self.members = self.os / 'System/Library/dyld'
+        self.members.mkdir(parents=True)
+        self.header = bytearray(640)
+        self.header[:16] = MAGIC
+        self.header[88:104] = bytes(range(16))
+        self.header[552:568] = bytes(reversed(range(16)))
+        self.header[576:580] = b'.01\0'
+        struct.pack_into('<II', self.header, 392, 552, 1)
+        struct.pack_into('<II', self.header, 448, 608, 1)
+        (self.members / BASE).write_bytes(self.header)
+        child = bytearray(104)
+        child[:16] = MAGIC
+        child[88:104] = self.header[552:568]
+        (self.members / (BASE + '.01')).write_bytes(child)
+        for suffix in ('.atlas', '.map'):
+            (self.members / (BASE + suffix)).write_bytes(b'sidecar')
+        self.version = Path('System/Library/CoreServices/SystemVersion.plist')
+        for view, label in [(self.os, 'os'), (self.system, 'system')]:
+            path = view / self.version
+            path.parent.mkdir(parents=True)
+            path.write_bytes(plistlib.dumps(dict(ProductBuildVersion='26B131', ProductVersion=label)))
+        libdir = self.system / 'usr/lib'
+        libdir.mkdir(parents=True)
+        (libdir / 'dyld').write_bytes(macho(7))
+        self.provider = libdir / 'example'
+        self.provider.write_bytes(macho(6, '/old/example'))
+        self.selection = self.root / 'select.json'
+        self.selection.write_text(json.dumps(dict(providers={'test': '/usr/lib/example'})))
+
+    def run_worker(self, **options):
+        req = dict(os=str(self.os), system=str(self.system), out=str(self.out),
+                   build='26B131', selection=str(self.selection))
+        req.update(options)
+        with subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" >&2', 'worker', WORKER],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            proc.stdin.write(json.dumps(req).encode() + b'\n')
+            proc.stdin.flush()
+            events = [json.loads(line) for line in proc.stdout]
+            code = proc.wait(timeout=10)
+            self.assertEqual(events[0]['worker'], 'cache-rebuild')
+            return code, events[-1]
+
+    def test_native_pins_and_distinct_views(self):
+        code, event = self.run_worker()
+        self.assertEqual(code, 0, event)
+        for row in event['result']['files']:
+            b = (self.out / row['path']).read_bytes()
+            self.assertEqual((len(b), hashlib.sha256(b).hexdigest()), (row['size'], row['sha256']))
+        provenance = json.loads((self.out / 'run-provenance.json').read_text())
+        evidence = provenance['build_evidence']
+        self.assertEqual([evidence[k]['product_version'] for k in ('pristine_os', 'patched_system')], ['os', 'system'])
+        self.assertNotEqual(evidence['pristine_os']['sha256'], evidence['patched_system']['sha256'])
+        doc = json.loads((self.out / 'provider-inputs.json').read_text())
+        self.assertEqual(doc['inputs']['test']['normalization']['source_install_name'], '/old/example')
+
+    def test_wrong_os_version(self):
+        (self.os / self.version).write_bytes(plistlib.dumps(dict(ProductBuildVersion='25A1')))
+        self.assertEqual(self.run_worker()[1]['stop']['facts']['reason'], 'product-build')
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_pinned_pristine_manifest(self):
+        (self.os / self.version).unlink()
+        files = [dict(path=str(p), size=p.stat().st_size, sha256=hashlib.sha256(p.read_bytes()).hexdigest())
+                 for p in self.members.iterdir()]
+        manifest = self.root / 'identity.json'
+        manifest.write_text(json.dumps(dict(schema=1, build='26B131', files=files)))
+        args = {'pristine-identity': str(manifest), 'pristine-sha256': '0'*64}
+        self.assertEqual(self.run_worker(**args)[1]['stop']['facts']['reason'], 'pristine-manifest-hash')
+        args['pristine-sha256'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        code, msg = self.run_worker(**args)
+        self.assertEqual(code, 0, msg)
+        result = json.loads((self.out / 'run-provenance.json').read_text())
+        self.assertEqual(result['build_evidence']['pristine_os']['sha256'], args['pristine-sha256'])
+
+    def test_reserved_provider_key(self):
+        self.selection.write_text(json.dumps(dict(providers={'cache_main': '/usr/lib/example'})))
+        code, result = self.run_worker()
+        self.assertEqual((code, result['stop']['facts']['reason']), (1, 'reserved-provider-key'))
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_universal_provider_from_pinned_source(self):
+        thin = self.provider.read_bytes()
+        external = self.root / 'external.dylib'
+        prefix = struct.pack('>7I', 0xcafebabe, 1, 0x1000007, 3, 4096, len(thin), 12)
+        external.write_bytes(prefix.ljust(4096, b'\0') + thin)
+        self.provider.unlink()
+        profile = dict(providers={'test': '/usr/lib/example'},
+                       sources={'test': {'path': str(external), 'sha256': '0' * 64}})
+        self.selection.write_text(json.dumps(profile))
+        self.assertEqual(self.run_worker()[1]['stop']['facts']['reason'], 'provider-source-hash')
+        sha = hashlib.sha256(external.read_bytes()).hexdigest()
+        profile['sources']['test']['sha256'] = sha
+        self.selection.write_text(json.dumps(profile))
+        code, msg = self.run_worker()
+        self.assertEqual(code, 0, msg)
+        record = json.loads((self.out / 'provider-inputs.json').read_text())['inputs']['test']
+        self.assertEqual((record['sha256'], record['slice_offset'], record['slice_sha256']),
+                         (sha, 4096, hashlib.sha256(thin).hexdigest()))
+
+    def test_subcache_and_provider_refusals(self):
+        child = self.members / (BASE + '.01')
+        data = child.read_bytes()
+        child.write_bytes(bytes(len(data)))
+        self.assertEqual(self.run_worker()[1]['stop']['facts']['reason'], 'subcache-identity')
+        child.write_bytes(data)
+        self.provider.write_bytes(struct.pack('>7I', 0xcafebabe, 1, 0x1000007, 3, 8, 96, 0))
+        self.assertEqual(self.run_worker()[1]['stop']['facts']['reason'], 'slice-range')
+        self.provider.unlink()
+        self.provider.symlink_to(self.selection)
+        self.assertEqual(self.run_worker()[1]['stop']['facts']['reason'], 'source-outside-view')
+
+    def test_existing_output_survives_partial_publication(self):
+        old = self.out / 'provider-inputs.json'
+        old.write_bytes(b'kept')
+        code, terminal = self.run_worker()
+        self.assertEqual((code, terminal['stop']['code']), (1, 'cannot-write'))
+        self.assertEqual(list(self.out.iterdir()), [old])
+        self.assertEqual(old.read_bytes(), b'kept')
+
+
+if __name__ == '__main__':
+    unittest.main()
