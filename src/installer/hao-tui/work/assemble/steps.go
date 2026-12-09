@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/folders"
 	"maps"
 	"os"
 	"path"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/folders"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
 )
 
 // A recipe at its turn, in set order. Its files are installed by this program (work/overlay). Its target step is still
@@ -139,6 +140,20 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 						return err
 					}
 					return folders.Secure(ctx, rep, data)
+				}
+				if it.recipe == "golden-gate-live-text-service" {
+					sys, err := a.root(ctx, "system")
+					if err != nil {
+						return err
+					}
+					esp, err := a.root(ctx, "esp")
+					if err != nil {
+						return err
+					}
+					if err := opencore.LiveText(sys, esp); err != nil {
+						return err
+					}
+					return a.cmd.run(ctx, "plutil", "-lint", filepath.Join(a.mounts["esp"], opencore.Config))
 				}
 				return a.kit(ctx, env, "sh", "-eu", it.script)
 			}
