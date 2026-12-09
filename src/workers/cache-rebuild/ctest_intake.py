@@ -198,6 +198,15 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual((self.out/'ro.bin').read_bytes(), struct.pack('<II3q', 1,24,0x800-0x1008,0x2000-0x1010,0x200-0x1018))
         self.assertEqual((self.out/'imageinfo.bin').read_bytes(), struct.pack('<II',0,8))
 
+    def test_source_objc_requires_the_pinned_capture(self):
+        path = self.root/'capture.json'
+        path.write_text('{"schema":2}')
+        for digest, reason in [('0'*64, 'objc-source-capture'),
+                               (hashlib.sha256(path.read_bytes()).hexdigest(), 'objc-source-schema')]:
+            code, terminal = self.run_worker(operation='objc-source', capture=str(path), **{'capture-sha256':digest})
+            self.assertEqual((code, terminal['stop']['facts']['reason']), (1, reason))
+            self.assertFalse(list(self.out.iterdir()))
+
     def test_native_pins_and_distinct_views(self):
         code, event = self.run_worker()
         self.assertEqual(code, 0, event)

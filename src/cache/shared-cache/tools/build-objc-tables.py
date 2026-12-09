@@ -67,6 +67,15 @@ def read_original(c):
     return base,opts,fields,tables,rows,order
 
 
+def original_inputs(args, family, work, *, with_tables):
+    worker = getattr(args, 'objc_worker', None)
+    if worker and getattr(args, 'source_manifest', None):
+        from dyld_rebuild.native_source_objc import read_original as native_original
+        return native_original(worker, family, args.source_manifest, args.source_manifest_sha256,
+                               work, with_tables=with_tables)
+    return read_original(family)
+
+
 def writer(out):
     spec=importlib.util.spec_from_file_location('objc_writer_build',ROOT/'tools/objc-table-writers/build.py')
     m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -172,7 +181,7 @@ def tables(args):
                                                   worker=getattr(args,'objc_worker',None),work=out);final_order=[p for _,p,_ in identities]
     c,pins=source_family(args)
     try:
-        base,opts,fields,original,headerrows,order=read_original(c)
+        base,opts,fields,original,headerrows,order=original_inputs(args,c,out,with_tables=True)
         replacement=set(recipe['replaced_images'])
         # Replaced images with no ObjC header in the final family (26B131: OCLP's IO80211 shim).
         dropped=(replacement&set(order))-set(final_order)
@@ -239,7 +248,7 @@ def headers(args):
     identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images'],
                                                   worker=getattr(args,'objc_worker',None),work=out);c,pins=source_family(args)
     try:
-        base,opts,fields,original,headerrows,order=read_original(c)
+        base,opts,fields,_,headerrows,order=original_inputs(args,c,out,with_tables=False)
         require(set(recipe['replaced_images'])=={path for path,mh in c.images if final_images.get(path)!=mh},
                 'header replacement image set differs from actual MH replacements')
         final_order=[p for _,p,_ in identities]

@@ -87,3 +87,11 @@ buckets. The Apple perfect-hash writer also performs lookups. The `bootstrap`
 and final `headers` stages pass their decoded image rows to the worker to emit
 read-only headers, writable headers and optimized image-info bytes. The Python
 reader independently decodes each emitted header set before recording it.
+
+With an explicit pinned source manifest, these three selections also invoke
+`objc-source`. It reads the original optimization root, header order and
+three original lookup tables through the shared cache reader. For `tables`
+it produces the Apple writer's OTW1 logical inputs, preserving all original
+name addresses and ordered owners. The Python caller uses those decoded
+records for its existing selection and layout. The two header stages request
+only header data; the worker still validates all three original lookup tables.
