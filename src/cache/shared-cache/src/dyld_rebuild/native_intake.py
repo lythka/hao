@@ -84,6 +84,18 @@ def native_headers(worker, rows, addresses, bootstrap, work):
         return {k: (out/(k+'.bin')).read_bytes() for k in kinds}
 
 
+def native_candidate_order(worker, path, subcaches, images, work):
+    """Return checked Mach-O identities and the digests of the complete candidate family."""
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=work) as scratch:
+        out = Path(scratch) / 'order'
+        req = dict(operation='objc-image-order', candidate=str(Path(path).resolve(strict=True)),
+                   images=images, subcaches=subcaches, out=str(out))
+        _invoke(worker, out, req, {'objc-image-order.json'})
+        order = json.loads((out/'objc-image-order.json').read_bytes())
+        return [tuple(row) for row in order['identities']], order['pins'], order['images']
+
+
 def _invoke(worker, out, request, expected):
     executable = Path(worker).resolve(strict=True)
     out.mkdir(mode=0o700)

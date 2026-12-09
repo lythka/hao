@@ -102,7 +102,10 @@ def emit_table(binary,out,name,entries,kind,base,address,reserve,order=None,work
                 independent_roundtrip=True,command=command),data
 
 
-def candidate_order(path,subcache_count,image_count):
+def candidate_order(path,subcache_count,image_count,*,worker=None,work=None):
+    if worker:
+        from dyld_rebuild.native_intake import native_candidate_order
+        return native_candidate_order(worker,path,subcache_count,image_count,work)
     c=CandidateFamily(path,image_count=image_count,subcache_count=subcache_count)
     identities=[]
     try:
@@ -165,7 +168,8 @@ def oracle(args):
 def tables(args):
     out=fresh(args.output_dir);recipe=json.loads(args.metadata_plan.read_text());allocation=json.loads(args.allocation.read_text())
     require(recipe['schema']==allocation['schema']==1,'unknown ObjC input schema')
-    identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images']);final_order=[p for _,p,_ in identities]
+    identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images'],
+                                                  worker=getattr(args,'objc_worker',None),work=out);final_order=[p for _,p,_ in identities]
     c,pins=source_family(args)
     try:
         base,opts,fields,original,headerrows,order=read_original(c)
@@ -232,7 +236,8 @@ def headers(args):
     out=fresh(args.output_dir);recipe=json.loads(args.metadata_plan.read_text());allocation=json.loads(args.allocation.read_text())
     bootstrap_only=args.mode=='bootstrap'
     require(recipe['schema']==allocation['schema']==1,'unknown ObjC input schema')
-    identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images']);c,pins=source_family(args)
+    identities,cpins,final_images=candidate_order(args.candidate,args.subcache_count,allocation['final_images'],
+                                                  worker=getattr(args,'objc_worker',None),work=out);c,pins=source_family(args)
     try:
         base,opts,fields,original,headerrows,order=read_original(c)
         require(set(recipe['replaced_images'])=={path for path,mh in c.images if final_images.get(path)!=mh},
