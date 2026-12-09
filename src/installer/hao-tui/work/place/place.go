@@ -106,12 +106,13 @@ func All(ctx context.Context, rep *work.Report, top string, release []byte, cach
 			problem(fmt.Errorf("%s: it was not downloaded (%s is not a file)", i.Row, fetch.Path(cache, i.SHA256)))
 			continue
 		}
-		if _, err := os.Lstat(row.Path); err == nil {
-			test = append(test, job{i, row})
+		_, existing := os.Lstat(row.Path)
+		if pin := t.classes[i.Row].SourceSHA256; pin != "" && pin != i.SHA256 && (existing != nil || RuntimeRow(i.Row)) {
+			problem(fmt.Errorf("%s: the release names %s, not the archive this hao pins (%s); not placed", i.Row, i.SHA256, pin))
 			continue
 		}
-		if pin := t.classes[i.Row].SourceSHA256; pin != "" && pin != i.SHA256 {
-			problem(fmt.Errorf("%s: the release names %s, not the archive this hao pins (%s); not placed", i.Row, i.SHA256, pin))
+		if existing == nil {
+			test = append(test, job{i, row})
 			continue
 		}
 		move = append(move, job{i, row})
@@ -160,6 +161,12 @@ func All(ctx context.Context, rep *work.Report, top string, release []byte, cach
 		case err == nil:
 			out.Kept = append(out.Kept, j.Row)
 		case len(made) > 0:
+			if RuntimeRow(j.Row) {
+				if err := j.row.runtimeArchive(ctx, made, rep.Add); err != nil {
+					problem(fmt.Errorf("%s: %w", j.Row, err))
+					continue
+				}
+			}
 			out.Waiting = append(out.Waiting, j.Row)
 			rep.Log(work.Info, fmt.Sprintf("%s: in place; waits for %d files made on this Mac (%s)", j.Row, len(made), labels(made)))
 		case moved[j.Row]:

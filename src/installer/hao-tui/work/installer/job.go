@@ -245,10 +245,42 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		return j.oclp
 	case slices.Contains(tahoe.Rows, rows[0]):
 		return j.tahoe
+	case slices.ContainsFunc(rows, place.RuntimeRow):
+		return func(ctx context.Context, rep *work.Report) error {
+			return j.runtime(ctx, rep, rows)
+		}
 	case rows[0] == kcbuilder.Row:
 		return j.kcbuilder
 	}
 	return func(ctx context.Context, rep *work.Report) error { return j.makeOnMac(ctx, rep, rows) }
+}
+
+// The public runtime archive is placed and checked by place.All. A complete
+// row needs no external producer. Earlier archives still carry their own
+// producer for the files that must be made locally.
+func (j *job) runtime(ctx context.Context, rep *work.Report, rows []string) error {
+	var pending []string
+	for _, name := range rows {
+		if place.RuntimeRow(name) {
+			row, ok := j.tree.Find(name)
+			if !ok || len(row.SHA256) != 64 {
+				return failed(ctx, "the runtime payload could not be checked", fmt.Errorf("no checksum for %s", name))
+			}
+			rep.Item(name)
+			if err := row.Check(ctx, rep.Add); err == nil {
+				rep.Log(work.Info, name+": the complete runtime matches its checksum")
+				continue
+			}
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+		}
+		pending = append(pending, name)
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	return j.makeOnMac(ctx, rep, pending)
 }
 
 // userspace writes macOS 27's images to their place on the drive, where everything that reads them finds them.
