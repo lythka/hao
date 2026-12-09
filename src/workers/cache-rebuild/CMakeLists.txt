@@ -30,4 +30,5 @@ if(BUILD_TESTING)
   add_test(NAME cache-intake COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/ctest_intake.py" "$<TARGET_FILE:cache-rebuild>")
   add_test(NAME cache-prepare COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/prepare/ctest_prepare.py"
     "$<TARGET_FILE:cache-rebuild>" "$<TARGET_FILE:core-tests>" "${CMAKE_CURRENT_SOURCE_DIR}/../../cache/shared-cache/src")
+  add_test(NAME cache-emit COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/emit/ctest_emit.py" "$<TARGET_FILE:cache-rebuild>")
 endif()
