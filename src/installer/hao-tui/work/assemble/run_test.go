@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestTheRunnerStartsOnlyWhatItKnows(t *testing.T) {
@@ -95,4 +97,46 @@ func TestAStopEndsTheCommandsProcessGroup(t *testing.T) {
 	}
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 	t.Fatal("what the command started is still running")
+}
+
+func TestCopyPlainFileDropsBSDFlags(t *testing.T) {
+	dir := t.TempDir()
+	srcDir := filepath.Join(dir, "src")
+	if err := os.MkdirAll(filepath.Join(srcDir, collections), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(srcDir, collections, "BootKernelExtensions.kc")
+	want := []byte("kernel collection payload")
+	if err := os.WriteFile(src, want, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Chflags(src, unix.UF_HIDDEN); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	dst := filepath.Join(dir, "BootKernelExtensions.kc")
+	if err := copyPlainFile(context.Background(), root, collections+"/BootKernelExtensions.kc", dst); err != nil {
+		t.Fatalf("copyPlainFile: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("bytes differ: got %q want %q", got, want)
+	}
+	var st syscall.Stat_t
+	if err := syscall.Lstat(dst, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Flags != 0 {
+		t.Fatalf("destination kept BSD flags: %#x", st.Flags)
+	}
+	if st.Mode&0o777 != 0o644 {
+		t.Fatalf("destination mode: got %o want 644", st.Mode&0o777)
+	}
 }

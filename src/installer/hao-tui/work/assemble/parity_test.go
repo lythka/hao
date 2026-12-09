@@ -134,6 +134,18 @@ var differences = []difference{
 			"work/overlay's own tests compare the two installers on the release sets' real plans.",
 	},
 	{
+		name: "the linked kernel collections are copied without ditto",
+		python: []string{
+			"ditto <root>*/work/mnt/system/System/Library/KernelCollections/BootKernelExtensions.kc <root>*/work/BootKernelExtensions.kc",
+			"ditto <root>*/work/mnt/system/System/Library/KernelCollections/BootKernelExtensions.kc <root>*/work/kc/BootKernelExtensions.kc",
+			"ditto <root>*/work/mnt/system/System/Library/KernelCollections/BootKernelExtensions.kc.elides <root>*/work/kc/BootKernelExtensions.kc.elides",
+			"ditto <root>*/work/mnt/system/System/Library/KernelCollections/SystemKernelExtensions.kc <root>*/work/kc/SystemKernelExtensions.kc",
+		},
+		reason: "System/Library/KernelCollections carries SF_RESTRICTED from macOS 27's filesystem.dmg; ditto tries to set " +
+			"that flag on the host Mac's work folder and SIP refuses it. This program copies the bytes directly through os.Root " +
+			"into WORK as plain 0644 files.",
+	},
+	{
 		name:   "the disk's identity is engine's",
 		python: []string{"diskutil info -plist disk70", "diskutil list -plist disk70"},
 		golang: []string{"diskutil info -plist disk70", "diskutil apfs list -plist", "diskutil list -plist disk70"},

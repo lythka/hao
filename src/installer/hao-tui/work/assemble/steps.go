@@ -175,20 +175,49 @@ const collections = "System/Library/KernelCollections"
 
 // keepCollections keeps the kernel collections exactly as darwin27-kernel linked them, before later recipes: an assembly
 // derives the OpenCore kernel repairs from the boot collection, and a kit whose install cannot link them takes all three.
+// Plain byte copies are used instead of ditto because System/Library/KernelCollections carries SF_RESTRICTED from
+// macOS 27's filesystem.dmg, which SIP refuses to set on a host build Mac's work folder.
 func (a *assembler) keepCollections(ctx context.Context) error {
-	from := filepath.Join(a.mounts["system"], collections)
-	if err := a.cmd.run(ctx, "ditto", filepath.Join(from, "BootKernelExtensions.kc"), filepath.Join(a.work, "BootKernelExtensions.kc")); err != nil {
+	system, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	if err := copyPlainFile(ctx, system, path.Join(collections, "BootKernelExtensions.kc"), filepath.Join(a.work, "BootKernelExtensions.kc")); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Join(a.work, "kc"), 0o755); err != nil {
 		return err
 	}
 	for _, name := range []string{"BootKernelExtensions.kc", "BootKernelExtensions.kc.elides", "SystemKernelExtensions.kc"} {
-		if err := a.cmd.run(ctx, "ditto", filepath.Join(from, name), filepath.Join(a.work, "kc", name)); err != nil {
+		if err := copyPlainFile(ctx, system, path.Join(collections, name), filepath.Join(a.work, "kc", name)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// copyPlainFile copies REL from ROOT to DST as a plain 0644 file, without BSD flags or extended attributes.
+func copyPlainFile(ctx context.Context, root *os.Root, rel, dst string) error {
+	in, err := root.Open(rel)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	out, err := openNew(dst)
+	if err != nil {
+		return err
+	}
+	_, err = work.Copy(ctx, out, in, nil)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(dst)
+	}
+	return err
 }
 
 // recipes runs every oclp-hook recipe of the set before the cache rebuild, in set order.
