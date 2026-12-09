@@ -52,7 +52,7 @@ serializerInputs(const fs::path &manifest, const std::string &sha,
                     path.end() &&
                 !files.count(virt),
             "serializer-virtual-path", path);
-    File physical(root / field(record, "path", manifest));
+    File physical(root / field(record, "path", manifest), cache::InputUse::programView);
     tsvField(physical.path.string());
     auto size = record.getInteger("size");
     require(size && *size >= 0 && uint64_t(*size) == physical.size,

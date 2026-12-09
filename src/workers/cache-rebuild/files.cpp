@@ -60,10 +60,10 @@ std::string field(const json::Object &value, llvm::StringRef key,
   require(s && !s->contains('\0'), "expected-string", path);
   return s->str();
 }
-File::File(const fs::path &name, bool fresh)
+File::File(const fs::path &name, cache::InputUse use)
     : logical(fs::absolute(name)), path(fs::canonical(name)) {
   try {
-    input = std::make_unique<cache::InputFile>(path, true, fresh);
+    input = std::make_unique<cache::InputFile>(path, true, use);
   } catch (const cache::Refusal &r) {
     if (r.reason == "source-changed")
       throw Stop("source-changed", path);

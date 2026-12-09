@@ -43,6 +43,7 @@ public:
   struct Stats {
     uint64_t opens = 0, openHits = 0, wholeHashes = 0, wholeBytes = 0, hashHits = 0, freshHashes = 0, freshBytes = 0;
     uint64_t sourceHashes = 0, sourceBytes = 0, sourceHashHits = 0;
+    uint64_t programOpens = 0, programFirstOpens = 0, programOpenHits = 0;
   };
   Stats stats() const;
 
@@ -53,11 +54,13 @@ private:
   friend class InputFile;
 
 public:
-  explicit RunInputs(size_t retainedFiles = 96, uint64_t retainedBytes = 8ull << 30);
+  explicit RunInputs(size_t retainedFiles = 96, uint64_t retainedBytes = 8ull << 30, size_t retainedPrograms = 4096);
   ~RunInputs();
   RunInputs(const RunInputs &) = delete;
   RunInputs &operator=(const RunInputs &) = delete;
 };
+
+enum class InputUse { ordinary, programView, fresh };
 
 // A pinned open file. Each handle checks the path and its open descriptor, including when sharing a mapping or digest.
 class InputFile {
@@ -73,7 +76,7 @@ class InputFile {
 public:
   const std::string path;
   // A fresh handle is required for an independent verification of a finished output.
-  explicit InputFile(const std::string &path, bool noFollow = false, bool fresh = false);
+  explicit InputFile(const std::string &path, bool noFollow = false, InputUse use = InputUse::ordinary);
   // Keep an original cache member across transient work. Its accepted identity must then remain unchanged.
   void retainSource() const;
   // Recorded by the source audit after every signature page, the complete pinned digest and the file identity agree.

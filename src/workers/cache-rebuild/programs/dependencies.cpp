@@ -92,7 +92,7 @@ programDependencies(const fs::path &manifest, const std::string &expected) {
     running();
     auto path = entry.second.getAsString();
     require(bool(path), "program-input-path");
-    File source(path->str());
+    File source(path->str(), cache::InputUse::programView);
     out[entry.first.str()] = dependencies(source);
     hao_add(1);
   }

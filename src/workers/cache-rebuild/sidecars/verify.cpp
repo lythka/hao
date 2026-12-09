@@ -28,7 +28,7 @@ std::map<std::string, std::string> inspectFamily(const fs::path &root, unsigned 
   Files opened;
   uint64_t bytes = 0;
   for (const auto &name : names) {
-    auto file = std::make_unique<File>(root / name, true);
+    auto file = std::make_unique<File>(root / name, cache::InputUse::fresh);
     require(bytes <= INT64_MAX && file->size <= INT64_MAX - bytes, "family-size", root);
     bytes += file->size;
     opened.push_back(std::move(file));

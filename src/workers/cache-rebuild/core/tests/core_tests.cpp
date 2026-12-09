@@ -79,7 +79,7 @@ static void testRunInputs(const std::string &dir) {
     CHECK(countReads(again, expected) == 1);
     MappedFile a(path), b(path);
     CHECK(a.bytes().data == b.bytes().data);
-    InputFile independent(path, true, true);
+    InputFile independent(path, true, InputUse::fresh);
     CHECK(independent.descriptor() != first.descriptor());
     CHECK(countReads(independent, expected) == 2);
 
@@ -128,7 +128,7 @@ static void testDigestAfterEviction(const std::string &dir) {
   CHECK(InputFile(name).sha256() == first);
   CHECK(InputFile(alias).sha256() == first);
   CHECK(run.stats().wholeHashes == 2 && run.stats().hashHits == 2);
-  CHECK(InputFile(name, true, true).sha256() == first);
+  CHECK(InputFile(name, true, InputUse::fresh).sha256() == first);
   CHECK(run.stats().freshHashes == 1 && run.stats().wholeHashes == 3);
 
   InputFile old(alias);
@@ -141,6 +141,42 @@ static void testDigestAfterEviction(const std::string &dir) {
   unlink(alias.c_str());
   unlink(name.c_str());
   unlink(other.c_str());
+}
+
+static void testProgramDescriptors(const std::string &dir) {
+  const std::string a = dir + "/program-a", alias = dir + "/program-link", b = dir + "/program-b";
+  std::ofstream(a) << "one";
+  std::ofstream(b) << "two";
+  CHECK(link(a.c_str(), alias.c_str()) == 0);
+  {
+    RunInputs run(1, 1, 1);
+    InputFile first(a, true, InputUse::programView);
+    InputFile linked(alias, true, InputUse::programView);
+    // A process with a small descriptor limit can run the same reads without retaining them.
+    const bool retained = run.stats().programOpenHits == 1;
+    CHECK((first.descriptor() == linked.descriptor()) == retained);
+    CHECK(run.stats().programFirstOpens == 1);
+    CHECK(InputFile(a, true, InputUse::fresh).descriptor() != first.descriptor());
+    CHECK(MappedFile(a).bytes().text() == "one");
+    InputFile other(b, true, InputUse::programView);
+    CHECK(InputFile(a, true, InputUse::programView).descriptor() != first.descriptor());
+    CHECK(run.stats().programFirstOpens == 2);
+    CHECK(run.stats().programOpens == (retained ? 3 : 4));
+    std::ofstream(a) << "new";
+    CHECK(refuses("source-changed", [&] { first.unchanged(); }));
+    CHECK(InputFile(alias, true, InputUse::programView).sha256() == Sha256::hexOf(Span("new")));
+    CHECK(run.stats().programFirstOpens == 3);
+  }
+  {
+    RunInputs disabled(1, 1, 0);
+    InputFile first(a, true, InputUse::programView), second(a, true, InputUse::programView);
+    CHECK(first.descriptor() != second.descriptor());
+    CHECK(disabled.stats().programOpens == 2 && disabled.stats().programFirstOpens == 1 &&
+          disabled.stats().programOpenHits == 0);
+  }
+  unlink(alias.c_str());
+  unlink(a.c_str());
+  unlink(b.c_str());
 }
 
 static void testRunHashes(const std::string &dir) {
@@ -174,7 +210,7 @@ static void testRunHashes(const std::string &dir) {
     hashes.push_back(std::async(std::launch::async, [&] { return InputFile(path).sha256(); }));
   for (auto &hash : hashes)
     CHECK(hash.get() == digest);
-  InputFile fresh(path, true, true);
+  InputFile fresh(path, true, InputUse::fresh);
   CHECK(!fresh.pagesVerified());
   CHECK(fresh.audit([&](Sha256 *whole) { CHECK(whole); whole->update(Span(bytes)); }) == digest);
   const auto stats = run.stats();
@@ -702,6 +738,7 @@ int main(int argc, char **argv) {
     testRunInputs(d);
     testRunHashes(d);
     testDigestAfterEviction(d);
+    testProgramDescriptors(d);
     testJson();
     testFamily(d);
     testRefusals(d);

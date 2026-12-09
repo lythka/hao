@@ -37,7 +37,7 @@ public:
   fs::path logical, path;
   uint64_t size, sliceOffset = 0, sliceSize = 0;
   std::string sha, sliceSha;
-  explicit File(const fs::path &input, bool fresh = false);
+  explicit File(const fs::path &input, cache::InputUse use = cache::InputUse::ordinary);
   File(const File &) = delete;
   Bytes read(uint64_t offset, size_t length) const;
   void verify() const;

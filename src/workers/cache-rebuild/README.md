@@ -6,10 +6,10 @@ switched on by name. `core/` is what every phase reads and writes through ([core
 
 | Operation | Replaces | Switched on with |
 |---|---|---|
-| `read-cache` | `run_inputs.prepare_inputs` | `make --read-cache-worker W` |
-| `source-audit` | `run_prepare.source_audit` | `make --source-audit-worker W` |
-| `prepare` | `run_prepare.prepare_producer` but for its report | `make --native-worker W --native-phases prepare` |
-| `emit` | `tools/build-cache.py --stage family` | `make --native-worker W --native-phases emit` (or `prepare,emit`) |
+| `read-cache` | `run_inputs.prepare_inputs` | `make --worker W --native-phases read-cache` |
+| `source-audit` | `run_prepare.source_audit` | Included in `prepare` |
+| `prepare` | `run_prepare.prepare_producer` but for its report | `make --worker W --native-phases prepare` |
+| `emit` | `tools/build-cache.py --stage family` | `make --worker W --native-phases emit` (or `prepare,emit`) |
 
 The native `read-cache` phase validates the x86_64 cache family, opens the selected Mach-O providers, and records digests, installation names and provenance. The existing producer can consume its three manifests and continue with preparation. Its default intake is Python.
 
@@ -33,6 +33,14 @@ The producer accepts one executable with `--worker PATH` and a comma-separated
 native code at their supported seams. The opt-in belongs to the current
 producer. The release wrapper still starts its pinned builder bundle.
 
+Add `--threads N` (1 through 16) to run the selected operations in one worker
+process. The producer lends its private pipes to synchronous table helpers.
+The worker reuses verified source inputs and reports phase IDs and counted units.
+When `write-family`, `sidecars` and `verify` are all selected, it copies the
+binary members, derives both sidecars from those copies and independently hashes
+the entire staged family. The producer checks the receipt against the expected
+member hashes and UUID before publishing the directory by exclusive rename.
+
 For a development proof with the release helper inputs, extract the pinned
 builder in a private work directory. Place the current checkout's `make`,
 `src/dyld_rebuild/*.py` and `tools/build-objc-tables.py` into the corresponding
@@ -43,7 +51,7 @@ each helper against the bundled digest. Pass the two switches to that copy of
 
 | Selection | Native work |
 |---|---|
-| read-cache, prepare | Intake manifests and source-page/slide audit |
+| read-cache, prepare, emit | Intake, source integrity and baselines, provider plan and structural cache emission |
 | metadata, package | Canonical name pools and checked global metadata recipe |
 | tables, bootstrap, headers | Image ordering, lookup-table verification, bootstrap and final header emission |
 | swift-conformance | Canonical conformance rows for the Apple writer |
@@ -66,7 +74,7 @@ Send one JSON line on standard input, keep the pipe open until the worker finish
 
 The output directory must already exist and be private. The selection contains the existing `providers` map and optional `sources` overrides with checked hashes. The OS and System views each supply their own build-version evidence. An explicit `pristine-identity` plus `pristine-sha256` can supply the OS identity when its version file is absent. The manifest must cover every original cache and sidecar with its resolved path, size and digest.
 
-The phase reports bytes read for hashes. It uses two readers by default and accepts one through eight. Its result names `capture-manifest.json`, `provider-inputs.json` and `run-provenance.json`, each with a size and SHA-256. Input refusals include machine-readable reason and path facts. The consumer rechecks the files against the result before using them.
+The phase reports bytes read for hashes. One-shot intake uses two readers by default and accepts one through eight. A session accepts one through sixteen. Its result names `capture-manifest.json`, `provider-inputs.json` and `run-provenance.json`, each with a size and SHA-256. Input refusals include machine-readable reason and path facts. The consumer rechecks the files against the result before using them.
 
 
 ## Read-only preparation audit
