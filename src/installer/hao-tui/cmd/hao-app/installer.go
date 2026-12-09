@@ -24,14 +24,15 @@ const imageID = "image"
 
 // maker is the Make flow's side of the engine.
 type maker struct {
-	hao     installer.Hao
-	release *engine.Release
-	data    engine.Data
-	mac     engine.ThisMac
-	catalog *engine.Catalog
-	models  []engine.Model
-	offer   tui.Offer
-	image   string // the new file the installer goes into; empty: a drive
+	hao      installer.Hao
+	release  *engine.Release
+	data     engine.Data
+	mac      engine.ThisMac
+	catalog  *engine.Catalog
+	models   []engine.Model
+	offer    tui.Offer
+	image    string // the new file the installer goes into; empty: a drive
+	checkout string // the assembly a checkout builds images of (--assembly); empty: a release's app
 
 	mu    sync.Mutex
 	order *installer.Order // what the last Brief found out
@@ -72,6 +73,10 @@ func (m *maker) Drives(ctx context.Context) ([]engine.Drive, error) {
 }
 
 func (m *maker) Brief(ctx context.Context, c tui.Choices) (tui.Brief, error) {
+	if m.checkout != "" {
+		return tui.Brief{}, &work.Stop{What: "an installer is made from a release, and this is a checkout", Left: "nothing was erased",
+			Do: []string{"Build an image in Images and serve it with NetBoot, or make the installer with a release's hao."}}
+	}
 	if c.Image != nil {
 		return tui.Brief{}, &work.Stop{What: "an installer with a finished image cannot be made yet", Left: "nothing was erased",
 			Do: []string{"Serve the image with NetBoot, or quit hao, open it again and make the installer without it."}}

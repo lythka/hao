@@ -62,6 +62,7 @@ func main() {
 
 type flags struct {
 	top, release, cache, image, theme string
+	assembly                          string // a checkout's assembly: images are built from the checkout, with no release
 	model, erase                      string
 	noColor, noMotion, noSplash       bool
 }
@@ -80,7 +81,8 @@ func command() *cobra.Command {
 	// The install command starts the app without arguments: a test of it says these two in the environment.
 	p.StringVar(&f.cache, "cache", os.Getenv("HAO_CACHE"), "the download folder (default ~/Library/Caches/hao)")
 	p.StringVar(&f.image, "image", os.Getenv("HAO_IMAGE"), "write the installer into this new file instead of a drive: nothing is erased")
-	for _, name := range []string{"top", "release", "cache", "image"} {
+	p.StringVar(&f.assembly, "assembly", os.Getenv("HAO_ASSEMBLY"), "build images of this assembly from the checkout's own files, with no release")
+	for _, name := range []string{"top", "release", "cache", "image", "assembly"} {
 		_ = p.MarkHidden(name) // for tests of a release: not on a person's help screen
 	}
 	run := &cobra.Command{Use: "make diskN --model MODEL --erase diskN", Short: "make the installer without a screen: one line per step", Args: cobra.ExactArgs(1),
@@ -148,6 +150,9 @@ func (f *flags) app() (*app, error) {
 			return refuse(err)
 		}
 	}
+	if f.assembly != "" {
+		return f.checkoutApp(top, home)
+	}
 	keys, err := trust.Load(top)
 	if err != nil {
 		return refuse(err)
@@ -168,6 +173,24 @@ func (f *flags) app() (*app, error) {
 	mac := engine.ReadThisMac(context.Background(), h.Host, home)
 	m := newMaker(h, r, mac, f.image)
 	return &app{maker: m, tools: newTools(m, home), mac: mac, close: func() { _ = signed.Close() }}, nil
+}
+
+// checkoutApp is the app of a checkout with no release (--assembly): its Images pane builds the assembly from the checkout's own
+// files, and NetBoot serves what it built. It makes no installer: that is a release's.
+func (f *flags) checkoutApp(top, home string) (*app, error) {
+	logs := cmp.Or(os.Getenv("HAO_LOGS"), filepath.Join(home, "Library", "Logs", "hao"))
+	python, _ := findPython(top)
+	h := installer.Hao{Top: top, Signed: &trust.Release{Unsigned: "a checkout's own files, not a release"}, Python: python,
+		Fetch: fetch.FromEnv(f.cache), Logs: logs, Host: engine.System{}}
+	o, err := h.CheckoutOrder(f.assembly)
+	if err != nil {
+		exitCode = exitRefused
+		return nil, err
+	}
+	mac := engine.ReadThisMac(context.Background(), h.Host, home)
+	m := newMaker(h, o.Release, mac, f.image)
+	m.checkout = f.assembly
+	return &app{maker: m, tools: newTools(m, home), mac: mac, close: func() {}}, nil // no private copy to remove
 }
 
 func (f *flags) open(ctx context.Context, w io.Writer) error {

@@ -17,6 +17,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/detect"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/trust"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
@@ -46,6 +47,7 @@ type Order struct {
 	skip     []string
 	record   write.Record
 	chosen   *detect.Chosen
+	checkout *place.Tree // the checkout's rows (CheckoutOrder); nil for a release's order
 
 	admin func(*work.Run, string) (work.Privileged, error) // root.Start; a test has no administrator
 }

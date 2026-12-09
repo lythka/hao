@@ -91,7 +91,7 @@ func (t *tools) Suggest(have []engine.Image, mac engine.Choice) string {
 }
 
 func (t *tools) Build(name string, mac engine.Choice) tui.Task {
-	o, err := t.hao.Order(context.Background(), mac)
+	o, err := t.order(mac)
 	if err != nil {
 		return one("Building "+name, name, "", "Nothing was changed.", tui.Result{}, func(context.Context, *work.Report) error {
 			return err
@@ -122,6 +122,19 @@ func (t *tools) Build(name string, mac engine.Choice) tui.Task {
 			return nil
 		},
 	}
+}
+
+// order is what an image for MAC is built from: the release's files, or in a checkout (--assembly) the checkout's own.
+func (t *tools) order(mac engine.Choice) (*installer.Order, error) {
+	if t.checkout == "" {
+		return t.hao.Order(context.Background(), mac)
+	}
+	o, err := t.hao.CheckoutOrder(t.checkout)
+	if err == nil && mac.Model != "" && mac.Model != o.Model() {
+		return nil, &work.Stop{What: "this checkout builds " + t.checkout + ", an image for a " + o.Model(), Left: "nothing was built",
+			Do: []string{"Choose the " + o.Model() + ", or open hao with --assembly naming an assembly for this Mac."}}
+	}
+	return o, err
 }
 
 func (t *tools) Verify(im engine.Image) tui.Task {

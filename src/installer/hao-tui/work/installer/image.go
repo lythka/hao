@@ -51,7 +51,10 @@ func (o *Order) ImagePlan(name string, preStaged bool) work.Plan {
 			{ID: "bundle", Name: "Packaging bundle", Source: work.Hao},
 		},
 	}
-	if !preStaged {
+	if o.checkout != nil {
+		p.Layers = p.Layers[1:]
+		p.Steps = append(p.Steps, work.Step{ID: work.StepKit, Layer: "prepare", Name: "Installation files", Doing: "putting them together from this checkout", Weight: 10})
+	} else if !preStaged {
 		base := o.Plan()
 		for _, s := range base.Steps {
 			switch s.ID {
@@ -114,7 +117,13 @@ func (ij *imageJob) build() error {
 		return err
 	}
 
-	if ij.opts.KitDir == "" {
+	if ij.checkout != nil && ij.opts.KitDir == "" {
+		ij.tree = ij.checkout
+		if err := ij.run.Step(work.StepKit, ij.stageCheckoutKit); err != nil {
+			return err
+		}
+		ij.kitDir = ij.share()
+	} else if ij.opts.KitDir == "" {
 		if err := fetch.All(ij.run, ij.set, ij.Fetch); err != nil {
 			return err
 		}

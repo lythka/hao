@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -15,7 +17,7 @@ import (
 )
 
 func (f *flags) buildImageCommand() *cobra.Command {
-	var name, model, profile, target, toDir, kitDir, volgroup, logFmt string
+	var name, model, profile, target, toDir, kitDir, volgroup, logFmt, checkout string
 	var dryRun, quiet, verbose bool
 
 	cmd := &cobra.Command{
@@ -24,6 +26,9 @@ func (f *flags) buildImageCommand() *cobra.Command {
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if checkout != "" || f.assembly != "" {
+				return f.buildFromCheckout(cmd, cmp.Or(checkout, f.top), f.assembly, name, toDir, volgroup, dryRun)
+			}
 			a, err := f.app()
 			if err != nil {
 				return err
@@ -86,6 +91,7 @@ func (f *flags) buildImageCommand() *cobra.Command {
 	fl.StringVar(&toDir, "to", "", "folder where the bundle is created (default: hao-images in your home folder)")
 	fl.StringVar(&kitDir, "kit", "", "pre-staged kit folder (skips downloads and kit staging)")
 	fl.StringVar(&volgroup, "volgroup", "", "path to volgroup helper")
+	fl.StringVar(&checkout, "checkout", "", "build from this hao checkout's own files, with no release; --assembly NAME says what")
 	fl.BoolVar(&dryRun, "dry-run", false, "show the build plan without building")
 	fl.BoolVar(&quiet, "quiet", false, "less output")
 	fl.BoolVarP(&verbose, "verbose", "v", false, "extra output")
@@ -116,4 +122,57 @@ func chooseImageMac(choices []engine.Choice, model, profile, target string) engi
 		}
 	}
 	return engine.Choice{Kind: "other", Model: model, Label: model}
+}
+
+// buildFromCheckout builds ASSEMBLY from the checkout TOP's own files: no release, no download (installer.CheckoutOrder).
+func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir, volgroup string, dryRun bool) error {
+	if assembly == "" {
+		exitCode = exitUsage
+		return errors.New("say which assembly to build with --assembly NAME (a file of pipeline/assemblies, without .json)")
+	}
+	if top == "" {
+		top = findTop()
+	}
+	top, err := filepath.Abs(top)
+	if err == nil {
+		top, err = filepath.EvalSymlinks(top)
+	}
+	if err != nil || !isHaoTop(top) {
+		exitCode = exitUsage
+		return fmt.Errorf("%s is not a hao checkout", top)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	h := installer.Hao{Top: top, Host: engine.System{}, Logs: cmp.Or(os.Getenv("HAO_LOGS"), filepath.Join(home, "Library", "Logs", "hao"))}
+	o, err := h.CheckoutOrder(assembly)
+	if err != nil {
+		exitCode = exitRefused
+		return err
+	}
+	if name == "" {
+		name = engine.UniqueImageName(engine.SuggestImageName(false, o.Model(), o.Release.GoldenBuild), func(n string) bool {
+			_, err := os.Lstat(filepath.Join(cmp.Or(toDir, filepath.Join(home, "hao-images")), n))
+			return err == nil
+		})
+	}
+	outDir := filepath.Join(cmp.Or(toDir, filepath.Join(home, "hao-images")), name)
+	plan := o.ImagePlan(name, false)
+	if dryRun {
+		w := cmd.OutOrStdout()
+		fmt.Fprintf(w, "Plan: %s -> %s (%s, %s from %s)\n", plan.Title, outDir, o.Model(), assembly, engine.Tilde(top))
+		for _, s := range plan.Steps {
+			fmt.Fprintf(w, "  - [%s] %s\n", s.ID, s.Name)
+		}
+		return nil
+	}
+	task := tui.Task{
+		Plan:   plan,
+		Leaves: func(*work.Board) string { return "Nothing on any disk was changed." },
+		Done:   tui.Result{Title: "Image built", Facts: []engine.Row{{Label: "Bundle", Value: outDir}}},
+		Work:   o.BuildImage(installer.ImageOptions{Name: name, OutDir: outDir, VolGroup: volgroup}),
+	}
+	exitCode = code(tui.Plain(cmd.Context(), cmd.OutOrStdout(), task))
+	return nil
 }

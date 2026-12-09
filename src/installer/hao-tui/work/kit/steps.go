@@ -65,8 +65,8 @@ func (m *maker) steps() error {
 	}
 	var digests []string
 	for _, s := range m.plan.Steps {
-		d := m.Digests[s.Name]
-		if len(d) != 64 {
+		d := m.Digests[s.Name] // a release's whole digest, or a checkout's from docs/MANIFEST.md: MANIFEST.txt keeps 12
+		if len(d) < 12 {
 			return fmt.Errorf("the release has no digest for recipe %s", s.Name)
 		}
 		digests = append(digests, s.Name, d[:12])
