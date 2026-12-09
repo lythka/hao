@@ -826,3 +826,42 @@ func TestAPausedDownloadClosesItsConnectionAndGoesOnFromItsBytes(t *testing.T) {
 		t.Errorf("the file is not right: %v", err)
 	}
 }
+
+func TestNativeSourceKitSurvivesProfileAssetFiltering(t *testing.T) {
+	pin := strings.Repeat("a", 64)
+	k := map[string]any{"file": "sources.tar.gz", "size": 5, "sha256": pin, "url": "https://example.com/release.tar"}
+	for _, tc := range []struct {
+		name          string
+		listed, wrong bool
+	}{
+		{"filtered", false, false}, {"listed", true, false}, {"disagreement", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assets := []any{map[string]any{"row": "efi_record", "file": "efi.json", "size": 5, "sha256": pin, "url": "https://example.com/efi.json"}}
+			if tc.listed {
+				source := map[string]any{"row": "hao_builder_kit", "role": "builder-kit", "file": "sources.tar.gz", "size": 5, "sha256": pin, "bundle": "release.tar", "url": "https://example.com/release.tar"}
+				if tc.wrong {
+					source["sha256"] = strings.Repeat("b", 64)
+				}
+				assets = append(assets, source)
+			}
+			data, err := json.Marshal(map[string]any{"assets": assets, "bootstrap": map[string]any{"kit": k}, "bundle": map[string]any{"file": "release.tar", "url": "https://example.com/release.tar", "size": 1024, "sha256": pin, "members": []string{"sources.tar.gz"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			set, err := Read(data, "")
+			if tc.wrong {
+				if err == nil {
+					t.Fatal("accepted disagreeing source pin")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if set.SourceKit == nil || set.SourceKit.SHA256 != pin || len(set.Members) != 1 || set.Members[0].Name != "sources.tar.gz" {
+				t.Fatal(set)
+			}
+		})
+	}
+}

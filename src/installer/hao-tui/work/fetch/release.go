@@ -4,6 +4,7 @@ package fetch
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -24,15 +25,16 @@ type File struct {
 
 // Set is what a release pins. Every file is downloaded whole.
 type Set struct {
-	Files   []File // each with a URL of its own
-	Archive *File  // the release's own archive
-	Members []File // the files that come out of it
+	Files     []File // each with a URL of its own
+	Archive   *File  // the release's own archive
+	SourceKit *File  // authenticated recipe sources for native kit assembly
+	Members   []File // the files that come out of it
 }
 
 type entry struct {
-	Name, File, URL, SHA256, Role, Bundle string
-	Size                                  *int64
-	Mirrors                               []string
+	Name, File, URL, SHA256, Role, Bundle, Row string
+	Size                                       *int64
+	Mirrors                                    []string
 }
 
 func (e entry) file(name string) (File, error) {
@@ -49,6 +51,7 @@ func (e entry) file(name string) (File, error) {
 func Read(release []byte, from string) (*Set, error) {
 	var r struct {
 		Downloads, Assets []entry
+		Bootstrap         struct{ Kit *entry }
 		Bundle            *struct {
 			entry
 			Members []string
@@ -84,6 +87,31 @@ func Read(release []byte, from string) (*Set, error) {
 		}
 		a = staged(a)
 		s.Archive = &a
+	}
+	// The bootstrap has already unpacked its kit, but native edits use the
+	// original authenticated spec bytes. The same cache handles each member.
+	if slices.ContainsFunc(r.Assets, func(a entry) bool { return a.Row == "efi_record" }) {
+		k := r.Bootstrap.Kit
+		if k == nil {
+			return nil, damaged(errors.New("the OpenCore record release has no signed source kit"))
+		}
+		source, err := k.file(k.File)
+		if err != nil {
+			return nil, damaged(err)
+		}
+		s.SourceKit = &source
+		if i := slices.IndexFunc(r.Assets, func(a entry) bool { return a.File == k.File }); i >= 0 {
+			a := r.Assets[i]
+			if a.SHA256 != source.SHA256 || a.Size == nil || *a.Size != source.Size || a.Role == "bootstrap" {
+				return nil, damaged(errors.New("the source kit asset differs from its bootstrap pin"))
+			}
+		} else {
+			asset := *k
+			if r.Bundle != nil {
+				asset.Bundle = r.Bundle.File
+			}
+			r.Assets = append(r.Assets, asset)
+		}
 	}
 	for _, d := range r.Downloads {
 		f, err := d.file(d.Name)

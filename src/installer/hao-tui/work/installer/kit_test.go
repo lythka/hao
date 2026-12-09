@@ -1,9 +1,12 @@
 package installer
 
 import (
-	"context"
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"errors"
-	"io"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,26 +14,51 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
 )
 
-type noKitEdits struct{}
-
-func (noKitEdits) Apply(context.Context, recipe.Change, io.Writer) error {
-	return errors.New("unexpected edit")
+func sourceKitForTest(t *testing.T, j *job) {
+	t.Helper()
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	w := tar.NewWriter(z)
+	meta := "{\"commit\":\"kitfixture\",\"dirty\":false}"
+	if err := w.WriteHeader(&tar.Header{Name: ".hao-source", Mode: 0644, Size: int64(len(meta))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(meta)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(b.Bytes()))
+	j.record.HaoCommit = "kitfixture"
+	j.Fetch.Cache = t.TempDir()
+	p := fetch.Path(j.Fetch.Cache, digest)
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, b.Bytes(), 0644); err != nil {
+		t.Fatal(err)
+	}
+	j.set = &fetch.Set{SourceKit: &fetch.File{SHA256: digest, Size: int64(b.Len())}}
 }
 
 // Each path stops at its first missing input, before expanding or mounting an
 // image. This exercises the stage invoked by Order.Make on an installer job.
 func TestKitStageChoosesReleaseImplementation(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		record, edits bool
-		want          string
+		name           string
+		record, source bool
+		want           string
 	}{
 		{"old release", false, true, "no checksum for kdk"},
-		{"record without adapter", true, false, "no checksum for kdk"},
+		{"native release without source pin", true, false, "missing source kit pin"},
 		{"native release", true, true, "missing-assembly.json"},
 		{"composed target", true, true, "no checksum for kdk"},
 	} {
@@ -54,8 +82,8 @@ func TestKitStageChoosesReleaseImplementation(t *testing.T) {
 			if tc.record {
 				j.Release.Assets = []engine.Asset{{Row: "efi_record"}}
 			}
-			if tc.edits {
-				j.Edits = noKitEdits{}
+			if tc.source {
+				sourceKitForTest(t, &j)
 			}
 			plan := work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: work.StepKit, Layer: "kit"}}}
 			task := work.Begin(t.Context(), plan, func(r *work.Run) error { return r.Step(work.StepKit, j.kit) })
@@ -77,7 +105,7 @@ func TestKitStageChoosesReleaseImplementation(t *testing.T) {
 // was cut. The kit must retain that release's authenticated recipe identity.
 func TestNativeKitUsesReleaseRecipeDigest(t *testing.T) {
 	digest := engine.Ref(strings.Repeat("0123456789abcdef", 4))
-	j := job{Order: &Order{Hao: Hao{Edits: noKitEdits{}}, Release: &engine.Release{
+	j := job{Order: &Order{Release: &engine.Release{
 		Assets:  []engine.Asset{{Row: "efi_record"}},
 		Recipes: map[string]engine.Ref{"hao-command": digest},
 	}}}

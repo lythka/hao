@@ -26,6 +26,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pysite"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/tahoe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
@@ -350,6 +351,16 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	if c, ready := j.goKit(); ready {
+		if j.set == nil || j.set.SourceKit == nil {
+			return failed(ctx, "The signed recipe files could not be read", errors.New("missing source kit pin"))
+		}
+		s := j.set.SourceKit
+		edits, err := recipe.OpenSpecEdits(ctx, fetch.Path(j.Fetch.Cache, s.SHA256), s.Size, s.SHA256, j.record.HaoCommit)
+		if err != nil {
+			return failed(ctx, "The signed recipe files could not be read", err)
+		}
+		c.Edits = edits
+
 		if err := os.MkdirAll(filepath.Dir(c.Out), 0700); err != nil {
 			return failed(ctx, "The staging folder could not be made", err)
 		}
@@ -380,11 +391,11 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 		"--no-cryptex-cache", "--work", filepath.Join(j.dir, "stage"), "--record", filepath.Join(j.dir, "record"))
 }
 
-// Older signed releases use the stager they shipped. Native staging requires
-// both the release's record and the implementation of its recipe edit format.
+// Older releases use their original stager. A release with the OpenCore
+// record uses native staging and the edits in its authenticated bootstrap kit.
 func (j *job) goKit() (kit.Config, bool) {
-	c := kit.Config{Top: j.Top, Assembly: j.assembly, Out: j.share(), Rows: j.tree, Edits: j.Edits}
-	if c.Edits == nil || filepath.IsAbs(j.record.Assembly) {
+	c := kit.Config{Top: j.Top, Assembly: j.assembly, Out: j.share(), Rows: j.tree}
+	if filepath.IsAbs(j.record.Assembly) {
 		return c, false
 	}
 	for _, asset := range j.Release.Assets {

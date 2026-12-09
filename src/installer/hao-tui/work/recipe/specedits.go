@@ -12,10 +12,12 @@ import (
 // SpecEdits makes changed files from the recipes' own edit specs, with the maker of the patch engine: it finds each place
 // in the file and signs the result. It is what a release's patch pack is made with, and what an installer uses as long as
 // its release carries no pack.
-type SpecEdits struct{}
+type SpecEdits struct {
+	specs map[string][]byte // nil for a trusted checkout; otherwise from the signed bootstrap kit
+}
 
 // Apply applies the specs of C in order to its input and signs once, at the end, as the last spec that signs says.
-func (SpecEdits) Apply(ctx context.Context, c Change, w io.Writer) error {
+func (e SpecEdits) Apply(ctx context.Context, c Change, w io.Writer) error {
 	input := make([]byte, c.Size)
 	if _, err := io.ReadFull(io.NewSectionReader(c.Input, 0, c.Size), input); err != nil {
 		return err
@@ -26,7 +28,16 @@ func (SpecEdits) Apply(ctx context.Context, c Change, w io.Writer) error {
 		if err := ctx.Err(); err != nil {
 			return context.Cause(ctx)
 		}
-		raw, err := os.ReadFile(s.File)
+		var raw []byte
+		var err error
+		if e.specs == nil {
+			raw, err = os.ReadFile(s.File)
+		} else {
+			raw = e.specs["patches/"+s.Recipe+"/"+s.Spec]
+			if raw == nil {
+				err = fmt.Errorf("missing signed edit spec %s/%s", s.Recipe, s.Spec)
+			}
+		}
 		if err != nil {
 			return err
 		}
