@@ -369,10 +369,14 @@ def fold_cryptex(current, artifact, art, workspace, record, check_input):   # pr
     # guard allocates the whole image (#90): copy the volume into one sized to what it holds, then seal that.
     record['image_size'] = compact_image(work, workspace, metadata)
     record['seal'] = seal_image(work)
-    remove(current/'os.clone.dmg')
-    remove(current/'os.dmg')
-    os.replace(work, current/'os.dmg')
-    run('cp', '-c', current/'os.dmg', current/'os.clone.dmg')
+    from assembler_step import assembler_step_tool
+    if tool := assembler_step_tool():
+        run(tool, 'recipe-step', 'install-cryptex', current.parents[2], current.parents[1].name, 'cache')
+    else:
+        remove(current/'os.clone.dmg')
+        remove(current/'os.dmg')
+        os.replace(work, current/'os.dmg')
+        run('cp', '-c', current/'os.dmg', current/'os.clone.dmg')
     return image_paths
 
 

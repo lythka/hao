@@ -95,3 +95,88 @@ print(json.dumps(rebuild.installed_manifest(pathlib.Path(sys.argv[2]),json.loads
 		t.Fatal("accepted unpinned file")
 	}
 }
+
+func TestInstallOnDirectory(t *testing.T) {
+	r, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	const dir = "id/cryptex1/current"
+	if err = r.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{".golden-gate-os.dmg": "new OS", ".golden-gate-app.dmg": "new app", "os.dmg": "old", "app.dmg": "old", "os.clone.dmg": "old"} {
+		if err = r.WriteFile(dir+"/"+p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// These are plain text fixtures. Simulate the clone so the test needs no volume operation.
+	run := func(_ context.Context, cmd string, args ...string) ([]byte, error) {
+		switch cmd {
+		case "/usr/bin/chflags":
+			return nil, nil
+		case "/bin/cp":
+			b, e := os.ReadFile(args[1])
+			if e != nil {
+				return nil, e
+			}
+			return nil, os.WriteFile(args[2], b, 0600)
+		}
+		return nil, errors.New("unexpected command")
+	}
+	if err = install(context.Background(), r, "id", "userspace", run); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{"os.dmg": "new OS", "os.clone.dmg": "new OS", "app.dmg": "new app"} {
+		b, err := r.ReadFile(dir + "/" + p)
+		if err != nil || string(b) != body {
+			t.Fatal(p, err)
+		}
+	}
+	link, err := r.Readlink("Cryptexes/Rosetta/System/Library/dyld")
+	if err != nil || link != "../../../OS/System/Library/dyld" {
+		t.Fatal(link, err)
+	}
+}
+
+func TestCopiedCryptexContents(t *testing.T) {
+	source, target := t.TempDir(), t.TempDir()
+	for _, p := range []string{"bin", ".Trashes"} {
+		if err := os.Mkdir(filepath.Join(source, p), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, s := range map[string]string{"bin/command": "executable", ".Trashes/junk": "skip"} {
+		if err := os.WriteFile(filepath.Join(source, p), []byte(s), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(filepath.Join(source, "bin/command"), os.ModeSetuid|0555); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("bin/command", filepath.Join(source, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(target, ".Trashes"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, ".Trashes", "own"), []byte("own"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyTree(context.Background(), source, target, apple); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(filepath.Join(target, "bin/command")); err != nil || st.Mode()&os.ModeSetuid == 0 {
+		t.Fatal("set-ID mode lost", err)
+	}
+	if link, err := os.Readlink(filepath.Join(target, "alias")); err != nil || link != "bin/command" {
+		t.Fatal("symlink changed", link, err)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".Trashes", "own")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".Trashes", "junk")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("copied APFS folder contents")
+	}
+}

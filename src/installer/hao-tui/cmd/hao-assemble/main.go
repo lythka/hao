@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -98,6 +99,33 @@ func run() int {
 func recipeStep(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(args) == 3 && args[0] == "copy-cryptex" {
+		if err := cryptex.CopyTree(ctx, args[1], args[2]); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
+	if len(args) == 4 && args[0] == "new-image" {
+		size, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return fail(err)
+		}
+		if err = cryptex.NewImage(ctx, args[1], size, args[3]); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
+	if len(args) == 4 && args[0] == "install-cryptex" {
+		pre, err := os.OpenRoot(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		defer pre.Close()
+		if err = cryptex.Install(ctx, pre, args[2], args[3]); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
 	if len(args) == 2 && args[0] == "seal" {
 		out, err := cryptex.Seal(ctx, args[1])
 		if err != nil {
