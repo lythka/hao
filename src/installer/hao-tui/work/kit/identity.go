@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"howett.net/plist"
 )
 
@@ -198,7 +198,7 @@ func hashSignature(h hash.Hash, sig []byte) error {
 		ents = b[8:]
 		var v any
 		if _, err := plist.Unmarshal(ents, &v); err == nil {
-			ents, err = apple27.Plistlib(v)
+			ents, err = patch.WritePlist(v, false)
 			if err != nil {
 				return err
 			}

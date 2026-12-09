@@ -13,7 +13,7 @@ import (
 	"unicode"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"howett.net/plist"
 )
@@ -192,7 +192,7 @@ func AMFIDyld(kc, config []byte) ([]byte, *AMFIPolicy, error) {
 	if err = amfiInstall(parsed, amfiPatch(site.find, site.replace, darwin)); err != nil {
 		return nil, nil, err
 	}
-	written, err := apple27.Plistlib(parsed)
+	written, err := patch.WritePlist(parsed, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -290,5 +290,5 @@ func BootSettings(old []byte) ([]byte, error) {
 	}
 	debug["Target"] = uint64(0) // no OpenCore log in an end-user image
 	debug["AppleDebug"] = false // a normal boot shows nothing but the Apple logo
-	return apple27.Plistlib(config)
+	return patch.WritePlist(config, false)
 }

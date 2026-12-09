@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"howett.net/plist"
 )
 
@@ -224,8 +224,8 @@ const amfiVersion = "Darwin Kernel Version 27.2.0: Mon Nov  2 2026; root:xnu/REL
 
 func amfiConfig(t *testing.T) []byte {
 	t.Helper()
-	b, err := apple27.Plistlib(map[string]any{"Kernel": map[string]any{"Patch": []any{map[string]any{"Comment": "another", "Enabled": true}},
-		"Quirks": map[string]any{"PanicNoKextDump": true}}, "Misc": map[string]any{"Debug": map[string]any{"Target": uint64(3)}}})
+	b, err := patch.WritePlist(map[string]any{"Kernel": map[string]any{"Patch": []any{map[string]any{"Comment": "another", "Enabled": true}},
+		"Quirks": map[string]any{"PanicNoKextDump": true}}, "Misc": map[string]any{"Debug": map[string]any{"Target": uint64(3)}}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestBootArgsPythonControl(t *testing.T) {
 		}
 		config := map[string]any{"Kernel": map[string]any{"Add": []any{}}, "Misc": map[string]any{"Debug": map[string]any{}},
 			"NVRAM": map[string]any{"Add": map[string]any{apple: vars}}}
-		b, err := apple27.Plistlib(config)
+		b, err := patch.WritePlist(config, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -562,7 +562,7 @@ func TestBootSettingsPythonControl(t *testing.T) {
 		config = got
 	}
 	for _, lacking := range []map[string]any{{}, {"Kernel": map[string]any{"Add": []any{}}}, {"Kernel": map[string]any{"Add": []any{}}, "NVRAM": map[string]any{"Add": map[string]any{apple: map[string]any{}}}}} {
-		b, _ := apple27.Plistlib(lacking)
+		b, _ := patch.WritePlist(lacking, false)
 		if _, err := BootSettings(b); err == nil {
 			t.Errorf("accepted %v", lacking)
 		}

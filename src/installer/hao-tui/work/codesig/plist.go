@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
 // ReadPlist reads an XML property list as Python's plistlib reads one: a dictionary is a map[string]any, an array a
@@ -181,110 +181,5 @@ func plain(v any) any {
 
 // WritePlist writes V as Python's plistlib.dump does (XML, keys sorted).
 func WritePlist(v any) ([]byte, error) {
-	var b bytes.Buffer
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-`)
-	if err := plistValue(&b, v, 0); err != nil {
-		return nil, err
-	}
-	b.WriteString("</plist>\n")
-	return b.Bytes(), nil
-}
-
-var plistEscape = strings.NewReplacer("\r\n", "\n", "\r", "\n", "&", "&amp;", "<", "&lt;", ">", "&gt;")
-
-func plistText(s string) (string, error) {
-	if strings.ContainsFunc(s, func(r rune) bool { return r < ' ' && r != '\t' && r != '\n' && r != '\r' }) {
-		return "", errors.New("strings can't contain control characters; use bytes instead")
-	}
-	return plistEscape.Replace(s), nil
-}
-
-func plistValue(b *bytes.Buffer, v any, depth int) error {
-	in := strings.Repeat("\t", depth)
-	line := func(s string) { b.WriteString(in + s + "\n") }
-	switch v := v.(type) {
-	case string:
-		s, err := plistText(v)
-		if err != nil {
-			return err
-		}
-		line("<string>" + s + "</string>")
-	case bool:
-		line("<" + strconv.FormatBool(v) + "/>")
-	case uint64:
-		line("<integer>" + strconv.FormatUint(v, 10) + "</integer>")
-	case int64:
-		line("<integer>" + strconv.FormatInt(v, 10) + "</integer>")
-	case float64:
-		line("<real>" + PyFloat(v) + "</real>")
-	case []byte:
-		line("<data>")
-		width := max(16, 76-8*depth) / 4 * 3 // a tab counts as 8
-		for piece := range slices.Chunk(v, width) {
-			line(base64.StdEncoding.EncodeToString(piece))
-		}
-		line("</data>")
-	case []any:
-		if len(v) == 0 {
-			line("<array/>")
-			return nil
-		}
-		line("<array>")
-		for _, x := range v {
-			if err := plistValue(b, x, depth+1); err != nil {
-				return err
-			}
-		}
-		line("</array>")
-	case map[string]any:
-		if len(v) == 0 {
-			line("<dict/>")
-			return nil
-		}
-		line("<dict>")
-		for _, k := range slices.Sorted(maps.Keys(v)) {
-			s, err := plistText(k)
-			if err != nil {
-				return err
-			}
-			b.WriteString(in + "\t<key>" + s + "</key>\n")
-			if err := plistValue(b, v[k], depth+1); err != nil {
-				return err
-			}
-		}
-		line("</dict>")
-	default:
-		return fmt.Errorf("unsupported type: %T", v)
-	}
-	return nil
-}
-
-// PyFloat writes F as Python's repr does.
-func PyFloat(f float64) string {
-	switch {
-	case math.IsNaN(f):
-		return "nan"
-	case math.IsInf(f, 1):
-		return "inf"
-	case math.IsInf(f, -1):
-		return "-inf"
-	}
-	s := strconv.FormatFloat(f, 'e', -1, 64)
-	mant, exp, _ := strings.Cut(s, "e")
-	e, _ := strconv.Atoi(exp)
-	if e >= -4 && e < 16 {
-		s = strconv.FormatFloat(f, 'f', -1, 64)
-		if !strings.Contains(s, ".") {
-			s += ".0"
-		}
-		return s
-	}
-	sign := "+"
-	if e < 0 {
-		sign, e = "-", -e
-	}
-	return fmt.Sprintf("%se%s%02d", mant, sign, e)
+	return patch.WritePlist(v, false)
 }

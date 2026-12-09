@@ -21,6 +21,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
 const testKey = "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
@@ -151,7 +152,7 @@ const gives = "echo a note; echo " + testKey
 // userspacePin is the row of the test's images.
 func userspacePin(t *testing.T, id map[string]any) Pin {
 	t.Helper()
-	p, err := plistlib(id)
+	p, err := patch.WritePlist(id, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,12 +304,12 @@ func TestPlistlibForm(t *testing.T) {
 	if _, err := plist.Unmarshal(in, &v); err != nil {
 		t.Fatal(err)
 	}
-	got, err := plistlib(v)
+	got, err := patch.WritePlist(v, false)
 	want, _ := os.ReadFile("testdata/identity.golden.plist") // plistlib.dumps of the same values
 	if err != nil || !bytes.Equal(got, want) {
 		t.Errorf("%v\n%s", err, got)
 	}
-	if _, err := plistlib(map[string]any{"a": "\x01"}); err == nil {
+	if _, err := patch.WritePlist(map[string]any{"a": "\x01"}, false); err == nil {
 		t.Error("a control character was written")
 	}
 }

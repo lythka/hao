@@ -33,8 +33,5 @@ func Mounted(ctx context.Context, rep *work.Report, dir, image string, fn func(*
 	return New(Config{Work: dir}).mounted(ctx, rep, image, fn, options...)
 }
 
-// Plistlib writes V as Python's plistlib does.
-func Plistlib(v any) ([]byte, error) { return plistlib(v) }
-
 // Failed is a failure while making a part, in a person's words.
 func Failed(what string, err error) error { return failed(what, err) }

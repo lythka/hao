@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -263,6 +264,8 @@ func writeXMLValue(b *bytes.Buffer, v any, depth int) error {
 		line("<string>" + s + "</string>")
 	case bool:
 		line("<" + strconv.FormatBool(v) + "/>")
+	case int:
+		line("<integer>" + strconv.Itoa(v) + "</integer>")
 	case int64:
 		line("<integer>" + strconv.FormatInt(v, 10) + "</integer>")
 	case uint64:
@@ -278,6 +281,35 @@ func writeXMLValue(b *bytes.Buffer, v any, depth int) error {
 			line(base64.StdEncoding.EncodeToString(piece))
 		}
 		line("</data>")
+	case []any:
+		if len(v) == 0 {
+			line("<array/>")
+			return nil
+		}
+		line("<array>")
+		for _, x := range v {
+			if err := writeXMLValue(b, x, depth+1); err != nil {
+				return err
+			}
+		}
+		line("</array>")
+	case map[string]any:
+		if len(v) == 0 {
+			line("<dict/>")
+			return nil
+		}
+		line("<dict>")
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			s, err := plistText(k)
+			if err != nil {
+				return err
+			}
+			b.WriteString(in + "\t<key>" + s + "</key>\n")
+			if err := writeXMLValue(b, v[k], depth+1); err != nil {
+				return err
+			}
+		}
+		line("</dict>")
 	case *PlistArray:
 		if len(v.Items) == 0 {
 			line("<array/>")

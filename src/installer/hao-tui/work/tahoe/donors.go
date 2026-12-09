@@ -19,7 +19,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
@@ -401,7 +401,7 @@ func (m *maker) addBuildManifests(d *donor) error {
 		info, _ := one["Info"].(map[string]any)
 		return info["Variant"] == "Customer Software Update"
 	})
-	if b, err = apple27.Plistlib(bm); err != nil {
+	if b, err = patch.WritePlist(bm, false); err != nil {
 		return err
 	}
 	src := m.path("BuildManifest.plist")

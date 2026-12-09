@@ -18,6 +18,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
 const testStep work.StepID = "test"
@@ -133,7 +134,7 @@ func tarOf(t *testing.T, p string, files ...string) string {
 
 func xml(t *testing.T, v any) string {
 	t.Helper()
-	return string(get[[]byte](t)(encodePlist(v)))
+	return string(get[[]byte](t)(patch.WritePlist(v, false)))
 }
 
 func newFixture(t *testing.T) *fixture {

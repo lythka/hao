@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/kernel"
 	"howett.net/plist"
 )
@@ -224,7 +224,7 @@ func EarlyKexts(sys, esp *os.Root, roots []byte) error {
 		}
 	}
 	k["Add"] = add
-	b, err = apple27.Plistlib(cfg)
+	b, err = patch.WritePlist(cfg, false)
 	if err != nil {
 		return err
 	}

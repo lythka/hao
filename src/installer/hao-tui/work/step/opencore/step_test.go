@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"howett.net/plist"
 )
@@ -137,7 +137,7 @@ func newTree(t *testing.T) *tree {
 		if err := amfiInstall(parsed, amfiPatch([]byte{1}, []byte{2}, "27.2.0")); err != nil {
 			return nil, nil, err
 		}
-		written, err := apple27.Plistlib(parsed)
+		written, err := patch.WritePlist(parsed, false)
 		return written, &AMFIPolicy{Record: []byte("{}"), Line: "amfi"}, err
 	}
 	source := binderCase(t)

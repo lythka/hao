@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
 // The same inputs written by stick.py and by this package: the same files with the same bytes, modes and times, so it does
@@ -88,7 +90,7 @@ print(plistlib.dumps(plistlib.loads(b)) == b, plistlib.loads(b)['data'] == b'012
 	if strings.TrimSpace(out) != "True True" {
 		t.Errorf("not plistlib's bytes: %s", out)
 	}
-	if _, err := encodePlist("\x01"); err == nil {
+	if _, err := patch.WritePlist("\x01", false); err == nil {
 		t.Error("a control character was written")
 	}
 }

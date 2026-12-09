@@ -21,6 +21,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
 // Board is the Mac whose restore identity names the images: every Apple silicon Mac's identity names the same ones.
@@ -297,7 +298,7 @@ func (m *Maker) Userspace(ctx context.Context, rep *work.Report, dir string, pin
 		names[name] = p.sum()
 		return nil
 	}
-	id, err := plistlib(s.identity)
+	id, err := patch.WritePlist(s.identity, false)
 	if err != nil {
 		return failed("the list of macOS 27's parts could not be written", err)
 	}

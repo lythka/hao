@@ -19,6 +19,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
 const (
@@ -474,7 +475,7 @@ func openCoreFiles(ctx context.Context, b Boot) (e *esp, c map[string]any, sum s
 			return nil, nil, "", err
 		}
 	}
-	data, err := encodePlist(c)
+	data, err := patch.WritePlist(c, false)
 	if err != nil {
 		return nil, nil, "", err
 	}
