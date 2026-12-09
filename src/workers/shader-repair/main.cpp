@@ -5,9 +5,11 @@
 #include "llvm/Support/SHA256.h"
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
 #include <mutex>
+#include <poll.h>
 #include <stdexcept>
 #include <sys/stat.h>
 #include <thread>
@@ -15,7 +17,19 @@
 
 namespace fs = std::filesystem;
 using namespace shader;
+static bool cancelled() {
+  // The protocol watcher and the committing thread may be scheduled separately.
+  pollfd input{STDIN_FILENO, POLLIN, 0};
+  int ready;
+  do {
+    ready = poll(&input, 1, 0);
+  } while (ready < 0 && errno == EINTR);
+  return hao_stopping() || (ready > 0 && (input.revents & (POLLHUP | POLLERR)));
+}
+
 static int publish(const Bytes &out) {
+  const auto digest = llvm::toHex(llvm::SHA256::hash(out), true);
+  hao_file_known("default.metallib", out.size(), digest.c_str());
   // The app gives the worker a private directory. Never replace another result.
   fs::path tmp = fs::path(hao_out()) / ".shader-repair.XXXXXX";
   std::string path = tmp.string();
@@ -40,7 +54,7 @@ static int publish(const Bytes &out) {
     error = errno;
   const fs::path dst = tmp.parent_path() / "default.metallib";
   bool linked = false;
-  if (!error && !hao_stopping()) {
+  if (!error && !cancelled()) {
     linked = link(path.c_str(), dst.c_str()) == 0;
     if (!linked)
       error = errno;
@@ -48,17 +62,16 @@ static int publish(const Bytes &out) {
   unlink(path.c_str());
   if (error)
     return hao_stop_io("default.metallib", error);
-  if (hao_stopping()) {
+  if (!linked || cancelled()) {
     if (linked)
       unlink(dst.c_str());
     return hao_stop("stopped", nullptr);
   }
-  hao_file_known("default.metallib", out.size(),
-                 llvm::toHex(llvm::SHA256::hash(out), true).c_str());
-  int status = hao_done();
-  if (status)
+  if (hao_done() != HAO_EXIT_OK || hao_stopping()) {
     unlink(dst.c_str());
-  return status;
+    return HAO_EXIT_STOP;
+  }
+  return HAO_EXIT_OK;
 }
 int main() {
   if (!hao_begin("shader-repair", "1"))
@@ -84,8 +97,14 @@ int main() {
   std::string failureName;
   try {
     auto file = llvm::MemoryBuffer::getFile(source, false, false, true);
-    if (!file)
-      throw std::runtime_error(file.getError().message());
+    if (!file) {
+      auto error = file.getError();
+      std::fprintf(stderr, "read %s: %s\n", source.c_str(),
+                   error.message().c_str());
+      return hao_stop("input-differs", "library", item.c_str(), "reason",
+                      "source-read", "errno",
+                      std::to_string(error.value()).c_str(), nullptr);
+    }
     auto data = (*file)->getBuffer();
     View bytes(reinterpret_cast<const uint8_t *>(data.data()), data.size());
     auto lib = parse(bytes);
@@ -103,8 +122,7 @@ int main() {
         const auto &chunk = lib.chunks[i];
         try {
           changes[i] = repair(bytes.slice(lib.body + chunk.offset, chunk.size),
-                              chunk.entries.front().name,
-                              chunk.entries.size() > 1, profile);
+                              chunk.entries, profile);
           hao_add(chunk.entries.size());
         } catch (...) {
           std::lock_guard<std::mutex> guard(lock);
@@ -136,8 +154,18 @@ int main() {
     hao_count("functions", lib.functions);
     hao_count("libraries", 1);
     return publish(out);
-  } catch (const std::exception &e) {
+  } catch (const InputError &e) {
+    if (!e.function.empty())
+      failureName = e.function;
+    std::fprintf(stderr, "%s: %s: %s\n", item.c_str(), failureName.c_str(),
+                 e.what());
+    if (failureName.empty())
+      return hao_stop("input-differs", "library", item.c_str(), "reason",
+                      e.reason, nullptr);
     return hao_stop("input-differs", "library", item.c_str(), "function",
-                    failureName.c_str(), "reason", e.what(), nullptr);
+                    failureName.c_str(), "reason", e.reason, nullptr);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "shader-repair: %s\n", e.what());
+    return hao_stop("worker-failed", "worker", "shader-repair", nullptr);
   }
 }

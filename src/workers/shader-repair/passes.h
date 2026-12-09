@@ -1,4 +1,5 @@
 #pragma once
+#include "container.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Instructions.h"
@@ -8,7 +9,7 @@
 
 namespace shader {
 using Indices = llvm::SmallVector<unsigned, 8>;
-void check(bool, const llvm::Twine &);
+void check(bool, const llvm::Twine &, const char *reason = "unsupported-air");
 bool integer(llvm::Value *, unsigned bits, unsigned n);
 std::vector<llvm::CallInst *> calls(llvm::Function &);
 void replaceCall(llvm::CallInst &, llvm::Function &,

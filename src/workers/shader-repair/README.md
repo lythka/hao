@@ -45,7 +45,8 @@ The `repair` phase counts the table's exported functions, including aliases of
 a shared module. The result lists `default.metallib`, its checksum and byte
 size, and the counts `libraries` and `functions`. An unsupported AIR shape
 reports `input-differs` with `library`, the module's first exported `function`
-and the `reason`. The worker uses the shared protocol's write and cancellation
+and a machine-readable `reason`. A missing AIR export names the actual missing
+table entry, including for shared modules. Detailed diagnostics go to stderr. The worker uses the shared protocol's write and cancellation
 errors. A successful result is published into a new file.
 
 ## Relationship to the runtime repairs

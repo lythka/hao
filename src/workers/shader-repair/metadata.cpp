@@ -57,7 +57,9 @@ bool tileMemory(Module &m) {
     check(call && call->getCalledFunction() &&
               call->getCalledFunction()->getName() ==
                   "air.normalize_function_constant_predicate.i8" &&
-              call->arg_size() == 1 &&
+              call->hasOneUse() && call->arg_size() == 1 &&
+              call->getArgOperand(0)->getType()->isIntegerTy(8) &&
+              call->getCalledFunction()->isDeclaration() &&
               call->getFunction() == store->getFunction(),
           "unknown predicate initializer");
     Value *v = call->getArgOperand(0);
@@ -69,13 +71,15 @@ bool tileMemory(Module &m) {
     auto *src =
         ld ? dyn_cast<GlobalVariable>(ld->getPointerOperand()) : nullptr;
     static const std::regex symbol(R"(.+\.MTL_FC_INIT_[0-9]+_b)");
-    check(ld && !ld->isVolatile() &&
+    check(ld && !ld->isVolatile() && !ld->isAtomic() &&
               ld->getFunction() == store->getFunction() && src &&
               src->getAddressSpace() == 2 &&
               std::regex_match(src->getName().str(), symbol),
           "unknown function constant");
     auto *zero = ConstantInt::get(ld->getType(), 0);
     auto *off = BinaryOperator::CreateAnd(zero, zero, "", ld);
+    // The shader body and the imageblock predicate must see the same
+    // disabled function constant.
     off->takeName(ld);
     ld->replaceAllUsesWith(off);
     ld->eraseFromParent();

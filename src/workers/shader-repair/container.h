@@ -1,12 +1,21 @@
 #pragma once
 #include "llvm/ADT/ArrayRef.h"
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace shader {
 using Bytes = std::vector<uint8_t>;
 using View = llvm::ArrayRef<uint8_t>;
+
+struct InputError : std::runtime_error {
+  const char *reason;
+  std::string function;
+  InputError(const char *id, const std::string &detail,
+             const std::string &name = {})
+      : std::runtime_error(detail), reason(id), function(name) {}
+};
 
 struct Entry {
   std::string name;

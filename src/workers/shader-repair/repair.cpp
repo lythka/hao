@@ -16,9 +16,9 @@
 
 using namespace llvm;
 namespace shader {
-void check(bool ok, const Twine &why) {
+void check(bool ok, const Twine &why, const char *reason) {
   if (!ok)
-    throw std::runtime_error(why.str());
+    throw InputError(reason, why.str());
 }
 bool integer(Value *v, unsigned bits, unsigned n) {
   auto *c = dyn_cast<ConstantInt>(v);
@@ -37,7 +37,8 @@ std::vector<CallInst *> calls(Function &f) {
     auto *c = dyn_cast<CallInst>(use.getUser());
     check(c && c->isCallee(&use) && c->getCalledFunction() == &f &&
               !c->isMustTailCall() && c->arg_size() == f.arg_size() &&
-              !c->hasOperandBundles(),
+              !c->hasOperandBundles() &&
+              c->getFunctionType() == f.getFunctionType(),
           "unsupported call to " + f.getName());
     result.push_back(c);
   }
@@ -90,26 +91,50 @@ static bool synchronization(Function &f) {
   if (!barrier &&
       !(name.startswith("air.atomic.") && std::regex_match(name.str(), atomic)))
     return false;
-  if (!f.isDeclaration())
+  const bool cmp = name.contains(".cmpxchg.");
+  const bool load = name.contains(".load."), store = name.contains(".store.");
+  auto &ctx = f.getContext();
+  Type *i32 = Type::getInt32Ty(ctx), *i1 = Type::getInt1Ty(ctx);
+  SmallVector<Type *, 8> args;
+  Type *ret = Type::getVoidTy(ctx);
+  if (barrier) {
+    args = {i32, i32, i32};
+  } else {
+    Type *value = name.endswith(".f32")   ? Type::getFloatTy(ctx)
+                  : name.endswith(".i64") ? Type::getInt64Ty(ctx)
+                                          : i32;
+    args.push_back(
+        value->getPointerTo(name.startswith("air.atomic.global.") ? 1 : 3));
+    if (cmp)
+      args.push_back(value->getPointerTo());
+    if (!load)
+      args.push_back(value);
+    if (cmp)
+      args.push_back(i32);
+    args.append({i32, i32, i32, i1});
+    if (!store)
+      ret = cmp && f.getReturnType() == i1 ? i1 : cmp ? i32 : value;
+  }
+  unsigned n = args.size(), drop = barrier ? 1 : n - 2;
+  bool legacy = f.arg_size() == n - 1;
+  if (legacy)
+    args.erase(args.begin() + drop);
+  check(f.isDeclaration() &&
+            f.getFunctionType() == FunctionType::get(ret, args, false),
+        "unrecognized synchronization declaration " + name, "sync-signature");
+  if (legacy)
     return false;
-  bool cmp = name.contains(".cmpxchg.");
-  unsigned n = barrier ? 3 : cmp ? 8 : name.contains(".load.") ? 5 : 6;
-  if (f.arg_size() == n - 1)
-    return false;
-  check(f.arg_size() == n && !f.isVarArg(),
-        "unrecognized synchronization signature: " + name);
-  for (unsigned i = barrier ? 0 : n - 4; i < n; ++i)
-    check(f.getArg(i)->getType()->isIntegerTy(!barrier && i == n - 1 ? 1 : 32),
-          "synchronization type: " + name);
   for (auto *c : calls(f)) {
     bool ok = barrier ? integer(c->getArgOperand(1), 32, 5)
                       : integer(c->getArgOperand(n - 4), 32, 0) &&
                             integer(c->getArgOperand(n - 2), 32, 0) &&
                             (!cmp || integer(c->getArgOperand(n - 5), 32, 0));
-    check(ok, "unrepresentable synchronization order or fence in " +
-                  c->getFunction()->getName());
+    check(ok,
+          "unrepresentable synchronization order or fence in " +
+              c->getFunction()->getName(),
+          "sync-order");
   }
-  dropParameters(f, {barrier ? 1u : n - 2});
+  dropParameters(f, {drop});
   return true;
 }
 
@@ -132,18 +157,34 @@ static std::map<std::string, Signature> exports(Module &m) {
   return result;
 }
 
-Bytes repair(View bitcode, const std::string &name, bool shared,
+static void checkEntries(const Module &m, const std::vector<Entry> &entries) {
+  for (const auto &entry : entries) {
+    const GlobalValue *symbol = m.getNamedValue(entry.name);
+    const auto *alias = dyn_cast_or_null<GlobalAlias>(symbol);
+    const auto *function =
+        dyn_cast_or_null<Function>(alias ? alias->getAliaseeObject() : symbol);
+    if (!function || function->isDeclaration() || symbol->hasLocalLinkage() ||
+        symbol->getValueType() != function->getFunctionType())
+      throw InputError("missing-export",
+                       "function table entry lacks an exported AIR definition",
+                       entry.name);
+  }
+}
+
+Bytes repair(View bitcode, const std::vector<Entry> &entries,
              const std::string &profile) {
   LLVMContext ctx;
   ctx.setOpaquePointers(false);
   StringRef raw(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
-  auto result = parseBitcodeFile(MemoryBufferRef(raw, name), ctx);
+  auto result =
+      parseBitcodeFile(MemoryBufferRef(raw, entries.front().name), ctx);
   if (!result)
-    throw std::runtime_error(toString(result.takeError()));
+    throw InputError("invalid-bitcode", toString(result.takeError()));
   Module &m = **result;
   check(ctx.supportsTypedPointers(), "opaque pointer module");
   check(!verifyModule(m, &errs()), "invalid input module");
 
+  checkEntries(m, entries);
   auto originalExports = exports(m);
   bool changed = false;
   if (profile != "legacy-sync") {
@@ -179,9 +220,10 @@ Bytes repair(View bitcode, const std::string &name, bool shared,
     return {};
   if (profile == "hello")
     optimize(m, "instcombine", true);
-  if (shared && m.getSourceFileName().empty())
+  if (entries.size() > 1 && m.getSourceFileName().empty())
     m.setSourceFileName("air-module-" + toHex(SHA256::hash(bitcode), true) +
                         ".air");
+  checkEntries(m, entries);
   check(exports(m) == originalExports, "public shader ABI changed");
   check(!verifyModule(m, &errs()), "invalid repaired module");
   SmallVector<char, 0> out;

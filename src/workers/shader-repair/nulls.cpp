@@ -116,7 +116,8 @@ class Validity {
           ld->getMetadata(LLVMContext::MD_dereferenceable))
         result = ConstantInt::getTrue(ctx);
       else if (ld->isVolatile())
-        throw std::runtime_error("unsupported volatile device-pointer load");
+        throw InputError("unsupported-air",
+                         "unsupported volatile device-pointer load");
       else {
         SmallVector<std::pair<unsigned, MDNode *>, 4> tags;
         ld->getAllMetadata(tags);
@@ -149,7 +150,7 @@ class Validity {
     } else if (auto *c = dyn_cast<CallInst>(v); c && c->getCalledFunction())
       result = spill(c, c->getNextNode());
     else
-      throw std::runtime_error("unknown device pointer origin");
+      throw InputError("unsupported-air", "unknown device pointer origin");
     flags[v] = result;
     return result;
   }

@@ -112,7 +112,7 @@ class MatrixOperand {
       for (Value *i : p->incoming_values())
         trace(i);
     else
-      throw std::runtime_error("unknown shared matrix pointer");
+      throw InputError("unsupported-air", "unknown shared matrix pointer");
   }
   Value *offsetAt(IRBuilder<NoFolder> &b, Value *v, Value *newLane,
                   std::map<Value *, Value *> &cache) {
@@ -135,7 +135,8 @@ class MatrixOperand {
     case Instruction::Mul:
       break;
     default:
-      throw std::runtime_error("unknown lane-dependent matrix address");
+      throw InputError("unsupported-air",
+                       "unknown lane-dependent matrix address");
     }
     SmallVector<Value *, 2> args;
     for (Value *op : ins->operand_values())
@@ -195,7 +196,8 @@ bool matrix(Module &m) {
       continue;
     static const std::regex signature(
         R"(llvm\.agx2\.f(16|32)matmad(4|8)x\2\.v2f\1)");
-    check(std::regex_match(f.getName().str(), signature),
+    check(f.isDeclaration() && !f.isVarArg() &&
+              std::regex_match(f.getName().str(), signature),
           "unknown matrix multiply");
     for (auto *c : calls(f))
       sites.push_back({c, f.getName().contains("4x4") ? 4u : 8u});
@@ -214,9 +216,13 @@ bool matrix(Module &m) {
           "missing matrix lane or thread position");
     auto *vec = dyn_cast<FixedVectorType>(c->getType());
     check(vec && vec->getNumElements() == 2 &&
-              (vec->getElementType()->isFloatTy() ||
-               vec->getElementType()->isHalfTy()) &&
-              c->arg_size() == 3 && c->getArgOperand(2)->getType() == vec,
+              (c->getCalledFunction()->getName().endswith(".v2f32")
+                   ? vec->getElementType()->isFloatTy()
+                   : vec->getElementType()->isHalfTy()) &&
+              c->arg_size() == 3 &&
+              llvm::all_of(
+                  c->args(),
+                  [vec](const Use &arg) { return arg->getType() == vec; }),
           "unknown matrix signature");
     Type *t = vec->getElementType();
     MatrixOperand a(c->getArgOperand(0), lane, t),
@@ -229,7 +235,8 @@ bool matrix(Module &m) {
       fma->addFnAttr(Attribute::NoUnwind);
       fma->addFnAttr(Attribute::ReadNone);
     }
-    check(fma->getFunctionType() == type, "incompatible matrix fma");
+    check(fma->isDeclaration() && fma->getFunctionType() == type,
+          "incompatible matrix fma");
     auto *row = b.CreateAnd(lane, b.getInt16(site.size == 4 ? -2 : 22));
     auto *col = b.CreateAnd(lane, b.getInt16(site.size == 4 ? -7 : 9));
     Value *acc[2] = {

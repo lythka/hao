@@ -12,7 +12,7 @@
 namespace shader {
 static void require(bool ok, const std::string &why) {
   if (!ok)
-    throw std::runtime_error(why);
+    throw InputError("invalid-container", why);
 }
 static size_t end(size_t start, size_t length, size_t limit) {
   require(start <= limit && length <= limit - start, "range exceeds section");
@@ -97,6 +97,9 @@ Library parse(View d) {
   for (size_t i = 0; i < lib.functions; ++i) {
     size_t next = end(pos, number(d, pos, 4), limit);
     auto t = tags(d, end(pos, 4, next), next);
+    require(t.count("NAME") && t.count("OFFT") && t.count("MDSZ") &&
+                t.count("HASH"),
+            "missing function tag");
     auto name = t.at("NAME"), offsets = t.at("OFFT"), size = t.at("MDSZ"),
          hash = t.at("HASH");
     require(!name.empty() && name.back() == 0 && offsets.size() == 24 &&
@@ -107,7 +110,8 @@ Library parse(View d) {
             "invalid UTF-8 function name");
     std::string fn(reinterpret_cast<const char *>(name.data()),
                    name.size() - 1);
-    require(fn.find('\0') == std::string::npos && names.insert(fn).second,
+    require(!fn.empty() && fn.find('\0') == std::string::npos &&
+                names.insert(fn).second,
             "invalid or duplicate function name");
     require(number(offsets, 0, 8) <= priv - pub &&
                 number(offsets, 8, 8) <= lib.body - priv,
@@ -118,8 +122,8 @@ Library parse(View d) {
     size_t hp = hash.data() - d.data();
     if (first) {
       auto digest = llvm::SHA256::hash(d.slice(lib.body + off, n));
-      require(hash == View(digest) || factoryHash(d, hash, digest),
-              fn + ": bitcode hash differs");
+      if (hash != View(digest) && !factoryHash(d, hash, digest))
+        throw InputError("bitcode-hash", "bitcode hash differs", fn);
     } else {
       require(it->second.size == n &&
                   hash == d.slice(it->second.entries.front().hashField, 32),

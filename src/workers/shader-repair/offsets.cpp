@@ -10,10 +10,27 @@ namespace shader {
 using Choices = std::set<int64_t>;
 using Axes = std::array<Choices, 2>;
 static Choices scalarChoices(Value *v) {
+  auto *type = dyn_cast<IntegerType>(v->getType());
+  check(type && type->getBitWidth() <= 64, "unproven scalar offset width");
   if (auto *k = dyn_cast<ConstantInt>(v))
     return {k->getSExtValue()};
-  if (auto *z = dyn_cast<ZExtInst>(v))
-    return scalarChoices(z->getOperand(0));
+  if (auto *cast = dyn_cast<CastInst>(v)) {
+    unsigned op = cast->getOpcode();
+    check(op == Instruction::ZExt || op == Instruction::SExt ||
+              op == Instruction::Trunc,
+          "unknown scalar offset cast");
+    auto *input = cast->getOperand(0);
+    Choices choices;
+    for (auto n : scalarChoices(input)) {
+      APInt bits(input->getType()->getIntegerBitWidth(), n);
+      auto converted = op == Instruction::ZExt ? bits.zext(type->getBitWidth())
+                       : op == Instruction::SExt
+                           ? bits.sext(type->getBitWidth())
+                           : bits.trunc(type->getBitWidth());
+      choices.insert(converted.getSExtValue());
+    }
+    return choices;
+  }
   auto *b = dyn_cast<BinaryOperator>(v);
   auto *c = b ? dyn_cast<ConstantInt>(b->getOperand(1)) : nullptr;
   check(c && c->getBitWidth() <= 32, "unproven scalar texture offset");
@@ -24,8 +41,11 @@ static Choices scalarChoices(Value *v) {
     for (unsigned i = 0; i < c->getBitWidth(); ++i)
       if (c->getValue()[i]) {
         auto old = choices;
-        for (auto x : old)
-          choices.insert(x | (int64_t(1) << i));
+        for (auto x : old) {
+          APInt value(c->getBitWidth(), x);
+          value.setBit(i);
+          choices.insert(value.getSExtValue());
+        }
       }
     return choices;
   }
@@ -100,7 +120,7 @@ static Axes vectorChoices(Value *v, bool tables, std::set<Value *> &active) {
   } else if (auto *l = dyn_cast<LoadInst>(v); tables && l)
     axes = tableChoices(l);
   else
-    throw std::runtime_error("unproven vector texture offset");
+    throw InputError("unsupported-air", "unproven vector texture offset");
   active.erase(v);
   return axes;
 }
