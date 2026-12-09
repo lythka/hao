@@ -165,7 +165,7 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 					}
 					return folders.Secure(ctx, rep, data)
 				}
-				if it.recipe == "golden-gate-live-text-service" {
+				if it.recipe == "golden-gate-live-text-service" || it.recipe == "opencore-mbp92" {
 					sys, err := a.root(ctx, "system")
 					if err != nil {
 						return err
@@ -174,7 +174,16 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 					if err != nil {
 						return err
 					}
-					if err := opencore.LiveText(sys, esp); err != nil {
+					if it.recipe == "opencore-mbp92" {
+						roots, readErr := os.ReadFile(filepath.Join(it.folder, "src/early-kexts.txt"))
+						if readErr != nil {
+							return readErr
+						}
+						err = opencore.EarlyKexts(sys, esp, roots)
+					} else {
+						err = opencore.LiveText(sys, esp)
+					}
+					if err != nil {
 						return err
 					}
 					return a.cmd.run(ctx, "plutil", "-lint", filepath.Join(a.mounts["esp"], opencore.Config))
