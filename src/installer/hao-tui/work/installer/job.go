@@ -28,6 +28,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pysite"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/runtime"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/tahoe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
 )
@@ -277,10 +278,54 @@ func (j *job) runtime(ctx context.Context, rep *work.Report, rows []string) erro
 		}
 		pending = append(pending, name)
 	}
-	if len(pending) == 0 {
+	var others []string
+	for _, name := range pending {
+		if !place.RuntimeRow(name) {
+			others = append(others, name)
+		} else if err := j.makeRuntime(ctx, rep, name); err != nil {
+			return err
+		}
+	}
+	if len(others) == 0 {
 		return nil
 	}
-	return j.makeOnMac(ctx, rep, pending)
+	return j.makeOnMac(ctx, rep, others)
+}
+
+// makeRuntime makes the launchers and dyld of the runtime row NAME in the placed archive from macOS 27's images.
+func (j *job) makeRuntime(ctx context.Context, rep *work.Report, name string) error {
+	payload, _, err := j.input(name)
+	if err != nil {
+		return err
+	}
+	images, _, err := j.input(userspace)
+	if err != nil {
+		return err
+	}
+	return failed(ctx, "the runtime's launchers could not be made", makeRuntime(ctx, rep, j.dir, images, payload))
+}
+
+// makeRuntime completes the runtime PAYLOAD (work/runtime, in place of the archive's tools/hao-runtime-on-mac) from the
+// System image and the OS, App and Rosetta cryptexes in IMAGES, each attached in a new folder in DIR. They are attached
+// without owners: a set-ID program is readable by root alone, and this runs as an ordinary user.
+func makeRuntime(ctx context.Context, rep *work.Report, dir, images, payload string) error {
+	mount := func(image string, fn func(*os.Root) error) error {
+		return apple27.Mounted(ctx, rep, dir, filepath.Join(images, image), fn, "-owners", "off")
+	}
+	return mount("filesystem.dmg", func(sys *os.Root) error {
+		return mount("os.dmg", func(osCryptex *os.Root) error {
+			return mount("app.dmg", func(app *os.Root) error {
+				return mount("rosetta.dmg", func(rosetta *os.Root) error {
+					made, err := runtime.Make(ctx, rep, runtime.Archive{Top: filepath.Dir(payload), Root: sys.Name(),
+						X86: filepath.Join(rosetta.Name(), "System/Library/dyld"), Cryptex: map[string]string{"OS": osCryptex.Name(), "App": app.Name()}})
+					for _, line := range made.Log {
+						rep.Log(work.Info, line)
+					}
+					return err
+				})
+			})
+		})
+	})
 }
 
 // userspace writes macOS 27's images to their place on the drive, where everything that reads them finds them.
