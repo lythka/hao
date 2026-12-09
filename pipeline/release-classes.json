@@ -893,6 +893,54 @@
    "publish": "file",
    "producer": "src/build hao-app",
    "reason": "The hao app, compiled from src/installer/hao-tui (our source) with the Go modules go.sum pins, for both architectures, ad hoc signed; `hao-app licenses` prints the licences of what is linked in. No Apple files."
+  },
+  "cache_rebuild_worker": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build cache-rebuild",
+   "reason": "The standalone universal shared-cache rebuild worker compiled from src/workers/cache-rebuild (our C++ source, dyld-1378 cache format header under APSL 2.0, LLVM 15.0.7 Support under Apache 2.0 with LLVM Exceptions), ad hoc signed; licence notices accompany the build output and NOTICE.md. No Apple system binaries."
+  },
+  "shared_cache_generator": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build helpers",
+   "reason": "Universal dyld prebuilt-loader serializer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_objc_writer": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build helpers",
+   "reason": "Universal ObjC perfect-hash lookup-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_swift_table_writer": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build helpers",
+   "reason": "Universal Swift metadata lookup-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_swift_conformance_writer": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build helpers",
+   "reason": "Universal Swift conformance hash-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_relocate": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build runtime-helpers",
+   "reason": "Universal x86_64 instruction relocator helper compiled from src/cache/shared-cache and pinned Frida Gum (wxWindows Library Licence 3.1) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_runtime_object": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build runtime-helpers",
+   "reason": "x86_64 witness runtime object (runtime.o) compiled from src/cache/shared-cache (our source) for linking into the rebuilt shared cache's metadata subcache. No Apple system binaries."
+  },
+  "shared_cache_witness_template": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build witness-template",
+   "reason": "JSON relocation template (witness-template.json) describing where the linked witness runtime object holds code and data addresses. No Apple binaries."
   }
  }
 }
