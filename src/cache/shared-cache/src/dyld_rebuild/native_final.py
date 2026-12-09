@@ -160,9 +160,10 @@ def finish_loaders(worker, manifest, layout, capture, views, selection, provenan
     from .exports import require
     from .native_session import dispatch
     from .run_inputs import pin
+    family = Path(manifest).parent / 'dyld_shared_cache_x86_64'
     manifest, capture_doc = json.loads(Path(manifest).read_text()), json.loads(Path(capture['path']).read_text())
     generator = helper('generator')
-    request = dict(operation='loaders', family=str(Path(manifest['_path']).parent / 'dyld_shared_cache_x86_64'),
+    request = dict(operation='loaders', family=str(family),
                    images=manifest['images'], subcaches=len(manifest['original_files']) - 1, layout=str(layout),
                    source=capture_doc['main'], capture=capture['path'], build=build, selection=str(selection),
                    provenance=str(provenance), generator=str(generator), out=str(output))

@@ -281,10 +281,9 @@ def _build(system, os_root, app, data, build_id, selection, work, output, progra
         from .native_final import finish_loaders
         require(combined and prebuilt_loaders and swift_catalog and not guest_catalogs and program_files is None,
                 'the native loaders phase covers the release build only')
-        manifest = dict(json.loads(Path(assembly['path']).read_text()), _path=assembly['path'])
         md = read(meta)
         recipe = md['outputs']['swift/recipe.json']['path']
-        receipt = finish_loaders(workers['loaders'], manifest, md['outputs']['metadata-layout.json']['path'],
+        receipt = finish_loaders(workers['loaders'], assembly['path'], md['outputs']['metadata-layout.json']['path'],
                                  intake['capture-manifest.json'], dict(system=system, os=os_root, app=app, data=data),
                                  selection, intake['run-provenance.json']['path'],
                                  recipe, build_id, output)
