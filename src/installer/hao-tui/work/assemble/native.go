@@ -180,16 +180,12 @@ func (a *assembler) bindRepairs(ctx context.Context, _ *work.Report, it item, en
 	if err != nil {
 		return err
 	}
-	var target []byte
-	if name := env["HAO_TARGET_DATA"]; name != "" {
-		if st, statErr := os.Stat(name); statErr == nil && st.Mode().IsRegular() {
-			if target, err = os.ReadFile(name); err != nil {
-				return err
-			}
-		}
+	target, err := stepTarget(env)
+	if err != nil {
+		return err
 	}
 	return opencore.Step{System: sys, ESP: esp, SystemPath: a.mounts["system"], ESPPath: a.mounts["esp"], RecipePath: it.folder,
-		Output: env["PATCH_OUTPUT_DIR"], Target: target, Run: a.cmd.run, Say: a.cmd.say}.Apply(ctx)
+		Output: env["PATCH_OUTPUT_DIR"], Target: target.Data, Run: a.cmd.run, Say: a.cmd.say}.Apply(ctx)
 }
 
 // stepTools are the programs a cryptex step starts: macOS's own tools from their places, and the kit's programs with

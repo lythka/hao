@@ -184,14 +184,9 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 		}
 		rep.Log(work.Info, "no "+tool+" on this Mac: hao's recovery-tools stands in for it")
 	}
-	// A Recovery sleeps after about ten minutes without input, and does not come back. caffeinate where the Mac has it,
-	// else the kit's recovery-tools; either one watches this program and ends with it.
-	pid := strconv.Itoa(os.Getpid())
-	awake := Call{Argv: []string{"caffeinate", "-dimsu", "-w", pid}, Background: true}
-	if _, err := os.Stat(places["caffeinate"]); err != nil {
-		awake = Call{Argv: []string{filepath.Join(dir, "py", python), "-I", "-B", filepath.Join(dir, "source/recovery-tools.py"), "awake", pid},
-			Env: map[string]string{"PATH": toolPath}, Background: true}
-	}
+	// A Recovery sleeps after about ten minutes without input, and does not come back. caffeinate (in macOS 27's and
+	// Tahoe's BaseSystem) watches this program and ends with it.
+	awake := Call{Argv: []string{"caffeinate", "-dimsu", "-w", strconv.Itoa(os.Getpid())}, Background: true}
 	if _, err := s.Runner.Run(ctx, awake); err != nil {
 		rep.Log(work.Warn, "nothing keeps this Mac awake: "+err.Error())
 	}

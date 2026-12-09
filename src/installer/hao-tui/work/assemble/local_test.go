@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -157,21 +158,13 @@ func TestDamagedKitStopsBeforeLocalProgramsAndBuild(t *testing.T) {
 	}
 }
 
-func TestRecoveryAwakeUsesVerifiedPrivateCopies(t *testing.T) {
+func TestRecoveryAwakeWatchesThisProgram(t *testing.T) {
 	k := stagedKit(t)
-	local := t.TempDir()
-	old := places["caffeinate"]
-	places["caffeinate"] = filepath.Join(local, "absent")
-	t.Cleanup(func() { places["caffeinate"] = old })
 	r := &background{}
-	s := Staging{Kit: k, Local: local, Runner: r, Machine: "arm64"}
+	s := Staging{Kit: k, Local: t.TempDir(), Runner: r, Machine: "arm64"}
 	must(t, inStep(t, func(ctx context.Context, rep *work.Report) error { _, err := s.Stage(ctx, rep); return err }))
-	if len(r.calls) != 1 {
+	if len(r.calls) != 1 || strings.Join(r.calls[0].Argv, " ") != "caffeinate -dimsu -w "+strconv.Itoa(os.Getpid()) || !r.calls[0].Background {
 		t.Fatal(r.calls)
-	}
-	args := r.calls[0].Argv
-	if len(args) < 5 || args[0] != filepath.Join(local, "py/bin/python3.12") || args[3] != filepath.Join(local, "source/recovery-tools.py") {
-		t.Fatal(args)
 	}
 }
 

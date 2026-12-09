@@ -20,6 +20,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -47,6 +48,20 @@ func (a *assembler) kit(ctx context.Context, env map[string]string, argv ...stri
 	}
 	_, err := a.cmd.call(ctx, Call{Argv: argv, Env: env})
 	return err
+}
+
+// auditEFI checks the EFI copy OUT as hao-opencore's step checks the partition, with the reasons in the recipe's folder.
+func (a *assembler) auditEFI(ctx context.Context, out *os.Root, recipe string) error {
+	reasons, err := os.OpenRoot(filepath.Join(recipe, "src"))
+	if err != nil {
+		return err
+	}
+	defer reasons.Close()
+	target, err := stepTarget(a.environment)
+	if err != nil {
+		return err
+	}
+	return opencore.Audit(ctx, out, reasons, target.Data)
 }
 
 // firmlink is one line of usr/share/firmlinks: a folder of the System that shows a folder of Data.
@@ -727,23 +742,29 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 	if err := a.cmd.run(ctx, append(slices.Clone(fatCopy), a.mounts["esp"], payload)...); err != nil {
 		return err
 	}
-	// Every OpenCore setting needs a recorded reason, on the partition as the last post left it: hao-opencore's own
-	// check, once more on the final copy.
-	repaired := false
-	for _, post := range a.config.Posts {
-		if post.Name == "hao-opencore" {
-			repaired = true
-			if err := a.kit(ctx, nil, a.config.Python, "-I", "-B", filepath.Join(post.Folder, "src/config_reasons.py"), "check",
-				filepath.Join(payload, "EFI/OC/config.plist"), "--kexts", filepath.Join(payload, "EFI/OC/Kexts")); err != nil {
-				return err
-			}
-		}
-	}
 	out, err := os.OpenRoot(payload)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
+	// Every OpenCore setting needs a recorded reason, on the partition as the last post left it: hao-opencore's own
+	// check (config_reasons.py check), once more on the final copy.
+	repaired := false
+	for _, post := range a.config.Posts {
+		if post.Name == "hao-opencore" {
+			repaired = true
+			check := func() error { return a.auditEFI(ctx, out, post.Folder) }
+			if a.config.kitDir == "" { // a configuration written by hand: the recipe's own program, as for its step
+				check = func() error {
+					return a.kit(ctx, nil, a.config.Python, "-I", "-B", filepath.Join(post.Folder, "src/config_reasons.py"), "check",
+						filepath.Join(payload, "EFI/OC/config.plist"), "--kexts", filepath.Join(payload, "EFI/OC/Kexts"))
+				}
+			}
+			if err := check(); err != nil {
+				return err
+			}
+		}
+	}
 	data, err := rootFile(out, "EFI/OC/config.plist", 64<<20)
 	if err != nil {
 		return err
