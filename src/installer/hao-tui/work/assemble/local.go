@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
 // LOCAL prepared for one run, as pipeline/stages/golden-assemble.sh prepares it: while the recipes are still scripts they
@@ -257,7 +258,7 @@ func (s Staging) copyTree(ctx context.Context, rep *work.Report, kit, local *os.
 				return err
 			}
 		case info.Mode().IsRegular():
-			src, err := openPlain(kit, name)
+			src, err := vol.OpenPlain(kit, name)
 			if err != nil {
 				return err
 			}
@@ -275,12 +276,12 @@ func (s Staging) copyTree(ctx context.Context, rep *work.Report, kit, local *os.
 			return fmt.Errorf("%s is no file, folder or link", name)
 		}
 		return asRoot(func() error {
-			n, err := nodeAt(local, target)
+			n, err := vol.At(local, target)
 			if err != nil {
 				return err
 			}
 			defer n.Close()
-			return unix.Fchownat(n.fd(), n.leaf, s.UID, s.GID, unix.AT_SYMLINK_NOFOLLOW)
+			return unix.Fchownat(n.Fd(), n.Leaf, s.UID, s.GID, unix.AT_SYMLINK_NOFOLLOW)
 		})
 	})
 }

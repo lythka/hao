@@ -2,6 +2,7 @@ package assemble
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -10,11 +11,11 @@ import (
 	"slices"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
 )
 
-// A recipe at its turn, in set order. In this step of the plan a recipe's files are still installed by the kit's
-// golden-overlays.py and its target step is still its own script: both are started exactly as golden-image.py starts
-// them, with the same arguments and the same environment.
+// A recipe at its turn, in set order. Its files are installed by this program (work/overlay). Its target step is still
+// its own script, started exactly as golden-image.py starts it, with the same arguments and the same environment.
 
 func init() {
 	layerFuncs["recipes"] = (*assembler).recipes
@@ -53,20 +54,53 @@ func (a *assembler) hookEnvironment(it item) map[string]string {
 	return env
 }
 
-// installOverlay installs RECIPE's declared files from the overlays, with the kit's installer.
-func (a *assembler) installOverlay(ctx context.Context, recipe string) error {
-	o := a.config.Overlays
+// installOverlay installs RECIPE's declared files from the overlays (work/overlay, in place of the kit's
+// golden-overlays.py), onto the volumes this build made and entered, and writes the record of what it did.
+func (a *assembler) installOverlay(ctx context.Context, rep *work.Report, recipe string) error {
 	record := filepath.Join(a.work, "overlays", recipe+".json")
 	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
 		return err
 	}
-	argv := []string{a.config.Python, "-I", o.Installer, "install", o.Plan, o.Files, "--recipe", recipe, "--livepatch", o.Livepatch}
-	for _, key := range []string{"system", "data", "esp"} {
-		if slices.Contains(a.mounted, key) {
-			argv = append(argv, "--root", key+"="+a.mounts[key])
+	in := &overlay.Installer{Plan: a.overlays, Volumes: map[string]*overlay.Volume{}, Tool: a.cmd.run}
+	for _, key := range []string{overlay.System, overlay.Data, overlay.ESP} {
+		if !slices.Contains(a.mounted, key) {
+			continue
 		}
+		root, err := a.root(ctx, key)
+		if err != nil {
+			return err
+		}
+		in.Volumes[key] = &overlay.Volume{Root: root, Path: a.mounts[key]}
 	}
-	return a.kit(ctx, nil, append(argv, "--record", record)...)
+	if step := a.overlays.Step(recipe); step != nil && len(step.Files) > 0 {
+		files, err := os.OpenRoot(a.config.Overlays.Files)
+		if err != nil {
+			return fmt.Errorf("the staged files of the recipes cannot be read: %w", err)
+		}
+		defer files.Close()
+		in.Files = &overlay.Volume{Root: files, Path: a.config.Overlays.Files}
+	}
+	done, err := in.Install(ctx, rep, recipe)
+	if err != nil {
+		return err
+	}
+	// the record is root's: never written through a file or link that is there
+	if err := os.Remove(record); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := openNew(record)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(done.JSON()); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	a.cmd.say(fmt.Sprintf("overlays: %s: %d files from the overlays, %d folders made", recipe, len(done.Files), len(done.Folders)))
+	return nil
 }
 
 // runItems runs the recipe steps of LAYER in set order. POST is the environment of a post's script; nil for hooks.
@@ -82,7 +116,7 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 		var fn func(context.Context, *work.Report) error
 		switch it.kind {
 		case "overlay":
-			fn = func(ctx context.Context, _ *work.Report) error { return a.installOverlay(ctx, it.recipe) }
+			fn = func(ctx context.Context, rep *work.Report) error { return a.installOverlay(ctx, rep, it.recipe) }
 		case "recipe":
 			if it.phase != "" {
 				a.cachePhase = it.phase
