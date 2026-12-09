@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -294,15 +296,12 @@ func TestRealOverlays(t *testing.T) {
 				}
 			}
 			out := filepath.Join(dir, "go")
-			for _, p := range []string{out, out + ".store", out + ".tmp"} {
+			for _, p := range []string{out} {
 				if err := os.RemoveAll(p); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := os.MkdirAll(out+".tmp", 0o700); err != nil {
-				t.Fatal(err)
-			}
-			edits := &pythonEdits{top: c.Top, python: python, store: out + ".store", tmp: out + ".tmp"}
+			edits := &countedEdits{}
 			builds := map[string]string{}
 			made, _ := os.ReadDir(c.Builds)
 			for _, d := range made {
@@ -431,7 +430,7 @@ func TestRealOverlays(t *testing.T) {
 			if left, _ := filepath.Glob(filepath.Join(out, ".stage-*")); len(left) > 0 {
 				t.Errorf("row copies were left: %v", left)
 			}
-			t.Logf("%d recipes, %d declared paths (%v), %d entries compared (%d files, %d manifest.json), %d differ; %d paths with %d edit specs went through the Python edit engine; %d bytes counted",
+			t.Logf("%d recipes, %d declared paths (%v), %d entries compared (%d files, %d manifest.json), %d differ; %d paths with %d edit specs were edited in Go; %d bytes counted",
 				len(res.Ledger.recipes()), len(res.Report), res.Counts, len(names), files, manifests, len(differ), len(edits.changes), edits.specs, counted)
 		})
 	}
@@ -443,4 +442,19 @@ func firstLine(plan pyjson.Object) string {
 		return "refused, as Python refuses it"
 	}
 	return string(b)
+}
+
+// countedEdits is SpecEdits with a count of what went through it.
+type countedEdits struct {
+	mu      sync.Mutex
+	changes []string
+	specs   int
+}
+
+func (e *countedEdits) Apply(ctx context.Context, c Change, w io.Writer) error {
+	e.mu.Lock()
+	e.changes = append(e.changes, c.Path)
+	e.specs += len(c.Specs)
+	e.mu.Unlock()
+	return SpecEdits{}.Apply(ctx, c, w)
 }
