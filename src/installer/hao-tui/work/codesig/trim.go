@@ -195,7 +195,12 @@ func AdHoc(ctx context.Context, path, ident string, options []string, extra []st
 	if entitlements != "" {
 		argv = append(argv, "--entitlements", entitlements)
 	}
-	cmd := exec.CommandContext(ctx, codesign, append(argv, path)...)
+	return Codesign(ctx, append(argv, path)...)
+}
+
+// Codesign runs macOS's codesign with ARGS, in a process group of its own that ends with CTX.
+func Codesign(ctx context.Context, args ...string) error {
+	cmd := exec.CommandContext(ctx, codesign, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
