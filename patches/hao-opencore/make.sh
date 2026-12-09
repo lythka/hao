@@ -4,4 +4,3 @@
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 python3 -I "$HERE/../../src/kernel/kc-binder/src/stage.py" "${1:?output}"
-cp "$HERE/../golden-gate-userspace/src/assembler_step.py" "$1/assembler_step.py"

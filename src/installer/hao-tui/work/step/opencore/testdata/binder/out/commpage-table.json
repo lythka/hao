@@ -1,0 +1,113 @@
+{
+ "required": [
+  "_printf",
+  "_PE_state",
+  "_user_trap"
+ ],
+ "symbols": {
+  "_printf": {
+   "member": "com.apple.kernel",
+   "segment": "__TEXT",
+   "offset": "0x2c00",
+   "address": "0xffffff8000102c00"
+  },
+  "_PE_state": {
+   "member": "com.apple.kernel",
+   "segment": "__DATA",
+   "offset": "0x800",
+   "address": "0xffffff8000400800"
+  },
+  "_commPagePtr32": {
+   "member": "com.apple.kernel",
+   "segment": "__DATA",
+   "offset": "0x900",
+   "address": "0xffffff8000400900"
+  },
+  "_commpage32_map": {
+   "member": "com.apple.kernel",
+   "segment": "__DATA_CONST",
+   "offset": "0x20",
+   "address": "0xffffff8000200020"
+  },
+  "_user_trap": {
+   "member": "com.apple.kernel",
+   "segment": "__TEXT",
+   "offset": "0x2a00",
+   "address": "0xffffff8000102a00"
+  },
+  "_csr_get_active_config": {
+   "member": "com.apple.kernel",
+   "segment": "__TEXT",
+   "offset": "0x2b00",
+   "address": "0xffffff8000102b00"
+  }
+ },
+ "alias_slots": [
+  {
+   "member": "com.apple.kernel",
+   "segment": "__DATA",
+   "offset": "0x900",
+   "address": "0xffffff8000400900",
+   "name": "_commPagePtr32"
+  }
+ ],
+ "map_slots": [
+  {
+   "member": "com.apple.kernel",
+   "segment": "__DATA_CONST",
+   "offset": "0x20",
+   "address": "0xffffff8000200020",
+   "name": "_commpage32_map"
+  }
+ ],
+ "hooks": [
+  {
+   "member": "com.apple.kernel",
+   "segment": "__TEXT",
+   "offset": "0x2800",
+   "address": "0xffffff8000102800",
+   "name": "hook_a",
+   "original": "554889e5833dfddc2f00037c40f6"
+  },
+  {
+   "member": "com.apple.kernel",
+   "segment": "__TEXT",
+   "offset": "0x2900",
+   "address": "0xffffff8000102900",
+   "name": "hook_b",
+   "original": "554889e55dc3662e0f1f84000000"
+  }
+ ],
+ "iosurface": {
+  "member": "com.apple.iokit.IOSurface",
+  "header": "0xffffff8000900000",
+  "uuid": "404142434445464748494a4b4c4d4e4f",
+  "entry": {
+   "member": "com.apple.iokit.IOSurface",
+   "segment": "__TEXT",
+   "offset": "0x200",
+   "address": "0xffffff8000900200"
+  },
+  "prefix": "554889e541574156415541545350"
+ },
+ "kernel": {
+  "header": "0xffffff8000100000",
+  "uuid": "101112131415161718191a1b1c1d1e1f"
+ },
+ "user_trap": {
+  "member": "com.apple.kernel",
+  "segment": "__TEXT",
+  "offset": "0x2a00",
+  "address": "0xffffff8000102a00",
+  "symbol": "_user_trap",
+  "bytes": "554889e54157415641554154534883ec6841833c240f498d8424a0000000418b9c24b0000000498b8c24b8000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+ },
+ "csr_get_active_config": {
+  "member": "com.apple.kernel",
+  "segment": "__TEXT",
+  "offset": "0x2b00",
+  "address": "0xffffff8000102b00",
+  "symbol": "_csr_get_active_config",
+  "bytes": "554889e5488b0d95dd2f0031c0f64106087405b8ff1f00002381980400000000"
+ }
+}

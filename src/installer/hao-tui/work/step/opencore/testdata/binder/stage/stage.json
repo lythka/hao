@@ -1,0 +1,9 @@
+{
+ "files": {
+  "fixture/kc-recipe.json": "a03e4421e9c914988c03553a26593911ba45fa07859df204348bacd885f283fb",
+  "fixture/pv-alias.json": "4bff3d834295d8014c1a2a4ee7ee277dfdf90a77c672df1ea7a2b4b90770263b",
+  "src/kernel/kc-binder/recipes/fixture.json": "3554e81ceab931aab94e7b2540a8373b0153bf2c6c6024d0fd9657930715eadb"
+ },
+ "operation": "stage",
+ "unit": "src/kernel/kc-binder"
+}

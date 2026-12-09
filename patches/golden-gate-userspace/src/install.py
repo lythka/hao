@@ -227,18 +227,14 @@ def install_cryptex(payload, preboot, group, golden_os, rosetta, workspace, driv
     counts['allocated_bytes'] = {name: cryptex_cache.allocate(path) for name, path in
                                  (('os.dmg', os_work), ('app.dmg', app_work))}
     print('Combined cryptex:', json.dumps(counts), flush=True)
-    from assembler_step import assembler_step_tool
-    if tool := assembler_step_tool():
-        run(tool, 'recipe-step', 'install-cryptex', preboot, group, 'userspace')
-    else:
-        remove(current/'os.clone.dmg')
-        remove(current/'os.dmg')
-        os.replace(os_work, current/'os.dmg')
-        run('cp', '-c', current/'os.dmg', current/'os.clone.dmg')
-        run('sh', Path(__file__).with_name('cryptex-cache-alias.sh'), preboot)
-        remove(current/'app.dmg')
-        os.replace(app_work, current/'app.dmg')
+    remove(current/'os.clone.dmg')
+    remove(current/'os.dmg')
+    os.replace(os_work, current/'os.dmg')
+    run('cp', '-c', current/'os.dmg', current/'os.clone.dmg')
+    run('sh', Path(__file__).with_name('cryptex-cache-alias.sh'), preboot)
     counts['rosetta_cache_alias'] = 'Cryptexes/Rosetta/System/Library/dyld -> ../../../OS/System/Library/dyld'
+    remove(current/'app.dmg')
+    os.replace(app_work, current/'app.dmg')
     counts['app'] = app
     return counts
 
