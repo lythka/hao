@@ -50,9 +50,10 @@ var localCopies = []string{"source", "hooks", "post", "py", "site"}
 
 // Stage makes LOCAL ready and keeps this Mac awake until CTX ends.
 func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
+	owners := kitOwners(s.Kit.Dir)
 	check := s.CheckKit
 	if check == nil {
-		check = files.CheckKit(s.Kit.Dir, true)
+		check = files.CheckKit(s.Kit.Dir, owners)
 	}
 	if err := check(ctx, rep); err != nil {
 		return nil, err
@@ -73,7 +74,7 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 		return nil, fmt.Errorf("the kit has no %s/ CPython", pydir)
 	}
 	dir := s.Local
-	if err := files.OthersCanChange(ctx, dir, true); err != nil {
+	if err := files.OthersCanChange(ctx, dir, owners); err != nil {
 		return nil, err
 	}
 	// Cleanup replaces entire tool folders. Resolve existing symlinks, including

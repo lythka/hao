@@ -23,7 +23,7 @@ func stagedKit(t *testing.T) *Kit {
 	kit, err := os.ReadFile("testdata/kit/kit.json")
 	must(t, err)
 	put("kit.json", string(kit), 0o644)
-	put("overlay-plan.json", "{}", 0644)
+	put("overlay-plan.json", `{"format":1,"steps":[]}`, 0644)
 	put("py/bin/python3.12", "#!/bin/sh\n", 0o755)
 	put("py/lib/python3.12/site-packages/pkg.py", "x = 1\n", 0o644)
 	put("assembly-source/recovery-tools.py", "tools\n", 0o644)
@@ -172,5 +172,23 @@ func TestRecoveryAwakeUsesVerifiedPrivateCopies(t *testing.T) {
 	args := r.calls[0].Argv
 	if len(args) < 5 || args[0] != filepath.Join(local, "py/bin/python3.12") || args[3] != filepath.Join(local, "source/recovery-tools.py") {
 		t.Fatal(args)
+	}
+}
+
+func TestOwnershipExceptionIsLimitedToBootedInstallerRecovery(t *testing.T) {
+	stick := t.TempDir()
+	dir := filepath.Join(stick, "kit")
+	must(t, os.Mkdir(dir, 0755))
+	for _, tc := range []struct {
+		uid            int
+		dir, stick     string
+		recovery, want bool
+	}{
+		{0, dir, stick, true, true}, {1, dir, stick, true, false}, {0, dir, stick, false, false},
+		{0, t.TempDir(), stick, true, false}, {0, dir, "", true, false},
+	} {
+		if got := installerRecovery(tc.dir, tc.stick, tc.uid, func() bool { return tc.recovery }); got != tc.want {
+			t.Fatalf("%+v: %t", tc, got)
+		}
 	}
 }

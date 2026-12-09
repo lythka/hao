@@ -196,7 +196,7 @@ func (b *Build) prepare() (*assembler, int, error) {
 	}
 	check := b.CheckKit
 	if check == nil && b.Config.kitDir != "" {
-		check = files.CheckKit(b.Config.kitDir, true)
+		check = files.CheckKit(b.Config.kitDir, kitOwners(b.Config.kitDir))
 	}
 	if check == nil {
 		return nil, 0, errors.New("a fault in hao: nobody said how the kit's files are checked")
