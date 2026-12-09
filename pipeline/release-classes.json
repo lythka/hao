@@ -183,7 +183,7 @@
      "path": "runtime/MPSNDArray.metallib",
      "from_row": "ipsw_27_0",
      "path_in_row": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/Resources/default.metallib",
-     "producer": "src/cache/metallib/lib/build_metallib.py --legacy-sync-only (src/metal/live-text build)",
+     "producer": "the hao app (work/livetext): the shader_repair worker, profile legacy-sync",
      "why": "Apple's MPSNDArray default.metallib with only the legacy barrier/atomic ABI repaired"
     },
     {
