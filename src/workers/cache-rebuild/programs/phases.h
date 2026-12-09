@@ -16,6 +16,8 @@ struct LookupPhase {
       run;
 };
 inline std::optional<LookupPhase> lookupPhase(const std::string &operation) {
+  if (operation == "swift-conformance-scan")
+    return LookupPhase{"swift-conformance", "images", scanSwift};
   if (operation == "swift-conformance-rows")
     return LookupPhase{"swift-conformance", "rows", swiftRows};
   if (operation == "program-inventory")

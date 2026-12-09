@@ -46,13 +46,18 @@ std::map<std::string, std::string> swiftRows(const fs::path &source,
   auto bytes = file.read(0, file.size);
   file.verify();
   require(digest(bytes) == expected, "swift-input-changed", source);
+  return {{"rows.input", canonicalSwiftRows(bytes, true)}};
+}
+
+std::string canonicalSwiftRows(const Bytes &bytes, bool reportProgress) {
   Reader in(bytes);
   constexpr uint32_t magic = 0x31435753;
   require(in.word<uint32_t>() == magic, "swift-input-magic");
   auto kind = in.word<uint32_t>(), count = in.word<uint32_t>();
   require(kind < 3 && count <= 1000000 && in.left() >= uint64_t(count) * 24,
           "swift-input-header");
-  hao_total(count);
+  if (reportProgress)
+    hao_total(count);
   std::vector<Row> rows;
   rows.reserve(count);
   std::map<std::string_view, uint64_t> canonical;
@@ -77,10 +82,11 @@ std::map<std::string, std::string> swiftRows(const fs::path &source,
       require(row.key < (1ULL << 47), "swift-row-offset");
     }
     rows.push_back(row);
-    if ((i & 4095) == 4095)
+    if (reportProgress && (i & 4095) == 4095)
       hao_add(4096);
   }
-  hao_add(count % 4096);
+  if (reportProgress)
+    hao_add(count % 4096);
   require(in.left() == 0, "swift-input-trailing");
   if (kind == 2)
     for (auto &r : rows)
@@ -109,8 +115,6 @@ std::map<std::string, std::string> swiftRows(const fs::path &source,
     if (kind == 2)
       out.append(names.at(r.key));
   }
-  std::map<std::string, std::string> result;
-  result.emplace("rows.input", std::move(out));
-  return result;
+  return out;
 }
 } // namespace intake

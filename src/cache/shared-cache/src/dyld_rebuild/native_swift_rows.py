@@ -1,5 +1,6 @@
 """Optional native canonicalization before Apple's existing Swift table writer."""
 from pathlib import Path
+import json
 import struct
 from tempfile import TemporaryDirectory
 
@@ -46,3 +47,27 @@ def canonical_words(source, kind_index, count):
                 require(len(f.read(size)) == size, 'truncated canonical foreign name')
             yield words
         require(not f.read(1), 'trailing canonical input')
+
+
+
+def scan_inputs(worker, family, pins, owners, classes, tables, kinds):
+    """Scan the pinned family into canonical inputs; Python supplies its verified ObjC lookup context."""
+    by_path = {Path(record['path']): record for record in pins}
+    spec = dict(members=[by_path[file.path] for file in family.files], images=len(family.images),
+                owners=list(owners), classes=[[entry.address, [a for a, _ in entry.objects]]
+                                              for entry in classes.entries])
+    with TemporaryDirectory(dir=tables) as scratch:
+        directory = Path(scratch)
+        capture = directory/'context.json'
+        capture.write_text(json.dumps(spec, separators=(',', ':')))
+        out = directory/'scanned'
+        _invoke(worker, out, {'operation': 'swift-conformance-scan', 'capture': str(capture.resolve()),
+                              'capture-sha256': pin(capture)['sha256'], 'out': str(out.resolve())},
+                {'scan.json', *(kind+'.input' for kind in kinds)})
+        report = json.loads((out/'scan.json').read_text())
+        require(set(report['counts']) == set(kinds), 'incomplete conformance table counts')
+        for kind in kinds:
+            name = kind+'.input'
+            require(not (tables/name).exists(), 'conformance input must be fresh')
+            (out/name).rename(tables/name)
+    return report['counts'], report['scan']
