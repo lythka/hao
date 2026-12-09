@@ -1,4 +1,5 @@
 #include "hao_worker.h"
+#include "core/operation.h"
 #include "intake.h"
 #include <cerrno>
 #include <cstdio>
@@ -92,6 +93,8 @@ int main() {
   if (!hao_begin("cache-rebuild", "1"))
     return HAO_EXIT_STOP;
   std::string operation = hao_req_string_or("operation", "read-cache");
+  if (const cache::Operation *registered = cache::findOperation(operation))
+    return registered->run();
   if (operation != "read-cache" && operation != "source-audit" &&
       operation != "objc-package" && operation != "objc-names" &&
       operation != "objc-table-check" && operation != "objc-headers")
