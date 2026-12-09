@@ -886,6 +886,43 @@
     ]
    }
   },
+  "volgroup": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "puts System and Data into one volume group for the Go assembler (work/assemble), which diskutil cannot",
+   "sources": [
+    "volgroup.c"
+   ],
+   "outputs": [
+    "volgroup"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=13.0",
+     "-framework",
+     "CoreFoundation",
+     "-o",
+     "{out}/volgroup",
+     "src/host-tools/pristine-tools/volgroup.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "volgroup"
+    ]
+   }
+  },
   "autool": {
    "group": "host-tools",
    "dir": "src/host-tools/pristine-tools",

@@ -46,6 +46,9 @@ var Layers = []Layer{
 	{"efi-bundle", "OpenCore, exported", "the final ESP exported with a manifest for installation after restore"},
 }
 
+// groupLayer is the layer that makes Data and the other volumes: a run that starts after it needs no VolGroup.
+var groupLayer = slices.IndexFunc(Layers, func(l Layer) bool { return l.Name == "group-volumes" })
+
 // layerFunc does one layer.
 type layerFunc func(a *assembler, ctx context.Context, rep *work.Report) error
 
@@ -73,8 +76,9 @@ type Build struct {
 	Environ []string
 	// Source is the sha256 of this program, for the record; empty: the running program is read.
 	Source string
-	// Group makes the Data volume in a group with System; nil: diskutil's own -groupWith.
-	Group Grouper
+	// VolGroup is our program that puts System and Data into one volume group (src/host-tools/pristine-tools/volgroup.c), by
+	// its whole path. A run that makes the volumes needs it.
+	VolGroup string
 
 	now     func() time.Time
 	pause   func(context.Context, time.Duration) error
@@ -90,21 +94,6 @@ func Unchecked(why string) func(context.Context, *work.Report) error {
 		return nil
 	}
 }
-
-// GroupRequest is what a Grouper gets: the container, its System volume, and the Data volume to make.
-type GroupRequest struct {
-	Container string // disk5
-	System    string // disk5s2
-	Name      string // "macOS - Data"
-}
-
-// Grouper adds the Data volume NAME to the container, unmounted and in one volume group with System. The assembler
-// checks the container before and after it; a Grouper only makes the change. It gets a function that runs one of macOS's
-// tools, recorded.
-type Grouper func(ctx context.Context, tool func(ctx context.Context, argv ...string) error, q GroupRequest) error
-
-// defaultGroup is set by the file that has diskutil's way of grouping.
-var defaultGroup Grouper
 
 // item is one recipe step of a layer: a recipe's overlay, its target step, or a post.
 type item struct {
@@ -171,9 +160,6 @@ func (b *Build) defaults() {
 	if b.layers == nil {
 		b.layers = layerFuncs
 	}
-	if b.Group == nil {
-		b.Group = defaultGroup
-	}
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -206,6 +192,9 @@ func (b *Build) prepare() (*assembler, int, error) {
 		if config.Image != "" { // the failed run's image is the one to go on with
 			config = config.with("image", b.Prior.raw.obj("configuration").str("image"))
 		}
+	}
+	if start <= groupLayer && !filepath.IsAbs(b.VolGroup) {
+		return nil, 0, errors.New("a fault in hao: no program that puts System and Data into one volume group")
 	}
 	target, err := targetFor(config)
 	if err != nil {

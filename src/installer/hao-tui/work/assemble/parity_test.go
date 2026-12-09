@@ -33,8 +33,10 @@ type difference struct {
 	// golang are the commands the Go assembler may start in their place, any number of times and in any order.
 	golang []string
 	// must are the ones that have to be there, in this order; with exact they are all of it.
-	must   []string
-	exact  bool
+	must  []string
+	exact bool
+	// env is the environment a program of ours gets in place of golden-image.py's; nil: it has to be Python's
+	env    map[string]string
 	reason string
 }
 
@@ -77,20 +79,17 @@ var differences = []difference{
 			"list is read with ls -lde and set with chmod -h +a#, because Go without C has no call that reads one.",
 	},
 	{
-		name: "Data is grouped by diskutil",
-		python: []string{"diskutil apfs list -plist", "diskutil apfs addVolume disk71 APFS Golden - Data -role D -nomount", "diskutil apfs list -plist",
-			"/staged/python -I /staged/layout.py group *"},
+		name:   "the pair is grouped by our own program",
+		python: []string{"/staged/python -I /staged/layout.py group *"},
 		golang: []string{
 			"diskutil info -plist /", "diskutil info -plist disk70", "diskutil apfs list -plist disk71", "diskutil apfs list -plist disk1",
-			"diskutil info -plist disk71s2", "diskutil info -plist disk71s3", "diskutil apfs list -plist",
-			"diskutil apfs addVolume disk71 APFS Golden - Data -role D -groupWith disk71s2 -nomount",
+			"diskutil info -plist disk71s2", "diskutil info -plist disk71s3", "diskutil info -plist <root>*/work/mnt/system", "hdiutil info -plist",
+			"/staged/volgroup disk71 2 3",
 		},
-		must: []string{"diskutil apfs list -plist", "diskutil apfs addVolume disk71 APFS Golden - Data -role D -groupWith disk71s2 -nomount",
-			"diskutil apfs list -plist", "diskutil info -plist disk71s3"},
-		reason: "golden-layout.py group adds an ungrouped Data volume and groups the pair with the private call " +
-			"APFSContainerVolumeGroupAdd, which Go without C cannot make. diskutil apfs addVolume -groupWith makes Data in the " +
-			"group in one step. The checks are the same and stricter in one point: the group's UUID has to be Data's, or the " +
-			"build stops. To be shown in the builder VM; Build.Group takes a helper in its place.",
+		must: []string{"/staged/volgroup disk71 2 3"},
+		env:  map[string]string{"PATH": toolPath, "LC_ALL": "C"}, // it reads none
+		reason: "golden-layout.py group makes the private call APFSContainerVolumeGroupAdd from Python. Go without C cannot make it: " +
+			"volgroup.c makes the same call and nothing else. The checks before and after it are golden-layout.py's, in this program.",
 	},
 	{
 		name:   "finalize is this program's",
@@ -240,7 +239,11 @@ next:
 						must++
 					}
 					if golang[j].Env != nil { // a program of the kit, started in place of Python's: with its environment
-						if want := python[i].Env; !reflect.DeepEqual(normalEnv(golang[j].Env, root), want) {
+						want := python[i].Env
+						if d.env != nil {
+							want = d.env
+						}
+						if !reflect.DeepEqual(normalEnv(golang[j].Env, root), want) {
 							fail("%s: the environment of %q differs from the one golden-image.py gives %q", d.name, l, line(python[i]))
 						}
 					}

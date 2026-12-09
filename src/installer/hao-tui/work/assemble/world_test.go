@@ -1,6 +1,7 @@
 package assemble
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io/fs"
@@ -35,7 +36,9 @@ type world struct {
 	esp             string
 	snapshots       []any
 	sealed          any
-	groupAs         string // the group diskutil makes with -groupWith; empty: Data's UUID, as the private call returns it
+	groupAs         string // the group volgroup makes; empty: Data's UUID, as the real one
+	groupSays       string // the group it says it made; empty: the one it made
+	groupNothing    bool   // it makes none
 	fail            func(argv []string) bool
 	before          func(c Call) error // a test's own effect or failure for a command
 	lsACL           map[string][]string
@@ -154,18 +157,17 @@ func (w *world) answer(c Call) ([]byte, error) {
 		}
 		v := &fakeVolume{device: "disk71s" + strconv.Itoa(n+1), uuid: strings.ToUpper(key) + "-UUID", name: a[5], roles: []string{key}}
 		w.volumes = append(w.volumes, v)
-		if with := after(a, "-groupWith"); with != "" {
-			system := w.volume(func(v *fakeVolume) bool { return v.device == with })
-			if system == nil || len(w.volumes) != 2 || system.mount == "" {
-				t.Errorf("-groupWith %s with %d volumes", with, len(w.volumes))
-				return nil, failed{a}
-			}
-			group := w.groupAs
-			if group == "" {
-				group = v.uuid
-			}
-			system.group, v.group, w.grouped = group, group, true
+	case a[0] == "/staged/volgroup":
+		if len(a) != 4 || a[1] != "disk71" || len(w.volumes) != 2 || w.volumes[0].device != "disk71s"+a[2] || w.volumes[1].device != "disk71s"+a[3] ||
+			w.volumes[0].mount == "" || w.volumes[1].mount != "" {
+			t.Errorf("volgroup %v with %d volumes", a[1:], len(w.volumes))
+			return nil, failed{a}
 		}
+		group := cmp.Or(w.groupAs, w.volumes[1].uuid)
+		if !w.groupNothing {
+			w.volumes[0].group, w.volumes[1].group, w.grouped = group, group, true
+		}
+		return []byte(cmp.Or(w.groupSays, group) + "\n"), nil
 	case has(a, "diskutil", "apfs", "deleteVolume"):
 		w.volumes = slices.DeleteFunc(w.volumes, func(v *fakeVolume) bool { return v.device == last })
 	case has(a, "diskutil", "mount") || has(a, "mount", "-o"):
@@ -405,7 +407,7 @@ func worldBuild(t *testing.T, c *Config) (*Build, *world) {
 	t.Helper()
 	testAltName(t)
 	w := newWorld(t, c)
-	b := &Build{Config: c, Runner: answering{w}, CheckKit: Unchecked("a test"), Environ: fixtureEnviron, Source: "test", now: fixedClock(),
+	b := &Build{Config: c, Runner: answering{w}, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup", Environ: fixtureEnviron, Source: "test", now: fixedClock(),
 		machine: "arm64", pause: func(context.Context, time.Duration) error { return nil },
 		enter: func(mount, _ string) (*os.Root, error) { return os.OpenRoot(mount) }}
 	return b, w
