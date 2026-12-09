@@ -117,20 +117,6 @@ func LoadRelease(path string) (*Release, error) {
 // Signed reports a release that carries a signature. The app shows it; hao is what checks it.
 func (r *Release) Signed() bool { return r.SigFile && !r.Unsigned }
 
-// UseShared applies a choice of shared cache to what the release says about itself: the stock form keeps Apple's
-// cache and has its own hao-runtime.
-func (r *Release) UseShared(cache string) {
-	if cache != "stock" {
-		return
-	}
-	r.CacheRebuild = nil
-	for _, a := range r.Archives {
-		if a.Row == "hao_runtime" && a.Commit != "" {
-			r.HaoRuntime = a.Commit
-		}
-	}
-}
-
 // Made is every row this Mac makes: the parts made whole, and the release's own parts it completes from Apple's files, as
 // pipeline/make-on-mac counts them.
 func (r *Release) Made() []string {

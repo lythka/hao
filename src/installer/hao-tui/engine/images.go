@@ -273,17 +273,3 @@ func UniqueImageName(name string, taken func(string) bool) string {
 		}
 	}
 }
-
-// StepLayer is the layer the assembler announces in a line of its output: golden-image.py prints "STEP NAME" as
-// each layer starts (Image.step), and hao passes the assembler's output through as it runs.
-func StepLayer(text string) (string, bool) {
-	t := strings.TrimSpace(text)
-	if !strings.HasPrefix(t, "STEP ") {
-		return "", false
-	}
-	name := strings.TrimSpace(strings.TrimPrefix(t, "STEP "))
-	if name == "" || strings.ContainsAny(name, " \t") {
-		return "", false
-	}
-	return name, true
-}

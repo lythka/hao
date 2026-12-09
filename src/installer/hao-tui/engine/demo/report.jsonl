@@ -1,2 +1,0 @@
-{"ev": "report", "t": 0.152, "path": "hao-report-20261204.txt", "bytes": 3138}
-{"ev": "run.end", "t": 0.152, "ok": true, "text": "report written to Home/hao-report-20261204.txt", "seconds": 0.2, "path": "hao-report-20261204.txt"}
