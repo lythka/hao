@@ -300,7 +300,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
             subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
     if map_worker:
         from .native_final import derive_sidecars
-        derive_sidecars(map_worker, main, images, files - 1, exclusions, output)
+        derive_sidecars(map_worker, output / main.name, images, files - 1, exclusions, output)
     else:
         atlas.write(output / (BASE + '.atlas'), value)
         (output / (BASE + '.map')).write_text(text)
