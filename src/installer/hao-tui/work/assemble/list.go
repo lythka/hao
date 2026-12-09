@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
 // A volume as a list: every path with its type, mode, owner, flags, attributes, link target and sha256. Two images made
@@ -45,11 +47,11 @@ func ListVolume(ctx context.Context, dir string, w io.Writer, count func(int64))
 		return err
 	}
 	defer root.Close()
-	top, err := nodeAt(root, "")
+	top, err := vol.At(root, "")
 	if err != nil {
 		return err
 	}
-	here, err := top.lstat()
+	here, err := top.Lstat()
 	top.Close()
 	if err != nil {
 		return err
@@ -87,13 +89,13 @@ func errorsJoin(a, b error) error {
 
 // listEntry fills E for NAME and returns the device it is on.
 func listEntry(root *os.Root, name string, e *Entry, count func(int64)) int32 {
-	n, err := nodeAt(root, strings.TrimPrefix(name, "."))
+	n, err := vol.At(root, strings.TrimPrefix(name, "."))
 	if err != nil {
 		e.Error = err.Error()
 		return 0
 	}
 	defer n.Close()
-	st, err := n.lstat()
+	st, err := n.Lstat()
 	if err != nil {
 		e.Error = err.Error()
 		return 0
@@ -119,7 +121,7 @@ func listEntry(root *os.Root, name string, e *Entry, count func(int64)) int32 {
 		e.Type = "other"
 	}
 	if e.Type != "other" { // a device or pipe is not opened
-		attrs, err := n.xattrs()
+		attrs, err := n.Xattrs()
 		if err != nil && e.Error == "" {
 			e.Error = "attributes: " + err.Error()
 		}
@@ -138,7 +140,7 @@ func listEntry(root *os.Root, name string, e *Entry, count func(int64)) int32 {
 }
 
 func hashFile(root *os.Root, name string, count func(int64)) (string, error) {
-	f, err := openPlain(root, name)
+	f, err := vol.OpenPlain(root, name)
 	if err != nil {
 		return "", err
 	}

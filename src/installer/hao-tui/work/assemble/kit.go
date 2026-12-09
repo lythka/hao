@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
 // The relocatable kit (pipeline/kit.py): KIT/kit.json holds the assembler's configuration with two placeholders instead
@@ -47,12 +48,12 @@ func ReadKit(dir string) (*Kit, error) {
 		return nil, fmt.Errorf("%s has no kit.json: %w", dir, err)
 	}
 	defer root.Close()
-	f, err := openPlain(root, "kit.json")
+	f, err := vol.OpenPlain(root, "kit.json")
 	if err != nil {
 		return nil, fmt.Errorf("%s has no kit.json: %w", dir, err)
 	}
 	defer f.Close()
-	data, err := readAll(f, 64<<20)
+	data, err := vol.ReadAll(f, 64<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -336,44 +337,7 @@ func (c *Config) sources() []string {
 	return out
 }
 
-func readAll(f *os.File, limit int64) ([]byte, error) {
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() || st.Size() > limit {
-		return nil, fmt.Errorf("%s is no file of a size hao reads", f.Name())
-	}
-	data := make([]byte, st.Size())
-	n, err := f.ReadAt(data, 0)
-	if int64(n) == st.Size() {
-		err = nil
-	}
-	return data[:n], err
-}
-
 // openNew makes the new file PATH, never through a file or link that is there.
 func openNew(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0o644)
-}
-
-// openPlain opens the regular file NAME of ROOT for reading. A link is not followed, wherever it points: what was looked
-// at and what was opened are the same file, or nothing is read.
-func openPlain(root *os.Root, name string) (*os.File, error) {
-	before, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !before.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is no plain file", name)
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	if after, err := f.Stat(); err != nil || !os.SameFile(before, after) {
-		f.Close()
-		return nil, fmt.Errorf("%s changed while it was opened", name)
-	}
-	return f, nil
 }

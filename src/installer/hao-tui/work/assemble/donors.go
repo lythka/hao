@@ -20,6 +20,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
 // The layers between the volumes and the recipes, and the ones after them: the Data template, the firmlinks, Tahoe's
@@ -53,12 +54,12 @@ type firmlink struct{ source, target string }
 
 // firmlinks reads the System's own list as golden-pristine.sh reads it, each line checked.
 func firmlinks(system *os.Root) ([]firmlink, error) {
-	f, err := openPlain(system, "usr/share/firmlinks")
+	f, err := vol.OpenPlain(system, "usr/share/firmlinks")
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	data, err := readAll(f, 1<<20)
+	data, err := vol.ReadAll(f, 1<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -251,15 +252,15 @@ func (a *assembler) installKernel(ctx context.Context, rep *work.Report, system 
 	if _, err := copyNew(ctx, rep, system, kernelPath, src); err != nil {
 		return err
 	}
-	n, err := nodeAt(system, kernelPath)
+	n, err := vol.At(system, kernelPath)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	if err := asRoot(func() error { return n.chown(0, 0) }); err != nil {
+	if err := asRoot(func() error { return n.Chown(0, 0) }); err != nil {
 		return err
 	}
-	return n.chmod(0o644)
+	return n.Chmod(0o644)
 }
 
 // asRoot does what only root can do. Every real build is root's; an ordinary account's test leaves owners as they are.
@@ -306,16 +307,16 @@ func copyNew(ctx context.Context, rep *work.Report, root *os.Root, name string, 
 // unlock takes the flags off NAME, and off everything in it, that stop it from being replaced: links are not followed.
 func unlock(root *os.Root, name string) error {
 	one := func(rel string) error {
-		n, err := nodeAt(root, rel)
+		n, err := vol.At(root, rel)
 		if err != nil {
 			return err
 		}
 		defer n.Close()
-		st, err := n.lstat()
-		if err != nil || st.Flags&flagsLocked == 0 {
+		st, err := n.Lstat()
+		if err != nil || st.Flags&vol.FlagsLocked == 0 {
 			return err
 		}
-		return n.chflags(st.Flags &^ flagsLocked)
+		return n.Chflags(st.Flags &^ vol.FlagsLocked)
 	}
 	info, err := root.Lstat(name)
 	if err != nil {
@@ -369,11 +370,11 @@ func (a *assembler) installDonor(ctx context.Context, rep *work.Report, artifact
 		return err
 	}
 	defer art.Close()
-	f, err := openPlain(art, "manifest.json")
+	f, err := vol.OpenPlain(art, "manifest.json")
 	if err != nil {
 		return err
 	}
-	data, err := readAll(f, 1<<30)
+	data, err := vol.ReadAll(f, 1<<30)
 	f.Close()
 	if err != nil {
 		return err
@@ -447,7 +448,7 @@ func (a *assembler) installDonor(ctx context.Context, rep *work.Report, artifact
 				return err
 			}
 		case "file":
-			src, err := openPlain(art, path.Join("payload", role, r.Path))
+			src, err := vol.OpenPlain(art, path.Join("payload", role, r.Path))
 			if err != nil {
 				return err
 			}
@@ -472,19 +473,19 @@ func (a *assembler) installDonor(ctx context.Context, rep *work.Report, artifact
 }
 
 func donorMetadata(root *os.Root, r donorRow) error {
-	n, err := nodeAt(root, r.Path)
+	n, err := vol.At(root, r.Path)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	if err := n.chown(r.UID, r.GID); err != nil {
+	if err := n.Chown(r.UID, r.GID); err != nil {
 		return err
 	}
 	mode, err := strconv.ParseUint(r.Mode, 8, 32)
 	if err != nil {
 		return fmt.Errorf("mode %q", r.Mode)
 	}
-	if err := n.chmod(uint32(mode)); err != nil {
+	if err := n.Chmod(uint32(mode)); err != nil {
 		return err
 	}
 	for _, name := range slices.Sorted(mapKeys(r.Xattrs)) {
@@ -492,13 +493,13 @@ func donorMetadata(root *os.Root, r donorRow) error {
 		if err != nil {
 			return fmt.Errorf("attribute %s is no hexadecimal", name)
 		}
-		if err := n.setxattr(name, value, false); err != nil {
+		if err := n.Setxattr(name, value, false); err != nil {
 			return fmt.Errorf("attribute %s: %w", name, err)
 		}
 	}
 	if r.MtimeNS != nil {
 		ts := unix.NsecToTimespec(*r.MtimeNS)
-		if err := unix.UtimesNanoAt(n.fd(), n.leaf, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if err := unix.UtimesNanoAt(n.Fd(), n.Leaf, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			return err
 		}
 	}
@@ -506,12 +507,12 @@ func donorMetadata(root *os.Root, r donorRow) error {
 	if err != nil {
 		return fmt.Errorf("flags %q", r.Flags)
 	}
-	st, err := n.lstat()
+	st, err := n.Lstat()
 	if err != nil {
 		return err
 	}
 	// as the System copy: the file's own compression state stays, and a firmlink is made by APFS
-	return n.chflags(metadataFlags(uint32(flags), st.Flags, true))
+	return n.Chflags(metadataFlags(uint32(flags), st.Flags, true))
 }
 
 // bootstrap installs Tahoe's Intel Preboot and Recovery files into the group's folders, and copies the generated OpenCore
@@ -577,7 +578,7 @@ var ownerOf = func(st unix.Stat_t) (uid, gid uint32) { return st.Uid, st.Gid }
 
 // fixedOwners gives root every uid and wheel every gid that is _unknown under ROOT, on its own device, links themselves,
 // with CHOWN. It returns how many entries changed. 2639 Tahoe kexts were 99:99 once, and kmutil refused them all.
-func fixedOwners(ctx context.Context, root *os.Root, chown func(n node, uid, gid int) error) (int, error) {
+func fixedOwners(ctx context.Context, root *os.Root, chown func(n vol.Node, uid, gid int) error) (int, error) {
 	changed := 0
 	var device int32
 	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
@@ -587,12 +588,12 @@ func fixedOwners(ctx context.Context, root *os.Root, chown func(n node, uid, gid
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
-		n, err := nodeAt(root, strings.TrimPrefix(name, "."))
+		n, err := vol.At(root, strings.TrimPrefix(name, "."))
 		if err != nil {
 			return err
 		}
 		defer n.Close()
-		st, err := n.lstat()
+		st, err := n.Lstat()
 		if err != nil {
 			return err
 		}
@@ -631,7 +632,7 @@ func (a *assembler) fixOwners(ctx context.Context, when string, keys []string) e
 		if err != nil {
 			return err
 		}
-		n, err := fixedOwners(ctx, root, node.chown)
+		n, err := fixedOwners(ctx, root, vol.Node.Chown)
 		if err != nil {
 			return err
 		}
@@ -754,12 +755,12 @@ func readPlist(data []byte) (map[string]any, error) {
 }
 
 func rootFile(root *os.Root, name string, limit int64) ([]byte, error) {
-	f, err := openPlain(root, name)
+	f, err := vol.OpenPlain(root, name)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return readAll(f, limit)
+	return vol.ReadAll(f, limit)
 }
 
 // exportEFI delivers the final OpenCore partition beside the image, with a manifest, for installation after the image is
@@ -1010,11 +1011,11 @@ func manifestEntry(roots []*os.Root, rel string, count func(int64)) (*object, er
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		n, err := nodeAt(root, rel)
+		n, err := vol.At(root, rel)
 		if err != nil {
 			return nil, err
 		}
-		st, err := n.lstat()
+		st, err := n.Lstat()
 		n.Close()
 		if err != nil {
 			return nil, err
@@ -1049,15 +1050,15 @@ func writeManifests(declared []byte, system, data *os.Root, count func(int64)) (
 		return nil, err
 	}
 	own := func(name string, mode uint32) error {
-		n, err := nodeAt(data, name)
+		n, err := vol.At(data, name)
 		if err != nil {
 			return err
 		}
 		defer n.Close()
-		if err := asRoot(func() error { return n.chown(0, 0) }); err != nil {
+		if err := asRoot(func() error { return n.Chown(0, 0) }); err != nil {
 			return err
 		}
-		return n.chmod(mode)
+		return n.Chmod(mode)
 	}
 	counts := newObject()
 	for _, name := range slices.Sorted(slices.Values(top.keys)) {
