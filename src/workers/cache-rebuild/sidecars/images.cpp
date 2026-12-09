@@ -2,9 +2,9 @@
 #include "core/macho.h"
 #include "core/operation.h"
 #include "hao_worker.h"
+#include "intake.h"
 #include "model.h"
 #include "worker.h"
-#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/JSON.h"
 #include <algorithm>
 
@@ -104,8 +104,7 @@ int run() {
     }
     family.unchanged();
     worker::Outputs out;
-    out.add("images.json",
-            llvm::formatv("{0}", Value(std::move(images))).str());
+    out.add("images.json", intake::dumpJson(Value(std::move(images)), 0, false));
     out.publish();
     hao_count("images", count);
     return out.accept();

@@ -77,7 +77,7 @@ Send one JSON line on standard input, keep the pipe open until the worker finish
 {"os":"/views/os","system":"/views/system","selection":"/inputs/selection.json","build":"26B131","out":"/work/intake","threads":2}
 ```
 
-The output directory must already exist and be private. The selection contains the existing `providers` map and optional `sources` overrides with checked hashes. The OS and System views each supply their own build-version evidence. An explicit `pristine-identity` plus `pristine-sha256` can supply the OS identity when its version file is absent. The manifest must cover every original cache and sidecar with its resolved path, size and digest.
+The output directory must already exist and be private. The selection contains the existing `providers` map and optional `sources` overrides with checked hashes. Build-version evidence comes from the System view (matching `run_inputs.py`; the OS view need not carry `SystemVersion.plist`). An explicit `pristine-identity` plus `pristine-sha256` can supply an externally pinned pristine family manifest. The manifest must cover every original cache and sidecar with its resolved path, size and digest.
 
 The phase reports bytes read for hashes. One-shot intake uses two readers by default and accepts one through eight. A session accepts one through sixteen. Its result names `capture-manifest.json`, `provider-inputs.json` and `run-provenance.json`, each with a size and SHA-256. Input refusals include machine-readable reason and path facts. The consumer rechecks the files against the result before using them.
 

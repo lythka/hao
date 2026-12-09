@@ -1,6 +1,5 @@
 #include "dependencies.h"
 #include "hao_worker.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <cstring>
 #include <mach-o/loader.h>
 
@@ -97,6 +96,6 @@ programDependencies(const fs::path &manifest, const std::string &expected) {
     hao_add(1);
   }
   return {{"dependencies.json",
-           llvm::formatv("{0}\n", json::Value(std::move(out))).str()}};
+           dumpJson(json::Value(std::move(out)))}};
 }
 } // namespace intake

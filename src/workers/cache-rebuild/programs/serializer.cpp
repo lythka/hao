@@ -1,6 +1,5 @@
 #include "serializer.h"
 #include "hao_worker.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <iomanip>
 #include <set>
 #include <sstream>
@@ -92,7 +91,7 @@ serializerInputs(const fs::path &manifest, const std::string &sha,
     outputs["batch.tsv"] = lines.str();
   json::Object args{{"programs", std::move(paths)}, {"main", physicalMain}};
   outputs["arguments.json"] =
-      llvm::formatv("{0}\n", json::Value(std::move(args))).str();
+      dumpJson(json::Value(std::move(args)));
   return outputs;
 }
 } // namespace intake

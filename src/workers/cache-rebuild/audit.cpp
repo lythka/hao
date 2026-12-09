@@ -2,7 +2,6 @@
 #include "intake.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/Endian.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <algorithm>
 #include <array>
@@ -251,6 +250,6 @@ std::map<std::string, std::string> auditSources(const fs::path &capture,
                     "complete source signature pages and supported slide "
                     "chains decoded; final-output gates not checked here"}};
   return {{"source-audit.json",
-           llvm::formatv("{0:2}\n", json::Value(std::move(out))).str()}};
+           dumpJson(json::Value(std::move(out)), 2)}};
 }
 } // namespace intake

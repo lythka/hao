@@ -1,7 +1,6 @@
 #include "hao_worker.h"
 #include "intake.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <algorithm>
 #include <limits>
 #include <set>
@@ -265,8 +264,7 @@ packageObjC(const fs::path &tables, const fs::path &headers,
              "identity",
              "Complete emitted-family ObjC/Swift rewalk and separately "
              "authorized native acceptance"}}};
-  return {{"recipe.json",
-           llvm::formatv("{0:2}\n", Value(std::move(result))).str()}};
+  return {{"recipe.json", dumpJson(Value(std::move(result)), 2)}};
 }
 
 std::map<std::string, std::string>
@@ -326,11 +324,9 @@ canonicalNames(const fs::path &allocationPath, const fs::path &missingPath,
     files.emplace(filename, std::move(bytes));
   }
   names["pools"] = std::move(pools);
-  files.emplace("names.json",
-                llvm::formatv("{0:2}\n", Value(std::move(names))).str());
-  files.emplace(
-      "method-offsets.json",
-      llvm::formatv("{0:2}\n", Value(std::move(methodAddresses))).str());
+  files.emplace("names.json", dumpJson(Value(std::move(names)), 2));
+  files.emplace("method-offsets.json",
+                dumpJson(Value(std::move(methodAddresses)), 2));
   return files;
 }
 std::map<std::string, std::string> objcHeaders(const fs::path &input) {

@@ -41,6 +41,15 @@ std::string digest(llvm::ArrayRef<uint8_t> bytes) {
   CC_SHA256_Final(result, &ctx);
   return llvm::toHex(result, true);
 }
+std::string dumpJson(const json::Value &value, unsigned indent, bool newline) {
+  std::string out;
+  llvm::raw_string_ostream os(out);
+  json::OStream(os, indent).value(value);
+  if (newline)
+    os << '\n';
+  os.flush();
+  return out;
+}
 json::Value parseJson(llvm::StringRef bytes, const fs::path &path) {
   auto value = json::parse(bytes);
   if (!value) {

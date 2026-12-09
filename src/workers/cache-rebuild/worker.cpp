@@ -1,12 +1,14 @@
 #include "worker.h"
 #include "core/files.h"
 #include "hao_worker.h"
+#include "intake.h"
 #include <algorithm>
 #include <cerrno>
 #include <copyfile.h>
 #include <ctime>
 #include <cstdio>
 #include <fcntl.h>
+#include <filesystem>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
@@ -309,11 +311,20 @@ int guarded(const std::function<int()> &body) {
     if (r.reason == "cannot-write")
       return hao_stop("cannot-write", "path", r.detail.c_str(), "reason", "write", nullptr);
     return hao_stop("input-differs", "reason", r.reason.c_str(), "detail", r.detail.c_str(), nullptr);
+  } catch (const intake::Stop &e) {
+    if (std::string(e.reason) == "stopped")
+      return hao_stop("stopped", nullptr);
+    return hao_stop("input-differs", "reason", e.reason, "path", e.path.c_str(), nullptr);
+  } catch (const std::filesystem::filesystem_error &e) {
+    return hao_stop("input-differs", "reason", "source-path", "path", e.path1().c_str(), nullptr);
   } catch (const std::system_error &e) {
     return hao_stop_io(hao_out(), e.code().value());
   } catch (const std::exception &e) {
     std::fprintf(stderr, "cache-rebuild: %s\n", e.what());
-    return hao_stop("fault", "what", "exception", nullptr);
+    return hao_stop("worker-failed", "worker", "cache-rebuild", nullptr);
+  } catch (...) {
+    std::fprintf(stderr, "cache-rebuild: unknown exception\n");
+    return hao_stop("worker-failed", "worker", "cache-rebuild", nullptr);
   }
 }
 

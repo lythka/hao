@@ -48,10 +48,9 @@ class IntakeTests(unittest.TestCase):
         for suffix in ('.atlas', '.map'):
             (self.members / (BASE + suffix)).write_bytes(b'sidecar')
         self.version = Path('System/Library/CoreServices/SystemVersion.plist')
-        for view, label in [(self.os, 'os'), (self.system, 'system')]:
-            path = view / self.version
-            path.parent.mkdir(parents=True)
-            path.write_bytes(plistlib.dumps(dict(ProductBuildVersion='26B131', ProductVersion=label)))
+        version = self.system / self.version
+        version.parent.mkdir(parents=True)
+        version.write_bytes(plistlib.dumps(dict(ProductBuildVersion='26B131', ProductVersion='system')))
         libdir = self.system / 'usr/lib'
         libdir.mkdir(parents=True)
         (libdir / 'dyld').write_bytes(macho(7))
@@ -269,42 +268,71 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual((len(b), hashlib.sha256(b).hexdigest()), (row['size'], row['sha256']))
         provenance = json.loads((self.out / 'run-provenance.json').read_text())
         evidence = provenance['build_evidence']
-        self.assertEqual([evidence[k]['product_version'] for k in ('pristine_os', 'patched_system')], ['os', 'system'])
-        self.assertNotEqual(evidence['pristine_os']['sha256'], evidence['patched_system']['sha256'])
+        self.assertEqual(evidence['pristine_os'], evidence['patched_system'])
+        self.assertEqual(evidence['patched_system']['product_version'], 'system')
         doc = json.loads((self.out / 'provider-inputs.json').read_text())
         self.assertEqual(doc['inputs']['test']['normalization']['source_install_name'], '/old/example')
 
-    def test_wrong_os_version(self):
-        (self.os / self.version).write_bytes(plistlib.dumps(dict(ProductBuildVersion='25A1')))
+    def test_wrong_system_version(self):
+        (self.system / self.version).write_bytes(plistlib.dumps(dict(ProductBuildVersion='25A1')))
         self.assertEqual(self.run_worker()[1]['stop']['facts']['reason'], 'product-build')
         self.assertFalse(list(self.out.iterdir()))
 
     def test_embedded_nul_in_version_fields(self):
-        for view in (self.os, self.system):
-            path = view / self.version
-            original = path.read_bytes()
-            for field in ('ProductBuildVersion', 'ProductVersion'):
-                with self.subTest(view=view.name, field=field):
-                    fields = plistlib.loads(original)
-                    fields[field] += '\0different'
-                    path.write_bytes(plistlib.dumps(fields, fmt=plistlib.FMT_BINARY))
-                    code, terminal = self.run_worker()
-                    self.assertEqual(code, 1)
-                    self.assertEqual(terminal['stop']['facts'], {'reason': 'plist-string', 'path': str(path.resolve())})
-                    self.assertFalse(list(self.out.iterdir()))
-                    path.write_bytes(original)
+        path = self.system / self.version
+        original = path.read_bytes()
+        for field in ('ProductBuildVersion', 'ProductVersion'):
+            with self.subTest(field=field):
+                fields = plistlib.loads(original)
+                fields[field] += '\0different'
+                path.write_bytes(plistlib.dumps(fields, fmt=plistlib.FMT_BINARY))
+                code, terminal = self.run_worker()
+                self.assertEqual(code, 1)
+                self.assertEqual(terminal['stop']['facts'], {'reason': 'plist-string', 'path': str(path.resolve())})
+                self.assertFalse(list(self.out.iterdir()))
+                path.write_bytes(original)
 
     def test_absent_and_empty_product_versions(self):
-        for view, fields in [(self.os, {}), (self.system, dict(ProductVersion=''))]:
-            (view / self.version).write_bytes(plistlib.dumps(dict(ProductBuildVersion='26B131', **fields)))
-        code, msg = self.run_worker()
-        self.assertEqual(code, 0, msg)
-        evidence = json.loads((self.out / 'run-provenance.json').read_text())['build_evidence']
-        self.assertIsNone(evidence['pristine_os']['product_version'])
-        self.assertEqual(evidence['patched_system']['product_version'], '')
+        for fields, expected in [({}, None), (dict(ProductVersion=''), '')]:
+            with self.subTest(expected=expected):
+                for p in list(self.out.iterdir()):
+                    p.unlink()
+                (self.system / self.version).write_bytes(plistlib.dumps(dict(ProductBuildVersion='26B131', **fields)))
+                code, msg = self.run_worker()
+                self.assertEqual(code, 0, msg)
+                evidence = json.loads((self.out / 'run-provenance.json').read_text())['build_evidence']
+                self.assertEqual(evidence['pristine_os']['product_version'], expected)
+                self.assertEqual(evidence['patched_system']['product_version'], expected)
+
+    def test_missing_view_file_stops_without_signal(self):
+        missing = self.root / 'missing-os'
+        for op, extra in [
+            ('read-cache', dict(os=str(missing), system=str(self.system), build='26B131', selection=str(self.selection))),
+            ('rebuild', dict(os=str(missing), system=str(self.system), build='26B131', selection=str(self.selection),
+                             generator='/bin/true', **{'generator-sha256': '0'*64, 'objc-writer': '/bin/true',
+                                                       'swift-conformance-writer': '/bin/true'})),
+        ]:
+            with self.subTest(operation=op, kind='missing-os'):
+                code, terminal = self.run_worker(operation=op, **extra)
+                self.assertEqual(code, 1, terminal)
+                self.assertEqual(terminal['stop']['code'], 'input-differs')
+                self.assertEqual(terminal['stop']['facts']['reason'], 'source-path')
+                self.assertFalse(list(self.out.iterdir()))
+        (self.system / self.version).unlink()
+        for op, extra in [
+            ('read-cache', dict(os=str(self.os), system=str(self.system), build='26B131', selection=str(self.selection))),
+            ('rebuild', dict(os=str(self.os), system=str(self.system), build='26B131', selection=str(self.selection),
+                             generator='/bin/true', **{'generator-sha256': '0'*64, 'objc-writer': '/bin/true',
+                                                       'swift-conformance-writer': '/bin/true'})),
+        ]:
+            with self.subTest(operation=op, kind='missing-system-version'):
+                code, terminal = self.run_worker(operation=op, **extra)
+                self.assertEqual(code, 1, terminal)
+                self.assertEqual(terminal['stop']['code'], 'input-differs')
+                self.assertEqual(terminal['stop']['facts']['reason'], 'source-path')
+                self.assertFalse(list(self.out.iterdir()))
 
     def test_pinned_pristine_manifest(self):
-        (self.os / self.version).unlink()
         files = [dict(path=str(p), size=p.stat().st_size, sha256=hashlib.sha256(p.read_bytes()).hexdigest())
                  for p in self.members.iterdir()]
         manifest = self.root / 'identity.json'

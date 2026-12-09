@@ -42,7 +42,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 | golden-gate-shader-caches | d66c0b9a42ff | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | shader_caches_golden_gate 44d28f4f shader-caches-26B131-20261208-d86022099da9 |
 | golden-gate-shared-cache | b8367f34a0ba | product | oclp-hook | yes | - | rebuilt_cache 22489f4a rebuilt-cache-fold-in-26B131-20261118-5aacad92 |
 | golden-gate-shared-cache-catalog | 988c025d9bfd | experiment | oclp-hook | yes | - | rebuilt_cache_catalog bdc91744 rebuilt-cache-fold-in-witness-26B131-20261120 |
-| golden-gate-shared-cache-install | a4036a122837 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder b7c4b472 cache-builder.tar.gz; swift_metadata_catalog 40da1057 swift-catalog.bin; cache_rebuild_worker 1f73b350 cache-rebuild; shared_cache_generator cda94ced generator; shared_cache_objc_writer 3ee631fb objc-writer; shared_cache_swift_table_writer 2156e5d8 swift-table-writer; shared_cache_swift_conformance_writer 623d9f06 swift-conformance-writer; shared_cache_relocate 179b1a0e relocate; shared_cache_runtime_object 69fdde3f runtime.o; shared_cache_witness_template 83ad5ba8 witness-template.json; llvm_disasm 746a9914 libhao-x86-disasm.dylib |
+| golden-gate-shared-cache-install | 1b5f1b5df16b | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder b7c4b472 cache-builder.tar.gz; swift_metadata_catalog 40da1057 swift-catalog.bin; cache_rebuild_worker 6a6e953f cache-rebuild; shared_cache_generator cda94ced generator; shared_cache_objc_writer 3ee631fb objc-writer; shared_cache_swift_table_writer 2156e5d8 swift-table-writer; shared_cache_swift_conformance_writer 623d9f06 swift-conformance-writer; shared_cache_relocate 179b1a0e relocate; shared_cache_runtime_object 69fdde3f runtime.o; shared_cache_witness_template 83ad5ba8 witness-template.json; llvm_disasm 746a9914 libhao-x86-disasm.dylib |
 | golden-gate-unsupported-daemons | 15a125455778 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-update-policy | a7b9fb5121b0 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-user-seed | 0f5aee8f0b02 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
@@ -282,7 +282,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map`: from hao
   - `System/Library/CoreServices/golden-gate-shared-cache.json`: from hao
-- **golden-gate-shared-cache-install** a4036a122837
+- **golden-gate-shared-cache-install** 1b5f1b5df16b
   - 37 files under `System/`, from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/hao-cache-provider`: from hao
   - `private/var/db/hao/manifests/shared-cache-family.json`: from hao

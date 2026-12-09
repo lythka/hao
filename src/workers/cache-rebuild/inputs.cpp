@@ -2,7 +2,6 @@
 #include "hao_worker.h"
 #include "intake.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <algorithm>
 #include <cstring>
@@ -343,11 +342,8 @@ std::map<std::string, std::string> readInputs(const Request &r) {
       inspect(addRooted(files, sys, "/usr/lib/dyld"), "/usr/lib/dyld", true);
   auto system = version(addRooted(files, sys, versionPath), r.build);
   File *identity = nullptr;
-  std::optional<Version> original;
   if (!r.identity.empty())
     identity = &add(files, r.identity);
-  if (!identity || fs::exists(os / fs::path(versionPath).relative_path()))
-    original = version(addRooted(files, os, versionPath), r.build);
   File &exe = add(files, r.executable);
   uint64_t total = 0;
   for (const auto &f : files) {
@@ -388,7 +384,7 @@ std::map<std::string, std::string> readInputs(const Request &r) {
     evidence["evidence_kind"] =
         "externally pinned complete pristine family manifest";
   } else
-    evidence = original->record();
+    evidence = system.record();
   json::Object inputs, origins, normalized;
   for (const auto &[key, m] : machos) {
     if (pinned.count(key))
@@ -426,9 +422,7 @@ std::map<std::string, std::string> readInputs(const Request &r) {
       {"scope", "input identity and provenance only; all producer/certifier "
                 "gates still required"},
       {"provider_profile", profile}};
-  auto serialize = [](json::Value v) {
-    return llvm::formatv("{0:2}\n", std::move(v)).str();
-  };
+  auto serialize = [](const json::Value &v) { return dumpJson(v, 2); };
   for (const auto &f : files)
     f->verify();
   return {{"capture-manifest.json", serialize(family.record(r.build))},

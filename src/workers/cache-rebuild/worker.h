@@ -81,9 +81,9 @@ public:
   ~Step();
 };
 
-// Runs BODY and turns what it throws into the worker's stop: a refusal becomes "input-differs" with its reason
-// and detail ("stopped" becomes the stop "stopped"), a failed write "cannot-write" or "no-space", anything else
-// "fault". Returns the exit code.
+// Runs BODY and turns what it throws into the worker's stop: a refusal or intake stop becomes "input-differs"
+// ("stopped" becomes the stop "stopped"), a missing path "input-differs" ("source-path"), a failed write
+// "cannot-write" or "no-space", anything else "worker-failed". Returns the exit code.
 int guarded(const std::function<int()> &body);
 
 } // namespace worker

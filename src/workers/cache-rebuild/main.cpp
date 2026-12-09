@@ -5,6 +5,7 @@
 #include "intake.h"
 #include "programs/phases.h"
 #include "sidecars/write.h"
+#include "worker.h"
 #include <cerrno>
 #include <cinttypes>
 #include <cstdio>
@@ -99,6 +100,7 @@ fs::path executable() {
   return fs::canonical(result.data());
 }
 int runOperation(bool session) {
+  return worker::guarded([&]() -> int {
   std::string operation = hao_req_string_or("operation", "read-cache");
   if (const auto *op = cache::findOperation(operation))
     return op->run();
@@ -179,58 +181,44 @@ int runOperation(bool session) {
   r.threads = threads;
   hao_plan(&phase, 1);
   hao_phase(phase.id);
-  try {
-    r.executable = executable();
-    Outputs out;
-    if (copy) {
-      FamilyCopies copies;
-      copies.copy(family);
-      auto result = out.finish();
-      if (result == HAO_EXIT_OK)
-        copies.accept();
-      return result;
-    }
-    std::map<std::string, std::string> documents;
-    if (headerRows)
-      documents = objcHeaders(rows);
-    else if (tableCheck)
-      documents = checkObjCTable(fixture, table);
-    else if (pools)
-      documents = canonicalNames(allocation, missing, methods, poolRoot);
-    else if (package)
-      documents = packageObjC(tables, headers, names, provider, allocation,
-                              r.executable);
-    else if (recipes)
-      documents = preserveRecipes(recipe);
-    else if (atlas)
-      documents = renderAtlas(model);
-    else if (map)
-      documents = renderMap(model);
-    else if (verify)
-      documents = inspectFamily(family, r.threads);
-    else if (lookup)
-      documents = lookup->run(capture, captureSha);
-    else if (audit)
-      documents = auditSources(capture, captureSha);
-    else
-      documents = readInputs(r);
-    out.write(documents);
-    hao_count(lookup ? "files" : "manifests", documents.size());
-    return out.finish();
-  } catch (const Stop &e) {
-    if (std::string(e.reason) == "stopped")
-      return hao_stop("stopped", nullptr);
-    return hao_stop("input-differs", "reason", e.reason, "path", e.path.c_str(),
-                    nullptr);
-  } catch (const fs::filesystem_error &e) {
-    return hao_stop("input-differs", "reason", "source-path", "path",
-                    e.path1().c_str(), nullptr);
-  } catch (const std::system_error &e) {
-    return hao_stop_io(hao_out(), e.code().value());
-  } catch (const std::exception &e) {
-    std::fprintf(stderr, "cache-rebuild: %s\n", e.what());
-    return hao_stop("worker-failed", "worker", "cache-rebuild", nullptr);
+  r.executable = executable();
+  Outputs out;
+  if (copy) {
+    FamilyCopies copies;
+    copies.copy(family);
+    auto result = out.finish();
+    if (result == HAO_EXIT_OK)
+      copies.accept();
+    return result;
   }
+  std::map<std::string, std::string> documents;
+  if (headerRows)
+    documents = objcHeaders(rows);
+  else if (tableCheck)
+    documents = checkObjCTable(fixture, table);
+  else if (pools)
+    documents = canonicalNames(allocation, missing, methods, poolRoot);
+  else if (package)
+    documents = packageObjC(tables, headers, names, provider, allocation,
+                            r.executable);
+  else if (recipes)
+    documents = preserveRecipes(recipe);
+  else if (atlas)
+    documents = renderAtlas(model);
+  else if (map)
+    documents = renderMap(model);
+  else if (verify)
+    documents = inspectFamily(family, r.threads);
+  else if (lookup)
+    documents = lookup->run(capture, captureSha);
+  else if (audit)
+    documents = auditSources(capture, captureSha);
+  else
+    documents = readInputs(r);
+  out.write(documents);
+  hao_count(lookup ? "files" : "manifests", documents.size());
+  return out.finish();
+  });
 }
 
 int runSession() {

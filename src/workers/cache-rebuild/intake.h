@@ -25,6 +25,8 @@ void running();
 bool within(const fs::path &path, const fs::path &root);
 fs::path rooted(const fs::path &root, const std::string &virtualPath);
 std::string digest(llvm::ArrayRef<uint8_t> bytes);
+std::string dumpJson(const json::Value &value, unsigned indent = 0,
+                     bool newline = true);
 json::Value parseJson(llvm::StringRef bytes, const fs::path &path);
 const json::Object &object(const json::Value &value, const fs::path &path);
 std::string field(const json::Object &value, llvm::StringRef key,

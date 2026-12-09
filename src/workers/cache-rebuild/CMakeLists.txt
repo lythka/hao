@@ -17,7 +17,6 @@ target_link_libraries(cache-rebuild PRIVATE cache-core)
 target_compile_features(cache-rebuild PRIVATE cxx_std_17)
 target_include_directories(cache-rebuild PRIVATE "${HAO_WORKER_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/dyld-format" ${LLVM_INCLUDE_DIRS})
 target_compile_definitions(cache-rebuild PRIVATE ${LLVM_DEFINITIONS})
-target_compile_options(cache-rebuild PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>")
 llvm_map_components_to_libnames(libs support)
 target_link_libraries(cache-rebuild PRIVATE ${libs} "-lAppleArchive" "-lz" "-framework CoreFoundation")
 add_custom_command(TARGET cache-rebuild POST_BUILD

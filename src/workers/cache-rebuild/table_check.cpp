@@ -1,5 +1,4 @@
 #include "intake.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <algorithm>
 #include <string_view>
 #include <unordered_set>
@@ -167,6 +166,6 @@ std::map<std::string, std::string> checkObjCTable(const fs::path &fixture,
                       {"names", int64_t(count)},
                       {"values", int64_t(objects)}};
   return {{"table-check.json",
-           llvm::formatv("{0:2}\n", json::Value(std::move(result))).str()}};
+           dumpJson(json::Value(std::move(result)), 2)}};
 }
 } // namespace intake

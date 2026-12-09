@@ -1,7 +1,6 @@
 #include "inventory.h"
 #include "hao_worker.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <cstring>
 #include <map>
 #include <set>
@@ -150,6 +149,6 @@ programInventory(const fs::path &source, const std::string &expected) {
   auto inventory = programInventoryOf(pool, trie);
   hao_total(int64_t(inventory.getObject("rows")->size()));
   hao_add(int64_t(inventory.getObject("rows")->size()));
-  return {{"inventory.json", llvm::formatv("{0}\n", json::Value(std::move(inventory))).str()}};
+  return {{"inventory.json", dumpJson(json::Value(std::move(inventory)))}};
 }
 } // namespace intake

@@ -1,7 +1,6 @@
 #include "../intake.h"
 #include "hao_worker.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <map>
 #include <set>
 
@@ -51,6 +50,6 @@ std::map<std::string, std::string> inspectFamily(const fs::path &root, unsigned 
   }
   hao_count("files", opened.size());
   json::Value report(json::Object{{"cache_uuid", uuid}, {"files", std::move(hashes)}});
-  return {{"family.json", llvm::formatv("{0:2}\n", report).str()}};
+  return {{"family.json", dumpJson(report, 2)}};
 }
 }

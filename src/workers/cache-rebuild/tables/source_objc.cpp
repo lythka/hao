@@ -5,7 +5,6 @@
 #include "intake.h"
 #include "worker.h"
 #include "source_swift.h"
-#include "llvm/Support/FormatVariadic.h"
 #include <algorithm>
 #include <numeric>
 #include <unordered_set>
@@ -276,7 +275,7 @@ int run() {
       result["swift"] = tables::swiftOwners(family, out);
     family.unchanged();
     out.add("source-objc.json",
-            llvm::formatv("{0:2}\n", Value(std::move(result))).str());
+            intake::dumpJson(Value(std::move(result)), 2));
     out.publish();
     return out.accept();
   });

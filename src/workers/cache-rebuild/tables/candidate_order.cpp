@@ -4,7 +4,6 @@
 #include "hao_worker.h"
 #include "intake.h"
 #include "worker.h"
-#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/JSON.h"
 #include <algorithm>
 #include <tuple>
@@ -81,7 +80,7 @@ int run() {
                   {"images", std::move(imageMap)}};
     worker::Outputs output;
     output.add("objc-image-order.json",
-               llvm::formatv("{0:2}\n", Value(std::move(result))).str());
+               intake::dumpJson(Value(std::move(result)), 2));
     output.publish();
     hao_count("images", order.size());
     return output.accept();
