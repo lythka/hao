@@ -562,7 +562,7 @@ func TestRenderedKitInstallsCheckedCollections(t *testing.T) {
 	}
 	defer func() { nativeHooks["golden-gate-userspace"] = step }()
 	must(t, began(t, b))
-	if step == nil || !slices.Equal(reached, []string{"/staged/userspace"}) {
+	if step == nil || nativeHooks["golden-gate-shared-cache-install"] == nil || !slices.Equal(reached, []string{"/staged/userspace"}) {
 		t.Fatalf("the kit's userspace step was not this program's: %v", reached)
 	}
 	if read(t, c.Work, "kc/BootKernelExtensions.kc") != "checked boot" || read(t, c.Work, "mnt/preboot/DATA-UUID/boot/System/Library/KernelCollections/BootKernelExtensions.kc") != "checked boot" {

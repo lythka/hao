@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/programs"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
@@ -100,5 +101,12 @@ func CacheManifest(ctx context.Context, dir *os.Root, spec []byte) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]any{"format": 1, "recipe": "golden-gate-shared-cache-install", "pack": "base", "files": files, "dirs": map[string]any{}})
+	list := pyjson.New()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		e := files[name]
+		list.Set(name, pyjson.New().Set("sha256", e.SHA256).Set("mode", e.Mode).Set("owner", e.Owner).Set("flags", e.Flags))
+	}
+	// as rebuild.py writes its record: keys in order, two spaces, a last line end
+	record := pyjson.New().Set("format", 1).Set("recipe", "golden-gate-shared-cache-install").Set("pack", "base").Set("files", list).Set("dirs", pyjson.New())
+	return append(pyjson.Dumps(record, 2, true), '\n'), nil
 }

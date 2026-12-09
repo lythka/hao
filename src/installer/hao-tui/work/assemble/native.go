@@ -21,6 +21,7 @@ var nativeHooks = map[string]func(a *assembler, ctx context.Context, rep *work.R
 	"golden-gate-userspace":             (*assembler).buildCryptexes,
 	"hao-runtime-fold-catalog":          (*assembler).embedRuntime,
 	"golden-gate-control-center-guards": (*assembler).guardControlCenter,
+	"golden-gate-shared-cache-install":  (*assembler).rebuildCache,
 	"golden-gate-native-identities":     (*assembler).listNativeIdentities,
 }
 
@@ -209,5 +210,31 @@ func (a *assembler) buildCryptexes(ctx context.Context, rep *work.Report, it ite
 	step := cryptex.Userspace{Tools: a.stepTools(env), System: a.mounts["system"], Preboot: a.mounts["preboot"], PrebootRoot: pre,
 		PrebootDevice: env["PBU"], Group: a.group, Recipe: filepath.Dir(it.script), DriverKit: env["TAHOE_DRIVERKIT_ARTIFACT"],
 		DonorTool: env["TAHOE_DONOR_TOOL"], Store: env["GOLDEN_CRYPTEX_CACHE"], Target: target}
+	return step.Apply(ctx, rep)
+}
+
+// rebuildCache is golden-gate-shared-cache-install's step in the phase of its turn: the rebuilt shared-cache family
+// built or reused in a workspace on Data, then folded into the OS cryptex. The rebuild itself is the release's
+// builder, started with the kit's Python.
+func (a *assembler) rebuildCache(ctx context.Context, rep *work.Report, it item) error {
+	env := a.hookEnvironment(it)
+	target, err := stepTarget(env)
+	if err != nil {
+		return err
+	}
+	if err := a.refreshMount(ctx, "preboot"); err != nil {
+		return err
+	}
+	pre, err := a.root(ctx, "preboot")
+	if err != nil {
+		return err
+	}
+	if err := a.refreshMount(ctx, "data"); err != nil {
+		return err
+	}
+	step := cryptex.Rebuild{Tools: a.stepTools(env), Phase: env["HAO_CACHE_PHASE"], System: a.mounts["system"],
+		Preboot: a.mounts["preboot"], PrebootRoot: pre, PrebootDevice: env["PBU"], Data: a.mounts["data"], DataDevice: env["DATU"],
+		SystemDevice: env["SYSU"], Group: a.group, Recipe: filepath.Dir(it.script), FamilyStore: env["HAO_CACHE_FAMILY_STORE"], Target: target,
+		Start: func(ctx context.Context, argv ...string) error { return a.kit(ctx, env, argv...) }}
 	return step.Apply(ctx, rep)
 }
