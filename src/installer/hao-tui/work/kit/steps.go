@@ -42,7 +42,7 @@ func (m *maker) steps() error {
 		}
 		if script := filepath.Join(base, "make.sh"); exists(script) {
 			out := filepath.Join(dst, "build")
-			if err := m.command("/bin/sh", script, out); err != nil {
+			if err := m.buildInputs(s.Name, script, out); err != nil {
 				return err
 			}
 			m.builds[s.Name] = out
