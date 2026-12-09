@@ -166,7 +166,7 @@ func repairDifferences(patches []kernelPatch, config []byte, capture *pyjson.Obj
 			}
 			continue
 		}
-		if !sameJSON(a, b) || capture.Has(key) != recordedCapture.Has(key) {
+		if !pyjson.Equal(a, b) || capture.Has(key) != recordedCapture.Has(key) {
 			bad = append(bad, fmt.Sprintf("capture: %s: computed %s, recorded %s", key, pyjson.Dumps(a, -1, false), pyjson.Dumps(b, -1, false)))
 		}
 	}
@@ -180,7 +180,7 @@ func bindingDifferences(patches []kernelPatch, table *pyjson.Object, kc *collect
 	for i := 0; i < len(patches) && i < len(sites); i++ {
 		p := patches[i]
 		computed := patchSite{p.comment, "kernel", bytes.Index(kc.data, p.find), len(p.find), p.find, p.replace}.json()
-		if !sameJSON(computed, sites[i]) {
+		if !pyjson.Equal(computed, sites[i]) {
 			recorded, _ := sites[i].(*pyjson.Object)
 			bad = append(bad, fmt.Sprintf("binding patch site: %s: computed %s, recorded %s", recorded.Str("comment"),
 				pyjson.Dumps(computed, -1, false), pyjson.Dumps(sites[i], -1, false)))

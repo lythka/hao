@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strconv"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
@@ -105,52 +104,6 @@ func orNull(s string) any {
 		return nil
 	}
 	return s
-}
-
-// same is Python's == of two JSON values: an object's key order does not count, and 1 equals 1.0.
-func same(a, b any) bool {
-	if n, ok := a.(int); ok {
-		a = json.Number(strconv.Itoa(n))
-	}
-	if n, ok := b.(int); ok {
-		b = json.Number(strconv.Itoa(n))
-	}
-	switch a := a.(type) {
-	case *pyjson.Object:
-		b, ok := b.(*pyjson.Object)
-		if !ok || a.Len() != b.Len() {
-			return false
-		}
-		for k, v := range a.All() {
-			if !b.Has(k) || !same(v, b.Get(k)) {
-				return false
-			}
-		}
-		return true
-	case []any:
-		b, ok := b.([]any)
-		if !ok || len(a) != len(b) {
-			return false
-		}
-		for i := range a {
-			if !same(a[i], b[i]) {
-				return false
-			}
-		}
-		return true
-	case json.Number:
-		b, ok := b.(json.Number)
-		if !ok {
-			return false
-		}
-		if a == b {
-			return true
-		}
-		x, e1 := a.Float64()
-		y, e2 := b.Float64()
-		return e1 == nil && e2 == nil && x == y
-	}
-	return a == b
 }
 
 // obj makes an object from keys and values in turn.

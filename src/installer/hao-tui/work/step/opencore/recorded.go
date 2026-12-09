@@ -227,7 +227,7 @@ func normalizedPrelink(data []byte, expected any) (*patch.PlistDict, error) {
 		sum := sha256.Sum256([]byte(normalized))
 		entry.Set("kOSBundleDextUniqueIdentifier", sum[:])
 	}
-	if expected != nil && !sameJSON(paths, expected) {
+	if expected != nil && !pyjson.Equal(paths, expected) {
 		return nil, errors.New("Codeless bundle path set differs from profile")
 	}
 	return info, nil
@@ -539,7 +539,7 @@ func (r Recorded) Bind() (record []byte, err error) {
 	if repair == nil || repair.Obj("capture") == nil {
 		return nil, errors.New("Repair artifact record has no capture")
 	}
-	if !sameJSON(repair.Get("capture"), profile.Get("reference_capture")) {
+	if !pyjson.Equal(repair.Get("capture"), profile.Get("reference_capture")) {
 		return nil, errors.New("Repair capture differs from reference profile")
 	}
 	data := r.Collection
@@ -556,7 +556,7 @@ func (r Recorded) Bind() (record []byte, err error) {
 		if len(changed) > 0 && changed[len(changed)-1] == k {
 			continue
 		}
-		if !actual.Has(k) || !recorded.Has(k) || !sameJSON(actual.Get(k), recorded.Get(k)) {
+		if !actual.Has(k) || !recorded.Has(k) || !pyjson.Equal(actual.Get(k), recorded.Get(k)) {
 			changed = append(changed, k)
 		}
 	}
@@ -583,7 +583,7 @@ func (r Recorded) Bind() (record []byte, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if !sameJSON(enclosing, profile.Get("enclosing")) {
+		if !pyjson.Equal(enclosing, profile.Get("enclosing")) {
 			return nil, errors.New("Enclosing KC differs outside UUID/prelink metadata")
 		}
 	}
@@ -659,7 +659,7 @@ func (r Recorded) Bind() (record []byte, err error) {
 	for _, s := range sites {
 		siteList = append(siteList, s.json())
 	}
-	if !sameJSON(siteList, profile.Get("patches")) {
+	if !pyjson.Equal(siteList, profile.Get("patches")) {
 		return nil, errors.New("Kernel repair patch sites differ from reference")
 	}
 	for _, item := range profile.List("contexts") {

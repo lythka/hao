@@ -429,7 +429,7 @@ func (t *Tree) Fit(r *Target) (*Target, error) {
 	}
 	for _, name := range names {
 		prof := overlays[name]
-		if !slices.Equal(strs(get(prof, "patchset_order")), order) || !same(get(prof, "patches"), get(r.OCLP, "patches")) {
+		if !slices.Equal(strs(get(prof, "patchset_order")), order) || !pyjson.Equal(get(prof, "patches"), get(r.OCLP, "patches")) {
 			continue
 		}
 		o := pyjson.Clone(r.OCLP).(*pyjson.Object)

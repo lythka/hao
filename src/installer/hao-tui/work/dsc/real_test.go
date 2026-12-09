@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // realCache is Tahoe's shared cache: HAO_DSC_TOP is a hao tree that has the input row tahoe_os_cache_x86_64h in place.
@@ -260,14 +261,11 @@ print(json.dumps(check.check(sys.argv[2], json.load(open(sys.argv[3]))), indent=
 		took := time.Since(start)
 		start = time.Now()
 		theirs, pyErr := exec.Command(python, "-I", "-c", code, filepath.Join(top, "src/host-tools/cache-dylib"), file, report).Output()
-		raw, _ := marshal(got)
-		var ours bytes.Buffer
-		json.Indent(&ours, raw, "", " ")
-		ours.WriteByte('\n')
+		ours := append(pyjson.Dumps(got, 1, false), '\n')
 		// check.py ends with status 1 when it found faults; its record is the same either way
 		var status *exec.ExitError
-		if (pyErr != nil && !errors.As(pyErr, &status)) || string(ASCII(ours.Bytes())) != string(theirs) {
-			t.Errorf("%s: the records differ (%v):\n%s", image, pyErr, lineDifference(string(ASCII(ours.Bytes())), string(theirs)))
+		if (pyErr != nil && !errors.As(pyErr, &status)) || string(ours) != string(theirs) {
+			t.Errorf("%s: the records differ (%v):\n%s", image, pyErr, lineDifference(string(ours), string(theirs)))
 			continue
 		}
 		checked++

@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // What the kernel repairs read of a kernel collection: its load commands, its fileset members and their segments. A
@@ -166,52 +164,6 @@ func parseAddress(v any) (uint64, error) {
 		return 0, fmt.Errorf("%q is not an address or offset", s)
 	}
 	return n, nil
-}
-
-// sameJSON compares two JSON values as Python compares what it read: objects without regard to the order of their
-// keys, whole numbers exactly (an address past 2^53 is never rounded), other numbers by value.
-func sameJSON(a, b any) bool {
-	switch x := a.(type) {
-	case *pyjson.Object:
-		y, ok := b.(*pyjson.Object)
-		if !ok || x == nil || y == nil {
-			return ok && x == nil && y == nil
-		}
-		keys := x.Keys()
-		if len(keys) != len(y.Keys()) {
-			return false
-		}
-		for _, k := range keys {
-			if !y.Has(k) || !sameJSON(x.Get(k), y.Get(k)) {
-				return false
-			}
-		}
-		return true
-	case []any:
-		y, ok := b.([]any)
-		if !ok || len(x) != len(y) {
-			return false
-		}
-		for i := range x {
-			if !sameJSON(x[i], y[i]) {
-				return false
-			}
-		}
-		return true
-	case json.Number:
-		y, ok := b.(json.Number)
-		if !ok {
-			return false
-		}
-		whole := func(n json.Number) bool { return !strings.ContainsAny(string(n), ".eE") }
-		if whole(x) && whole(y) {
-			return strings.TrimPrefix(string(x), "+") == strings.TrimPrefix(string(y), "+")
-		}
-		f, err1 := x.Float64()
-		g, err2 := y.Float64()
-		return err1 == nil && err2 == nil && f == g
-	}
-	return a == b
 }
 
 // comparePaths orders two relative paths as Python orders Path objects: name by name, not as whole text.

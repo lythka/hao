@@ -355,10 +355,10 @@ func TestBindingEqualsPythonsOnTheSyntheticCase(t *testing.T) {
 
 func TestSmallRules(t *testing.T) {
 	big := func(s string) any { v, _ := pyjson.Decode([]byte(s)); return v }
-	if sameJSON(big("18446743523953737728"), big("18446743523953737729")) {
+	if pyjson.Equal(big("18446743523953737728"), big("18446743523953737729")) {
 		t.Error("two addresses one apart are the same number")
 	}
-	if !sameJSON(big(`{"a": 1, "b": [2]}`), big(`{"b": [2], "a": 1}`)) || sameJSON(big(`{"a": 1}`), big(`{"a": 1, "b": null}`)) {
+	if !pyjson.Equal(big(`{"a": 1, "b": [2]}`), big(`{"b": [2], "a": 1}`)) || pyjson.Equal(big(`{"a": 1}`), big(`{"a": 1, "b": null}`)) {
 		t.Error("objects are not compared as Python compares them")
 	}
 	if comparePaths("a.b/x", "a/x") <= 0 || comparePaths("EFI/OC/Kexts/x", "EFI/OC/config.plist") >= 0 {

@@ -1,89 +1,59 @@
 package dsc
 
 import (
-	"bytes"
-	"encoding/json"
 	"sort"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Stats counts what a cut did. The keys keep the order in which they first came up, as the Python tool's record has
 // them.
 type Stats struct {
-	keys   []string
-	values map[string]any
+	obj *pyjson.Object
 }
 
 func (s *Stats) set(key string, v any) {
-	if s.values == nil {
-		s.values = map[string]any{}
+	if s.obj == nil {
+		s.obj = pyjson.New()
 	}
-	if _, ok := s.values[key]; !ok {
-		s.keys = append(s.keys, key)
-	}
-	s.values[key] = v
+	s.obj.Set(key, v)
 }
 
 func (s *Stats) note(key string, n int) {
-	have, _ := s.values[key].(int)
+	have, _ := s.obj.Get(key).(int)
 	s.set(key, have+n)
 }
 
 // Get is the value of KEY: an int, a string, or a list or map of them.
 func (s *Stats) Get(key string) (any, bool) {
-	v, ok := s.values[key]
-	return v, ok
+	if s == nil {
+		return nil, false
+	}
+	return s.obj.Get(key), s.obj.Has(key)
 }
 
 // Int is the count KEY, 0 when there is none.
 func (s *Stats) Int(key string) int {
-	n, _ := s.values[key].(int)
+	if s == nil {
+		return 0
+	}
+	n, _ := s.obj.Get(key).(int)
 	return n
 }
 
 // Keys are the keys in the order they came up.
-func (s *Stats) Keys() []string { return append([]string(nil), s.keys...) }
+func (s *Stats) Keys() []string {
+	if s == nil {
+		return nil
+	}
+	return s.obj.Keys()
+}
 
 func (s *Stats) MarshalJSON() ([]byte, error) {
-	var b bytes.Buffer
-	b.WriteByte('{')
-	for i, k := range s.keys {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		key, err := marshal(k)
-		if err != nil {
-			return nil, err
-		}
-		value, err := marshal(s.values[k])
-		if err != nil {
-			return nil, err
-		}
-		b.Write(key)
-		b.WriteByte(':')
-		b.Write(value)
+	if s == nil || s.obj == nil {
+		return []byte("{}"), nil
 	}
-	b.WriteByte('}')
-	return b.Bytes(), nil
-}
-
-// ordered is a map written in the order of its keys as they were added.
-type ordered struct {
-	keys   []string
-	values map[string]any
-}
-
-func (o ordered) MarshalJSON() ([]byte, error) {
-	return (&Stats{o.keys, o.values}).MarshalJSON()
-}
-
-func marshal(v any) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+	return s.obj.MarshalJSON()
 }
 
 // Dependency is a library the cut one loads.
@@ -138,36 +108,5 @@ func (x *cut) report(sum string) *Report {
 // JSON is the record as Python's json.dumps(record, indent=INDENT) writes it, with a line end: keys in the record's
 // order, everything outside ASCII escaped.
 func (r *Report) JSON(indent int) ([]byte, error) {
-	raw, err := marshal(r)
-	if err != nil {
-		return nil, err
-	}
-	var b bytes.Buffer
-	if err := json.Indent(&b, raw, "", "          "[:indent]); err != nil {
-		return nil, err
-	}
-	b.WriteByte('\n')
-	return ASCII(b.Bytes()), nil
-}
-
-// ASCII writes JSON text the way Python does by default: every character outside ASCII as \uXXXX.
-func ASCII(text []byte) []byte {
-	var out bytes.Buffer
-	for _, r := range string(text) {
-		switch {
-		case r < 0x80:
-			out.WriteByte(byte(r))
-		case r > 0xffff:
-			r -= 0x10000
-			out.WriteString(escape(0xd800+(r>>10)) + escape(0xdc00+(r&0x3ff)))
-		default:
-			out.WriteString(escape(r))
-		}
-	}
-	return out.Bytes()
-}
-
-func escape(r rune) string {
-	const hex = "0123456789abcdef"
-	return string([]byte{'\\', 'u', hex[r>>12&15], hex[r>>8&15], hex[r>>4&15], hex[r&15]})
+	return append(pyjson.Dumps(r, indent, false), '\n'), nil
 }

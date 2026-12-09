@@ -14,6 +14,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The tree these tests read is the one this package is in.
@@ -260,9 +261,9 @@ func TestTheProvenMacNeverChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Support != Composed || len(c.Deferred) != 0 || !same(get(c.OCLP, "patchset_order"), get(r.OCLP, "patchset_order")) ||
-		!same(get(c.OCLP, "patches"), get(r.OCLP, "patches")) || !same(get(c.Doc, "board_id"), get(r.Doc, "board_id")) ||
-		!same(get(get(c.Doc, "efi_build"), "settings"), get(get(r.Doc, "efi_build"), "settings")) || !slices.Equal(c.Packs, r.Packs) {
+	if c.Support != Composed || len(c.Deferred) != 0 || !pyjson.Equal(get(c.OCLP, "patchset_order"), get(r.OCLP, "patchset_order")) ||
+		!pyjson.Equal(get(c.OCLP, "patches"), get(r.OCLP, "patches")) || !pyjson.Equal(get(c.Doc, "board_id"), get(r.Doc, "board_id")) ||
+		!pyjson.Equal(get(get(c.Doc, "efi_build"), "settings"), get(get(r.Doc, "efi_build"), "settings")) || !slices.Equal(c.Packs, r.Packs) {
 		t.Errorf("the composed view of the proven Mac differs from its reviewed target: %s, left out %q, packs %q", c.Support, c.Deferred, c.Packs)
 	}
 	f, err := tree.Fit(c)

@@ -1,6 +1,7 @@
 package pyjson
 
 import (
+	"encoding/json"
 	"os/exec"
 	"testing"
 )
@@ -92,5 +93,23 @@ func TestDumpsSortedAndDEL(t *testing.T) {
 	want = "{\n \"b\": [\n  1,\n  2.5,\n  true,\n  null,\n  \"\\u00e9\\n\\\"\\\\\\u007f\\ud83d\\ude00\"\n ],\n \"a\": {},\n \"c\": []\n}"
 	if got := string(Dumps(v, 1, false)); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestEqualNumbersAndMarshalJSON(t *testing.T) {
+	dec := func(s string) any { v, _ := Decode([]byte(s)); return v }
+	if Equal(dec("18446743523953737728"), dec("18446743523953737729")) {
+		t.Error("whole numbers past 2^53 were rounded together")
+	}
+	if !Equal(dec("1"), dec("1.0")) || !Equal(1, dec("1")) || !Equal(uint64(18446743523953737729), dec("18446743523953737729")) {
+		t.Error("equal numbers did not compare equal")
+	}
+	if !Equal(dec(`{"a": 1, "b": [2]}`), dec(`{"b": [2], "a": 1}`)) || Equal(dec(`{"a": 1}`), dec(`{"a": 1, "b": null}`)) {
+		t.Error("object equality failed")
+	}
+	o := New().Set("z", uint64(18446743523953737729)).Set("a", 1)
+	raw, err := json.Marshal(o)
+	if err != nil || string(raw) != `{"z":18446743523953737729,"a":1}` {
+		t.Errorf("MarshalJSON = %q, %v", raw, err)
 	}
 }

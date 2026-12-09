@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"sort"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // write lays the segments out as a file and gives it the load commands and the linkedit data of a library that was
@@ -299,13 +301,9 @@ func (x *cut) write() ([]byte, error) {
 	x.stats.set("rebases", len(rebases))
 	x.stats.set("binds", len(bound))
 	x.stats.set("exports", len(exports))
-	sizes := ordered{values: map[string]any{}}
+	sizes := pyjson.New()
 	for _, s := range append(append([]*segment{}, segments...), link) {
-		k := fmt.Sprintf("%s@%#x", s.name(), s.Addr)
-		if _, ok := sizes.values[k]; !ok {
-			sizes.keys = append(sizes.keys, k)
-		}
-		sizes.values[k] = s.Memsz
+		sizes.Set(fmt.Sprintf("%s@%#x", s.name(), s.Addr), s.Memsz)
 	}
 	x.stats.set("segments", sizes)
 	return blob.Bytes(), nil

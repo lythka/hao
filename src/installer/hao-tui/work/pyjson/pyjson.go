@@ -13,6 +13,7 @@ import (
 	"iter"
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,6 +93,11 @@ func (o *Object) Len() int {
 		return 0
 	}
 	return len(o.keys)
+}
+
+// MarshalJSON writes O in its key order.
+func (o *Object) MarshalJSON() ([]byte, error) {
+	return Dumps(o, -1, false), nil
 }
 
 // All gives the keys of O in their order, each with its value.
@@ -217,6 +223,8 @@ func dump(b *bytes.Buffer, v any, indent int, sorted bool, depth int) {
 		b.WriteString(strconv.Itoa(t))
 	case int64:
 		b.WriteString(strconv.FormatInt(t, 10))
+	case uint64:
+		b.WriteString(strconv.FormatUint(t, 10))
 	case float64:
 		s := Repr(t)
 		b.WriteString(cmp.Or(nonFinite[s], s))
@@ -342,8 +350,10 @@ func Repr(f float64) string {
 	return s
 }
 
-// Equal compares two decoded values as Python compares them: objects without regard to order, numbers by value.
+// Equal compares two JSON values as Python compares them: objects without regard to key order, whole numbers exactly
+// (addresses past 2^53 are never rounded), and other numbers by value.
 func Equal(a, b any) bool {
+	a, b = normalizeNumber(a), normalizeNumber(b)
 	switch x := a.(type) {
 	case *Object:
 		y, ok := b.(*Object)
@@ -379,9 +389,30 @@ func Equal(a, b any) bool {
 		if x == y {
 			return true
 		}
+		whole := func(n json.Number) bool { return !strings.ContainsAny(string(n), ".eE") }
+		if whole(x) && whole(y) {
+			ix, ok1 := new(big.Int).SetString(string(x), 10)
+			iy, ok2 := new(big.Int).SetString(string(y), 10)
+			if ok1 && ok2 {
+				return ix.Cmp(iy) == 0
+			}
+			return strings.TrimPrefix(string(x), "+") == strings.TrimPrefix(string(y), "+")
+		}
 		f, err1 := x.Float64()
 		g, err2 := y.Float64()
 		return err1 == nil && err2 == nil && f == g
 	}
 	return a == b
+}
+
+func normalizeNumber(v any) any {
+	switch n := v.(type) {
+	case int:
+		return json.Number(strconv.Itoa(n))
+	case int64:
+		return json.Number(strconv.FormatInt(n, 10))
+	case uint64:
+		return json.Number(strconv.FormatUint(n, 10))
+	}
+	return v
 }
