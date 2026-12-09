@@ -185,9 +185,16 @@ void readProviders(Preparation &p, unsigned threads, worker::Outputs &outputs) {
 
 // The plan and what follows from it, with their documents.
 void planProviders(Preparation &p, bool transfer, worker::Outputs &outputs) {
-  outputs.add("import-closure.json", json::dump(importClosure(*p.family, p.providers)) + "\n");
+  {
+    worker::Step step("import-closure");
+    outputs.add("import-closure.json", json::dump(importClosure(*p.family, p.providers)) + "\n");
+  }
   worker::running();
-  p.plan = producerPlan(*p.family, p.providers);
+  {
+    worker::Step step("plan");
+    p.plan = producerPlan(*p.family, p.providers);
+  }
+  worker::Step documents("plan-document-and-transfer");
   PlanInputs inputs{p.intake + "/provider-inputs.json", p.intakePins.at("provider-inputs.json").at("sha256").str(),
                     json::Value(p.normalizations), json::Value(p.verified)};
   json::Value document = planDocument(p.plan, inputs);
@@ -224,11 +231,17 @@ namespace prepare {
 void prepareProducer(Preparation &p, const Request &request, worker::Outputs &outputs) {
   unsigned threads = request.threads;
   readIntake(p, request);
-  verifySources(p, threads);
+  {
+    worker::Step step("verify-sources");
+    verifySources(p, threads);
+  }
   checkOrigins(p);
   // The audit counts the cache's files; the providers count twice, read and planned.
   hao_total(static_cast<int64_t>(2 * p.selected().size() + (request.baselines ? p.capture.at("cache_files").u64() : 0)));
-  readProviders(p, threads, outputs);
+  {
+    worker::Step step("read-providers");
+    readProviders(p, threads, outputs);
+  }
   p.family = std::make_unique<Family>(p.capture.at("main").str(),
                                       Contract{static_cast<uint32_t>(p.capture.at("images").u64()),
                                                static_cast<uint32_t>(p.capture.at("cache_files").u64() - 1)});
@@ -236,14 +249,18 @@ void prepareProducer(Preparation &p, const Request &request, worker::Outputs &ou
   worker::running();
   // Three jobs that share nothing but the read-only family: the plan, the source baselines, the source audit.
   parallel(request.baselines ? 3 : 1, threads, [&](size_t job) {
-    if (job == 0)
+    if (job == 0) {
       planProviders(p, request.baselines, outputs);
-    else if (job == 1)
+    } else if (job == 1) {
+      worker::Step step("source-baselines");
       sourceMetadata(*p.family, outputs, p.named, std::max(1u, threads - 1));
-    else
+    } else {
+      worker::Step step("source-audit");
       auditSource(p, outputs);
+    }
   });
   p.family->unchanged();
+  worker::Step step("verify-sources-again");
   p.sources.again(threads);
 }
 

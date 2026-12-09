@@ -3,6 +3,7 @@
 #include "hao_worker.h"
 #include <algorithm>
 #include <cerrno>
+#include <ctime>
 #include <cstdio>
 #include <fcntl.h>
 #include <poll.h>
@@ -146,6 +147,10 @@ int Outputs::accept() {
   accepted = hao_done() == HAO_EXIT_OK && !hao_stopping();
   return accepted ? HAO_EXIT_OK : HAO_EXIT_STOP;
 }
+
+static uint64_t nanoseconds() { return clock_gettime_nsec_np(CLOCK_MONOTONIC); }
+Step::Step(const char *n) : name(n), started(nanoseconds()) {}
+Step::~Step() { hao_log(HAO_INFO, "step %s %.2f s", name, static_cast<double>(nanoseconds() - started) / 1e9); }
 
 int guarded(const std::function<int()> &body) {
   try {

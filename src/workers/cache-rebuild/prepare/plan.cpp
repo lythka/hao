@@ -1,4 +1,5 @@
 #include "plan.h"
+#include "../worker.h"
 #include "../core/files.h"
 #include "../core/sign.h"
 #include <algorithm>
@@ -458,7 +459,10 @@ std::vector<Fixup> movedFixups(const Provider &image, const Geometry &geometry, 
 // above what the ones before it took.
 void layOut(Plan &plan) {
   const CacheFile &main = plan.family->main();
-  plan.identifier = inspectSignature(main.bytes(), true).identifier;
+  {
+    worker::Step step("main-signature-pages");
+    plan.identifier = inspectSignature(main.bytes(), true).identifier;
+  }
   for (auto &planned : plan.providers) {
     const Provider &image = *planned.input->image;
     planned.geometry = fileGeometry(image, plan.identifier, plan.finalPaths, main.headerSize);

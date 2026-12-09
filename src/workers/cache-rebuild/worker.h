@@ -53,6 +53,16 @@ public:
   int accept();
 };
 
+// Says in the log how long a named step took, when it goes out of scope: {"log":"step verify-sources 1.84 s"}.
+class Step {
+  const char *name;
+  uint64_t started;
+
+public:
+  explicit Step(const char *name);
+  ~Step();
+};
+
 // Runs BODY and turns what it throws into the worker's stop: a refusal becomes "input-differs" with its reason
 // and detail ("stopped" becomes the stop "stopped"), a failed write "cannot-write" or "no-space", anything else
 // "fault". Returns the exit code.

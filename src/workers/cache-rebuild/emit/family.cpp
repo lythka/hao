@@ -4,6 +4,7 @@
 // paths (emit_cache.update_main). Then the checks on the written family (build-cache.py verify_family).
 #include "../core/macho.h"
 #include "emit.h"
+#include "../worker.h"
 #include <algorithm>
 #include <map>
 
@@ -91,6 +92,7 @@ MainPlan planMain(const Inputs &in, const std::vector<Record> &records, const st
   // Our signer must make the source's own signature from the source's bytes, or it does not know this format.
   cache::SignatureInfo signature = cache::inspectSignature(data, false);
   {
+    worker::Step timed("main-signature-pages");
     std::vector<cache::PageHash> hashes = pageHashes(data.sub(0, signature.codeLimit), threads, step);
     std::string rebuilt = cache::signatureBlob(hashes, signature.codeLimit, signature.identifier, cutoff);
     Span found = data.from(signatureOffset);
