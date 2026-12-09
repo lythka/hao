@@ -27,6 +27,23 @@ static bool cancelled() {
   return hao_stopping() || (ready > 0 && (input.revents & (POLLHUP | POLLERR)));
 }
 
+// Do not enter the protocol library's blocking terminal write while the app
+// has a full status pipe. A closed request takes precedence while waiting.
+static bool readyForResult() {
+  pollfd channels[] = {{STDIN_FILENO, 0, 0}, {3, POLLOUT, 0}};
+  while (!hao_stopping()) {
+    int ready = poll(channels, 2, 100);
+    if (ready < 0 && errno == EINTR)
+      continue;
+    if (ready < 0 || channels[0].revents & (POLLHUP | POLLERR | POLLNVAL) ||
+        channels[1].revents & (POLLHUP | POLLERR | POLLNVAL))
+      return false;
+    if (channels[1].revents & POLLOUT)
+      return true;
+  }
+  return false;
+}
+
 static int publish(const Bytes &out) {
   const auto digest = llvm::toHex(llvm::SHA256::hash(out), true);
   hao_file_known("default.metallib", out.size(), digest.c_str());
@@ -62,7 +79,7 @@ static int publish(const Bytes &out) {
   unlink(path.c_str());
   if (error)
     return hao_stop_io("default.metallib", error);
-  if (!linked || cancelled()) {
+  if (!linked || !readyForResult()) {
     if (linked)
       unlink(dst.c_str());
     return hao_stop("stopped", nullptr);
