@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>plain</key>
+	<string>text</string>
+	<key>empty</key>
+	<string></string>
+	<key>amp</key>
+	<string>a &amp; b &lt; c &gt; d "q" 's'</string>
+	<key>tab</key>
+	<string>a	b
+c</string>
+	<key>cr</key>
+	<string>a
+b
+c</string>
+	<key>uni</key>
+	<string>Zoë 日本語 😀</string>
+	<key>kéy</key>
+	<string>v</string>
+	<key>long</key>
+	<string>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</string>
+	<key>fifteen</key>
+	<string>yyyyyyyyyyyyyyy</string>
+	<key>spaces</key>
+	<string>  padded  </string>
+</dict>
+</plist>
