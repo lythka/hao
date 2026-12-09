@@ -111,10 +111,17 @@ def clear_same_uuid_overrides(blob, views, images):
 def serialize(helper, manifest, collection, directory, *, programs=False, cached=None, views=None):
     directory.mkdir()
     main, count, images, inputs = cache_manifest(manifest)
-    files, paths = load_root_manifest(collection['root']['path'])
     mapping = directory / 'root.tsv'
-    mapping.write_text(''.join(f"{path}\t{row['physical_path']}\n" for path, row in sorted(files.items())))
-    command = [str(helper), str(main), files[paths[0]]['physical_path'], paths[0]]
+    worker = os.environ.get('HAO_NATIVE_SERIALIZER_INPUTS')
+    if worker:
+        from .native_program_inventory import serializer_inputs
+        from .loader_generation import ROOT
+        first, paths = serializer_inputs(worker, collection['root'], ROOT, directory, programs)
+    else:
+        files, paths = load_root_manifest(collection['root']['path'])
+        mapping.write_text(''.join(f"{path}\t{row['physical_path']}\n" for path, row in sorted(files.items())))
+        first = files[paths[0]]['physical_path']
+    command = [str(helper), str(main), first, paths[0]]
     if not programs:
         blob = directory / 'cached-dylibs.pbl'
         subprocess.run([*command, str(blob), 'cached', str(images), str(count), str(mapping), '-'], check=True)
@@ -124,7 +131,8 @@ def serialize(helper, manifest, collection, directory, *, programs=False, cached
         return write(directory / 'result.json', dict(mode='cached', cache_inputs=inputs, not_overridable=cleared,
                      cached_set=dict(file=blob.name, size=blob.stat().st_size, sha256=sha(blob))))
     batch = directory / 'batch.tsv'
-    batch.write_text(''.join(f'{path}\t{directory}/program-{i:04d}.pbl\t{directory}/program-{i:04d}.log\n'
+    if not worker:
+        batch.write_text(''.join(f'{path}\t{directory}/program-{i:04d}.pbl\t{directory}/program-{i:04d}.log\n'
                              for i, path in enumerate(paths)))
     subprocess.run([*command, str(directory / 'batch-output'), 'program-batch', str(images), str(count),
                     str(mapping), str(cached), str(batch)], check=True)
@@ -203,7 +211,7 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
 
 
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
-          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None, objc_worker=None):
+          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None, write_family_worker=None, map_worker=None, objc_worker=None):
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
     if read_cache_worker is None:
@@ -246,7 +254,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         _run(work, 'no-loaders', 'tools/finalize-no-loaders.py', '--bootstrap-manifest', assembly['path'],
              '--output', work / 'final')
         final_collection = None
-    main, files, images, _ = cache_manifest(work / 'final/build-report.json')
+    main, files, images, final_records = cache_manifest(work / 'final/build-report.json')
     source_info = read(source)
     original = CandidateFamily(source_info['main'], image_count=source_info['images'], subcache_count=source_info['cache_files'] - 1)
     try:
@@ -258,7 +266,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     try:
         left = interpose_sections(family)
         require(not left, f'interpose section left in cache images (dyld ignores it there): {left[:4]}')
-        value, text, _ = sidecars.derive(family, exclusions)
+        value, text, _ = sidecars.derive(family, exclusions, map_worker=map_worker)
         swift_recipe = read(md['outputs']['swift/recipe.json']) if swift_catalog else None
         optimizations = inspect_optimizations(family, layout, swift_recipe, prebuilt_loaders=prebuilt_loaders)
         # The guest metadata provider, read back from the built cache: header v2 at the recipe's offset and the
@@ -277,9 +285,17 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     finally:
         family.close()
     output.mkdir(parents=True)
-    for path in main.parent.glob(BASE + '*'):
-        subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
-    atlas.write(output / (BASE + '.atlas'), value)
+    if write_family_worker:
+        from .native_final import copy_members
+        copy_members(write_family_worker, main, final_records, output)
+    else:
+        for path in main.parent.glob(BASE + '*'):
+            subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
+    if map_worker:
+        from .native_final import write_atlas
+        write_atlas(map_worker, value, output / (BASE + '.atlas'))
+    else:
+        atlas.write(output / (BASE + '.atlas'), value)
     (output / (BASE + '.map')).write_text(text)
     if side:
         from .guest_region import SIDECAR_NAME
@@ -288,7 +304,14 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     (output / 'retired-roots.txt').write_text(''.join(path.lstrip('/') + '\n' for path in selected.values()))
     optimizations['swift']['conformance'] = read(assembly)['conformance']
     write(output / 'optimizations.json', optimizations)
-    kept = keep_swift_recipes(md['outputs']['swift/recipe.json']['path'], output) if swift_catalog else {}
+    kept = {}
+    if swift_catalog:
+        recipe = md['outputs']['swift/recipe.json']['path']
+        if write_family_worker:
+            from .native_final import keep_recipes
+            kept = keep_recipes(write_family_worker, recipe, output)
+        else:
+            kept = keep_swift_recipes(recipe, output)
     run = read(intake['run-provenance.json'])
     write(output / 'provider-provenance.json', dict(schema=1, build=build_id, provider_sources=run['provider_sources']))
     # Include the inputs actually used for the family and executable loaders,

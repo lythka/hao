@@ -1,6 +1,8 @@
-#include "hao_worker.h"
 #include "core/operation.h"
+#include "hao_worker.h"
 #include "intake.h"
+#include "programs/phases.h"
+#include "sidecars/write.h"
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -93,81 +95,122 @@ int main() {
   if (!hao_begin("cache-rebuild", "1"))
     return HAO_EXIT_STOP;
   std::string operation = hao_req_string_or("operation", "read-cache");
-  if (const cache::Operation *registered = cache::findOperation(operation))
-    return registered->run();
-  if (operation != "read-cache" && operation != "source-audit" &&
-      operation != "objc-package" && operation != "objc-names" &&
-      operation != "objc-table-check" && operation != "objc-headers")
-    return hao_stop("bad-request", "field", "operation", "problem", "unknown",
-                    nullptr);
-  const bool tableCheck = operation == "objc-table-check";
-  const bool headerRows = operation == "objc-headers";
-  fs::path fixture, table, rows, poolRoot;
+  if (const auto *op = cache::findOperation(operation))
+    return op->run();
   bool audit = operation == "source-audit";
-  const bool namePools = operation == "objc-names";
-  const bool packaging = operation == "objc-package";
-  fs::path tables, headers, names, provider, allocation, missing, methods;
   Request r;
   std::string capture, captureSha;
+  fs::path family;
+  bool verify = operation == "verify";
+  auto lookup = lookupPhase(operation);
+  bool copy = operation == "write-family";
+  bool map = operation == "render-map";
+  bool atlas = operation == "render-atlas";
+  bool recipes = operation == "preserve-recipes";
+  fs::path model, recipe;
+  hao_phase_t phase = {"read-cache", "bytes", HAO_UNKNOWN, 1};
+  bool pools = operation == "objc-names";
+  bool package = operation == "objc-package";
+  fs::path tables, headers, names, provider, allocation, missing, methods;
+  bool headerRows = operation == "objc-headers";
+  bool tableCheck = operation == "objc-table-check";
+  fs::path rows, fixture, table, poolRoot;
   if (headerRows) {
+    phase.id = "objc-headers";
     rows = hao_req_string("input");
   } else if (tableCheck) {
+    phase.id = "tables";
     fixture = hao_req_string("fixture");
     table = hao_req_string("table");
-  } else if (namePools) {
+  } else if (pools || package) {
+    phase.id = pools ? "metadata" : "package";
     allocation = hao_req_string("allocation");
-    missing = hao_req_string("missing");
-    methods = hao_req_string("methods");
-    poolRoot = hao_req_string_or("pool-root", ".");
-  } else if (packaging) {
-    tables = hao_req_string("tables");
-    headers = hao_req_string("headers");
-    names = hao_req_string("names");
-    provider = hao_req_string("provider");
-    allocation = hao_req_string("allocation");
-  } else if (audit) {
+    if (pools) {
+      missing = hao_req_string("missing");
+      methods = hao_req_string("methods");
+      poolRoot = hao_req_string_or("pool-root", ".");
+    } else {
+      tables = hao_req_string("tables");
+      headers = hao_req_string("headers");
+      names = hao_req_string("names");
+      provider = hao_req_string("provider");
+    }
+  } else if (recipes) {
+    phase.id = "write-family";
+    recipe = hao_req_string("recipe");
+  } else if (map || atlas) {
+    phase.id = "sidecars";
+    phase.unit = map ? "images" : nullptr;
+    model = hao_req_string("model");
+  } else if (verify || copy) {
+    phase.id = copy ? "write-family" : "verify";
+    family = hao_req_string("family");
+  } else if (audit || lookup) {
+    phase.id = lookup ? lookup->id : "prepare";
+    phase.unit = lookup ? lookup->unit : "files";
     capture = hao_req_string("capture");
     captureSha = hao_req_string("capture-sha256");
-  } else {
+  } else if (operation == "read-cache") {
     r.os = hao_req_string("os");
     r.system = hao_req_string("system");
     r.selection = hao_req_string("selection");
     r.build = hao_req_string("build");
     r.identity = hao_req_string_or("pristine-identity", "");
     r.identitySha = hao_req_string_or("pristine-sha256", "");
+  } else {
+    return hao_stop("bad-request", "field", "operation", "problem", "unknown",
+                    nullptr);
   }
   auto threads = hao_req_int_or("threads", 2);
   if (!hao_req_check())
     return HAO_EXIT_STOP;
-  if (threads < 1 || threads > (operation == "read-cache" ? 8 : 16))
+  const int maxThreads = operation == "read-cache" ? 8 : 16;
+  if (threads < 1 || threads > maxThreads)
     return hao_stop("bad-request", "field", "threads", "problem", "range",
                     nullptr);
   if (r.identity.empty() != r.identitySha.empty())
     return hao_stop("bad-request", "field", "pristine-identity", "problem",
                     "missing-pair", nullptr);
   r.threads = threads;
-  hao_phase_t phase = {headerRows   ? "objc-headers"
-                       : tableCheck ? "tables"
-                       : namePools  ? "metadata"
-                       : packaging  ? "package"
-                       : audit      ? "prepare"
-                                    : "read-cache",
-                       audit ? "files" : "bytes", HAO_UNKNOWN, 1};
   hao_plan(&phase, 1);
   hao_phase(phase.id);
   try {
     r.executable = executable();
-    auto documents =
-        headerRows   ? objcHeaders(rows)
-        : tableCheck ? checkObjCTable(fixture, table)
-        : namePools  ? canonicalNames(allocation, missing, methods, poolRoot)
-        : packaging  ? packageObjC(tables, headers, names, provider, allocation,
-                                   r.executable)
-        : audit      ? auditSources(capture, captureSha)
-                     : readInputs(r);
     Outputs out;
+    if (copy) {
+      FamilyCopies copies;
+      copies.copy(family);
+      auto result = out.finish();
+      if (result == HAO_EXIT_OK)
+        copies.accept();
+      return result;
+    }
+    std::map<std::string, std::string> documents;
+    if (headerRows)
+      documents = objcHeaders(rows);
+    else if (tableCheck)
+      documents = checkObjCTable(fixture, table);
+    else if (pools)
+      documents = canonicalNames(allocation, missing, methods, poolRoot);
+    else if (package)
+      documents = packageObjC(tables, headers, names, provider, allocation,
+                              r.executable);
+    else if (recipes)
+      documents = preserveRecipes(recipe);
+    else if (atlas)
+      documents = renderAtlas(model);
+    else if (map)
+      documents = renderMap(model);
+    else if (verify)
+      documents = inspectFamily(family);
+    else if (lookup)
+      documents = lookup->run(capture, captureSha);
+    else if (audit)
+      documents = auditSources(capture, captureSha);
+    else
+      documents = readInputs(r);
     out.write(documents);
-    hao_count("manifests", documents.size());
+    hao_count(lookup ? "files" : "manifests", documents.size());
     return out.finish();
   } catch (const Stop &e) {
     if (std::string(e.reason) == "stopped")

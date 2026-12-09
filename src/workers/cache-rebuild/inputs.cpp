@@ -292,6 +292,8 @@ Version version(File &f, const std::string &build) {
 }
 } // namespace
 
+void selectIntelSlice(File &file) { slice(file); }
+
 std::map<std::string, std::string> readInputs(const Request &r) {
   require(std::regex_match(r.build, std::regex("[0-9]{2}[A-Z][0-9]+[a-z]?")),
           "build-id");
