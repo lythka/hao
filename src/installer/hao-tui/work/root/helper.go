@@ -52,6 +52,9 @@ func handle(erasable rule) (code int, handled bool) {
 		return 2, true
 	}
 	return serve(func(h *helper) {
+		// serve cleared the environment. The user root works for, as sudo said and allowed checked, is what the checks of
+		// that user's folders read (work/kit/files, work/place, work/kdk, work/detect): a kit in the user's home is theirs.
+		os.Setenv("SUDO_UID", strconv.Itoa(uid))
 		h.drives = &drives{run: h.run, owner: uid, root: true, refuse: erasable(h.run, home.HomeDir, self), hold: openDisk, enter: openVolume, pause: sleep}
 		h.assemble = newAssembler(uid, gid, nil)
 	}), true
