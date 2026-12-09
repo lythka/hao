@@ -58,26 +58,6 @@ func SetUUID(mo, u []byte) error {
 	return nil
 }
 
-// Section gives the file offset and size of the section SEG,SECT of the thin Mach-O MO (the last of that name); ok
-// is false without one.
-func Section(mo []byte, seg, sect string) (offset, size uint64, ok bool, err error) {
-	for c, err := range LoadCommands(mo, "Mach-O", 0) {
-		if err != nil {
-			return 0, 0, false, err
-		}
-		if c.Cmd != LCSegment64 || c.Size < 72 || string(CString(mo[c.Off+8:c.Off+24])) != seg {
-			continue
-		}
-		for k := range min(int(le.Uint32(mo[c.Off+64:])), (c.Size-72)/80) {
-			so := c.Off + 72 + 80*k
-			if string(CString(mo[so:so+16])) == sect {
-				offset, size, ok = uint64(le.Uint32(mo[so+48:])), le.Uint64(mo[so+40:]), true
-			}
-		}
-	}
-	return offset, size, ok, nil
-}
-
 // SectionsDigest is the SHA-256 (hex) over every section of the thin Mach-O MO: segment and section name, address,
 // size, type and, unless zero-fill, bytes. Signing and the stub's load-command edits leave it unchanged.
 func SectionsDigest(mo []byte) (string, error) {

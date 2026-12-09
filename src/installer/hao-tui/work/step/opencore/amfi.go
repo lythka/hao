@@ -8,12 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
@@ -41,7 +39,6 @@ var (
 	// push rbp; mov rbp,rsp; cmp dword [rip+X],0; je +4; mov al,1; pop rbp; ret; pop rbp; jmp ...
 	amfiEnabledHead = []byte{0x55, 0x48, 0x89, 0xe5, 0x83, 0x3d}
 	amfiEnabledTail = []byte{0x00, 0x74, 0x04, 0xb0, 0x01, 0x5d, 0xc3, 0x5d}
-	amfiDarwin      = regexp.MustCompile(`Darwin Kernel Version ([0-9]+\.[0-9]+\.[0-9]+):`)
 )
 
 const amfiSiteLen = 13 + 4 + 17
@@ -52,139 +49,6 @@ type amfiRefused string
 func (e amfiRefused) Error() string { return string(e) }
 
 func amfiRefuse(format string, a ...any) error { return amfiRefused(fmt.Sprintf(format, a...)) }
-
-// amfiSegment is one LC_SEGMENT_64 of a fileset member.
-type amfiSegment struct{ addr, size, fileoff, filesize uint64 }
-
-// amfiEntry is one fileset entry: its UUID and its segments in load-command order.
-type amfiEntry struct {
-	uuid     []byte
-	names    []string
-	segments map[string]amfiSegment
-}
-
-// amfiCommands lists the load commands of the thin x86_64 Mach-O header at OFFSET as (command, position, length).
-func amfiCommands(data []byte, offset uint64) ([][3]uint64, error) {
-	u := binary.LittleEndian.Uint32
-	if offset > uint64(len(data)) || uint64(len(data))-offset < 32 || u(data[offset:]) != 0xfeedfacf || u(data[offset+4:]) != 0x1000007 {
-		return nil, amfiRefuse("no thin x86_64 Mach-O header at %#x", offset)
-	}
-	count, size := u(data[offset+16:]), uint64(u(data[offset+20:]))
-	pos, end := offset+32, offset+32+size
-	var out [][3]uint64
-	for range count {
-		if pos+8 > uint64(len(data)) {
-			return nil, amfiRefuse("bad load command size at %#x", pos)
-		}
-		cmd, length := u(data[pos:]), uint64(u(data[pos+4:]))
-		if length < 8 || pos+length > end {
-			return nil, amfiRefuse("bad load command size at %#x", pos)
-		}
-		out = append(out, [3]uint64{uint64(cmd), pos, length})
-		pos += length
-	}
-	return out, nil
-}
-
-func amfiName(b []byte) (string, error) {
-	if i := bytes.IndexByte(b, 0); i >= 0 {
-		b = b[:i]
-	}
-	if !utf8.Valid(b) {
-		return "", amfiRefuse("a name in the collection is not text")
-	}
-	return string(b), nil
-}
-
-// amfiSlice is data[from:to] as Python slices it: cut at the end of the data.
-func amfiSlice(data []byte, from, to uint64) []byte {
-	n := uint64(len(data))
-	from, to = min(from, n), min(to, n)
-	if from >= to {
-		return nil
-	}
-	return data[from:to]
-}
-
-func amfiReadEntry(data []byte, name string, offset uint64) (*amfiEntry, error) {
-	cmds, err := amfiCommands(data, offset)
-	if err != nil {
-		return nil, err
-	}
-	e := &amfiEntry{segments: map[string]amfiSegment{}}
-	for _, c := range cmds {
-		p := c[1]
-		switch c[0] {
-		case 0x19:
-			label, err := amfiName(amfiSlice(data, p+8, p+24))
-			if err != nil {
-				return nil, err
-			}
-			if _, ok := e.segments[label]; ok {
-				return nil, amfiRefuse("%s: duplicate segment %s", name, label)
-			}
-			if p+56 > uint64(len(data)) {
-				return nil, amfiRefuse("bad load command size at %#x", p)
-			}
-			q := binary.LittleEndian.Uint64
-			e.segments[label] = amfiSegment{q(data[p+24:]), q(data[p+32:]), q(data[p+40:]), q(data[p+48:])}
-			e.names = append(e.names, label)
-		case 0x1b:
-			e.uuid = amfiSlice(data, p+8, p+24)
-		}
-	}
-	return e, nil
-}
-
-// amfiCollection reads the fileset entries the patch needs: AMFI and the kernel (for the Darwin version).
-func amfiCollection(data []byte) (amfi *amfiEntry, darwin string, err error) {
-	cmds, err := amfiCommands(data, 0)
-	if err != nil {
-		return nil, "", err
-	}
-	members := map[string]*amfiEntry{}
-	for _, c := range cmds {
-		if c[0] != 0x80000035 {
-			continue
-		}
-		p, length := c[1], c[2]
-		if p+28 > uint64(len(data)) {
-			return nil, "", amfiRefuse("bad load command size at %#x", p)
-		}
-		offset := binary.LittleEndian.Uint64(data[p+16:])
-		nameOffset := uint64(binary.LittleEndian.Uint32(data[p+24:]))
-		name, err := amfiName(amfiSlice(data, p+nameOffset, p+length))
-		if err != nil {
-			return nil, "", err
-		}
-		if _, ok := members[name]; ok || name == "" {
-			return nil, "", amfiRefuse("missing or duplicate fileset entry name")
-		}
-		if members[name], err = amfiReadEntry(data, name, offset); err != nil {
-			return nil, "", err
-		}
-	}
-	kernel, ok := members[amfiKernel]
-	if !ok {
-		return nil, "", amfiRefuse("the collection has no com.apple.kernel fileset entry")
-	}
-	if amfi, ok = members[amfiMember]; !ok {
-		return nil, "", amfiRefuse("the collection has no fileset member %s", amfiMember)
-	}
-	found := map[string]bool{}
-	for _, s := range kernel.segments {
-		for _, m := range amfiDarwin.FindAllSubmatch(amfiSlice(data, s.fileoff, s.fileoff+min(s.filesize, uint64(len(data)))), -1) {
-			found[string(m[1])] = true
-		}
-	}
-	if len(found) != 1 {
-		return nil, "", amfiRefuse("kernel member has %d distinct Darwin versions", len(found))
-	}
-	for v := range found {
-		darwin = v
-	}
-	return amfi, darwin, nil
-}
 
 // amfiSites lists where the site's bytes occur, as a search that does not overlap its matches.
 func amfiSites(data []byte) []int {
@@ -212,27 +76,30 @@ type amfiBound struct {
 
 // amfiSite finds the one site in the collection and checks it: in AMFI's __TEXT, calling a function of
 // hardeningEnabled()'s shape inside AMFI. The replacement differs from the site only in the five bytes of the call.
-func amfiSite(data []byte, member *amfiEntry) (*amfiBound, error) {
+func amfiSite(data []byte, amfi *member) (*amfiBound, error) {
 	hits := amfiSites(data)
 	if len(hits) != 1 {
 		return nil, amfiRefuse("the AMFI dyld policy site occurs %d times in the collection (expected once)", len(hits))
 	}
 	start := uint64(hits[0])
-	text := member.segments["__TEXT"]
-	if start < text.fileoff || start+amfiSiteLen-text.fileoff > text.filesize {
+	var text segment // none: nothing is inside it
+	if s := amfi.segment("__TEXT"); s != nil {
+		text = *s
+	}
+	if start < text.offset || start+amfiSiteLen-text.offset > text.file {
 		return nil, amfiRefuse("the AMFI dyld policy site is not in AMFI's __TEXT")
 	}
 	// The call's target as an offset from __TEXT's address: the addresses themselves need not fit 64 bits to compare.
 	rel := int64(int32(binary.LittleEndian.Uint32(data[start+amfiCall+1:])))
-	into := int64(start-text.fileoff) + amfiCall + 5 + rel
-	if into < 0 || uint64(into) >= text.filesize {
+	into := int64(start-text.offset) + amfiCall + 5 + rel
+	if into < 0 || uint64(into) >= text.file {
 		return nil, amfiRefuse("the site's call leaves AMFI")
 	}
-	address := new(big.Int).Add(new(big.Int).SetUint64(text.addr), big.NewInt(into))
+	address := new(big.Int).Add(new(big.Int).SetUint64(text.address), big.NewInt(into))
 	target := "0x" + address.Text(16)
-	at := text.fileoff + uint64(into)
-	fn := amfiSlice(data, at, at+19)
-	if at < text.fileoff || len(fn) != 19 || !bytes.Equal(fn[:6], amfiEnabledHead) || !bytes.Equal(fn[10:18], amfiEnabledTail) ||
+	at := text.offset + uint64(into)
+	fn := data[min(at, uint64(len(data))):min(at+19, uint64(len(data)))]
+	if at < text.offset || len(fn) != 19 || !bytes.Equal(fn[:6], amfiEnabledHead) || !bytes.Equal(fn[10:18], amfiEnabledTail) ||
 		fn[18] != 0xe9 && fn[18] != 0xeb {
 		return nil, amfiRefuse("the site's call target %s is not hardeningEnabled()", target)
 	}
@@ -298,11 +165,24 @@ func AMFIDyld(kc, config []byte) ([]byte, *AMFIPolicy, error) {
 		}
 		return err
 	}
-	member, darwin, err := amfiCollection(kc)
+	// The collection is read as the binder reads it: amfi_dyld.py uses kc-binder's own reader.
+	collection, err := readCollection(kc)
+	var amfi *member
+	if err == nil {
+		amfi, err = collection.member(amfiMember)
+	}
+	var darwin string
+	if err == nil {
+		darwin, err = collection.darwin()
+	}
+	var bind *bindError
+	if errors.As(err, &bind) {
+		err = amfiRefused(bind.text)
+	}
 	if err != nil {
 		return nil, nil, stop(err)
 	}
-	site, err := amfiSite(kc, member)
+	site, err := amfiSite(kc, amfi)
 	if err != nil {
 		return nil, nil, stop(err)
 	}
@@ -318,8 +198,8 @@ func AMFIDyld(kc, config []byte) ([]byte, *AMFIPolicy, error) {
 		return nil, nil, err
 	}
 	uuid, shown := any(nil), "None"
-	if len(member.uuid) > 0 {
-		uuid, shown = hex.EncodeToString(member.uuid), hex.EncodeToString(member.uuid)
+	if len(amfi.uuid) > 0 {
+		uuid, shown = hex.EncodeToString(amfi.uuid), hex.EncodeToString(amfi.uuid)
 	}
 	sum, config256 := sha256.Sum256(kc), sha256.Sum256(written)
 	offset := "0x" + strconv.FormatInt(int64(site.offset), 16)

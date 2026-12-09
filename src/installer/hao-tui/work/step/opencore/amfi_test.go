@@ -57,8 +57,8 @@ func amfiImage(hardening bool, sites int, outside bool) []byte {
 	return append(data, text...)
 }
 
-func amfiTestMember(size uint64) *amfiEntry {
-	return &amfiEntry{segments: map[string]amfiSegment{"__TEXT": {amfiBase, size, amfiFileoff, size}}}
+func amfiTestMember(size uint64) *member {
+	return &member{segments: []segment{{name: "__TEXT", address: amfiBase, size: size, offset: amfiFileoff, file: size}}}
 }
 
 func TestAMFISiteAnswersTrueAndNothingElseChanges(t *testing.T) {
@@ -83,7 +83,7 @@ func TestAMFISiteRefusals(t *testing.T) {
 	for _, c := range []struct {
 		name, want string
 		data       []byte
-		member     *amfiEntry
+		member     *member
 	}{
 		{"twice", "occurs 2 times", amfiImage(true, 2, false), amfiTestMember(0x1000)},
 		{"not hardeningEnabled", "is not hardeningEnabled()", amfiImage(false, 1, false), amfiTestMember(0x1000)},
@@ -91,7 +91,7 @@ func TestAMFISiteRefusals(t *testing.T) {
 		{"absent", "occurs 0 times", make([]byte, 0x3000), amfiTestMember(0x1000)},
 		{"the call leaves AMFI forwards", "the site's call leaves AMFI", leaves, amfiTestMember(0x1000)},
 		{"the call leaves AMFI backwards", "the site's call leaves AMFI", before, amfiTestMember(0x1000)},
-		{"AMFI without __TEXT", "is not in AMFI's __TEXT", amfiImage(true, 1, false), &amfiEntry{segments: map[string]amfiSegment{}}},
+		{"AMFI without __TEXT", "is not in AMFI's __TEXT", amfiImage(true, 1, false), &member{}},
 		{"the site ends past __TEXT", "is not in AMFI's __TEXT", amfiImage(true, 1, false), amfiTestMember(0x420)},
 	} {
 		_, err := amfiSite(c.data, c.member)
@@ -469,16 +469,24 @@ func FuzzAMFICollection(f *testing.F) {
 	f.Add(amfiFileset(amfiVersion, amfiImage(true, 2, false)[amfiFileoff:]))
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		member, darwin, err := amfiCollection(data)
+		kc, err := readCollection(data)
 		if err != nil {
 			return
 		}
-		site, err := amfiSite(data, member)
+		amfi, err := kc.member(amfiMember)
+		if err != nil {
+			return
+		}
+		darwin, err := kc.darwin()
+		if err != nil {
+			return
+		}
+		site, err := amfiSite(data, amfi)
 		if err != nil {
 			return
 		}
 		// Whatever is accepted is the one site, changed only in its call, for one Darwin version.
-		if !amfiDarwin.MatchString("Darwin Kernel Version "+darwin+":") || len(amfiSites(data)) != 1 || len(site.find) != amfiSiteLen ||
+		if !darwinVersion.MatchString("Darwin Kernel Version "+darwin+":") || len(amfiSites(data)) != 1 || len(site.find) != amfiSiteLen ||
 			!bytes.Equal(site.find, data[site.offset:site.offset+amfiSiteLen]) ||
 			!bytes.Equal(site.replace, append(append(bytes.Clone(site.find[:amfiCall]), amfiCallTrue...), site.find[amfiCall+5:]...)) {
 			t.Fatalf("accepted %x", site.find)

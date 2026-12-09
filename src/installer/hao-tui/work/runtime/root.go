@@ -61,11 +61,6 @@ func isFile(p string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
-func isDir(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.IsDir()
-}
-
 // follow walks the absolute path P one name at a time, following every symbolic link (a missing name stays as
 // written), reading each name through HOST.
 func follow(p string, host func(string) string) string {
@@ -153,9 +148,6 @@ func (r *Root) Resolve(p string) string {
 	}
 	return follow(r.Tree(abs), r.Host)
 }
-
-// File gives the host file that P (a path in the tree, links and all) is.
-func (r *Root) File(p string) string { return r.Host(r.Resolve(p)) }
 
 // Relpath gives P (a path in the tree or a host path) resolved, relative to ROOT; it starts with ".." outside it.
 func (r *Root) Relpath(p string) string {

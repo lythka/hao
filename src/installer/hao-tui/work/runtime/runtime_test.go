@@ -54,7 +54,7 @@ func TestRoot(t *testing.T) {
 	if got := r.Relpath(via); got != "System/Volumes/Preboot/Cryptexes/OS/usr/bin/applethin" {
 		t.Error(got)
 	}
-	if got := r.File(via); got != cx+"/usr/bin/applethin" {
+	if got := r.Host(r.Resolve(via)); got != cx+"/usr/bin/applethin" {
 		t.Error(got)
 	}
 	g, _ := NewRoot(graft, nil)
