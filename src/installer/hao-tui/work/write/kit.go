@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write/kitlayout"
 )
 
 // Record is what the drive says about itself in stick.json, besides what the writer finds out.
@@ -57,11 +58,7 @@ type Kit struct {
 	Record  Record
 }
 
-// KIT_LEFT_OUT: sealed images keyed on the Mac that made them, which the MacBook Pro's Recovery never matches. key.json stays.
-const cryptexCache = "cryptex-cache/in"
-
 var (
-	kitSkips = []string{".DS_Store", "__pycache__"}
 	haoSkips = []string{"store", ".git", "__pycache__", ".DS_Store", ".claude"}
 )
 
@@ -76,7 +73,7 @@ func (d *Drive) writeKit(ctx context.Context, rep *work.Report, k Kit) error {
 		return err
 	}
 	v := d.kit()
-	staged, err := openSource(ctx, k.Staged, skipNames(kitSkips, cryptexCache))
+	staged, err := openSource(ctx, k.Staged, func(name string, info fs.FileInfo) bool { return kitlayout.Skip(name, info.IsDir()) })
 	if err != nil {
 		return err
 	}
@@ -223,8 +220,8 @@ func (v *volume) closeTree(ctx context.Context) error {
 		return err
 	}
 	for _, e := range all {
-		if !e.isLink() && e.info.Mode()&0o022 != 0 {
-			if err := v.root.Chmod(e.name, e.info.Mode()&^0o022); err != nil {
+		if !e.isLink() && e.info.Mode()&kitlayout.OtherWrite != 0 {
+			if err := v.root.Chmod(e.name, e.info.Mode()&^kitlayout.OtherWrite); err != nil {
 				return err
 			}
 		}

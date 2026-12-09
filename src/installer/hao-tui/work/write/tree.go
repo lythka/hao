@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"golang.org/x/sys/unix"
 )
 
 // dedupeBytes is from which size a file whose bytes were copied already becomes a hard link to them: the kit has the
@@ -124,6 +125,7 @@ func (v *volume) copyTree(ctx context.Context, rep *work.Report, s *source, dest
 	type key struct {
 		size int64
 		name string
+		mode fs.FileMode
 	}
 	type copied struct{ name, sum string }
 	seen := map[key][]copied{}
@@ -151,7 +153,7 @@ next:
 					continue
 				}
 			}
-			if err := v.symlink(e.link, out); err != nil {
+			if err := v.symlink(e.link, out, e.info.Mode()); err != nil {
 				return nil, err
 			}
 			continue
@@ -159,7 +161,7 @@ next:
 			return nil, fmt.Errorf("%s is neither a file nor a link", filepath.Join(s.root.Name(), e.name))
 		}
 		rep.Item(out)
-		k := key{e.info.Size(), path.Base(e.name)}
+		k := key{e.info.Size(), path.Base(e.name), e.info.Mode()}
 		large := k.size >= dedupeBytes
 		if large && len(seen[k]) > 0 {
 			have, err := hashOf(ctx, rep, s.root, e.name)
@@ -223,12 +225,28 @@ func (v *volume) copyPath(ctx context.Context, rep *work.Report, from, out strin
 	return v.put(ctx, rep, out, f, meta{mode: cmp.Or(mode, info.Mode())})
 }
 
-func (v *volume) symlink(target, name string) error {
+func (v *volume) symlink(target, name string, mode fs.FileMode) error {
 	if err := v.folder(path.Dir(name)); err != nil {
 		return err
 	}
 	if err := v.root.Symlink(target, name); err != nil {
 		return err
+	}
+	// Darwin creates a link with the process umask. Preserve the source link's
+	// permissions on the link itself, including when its target is missing.
+	info, err := v.root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm() != mode.Perm() {
+		parent, err := v.root.Open(path.Dir(name))
+		if err != nil {
+			return err
+		}
+		defer parent.Close()
+		if err := unix.Fchmodat(int(parent.Fd()), path.Base(name), uint32(mode.Perm()), unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return err
+		}
 	}
 	v.paths = append(v.paths, name)
 	return nil

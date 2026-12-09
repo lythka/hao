@@ -275,7 +275,7 @@ func (v *volume) linkTree(first, out string) error {
 		case e.info.IsDir():
 			err = v.folder(to)
 		case e.isLink():
-			err = v.symlink(e.link, to)
+			err = v.symlink(e.link, to, e.info.Mode())
 		default:
 			err = v.link(e.name, to)
 		}

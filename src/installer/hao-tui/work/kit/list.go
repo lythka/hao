@@ -11,10 +11,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write/kitlayout"
 	"golang.org/x/sys/unix"
 )
 
@@ -91,8 +91,7 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 			return nil
 		}
 		if inPlace != "" {
-			base := filepath.Base(name)
-			if base == ".DS_Store" || base == "__pycache__" || !d.IsDir() && strings.HasPrefix(base, "._") {
+			if kitlayout.Skip(name, d.IsDir()) {
 				if d.IsDir() {
 					return fs.SkipDir
 				}
@@ -112,6 +111,9 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 			}
 		case st.Mode().IsRegular():
 			e.Kind = "file"
+			if inPlace != "" {
+				e.Mode &^= kitlayout.OtherWrite
+			}
 			e.SHA256, err = digest(ctx, root, name, rep)
 		case st.Mode()&fs.ModeSymlink != 0:
 			e.Kind = "link"
@@ -143,7 +145,7 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 							return fmt.Errorf("unexpected userspace entry %s", rel)
 						}
 						f.Kind = "file"
-						f.Mode = uint32(st.Mode().Perm())
+						f.Mode = uint32(st.Sys().(*syscall.Stat_t).Mode&07777) &^ kitlayout.OtherWrite
 						f.SHA256, err = digest(ctx, input, rel, rep)
 						if err != nil {
 							return err
@@ -167,6 +169,15 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 func Record(ctx context.Context, rep *work.Report, dir string) error {
 	return record(ctx, rep, dir, "")
 }
+
+// RecordInstalled lists the final contents after the writer adopts the given userspace row.
+func RecordInstalled(ctx context.Context, rep *work.Report, dir, inPlace string) error {
+	if inPlace == "" {
+		return errors.New("missing installer userspace row")
+	}
+	return record(ctx, rep, dir, inPlace)
+}
+
 func record(ctx context.Context, rep *work.Report, dir, inPlace string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
