@@ -46,35 +46,48 @@ uint64_t symbolSection(const std::vector<cache::Section> &sections, uint64_t sec
   return found;
 }
 
-json::Object relocate(Bytes &data, const ProviderInput &input) {
-  const json::Value &provider = *input.plan;
-  const cache::Provider &image = *input.image;
-  require(image.data.size == provider.at("input_size").u64() &&
-              cache::Sha256::hexOf(image.data) == provider.at("input_sha256").str(),
-          "provider-input-drift", [&] { return image.key; });
-  int64_t slide = provider.at("placement").at("uniform_slide").i64();
-  const json::Array &planned = provider.at("segments").list();
-  require(planned.size() == image.segments.size(), "provider-segment-count");
+// The provider's Mach-O at its place in the new file: segments copied, load commands rewritten for the new
+// addresses and offsets, the commands a cache image does not carry left out. One step per kind of command.
+struct Relocation {
+  Bytes &data;
+  const json::Value &provider;
+  const cache::Provider &image;
+  int64_t slide;
   std::vector<Placed> segments;
-  for (size_t i = 0; i < planned.size(); i++) {
-    const cache::Segment &old = image.segments[i];
-    const json::Value &source = planned[i].at("source");
-    require(source.dict().size() == 9 && source.at("index") == json::Value(old.index) && source.at("name").isString() &&
-                source.at("name").str() == old.name && source.at("command_offset") == json::Value(old.commandOffset) &&
-                source.at("address") == json::Value(old.address) && source.at("size") == json::Value(old.size) &&
-                source.at("file_offset") == json::Value(old.fileOffset) &&
-                source.at("file_size") == json::Value(old.fileSize) &&
-                source.at("maximum") == json::Value(old.maximum) && source.at("initial") == json::Value(old.initial),
-            "source-segment-plan-differs", [&] { return image.key; });
-    Placed placed{&old, &planned[i], planned[i].at("new_address").u64(), planned[i].at("new_file_offset").u64()};
-    require(placed.address == slid(old.address, slide), "nonuniform-image-relocation");
-    data.at(placed.fileOffset, old.size);
-    data.put(placed.fileOffset, image.data.sub(old.fileOffset, old.fileSize));
-    segments.push_back(placed);
+  MachoReport report;
+  uint64_t interposedBytes = 0;
+
+  Relocation(Bytes &d, const ProviderInput &input)
+      : data(d), provider(*input.plan), image(*input.image), slide(provider.at("placement").at("uniform_slide").i64()) {
+    require(image.data.size == provider.at("input_size").u64() &&
+                cache::Sha256::hexOf(image.data) == provider.at("input_sha256").str(),
+            "provider-input-drift", [&] { return image.key; });
+  }
+
+  // The plan's segments must be the library's, moved by the one slide; their bytes go to their new offsets.
+  void placeSegments() {
+    const json::Array &planned = provider.at("segments").list();
+    require(planned.size() == image.segments.size(), "provider-segment-count");
+    for (size_t i = 0; i < planned.size(); i++) {
+      const cache::Segment &old = image.segments[i];
+      const json::Value &source = planned[i].at("source");
+      require(source.dict().size() == 9 && source.at("index") == json::Value(old.index) && source.at("name").isString() &&
+                  source.at("name").str() == old.name && source.at("command_offset") == json::Value(old.commandOffset) &&
+                  source.at("address") == json::Value(old.address) && source.at("size") == json::Value(old.size) &&
+                  source.at("file_offset") == json::Value(old.fileOffset) &&
+                  source.at("file_size") == json::Value(old.fileSize) &&
+                  source.at("maximum") == json::Value(old.maximum) && source.at("initial") == json::Value(old.initial),
+              "source-segment-plan-differs", [&] { return image.key; });
+      Placed placed{&old, &planned[i], planned[i].at("new_address").u64(), planned[i].at("new_file_offset").u64()};
+      require(placed.address == slid(old.address, slide), "nonuniform-image-relocation");
+      data.at(placed.fileOffset, old.size);
+      data.put(placed.fileOffset, image.data.sub(old.fileOffset, old.fileSize));
+      segments.push_back(placed);
+    }
   }
 
   // Where a range of the library's LINKEDIT lies in the new file.
-  auto translate = [&](uint64_t offset, uint64_t length) -> uint64_t {
+  uint64_t translate(uint64_t offset, uint64_t length) const {
     if (offset == 0 && length == 0)
       return 0;
     std::vector<const Placed *> matches;
@@ -89,120 +102,157 @@ json::Object relocate(Bytes &data, const ProviderInput &input) {
     require(matches.size() == 1, "linkedit-range-without-one-segment");
     require(matches[0]->source->name == "__LINKEDIT", "command-payload-outside-linkedit");
     return matches[0]->fileOffset + (offset - matches[0]->source->fileOffset);
-  };
+  }
 
-  std::vector<uint8_t> payload;
-  json::Array removed, interposed, repaired;
-  uint64_t commandCount = 0, symbolsChanged = 0, interposedBytes = 0;
-  for (auto &command : image.commands) {
-    uint32_t cmd = command.command;
+  // The tuples of an interpose section became cache patches: they are zeroed and carry no fixups, and the
+  // section is no longer an interpose section by name or by type.
+  void applyInterpose(Bytes &raw, uint64_t rel, const json::Value &section, const std::string &name, uint32_t flags,
+                      uint64_t address) {
+    uint64_t size = section.at("size").u64();
+    data.zero(section.at("new_offset").u64(), size);
+    static const char applied[16] = "__ipose_applied";
+    raw.put(rel, Span(reinterpret_cast<const uint8_t *>(applied), 16));
+    raw.u32(rel + 64, flags & ~255u);
+    report.interposed.push_back({name, address, size});
+    interposedBytes = cache::add(interposedBytes, size);
+  }
+
+  void segmentCommand(Bytes &raw, const cache::CommandRef &command) {
     uint64_t at = command.offset;
-    if (removedCommand(cmd)) {
-      removed.emplace_back(cmd);
-      continue;
+    auto segment = std::find_if(segments.begin(), segments.end(), [&](const Placed &s) { return s.source->commandOffset == at; });
+    require(segment != segments.end(), "segment-command-not-planned");
+    raw.u64(24, segment->address);
+    raw.u64(40, segment->fileOffset);
+    for (auto &section : segment->plan->at("sections").list()) {
+      uint64_t where = section.at("command_offset").u64();
+      require(where >= at + 72 && (where - at - 72) % 80 == 0 && where - at + 80 <= command.size, "section-command-not-planned");
+      uint64_t rel = where - at, address = section.at("new_address").u64();
+      require(address == slid(section.at("address").u64(), slide), "nonuniform-section-relocation");
+      raw.u64(rel + 32, address);
+      raw.u32(rel + 48, field(section.at("new_offset"), 4));
+      cache::Section probe{0, 0, section.at("name").str(), 0, 0, 0, static_cast<uint32_t>(field(section.at("flags"), 4)), 0, 0};
+      if (cache::isInterpose(probe, segment->source->name))
+        applyInterpose(raw, rel, section, probe.name, probe.flags, address);
     }
-    Bytes raw(command.size);
-    raw.put(0, image.data.sub(at, command.size));
-    Span before = image.data.sub(at, command.size);
+  }
+
+  // Symbols defined in a section move with the image; a section ordinal the cutting tool left stale is repaired.
+  void symbolTable(Bytes &raw, Span before) {
+    uint64_t symbols = before.u32(8), count = before.u32(12), strings = before.u32(16), stringSize = before.u32(20);
+    uint64_t moved = translate(symbols, count * 16);
+    raw.u32(8, moved);
+    raw.u32(16, translate(strings, stringSize));
+    for (uint64_t i = 0; i < count; i++) {
+      Span symbol = image.data.sub(symbols + 16 * i, 16);
+      uint8_t kind = symbol.u8(4), section = symbol.u8(5);
+      uint64_t value = symbol.u64(8);
+      if ((kind & 0xe0) || (kind & 0x0e) != 0x0e)
+        continue;
+      uint64_t final = symbolSection(image.sections, section, value);
+      if (final != section) {
+        data.u8(moved + 16 * i + 5, final);
+        report.repaired.push_back({i, section, final, value});
+      }
+      data.u64(moved + 16 * i + 8, slid(value, slide));
+      report.relocatedSymbols++;
+    }
+  }
+
+  void dynamicSymbols(Bytes &raw, Span before) const {
+    static const struct {
+      unsigned at, unit;
+      bool mustBeEmpty;
+    } tables[] = {{32, 8, true}, {40, 56, true}, {48, 4, true}, {56, 4, false}, {64, 8, true}, {72, 8, true}};
+    for (auto &table : tables) {
+      uint64_t offset = before.u32(table.at), count = before.u32(table.at + 4);
+      require(!table.mustBeEmpty || count == 0, "legacy-symbol-or-relocation-payload");
+      raw.u32(table.at, translate(offset, count * table.unit));
+    }
+  }
+
+  // One command as it goes into the cache image.
+  void command(Bytes &raw, const cache::CommandRef &command) {
+    uint32_t cmd = command.command;
+    Span before = image.data.sub(command.offset, command.size);
     if (cmd == cache::LC_SEGMENT_64) {
-      auto segment = std::find_if(segments.begin(), segments.end(),
-                                  [&](const Placed &s) { return s.source->commandOffset == at; });
-      require(segment != segments.end(), "segment-command-not-planned");
-      raw.u64(24, segment->address);
-      raw.u64(40, segment->fileOffset);
-      for (auto &section : segment->plan->at("sections").list()) {
-        uint64_t where = section.at("command_offset").u64();
-        require(where >= at + 72 && (where - at - 72) % 80 == 0 && where - at + 80 <= command.size,
-                "section-command-not-planned");
-        uint64_t rel = where - at, address = section.at("new_address").u64();
-        require(address == slid(section.at("address").u64(), slide), "nonuniform-section-relocation");
-        raw.u64(rel + 32, address);
-        raw.u32(rel + 48, field(section.at("new_offset"), 4));
-        cache::Section probe{
-            0, 0, section.at("name").str(), 0, 0, 0, static_cast<uint32_t>(field(section.at("flags"), 4)), 0, 0};
-        if (cache::isInterpose(probe, segment->source->name)) {
-          // The tuples became cache patches: they are zeroed and carry no fixups, and the section is no longer
-          // an interpose section by name or by type.
-          uint64_t size = section.at("size").u64();
-          data.zero(section.at("new_offset").u64(), size);
-          static const char applied[16] = "__ipose_applied";
-          raw.put(rel, Span(reinterpret_cast<const uint8_t *>(applied), 16));
-          raw.u32(rel + 64, probe.flags & ~255u);
-          json::Object row;
-          row.set("section", probe.name);
-          row.set("address", address);
-          row.set("size", size);
-          interposed.emplace_back(std::move(row));
-          interposedBytes = cache::add(interposedBytes, size);
-        }
-      }
+      segmentCommand(raw, command);
     } else if (cmd == cache::LC_SYMTAB) {
-      uint64_t symbols = before.u32(8), count = before.u32(12), strings = before.u32(16), stringSize = before.u32(20);
-      uint64_t moved = translate(symbols, count * 16);
-      raw.u32(8, moved);
-      raw.u32(16, translate(strings, stringSize));
-      for (uint64_t i = 0; i < count; i++) {
-        Span symbol = image.data.sub(symbols + 16 * i, 16);
-        uint8_t kind = symbol.u8(4), section = symbol.u8(5);
-        uint64_t value = symbol.u64(8);
-        if (!(kind & 0xe0) && (kind & 0x0e) == 0x0e) {
-          uint64_t final = symbolSection(image.sections, section, value);
-          if (final != section) {
-            data.u8(moved + 16 * i + 5, final);
-            json::Object row;
-            row.set("symbol_index", i);
-            row.set("before", static_cast<uint64_t>(section));
-            row.set("after", final);
-            row.set("value", value);
-            repaired.emplace_back(std::move(row));
-          }
-          data.u64(moved + 16 * i + 8, slid(value, slide));
-          symbolsChanged++;
-        }
-      }
+      symbolTable(raw, before);
     } else if (cmd == cache::LC_DYSYMTAB) {
-      static const struct {
-        unsigned at, unit;
-        bool mustBeEmpty;
-      } tables[] = {{32, 8, true}, {40, 56, true}, {48, 4, true}, {56, 4, false}, {64, 8, true}, {72, 8, true}};
-      for (auto &table : tables) {
-        uint64_t offset = before.u32(table.at), count = before.u32(table.at + 4);
-        require(!table.mustBeEmpty || count == 0, "legacy-symbol-or-relocation-payload");
-        raw.u32(table.at, translate(offset, count * table.unit));
-      }
+      dynamicSymbols(raw, before);
     } else if (cmd == cache::LC_DYLD_INFO || cmd == cache::LC_DYLD_INFO_ONLY) {
       // Rebasing and binding of a cache image come from the cache's slide information and loader records.
-      uint64_t offset = before.u32(40), length = before.u32(44);
       raw.zero(8, 32);
-      raw.u32(40, translate(offset, length));
-    } else if (cmd == cache::LC_FUNCTION_STARTS || cmd == cache::LC_DATA_IN_CODE ||
-               cmd == cache::LC_DYLD_EXPORTS_TRIE) {
+      raw.u32(40, translate(before.u32(40), before.u32(44)));
+    } else if (cmd == cache::LC_FUNCTION_STARTS || cmd == cache::LC_DATA_IN_CODE || cmd == cache::LC_DYLD_EXPORTS_TRIE) {
       raw.u32(8, translate(before.u32(8), before.u32(12)));
     } else {
       require(plainCommand(cmd), "provider-command", [&] { return cache::hex(cmd); });
     }
-    payload.insert(payload.end(), raw.span().data, raw.span().data + raw.size());
-    commandCount++;
   }
-  uint64_t base = provider.at("geometry").at("provider_header_file_offset").u64();
-  uint64_t oldSize = image.data.u32(20);
-  require(payload.size() <= oldSize, "load-commands-grew");
-  data.zero(cache::add(base, 32), oldSize);
-  data.put(base + 32, Span(payload.data(), payload.size()));
-  data.u32(cache::add(base, 16), commandCount);
-  data.u32(base + 20, payload.size());
-  data.u32(base + 24, image.data.u32(24) | 0x80000000u);
-  const json::Value *tuples = provider.find("interpose");
-  require(interposedBytes == 16 * (tuples ? tuples->list().size() : 0), "applied-interpose-differs-from-plan");
-  json::Object report;
-  report.set("removed_commands", std::move(removed));
-  report.set("relocated_symbols", symbolsChanged);
-  report.set("applied_interpose_sections", std::move(interposed));
-  report.set("commands", commandCount);
-  report.set("command_bytes", static_cast<uint64_t>(payload.size()));
-  report.set("repaired_symbol_sections", std::move(repaired));
-  return report;
+
+  // The commands in the room the library's own commands had, and the header that counts them.
+  void moveCommands() {
+    std::vector<uint8_t> payload;
+    for (auto &row : image.commands) {
+      if (removedCommand(row.command)) {
+        report.removed.push_back(row.command);
+        continue;
+      }
+      Bytes raw(row.size);
+      raw.put(0, image.data.sub(row.offset, row.size));
+      command(raw, row);
+      payload.insert(payload.end(), raw.span().data, raw.span().data + raw.size());
+      report.commands++;
+    }
+    uint64_t base = provider.at("geometry").at("provider_header_file_offset").u64();
+    uint64_t oldSize = image.data.u32(20);
+    require(payload.size() <= oldSize, "load-commands-grew");
+    data.zero(cache::add(base, 32), oldSize);
+    data.put(base + 32, Span(payload.data(), payload.size()));
+    data.u32(cache::add(base, 16), report.commands);
+    data.u32(base + 20, payload.size());
+    data.u32(base + 24, image.data.u32(24) | 0x80000000u);
+    report.commandBytes = payload.size();
+    const json::Value *tuples = provider.find("interpose");
+    require(interposedBytes == 16 * (tuples ? tuples->list().size() : 0), "applied-interpose-differs-from-plan");
+  }
+};
+
+MachoReport relocate(Bytes &data, const ProviderInput &input) {
+  Relocation relocation(data, input);
+  relocation.placeSegments();
+  relocation.moveCommands();
+  return std::move(relocation.report);
 }
+
+} // namespace
+
+json::Object machoDocument(const MachoReport &report) {
+  json::Array removed, interposed, repaired;
+  for (uint32_t cmd : report.removed)
+    removed.emplace_back(cmd);
+  for (auto &row : report.interposed) {
+    json::Object o;
+    o.set("section", row.section), o.set("address", row.address), o.set("size", row.size);
+    interposed.emplace_back(std::move(o));
+  }
+  for (auto &row : report.repaired) {
+    json::Object o;
+    o.set("symbol_index", row.symbol), o.set("before", row.before), o.set("after", row.after), o.set("value", row.value);
+    repaired.emplace_back(std::move(o));
+  }
+  json::Object document;
+  document.set("removed_commands", std::move(removed));
+  document.set("relocated_symbols", report.relocatedSymbols);
+  document.set("applied_interpose_sections", std::move(interposed));
+  document.set("commands", report.commands);
+  document.set("command_bytes", report.commandBytes);
+  document.set("repaired_symbol_sections", std::move(repaired));
+  return document;
+}
+
+namespace {
 
 struct Pointer {
   uint64_t fileOffset, address, mapping, target;
@@ -396,7 +446,7 @@ ProviderFile emitProvider(const ProviderInput &input, Span templateHeader, const
             "provider-path-offsets");
   data.u32(392, field(tables.at("subcache_array_offset"), 4)), data.u32(396, 0);
   data.u32(512, field(tables.at("tpro_mappings_offset"), 4)), data.u32(516, 0);
-  json::Object macho = relocate(data, input);
+  json::Object macho = machoDocument(relocate(data, input));
   uint64_t pointers = slideChains(data, provider);
   // The signature must fill what the plan left for it, to the end of the file.
   require(out.limit <= fileSize && fileSize - out.limit == signature.at("size").u64() &&

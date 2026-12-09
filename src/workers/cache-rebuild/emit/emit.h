@@ -12,7 +12,9 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include "../core/writer.h"
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -108,6 +110,22 @@ uint64_t writeImageLists(Bytes &out, uint64_t base, const std::vector<Record> &r
 
 // ---- Providers -----------------------------------------------------------------------------------------------
 
+// What became of a provider's Mach-O when it was moved into its cache file.
+struct MachoReport {
+  struct Interposed {
+    std::string section;
+    uint64_t address, size;
+  };
+  struct Repaired {
+    uint64_t symbol, before, after, value; // a symbol whose section ordinal was set by its address
+  };
+  std::vector<uint32_t> removed; // commands left out
+  uint64_t relocatedSymbols = 0, commands = 0, commandBytes = 0;
+  std::vector<Interposed> interposed; // interpose sections applied as cache patches
+  std::vector<Repaired> repaired;
+};
+json::Object machoDocument(const MachoReport &report);
+
 struct ProviderFile {
   std::string name;
   Bytes bytes;        // the file up to its signature
@@ -158,5 +176,46 @@ MainPlan planMain(const Inputs &in, const std::vector<Record> &records, const st
 // table, and that no mapping overlaps another or a reservation. Returns the counts for the report.
 json::Value verifyFamily(const std::vector<std::unique_ptr<cache::CacheFile>> &files,
                          const std::vector<Record> &records, const json::Value &plan);
+
+// ---- The phase as one call -------------------------------------------------------------------------------------
+
+// Cache files written below the output folder; removed again unless the result takes them.
+struct Made {
+  std::vector<std::string> paths;
+  std::mutex lock;
+  bool taken = false;
+  void add(const std::string &path) {
+    std::lock_guard<std::mutex> hold(lock);
+    paths.push_back(path);
+  }
+  ~Made();
+};
+
+struct FileOut {
+  std::string name;
+  cache::Written written; // size, SHA-256, UUID and cdhash, taken while writing
+  std::unique_ptr<cache::CacheFile> readBack;
+  cache::SignatureInfo signature; // as read back
+};
+
+// What emit read, decided and wrote. The phase after it takes the image records and each file's identity from
+// here; build-report.json and image-records.json are the same facts for comparing.
+struct Emission {
+  Inputs in;
+  std::vector<Record> records; // the final image list
+  cache::EditSet edits;        // header and table edits of the family's own files
+  std::vector<SubcachePlan> subcachePlans; // by file index; [0] unused
+  MainPlan mainPlan;
+  std::vector<ProviderFile> providerFiles;
+  std::vector<FileOut> files; // main, the original subcaches, the providers' subcaches
+  uint64_t bytes = 0;         // of all files
+  json::Value checks;         // the whole-family checks' counts
+  Made made;
+};
+
+// Runs the phase's four parts (read, libraries, write, check), each announced as a worker phase. The cache files
+// are in the worker's output folder afterwards; E.made removes them unless its `taken` is set.
+void emitFamily(Emission &e, const std::string &plan, const std::string &planSha256, const std::string &manifest,
+                const std::string &manifestSha256, unsigned threads);
 
 } // namespace emit

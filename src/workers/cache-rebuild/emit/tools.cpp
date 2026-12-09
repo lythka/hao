@@ -1,5 +1,6 @@
 #include "../worker.h"
 #include "emit.h"
+#include <unistd.h>
 #include "hao_worker.h"
 #include <algorithm>
 #include <thread>
@@ -99,6 +100,12 @@ std::vector<cache::PageHash> pageHashes(Span bytes, unsigned threads, const std:
       step(end - begin);
   });
   return hashes;
+}
+
+Made::~Made() {
+  if (!taken)
+    for (auto &path : paths)
+      unlink(path.c_str());
 }
 
 } // namespace emit

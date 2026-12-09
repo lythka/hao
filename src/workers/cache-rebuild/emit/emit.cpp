@@ -19,29 +19,6 @@ using cache::require;
 
 namespace {
 
-// Cache files written below the output folder; removed again unless the result takes them.
-struct Made {
-  std::vector<std::string> paths;
-  std::mutex lock;
-  bool taken = false;
-  void add(const std::string &path) {
-    std::lock_guard<std::mutex> hold(lock);
-    paths.push_back(path);
-  }
-  ~Made() {
-    if (!taken)
-      for (auto &path : paths)
-        unlink(path.c_str());
-  }
-};
-
-struct FileOut {
-  std::string name;
-  cache::Written written;
-  std::unique_ptr<cache::CacheFile> readBack;
-  cache::SignatureInfo signature;
-};
-
 json::Object signatureReport(const FileOut &file) {
   json::Object o;
   o.set("identifier", file.signature.identifier);
@@ -85,25 +62,18 @@ void readBack(FileOut &file, const std::string &path, std::string_view identifie
   hao_add(static_cast<int64_t>(found.size));
 }
 
-int emitFamily(const std::string &planPath, const std::string &planSha256, const std::string &manifestPath,
-               const std::string &manifestSha256, unsigned threads) {
-  Inputs in;
-  hao_phase("emit-read");
-  readInputs(in, planPath, planSha256, manifestPath, manifestSha256, threads,
-             {[](int64_t total) { hao_total(total); }, [](uint64_t n) { hao_add(static_cast<int64_t>(n)); }});
+// The libraries phase: every provider parsed and built in memory, and the family's own files planned.
+void planFamily(Emission &e, unsigned threads) {
+  Inputs &in = e.in;
   const cache::Family &family = *in.family;
   const cache::CacheFile &main = family.main();
-  const std::string mainName = main.name();
   size_t originals = family.files.size(), providers = in.providers.size();
-
-  hao_phase("emit-libraries");
   hao_total(static_cast<int64_t>(providers));
   parallel(providers, threads, [&](size_t i, const Cancel &) {
     ProviderInput &input = in.providers[i];
-    input.image =
-        std::make_unique<cache::Provider>(input.plan->at("key").str(), input.raw, input.plan->at("path").str());
+    input.image = std::make_unique<cache::Provider>(input.plan->at("key").str(), input.raw, input.plan->at("path").str());
   });
-  std::vector<Record> records = imageRecords(in);
+  e.records = imageRecords(in);
   // Every subcache in final order: the family's own, then one for each provider.
   std::vector<SubcacheRow> subcaches;
   for (size_t i = 1; i < originals; i++) {
@@ -112,141 +82,150 @@ int emitFamily(const std::string &planPath, const std::string &planSha256, const
     subcaches.push_back({suffix, family.files[i]->mappings[0].address});
   }
   for (auto &input : in.providers)
-    subcaches.push_back(
-        {input.plan->at("new_subcache_suffix").str(), input.plan->at("placement").at("cache_header_address").u64()});
-  cache::EditSet edits;
-  std::vector<SubcachePlan> subcachePlans(originals);
+    subcaches.push_back({input.plan->at("new_subcache_suffix").str(), input.plan->at("placement").at("cache_header_address").u64()});
+  e.subcachePlans.resize(originals);
   for (size_t i = 1; i < originals; i++)
-    subcachePlans[i] = planSubcache(*family.files[i], static_cast<uint32_t>(i), records, family.images.size(), edits);
-  MainPlan mainPlan = planMain(in, records, subcaches, edits, threads, nullptr);
-  edits.seal();
+    e.subcachePlans[i] = planSubcache(*family.files[i], static_cast<uint32_t>(i), e.records, family.images.size(), e.edits);
+  e.mainPlan = planMain(in, e.records, subcaches, e.edits, threads, nullptr);
+  e.edits.seal();
   Span templateHeader = main.bytes().sub(0, main.headerSize);
-  std::vector<ProviderFile> providerFiles(providers);
+  e.providerFiles.resize(providers);
   parallel(providers, threads, [&](size_t i, const Cancel &) {
-    providerFiles[i] = emitProvider(in.providers[i], templateHeader, records, mainName);
+    e.providerFiles[i] = emitProvider(in.providers[i], templateHeader, e.records, main.name());
     hao_item(in.providers[i].plan->at("key").str().c_str());
     hao_add(1);
   });
-
   in.forgetProviders();
-
-  // Writing: the subcaches side by side, then the main file, which names the others by the UUIDs they got.
-  hao_phase("emit-write");
-  size_t fileCount = originals + providers;
-  std::vector<FileOut> files(fileCount);
-  uint64_t bytes = mainPlan.limit + mainPlan.signatureSize;
-  files[0].name = mainName;
+  e.files.resize(originals + providers);
+  e.bytes = e.mainPlan.limit + e.mainPlan.signatureSize;
+  e.files[0].name = main.name();
   for (size_t i = 1; i < originals; i++) {
-    files[i].name = family.files[i]->name();
-    bytes += family.files[i]->bytes().size;
+    e.files[i].name = family.files[i]->name();
+    e.bytes += family.files[i]->bytes().size;
   }
   for (size_t i = 0; i < providers; i++) {
-    files[originals + i].name = providerFiles[i].name;
-    bytes += providerFiles[i].bytes.size();
+    e.files[originals + i].name = e.providerFiles[i].name;
+    e.bytes += e.providerFiles[i].bytes.size();
   }
-  hao_total(static_cast<int64_t>(bytes));
-  const std::string out = hao_out();
-  static const uint8_t noUuid[16] = {};
-  Made made;
-  worker::Outputs outputs;
-  auto options = [&](unsigned hashThreads, const Cancel *cancel, size_t index) {
-    cache::WriteOptions o;
-    o.threads = hashThreads;
-    o.wrote = [](uint64_t n) { hao_add(static_cast<int64_t>(n)); };
-    o.stopping = [cancel, index] { return cancel ? (*cancel)(index) : hao_stopping(); };
-    return o;
-  };
-  parallel(fileCount - 1, threads, [&](size_t job, const Cancel &cancel) {
-    size_t i = job + 1;
-    const std::string path = out + "/" + files[i].name;
-    hao_item(files[i].name.c_str());
-    if (i < originals) {
-      const cache::CacheFile &source = *family.files[i];
-      const SubcachePlan &plan = subcachePlans[i];
-      cache::Content content(source.signatureOffset);
-      content.source(0, source.bytes().sub(0, source.signatureOffset));
-      content.overlay(88, Span(noUuid, 16));
-      content.overlay(plan.listsOffset, plan.lists.span().sub(0, plan.listEnd - plan.listsOffset));
-      content.edits(edits, static_cast<uint32_t>(i));
-      content.seal();
-      files[i].written = cache::writeSigned(path, content, plan.identifier, plan.textSize, options(1, &cancel, job));
-      made.add(path);
-    } else {
-      ProviderFile &provider = providerFiles[i - originals];
-      cache::Content content(provider.limit);
-      content.source(0, provider.bytes.span().sub(0, provider.limit));
-      content.seal();
-      files[i].written =
-          cache::writeSigned(path, content, provider.identifier, provider.textSize, options(1, &cancel, job));
-      made.add(path);
-      provider.bytes = Bytes();
-    }
-  });
-  for (size_t i = 1; i < fileCount; i++)
-    mainPlan.setUuid(i - 1, files[i].written.uuid);
-  {
-    const std::string path = out + "/" + mainName;
-    hao_item(mainName.c_str());
-    uint64_t cutoff = mainPlan.cutoff;
-    cache::Content content(mainPlan.limit);
-    content.source(0, main.bytes().sub(0, cutoff));
-    content.source(cutoff, mainPlan.extension.span());
-    content.source(cutoff + mainPlan.growth, main.bytes().sub(cutoff, main.signatureOffset - cutoff));
-    content.overlay(88, Span(noUuid, 16));
-    content.edits(edits, 0);
-    content.seal();
-    files[0].written =
-        cache::writeSigned(path, content, mainPlan.identifier, mainPlan.textSize, options(threads, nullptr, 0));
-    made.add(path);
-  }
+}
 
-  hao_phase("emit-check");
-  hao_total(static_cast<int64_t>(bytes));
-  parallel(fileCount, threads, [&](size_t i, const Cancel &cancel) {
-    const std::string path = out + "/" + files[i].name;
+const uint8_t NO_UUID[16] = {};
+
+cache::WriteOptions writeOptions(unsigned hashThreads, const Cancel *cancel, size_t index) {
+  cache::WriteOptions o;
+  o.threads = hashThreads;
+  o.wrote = [](uint64_t n) { hao_add(static_cast<int64_t>(n)); };
+  o.stopping = [cancel, index] { return cancel ? (*cancel)(index) : hao_stopping(); };
+  return o;
+}
+
+// One subcache: an original with the final image lists in its padding, or a provider's file from our buffer.
+void writeSubcache(Emission &e, size_t i, const std::string &path, const Cancel &cancel, size_t job) {
+  const cache::Family &family = *e.in.family;
+  size_t originals = family.files.size();
+  if (i < originals) {
+    const cache::CacheFile &source = *family.files[i];
+    const SubcachePlan &plan = e.subcachePlans[i];
+    cache::Content content(source.signatureOffset);
+    content.source(0, source.bytes().sub(0, source.signatureOffset));
+    content.overlay(88, Span(NO_UUID, 16));
+    content.overlay(plan.listsOffset, plan.lists.span().sub(0, plan.listEnd - plan.listsOffset));
+    content.edits(e.edits, static_cast<uint32_t>(i));
+    content.seal();
+    e.files[i].written = cache::writeSigned(path, content, plan.identifier, plan.textSize, writeOptions(1, &cancel, job));
+  } else {
+    ProviderFile &provider = e.providerFiles[i - originals];
+    cache::Content content(provider.limit);
+    content.source(0, provider.bytes.span().sub(0, provider.limit));
+    content.seal();
+    e.files[i].written = cache::writeSigned(path, content, provider.identifier, provider.textSize, writeOptions(1, &cancel, job));
+    provider.bytes = Bytes();
+  }
+  e.made.add(path);
+}
+
+// The main file: the source up to the cut, the extension, the rest moved up by the growth.
+void writeMain(Emission &e, const std::string &path, unsigned threads) {
+  const cache::CacheFile &main = e.in.family->main();
+  uint64_t cutoff = e.mainPlan.cutoff;
+  cache::Content content(e.mainPlan.limit);
+  content.source(0, main.bytes().sub(0, cutoff));
+  content.source(cutoff, e.mainPlan.extension.span());
+  content.source(cutoff + e.mainPlan.growth, main.bytes().sub(cutoff, main.signatureOffset - cutoff));
+  content.overlay(88, Span(NO_UUID, 16));
+  content.edits(e.edits, 0);
+  content.seal();
+  e.files[0].written = cache::writeSigned(path, content, e.mainPlan.identifier, e.mainPlan.textSize, writeOptions(threads, nullptr, 0));
+  e.made.add(path);
+}
+
+// Writing: the subcaches side by side, then the main file, which names the others by the UUIDs they got.
+void writeFamily(Emission &e, unsigned threads) {
+  hao_total(static_cast<int64_t>(e.bytes));
+  const std::string out = hao_out();
+  parallel(e.files.size() - 1, threads, [&](size_t job, const Cancel &cancel) {
+    hao_item(e.files[job + 1].name.c_str());
+    writeSubcache(e, job + 1, out + "/" + e.files[job + 1].name, cancel, job);
+  });
+  for (size_t i = 1; i < e.files.size(); i++)
+    e.mainPlan.setUuid(i - 1, e.files[i].written.uuid);
+  hao_item(e.files[0].name.c_str());
+  writeMain(e, out + "/" + e.files[0].name, threads);
+}
+
+// Every written file read back from disk, then the family as a whole, then the sources once more.
+void checkFamily(Emission &e, unsigned threads) {
+  size_t originals = e.in.family->files.size();
+  hao_total(static_cast<int64_t>(e.bytes));
+  const std::string out = hao_out();
+  parallel(e.files.size(), threads, [&](size_t i, const Cancel &cancel) {
+    const std::string path = out + "/" + e.files[i].name;
     if (i == 0) {
-      readBack(files[i], path, mainPlan.identifier, mainPlan.textSize, cancel, i);
+      readBack(e.files[i], path, e.mainPlan.identifier, e.mainPlan.textSize, cancel, i);
     } else if (i < originals) {
-      readBack(files[i], path, subcachePlans[i].identifier, subcachePlans[i].textSize, cancel, i);
+      readBack(e.files[i], path, e.subcachePlans[i].identifier, e.subcachePlans[i].textSize, cancel, i);
     } else {
-      const ProviderFile &provider = providerFiles[i - originals];
-      readBack(files[i], path, provider.identifier, provider.textSize, cancel, i);
-      require(files[i].readBack->mappings.size() == provider.mappings, "written-mapping-count",
-              [&] { return provider.name; });
+      const ProviderFile &provider = e.providerFiles[i - originals];
+      readBack(e.files[i], path, provider.identifier, provider.textSize, cancel, i);
+      require(e.files[i].readBack->mappings.size() == provider.mappings, "written-mapping-count", [&] { return provider.name; });
     }
   });
   std::vector<std::unique_ptr<cache::CacheFile>> written;
-  for (auto &file : files)
+  for (auto &file : e.files)
     written.push_back(std::move(file.readBack));
-  json::Value checks = verifyFamily(written, records, in.plan);
+  e.checks = verifyFamily(written, e.records, e.in.plan);
   written.clear();
-  in.unchanged();
+  e.in.unchanged();
+}
 
-  // The report, with its members in the order build-cache.py gives them.
+// build-report.json, with its members in the order build-cache.py gives them.
+json::Value reportDocument(const Emission &e) {
+  const cache::Family &family = *e.in.family;
+  size_t originals = family.files.size();
   json::Array outputReports, originalReports;
   {
     json::Object report;
-    report.set("extension_used_end", mainPlan.extensionUsedEnd);
-    report.set("signature", signatureReport(files[0]));
-    report.set("file", mainName);
-    report.set("size", files[0].written.size);
-    report.set("sha256", files[0].written.sha256);
+    report.set("extension_used_end", e.mainPlan.extensionUsedEnd);
+    report.set("signature", signatureReport(e.files[0]));
+    report.set("file", e.files[0].name);
+    report.set("size", e.files[0].written.size);
+    report.set("sha256", e.files[0].written.sha256);
     originalReports.emplace_back(std::move(report));
   }
   for (size_t i = 1; i < originals; i++) {
     json::Object report;
-    report.set("image_list_end", subcachePlans[i].listEnd);
-    report.set("preserved_from", subcachePlans[i].preservedFrom);
-    report.set("signature", signatureReport(files[i]));
-    report.set("sha256", files[i].written.sha256);
-    report.set("size", files[i].written.size);
-    report.set("file", files[i].name);
-    report.set("payload_bytes_preserved", family.files[i]->signatureOffset - subcachePlans[i].preservedFrom);
+    report.set("image_list_end", e.subcachePlans[i].listEnd);
+    report.set("preserved_from", e.subcachePlans[i].preservedFrom);
+    report.set("signature", signatureReport(e.files[i]));
+    report.set("sha256", e.files[i].written.sha256);
+    report.set("size", e.files[i].written.size);
+    report.set("file", e.files[i].name);
+    report.set("payload_bytes_preserved", family.files[i]->signatureOffset - e.subcachePlans[i].preservedFrom);
     originalReports.emplace_back(std::move(report));
   }
-  for (size_t i = 0; i < providers; i++) {
-    const json::Object &partial = providerFiles[i].report;
-    const FileOut &file = files[originals + i];
+  for (size_t i = 0; i < e.providerFiles.size(); i++) {
+    const json::Object &partial = e.providerFiles[i].report;
+    const FileOut &file = e.files[originals + i];
     json::Object report;
     report.set("key", partial.at("key"));
     report.set("image_header", partial.at("image_header"));
@@ -263,12 +242,12 @@ int emitFamily(const std::string &planPath, const std::string &planSha256, const
   result.set("schema", 1);
   result.set("classification", "emitted scratch components; metadata integration incomplete");
   result.set("stage", "family");
-  result.set("producer_plan_sha256", in.planSha256);
-  result.set("images", static_cast<uint64_t>(records.size()));
+  result.set("producer_plan_sha256", e.in.planSha256);
+  result.set("images", static_cast<uint64_t>(e.records.size()));
   result.set("outputs", std::move(outputReports));
   result.set("complete_candidate", false);
   result.set("original_files", std::move(originalReports));
-  result.set("family_checks", std::move(checks));
+  result.set("family_checks", e.checks);
   json::Array gates;
   for (const char *gate :
        {"Regenerate the path trie and v4 patch tables for the final graph.",
@@ -281,27 +260,36 @@ int emitFamily(const std::string &planPath, const std::string &planSha256, const
     gates.emplace_back(gate);
   result.set("remaining_gates", std::move(gates));
   result.set("runtime_acceptance", "OPEN: no cache execution, shared-region operation or target test");
-  {
-    json::Object manifest, plan;
-    manifest.set("path", in.manifestPath);
-    manifest.set("sha256", in.manifestSha256);
-    plan.set("path", in.planPath);
-    plan.set("sha256", in.planSha256);
-    result.set("source_manifest", std::move(manifest));
-    result.set("producer_plan", std::move(plan));
-  }
-
-  for (auto &file : files)
-    outputs.adopt(file.name, file.written.size, file.written.sha256);
-  made.taken = true;
-  outputs.add("build-report.json", json::dump(json::Value(std::move(result)), {true, false}) + "\n");
-  outputs.add("image-records.json", json::dump(recordsDocument(records), {true, false}) + "\n");
-  outputs.publish();
-  hao_count("files", static_cast<int64_t>(fileCount + 2));
-  hao_count("images", static_cast<int64_t>(records.size()));
-  hao_count("libraries", static_cast<int64_t>(providers));
-  return outputs.accept();
+  json::Object manifest, plan;
+  manifest.set("path", e.in.manifestPath);
+  manifest.set("sha256", e.in.manifestSha256);
+  plan.set("path", e.in.planPath);
+  plan.set("sha256", e.in.planSha256);
+  result.set("source_manifest", std::move(manifest));
+  result.set("producer_plan", std::move(plan));
+  return json::Value(std::move(result));
 }
+
+} // namespace
+
+namespace emit {
+
+void emitFamily(Emission &e, const std::string &planPath, const std::string &planSha256, const std::string &manifestPath,
+                const std::string &manifestSha256, unsigned threads) {
+  hao_phase("emit-read");
+  readInputs(e.in, planPath, planSha256, manifestPath, manifestSha256, threads,
+             {[](int64_t total) { hao_total(total); }, [](uint64_t n) { hao_add(static_cast<int64_t>(n)); }});
+  hao_phase("emit-libraries");
+  planFamily(e, threads);
+  hao_phase("emit-write");
+  writeFamily(e, threads);
+  hao_phase("emit-check");
+  checkFamily(e, threads);
+}
+
+} // namespace emit
+
+namespace {
 
 int run() {
   std::string plan = hao_req_string("plan"), planSha256 = hao_req_string("plan-sha256");
@@ -317,8 +305,21 @@ int run() {
                           {"emit-write", "bytes", HAO_UNKNOWN, 10},
                           {"emit-check", "bytes", HAO_UNKNOWN, 4}};
   hao_plan(phases, 4);
-  return worker::guarded(
-      [&] { return emitFamily(plan, planSha256, manifest, manifestSha256, static_cast<unsigned>(threads)); });
+  return worker::guarded([&] {
+    Emission e;
+    worker::Outputs outputs;
+    emitFamily(e, plan, planSha256, manifest, manifestSha256, static_cast<unsigned>(threads));
+    for (auto &file : e.files)
+      outputs.adopt(file.name, file.written.size, file.written.sha256);
+    e.made.taken = true;
+    outputs.add("build-report.json", json::dump(reportDocument(e), {true, false}) + "\n");
+    outputs.add("image-records.json", json::dump(recordsDocument(e.records), {true, false}) + "\n");
+    outputs.publish();
+    hao_count("files", static_cast<int64_t>(e.files.size() + 2));
+    hao_count("images", static_cast<int64_t>(e.records.size()));
+    hao_count("libraries", static_cast<int64_t>(e.providerFiles.size()));
+    return outputs.accept();
+  });
 }
 
 cache::Operation operation("emit", run);
