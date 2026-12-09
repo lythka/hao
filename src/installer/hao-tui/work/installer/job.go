@@ -18,10 +18,12 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/compilerservice"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kcbuilder"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kdk"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/metal27"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/oclp"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
@@ -252,6 +254,22 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		}
 	case rows[0] == kcbuilder.Row:
 		return j.kcbuilder
+	case rows[0] == compilerservice.Row:
+		return func(ctx context.Context, rep *work.Report) error {
+			hardware, _, err := j.input("oclp_hardware")
+			if err != nil {
+				return err
+			}
+			return compilerservice.Make(ctx, rep, compilerservice.Config{Tree: j.tree, OCLP: hardware, Work: j.dir})
+		}
+	case rows[0] == metal27.Row:
+		return func(ctx context.Context, rep *work.Report) error {
+			images, _, err := j.input(userspace)
+			if err != nil {
+				return err
+			}
+			return metal27.Make(ctx, rep, metal27.Config{Top: j.Top, Tree: j.tree, Rosetta: filepath.Join(images, "rosetta.dmg"), Work: j.dir})
+		}
 	}
 	return func(ctx context.Context, rep *work.Report) error { return j.makeOnMac(ctx, rep, rows) }
 }

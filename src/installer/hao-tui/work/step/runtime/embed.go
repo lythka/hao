@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -95,6 +96,63 @@ func haoSlice(mo []byte) (libhao, cli bool, record []byte, err error) {
 // __TEXT,__hao_slice record names the cdhash of DATA's arm slice, else why not: hao runs only that slice under the
 // stub. A slice with the launcher's __TEXT,__hao_cli marker counts as the launcher only where CLIOK says this file
 // is the payload's own launcher; anywhere else the marker proves nothing.
+// mayHoldStub says whether stubBinding could find anything in the file F whose first bytes are HEAD (up to 4096): only an
+// x86 slice that is a program (MH_EXECUTE), or that is no 64-bit Mach-O, is looked at. It reads 16 bytes per x86 slice of
+// a fat file and answers yes whenever the head cannot decide, so the whole file is read and checked as before.
+func mayHoldStub(f io.ReaderAt, head []byte) (bool, error) {
+	if len(head) < 32 {
+		return true, nil
+	}
+	x86 := func(cpu uint32) bool { return cpu == codesig.CPUX8664 || cpu == 7 }
+	switch magic := le.u32(head, 0); magic {
+	case codesig.Magic64:
+		return x86(le.u32(head, 4)) && le.u32(head, 12) == 2, nil
+	case 0xBEBAFECA, 0xBFBAFECA: // a fat file, read as codesig.Slices reads it
+		st, err := f.(interface{ Stat() (os.FileInfo, error) }).Stat()
+		if err != nil {
+			return false, err
+		}
+		size := uint64(st.Size())
+		n, entry := uint64(binary.BigEndian.Uint32(head[4:])), uint64(20)
+		if magic == 0xBFBAFECA {
+			entry = 32
+		}
+		if 8+n*entry > uint64(len(head)) {
+			return true, nil
+		}
+		type part struct{ cpu, off, n uint64 }
+		parts := make([]part, n)
+		for k := range n {
+			e := head[8+k*entry:]
+			p := part{cpu: uint64(binary.BigEndian.Uint32(e)), off: uint64(binary.BigEndian.Uint32(e[8:])), n: uint64(binary.BigEndian.Uint32(e[12:]))}
+			if entry == 32 {
+				p.off, p.n = binary.BigEndian.Uint64(e[8:]), binary.BigEndian.Uint64(e[16:])
+			}
+			if p.off+p.n < p.off || p.off+p.n > size {
+				return false, nil // codesig.Slices gives no slices for such a file: nothing to find
+			}
+			parts[k] = p
+		}
+		for _, p := range parts {
+			if !x86(uint32(p.cpu)) {
+				continue
+			}
+			if p.n < 16 {
+				return true, nil
+			}
+			var b [16]byte
+			if _, err := f.ReadAt(b[:], int64(p.off)); err != nil {
+				return false, err
+			}
+			if !bytes.Equal(b[:4], machoMagics[2]) && !bytes.Equal(b[:4], machoMagics[3]) || le.u32(b[:], 12) == 2 {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	return false, nil // codesig.Slices reads no other form
+}
+
 func stubBinding(data []byte, cliOK func([]byte) bool) (why string, found bool) {
 	sl := codesig.Slices(data)
 	first := func(s string) {
@@ -181,15 +239,24 @@ func legacyStubs(ctx context.Context, rep *work.Report, system string, cliOK fun
 					unreadable(rel, err)
 					continue
 				}
-				head := make([]byte, 4)
+				head := make([]byte, 4096)
 				n, err := io.ReadFull(f, head)
 				if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
 					f.Close()
 					unreadable(rel, err)
 					continue
 				}
-				if n < 4 || !slices.ContainsFunc(machoMagics, func(m []byte) bool { return bytes.Equal(m, head) }) {
+				head = head[:n]
+				if n < 4 || !slices.ContainsFunc(machoMagics, func(m []byte) bool { return bytes.Equal(m, head[:4]) }) {
 					f.Close()
+					continue
+				}
+				// Only an x86 slice that is a program, or is no Mach-O, can be a problem: anything else is not read further.
+				if need, err := mayHoldStub(f, head); err != nil || !need {
+					f.Close()
+					if err != nil {
+						unreadable(rel, err)
+					}
 					continue
 				}
 				rest, err := io.ReadAll(f)

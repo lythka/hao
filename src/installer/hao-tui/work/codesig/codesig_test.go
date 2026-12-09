@@ -287,6 +287,8 @@ func FuzzReaders(f *testing.F) {
 		describe(data) // every reader: none may panic
 		Pin(data, "")
 		Constraint(data)
+		AddDylib(data, LCLoadDylib, "/usr/lib/a.dylib", 0, 0, 16)
+		Reserve(data)
 	})
 }
 
