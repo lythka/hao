@@ -351,11 +351,7 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	if c, ready := j.goKit(); ready {
-		if j.set == nil || j.set.SourceKit == nil {
-			return failed(ctx, "The signed recipe files could not be read", errors.New("missing source kit pin"))
-		}
-		s := j.set.SourceKit
-		edits, err := recipe.OpenSpecEdits(ctx, fetch.Path(j.Fetch.Cache, s.SHA256), s.Size, s.SHA256, j.record.HaoCommit)
+		edits, err := j.signedEdits(ctx)
 		if err != nil {
 			return failed(ctx, "The signed recipe files could not be read", err)
 		}
@@ -389,6 +385,14 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 	rep.Phase("collecting", 0)
 	return j.tool(ctx, rep, "the installation files could not be put together", "pipeline/golden-run", j.assembly, "--stage-kit", "--link-on-target",
 		"--no-cryptex-cache", "--work", filepath.Join(j.dir, "stage"), "--record", filepath.Join(j.dir, "record"))
+}
+
+func (j *job) signedEdits(ctx context.Context) (*recipe.SpecEdits, error) {
+	if j.set == nil || j.set.SourceKit == nil {
+		return nil, errors.New("missing source kit pin")
+	}
+	s := j.set.SourceKit
+	return recipe.OpenSpecEdits(ctx, fetch.Path(j.Fetch.Cache, s.SHA256), s.Size, s.SHA256, j.record.HaoCommit)
 }
 
 // Older releases use their original stager. A release with the OpenCore
@@ -434,14 +438,7 @@ func (j *job) prepared() string { return filepath.Join(j.dir, "BaseSystem.dmg") 
 
 func (j *job) recovery(ctx context.Context, rep *work.Report) error {
 	const what = "the installer's Recovery could not be prepared"
-	base, _, err := j.input("tahoe_basesystem")
-	if err != nil {
-		return err
-	}
-	if err := j.tool(ctx, rep, what, "tools/hao/src/recovery.py", j.assembly, base, filepath.Join(j.dir, "recovery")); err != nil {
-		return err
-	}
-	x, err := j.extras()
+	base, x, err := j.recoveryFiles(ctx, rep)
 	if err != nil {
 		return failed(ctx, what, err)
 	}
