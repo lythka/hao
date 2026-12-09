@@ -211,3 +211,57 @@ func TestBuildImageResolvesSymlinkedStoreTmp(t *testing.T) {
 		t.Fatalf("expected canonical LocalDir under %s, got %s", wantPrefix, fake.gotReq.LocalDir)
 	}
 }
+
+func TestBuildImagePreflightChecksAPFSToolsAndLogsOK(t *testing.T) {
+	wasTools := imageCheckCryptexTools
+	imageCheckCryptexTools = func() error { return errors.New("missing apfs_prepare_cryptex") }
+	t.Cleanup(func() { imageCheckCryptexTools = wasTools })
+
+	top := t.TempDir()
+	o := &Order{
+		Hao:     Hao{Top: top, Host: engine.System{}},
+		Release: &engine.Release{Version: "v0.0.1-test", GoldenBuild: "26B131", OCLP: "2.4.1"},
+		Data:    engine.Data{MacOS: map[string]string{"26B131": "27.2.1"}},
+		record:  write.Record{Model: "MacBookPro9,2", Target: "mbp92", GoldenBuild: "26B131"},
+	}
+	outDir := filepath.Join(t.TempDir(), "missing-tools-test")
+	plan := o.ImagePlan("missing-tools-test", true)
+	job := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "missing-tools-test", OutDir: outDir, KitDir: t.TempDir()}))
+	for range job.Events() {
+	}
+	err := job.Wait()
+	var stop *work.Stop
+	if !errors.As(err, &stop) || !strings.Contains(stop.What, "APFS cryptex tools") {
+		t.Fatalf("expected APFS cryptex tools Stop, got %v", err)
+	}
+
+	// Passing preflight emits a visible log line before slow work.
+	imageCheckCryptexTools = func() error { return nil }
+	o.Host = &engine.Fake{}
+	fake := &fakeAssemblerRoot{onMake: func(work.AssembleRequest) error { return errors.New("stop after preflight") }}
+	o.admin = func(_ *work.Run, _ string) (work.Privileged, error) { return fake, nil }
+	vg := filepath.Join(t.TempDir(), "volgroup")
+	if err := os.WriteFile(vg, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	job2 := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "log-preflight-test", OutDir: filepath.Join(t.TempDir(), "log-preflight-test"), KitDir: t.TempDir(), VolGroup: vg}))
+	var lines []string
+	for batch := range job2.Events() {
+		for _, ev := range batch {
+			if l, ok := ev.(work.Line); ok {
+				lines = append(lines, l.Text)
+			}
+		}
+	}
+	_ = job2.Wait()
+	found := false
+	for _, l := range lines {
+		if strings.HasPrefix(l, "preflight: ok (") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected preflight ok log line, got %v", lines)
+	}
+}

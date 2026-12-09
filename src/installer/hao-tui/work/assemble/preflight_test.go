@@ -61,3 +61,39 @@ func TestRefreshMountMatchesSymlinkedMountPoint(t *testing.T) {
 		t.Fatalf("refreshMount remounted symlink-equivalent mount point:\n%s", strings.Join(calls, "\n"))
 	}
 }
+
+func TestAssemblePreflightLogsPassedChecks(t *testing.T) {
+	b, w := firstLayers(t)
+	b.darwin = 27
+	b.machine = "arm64"
+	b.Config.kitDir = "/kit"
+	b.Config = b.Config.with("hooks", []any{
+		pyjson.New().Set("name", "darwin27-kernel").Set("folder", "/staged/k").Set("kc_hook", "/staged/k/kc-hook.sh"),
+	})
+	w.config = b.Config
+	w.fail = func(a []string) bool { return has(a, "hdiutil", "attach") }
+	plan, err := b.Plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	j := work.Begin(context.Background(), plan, b.Run)
+	for batch := range j.Events() {
+		for _, ev := range batch {
+			if l, ok := ev.(work.Line); ok {
+				lines = append(lines, l.Text)
+			}
+		}
+	}
+	_ = j.Wait()
+	found := false
+	for _, l := range lines {
+		if strings.Contains(l, "preflight: ok (rosetta)") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected preflight ok log line, got:\n%s", strings.Join(lines, "\n"))
+	}
+}

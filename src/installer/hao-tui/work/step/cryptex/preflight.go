@@ -41,11 +41,38 @@ func PreflightKit(ctx context.Context, cacheDir, filesDir string, planned []Plan
 	if space, ok := inventory.Int("install_space_bytes"); !ok || space <= 0 {
 		return halt(4, "invalid cache installation space budget")
 	}
-	if !regular(filepath.Join(config, "selection.json")) {
-		return halt(4, "missing cache rebuild provider selection: %s", filepath.Join(config, "selection.json"))
+	selPath := filepath.Join(config, "selection.json")
+	if !regular(selPath) {
+		return halt(4, "missing cache rebuild provider selection: %s", selPath)
 	}
-	if _, err := readReviewed(filepath.Join(cacheDir, "build/fold/providers.txt")); err != nil {
+	selection, err := readObject(selPath)
+	if err != nil {
+		return &work.Stop{
+			What: "the shared-cache provider selection cannot be read",
+			Why:  err.Error(),
+			Left: "nothing was erased or written",
+			Do:   []string{"Stage the kit again from verified inputs, then build again."},
+			Err:  err,
+		}
+	}
+	rev, err := readReviewed(filepath.Join(cacheDir, "build/fold/providers.txt"))
+	if err != nil {
 		return err
+	}
+	if providers := selection.Obj("providers"); providers != nil {
+		roots := make([]string, 0, providers.Len())
+		for _, k := range providers.Keys() {
+			roots = append(roots, strings.TrimLeft(providers.Str(k), "/"))
+		}
+		if err := checkRoots(roots, rev); err != nil {
+			return &work.Stop{
+				What: "the shared-cache provider selection does not match providers.txt",
+				Why:  err.Error(),
+				Left: "nothing was erased or written",
+				Do:   []string{"Reconcile selection.json and build/fold/providers.txt, then build again."},
+				Err:  err,
+			}
+		}
 	}
 	for _, role := range spec.roles() {
 		want, err := pinned(filepath.Join(config, spec.Rows[role]+".pin"))

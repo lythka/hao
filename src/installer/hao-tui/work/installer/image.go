@@ -188,7 +188,7 @@ const (
 	minOutFreeBytes  = 20 << 30 // 20 GiB
 )
 
-// imageFreeBytes and imageCheckRosetta are overridable in tests.
+// imageFreeBytes, imageCheckRosetta, and imageCheckCryptexTools are overridable in tests.
 var (
 	imageFreeBytes = func(path string) (uint64, error) {
 		var st unix.Statfs_t
@@ -200,7 +200,26 @@ var (
 	imageCheckRosetta = func() error {
 		return exec.Command("/usr/bin/arch", "-x86_64", "/usr/bin/true").Run()
 	}
+	imageCheckCryptexTools = func() error {
+		for _, tool := range []string{
+			"/System/Library/Filesystems/apfs.fs/Contents/Resources/newfs_apfs",
+			"/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_prepare_cryptex",
+		} {
+			if st, err := os.Stat(tool); err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o111 == 0 {
+				return fmt.Errorf("%s is missing or not executable", tool)
+			}
+		}
+		return nil
+	}
 )
+
+func (ij *imageJob) isRealHost() bool {
+	if ij.Host == nil {
+		return true
+	}
+	_, ok := ij.Host.(engine.System)
+	return ok
+}
 
 func imageHostDarwinMajor() int {
 	rel, err := unix.Sysctl("kern.osrelease")
@@ -213,24 +232,31 @@ func imageHostDarwinMajor() int {
 }
 
 func (ij *imageJob) preflightImage(tmp string) error {
-	if free, err := imageFreeBytes(tmp); err == nil && free < minWorkFreeBytes {
-		return &work.Stop{
-			What: "not enough free disk space to build the image",
-			Why:  fmt.Sprintf("%s has %.1f GiB free; at least %d GiB is required for the workspace", tmp, float64(free)/(1<<30), minWorkFreeBytes>>30),
-			Left: "nothing was built",
-			Do:   []string{"Free disk space or remove old folders under store/tmp, then build again."},
+	var notes []string
+	if free, err := imageFreeBytes(tmp); err == nil {
+		if free < minWorkFreeBytes {
+			return &work.Stop{
+				What: "not enough free disk space to build the image",
+				Why:  fmt.Sprintf("%s has %.1f GiB free; at least %d GiB is required for the workspace", tmp, float64(free)/(1<<30), minWorkFreeBytes>>30),
+				Left: "nothing was built",
+				Do:   []string{"Free disk space or remove old folders under store/tmp, then build again."},
+			}
 		}
+		notes = append(notes, fmt.Sprintf("work %.1f GiB free", float64(free)/(1<<30)))
 	}
 	outParent := filepath.Dir(ij.opts.OutDir)
 	for p := outParent; ; p = filepath.Dir(p) {
 		if st, err := os.Stat(p); err == nil && st.IsDir() {
-			if free, err := imageFreeBytes(p); err == nil && free < minOutFreeBytes {
-				return &work.Stop{
-					What: "not enough free disk space for the packaged bundle",
-					Why:  fmt.Sprintf("%s has %.1f GiB free; at least %d GiB is required for the bundle", p, float64(free)/(1<<30), minOutFreeBytes>>30),
-					Left: "nothing was built",
-					Do:   []string{"Free disk space or choose another --to output folder, then build again."},
+			if free, err := imageFreeBytes(p); err == nil {
+				if free < minOutFreeBytes {
+					return &work.Stop{
+						What: "not enough free disk space for the packaged bundle",
+						Why:  fmt.Sprintf("%s has %.1f GiB free; at least %d GiB is required for the bundle", p, float64(free)/(1<<30), minOutFreeBytes>>30),
+						Left: "nothing was built",
+						Do:   []string{"Free disk space or choose another --to output folder, then build again."},
+					}
 				}
+				notes = append(notes, fmt.Sprintf("output %.1f GiB free", float64(free)/(1<<30)))
 			}
 			break
 		}
@@ -248,8 +274,19 @@ func (ij *imageJob) preflightImage(tmp string) error {
 				Err:  err,
 			}
 		}
+		notes = append(notes, "rosetta")
 	}
-	if ij.Host == nil {
+	if ij.isRealHost() {
+		if err := imageCheckCryptexTools(); err != nil {
+			return &work.Stop{
+				What: "macOS APFS cryptex tools are missing on this host",
+				Why:  err.Error(),
+				Left: "nothing was built",
+				Do:   []string{"Run build-image on macOS with APFS cryptex tools installed."},
+				Err:  err,
+			}
+		}
+		notes = append(notes, "cryptex-tools")
 		if unsafe, err := detect.OthersCanChange(context.Background(), engine.System{}, tmp, os.Geteuid()); err == nil && unsafe != "" {
 			return &work.Stop{
 				What: "hao's workspace folder can be changed by another account",
@@ -258,6 +295,10 @@ func (ij *imageJob) preflightImage(tmp string) error {
 				Do:   []string{"Fix permissions on the folder named above, then build again."},
 			}
 		}
+		notes = append(notes, "permissions")
+	}
+	if ij.run != nil && len(notes) > 0 {
+		ij.run.Log(work.Info, "preflight: ok ("+strings.Join(notes, ", ")+")")
 	}
 	return nil
 }

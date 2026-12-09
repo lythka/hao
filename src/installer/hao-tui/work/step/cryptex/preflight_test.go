@@ -112,3 +112,39 @@ func TestPreflightKitCatchesMismatchedOverlayBeforeCopy(t *testing.T) {
 		t.Fatalf("expected asset pin Stop, got %v", err)
 	}
 }
+
+func TestPreflightKitValidatesSelectionAgainstProviders(t *testing.T) {
+	goodSHA := work.SHA256([]byte("hello"))
+	cacheDir := makePreflightCacheDir(t, "/usr/lib/dyld", goodSHA)
+	selPath := filepath.Join(cacheDir, "build/cache/selection.json")
+	provPath := filepath.Join(cacheDir, "build/fold/providers.txt")
+
+	if err := os.WriteFile(provPath, []byte("R usr/lib/libfoo.dylib\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(selPath, []byte(`{"providers": {"libfoo": "/usr/lib/libfoo.dylib"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := PreflightKit(context.Background(), cacheDir, "", nil); err != nil {
+		t.Fatalf("matching selection failed preflight: %v", err)
+	}
+
+	// Missing required provider stops before layout.
+	if err := os.WriteFile(selPath, []byte(`{"providers": {}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := PreflightKit(context.Background(), cacheDir, "", nil)
+	var stop *work.Stop
+	if !errors.As(err, &stop) || !strings.Contains(stop.Why, "required but not folded in") {
+		t.Fatalf("expected provider mismatch Stop, got %v", err)
+	}
+
+	// Corrupt JSON stops before layout.
+	if err := os.WriteFile(selPath, []byte(`{bad`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = PreflightKit(context.Background(), cacheDir, "", nil)
+	if !errors.As(err, &stop) || !strings.Contains(stop.What, "provider selection") {
+		t.Fatalf("expected corrupt selection Stop, got %v", err)
+	}
+}

@@ -452,19 +452,21 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 	return nil
 }
 
-// preflight checks host prerequisites (Rosetta for x86_64 tools on arm64) and staged shared-cache inputs against the
-// release's verified inventory BEFORE layout erases anything or copies macOS 27's System.
+// preflight checks host prerequisites (Rosetta for x86_64 tools on arm64, APFS cryptex helpers) and staged
+// shared-cache inputs against the release's verified inventory BEFORE layout erases anything or copies macOS 27's System.
 func (a *assembler) preflight(ctx context.Context) error {
 	if a.config.kitDir == "" {
 		return nil
 	}
+	var checked []string
 	needsRosetta := false
-	if a.build.machine == "arm64" {
-		for _, h := range a.config.Hooks {
-			if runtimeRecipes[h.Name] || (h.Name == "darwin27-kernel" && a.build.darwin >= 26) {
-				needsRosetta = true
-				break
-			}
+	needsCryptex := false
+	for _, h := range a.config.Hooks {
+		if a.build.machine == "arm64" && (runtimeRecipes[h.Name] || (h.Name == "darwin27-kernel" && a.build.darwin >= 26)) {
+			needsRosetta = true
+		}
+		if h.Name == "golden-gate-userspace" {
+			needsCryptex = true
 		}
 	}
 	if needsRosetta {
@@ -477,27 +479,53 @@ func (a *assembler) preflight(ctx context.Context) error {
 				Err:  err,
 			}
 		}
+		checked = append(checked, "rosetta")
 	}
-	if a.config.CacheHook == "" || a.overlays == nil || a.config.Overlays == nil {
-		return nil
-	}
-	before, cache, _, err := a.cacheHooks()
-	if err != nil || cache == nil {
-		return err
-	}
-	var planned []cryptex.PlannedFile
-	for _, h := range before {
-		step := a.overlays.Step(h.Name)
-		if step == nil || step.Mode != "overlay" {
-			continue
-		}
-		for _, f := range step.Files {
-			if f.Volume == overlay.System {
-				planned = append(planned, cryptex.PlannedFile{Recipe: h.Name, Path: f.Path, SHA256: f.SHA256})
+	if _, isSys := a.build.Runner.(System); isSys && needsCryptex {
+		for _, tool := range []string{
+			"/System/Library/Filesystems/apfs.fs/Contents/Resources/newfs_apfs",
+			"/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_prepare_cryptex",
+		} {
+			if st, err := os.Stat(tool); err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o111 == 0 {
+				return &work.Stop{
+					What: "macOS APFS cryptex tools are missing on this host",
+					Why:  fmt.Sprintf("%s is missing or not executable", tool),
+					Left: "nothing was erased or written",
+					Do:   []string{"Run the build on macOS with APFS cryptex tools installed."},
+					Err:  err,
+				}
 			}
 		}
+		checked = append(checked, "cryptex-tools")
 	}
-	return cryptex.PreflightKit(ctx, hookPath(*cache), a.config.Overlays.Files, planned)
+	if a.config.CacheHook != "" && a.overlays != nil && a.config.Overlays != nil {
+		before, cache, _, err := a.cacheHooks()
+		if err != nil {
+			return err
+		}
+		if cache != nil {
+			var planned []cryptex.PlannedFile
+			for _, h := range before {
+				step := a.overlays.Step(h.Name)
+				if step == nil || step.Mode != "overlay" {
+					continue
+				}
+				for _, f := range step.Files {
+					if f.Volume == overlay.System {
+						planned = append(planned, cryptex.PlannedFile{Recipe: h.Name, Path: f.Path, SHA256: f.SHA256})
+					}
+				}
+			}
+			if err := cryptex.PreflightKit(ctx, hookPath(*cache), a.config.Overlays.Files, planned); err != nil {
+				return err
+			}
+			checked = append(checked, "shared-cache")
+		}
+	}
+	if len(checked) > 0 {
+		a.cmd.say("preflight: ok (" + strings.Join(checked, ", ") + ")")
+	}
+	return nil
 }
 
 func itemSteps(items []item) []string {
