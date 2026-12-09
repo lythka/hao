@@ -18,6 +18,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
 )
 
 // Layer is one layer of the image: a step of the build with a fixed place.
@@ -391,6 +392,11 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 	if err := a.run.Step(stepCheckKit, a.checkKit); err != nil {
 		return err
 	}
+	if b.Prior == nil {
+		if err := a.preflight(ctx); err != nil {
+			return err
+		}
+	}
 	if b.Prior != nil {
 		a.cmd.say(fmt.Sprintf("RESUME at %s: the steps before it completed in %s", Layers[start].Name, b.Prior.Work))
 		before := map[string]bool{}
@@ -444,6 +450,54 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 		}
 	}
 	return nil
+}
+
+// preflight checks host prerequisites (Rosetta for x86_64 tools on arm64) and staged shared-cache inputs against the
+// release's verified inventory BEFORE layout erases anything or copies macOS 27's System.
+func (a *assembler) preflight(ctx context.Context) error {
+	if a.config.kitDir == "" {
+		return nil
+	}
+	needsRosetta := false
+	if a.build.machine == "arm64" {
+		for _, h := range a.config.Hooks {
+			if runtimeRecipes[h.Name] || (h.Name == "darwin27-kernel" && a.build.darwin >= 26) {
+				needsRosetta = true
+				break
+			}
+		}
+	}
+	if needsRosetta {
+		if err := a.cmd.run(ctx, "arch", "-x86_64", "/usr/bin/true"); err != nil {
+			return &work.Stop{
+				What: "Rosetta is required to build this image on Apple silicon",
+				Why:  "x86_64 tools (the kernel collection linker and AOT cache generator) cannot run here without Rosetta",
+				Left: "nothing was erased or written",
+				Do:   []string{"Install Rosetta (softwareupdate --install-rosetta --agree-to-license), then build again."},
+				Err:  err,
+			}
+		}
+	}
+	if a.config.CacheHook == "" || a.overlays == nil || a.config.Overlays == nil {
+		return nil
+	}
+	before, cache, _, err := a.cacheHooks()
+	if err != nil || cache == nil {
+		return err
+	}
+	var planned []cryptex.PlannedFile
+	for _, h := range before {
+		step := a.overlays.Step(h.Name)
+		if step == nil || step.Mode != "overlay" {
+			continue
+		}
+		for _, f := range step.Files {
+			if f.Volume == overlay.System {
+				planned = append(planned, cryptex.PlannedFile{Recipe: h.Name, Path: f.Path, SHA256: f.SHA256})
+			}
+		}
+	}
+	return cryptex.PreflightKit(ctx, hookPath(*cache), a.config.Overlays.Files, planned)
 }
 
 func itemSteps(items []item) []string {

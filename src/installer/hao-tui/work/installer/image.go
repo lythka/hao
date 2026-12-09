@@ -5,15 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/bundle"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/detect"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/install"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit"
@@ -173,10 +179,93 @@ func (ij *imageJob) keepImageLog(name string) {
 	ij.run.Keep(l)
 }
 
+// Image build pre-flight space minimums: sparse target.img + cache rebuild scratch + staged kit, and bundle output.
+const (
+	minWorkFreeBytes = 60 << 30 // 60 GiB
+	minOutFreeBytes  = 20 << 30 // 20 GiB
+)
+
+// imageFreeBytes and imageCheckRosetta are overridable in tests.
+var (
+	imageFreeBytes = func(path string) (uint64, error) {
+		var st unix.Statfs_t
+		if err := unix.Statfs(path, &st); err != nil {
+			return 0, err
+		}
+		return uint64(st.Bavail) * uint64(st.Bsize), nil
+	}
+	imageCheckRosetta = func() error {
+		return exec.Command("/usr/bin/arch", "-x86_64", "/usr/bin/true").Run()
+	}
+)
+
+func imageHostDarwinMajor() int {
+	rel, err := unix.Sysctl("kern.osrelease")
+	if err != nil {
+		return 0
+	}
+	head, _, _ := strings.Cut(strings.TrimSpace(rel), ".")
+	n, _ := strconv.Atoi(head)
+	return n
+}
+
+func (ij *imageJob) preflightImage(tmp string) error {
+	if free, err := imageFreeBytes(tmp); err == nil && free < minWorkFreeBytes {
+		return &work.Stop{
+			What: "not enough free disk space to build the image",
+			Why:  fmt.Sprintf("%s has %.1f GiB free; at least %d GiB is required for the workspace", tmp, float64(free)/(1<<30), minWorkFreeBytes>>30),
+			Left: "nothing was built",
+			Do:   []string{"Free disk space or remove old folders under store/tmp, then build again."},
+		}
+	}
+	outParent := filepath.Dir(ij.opts.OutDir)
+	for p := outParent; ; p = filepath.Dir(p) {
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			if free, err := imageFreeBytes(p); err == nil && free < minOutFreeBytes {
+				return &work.Stop{
+					What: "not enough free disk space for the packaged bundle",
+					Why:  fmt.Sprintf("%s has %.1f GiB free; at least %d GiB is required for the bundle", p, float64(free)/(1<<30), minOutFreeBytes>>30),
+					Left: "nothing was built",
+					Do:   []string{"Free disk space or choose another --to output folder, then build again."},
+				}
+			}
+			break
+		}
+		if p == filepath.Dir(p) {
+			break
+		}
+	}
+	if runtime.GOARCH == "arm64" && imageHostDarwinMajor() >= 26 {
+		if err := imageCheckRosetta(); err != nil {
+			return &work.Stop{
+				What: "Rosetta is required to build a macOS 27 image on Apple silicon",
+				Why:  "x86_64 tools (the kernel collection linker and AOT cache generator) cannot run here without Rosetta",
+				Left: "nothing was built",
+				Do:   []string{"Install Rosetta (softwareupdate --install-rosetta --agree-to-license), then build again."},
+				Err:  err,
+			}
+		}
+	}
+	if ij.Host == nil {
+		if unsafe, err := detect.OthersCanChange(context.Background(), engine.System{}, tmp, os.Geteuid()); err == nil && unsafe != "" {
+			return &work.Stop{
+				What: "hao's workspace folder can be changed by another account",
+				Why:  unsafe,
+				Left: "nothing was built",
+				Do:   []string{"Fix permissions on the folder named above, then build again."},
+			}
+		}
+	}
+	return nil
+}
+
 func (ij *imageJob) prepareImage() error {
 	tmp := filepath.Join(ij.Top, "store", "tmp")
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return &work.Stop{What: "hao has no folder to work in", Why: err.Error(), Left: "nothing was built", Err: err}
+	}
+	if err := ij.preflightImage(tmp); err != nil {
+		return err
 	}
 	dir, err := os.MkdirTemp(tmp, "image-")
 	if err != nil {

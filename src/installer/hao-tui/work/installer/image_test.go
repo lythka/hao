@@ -3,9 +3,11 @@ package installer
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
@@ -131,5 +133,29 @@ func TestBuildImageGoNoPython(t *testing.T) {
 	fin, err := assemble.ParseFinish(finBytes)
 	if err != nil || fin.System == nil || !fin.System.Snapshot || len(fin.System.Firmlinks) != 1 {
 		t.Fatalf("unexpected parsed FINISH.json: %v %+v", err, fin)
+	}
+}
+
+func TestBuildImagePreflightStopsOnLowDiskSpace(t *testing.T) {
+	was := imageFreeBytes
+	imageFreeBytes = func(string) (uint64, error) { return 5 << 30, nil }
+	t.Cleanup(func() { imageFreeBytes = was })
+
+	top := t.TempDir()
+	o := &Order{
+		Hao:     Hao{Top: top, Host: &engine.Fake{}},
+		Release: &engine.Release{Version: "v0.0.1-test", GoldenBuild: "26B131", OCLP: "2.4.1"},
+		Data:    engine.Data{MacOS: map[string]string{"26B131": "27.2.1"}},
+		record:  write.Record{Model: "MacBookPro9,2", Target: "mbp92", GoldenBuild: "26B131"},
+	}
+	outDir := filepath.Join(t.TempDir(), "low-space-test")
+	plan := o.ImagePlan("low-space-test", true)
+	job := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "low-space-test", OutDir: outDir, KitDir: t.TempDir()}))
+	for range job.Events() {
+	}
+	err := job.Wait()
+	var stop *work.Stop
+	if !errors.As(err, &stop) || !strings.Contains(stop.What, "not enough free disk space") {
+		t.Fatalf("expected low disk space Stop, got %v", err)
 	}
 }
