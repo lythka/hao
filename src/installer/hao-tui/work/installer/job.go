@@ -253,17 +253,17 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 
 // userspace writes macOS 27's images to their place on the drive, where everything that reads them finds them.
 func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin apple27.Pin) error {
-	argv := []string{j.Python, "-I", "-B", filepath.Join(j.Top, "pipeline/patches.py"), "plan", j.recipes, j.mac,
-		j.record.GoldenBuild + "/" + j.record.DonorBuild, "--locks", strings.Join([]string{filepath.Join(j.Top, "pipeline/inputs/golden", j.record.GoldenBuild),
-			filepath.Join(j.Top, "pipeline/inputs", j.record.DonorBuild), filepath.Join(j.Top, "pipeline/inputs/common")}, ":")}
-	for _, g := range j.skip {
-		argv = append(argv, "--skip-optional", g)
-	}
-	plan, err := j.Host.Run(ctx, argv...)
+	tree, err := recipe.Open(j.Top)
 	if err != nil {
 		return failed(ctx, "the installer's parts could not be listed", err)
 	}
-	if j.images, err = j.drive.Images(ctx, plan, userspace); err != nil {
+	inputs := filepath.Join(j.Top, "pipeline/inputs")
+	plan, err := tree.Plan(ctx, j.recipes, j.mac, j.record.GoldenBuild+"/"+j.record.DonorBuild, recipe.PlanOptions{Skip: j.skip,
+		Locks: []string{filepath.Join(inputs, "golden", j.record.GoldenBuild), filepath.Join(inputs, j.record.DonorBuild), filepath.Join(inputs, "common")}})
+	if err != nil {
+		return failed(ctx, "the installer's parts could not be listed", err)
+	}
+	if j.images, err = j.drive.Images(ctx, []byte(plan.Text()), userspace); err != nil {
 		return err
 	}
 	if err := j.apple.Userspace(ctx, rep, j.images.Dir, pin); err != nil {
