@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,5 +32,16 @@ func TestUsage(t *testing.T) {
 	}
 	if run([]string{"compare", "-skip", "usr/bin", a, b}) != 0 {
 		t.Fatal("-skip does not leave the path out")
+	}
+}
+
+// The System has hidden names at its top: .file, .vol.
+func TestHiddenNamesAtTheTop(t *testing.T) {
+	dir := t.TempDir()
+	if err := errors.Join(os.WriteFile(filepath.Join(dir, ".file"), nil, 0o644), os.Mkdir(filepath.Join(dir, ".vol"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if run([]string{"list", dir}) != 0 {
+		t.Fatal("a volume with hidden names at its top cannot be listed")
 	}
 }

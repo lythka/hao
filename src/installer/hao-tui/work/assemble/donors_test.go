@@ -417,12 +417,12 @@ func TestADonorReplacesWhatIsThere(t *testing.T) {
 func TestOnlyUnknownOwnersChange(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.MkdirAll(filepath.Join(dir, "Ext/A.kext/Contents"), 0o755))
-	for _, name := range []string{"Ext/A.kext/Contents/Info.plist", "Ext/B", "Ext/C"} {
+	for _, name := range []string{"Ext/A.kext/Contents/Info.plist", "Ext/B", "Ext/C", ".file", "Ext/.hidden"} { // the System has hidden names at its top
 		must(t, os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644))
 	}
 	must(t, os.Symlink("/elsewhere", filepath.Join(dir, "link")))
 	owners := map[uint64][2]uint32{}
-	for name, o := range map[string][2]uint32{"Ext/A.kext": {99, 99}, "Ext/A.kext/Contents/Info.plist": {99, 99}, "Ext/B": {99, 80}, "Ext/C": {501, 99}, "link": {99, 0}} {
+	for name, o := range map[string][2]uint32{"Ext/A.kext": {99, 99}, "Ext/A.kext/Contents/Info.plist": {99, 99}, "Ext/B": {99, 80}, "Ext/C": {501, 99}, "link": {99, 0}, ".file": {99, 99}} {
 		owners[lstat(t, dir, name).Ino] = o
 	}
 	was := ownerOf
@@ -433,7 +433,7 @@ func TestOnlyUnknownOwnersChange(t *testing.T) {
 	var calls []string
 	n, err := fixedOwners(context.Background(), root, func(n vol.Node, uid, gid int) error {
 		st, _ := n.Lstat()
-		for name := range map[string]bool{"Ext/A.kext": true, "Ext/A.kext/Contents/Info.plist": true, "Ext/B": true, "Ext/C": true, "link": true} {
+		for name := range map[string]bool{"Ext/A.kext": true, "Ext/A.kext/Contents/Info.plist": true, "Ext/B": true, "Ext/C": true, "link": true, ".file": true} {
 			if lstat(t, dir, name).Ino == st.Ino {
 				calls = append(calls, name+" "+itoa(uid)+" "+itoa(gid))
 			}
@@ -442,7 +442,7 @@ func TestOnlyUnknownOwnersChange(t *testing.T) {
 	})
 	must(t, err)
 	slices.Sort(calls)
-	if want := []string{"Ext/A.kext 0 0", "Ext/A.kext/Contents/Info.plist 0 0", "Ext/B 0 -1", "Ext/C -1 0", "link 0 -1"}; n != 5 || !reflect.DeepEqual(calls, want) {
+	if want := []string{".file 0 0", "Ext/A.kext 0 0", "Ext/A.kext/Contents/Info.plist 0 0", "Ext/B 0 -1", "Ext/C -1 0", "link 0 -1"}; n != 6 || !reflect.DeepEqual(calls, want) {
 		t.Fatalf("%d changed: %v", n, calls)
 	}
 }

@@ -48,13 +48,14 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
+	unchecked := assemble.Unchecked("a developer's build of a kit on this Mac")
 	var made *assemble.Local
 	const copies work.StepID = "copies"
 	plan := work.Plan{Title: "Copying the kit's programs", Steps: []work.Step{{ID: copies, Name: "The kit's programs"}}}
 	if err := follow(work.Begin(ctx, plan, func(r *work.Run) error {
 		return r.Step(copies, func(sctx context.Context, rep *work.Report) (err error) {
 			// the build below needs what Stage starts (it keeps this Mac awake) after this step has ended
-			made, err = assemble.Staging{Kit: kit, Local: local, Runner: assemble.System{}}.Stage(context.WithoutCancel(sctx), rep)
+			made, err = assemble.Staging{Kit: kit, Local: local, Runner: assemble.System{}, CheckKit: unchecked}.Stage(context.WithoutCancel(sctx), rep)
 			return err
 		})
 	})); err != nil {
@@ -71,8 +72,7 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
-	b := &assemble.Build{Config: config, Runner: assemble.System{}, Environ: made.Environ, VolGroup: program,
-		CheckKit: assemble.Unchecked("a developer's build of a kit on this Mac")}
+	b := &assemble.Build{Config: config, Runner: assemble.System{}, Environ: made.Environ, VolGroup: program, CheckKit: unchecked}
 	if plan, err = b.Plan(); err != nil {
 		return fail(err)
 	}

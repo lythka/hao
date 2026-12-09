@@ -19,5 +19,5 @@ include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_test(NAME shader-repair COMMAND "${Python3_EXECUTABLE}" -B
-        "${CMAKE_CURRENT_SOURCE_DIR}/test_worker.py" "$<TARGET_FILE:shader-repair>" "${LLVM_TOOLS_BINARY_DIR}/llvm-as")
+        "${CMAKE_CURRENT_SOURCE_DIR}/ctest_worker.py" "$<TARGET_FILE:shader-repair>" "${LLVM_TOOLS_BINARY_DIR}/llvm-as")
 endif()

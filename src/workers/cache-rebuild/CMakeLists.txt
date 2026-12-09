@@ -23,5 +23,5 @@ add_custom_command(TARGET cache-rebuild POST_BUILD
 include(CTest)
 if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
-  add_test(NAME cache-intake COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_intake.py" "$<TARGET_FILE:cache-rebuild>")
+  add_test(NAME cache-intake COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/ctest_intake.py" "$<TARGET_FILE:cache-rebuild>")
 endif()
