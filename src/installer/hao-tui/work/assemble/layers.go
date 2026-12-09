@@ -99,7 +99,7 @@ func Unchecked(why string) func(context.Context, *work.Report) error {
 type item struct {
 	step   string // "overlay NAME", "recipe NAME", "recipe NAME build", "post NAME"
 	recipe string
-	kind   string // overlay, recipe, post
+	kind   string // overlay, recipe, post, aot
 	script string
 	folder string
 	phase  string // of the cache rebuild: build, install
@@ -571,7 +571,9 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 		}
 	}
 	hooks("recipes", before)
+	last := "recipes"
 	if cache != nil {
+		last = "cache-install"
 		phases := []string{"build", "install"}
 		if a.config.kitDir != "" && nativeHooks[cache.Name] != nil {
 			// this program's own step builds the cache and the cryptex that holds it in one turn, and writes nothing it
@@ -582,6 +584,10 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 			items["cache-"+phase] = []item{{step: "recipe " + cache.Name + " " + phase, recipe: cache.Name, kind: "recipe", script: cache.Script, folder: cache.Folder, phase: phase}}
 		}
 		hooks("cache-install", rest)
+	}
+	if a.config.kitDir != "" && slices.ContainsFunc(a.config.Hooks, func(h Hook) bool { return runtimeRecipes[h.Name] }) {
+		// after the last recipe that signs a program again, before the snapshot seals the System
+		items[last] = append(items[last], item{step: stepAOT, recipe: "AOT caches", kind: "aot"})
 	}
 	for _, p := range a.config.Posts {
 		if a.fromOverlays(p.Name) {

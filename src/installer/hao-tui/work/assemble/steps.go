@@ -131,6 +131,8 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 				}
 				return a.hookScript(ctx, it)
 			}
+		case "aot":
+			fn = a.refreshAOT
 		case "post":
 			output := filepath.Join(a.work, "post", it.recipe)
 			if err := os.MkdirAll(output, 0o755); err != nil {
