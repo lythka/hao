@@ -423,3 +423,58 @@ func BootArgs(config map[string]any) error {
 	vars["boot-args"] = strings.Join(args, " ")
 	return nil
 }
+
+// BootSettings changes ESP's config.plist as the program inside apply.sh does: HaoExec's Kernel.Add entry (in place of
+// an earlier one), the three OCLP kexts this image does not load turned off, the boot arguments (BootArgs), and no
+// OpenCore log and no Apple debug output. Every value is the one apply.sh writes; nothing is a parameter.
+func BootSettings(esp *os.Root) error {
+	old, err := esp.ReadFile(Config)
+	if err != nil {
+		return err
+	}
+	var config map[string]any
+	if _, err = plist.Unmarshal(old, &config); err != nil {
+		return fmt.Errorf("OpenCore's configuration cannot be read: %w", err)
+	}
+	kernel, _ := config["Kernel"].(map[string]any)
+	add, ok := kernel["Add"].([]any)
+	if !ok {
+		return errors.New("OpenCore's configuration has no Kernel.Add")
+	}
+	kept := []any{}
+	for _, item := range add {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			return errors.New("the configuration's Kernel.Add has an entry that is not a dictionary")
+		}
+		if entry["BundlePath"] != "HaoExec.kext" {
+			kept = append(kept, entry)
+		}
+	}
+	kept = append(kept, map[string]any{"Arch": "x86_64", "BundlePath": "HaoExec.kext", "Comment": "hao: route unprepared arm64-only executables, UUID-bound",
+		"Enabled": true, "ExecutablePath": "Contents/MacOS/HaoExec", "PlistPath": "Contents/Info.plist", "MinKernel": "27.0.0", "MaxKernel": "27.99.99"})
+	// OCLP kexts this image does not need: they stay in the ESP but are not loaded.
+	for _, item := range kept {
+		entry := item.(map[string]any)
+		if p, _ := entry["BundlePath"].(string); p == "RSRHelper.kext" || p == "KDKlessWorkaround.kext" || p == "CatalinaIntelI210Ethernet.kext" {
+			entry["Enabled"] = false
+		}
+	}
+	kernel["Add"] = kept
+	// As the program does, the variables are found before anything else is looked at.
+	if err = BootArgs(config); err != nil {
+		return err
+	}
+	misc, _ := config["Misc"].(map[string]any)
+	debug, ok := misc["Debug"].(map[string]any)
+	if !ok {
+		return errors.New("OpenCore's configuration has no Misc.Debug")
+	}
+	debug["Target"] = uint64(0) // no OpenCore log in an end-user image
+	debug["AppleDebug"] = false // a normal boot shows nothing but the Apple logo
+	written, err := apple27.Plistlib(config)
+	if err != nil {
+		return err
+	}
+	return esp.WriteFile(Config, written, 0644)
+}

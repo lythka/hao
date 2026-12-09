@@ -576,3 +576,52 @@ func FuzzBootArgs(f *testing.F) {
 		}
 	})
 }
+
+// With HAO_TEST_PYTHON and HAO_TEST_OC_CONFIG (a real config.plist): the program inside apply.sh and BootSettings on the
+// same file, byte for byte; and a configuration that lacks what the program needs is left as it is.
+func TestBootSettingsPythonControl(t *testing.T) {
+	python, source := os.Getenv("HAO_TEST_PYTHON"), os.Getenv("HAO_TEST_OC_CONFIG")
+	if python == "" || source == "" {
+		t.Skip("Python and a real configuration required")
+	}
+	script, err := os.ReadFile("../../../../../../patches/hao-opencore/apply.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, code, _ := strings.Cut(string(script), "<<'PYCONFIG'\n")
+	code, _, _ = strings.Cut(code, "\nPYCONFIG")
+	config, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for round := range 2 { // the second round on the first one's result: the same bytes again
+		_, esp := amfiRoots(t, nil, config)
+		if err = BootSettings(esp); err != nil {
+			t.Fatal(err)
+		}
+		control := filepath.Join(t.TempDir(), "config.plist")
+		os.WriteFile(control, config, 0644)
+		if out, err := exec.Command(python, "-I", "-B", "-c", code, control).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		want, _ := os.ReadFile(control)
+		got, _ := esp.ReadFile(Config)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("round %d: config.plist differs from the program's", round)
+		}
+		if round == 1 && !bytes.Equal(got, config) {
+			t.Fatal("a second run changes the configuration")
+		}
+		config = got
+	}
+	for _, lacking := range []map[string]any{{}, {"Kernel": map[string]any{"Add": []any{}}}, {"Kernel": map[string]any{"Add": []any{}}, "NVRAM": map[string]any{"Add": map[string]any{apple: map[string]any{}}}}} {
+		b, _ := apple27.Plistlib(lacking)
+		_, esp := amfiRoots(t, nil, b)
+		if BootSettings(esp) == nil {
+			t.Errorf("accepted %v", lacking)
+		}
+		if left, _ := esp.ReadFile(Config); !bytes.Equal(left, b) {
+			t.Errorf("%v: the configuration changed", lacking)
+		}
+	}
+}
