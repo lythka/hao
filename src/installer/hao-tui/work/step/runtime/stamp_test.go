@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -170,7 +169,19 @@ func TestRealStamp(t *testing.T) {
 	if kc == "" {
 		t.Skip("HAO_STAMP_KC is not set")
 	}
-	line, err := Stamp(context.Background(), kc, kext)
+	collection, err := os.ReadFile(kc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(kext, "Contents/MacOS/HaoExec")
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamped, line, err := StampBytes(collection, data, kext)
+	if err == nil {
+		err = os.WriteFile(exe, stamped, 0)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

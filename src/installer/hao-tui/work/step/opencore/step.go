@@ -14,58 +14,22 @@ import (
 	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
+	hrt "github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/runtime"
 )
 
 // The step of the recipe hao-opencore (its apply.sh): the kernel repairs are bound to the Boot kernel collection the
 // image has just linked and installed into the OpenCore configuration with IntelCommpage.kext, HaoExec is copied and
-// stamped, and the finished configuration is checked. Three parts stay the kit's Python scripts, started as apply.sh
-// starts them, each behind one function of Kit.
+// stamped, AMFI's dyld policy patch and the boot settings are added, and the finished configuration is checked.
 
-// Run starts a program and waits for it: one of macOS's tools by its name, or a program of the kit by its whole path,
-// with STDIN as its standard input.
-type Run func(ctx context.Context, stdin []byte, argv ...string) error
+// Run starts one of macOS's tools by its name and waits for it.
+type Run func(ctx context.Context, argv ...string) error
 
-// Kit is the kit's Python and how it is started.
-type Kit struct {
-	Python string
-	Run    Run
-}
-
-// StampIdentity writes the identity of the kernel collection COLLECTION into the executable of the HaoExec.kext at
-// KEXT, in place, so that HaoExec stays inactive under any other kernel. SCRIPT is hao-runtime's stamp_identity.py.
-func (k Kit) StampIdentity(ctx context.Context, script, collection, kext string) error {
-	return k.Run(ctx, nil, k.Python, "-I", script, collection, kext)
-}
-
-// AMFIDyld adds to the configuration at CONFIG the one Kernel.Patch that keeps AMFI's dyld policy for hardened programs,
-// bound to COLLECTION's AMFI and kernel version, and writes its record to RECORD. SCRIPT is the recipe's
-// src/amfi_dyld.py and BINDER the staged kc-binder it reads the collection with.
-func (k Kit) AMFIDyld(ctx context.Context, script, binder, collection, config, record string) error {
-	return k.Run(ctx, nil, k.Python, "-I", script, "--binder", binder, "--boot-kc", collection, "--config", config, "--record", record)
-}
-
-const settingsOpen, settingsClose = `"$PY" - "$ESP/EFI/OC/config.plist" <<'PYCONFIG'` + "\n", "\nPYCONFIG\n"
-
-// BootSettings changes the configuration at CONFIG in place: HaoExec's Kernel.Add entry, the OCLP kexts this image does
-// not load, the boot arguments with AMFI's, and no OpenCore or Apple debug output. It is the program inside the
-// recipe's apply.sh (APPLY), taken out whole and started as apply.sh starts it.
-func (k Kit) BootSettings(ctx context.Context, apply []byte, config string) error {
-	program, err := settingsProgram(apply)
-	if err != nil {
-		return err
-	}
-	return k.Run(ctx, program, k.Python, "-", config)
-}
-
-// settingsProgram is the program between the two marks of apply.sh, each of which must be there exactly once.
-func settingsProgram(apply []byte) ([]byte, error) {
-	text := string(apply)
-	start, end := strings.Index(text, settingsOpen), strings.Index(text, settingsClose)
-	if start < 0 || end < start || strings.Count(text, settingsOpen) != 1 || strings.Count(text, settingsClose) != 1 {
-		return nil, errors.New("the recipe's apply.sh does not hold its boot settings where hao expects them")
-	}
-	return []byte(text[start+len(settingsOpen) : end+1]), nil
-}
+// The two parts that read the collection's kernel and AMFI (hao-runtime's stamp_identity.py and src/amfi_dyld.py). The
+// step's tests replace them: their synthetic collection has neither.
+var (
+	stampHaoExec = hrt.StampBytes
+	amfiDyld     = AMFIDyld
+)
 
 // Step is one run of the recipe's step.
 type Step struct {
@@ -80,7 +44,7 @@ type Step struct {
 	Scratch string
 	// Target is the target's platform_data as JSON, or nil.
 	Target []byte
-	Kit    Kit
+	Run    Run
 	Say    func(string)
 	Now    func() time.Time
 }
@@ -352,11 +316,22 @@ func (s Step) Apply(ctx context.Context) error {
 		return fmt.Errorf("hao-opencore: %s lacks the internalInstall edit (golden-gate-dyld-internal missing from the set): OCLP's Metal roots would not load without ic_csr_internal",
 			filepath.Join(s.SystemPath, "usr/lib/dyld"))
 	}
-	apply, err := recipe.ReadFile("apply.sh")
+	// HaoExec's executable is the row's, stamped for this collection; then AMFI's patch and the boot settings. All of it
+	// is made before the EFI partition changes.
+	exe, err := runtime.ReadFile(path.Join("HaoExec.kext", haoExecBinary))
 	if err != nil {
 		return err
 	}
-	if _, err := settingsProgram(apply); err != nil {
+	stamped, stampLine, err := stampHaoExec(collection, exe, filepath.Join(s.ESPPath, haoExec))
+	if err != nil {
+		return err
+	}
+	withAMFI, policy, err := amfiDyld(collection, repaired)
+	if err != nil {
+		return err
+	}
+	final, err := BootSettings(withAMFI)
+	if err != nil {
 		return err
 	}
 	if err := context.Cause(ctx); err != nil {
@@ -367,30 +342,23 @@ func (s Step) Apply(ctx context.Context) error {
 	if err := copyData(bound, commpageKext, s.ESP, commpageKext); err != nil {
 		return err
 	}
-	// HaoExec.kext's other files come from the overlays; its executable is the row's, stamped for this collection.
+	// HaoExec.kext's other files come from the overlays.
 	if err := s.ESP.MkdirAll(path.Join(haoExec, "Contents/MacOS"), 0o755); err != nil {
 		return err
 	}
-	if err := copyData(runtime, path.Join("HaoExec.kext", haoExecBinary), s.ESP, path.Join(haoExec, haoExecBinary)); err != nil {
+	if err := s.ESP.WriteFile(path.Join(haoExec, haoExecBinary), stamped, 0o644); err != nil {
 		return err
 	}
-	if err := s.Kit.StampIdentity(ctx, filepath.Join(s.RecipePath, "inputs/hao_runtime/stamp_identity.py"), collectionPath,
-		filepath.Join(s.ESPPath, haoExec)); err != nil {
-		return err
-	}
-	if err := replaceFile(s.ESP, Config, repaired); err != nil {
+	s.say(stampLine)
+	if err := replaceFile(s.ESP, Config, final); err != nil {
 		return err
 	}
 	s.say(fmt.Sprintf("Installed %d recorded kernel repairs and IntelCommpage.kext; retained target OCLP settings", count))
-	configFile := filepath.Join(s.ESPPath, Config)
-	if err := s.Kit.AMFIDyld(ctx, filepath.Join(s.RecipePath, "src/amfi_dyld.py"), filepath.Join(s.RecipePath, "build"),
-		collectionPath, configFile, filepath.Join(s.Output, "amfi-dyld.json")); err != nil {
+	if err := os.WriteFile(filepath.Join(s.Output, "amfi-dyld.json"), policy.Record, 0o644); err != nil {
 		return err
 	}
-	if err := s.Kit.BootSettings(ctx, apply, configFile); err != nil {
-		return err
-	}
-	if err := s.Kit.Run(ctx, nil, "plutil", "-lint", configFile); err != nil {
+	s.say(policy.Line)
+	if err := s.Run(ctx, "plutil", "-lint", filepath.Join(s.ESPPath, Config)); err != nil {
 		return err
 	}
 	// Every enabled kext, kernel patch, quirk, security value and NVRAM key of the finished configuration has a recorded

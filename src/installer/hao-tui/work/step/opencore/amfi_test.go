@@ -2,7 +2,6 @@ package opencore
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -161,7 +160,7 @@ func TestAMFIPatchHasAReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(b, []byte(`"identifier": "`+amfiMember+`"`)) || !bytes.Contains(b, []byte(`"comment": "`+amfiComment+`"`)) ||
-		!bytes.Contains(b, []byte(`"kernel_collection": "`+bootKC+`"`)) {
+		!bytes.Contains(b, []byte(`"kernel_collection": "`+bootCollection+`"`)) {
 		t.Fatal("edits/config.json declares another patch")
 	}
 }
@@ -223,34 +222,6 @@ func amfiFileset(versions string, text []byte, names ...string) []byte {
 
 const amfiVersion = "Darwin Kernel Version 27.2.0: Mon Nov  2 2026; root:xnu/RELEASE_X86_64\x00"
 
-func amfiRoots(t *testing.T, kc, config []byte) (sys, esp *os.Root) {
-	t.Helper()
-	open := func() *os.Root {
-		r, err := os.OpenRoot(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { r.Close() })
-		return r
-	}
-	sys, esp = open(), open()
-	if err := sys.MkdirAll(filepath.Dir(bootKC), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := sys.WriteFile(bootKC, kc, 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := esp.MkdirAll("EFI/OC", 0755); err != nil {
-		t.Fatal(err)
-	}
-	if config != nil {
-		if err := esp.WriteFile(Config, config, 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return sys, esp
-}
-
 func amfiConfig(t *testing.T) []byte {
 	t.Helper()
 	b, err := apple27.Plistlib(map[string]any{"Kernel": map[string]any{"Patch": []any{map[string]any{"Comment": "another", "Enabled": true}},
@@ -263,8 +234,8 @@ func amfiConfig(t *testing.T) []byte {
 
 func TestAMFIDyldWritesThePatchAndTheRecord(t *testing.T) {
 	text := amfiImage(true, 1, false)[amfiFileoff:]
-	sys, esp := amfiRoots(t, amfiFileset(amfiVersion, text), amfiConfig(t))
-	done, err := AMFIDyld(context.Background(), nil, sys, esp)
+	kc := amfiFileset(amfiVersion, text)
+	b, done, err := AMFIDyld(kc, amfiConfig(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,10 +249,6 @@ func TestAMFIDyldWritesThePatchAndTheRecord(t *testing.T) {
 	}
 	if done.Line != "amfi_dyld: hardened programs keep the dyld environment policy (AMFI a0a1a2a3a4a5a6a7a8a9aaabacadaeaf, Darwin 27.2.0, site 0x1400)" {
 		t.Fatal(done.Line)
-	}
-	b, err := esp.ReadFile(Config)
-	if err != nil {
-		t.Fatal(err)
 	}
 	var config map[string]any
 	if _, err = plist.Unmarshal(b, &config); err != nil {
@@ -297,15 +264,16 @@ func TestAMFIDyldWritesThePatchAndTheRecord(t *testing.T) {
 		t.Fatalf("%v", p)
 	}
 	// A second run replaces its own entry: the same bytes.
-	if _, err = AMFIDyld(context.Background(), nil, sys, esp); err != nil {
+	again, _, err := AMFIDyld(kc, b)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := esp.ReadFile(Config); !bytes.Equal(again, b) {
+	if !bytes.Equal(again, b) {
 		t.Fatal("a second run changed the configuration")
 	}
 }
 
-// Every refusal leaves the configuration's bytes as they were.
+// Every refusal is a stop that says why, and gives no configuration.
 func TestAMFIDyldRefusalsLeaveTheConfiguration(t *testing.T) {
 	good := amfiImage(true, 1, false)[amfiFileoff:]
 	config := amfiConfig(t)
@@ -333,39 +301,15 @@ func TestAMFIDyldRefusalsLeaveTheConfiguration(t *testing.T) {
 		{"a short load command", "bad load command size at 0x20", cut},
 		{"empty", "no thin x86_64 Mach-O header at 0x0", nil},
 	} {
-		sys, esp := amfiRoots(t, c.kc, config)
-		_, err := AMFIDyld(context.Background(), nil, sys, esp)
+		written, _, err := AMFIDyld(c.kc, config)
 		var stop *work.Stop
-		if !errors.As(err, &stop) || !strings.Contains(stop.Why, c.want) {
+		if !errors.As(err, &stop) || !strings.Contains(stop.Why, c.want) || written != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}
-		if left, _ := esp.ReadFile(Config); !bytes.Equal(left, config) {
-			t.Errorf("%s: the configuration changed", c.name)
-		}
 	}
-	// No configuration, or one that is not a property list: an error, and nothing is written.
-	sys, esp := amfiRoots(t, amfiFileset(amfiVersion, good), nil)
-	if _, err := AMFIDyld(context.Background(), nil, sys, esp); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if _, err := esp.Stat(Config); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a configuration was made")
-	}
-	sys, esp = amfiRoots(t, amfiFileset(amfiVersion, good), []byte("not a plist"))
-	if _, err := AMFIDyld(context.Background(), nil, sys, esp); err == nil {
+	// A configuration that is not a property list: an error.
+	if _, _, err := AMFIDyld(amfiFileset(amfiVersion, good), []byte("not a plist")); err == nil {
 		t.Fatal("accepted a broken configuration")
-	}
-	if left, _ := esp.ReadFile(Config); string(left) != "not a plist" {
-		t.Fatal("the broken configuration changed")
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	sys, esp = amfiRoots(t, amfiFileset(amfiVersion, good), config)
-	if _, err := AMFIDyld(ctx, nil, sys, esp); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-	if left, _ := esp.ReadFile(Config); !bytes.Equal(left, config) {
-		t.Fatal("a cancelled run changed the configuration")
 	}
 }
 
@@ -440,14 +384,11 @@ func TestAMFIDyldPythonControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sys, esp := amfiRoots(t, nil, config)
-	if err = os.Remove(filepath.Join(sys.Name(), bootKC)); err != nil {
+	collection, err := os.ReadFile(filepath.Join(kc, "BootKernelExtensions.kc"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err = exec.Command("cp", "-c", filepath.Join(kc, "BootKernelExtensions.kc"), filepath.Join(sys.Name(), bootKC)).Run(); err != nil {
-		t.Fatal(err)
-	}
-	done, err := AMFIDyld(context.Background(), nil, sys, esp)
+	got, done, err := AMFIDyld(collection, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,12 +398,11 @@ func TestAMFIDyldPythonControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := exec.Command(python, "-I", "-B", "../../../../../../patches/hao-opencore/src/amfi_dyld.py", "--binder", binder, "--boot-kc",
-		filepath.Join(sys.Name(), bootKC), "--config", control, "--record", record).CombinedOutput()
+		filepath.Join(kc, "BootKernelExtensions.kc"), "--config", control, "--record", record).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	want, _ := os.ReadFile(control)
-	got, _ := esp.ReadFile(Config)
 	if !bytes.Equal(got, want) {
 		t.Error("config.plist differs from Python's")
 	}
@@ -578,7 +518,7 @@ func FuzzBootArgs(f *testing.F) {
 }
 
 // With HAO_TEST_PYTHON and HAO_TEST_OC_CONFIG (a real config.plist): the program inside apply.sh and BootSettings on the
-// same file, byte for byte; and a configuration that lacks what the program needs is left as it is.
+// same file, byte for byte; and a configuration that lacks what the program needs is refused.
 func TestBootSettingsPythonControl(t *testing.T) {
 	python, source := os.Getenv("HAO_TEST_PYTHON"), os.Getenv("HAO_TEST_OC_CONFIG")
 	if python == "" || source == "" {
@@ -595,8 +535,8 @@ func TestBootSettingsPythonControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	for round := range 2 { // the second round on the first one's result: the same bytes again
-		_, esp := amfiRoots(t, nil, config)
-		if err = BootSettings(esp); err != nil {
+		got, err := BootSettings(config)
+		if err != nil {
 			t.Fatal(err)
 		}
 		control := filepath.Join(t.TempDir(), "config.plist")
@@ -605,7 +545,6 @@ func TestBootSettingsPythonControl(t *testing.T) {
 			t.Fatalf("%v: %s", err, out)
 		}
 		want, _ := os.ReadFile(control)
-		got, _ := esp.ReadFile(Config)
 		if !bytes.Equal(got, want) {
 			t.Fatalf("round %d: config.plist differs from the program's", round)
 		}
@@ -616,12 +555,8 @@ func TestBootSettingsPythonControl(t *testing.T) {
 	}
 	for _, lacking := range []map[string]any{{}, {"Kernel": map[string]any{"Add": []any{}}}, {"Kernel": map[string]any{"Add": []any{}}, "NVRAM": map[string]any{"Add": map[string]any{apple: map[string]any{}}}}} {
 		b, _ := apple27.Plistlib(lacking)
-		_, esp := amfiRoots(t, nil, b)
-		if BootSettings(esp) == nil {
+		if _, err := BootSettings(b); err == nil {
 			t.Errorf("accepted %v", lacking)
-		}
-		if left, _ := esp.ReadFile(Config); !bytes.Equal(left, b) {
-			t.Errorf("%v: the configuration changed", lacking)
 		}
 	}
 }

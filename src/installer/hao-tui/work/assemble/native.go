@@ -2,15 +2,21 @@ package assemble
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/controlcenter"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/folders"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/identity"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/kernel"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
+	hrt "github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/runtime"
 )
 
 // The target steps this program does itself, by recipe. A recipe that is not here runs its own script.
@@ -19,38 +25,79 @@ import (
 var nativeHooks = map[string]func(a *assembler, ctx context.Context, rep *work.Report, it item) error{
 	"darwin27-kernel":                   (*assembler).linkCollections,
 	"golden-gate-userspace":             (*assembler).buildCryptexes,
+	"hao-runtime":                       (*assembler).embedRuntime,
+	"hao-runtime-fold":                  (*assembler).embedRuntime,
 	"hao-runtime-fold-catalog":          (*assembler).embedRuntime,
 	"golden-gate-control-center-guards": (*assembler).guardControlCenter,
 	cacheRecipe:                         (*assembler).rebuildCache,
 	"golden-gate-native-identities":     (*assembler).listNativeIdentities,
 }
 
-// The next three steps decide which re-signed programs macOS treats as Apple's. Each is still its recipe's own script,
-// started here unchanged with the mounted System as its one argument and the hooks' environment; what it reads and
-// writes is what its patch.json declares. The Go version of a step takes the place of the one call in its function.
-
-// embedRuntime gives each arm64-only program of the System that the payload lists its x86_64 launcher slice in place,
-// checks the whole System for launchers that are bound to nothing, and writes usr/lib/hao/install.json, the AOT caches'
-// folder and private/var/db/hao. It reads the row hao_runtime_fold_catalog beside its script (inputs/), and writes that
-// row's embed/manifest.json.
-func (a *assembler) embedRuntime(ctx context.Context, _ *work.Report, it item) error {
-	return a.hookScript(ctx, it)
+// embedRuntime is the step of the three hao-runtime recipes (hao-runtime's embed_step.py): each arm64-only program of the
+// System that the payload lists gets its x86_64 launcher slice in place, the whole System is checked for launchers that
+// are bound to nothing, and usr/lib/hao/install.json, the AOT caches' folder and private/var/db/hao are written. The
+// payload is the recipe's row beside its script (inputs/hao_runtime, inputs/hao_runtime_fold, ...).
+func (a *assembler) embedRuntime(ctx context.Context, rep *work.Report, it item) error {
+	payload := filepath.Join(filepath.Dir(it.script), "inputs", strings.ReplaceAll(it.recipe, "-", "_"))
+	done, err := hrt.Embed(ctx, rep, a.mounts["system"], payload)
+	if done.Line != "" {
+		a.cmd.say(done.Line)
+	}
+	return err
 }
 
-// guardControlCenter rebuilds Control Center's program on the System from Apple's original (the row
-// golden_gate_userspace beside its script) after embedRuntime gave it its launcher: the arm64e slice with the guards,
-// signed again, and the launcher bound to that slice. It writes the program and
-// System/Library/CoreServices/golden-gate-control-center-guards.json.
-func (a *assembler) guardControlCenter(ctx context.Context, _ *work.Report, it item) error {
-	return a.hookScript(ctx, it)
+// guardControlCenter rebuilds Control Center's program on the System from Apple's original after embedRuntime gave it
+// its launcher: the arm64e slice with the guards, signed again, and the launcher bound to that slice. It writes the
+// program and System/Library/CoreServices/golden-gate-control-center-guards.json.
+func (a *assembler) guardControlCenter(ctx context.Context, rep *work.Report, it item) error {
+	sys, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	return a.withPristine(ctx, it, func(pristine *os.Root) error {
+		done, err := controlcenter.Install(ctx, rep, sys, pristine, "")
+		if done != nil {
+			for _, line := range done.Lines {
+				a.cmd.say(line)
+			}
+		}
+		return err
+	})
 }
 
 // listNativeIdentities scans the finished System, after every overlay file, for the programs hao signed again, copies
 // their Apple-signed originals below usr/lib/hao/originals and writes usr/lib/hao/native-identities and
-// System/Library/CoreServices/golden-gate-native-identities.json. It reads Apple's originals from the row
-// golden_gate_userspace beside its script and from the native donor folder (TAHOE_NATIVE_ARTIFACT).
-func (a *assembler) listNativeIdentities(ctx context.Context, _ *work.Report, it item) error {
-	return a.hookScript(ctx, it)
+// System/Library/CoreServices/golden-gate-native-identities.json. The originals come from the pristine System, then
+// from the native donors (TAHOE_NATIVE_ARTIFACT/payload/system).
+func (a *assembler) listNativeIdentities(ctx context.Context, rep *work.Report, it item) error {
+	sys, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	if a.config.Donors["native"] == "" {
+		return errors.New("native-identities: the kit names no Tahoe native donors")
+	}
+	native, err := os.OpenRoot(filepath.Join(a.config.Donors["native"], "payload/system"))
+	if err != nil {
+		return fmt.Errorf("native-identities: %w", err)
+	}
+	defer native.Close()
+	return a.withPristine(ctx, it, func(pristine *os.Root) error {
+		done, err := identity.Install(ctx, rep, sys, "", pristine, native)
+		if done != nil {
+			for _, line := range done.Lines {
+				a.cmd.say(line)
+			}
+		}
+		return err
+	})
+}
+
+// withPristine attaches the build's pristine System, the filesystem.dmg of the row golden_gate_userspace beside the
+// recipe's script, read only as the recipes' own scripts did, for USE; it is let go afterwards, also after a stop.
+func (a *assembler) withPristine(ctx context.Context, it item, use func(*os.Root) error) error {
+	return a.attachReadOnly(ctx, filepath.Join(filepath.Dir(it.script), "inputs/golden_gate_userspace/filesystem.dmg"),
+		filepath.Join(a.work, it.recipe+"-pristine"), use)
 }
 
 // hookScript starts an oclp-hook recipe's own script as golden-image.py starts it.
@@ -123,8 +170,7 @@ func (a *assembler) changeConfig(ctx context.Context, change func(sys, esp *os.R
 }
 
 // bindRepairs is hao-opencore's step: the kernel repairs bound to the collection that was just linked, IntelCommpage and
-// HaoExec on the EFI partition, the configuration, and its checks. The kit's Python runs the three scripts that step
-// still starts, with the environment the recipe's own script would have.
+// HaoExec on the EFI partition, the configuration, and its checks.
 func (a *assembler) bindRepairs(ctx context.Context, _ *work.Report, it item, env map[string]string) error {
 	sys, err := a.root(ctx, "system")
 	if err != nil {
@@ -142,20 +188,8 @@ func (a *assembler) bindRepairs(ctx context.Context, _ *work.Report, it item, en
 			}
 		}
 	}
-	python := env["OCLP_PYTHON"]
-	if python == "" {
-		python = "/private/var/ssdshare/py/bin/python3.12" // apply.sh's own default, for a kit without one
-	}
-	run := func(ctx context.Context, stdin []byte, argv ...string) error {
-		c := Call{Argv: argv, In: stdin}
-		if filepath.IsAbs(argv[0]) {
-			c.Env = env
-		}
-		_, err := a.cmd.call(ctx, c)
-		return err
-	}
 	return opencore.Step{System: sys, ESP: esp, SystemPath: a.mounts["system"], ESPPath: a.mounts["esp"], RecipePath: it.folder,
-		Output: env["PATCH_OUTPUT_DIR"], Target: target, Kit: opencore.Kit{Python: python, Run: run}, Say: a.cmd.say}.Apply(ctx)
+		Output: env["PATCH_OUTPUT_DIR"], Target: target, Run: a.cmd.run, Say: a.cmd.say}.Apply(ctx)
 }
 
 // stepTools are the programs a cryptex step starts: macOS's own tools from their places, and the kit's programs with

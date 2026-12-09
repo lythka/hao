@@ -244,7 +244,7 @@ func (a *assembler) topology(ctx context.Context, data string) (topologyState, e
 
 // system copies the macOS 27 System from the build's filesystem.dmg while the System volume is the only one, and gives the
 // OS cryptex link its protected attribute.
-func (a *assembler) system(ctx context.Context, rep *work.Report) (err error) {
+func (a *assembler) system(ctx context.Context, rep *work.Report) error {
 	state, err := a.topology(ctx, "")
 	if err != nil {
 		return err
@@ -253,53 +253,60 @@ func (a *assembler) system(ctx context.Context, rep *work.Report) (err error) {
 		return errors.New("System must be ungrouped")
 	}
 	source := filepath.Join(a.work, "filesystem")
-	if err := os.Mkdir(source, 0o755); err != nil {
+	return a.attachReadOnly(ctx, filepath.Join(a.config.Payload, "filesystem.dmg"), source, func(src *os.Root) error {
+		if err := a.cmd.run(ctx, "diskutil", "enableOwnership", a.mounts["system"]); err != nil {
+			return err
+		}
+		dst, err := a.root(ctx, "system")
+		if err != nil {
+			return err
+		}
+		if state, err = a.topology(ctx, ""); err != nil {
+			return err
+		}
+		if !state.ungrouped() {
+			return errors.New("System must be sole and ungrouped")
+		}
+		progress, err := a.copyProgress(rep, source)
+		if err != nil {
+			return err
+		}
+		found, err := a.copySystemTree(ctx, src, dst, source, a.mounts["system"], progress)
+		if err != nil {
+			return err
+		}
+		// the check before the seal reads it
+		if err := os.WriteFile(filepath.Join(a.work, "set-id.json"), setIDJSON(found), 0o644); err != nil {
+			return err
+		}
+		return a.copyAltlink(ctx, src, dst)
+	})
+}
+
+// attachReadOnly attaches IMAGE read only at the new folder MOUNT and enters it for USE. The image is let go afterwards,
+// also after a stop, and its folder goes only when it is.
+func (a *assembler) attachReadOnly(ctx context.Context, image, mount string, use func(*os.Root) error) (err error) {
+	if err := os.Mkdir(mount, 0o755); err != nil {
 		return err
 	}
-	image := filepath.Join(a.config.Payload, "filesystem.dmg")
-	if err := a.cmd.run(ctx, "hdiutil", "attach", "-readonly", "-nobrowse", "-owners", "on", "-mountpoint", source, image); err != nil {
+	if err := a.cmd.run(ctx, "hdiutil", "attach", "-readonly", "-nobrowse", "-owners", "on", "-mountpoint", mount, image); err != nil {
 		return err
 	}
-	defer func() { // also after a stop: the source is let go, and its folder goes only when it is
-		_, derr := a.cmd.call(context.WithoutCancel(ctx), Call{Argv: []string{"hdiutil", "detach", source}, Limit: unmountLimit})
+	defer func() {
+		_, derr := a.cmd.call(context.WithoutCancel(ctx), Call{Argv: []string{"hdiutil", "detach", mount}, Limit: unmountLimit})
 		if derr == nil {
-			derr = os.Remove(source)
+			derr = os.Remove(mount)
 		}
 		if err == nil {
 			err = derr
 		}
 	}()
-	if err := a.cmd.run(ctx, "diskutil", "enableOwnership", a.mounts["system"]); err != nil {
-		return err
-	}
-	src, err := os.OpenRoot(source)
+	root, err := os.OpenRoot(mount)
 	if err != nil {
 		return err
 	}
-	defer src.Close()
-	dst, err := a.root(ctx, "system")
-	if err != nil {
-		return err
-	}
-	if state, err = a.topology(ctx, ""); err != nil {
-		return err
-	}
-	if !state.ungrouped() {
-		return errors.New("System must be sole and ungrouped")
-	}
-	progress, err := a.copyProgress(rep, source)
-	if err != nil {
-		return err
-	}
-	found, err := a.copySystemTree(ctx, src, dst, source, a.mounts["system"], progress)
-	if err != nil {
-		return err
-	}
-	// the check before the seal reads it
-	if err := os.WriteFile(filepath.Join(a.work, "set-id.json"), setIDJSON(found), 0o644); err != nil {
-		return err
-	}
-	return a.copyAltlink(ctx, src, dst)
+	defer root.Close()
+	return use(root)
 }
 
 // firmlinkPaths are the firmlink anchors usr/share/firmlinks of ROOT declares, without their first slash, each checked:

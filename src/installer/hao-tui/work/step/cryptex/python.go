@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/identity"
 )
 
 // The recipe programs the userspace step still starts. Each is behind one function here, started with the kit's
@@ -70,22 +72,35 @@ func (t *Tools) embedStubs(ctx context.Context, recipe, hao, name, mount string)
 	return record, nil
 }
 
-// carrierPlan is the code identity carrier's edits for the x86_64 family in DYLD and its record
-// (codeid_carrier.py plan_cache_family with the row codeid_carrier in CARRIER). The script decides which re-signed
-// programs macOS treats as Apple's; it is started unchanged.
-func (t *Tools) carrierPlan(ctx context.Context, recipe, dyld, carrier string) (*cachefix.Plan, any, error) {
-	v, err := t.python(ctx, recipe, "from codeid_carrier import plan_cache_family\n"+
-		"plan, record = plan_cache_family(Path(sys.argv[2]), Path(sys.argv[3]))\n"+
-		"answer(dict(plan=[[str(p), [[o, b.hex(), a.hex(), r] for o, b, a, r in c]] for p, c in plan.items()], record=record))\n", dyld, carrier)
+// carrierPlan is the code identity carrier's edits for the x86_64 family in DYLD and its record, from the row
+// codeid_carrier in CARRIER (codeid_carrier.py plan_cache_family, in Go).
+func carrierPlan(dyld, carrier string) (*cachefix.Plan, *pyjson.Object, error) {
+	cache, err := os.OpenRoot(dyld)
 	if err != nil {
 		return nil, nil, err
 	}
-	o, ok := v.(*pyjson.Object)
-	if !ok {
-		return nil, nil, errors.New("the carrier's answer is no object")
+	defer cache.Close()
+	row, err := os.OpenRoot(carrier)
+	if err != nil {
+		return nil, nil, err
 	}
-	plan, err := decodePlan(o.List("plan"), dyld)
-	return plan, o.Get("record"), err
+	defer row.Close()
+	planned, err := identity.Carrier(cache, row)
+	if err != nil {
+		return nil, nil, err
+	}
+	plan := &cachefix.Plan{}
+	for _, f := range planned.Files {
+		plan.Add(f.Name)
+		for _, e := range f.Edits {
+			plan.Add(f.Name, cachefix.Edit{Offset: int64(e.Offset), Before: e.Before, After: e.After, Reason: e.Reason})
+		}
+	}
+	hooks := pyjson.New()
+	for _, h := range planned.Hooks {
+		hooks.Set(h[0], h[1])
+	}
+	return plan, pyjson.New().Set("text", planned.Text).Set("data", planned.Data).Set("hooks", hooks).Set("stubs", planned.Stubs), nil
 }
 
 // toolPlan starts one of the cache repair tools make.sh copies into the recipe (build/NAME/NAME) and reads the plan

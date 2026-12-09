@@ -2,11 +2,8 @@ package runtime
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -373,40 +370,20 @@ func (id *Identity) Stamped(data []byte) ([]byte, error) {
 	return data, nil
 }
 
-// Stamp writes the identity of the kernel collection at COLLECTION into the executable of the HaoExec.kext at KEXT,
-// in place, so that HaoExec stays inactive under any other kernel. It gives the line the Python prints.
-func Stamp(ctx context.Context, collection, kext string) (string, error) {
-	kc, err := os.ReadFile(collection)
-	if err != nil {
-		return "", err
-	}
-	if err := context.Cause(ctx); err != nil {
-		return "", err
-	}
+// StampBytes is HaoExec's executable EXE stamped with the identity of the kernel collection KC, so that HaoExec stays
+// inactive under any other kernel, and the line stamp_identity.py prints for the kext at KEXT.
+func StampBytes(kc, exe []byte, kext string) ([]byte, string, error) {
 	id, err := KernelIdentity(kc)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	binary := filepath.Join(strings.TrimRight(kext, "/"), "Contents/MacOS/HaoExec")
-	data, err := os.ReadFile(binary)
+	stamped, err := id.Stamped(exe)
 	if err != nil {
-		return "", err
-	}
-	stamped, err := id.Stamped(data)
-	if err != nil {
-		return "", err
-	}
-	f, err := os.OpenFile(binary, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return "", err
-	}
-	_, err = f.Write(stamped)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return "", err
+		return nil, "", err
 	}
 	line := fmt.Sprintf("stamped %s for kernel %x", kext, id.UUID)
 	if id.FDOff != "" {
 		line = "stamp_identity: exec fd off: " + id.FDOff + "\n" + line
 	}
-	return line, nil
+	return stamped, line, nil
 }

@@ -2,15 +2,12 @@ package opencore
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -30,7 +27,6 @@ import (
 // again inside the dyld policy only. Nothing here is a parameter: the member, the site, the replacement and the
 // arguments are the constants below.
 
-const bootKC = "System/Library/KernelCollections/BootKernelExtensions.kc"
 const amfiMember = "com.apple.driver.AppleMobileFileIntegrity"
 const amfiKernel = "com.apple.kernel"
 const amfiComment = "hao: hardened programs keep the dyld environment policy (AMFI)"
@@ -289,10 +285,10 @@ type AMFIPolicy struct {
 	Line   string
 }
 
-// AMFIDyld adds (or replaces) the one OpenCore Kernel.Patch that makes hardened programs count as hardened in AMFI's dyld
-// policy, bound to the boot collection SYS holds, in ESP's config.plist. Every check that fails leaves the configuration
-// as it was.
-func AMFIDyld(ctx context.Context, rep *work.Report, sys, esp *os.Root) (*AMFIPolicy, error) {
+// AMFIDyld is CONFIG (OpenCore's config.plist) with the one Kernel.Patch that makes hardened programs count as hardened in
+// AMFI's dyld policy, bound to the boot collection KC, in place of an earlier one. CONFIG itself is not changed, so a
+// refusal leaves the configuration as it was.
+func AMFIDyld(kc, config []byte) ([]byte, *AMFIPolicy, error) {
 	stop := func(err error) error {
 		var refused amfiRefused
 		if errors.As(err, &refused) {
@@ -302,91 +298,39 @@ func AMFIDyld(ctx context.Context, rep *work.Report, sys, esp *os.Root) (*AMFIPo
 		}
 		return err
 	}
-	data, err := amfiRead(ctx, rep, sys)
+	member, darwin, err := amfiCollection(kc)
 	if err != nil {
-		return nil, err
+		return nil, nil, stop(err)
 	}
-	member, darwin, err := amfiCollection(data)
+	site, err := amfiSite(kc, member)
 	if err != nil {
-		return nil, stop(err)
+		return nil, nil, stop(err)
 	}
-	site, err := amfiSite(data, member)
+	var parsed map[string]any
+	if _, err = plist.Unmarshal(config, &parsed); err != nil {
+		return nil, nil, fmt.Errorf("OpenCore's configuration cannot be read: %w", err)
+	}
+	if err = amfiInstall(parsed, amfiPatch(site.find, site.replace, darwin)); err != nil {
+		return nil, nil, err
+	}
+	written, err := apple27.Plistlib(parsed)
 	if err != nil {
-		return nil, stop(err)
+		return nil, nil, err
 	}
-	old, err := esp.ReadFile(Config)
-	if err != nil {
-		return nil, err
-	}
-	var config map[string]any
-	if _, err = plist.Unmarshal(old, &config); err != nil {
-		return nil, fmt.Errorf("OpenCore's configuration cannot be read: %w", err)
-	}
-	if err = amfiInstall(config, amfiPatch(site.find, site.replace, darwin)); err != nil {
-		return nil, err
-	}
-	written, err := apple27.Plistlib(config)
-	if err != nil {
-		return nil, err
-	}
-	if err = context.Cause(ctx); err != nil {
-		return nil, err
-	}
-	if err = esp.WriteFile(Config, written, 0644); err != nil {
-		return nil, err
-	}
-	var uuid any
+	uuid, shown := any(nil), "None"
 	if len(member.uuid) > 0 {
-		uuid = hex.EncodeToString(member.uuid)
+		uuid, shown = hex.EncodeToString(member.uuid), hex.EncodeToString(member.uuid)
 	}
-	sum := sha256.Sum256(data)
-	config256 := sha256.Sum256(written)
+	sum, config256 := sha256.Sum256(kc), sha256.Sum256(written)
 	offset := "0x" + strconv.FormatInt(int64(site.offset), 16)
 	record, err := pyjson.Dumps(pyjson.Object{{Key: "unit", Value: "patches/hao-opencore"}, {Key: "operation", Value: "amfi-dyld"},
 		{Key: "boot_kc_sha256", Value: hex.EncodeToString(sum[:])}, {Key: "amfi_uuid", Value: uuid}, {Key: "darwin_version", Value: darwin},
 		{Key: "site_fileoff", Value: offset}, {Key: "hardening_enabled", Value: site.target}, {Key: "find", Value: hex.EncodeToString(site.find)},
 		{Key: "replace", Value: hex.EncodeToString(site.replace)}, {Key: "config_sha256", Value: hex.EncodeToString(config256[:])}}, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	shown := "None"
-	if len(member.uuid) > 0 {
-		shown = hex.EncodeToString(member.uuid)
-	}
-	return &AMFIPolicy{Record: record, Line: fmt.Sprintf("amfi_dyld: hardened programs keep the dyld environment policy (AMFI %s, Darwin %s, site %s)", shown, darwin, offset)}, nil
-}
-
-func amfiRead(ctx context.Context, rep *work.Report, sys *os.Root) ([]byte, error) {
-	f, err := sys.Open(bootKC)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if rep != nil {
-		rep.Phase("Reading the boot collection", st.Size())
-	}
-	data := make([]byte, 0, st.Size())
-	buf := make([]byte, 4<<20)
-	for {
-		if err = context.Cause(ctx); err != nil {
-			return nil, err
-		}
-		n, err := f.Read(buf)
-		data = append(data, buf[:n]...)
-		if rep != nil && n > 0 {
-			rep.Add(int64(n))
-		}
-		if err == io.EOF {
-			return data, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
+	return written, &AMFIPolicy{Record: record, Line: fmt.Sprintf("amfi_dyld: hardened programs keep the dyld environment policy (AMFI %s, Darwin %s, site %s)", shown, darwin, offset)}, nil
 }
 
 // The boot arguments apply.sh's configuration script takes out and puts in. amfi_get_out_of_my_way=1: hao gives each
@@ -427,28 +371,24 @@ func BootArgs(config map[string]any) error {
 	return nil
 }
 
-// BootSettings changes ESP's config.plist as the program inside apply.sh does: HaoExec's Kernel.Add entry (in place of
+// BootSettings is CONFIG (OpenCore's config.plist) changed as the program inside apply.sh changes it: HaoExec's Kernel.Add entry (in place of
 // an earlier one), the three OCLP kexts this image does not load turned off, the boot arguments (BootArgs), and no
 // OpenCore log and no Apple debug output. Every value is the one apply.sh writes; nothing is a parameter.
-func BootSettings(esp *os.Root) error {
-	old, err := esp.ReadFile(Config)
-	if err != nil {
-		return err
-	}
+func BootSettings(old []byte) ([]byte, error) {
 	var config map[string]any
-	if _, err = plist.Unmarshal(old, &config); err != nil {
-		return fmt.Errorf("OpenCore's configuration cannot be read: %w", err)
+	if _, err := plist.Unmarshal(old, &config); err != nil {
+		return nil, fmt.Errorf("OpenCore's configuration cannot be read: %w", err)
 	}
 	kernel, _ := config["Kernel"].(map[string]any)
 	add, ok := kernel["Add"].([]any)
 	if !ok {
-		return errors.New("OpenCore's configuration has no Kernel.Add")
+		return nil, errors.New("OpenCore's configuration has no Kernel.Add")
 	}
 	kept := []any{}
 	for _, item := range add {
 		entry, ok := item.(map[string]any)
 		if !ok {
-			return errors.New("the configuration's Kernel.Add has an entry that is not a dictionary")
+			return nil, errors.New("the configuration's Kernel.Add has an entry that is not a dictionary")
 		}
 		if entry["BundlePath"] != "HaoExec.kext" {
 			kept = append(kept, entry)
@@ -465,19 +405,15 @@ func BootSettings(esp *os.Root) error {
 	}
 	kernel["Add"] = kept
 	// As the program does, the variables are found before anything else is looked at.
-	if err = BootArgs(config); err != nil {
-		return err
+	if err := BootArgs(config); err != nil {
+		return nil, err
 	}
 	misc, _ := config["Misc"].(map[string]any)
 	debug, ok := misc["Debug"].(map[string]any)
 	if !ok {
-		return errors.New("OpenCore's configuration has no Misc.Debug")
+		return nil, errors.New("OpenCore's configuration has no Misc.Debug")
 	}
 	debug["Target"] = uint64(0) // no OpenCore log in an end-user image
 	debug["AppleDebug"] = false // a normal boot shows nothing but the Apple logo
-	written, err := apple27.Plistlib(config)
-	if err != nil {
-		return err
-	}
-	return esp.WriteFile(Config, written, 0644)
+	return apple27.Plistlib(config)
 }

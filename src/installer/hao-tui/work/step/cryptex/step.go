@@ -701,7 +701,7 @@ func (s *Step) repair(ctx context.Context, dyld, arm64e string, counts *pyjson.O
 		counts.Set(p.key, reasons(plan))
 		all.Merge(plan)
 	}
-	carrier, record, err := s.carrierPlan(ctx, s.Recipe, dyld, filepath.Join(s.Recipe, "inputs/codeid_carrier"))
+	carrier, record, err := carrierPlan(dyld, filepath.Join(s.Recipe, "inputs/codeid_carrier"))
 	if err != nil {
 		return err
 	}

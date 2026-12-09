@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
+	"howett.net/plist"
 )
 
 // testdata/binder is one synthetic case of the recipe's Python tests (testdata/kc_bind_cases.py, case "binder"): a
@@ -56,6 +59,22 @@ var baseConfig = []byte(`<?xml version="1.0" encoding="UTF-8"?>
 		<key>Patch</key>
 		<array/>
 	</dict>
+	<key>Misc</key>
+	<dict>
+		<key>Debug</key>
+		<dict/>
+	</dict>
+	<key>NVRAM</key>
+	<dict>
+		<key>Add</key>
+		<dict>
+			<key>7C436110-AB2A-4BBB-A880-FE41995C9F82</key>
+			<dict>
+				<key>boot-args</key>
+				<string>-v</string>
+			</dict>
+		</dict>
+	</dict>
 </dict>
 </plist>
 `)
@@ -66,10 +85,11 @@ type call struct {
 }
 
 type tree struct {
-	t      *testing.T
-	dir    string
-	calls  []call
-	failAt int // the call that fails, from 1; 0: none
+	t         *testing.T
+	dir       string
+	calls     []call
+	failAt    int  // the call that fails, from 1; 0: none
+	amfiFails bool // AMFI's part refuses the collection
 }
 
 func (tr *tree) path(parts ...string) string {
@@ -100,6 +120,26 @@ func (tr *tree) read(parts ...string) []byte {
 func newTree(t *testing.T) *tree {
 	t.Helper()
 	tr := &tree{t: t, dir: t.TempDir()}
+	// The synthetic collection has no kernel identity and no AMFI: the two parts that read them are stood in for.
+	stamp, amfi := stampHaoExec, amfiDyld
+	t.Cleanup(func() { stampHaoExec, amfiDyld = stamp, amfi })
+	stampHaoExec = func(_, exe []byte, kext string) ([]byte, string, error) {
+		return append(exe, " stamped"...), "stamped " + kext, nil
+	}
+	amfiDyld = func(_, config []byte) ([]byte, *AMFIPolicy, error) {
+		if tr.amfiFails {
+			return nil, nil, &work.Stop{What: "AMFI refused", Why: "the test's"}
+		}
+		var parsed map[string]any
+		if _, err := plist.Unmarshal(config, &parsed); err != nil {
+			return nil, nil, err
+		}
+		if err := amfiInstall(parsed, amfiPatch([]byte{1}, []byte{2}, "27.2.0")); err != nil {
+			return nil, nil, err
+		}
+		written, err := apple27.Plistlib(parsed)
+		return written, &AMFIPolicy{Record: []byte("{}"), Line: "amfi"}, err
+	}
 	source := binderCase(t)
 	data := func(name string) []byte {
 		b, err := os.ReadFile(filepath.Join(source, name))
@@ -126,13 +166,13 @@ func newTree(t *testing.T) *tree {
 	tr.put(data("header.hpp"), "recipe/inputs/intel_commpage_abi")
 	tr.put([]byte("executable"), "recipe/inputs/hao_runtime/HaoExec.kext", haoExecBinary)
 	tr.put([]byte("# the profile's producer\n"), "recipe", bindingSource)
-	tr.put([]byte("set -eu\n"+settingsOpen+"import sys\n# boot-args\nPYCONFIG\nplutil -lint x\n"), "recipe/apply.sh")
-	reasons := pyjson.New().Set("kext:IntelCommpage.kext", "the test's").Set("nvram:WriteFlash=None", "the test's")
+	reasons := pyjson.New().Set("kext:IntelCommpage.kext", "the test's").Set("kext:HaoExec.kext", "the test's").Set("nvram-add:"+apple+":boot-args", "the test's").Set("nvram:WriteFlash=None", "the test's")
 	for _, comment := range repairComments {
 		reasons.Set("kernel-patch:"+comment, "the test's")
 	}
+	reasons.Set("kernel-patch:"+amfiComment, "the test's")
 	tr.put(pyjson.Dumps(reasons, 1, false), "recipe/src/config-reasons.json")
-	tr.put([]byte(`{"IntelCommpage.kext": {"kind": "hao", "source": "hao"}}`), "recipe/src/kext-provenance.json")
+	tr.put([]byte(`{"IntelCommpage.kext": {"kind": "hao", "source": "hao"}, "HaoExec.kext": {"kind": "hao", "source": "hao"}}`), "recipe/src/kext-provenance.json")
 	return tr
 }
 
@@ -147,15 +187,15 @@ func (tr *tree) apply() error {
 		return r
 	}
 	tr.calls = nil
-	run := func(_ context.Context, stdin []byte, argv ...string) error {
-		tr.calls = append(tr.calls, call{argv, string(stdin)})
+	run := func(_ context.Context, argv ...string) error {
+		tr.calls = append(tr.calls, call{argv, ""})
 		if len(tr.calls) == tr.failAt {
 			return errors.New("the program failed")
 		}
 		return nil
 	}
 	return Step{System: open("sys"), ESP: open("esp"), SystemPath: tr.path("sys"), ESPPath: tr.path("esp"),
-		RecipePath: tr.path("recipe"), Output: tr.path("out"), Scratch: tr.path("tmp"), Kit: Kit{Python: "/kit/python", Run: run},
+		RecipePath: tr.path("recipe"), Output: tr.path("out"), Scratch: tr.path("tmp"), Run: run,
 		Now: func() time.Time { return time.Unix(0, 0) }}.Apply(context.Background())
 }
 
@@ -190,27 +230,20 @@ func TestStepBindsInstallsAndStartsTheScripts(t *testing.T) {
 		t.Fatal("the configuration lacks IntelCommpage's entry")
 	}
 	want, _ := os.ReadFile("testdata/binder/commpage/IntelCommpage")
-	if !bytes.Equal(tr.read("esp", commpageKext, commpageBinary), want) || string(tr.read("esp", haoExec, haoExecBinary)) != "executable" {
+	if !bytes.Equal(tr.read("esp", commpageKext, commpageBinary), want) {
 		t.Fatal("the kexts on the EFI partition are not the rows'")
 	}
-	kc, cfg := tr.path("sys", bootCollection), tr.path("esp", Config)
-	wantCalls := [][]string{
-		{"/kit/python", "-I", tr.path("recipe/inputs/hao_runtime/stamp_identity.py"), kc, tr.path("esp", haoExec)},
-		{"/kit/python", "-I", tr.path("recipe/src/amfi_dyld.py"), "--binder", tr.path("recipe/build"), "--boot-kc", kc, "--config", cfg,
-			"--record", tr.path("out/amfi-dyld.json")},
-		{"/kit/python", "-", cfg},
-		{"plutil", "-lint", cfg},
+	if string(tr.read("esp", haoExec, haoExecBinary)) != "executable stamped" {
+		t.Fatal("HaoExec was not stamped")
 	}
-	if len(tr.calls) != len(wantCalls) {
-		t.Fatalf("%d programs were started: %v", len(tr.calls), tr.calls)
+	if !strings.Contains(config, amfiComment) || !strings.Contains(config, "<string>HaoExec.kext</string>") {
+		t.Fatal("the configuration lacks AMFI's patch or HaoExec's entry")
 	}
-	for i, want := range wantCalls {
-		if strings.Join(tr.calls[i].argv, "\x00") != strings.Join(want, "\x00") {
-			t.Errorf("program %d was started as %q, apply.sh starts %q", i+1, tr.calls[i].argv, want)
-		}
+	if string(tr.read("out/amfi-dyld.json")) != "{}" {
+		t.Fatal("the AMFI record was not written")
 	}
-	if tr.calls[2].stdin != "import sys\n# boot-args\n" {
-		t.Errorf("the boot settings were not apply.sh's own program: %q", tr.calls[2].stdin)
+	if len(tr.calls) != 1 || strings.Join(tr.calls[0].argv, " ") != "plutil -lint "+tr.path("esp", Config) {
+		t.Fatalf("programs started: %v", tr.calls)
 	}
 	// a second run on its own result changes nothing
 	if err := tr.apply(); err != nil || string(tr.read("esp", Config)) != config {
@@ -231,8 +264,8 @@ func TestARefusedCollectionLeavesTheEFIPartitionAsItWas(t *testing.T) {
 		"the kext is not the row's": func(tr *tree) {
 			tr.put([]byte("other"), "recipe/inputs/kernel_repair_efi", commpageKext, commpageBinary)
 		},
-		"apply.sh has no settings":   func(tr *tree) { tr.put([]byte("set -eu\n"), "recipe/apply.sh") },
-		"the configuration is empty": func(tr *tree) { tr.put([]byte("<plist version=\"1.0\"><dict/></plist>"), "esp", Config) },
+		"AMFI refuses the collection": func(tr *tree) { tr.amfiFails = true },
+		"the configuration is empty":  func(tr *tree) { tr.put([]byte("<plist version=\"1.0\"><dict/></plist>"), "esp", Config) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			tr := newTree(t)
@@ -255,25 +288,21 @@ func TestARefusedCollectionLeavesTheEFIPartitionAsItWas(t *testing.T) {
 }
 
 func TestAStopLeavesAWholeConfiguration(t *testing.T) {
-	for failAt, state := range map[int]string{1: "unchanged", 2: "repaired", 3: "repaired", 4: "repaired"} {
-		tr := newTree(t)
-		before := tr.read("esp", Config)
-		tr.failAt = failAt
-		if err := tr.apply(); err == nil {
-			t.Fatalf("program %d failed and the step did not", failAt)
-		}
-		tr.scratchEmpty()
-		after := tr.read("esp", Config)
-		if (state == "unchanged") != bytes.Equal(before, after) {
-			t.Fatalf("after program %d failed the configuration is not %s", failAt, state)
-		}
-		if _, err := os.Stat(tr.path("esp", Config+".new")); err == nil {
-			t.Fatal("a half-written configuration was left")
-		}
-		tr.failAt = 0
-		if err := tr.apply(); err != nil {
-			t.Fatalf("the step cannot be run again after program %d failed: %v", failAt, err)
-		}
+	tr := newTree(t)
+	tr.failAt = 1 // plutil, after the configuration was replaced whole
+	if err := tr.apply(); err == nil {
+		t.Fatal("plutil failed and the step did not")
+	}
+	tr.scratchEmpty()
+	if !strings.Contains(string(tr.read("esp", Config)), amfiComment) {
+		t.Fatal("the configuration is not the finished one")
+	}
+	if _, err := os.Stat(tr.path("esp", Config+".new")); err == nil {
+		t.Fatal("a half-written configuration was left")
+	}
+	tr.failAt = 0
+	if err := tr.apply(); err != nil {
+		t.Fatalf("the step cannot be run again: %v", err)
 	}
 }
 
