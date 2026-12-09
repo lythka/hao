@@ -183,7 +183,7 @@
      "path": "runtime/MPSNDArray.metallib",
      "from_row": "ipsw_27_0",
      "path_in_row": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/Resources/default.metallib",
-     "producer": "src/cache/metallib/lib/build_metallib.py --legacy-sync-only (src/metal/live-text build)",
+     "producer": "the hao app (work/livetext): the shader_repair worker, profile legacy-sync",
      "why": "Apple's MPSNDArray default.metallib with only the legacy barrier/atomic ABI repaired"
     },
     {
@@ -285,21 +285,19 @@
   },
   "hello_metallib_golden_gate": {
    "class": "made-on-mac",
-   "producer": "src/build metallib-hello (src/cache/metallib, profiles/hello-golden-gate.txt)",
+   "producer": "the hao app (work/metallib): the shader_repair worker on the libraries of src/cache/metallib/profiles/hello-golden-gate.txt",
    "inputs": [
     "ipsw_27_0",
-    "oclp_hardware",
-    "metal_llvm"
+    "shader_repair"
    ],
    "reason": "Apple's SetupAssistantSupportUI default.metallib rewritten for the HD 4000 compiler"
   },
   "metallib_repairs_golden_gate": {
    "class": "made-on-mac",
-   "producer": "src/build metallib-repairs (src/cache/metallib, profiles/metallib-repairs-golden-gate.txt)",
+   "producer": "the hao app (work/metallib): the shader_repair worker on the libraries of src/cache/metallib/profiles/metallib-repairs-golden-gate.txt",
    "inputs": [
     "ipsw_27_0",
-    "oclp_hardware",
-    "metal_llvm"
+    "shader_repair"
    ],
    "reason": "Apple's framework metallibs rewritten AIR module by AIR module"
   },
@@ -753,6 +751,12 @@
    "class": "ours",
    "publish": "tar",
    "reason": "LLVM 15.0.7 universal AIR tools and the legacy runtime assembler, built by src/metal/llvm/metal-llvm"
+  },
+  "shader_repair": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build shader-repair",
+   "reason": "the worker that repairs Golden Gate's Metal libraries for the HD 4000 compiler, compiled from src/workers/shader-repair (our source) and the static LLVM 15.0.7 libraries of the metal-llvm build (Apache 2.0 with LLVM Exceptions), universal, ad hoc signed; licence in the producer output and NOTICE.md"
   },
   "installer_boot": {
    "class": "ours",

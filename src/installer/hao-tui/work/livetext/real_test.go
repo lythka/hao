@@ -10,6 +10,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/shaderrepair"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/workertest"
 )
 
@@ -35,7 +36,7 @@ func TestTheRealRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	w := worker.Worker{Path: repair, SHA256: workertest.SHA256(repair), Phases: []worker.Phase{{ID: "repair", Doing: "repairing shaders", Unit: "functions"}}}
+	w := worker.Worker{Path: repair, SHA256: workertest.SHA256(repair), Phases: shaderrepair.Phases, Stops: shaderrepair.Stops}
 	for _, want := range []string{"made", "kept"} {
 		start := time.Now()
 		ran, err := workertest.Step(context.Background(), func(ctx context.Context, rep *work.Report) error {

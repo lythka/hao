@@ -347,6 +347,11 @@ func (r Row) size() (n int64) {
 // hashRow is what R's sha256 column says about the file or folder at PATH: a file's sha256; over a folder, a line for
 // each entry with its name, its permission bits and its sha256, link target or "dir". Owners and times are not in it.
 func (r Row) hashRow(ctx context.Context, path string, count func(int64)) (string, error) {
+	return r.hashWith(ctx, path, nil, count)
+}
+
+// hashWith is hashRow with the sha256 of the files in KNOWN (by path below the folder) taken as they are, not read.
+func (r Row) hashWith(ctx context.Context, path string, known map[string]string, count func(int64)) (string, error) {
 	if st, err := os.Stat(path); err != nil {
 		return "", err
 	} else if !st.IsDir() {
@@ -358,7 +363,9 @@ func (r Row) hashRow(ctx context.Context, path string, count func(int64)) (strin
 	}
 	h := sha256.New()
 	for _, e := range es {
-		if e.body == "" {
+		if sum, ok := known[e.rel]; ok && e.body == "" {
+			e.body = "file " + sum
+		} else if e.body == "" {
 			sum, err := work.HashFile(ctx, nil, filepath.Join(path, e.rel), count)
 			if err != nil {
 				return "", err

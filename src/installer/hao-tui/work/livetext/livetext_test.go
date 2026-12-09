@@ -69,7 +69,7 @@ func fixture(t *testing.T, change func(sys string)) (Config, string, *int) {
 			if source != filepath.Join(sys, library) {
 				return errors.New("not the System's library: " + source)
 			}
-			if err := os.WriteFile(filepath.Join(out, "default.metallib"), []byte("repaired"), 0o600); err != nil || want != work.SHA256([]byte("repaired")) {
+			if err := os.WriteFile(filepath.Join(out, "MPSNDArray.metallib"), []byte("repaired"), 0o600); err != nil || want != work.SHA256([]byte("repaired")) {
 				return errors.Join(err, errors.New("what was made is not what this release expects"))
 			}
 			return nil
@@ -148,7 +148,7 @@ func TestStopped(t *testing.T) {
 	c, row, _ := fixture(t, nil)
 	ctx, stop := context.WithCancel(context.Background())
 	c.repair = func(ctx context.Context, _ *work.Report, _, out, _ string) error {
-		_ = os.WriteFile(filepath.Join(out, "default.metallib"), []byte("half"), 0o600)
+		_ = os.WriteFile(filepath.Join(out, "MPSNDArray.metallib"), []byte("half"), 0o600)
 		stop()
 		<-ctx.Done()
 		return context.Cause(ctx)

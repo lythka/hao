@@ -1,0 +1,4 @@
+# The shader-repair worker: src/build shader-repair (src/workers/shader-repair) against the static LLVM 15.0.7 libraries of
+# the metal-llvm build the row metal_llvm came from; universal, ad hoc signed. work/metallib runs it for the rows
+# hello_metallib_golden_gate and metallib_repairs_golden_gate. LLVM's LICENSE.TXT is beside it in the artifact folder.
+5203bad2f109727bc537713c63f6505316d5e1871a3d6539d61a74021ffd6c6c store/artifacts/shader-repair-20261209-6efe9881661e/shader-repair

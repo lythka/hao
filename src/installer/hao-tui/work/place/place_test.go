@@ -521,6 +521,32 @@ func TestHashesEqualPythons(t *testing.T) {
 	}
 }
 
+// A sha256 already taken stands for its file; every name, mode and other file is still the folder's own.
+func TestHashKnownReadsOnlyWhatIsNotKnown(t *testing.T) {
+	d := t.TempDir()
+	write(t, filepath.Join(d, "a"), []byte("abc"), 0o644)
+	write(t, filepath.Join(d, "sub/b"), []byte("def"), 0o755)
+	var r Row
+	want, err := r.Hash(t.Context(), d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read int64
+	got, err := r.HashKnown(t.Context(), d, map[string]string{"sub/b": digest([]byte("def"))}, func(n int64) { read += n })
+	if err != nil || got != want || read != 3 {
+		t.Errorf("%s %v, %d bytes read; want %s", got, err, read, want)
+	}
+	if other, _ := r.HashKnown(t.Context(), d, map[string]string{"a": digest([]byte("abd"))}, nil); other == want {
+		t.Error("the sha256 given for a is not what the folder's sha256 holds")
+	}
+	if err := os.Chmod(filepath.Join(d, "sub/b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if other, _ := r.HashKnown(t.Context(), d, map[string]string{"a": digest([]byte("abc")), "sub/b": digest([]byte("def"))}, nil); other == want {
+		t.Error("a mode that changed is not seen")
+	}
+}
+
 func TestRowsOfThisCheckout(t *testing.T) {
 	tr, err := newTree(checkout)
 	if err != nil {

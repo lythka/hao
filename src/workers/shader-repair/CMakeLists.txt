@@ -12,6 +12,8 @@ target_compile_definitions(shader-repair PRIVATE ${LLVM_DEFINITIONS})
 target_compile_options(shader-repair PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>")
 llvm_map_components_to_libnames(air_libs asmparser bitreader bitwriter passes core support)
 target_link_libraries(shader-repair PRIVATE ${air_libs})
+# Only the LLVM code the worker reaches, and no local symbols: a release carries it.
+target_link_options(shader-repair PRIVATE -Wl,-dead_strip -Wl,-x)
 add_custom_command(TARGET shader-repair POST_BUILD
     COMMAND codesign --force --sign - --timestamp=none --identifier org.hao.shader-repair "$<TARGET_FILE:shader-repair>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LLVM_BUILD_MAIN_SRC_DIR}/LICENSE.TXT" "$<TARGET_FILE_DIR:shader-repair>/LICENSE.TXT")

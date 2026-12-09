@@ -15,7 +15,7 @@ a recipe's make.sh and the builder-VM launcher use.
 artifact folder PARENT/NAME-YYYYMMDD-SHA12 (SHA12 of the outputs' sha256 lines), with the build record.
 
 A target in the table has:
-  group     the src/ folder it lives in (shims, metal, kernel, cache, recovery, installer, host-tools, vm, worker)
+  group     the src/ folder it lives in (shims, metal, kernel, cache, recovery, installer, host-tools, vm, worker, workers)
   dir       its source folder
   sources   files under dir (or the checkout, with a leading /) whose sha256 the record keeps
   arch      the architecture of what it makes
@@ -48,7 +48,7 @@ import tempfile
 TOP = Path(__file__).resolve().parents[1]
 TABLE = TOP / 'src' / 'targets.json'
 LOCK = TOP / 'src' / 'outputs.lock'
-GROUPS = ('shims', 'metal', 'kernel', 'cache', 'recovery', 'installer', 'host-tools', 'vm', 'worker')
+GROUPS = ('shims', 'metal', 'kernel', 'cache', 'recovery', 'installer', 'host-tools', 'vm', 'worker', 'workers')
 KEYS = {'group', 'dir', 'sources', 'arch', 'outputs', 'records', 'sign', 'rows', 'needs', 'steps', 'function', 'cwd', 'note'}
 LINE = re.compile(r'([0-9a-f]{64}) (\d+) ([a-z0-9][a-z0-9-]*)/(\S+)$')
 
