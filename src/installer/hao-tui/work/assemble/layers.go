@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 )
 
 // Layer is one layer of the image: a step of the build with a fixed place.
@@ -63,7 +64,8 @@ type Build struct {
 	Config *Config
 	Runner Runner
 	// CheckKit says, before the first write, that every file of the kit equals the list made when it was staged, and that
-	// no other account can change it. It is required: a caller that has no list has to say so with Unchecked.
+	// no other account can change it. Rendered kits default to their recorded list. An independently
+	// supplied configuration must provide its verifier or explicitly use Unchecked.
 	CheckKit func(ctx context.Context, rep *work.Report) error
 	// Prior is the failed run to go on from; AfterSnapshot says it failed after its snapshot.
 	Prior         *Prior
@@ -117,12 +119,13 @@ type item struct {
 
 // assembler is a run in progress.
 type assembler struct {
-	build  *Build
-	config *Config
-	run    *work.Run
-	cmd    *commands
-	target Target
-	work   string
+	checkKit func(context.Context, *work.Report) error
+	build    *Build
+	config   *Config
+	run      *work.Run
+	cmd      *commands
+	target   Target
+	work     string
 
 	mounts      map[string]string
 	devices     map[string]string
@@ -190,7 +193,11 @@ func (b *Build) prepare() (*assembler, int, error) {
 	if b.Config == nil || b.Runner == nil {
 		return nil, 0, errors.New("a fault in hao: a build without a configuration or a runner")
 	}
-	if b.CheckKit == nil {
+	check := b.CheckKit
+	if check == nil && b.Config.kitDir != "" {
+		check = files.CheckKit(b.Config.kitDir, true)
+	}
+	if check == nil {
 		return nil, 0, errors.New("a fault in hao: nobody said how the kit's files are checked")
 	}
 	if b.AfterSnapshot && b.Prior == nil {
@@ -210,7 +217,7 @@ func (b *Build) prepare() (*assembler, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	a := &assembler{build: b, config: config, target: target, work: config.Work, mounts: map[string]string{}, devices: map[string]string{},
+	a := &assembler{checkKit: check, build: b, config: config, target: target, work: config.Work, mounts: map[string]string{}, devices: map[string]string{},
 		uuids: map[string]string{}, roots: map[string]*os.Root{}, owners: map[string]*object{}, manifests: newObject(), kept: map[string]bool{},
 		after: b.AfterSnapshot}
 	for _, k := range volumeKeys {
@@ -355,7 +362,7 @@ func (a *assembler) stopped(err error, cleanup []string) error {
 // layers runs the kit's check and the layers from START. A resumed run first takes the failed run's disk.
 func (a *assembler) layers(ctx context.Context, start int) error {
 	b := a.build
-	if err := a.run.Step(stepCheckKit, b.CheckKit); err != nil {
+	if err := a.run.Step(stepCheckKit, a.checkKit); err != nil {
 		return err
 	}
 	if b.Prior != nil {

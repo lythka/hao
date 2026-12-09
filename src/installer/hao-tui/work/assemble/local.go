@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 )
 
 // LOCAL prepared for one run, as pipeline/stages/golden-assemble.sh prepares it: while the recipes are still scripts they
@@ -25,9 +26,11 @@ import (
 
 // Staging is what a run's LOCAL is made from.
 type Staging struct {
-	Kit    *Kit
-	Local  string // new or empty, on a disk the assembly does not erase
-	Runner Runner
+	// CheckKit overrides recorded verification for a separately verified older kit or Recovery.
+	CheckKit func(context.Context, *work.Report) error
+	Kit      *Kit
+	Local    string // new or empty, on a disk the assembly does not erase
+	Runner   Runner
 	// Owner gets the copies when this program is root (root:wheel when both are 0).
 	UID, GID int
 	// Environ is the environment this program was started in; nil: os.Environ().
@@ -46,6 +49,13 @@ var localCopies = []string{"source", "hooks", "post", "py", "site"}
 
 // Stage makes LOCAL ready and keeps this Mac awake until CTX ends.
 func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
+	check := s.CheckKit
+	if check == nil {
+		check = files.CheckKit(s.Kit.Dir, true)
+	}
+	if err := check(ctx, rep); err != nil {
+		return nil, err
+	}
 	b := &Build{machine: s.Machine}
 	b.defaults()
 	pydir, err := PythonDir(b.machine)
@@ -62,7 +72,23 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 		return nil, fmt.Errorf("the kit has no %s/ CPython", pydir)
 	}
 	dir := s.Local
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := files.OthersCanChange(ctx, dir, true); err != nil {
+		return nil, err
+	}
+	// Cleanup replaces entire tool folders. Resolve existing symlinks, including
+	// in the parent of a work directory that has not been created yet.
+	destination, err := resolveWorkDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	source, err := resolveWorkDir(s.Kit.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if destination == source || strings.HasPrefix(destination, source+"/") || strings.HasPrefix(source, destination+"/") || destination == "/" {
+		return nil, fmt.Errorf("the work folder overlaps the kit: %s", dir)
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, err
 	}
 	// Recipe hooks and posts are plain sh: a space in LOCAL's path (a second drive mounts as "HAO 1") would split their
@@ -81,17 +107,6 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 	environ := s.Environ
 	if environ == nil {
 		environ = os.Environ()
-	}
-	// A Recovery sleeps after about ten minutes without input, and does not come back. caffeinate where the Mac has it,
-	// else the kit's recovery-tools; either one watches this program and ends with it.
-	pid := strconv.Itoa(os.Getpid())
-	awake := Call{Argv: []string{"caffeinate", "-dimsu", "-w", pid}, Background: true}
-	if _, err := os.Stat(places["caffeinate"]); err != nil {
-		awake = Call{Argv: []string{filepath.Join(s.Kit.Dir, pydir, python), "-I", "-B", filepath.Join(s.Kit.Dir, "assembly-source/recovery-tools.py"), "awake", pid},
-			Env: map[string]string{"PATH": toolPath}, Background: true}
-	}
-	if _, err := s.Runner.Run(ctx, awake); err != nil {
-		rep.Log(work.Warn, "nothing keeps this Mac awake: "+err.Error())
 	}
 	local, err := os.OpenRoot(dir)
 	if err != nil {
@@ -166,6 +181,17 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 			return nil, err
 		}
 		rep.Log(work.Info, "no "+tool+" on this Mac: hao's recovery-tools stands in for it")
+	}
+	// A Recovery sleeps after about ten minutes without input, and does not come back. caffeinate where the Mac has it,
+	// else the kit's recovery-tools; either one watches this program and ends with it.
+	pid := strconv.Itoa(os.Getpid())
+	awake := Call{Argv: []string{"caffeinate", "-dimsu", "-w", pid}, Background: true}
+	if _, err := os.Stat(places["caffeinate"]); err != nil {
+		awake = Call{Argv: []string{filepath.Join(dir, "py", python), "-I", "-B", filepath.Join(dir, "source/recovery-tools.py"), "awake", pid},
+			Env: map[string]string{"PATH": toolPath}, Background: true}
+	}
+	if _, err := s.Runner.Run(ctx, awake); err != nil {
+		rep.Log(work.Warn, "nothing keeps this Mac awake: "+err.Error())
 	}
 	out := &Local{Dir: dir}
 	set := map[string]string{"TMPDIR": filepath.Join(dir, "tmp"), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": filepath.Join(dir, "site"),
@@ -283,4 +309,21 @@ func (s Staging) copyTree(ctx context.Context, rep *work.Report, kit, local *os.
 			return unix.Fchownat(n.fd(), n.leaf, s.UID, s.GID, unix.AT_SYMLINK_NOFOLLOW)
 		})
 	})
+}
+
+// resolveWorkDir resolves existing ancestors of a possibly new work directory.
+func resolveWorkDir(dir string) (string, error) {
+	absolute, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return resolved, err
+	}
+	parent, err := resolveWorkDir(filepath.Dir(absolute))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, filepath.Base(absolute)), nil
 }

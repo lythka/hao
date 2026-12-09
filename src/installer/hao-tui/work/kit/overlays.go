@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,7 +25,7 @@ func (m *maker) overlays() error {
 	if err != nil {
 		return err
 	}
-	sum, err := digest(m.ctx, root, "filesystem.dmg", m.rep)
+	sum, err := files.Digest(m.ctx, root, "filesystem.dmg", m.rep)
 	root.Close()
 	if err != nil {
 		return err

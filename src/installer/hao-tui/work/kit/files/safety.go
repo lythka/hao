@@ -1,5 +1,5 @@
-// Package kit stages the files from which hao assembles an installation.
-package kit
+// Package files records and verifies the contents and permissions of an installer kit.
+package files
 
 import (
 	"context"

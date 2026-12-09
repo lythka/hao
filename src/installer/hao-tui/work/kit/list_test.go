@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +48,7 @@ func TestWholeList(t *testing.T) {
 			case "write-permission":
 				err = os.Chmod(p, 0666)
 			case "list-mode":
-				err = os.Chmod(filepath.Join(dir, listName), 0666)
+				err = os.Chmod(filepath.Join(dir, files.ListName), 0666)
 			case "link", "escape":
 				if err = os.Remove(link); err == nil {
 					target := "missing"
@@ -77,7 +78,7 @@ func TestStoppedListAndExistingDestination(t *testing.T) {
 	if err := Record(ctx, nil, dir); err == nil {
 		t.Fatal("recorded after stop")
 	}
-	if _, err := os.Stat(filepath.Join(dir, listName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, files.ListName)); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	if err := Record(t.Context(), nil, dir); err != nil {
@@ -172,7 +173,7 @@ func TestInstalledInPlaceRecord(t *testing.T) {
 	if err := os.Symlink(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	if err := record(t.Context(), nil, stage, row); err != nil {
+	if err := RecordInstalled(t.Context(), nil, stage, row); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(stage, "__pycache__")); err != nil {

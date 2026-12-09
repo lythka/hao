@@ -1,0 +1,277 @@
+package files
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"syscall"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write/kitlayout"
+	"golang.org/x/sys/unix"
+)
+
+const ListName = "kit-files.jsonl"
+
+// File records what is installed at one relative name. All regular files have
+// a SHA256, including zero-byte files. Links retain their exact text.
+type File struct {
+	Path   string `json:"path"`
+	Kind   string `json:"type"`
+	Mode   uint32 `json:"mode"`
+	Link   string `json:"link,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// Digest hashes a regular file opened beneath a checked root.
+func Digest(ctx context.Context, root *os.Root, name string, rep *work.Report) (string, error) {
+	before, err := root.Lstat(name)
+	if err != nil {
+		return "", err
+	}
+	if !before.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", name)
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(before, st) {
+		return "", fmt.Errorf("%s changed while opening it", name)
+	}
+	h := sha256.New()
+	var buf [128 << 10]byte
+	for {
+		if err := context.Cause(ctx); err != nil {
+			return "", err
+		}
+		n, err := f.Read(buf[:])
+		if n > 0 {
+			h.Write(buf[:n])
+			if rep != nil {
+				rep.Add(int64(n))
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string) error, inPlace string) error {
+	enc := json.NewEncoder(out)
+	return fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		if inspect != nil {
+			if err := inspect(name); err != nil {
+				return err
+			}
+		}
+		if name == "." || name == ListName {
+			return nil
+		}
+		if inPlace != "" {
+			if kitlayout.Skip(name, d.IsDir()) {
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+		}
+		st, err := root.Lstat(name)
+		if err != nil {
+			return err
+		}
+		e := File{Path: name, Mode: uint32(st.Sys().(*syscall.Stat_t).Mode & 07777)}
+		switch {
+		case st.IsDir():
+			e.Kind = "directory"
+			if inPlace != "" {
+				e.Mode = 0755
+			}
+		case st.Mode().IsRegular():
+			e.Kind = "file"
+			if inPlace != "" {
+				e.Mode &^= kitlayout.OtherWrite
+			}
+			e.SHA256, err = Digest(ctx, root, name, rep)
+		case st.Mode()&fs.ModeSymlink != 0:
+			e.Kind = "link"
+			e.Link, err = root.Readlink(name)
+			if err == nil && inPlace != "" && filepath.Base(name) == "golden_gate_userspace" {
+				resolved, err := filepath.EvalSymlinks(inPlace)
+				if err != nil {
+					return err
+				}
+				if e.Link != resolved {
+					return fmt.Errorf("unexpected userspace link at %s", name)
+				}
+				input, err := os.OpenRoot(resolved)
+				if err != nil {
+					return err
+				}
+				defer input.Close()
+				return fs.WalkDir(input.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+					if err != nil {
+						return err
+					}
+					f := File{Path: filepath.Join(name, rel), Kind: "directory", Mode: 0755}
+					if !d.IsDir() {
+						st, err := d.Info()
+						if err != nil {
+							return err
+						}
+						if !st.Mode().IsRegular() {
+							return fmt.Errorf("unexpected userspace entry %s", rel)
+						}
+						f.Kind = "file"
+						f.Mode = uint32(st.Sys().(*syscall.Stat_t).Mode&07777) &^ kitlayout.OtherWrite
+						f.SHA256, err = Digest(ctx, input, rel, rep)
+						if err != nil {
+							return err
+						}
+					}
+					return enc.Encode(f)
+				})
+			}
+		default:
+			return fmt.Errorf("%s is neither a directory, a file nor a link", name)
+		}
+		if err != nil {
+			return err
+		}
+		return enc.Encode(e)
+	})
+}
+
+// Record writes a private kit's list last. The temporary list stays outside
+// the kit, so neither it nor a partial copy can become part of the record.
+func Record(ctx context.Context, rep *work.Report, dir string) error {
+	return record(ctx, rep, dir, "")
+}
+
+// RecordInstalled lists the final contents after the writer adopts the given userspace row.
+func RecordInstalled(ctx context.Context, rep *work.Report, dir, inPlace string) error {
+	if inPlace == "" {
+		return errors.New("missing installer userspace row")
+	}
+	return record(ctx, rep, dir, inPlace)
+}
+
+func record(ctx context.Context, rep *work.Report, dir, inPlace string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	f, err := os.CreateTemp(filepath.Dir(dir), ".kit-list-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err := OthersCanChange(ctx, dir, true); err != nil {
+		f.Close()
+		return err
+	}
+	s := safety{owners: true, batch: true, checked: map[string]bool{}}
+	err = list(ctx, root, f, rep, s.inspect(ctx, root, dir, inPlace), inPlace)
+	if err == nil {
+		err = s.flush(ctx)
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	return unix.RenamexNp(f.Name(), filepath.Join(dir, ListName), unix.RENAME_EXCL)
+}
+
+// CheckKit checks permissions and reads back the complete tree before the
+// assembler writes anything. A changed or extra entry changes the list digest.
+func CheckKit(dir string, owners bool) func(context.Context, *work.Report) error {
+	return func(ctx context.Context, rep *work.Report) error {
+		err := check(ctx, rep, dir, owners)
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+		return &work.Stop{What: "The installation files could not be checked", Why: err.Error(), Left: "Assembly has not started", Do: []string{"Make the installation files again."}, Err: err}
+	}
+}
+
+// inspect checks every entry without following a link outside the kit. The
+// writer adopts the one row already on the drive and verifies it there.
+func (s *safety) inspect(ctx context.Context, root *os.Root, dir, inPlace string) func(string) error {
+	return func(name string) error {
+		path := filepath.Join(dir, name)
+		if err := s.path(ctx, path, false); err != nil {
+			return err
+		}
+		st, err := root.Lstat(name)
+		if err != nil {
+			return err
+		}
+		if st.Mode()&fs.ModeSymlink != 0 {
+			if inPlace != "" && filepath.Base(name) == "golden_gate_userspace" {
+				return nil
+			} // list verifies its exact target
+			_, err = root.Stat(name)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+		}
+		return err
+	}
+}
+
+func check(ctx context.Context, rep *work.Report, dir string, owners bool) error {
+	if err := OthersCanChange(ctx, dir, owners); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	s := safety{owners: owners, batch: true, checked: map[string]bool{}}
+	if err := s.path(ctx, filepath.Join(dir, ListName), false); err != nil {
+		return err
+	}
+	want, err := Digest(ctx, root, ListName, rep)
+	if err != nil {
+		return err
+	}
+	got := sha256.New()
+	err = list(ctx, root, got, rep, s.inspect(ctx, root, dir, ""), "")
+	if err != nil {
+		return err
+	}
+	if err := s.flush(ctx); err != nil {
+		return err
+	}
+	if hex.EncodeToString(got.Sum(nil)) != want {
+		return errors.New("the contents differ from the list made when the kit was staged")
+	}
+	return nil
+}

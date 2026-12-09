@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -87,6 +86,9 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 			err = &work.Stop{What: "The installation files could not be put together", Why: err.Error(), Left: "No finished kit was added", Do: []string{"Check the installation files and try again."}, Err: err}
 		}
 	}()
+	if rep == nil {
+		return errors.New("kit staging requires a running installer step")
+	}
 	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, builds: map[string]string{}}
 	return m.publish([]phase{
 		{"Planning", m.prepare},
@@ -95,7 +97,12 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		{"Making startup files", m.openCore},
 		{"Making overlays", m.overlays},
 		{"Writing the configuration", m.configuration},
-		{"Recording checksums", func() error { return record(ctx, rep, m.share, m.InPlace) }},
+		{"Recording checksums", func() error {
+			if m.InPlace != "" {
+				return RecordInstalled(ctx, rep, m.share, m.InPlace)
+			}
+			return Record(ctx, rep, m.share)
+		}},
 	})
 }
 
@@ -120,7 +127,10 @@ func (m *maker) publish(stages []phase) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, removePrivate(dir)) }()
+	if m.rep != nil {
+		m.rep.Run().Undo("removing kit staging files", func(context.Context) error { return place.RemovePrivate(dir) })
+	}
+	defer func() { err = errors.Join(err, place.RemovePrivate(dir)) }()
 	m.share = filepath.Join(dir, "share")
 	m.temp = filepath.Join(dir, "work")
 	if err := os.Mkdir(m.temp, 0700); err != nil {
@@ -140,32 +150,13 @@ func (m *maker) publish(stages []phase) (err error) {
 			return err
 		}
 	}
-	if err := removePrivate(m.temp); err != nil {
+	if err := place.RemovePrivate(m.temp); err != nil {
 		return err
 	}
 	if err := context.Cause(m.ctx); err != nil {
 		return err
 	}
 	return unix.RenamexNp(m.share, m.Out, unix.RENAME_EXCL)
-}
-
-func removePrivate(dir string) error {
-	if err := os.RemoveAll(dir); err == nil {
-		return nil
-	}
-	// A source archive can carry read-only directories.
-	if err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return os.Chmod(p, 0700)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	return os.RemoveAll(dir)
 }
 
 func (m *maker) prepare() error {

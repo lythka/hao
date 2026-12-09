@@ -125,7 +125,12 @@ func (k *Kit) Render(r Rendering) (*Config, error) {
 		}
 		config.set("finish", toList(r.Finish))
 	}
-	return newConfig(config)
+	rendered, err := newConfig(config)
+	if err != nil {
+		return nil, err
+	}
+	rendered.kitDir = k.Dir
+	return rendered, nil
 }
 
 func trimDir(p string) string {
@@ -216,7 +221,8 @@ type Overlays struct {
 
 // Config is golden-image.py's configuration, rendered for one run. Its JSON is the same file.
 type Config struct {
-	raw *object
+	kitDir string // the directory checked when building from ReadKit.Render
+	raw    *object
 
 	Work           string            `json:"work"`
 	Image          string            `json:"image"`
@@ -295,6 +301,7 @@ func (c *Config) with(key string, value any) *Config {
 	if err != nil {
 		panic("a fault in hao: " + err.Error())
 	}
+	n.kitDir = c.kitDir
 	return n
 }
 
