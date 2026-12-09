@@ -265,7 +265,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     original = CandidateFamily(source_info['main'], image_count=source_info['images'], subcache_count=source_info['cache_files'] - 1)
     try:
         exclusions = sidecars.calibrate(original, atlas.read(Path(source_info['main'] + '.atlas'), bytes(original.main.data[88:104])),
-                                        Path(source_info['main'] + '.map').read_text())
+                                        Path(source_info['main'] + '.map').read_text(), map_worker=map_worker)
     finally:
         original.close()
     family = CandidateFamily(main, image_count=images, subcache_count=files - 1)

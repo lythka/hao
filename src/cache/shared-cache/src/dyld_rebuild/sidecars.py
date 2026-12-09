@@ -58,7 +58,10 @@ def segment_name(raw):
     return name.decode('ascii')
 
 
-def images(family):
+def images(family, worker=None):
+    if worker:
+        from .native_final import sidecar_images
+        return sidecar_images(worker, family)
     result = []
     for path, address in family.images:
         segments, identities = [], []
@@ -163,10 +166,10 @@ def verify_mapping_coverage(cache):
     return dict(images=len(cache['imgs']), segments=checked, flattened_mappings_ordered=True)
 
 
-def calibrate(family, atlas_value, original_map):
+def calibrate(family, atlas_value, original_map, *, map_worker=None):
     """Prove every original value and text byte; produce bounded exclusion rules."""
     original = atlas_value['names'][BASE]
-    decoded = images(family)
+    decoded = images(family, map_worker)
     require(len(decoded) == len(original['imgs']), 'original atlas image count differs')
     exclusions = []
     for actual, expected in zip(decoded, original['imgs']):
@@ -190,7 +193,7 @@ def calibrate(family, atlas_value, original_map):
     # libobjc's __OBJC_RO/__OBJC_RW: 26 leaves them out of atlas and map; 27 lists them in the atlas, not in the map.
     require(len(exclusions) == 2 and {r['name'] for r in exclusions} == {'__OBJC_RO','__OBJC_RW'},
             'unexpected synthetic exclusion inventory')
-    value, text, _ = derive(family, exclusions)
+    value, text, _ = derive(family, exclusions, map_worker=map_worker, decoded=decoded)
     # A source family re-signed in place (hao images: 4 KiB code pages) keeps Apple's atlas while its files grow. Only the
     # signature may differ: Apple's recorded size must lie past this file's (unchanged) signature start.
     signature_starts = {f.path.name: f.signature_offset for f in family.files}
@@ -204,7 +207,7 @@ def calibrate(family, atlas_value, original_map):
     return exclusions
 
 
-def derive(family, exclusions, *, map_worker=None):
+def derive(family, exclusions, *, map_worker=None, decoded=None):
     require(len(exclusions) == 2, 'missing calibrated exclusion contract')
     map_only = family.main.mapping_offset == 568
     main = family.main
@@ -237,7 +240,7 @@ def derive(family, exclusions, *, map_worker=None):
         cache['dscs'].append(dict(name=file.path.name, uuid=bytes(file.data[88:104]), voff=first-start,
             fsze=len(file.data), padr=first, maps=maps, size=end-first))
     lines.append('\n\n')
-    for image in images(family):
+    for image in (images(family, map_worker) if decoded is None else decoded):
         retained = []
         for segment in image['segs']:
             rules = [r for r in exclusions if r['image'] == image['name'] and r['name'] == segment['name']]
@@ -252,7 +255,7 @@ def derive(family, exclusions, *, map_worker=None):
                 anomalies.append(dict(image=image['name'], raw_name=segment['raw_name'], factory_name=segment['name']))
             retained.append(clean_segment(segment))
         image['segs'] = [{k: v for k, v in s.items() if k != 'map'} for s in retained]
-        if map_only:
+        if map_only and 'cput' not in image:
             cpu, sub = struct.unpack('<II', family.read(image['padr'] + 4, 8))
             image['cput'] = cpu << 32 | sub
         cache['imgs'].append(image)

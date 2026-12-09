@@ -84,3 +84,15 @@ def keep_recipes(worker, recipe, output):
                 path.unlink()
             raise
         return {name: pins[name]['sha256'] for name in names}
+
+
+def sidecar_images(worker, family):
+    with TemporaryDirectory(prefix='cache-images-') as scratch:
+        out = Path(scratch) / 'images'
+        _invoke(worker, out, dict(operation='sidecar-images', family=str(family.main.path.resolve()),
+                                  images=len(family.images), subcaches=len(family.files)-1, out=str(out)),
+                {'images.json'})
+        rows = json.loads((out / 'images.json').read_bytes())
+    # The atlas encoder preserves the original factory dictionary key order.
+    return [dict(segs=row['segs'], name=row['name'], padr=row['padr'], uuid=bytes.fromhex(row['uuid']),
+                 **({'cput': row['cput']} if 'cput' in row else {})) for row in rows]
