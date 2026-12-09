@@ -63,7 +63,7 @@ class IntakeTests(unittest.TestCase):
     def run_worker(self, **options):
         req = dict(os=str(self.os), system=str(self.system), out=str(self.out),
                    build='26B131', selection=str(self.selection))
-        if options.get('operation') == 'source-audit':
+        if options.get('operation'):
             req = {'out': str(self.out)}
         req.update(options)
         with subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$1" >&2', 'worker', WORKER],
@@ -74,6 +74,30 @@ class IntakeTests(unittest.TestCase):
             code = proc.wait(timeout=10)
             self.assertEqual(events[0]['worker'], 'cache-rebuild')
             return code, events[-1]
+
+    def test_finished_family_inventory(self):
+        code, result = self.run_worker(operation='verify', family=str(self.members))
+        self.assertEqual(code, 0, result)
+        got = json.loads((self.out / 'family.json').read_bytes())
+        self.assertEqual(got['cache_uuid'], '00010203-0405-0607-0809-0a0b0c0d0e0f')
+        self.assertEqual(got['files'], {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                       for p in self.members.iterdir()})
+
+    def test_finished_family_rejects_symlink(self):
+        (self.members / (BASE + '.alias')).symlink_to(self.members / BASE)
+        code, _ = self.run_worker(operation='verify', family=str(self.members))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_member_copy_preserves_existing_destination(self):
+        for suffix in ('.atlas', '.map'):
+            (self.members / (BASE + suffix)).unlink()
+        collision = self.out / (BASE + '.01')
+        collision.write_bytes(b'preexisting')
+        code, _ = self.run_worker(operation='write-family', family=str(self.members))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(list(self.out.iterdir()), [collision])
+        self.assertEqual(collision.read_bytes(), b'preexisting')
 
     def test_source_audit_checks_each_page(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'cache/shared-cache/src'))

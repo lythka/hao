@@ -130,7 +130,8 @@ int main() {
   auto threads = hao_req_int_or("threads", 2);
   if (!hao_req_check())
     return HAO_EXIT_STOP;
-  if (threads < 1 || threads > 8)
+  const int maxThreads = operation == "read-cache" || audit ? 8 : 16;
+  if (threads < 1 || threads > maxThreads)
     return hao_stop("bad-request", "field", "threads", "problem", "range",
                     nullptr);
   if (r.identity.empty() != r.identitySha.empty())
