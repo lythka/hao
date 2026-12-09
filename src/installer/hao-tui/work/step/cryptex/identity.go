@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 )
 
@@ -17,12 +18,6 @@ import (
 // signature bytes than the same file signed on another (the space codesign reserves, what it leaves there), so the
 // rebuild's source inventory names this identity beside the sha256. This reads signatures only; it decides nothing
 // about whose code a program is.
-
-type machSlice struct {
-	cpu           uint32
-	start, length uint64
-	name          string
-}
 
 func sliceName(cpu, subtype uint32) string {
 	name := fmt.Sprintf("%#x", cpu)
@@ -43,75 +38,11 @@ func sliceName(cpu, subtype uint32) string {
 	return name
 }
 
-var errNotMachO = errors.New("not a Mach-O or universal file")
-
-func machSlices(data []byte) ([]machSlice, error) {
-	if len(data) < 8 {
-		return nil, errors.New("not a Mach-O")
-	}
-	if m := string(data[:4]); m == "\xcf\xfa\xed\xfe" || m == "\xce\xfa\xed\xfe" {
-		if len(data) < 28 {
-			return nil, errNotMachO
-		}
-		return []machSlice{{littleEndian.Uint32(data[4:]), 0, uint64(len(data)), sliceName(littleEndian.Uint32(data[4:]), littleEndian.Uint32(data[8:]))}}, nil
-	}
-	magic, count := bigEndian.Uint32(data), uint64(bigEndian.Uint32(data[4:]))
-	if magic != 0xcafebabe && magic != 0xcafebabf || count == 0 || count > 64 {
-		return nil, errNotMachO
-	}
-	entry := uint64(20)
-	if magic == 0xcafebabf {
-		entry = 32
-	}
-	var out []machSlice
-	for i := range count {
-		at := 8 + i*entry
-		if at+entry > uint64(len(data)) {
-			return nil, errNotMachO
-		}
-		cpu, sub := bigEndian.Uint32(data[at:]), bigEndian.Uint32(data[at+4:])
-		start, length := uint64(bigEndian.Uint32(data[at+8:])), uint64(bigEndian.Uint32(data[at+12:]))
-		if entry == 32 {
-			start, length = bigEndian.Uint64(data[at+8:]), bigEndian.Uint64(data[at+16:])
-		}
-		if start > uint64(len(data)) || length > uint64(len(data))-start || length < 28 {
-			return nil, errors.New("universal slice past the end of the file")
-		}
-		out = append(out, machSlice{cpu, start, length, sliceName(cpu, sub)})
-	}
-	return out, nil
-}
-
-type loadCommand struct {
-	cmd      uint32
-	at, size uint64 // in the slice
-}
-
-func loadCommands(image []byte) ([]loadCommand, error) {
-	at := uint64(28)
-	if littleEndian.Uint32(image) == 0xfeedfacf {
-		at = 32
-	}
-	var out []loadCommand
-	for range littleEndian.Uint32(image[16:]) {
-		if at+8 > uint64(len(image)) {
-			return nil, errors.New("invalid load command")
-		}
-		cmd, size := littleEndian.Uint32(image[at:]), uint64(littleEndian.Uint32(image[at+4:]))
-		if size < 8 || at+size > uint64(len(image)) {
-			return nil, errors.New("invalid load command")
-		}
-		out = append(out, loadCommand{cmd, at, size})
-		at += size
-	}
-	return out, nil
-}
-
 // CodeIdentity is the identity of the signed Mach-O DATA.
 func CodeIdentity(data []byte) (string, error) {
-	slices, err := machSlices(data)
-	if err != nil {
-		return "", err
+	slices := codesig.Slices(data)
+	if len(slices) == 0 {
+		return "", errors.New("not a 64-bit Mach-O or universal file")
 	}
 	type part struct {
 		name string
@@ -120,37 +51,39 @@ func CodeIdentity(data []byte) (string, error) {
 	}
 	parts := map[string]part{}
 	for _, s := range slices {
-		image := bytes.Clone(data[s.start : s.start+s.length])
-		commands, err := loadCommands(image)
+		name := sliceName(s.CPU, s.Sub)
+		image := bytes.Clone(s.Data)
+		commands, err := codesig.Commands(image, name, 0)
 		if err != nil {
 			return "", err
 		}
-		p := part{name: s.name}
-		cut := s.length
+		p := part{name: name}
+		length := uint64(len(image))
+		cut := length
 		for _, c := range commands {
-			if c.cmd != 0x1d || c.size < 16 { // LC_CODE_SIGNATURE
+			if c.Cmd != codesig.LCCodeSignature || c.Size < 16 {
 				continue
 			}
-			offset, size := uint64(littleEndian.Uint32(image[c.at+8:])), uint64(littleEndian.Uint32(image[c.at+12:]))
-			if offset > s.length || size > s.length-offset {
-				return "", fmt.Errorf("%s: the signature lies outside the slice", s.name)
+			offset, size := uint64(littleEndian.Uint32(image[c.Off+8:])), uint64(littleEndian.Uint32(image[c.Off+12:]))
+			if offset > length || size > length-offset {
+				return "", fmt.Errorf("%s: the signature lies outside the slice", name)
 			}
-			if p.sig, err = signatureFields(s.name, image[offset:offset+size]); err != nil {
+			if p.sig, err = signatureFields(name, image[offset:offset+size]); err != nil {
 				return "", err
 			}
 			// the fields that only say how big the signature is do not count
-			littleEndian.PutUint32(image[c.at+12:], 0)
+			littleEndian.PutUint32(image[c.Off+12:], 0)
 			cut = offset
 			for _, seg := range commands {
-				if seg.cmd == 0x19 && seg.size >= 56 && string(bytes.TrimRight(image[seg.at+8:seg.at+24], "\x00")) == "__LINKEDIT" {
-					littleEndian.PutUint64(image[seg.at+32:], 0) // vmsize
-					littleEndian.PutUint64(image[seg.at+48:], 0) // filesize
+				if seg.Cmd == codesig.LCSegment64 && seg.Size >= 56 && string(bytes.TrimRight(image[seg.Off+8:seg.Off+24], "\x00")) == "__LINKEDIT" {
+					littleEndian.PutUint64(image[seg.Off+32:], 0) // vmsize
+					littleEndian.PutUint64(image[seg.Off+48:], 0) // filesize
 				}
 			}
 			break
 		}
 		p.code = image[:cut]
-		parts[s.name] = p // a name used twice counts once, with its last slice
+		parts[name] = p // a name used twice counts once, with its last slice
 	}
 	names := make([]string, 0, len(parts))
 	for n := range parts {
