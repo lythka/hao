@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/folders"
 	"maps"
 	"os"
 	"path"
@@ -131,7 +132,16 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 			}
 			env := maps.Clone(post)
 			env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
-			fn = func(ctx context.Context, _ *work.Report) error { return a.kit(ctx, env, "sh", "-eu", it.script) }
+			fn = func(ctx context.Context, rep *work.Report) error {
+				if it.recipe == "hao-command" {
+					data, err := a.root(ctx, "data")
+					if err != nil {
+						return err
+					}
+					return folders.Secure(ctx, rep, data)
+				}
+				return a.kit(ctx, env, "sh", "-eu", it.script)
+			}
 		}
 		if err := a.step(ctx, it.step, fn); err != nil {
 			return err
