@@ -30,6 +30,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pysite"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/quad"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/runtime"
@@ -281,6 +282,14 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 				return err
 			}
 			return livetext.Make(ctx, rep, livetext.Config{Tree: j.tree, System: filepath.Join(images, "filesystem.dmg"), Repair: w, Work: j.dir})
+		}
+	case rows[0] == quad.Row:
+		return func(ctx context.Context, rep *work.Report) error {
+			hardware, _, err := j.input("oclp_hardware")
+			if err != nil {
+				return err
+			}
+			return quad.Make(ctx, rep, quad.Config{Tree: j.tree, OCLP: hardware, Work: j.dir})
 		}
 	case rows[0] == compilerservice.Row:
 		return func(ctx context.Context, rep *work.Report) error {
