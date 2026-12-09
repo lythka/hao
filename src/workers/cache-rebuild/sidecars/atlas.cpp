@@ -1,4 +1,5 @@
 #include "../intake.h"
+#include "model.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/ConvertUTF.h"
 #include <AppleArchive/AppleArchive.h>
@@ -145,16 +146,19 @@ std::map<std::string, std::string> renderAtlas(const fs::path &model) {
   auto doc = parseJson(llvm::StringRef(reinterpret_cast<char *>(bytes.data()), bytes.size()), model);
   const auto &o = object(doc, model);
   auto id = field(o, "uuid", model);
+  const auto *tree = o.get("tree");
+  require(tree, "atlas-tree");
+  return {{"cache.atlas", encodeAtlas(id, *tree)}};
+}
+std::string encodeAtlas(const std::string &id, const json::Value &tree) {
   uuid_t uuid;
   require(id.size() == 36 && uuid_parse(id.c_str(), uuid) == 0, "atlas-uuid");
   char canonical[37];
   uuid_unparse_upper(uuid, canonical);
   require(id == canonical, "atlas-uuid");
-  const auto *tree = o.get("tree");
-  require(tree, "atlas-tree");
-  auto payload = Plist().encode(*tree);
+  auto payload = Plist().encode(tree);
   auto file = id + ".plist";
   auto link = header("caches/names/dyld_shared_cache_x86_64.plist", "../uuids/" + file, 0);
-  return {{"cache.atlas", link + header("caches/uuids/" + file, "", payload.size()) + payload}};
+  return link + header("caches/uuids/" + file, "", payload.size()) + payload;
 }
 }

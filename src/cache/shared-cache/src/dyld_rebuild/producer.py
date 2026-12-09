@@ -272,7 +272,8 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     try:
         left = interpose_sections(family)
         require(not left, f'interpose section left in cache images (dyld ignores it there): {left[:4]}')
-        value, text, _ = sidecars.derive(family, exclusions, map_worker=map_worker)
+        if not map_worker:
+            value, text, _ = sidecars.derive(family, exclusions)
         swift_recipe = read(md['outputs']['swift/recipe.json']) if swift_catalog else None
         optimizations = inspect_optimizations(family, layout, swift_recipe, prebuilt_loaders=prebuilt_loaders)
         # The guest metadata provider, read back from the built cache: header v2 at the recipe's offset and the
@@ -298,11 +299,11 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         for path in main.parent.glob(BASE + '*'):
             subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
     if map_worker:
-        from .native_final import write_atlas
-        write_atlas(map_worker, value, output / (BASE + '.atlas'))
+        from .native_final import derive_sidecars
+        derive_sidecars(map_worker, main, images, files - 1, exclusions, output)
     else:
         atlas.write(output / (BASE + '.atlas'), value)
-    (output / (BASE + '.map')).write_text(text)
+        (output / (BASE + '.map')).write_text(text)
     if side:
         from .guest_region import SIDECAR_NAME
         (output / SIDECAR_NAME).write_bytes(side)

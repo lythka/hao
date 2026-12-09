@@ -96,3 +96,21 @@ def sidecar_images(worker, family):
     # The atlas encoder preserves the original factory dictionary key order.
     return [dict(segs=row['segs'], name=row['name'], padr=row['padr'], uuid=bytes.fromhex(row['uuid']),
                  **({'cput': row['cput']} if 'cput' in row else {})) for row in rows]
+
+
+def derive_sidecars(worker, main, image_count, subcache_count, exclusions, output):
+    """Read the final family and publish its atlas and map from the same invocation."""
+    with TemporaryDirectory(prefix='.sidecars-', dir=output) as scratch:
+        rules = Path(scratch) / 'exclusions.json'
+        rules.write_text(json.dumps(exclusions))
+        stage = Path(scratch) / 'derived'
+        _invoke(worker, stage, dict(operation='derive-sidecars', family=str(main.resolve()),
+                                   images=image_count, subcaches=subcache_count, exclusions=str(rules),
+                                   out=str(stage)), {'cache.atlas', 'cache.map'})
+        atlas = output / (main.name + '.atlas')
+        atlas.hardlink_to(stage / 'cache.atlas')
+        try:
+            (output / (main.name + '.map')).hardlink_to(stage / 'cache.map')
+        except BaseException:
+            atlas.unlink()
+            raise

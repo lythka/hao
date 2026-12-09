@@ -1,4 +1,5 @@
 #include "../intake.h"
+#include "model.h"
 #include "hao_worker.h"
 #include <iomanip>
 #include <sstream>
@@ -11,8 +12,9 @@ const json::Array &array(const json::Object &o, const char *key) {
   return *a;
 }
 uint64_t number(const json::Object &o, const char *key) {
-  auto n = o.getInteger(key);
-  require(n && *n >= 0, "map-number");
+  const auto *value = o.get(key);
+  auto n = value ? value->getAsUINT64() : llvm::Optional<uint64_t>();
+  require(n.has_value(), "map-number");
   return *n;
 }
 void span(std::ostringstream &s, const json::Object &record, int width) {
@@ -30,12 +32,15 @@ std::map<std::string, std::string> renderMap(const fs::path &model) {
   input.verify();
   auto value = parseJson(llvm::StringRef(reinterpret_cast<char *>(bytes.data()), bytes.size()), model);
   const auto &o = object(value, model);
+  return {{"cache.map", encodeMap(o)}};
+}
+std::string encodeMap(const json::Object &o) {
   std::ostringstream text;
   for (const auto &record : array(o, "mappings")) {
     running();
-    const auto &m = object(record, model);
+    const auto &m = object(record, {});
     auto perm = number(m, "prot"), size = number(m, "size");
-    require(perm == 1 || perm == 3 || perm == 5, "map-protection", model);
+    require(perm == 1 || perm == 3 || perm == 5, "map-protection");
     bool mb = size > 1024 * 1024;
     text << "mapping  " << (perm == 1 ? "RO" : perm == 3 ? "RW" : "EX")
          << ' ' << std::setw(4) << size / (mb ? 1024 * 1024 : 1024)
@@ -47,16 +52,16 @@ std::map<std::string, std::string> renderMap(const fs::path &model) {
   hao_total(images.size());
   for (const auto &record : images) {
     running();
-    const auto &image = object(record, model);
-    text << field(image, "name", model) << '\n';
+    const auto &image = object(record, {});
+    text << field(image, "name", {}) << '\n';
     for (const auto &segment : array(image, "segments")) {
-      const auto &seg = object(segment, model);
-      text << '\t' << std::setw(16) << field(seg, "name", model) << ' ';
+      const auto &seg = object(segment, {});
+      text << '\t' << std::setw(16) << field(seg, "name", {}) << ' ';
       span(text, seg, 8);
     }
     text << '\n';
     hao_add(1);
   }
-  return {{"cache.map", text.str()}};
+  return text.str();
 }
 }
