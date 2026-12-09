@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
@@ -67,6 +69,11 @@ func (a *assembler) stepProgress(phase string, done, total int64) {
 func (a *assembler) make(ctx context.Context, q *assembleRequest) error {
 	if err := q.check(); err != nil {
 		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+	// Hand back ownership of LOCAL (same filesystem only, never crossing a mount or following a link) on exit so the
+	// invoking user can bundle target.img, read build.json, and remove temporary work files after success or failure.
+	if a.owner > 0 {
+		defer chownTree(q.LocalDir, a.owner, a.gid, os.Lchown)
 	}
 	// Check that volgroup cannot be altered by another user before root runs it.
 	if err := files.OthersCanChange(ctx, q.VolGroup, true); err != nil {
@@ -139,20 +146,37 @@ func (a *assembler) make(ctx context.Context, q *assembleRequest) error {
 	if err := job.Wait(); err != nil {
 		return err
 	}
-
-	// Hand target.img and work/build.json back to the invoking user so the app can bundle and clean them up.
-	if a.owner > 0 {
-		for _, target := range []string{
-			q.LocalDir,
-			made.Dir,
-			filepath.Join(made.Dir, "target.img"),
-			filepath.Join(made.Dir, "work"),
-			filepath.Join(made.Dir, "work", "build.json"),
-		} {
-			if _, serr := os.Lstat(target); serr == nil {
-				_ = os.Chown(target, a.owner, a.gid)
-			}
-		}
-	}
 	return nil
+}
+
+// chownTree sets UID:GID on ROOT and every entry below it on the same filesystem device, without following symlinks or
+// crossing into mounted volumes (in case a failed run left a mount behind).
+func chownTree(root string, uid, gid int, lchown func(string, int, int) error) {
+	top, err := os.Lstat(root)
+	if err != nil {
+		return
+	}
+	topStat, ok := top.Sys().(*syscall.Stat_t)
+	if !ok {
+		return
+	}
+	topDev := topStat.Dev
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		info, lerr := os.Lstat(p)
+		if lerr != nil {
+			return nil
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || st.Dev != topDev {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		_ = lchown(p, uid, gid)
+		return nil
+	})
 }
