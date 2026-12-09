@@ -1,0 +1,19 @@
+# The native programs that may get an Apple identity (a row in /usr/lib/hao/native-identities), each with the recipe
+# that edits and re-signs it and the libraries that recipe's edit spec inserts (+PATH). A program re-signed ad hoc that
+# is not here, but would match its Apple original, stops the build: a new one needs a line here, in review.
+# Its load commands may differ from the original's only by these libraries (none removed, no other added), and its
+# original's x86_64 cdhash is =CDHASH. The edited program's x86_64 slice has the ~SHA256 content digest
+# (native_identities.content_digest: its bytes up to the signature) and the %SHA256
+# entitlements digest (XML and DER must agree by type), and !SHA256 its signing policy (native_identities.signature_profile:
+# every CodeDirectory field and special-slot hash, its requirements, and the unused signature space).
+# Its own signature must verify against its bytes (codesign --verify --strict) and end the slice as codesign lays it
+# out. Each value is computed from the pinned inputs and the recipe's edit spec, never from a built image. One line
+# per program and input build: the four values must match one line together; a new build adds a line.
+# Fields are separated by two or more spaces (a path may hold single spaces). tests/test_programs.py checks this file
+# against the edit specs in patches/.
+System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer  golden-gate-userspace  +/usr/lib/dss_shim.dylib  =588b28a2533772956e321f62eba6c0851b6ab725  ~b4dcb9852f664fd9dfbc30b7a4f0a4e4bc7a0b1dc79f835adf4eac8b03f726a1  %85f5c79ed9cc6a9f880b8926cc01aade846f31d5f58a7f7aff4cca2a8b8436e8  !1af8478e99bba9d9a156815fe5a854045003b8ccb3e119c55632345560818f02
+System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd  golden-gate-corespotlight-compat  +/usr/lib/corespotlight_compat.dylib  =f7f77d385e52256b817456b33b3b62f04ee8412d  ~96faa6666b323688d437dcd1cec279007a095010ed0998868fba58695862f12a  %d5551ab189b323ebb177c024c0eed91c48fecb019dd030c2cb8f669e610ebd5e  !ff76bde81ba4397d5fda8fe576f4b0ed1df58da86320177e3de0301ec6949f03
+System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd  golden-gate-corespotlight-compat  +/usr/lib/corespotlight_compat.dylib  =9a14bf3fec79e600a24f03f4c10f74a3a273b6c0  ~320a209209a6d8138c4a9eee7dc9ff8f9b70ed07099538005f1bf029b64222c8  %5ed732140689d42e774ae66462f6faa51245c986e7cf525d1481e7217354f417  !aa8b293ba8f1f18828f669245064569d8758e9b7e1453881a463ca8ef891affd
+System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstoreagent  golden-gate-store  +/usr/lib/hao/hao-appstore-policy.dylib  =555081c8b249a112ce27a94849c13623c0880a16  ~0a4a2b67817b645fa00bf9ff98609d9cfd938a47b8a525ab54bb6a21657961a1  %6d2cac547c2ba36fd880a4ca82371ebb3ebb897bdb02598e015e9a75855571ac  !6546a9f3ee4ec6e3c2c02b79750a09cce5f5f69d1bcea4521f59e212f29523b7
+System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstored  golden-gate-store  +/usr/lib/hao/hao-appstore-policy.dylib  =146d8eaa5086d6a4169e9b91b72af07ad1d155fd  ~93ac0254d8462bb9487bc3127a2a50f97ff8d4f50eb29c614db266d3a511e0a4  %1db9a51909fb0904b7137d9670e9a5097d9e312d38fa903343bb96697bb0296e  !55d1ac31af7abb969accb14eb31f289375e1effb68b633b9159421ebaa96088a
+System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter  golden-gate-control-center-guards  @arm64e  =713f97c2c077480ef63e09d23d1538448524248f  ~8f71a2d9809570334b2dde21affcbb20f6e5cf5edc648b544c4352ea98cd49ab  %b23a5ec2dd8fc1fd9159b7f86b93d992b8bf5bd9972f4b1ed5e15ffc0343c3ff  !42873397220d758e5c34e830ca2e0774e9e9be03723f374b69c25eed6ce64751
