@@ -81,6 +81,8 @@ type Build struct {
 	// VolGroup is our program that puts System and Data into one volume group (src/host-tools/pristine-tools/volgroup.c), by
 	// its whole path. A run that makes the volumes needs it.
 	VolGroup string
+	// StepTool is the assembler executable supporting the named recipe operations.
+	StepTool string
 
 	now     func() time.Time
 	pause   func(context.Context, time.Duration) error

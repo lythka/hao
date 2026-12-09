@@ -193,6 +193,21 @@ def logical_size(root):
 APFS_RESOURCES = '/System/Library/Filesystems/apfs.fs/Contents/Resources'
 
 
+def assembler_step_tool():
+    """Use the Go helper only when root controls its executable and path."""
+    value = os.environ.get('HAO_ASSEMBLE_STEP_TOOL')
+    if not value:
+        return None
+    tool = Path(value).resolve(strict=True)
+    if tool.name != 'hao-assemble' or not tool.is_file():
+        return None
+    for item in (tool, *tool.parents):
+        st = item.stat()
+        if st.st_uid != 0 or st.st_mode & 0o022:
+            return None
+    return str(tool)
+
+
 def seal_image(image):
     """Seal the APFS volume of a raw image (unmounted) and return its root hash line.
 
@@ -201,6 +216,8 @@ def seal_image(image):
     type: 4) is not allowed"). A sealed image grafts with
     authenticated-root disabled even when its hash differs from the ticket's
     (Apple's 27.0 SystemOS grafts with Tahoe's root_hash sidecar), so the combined image only has to be sealed."""
+    if tool := assembler_step_tool():
+        return run(tool, 'recipe-step', 'seal', image, output=True).decode().rstrip('\n')
     attached = plistlib.loads(run('hdiutil', 'attach', '-nomount', '-plist',
                                   '-imagekey', 'diskimage-class=CRawDiskImage', image, output=True))
     entities = attached['system-entities']

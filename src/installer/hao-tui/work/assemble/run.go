@@ -51,6 +51,8 @@ var places = map[string]string{
 	"chmod":             "/bin/chmod",
 	"chown":             "/usr/sbin/chown",
 	"cp":                "/bin/cp",
+	"codesign":          "/usr/bin/codesign",
+	"plutil":            "/usr/bin/plutil",
 	"df":                "/bin/df",
 	"diskutil":          "/usr/sbin/diskutil",
 	"ditto":             "/usr/bin/ditto",

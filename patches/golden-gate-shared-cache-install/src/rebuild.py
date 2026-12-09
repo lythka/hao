@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -183,7 +184,7 @@ def main(argv=None):
                                     say=lambda text: print(text, flush=True)) if phase == 'build' else None
     sys.path.insert(0, str(HERE/'build/fold'))
     import fold
-    from cryptex import image_mount
+    from cryptex import assembler_step_tool, image_mount
     from install import volume_mount
     with tempfile.TemporaryDirectory(prefix='cache-views-') as temporary, ExitStack() as stack:
         mount = Path(temporary)
@@ -215,7 +216,12 @@ def main(argv=None):
                 raise Stopped('cache verified, but cryptex installation needs 40 GB free on the target', code=3)
             fold.install(system, family)
             with image_mount(current/'os.dmg', mount/'installed-os') as installed:
-                manifest = installed_manifest(installed/'System/Library/dyld', spec)
+                family_view = installed/'System/Library/dyld'
+                if tool := assembler_step_tool():
+                    manifest = json.loads(subprocess.check_output(
+                        [tool, 'recipe-step', 'cache-manifest', family_view, config/'config.json']))
+                else:
+                    manifest = installed_manifest(family_view, spec)
             manifests = data/'private/var/db/hao/manifests'
             manifests.mkdir(parents=True, exist_ok=True, mode=0o755)
             write_record(manifests/'shared-cache-family.json', manifest)
