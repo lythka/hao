@@ -52,4 +52,6 @@ struct Request {
   unsigned threads;
 };
 std::map<std::string, std::string> readInputs(const Request &);
+std::map<std::string, std::string> auditSources(const fs::path &,
+                                                const std::string &);
 } // namespace intake

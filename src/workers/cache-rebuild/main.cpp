@@ -91,13 +91,24 @@ fs::path executable() {
 int main() {
   if (!hao_begin("cache-rebuild", "1"))
     return HAO_EXIT_STOP;
+  std::string operation = hao_req_string_or("operation", "read-cache");
+  if (operation != "read-cache" && operation != "source-audit")
+    return hao_stop("bad-request", "field", "operation", "problem", "unknown",
+                    nullptr);
+  bool audit = operation == "source-audit";
   Request r;
-  r.os = hao_req_string("os");
-  r.system = hao_req_string("system");
-  r.selection = hao_req_string("selection");
-  r.build = hao_req_string("build");
-  r.identity = hao_req_string_or("pristine-identity", "");
-  r.identitySha = hao_req_string_or("pristine-sha256", "");
+  std::string capture, captureSha;
+  if (audit) {
+    capture = hao_req_string("capture");
+    captureSha = hao_req_string("capture-sha256");
+  } else {
+    r.os = hao_req_string("os");
+    r.system = hao_req_string("system");
+    r.selection = hao_req_string("selection");
+    r.build = hao_req_string("build");
+    r.identity = hao_req_string_or("pristine-identity", "");
+    r.identitySha = hao_req_string_or("pristine-sha256", "");
+  }
   auto threads = hao_req_int_or("threads", 2);
   if (!hao_req_check())
     return HAO_EXIT_STOP;
@@ -108,12 +119,13 @@ int main() {
     return hao_stop("bad-request", "field", "pristine-identity", "problem",
                     "missing-pair", nullptr);
   r.threads = threads;
-  hao_phase_t phase = {"read-cache", "bytes", HAO_UNKNOWN, 1};
+  hao_phase_t phase = {audit ? "prepare" : "read-cache",
+                       audit ? "files" : "bytes", HAO_UNKNOWN, 1};
   hao_plan(&phase, 1);
-  hao_phase("read-cache");
+  hao_phase(phase.id);
   try {
     r.executable = executable();
-    auto documents = readInputs(r);
+    auto documents = audit ? auditSources(capture, captureSha) : readInputs(r);
     Outputs out;
     out.write(documents);
     hao_count("manifests", documents.size());

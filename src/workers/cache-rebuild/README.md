@@ -26,3 +26,15 @@ Send one JSON line on standard input, keep the pipe open until the worker finish
 The output directory must already exist and be private. The selection contains the existing `providers` map and optional `sources` overrides with checked hashes. The OS and System views each supply their own build-version evidence. An explicit `pristine-identity` plus `pristine-sha256` can supply the OS identity when its version file is absent. The manifest must cover every original cache and sidecar with its resolved path, size and digest.
 
 The phase reports bytes read for hashes. It uses two readers by default and accepts one through eight. Its result names `capture-manifest.json`, `provider-inputs.json` and `run-provenance.json`, each with a size and SHA-256. Input refusals include machine-readable reason and path facts. The consumer rechecks the files against the result before using them.
+
+
+## Read-only preparation audit
+
+`--source-audit-worker PATH` verifies the original x86_64 cache members during preparation.
+The worker reads the pinned capture manifest, verifies each file and CodeDirectory page, and
+counts the members of each supported slide chain. It publishes `source-audit.json`.
+The default producer continues to use its Python audit.
+
+```json
+{"operation":"source-audit","capture":"/intake/capture-manifest.json","capture-sha256":"<sha256>","out":"/work/audit"}
+```

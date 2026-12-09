@@ -252,14 +252,13 @@ def canonical_protocol_objects(entries, source):
     return protocol_objects
 
 
-def source_metadata(family, output):
-    from .loader_generation import VERSION as LOADER_SET_VERSION
+def source_metadata(family, output, audit=None):
     """Decode current Apple canonical tables, Swift roots and loader baselines."""
+    from .loader_generation import VERSION as LOADER_SET_VERSION
     from .objc_tables import read_table, family_string
     from .objc_transfer import CachedReader
     from .swift_refs import optimization_header, read_table as swift_table
     from .loader_generation import read_set, required_programs
-    from .slides import family_slides
     base = family.main.mappings[0].address
     from .objc_tables import objc_header
     header_address, _, fields = objc_header(family)
@@ -322,6 +321,14 @@ def source_metadata(family, output):
         records.append(dict(pool_offset=relative, **record))
     _json(output/'program-inventory.json',dict(schema=1,entries=entries,required_paths=paths,sets=records,
           complete_final_filesystem=False,classification='source Apple program inventory; final filesystem closure not checked here'))
+    if audit is not None:
+        audit(output)
+        return
+    source_audit(family, output)
+
+
+def source_audit(family, output):
+    from .slides import family_slides
     signatures = [dict(path=str(f.path),signature=signature_info(f.data,verify_pages=True)) for f in family.files]
     slides = []
     for file, mapping, slide in family_slides(family):
@@ -333,7 +340,7 @@ def source_metadata(family, output):
           classification='complete source signature pages and supported slide chains decoded; final-output gates not checked here'))
 
 
-def prepare_producer(intake_directory, output, *, intake_pins, build=None):
+def prepare_producer(intake_directory, output, *, intake_pins, build=None, source_audit_worker=None):
     """Prepare current-run plans/baselines from externally bound intake pins.
 
     Returns pinned artifacts and backend_ready=False. Callers must refuse cache
@@ -394,7 +401,12 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None):
         plan['source_manifest'] = dict(path=str(intake/'capture-manifest.json'),sha256=intake_pins['capture-manifest.json']['sha256'])
         _json(out/'provider-plan.json',plan)
         baseline = out/'source-metadata'; baseline.mkdir()
-        source_metadata(family,baseline)
+        audit = None
+        if source_audit_worker is not None:
+            from functools import partial
+            from .native_intake import audit_native
+            audit = partial(audit_native, source_audit_worker, intake_pins['capture-manifest.json'])
+        source_metadata(family, baseline, audit)
         from .objc_transfer import inspect as transfer
         readers = {p.canonical:p.reader for p in providers.values()}
         targets = {r['path'] for r in plan['path_trie']['replacements']}

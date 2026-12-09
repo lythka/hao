@@ -203,7 +203,7 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
 
 
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
-          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None):
+          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None):
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
     if read_cache_worker is None:
@@ -211,7 +211,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     else:
         from .native_intake import prepare_native
         intake = prepare_native(read_cache_worker, os_root, system, build_id, work / 'intake', selection)
-    prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id)
+    prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id, source_audit_worker=source_audit_worker)
     prep = prepared['report']
     structure = emit_structural(prep['path'], work / 'structural', preparation_sha256=prep['sha256'])['structural_manifest']
     meta = prepare_metadata(prep['path'], structure['path'], work / 'metadata',
