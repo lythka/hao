@@ -25,6 +25,12 @@ func (r Row) Hash(ctx context.Context, path string, count func(int64)) (string, 
 	return r.hashRow(ctx, path, count)
 }
 
+// HashKnown is Hash of the folder PATH whose files in KNOWN (path below PATH to sha256) were read just now: their sha256 is
+// taken from KNOWN, any other file is read. Names, modes and folders are always the folder's own.
+func (r Row) HashKnown(ctx context.Context, path string, known map[string]string, count func(int64)) (string, error) {
+	return r.hashWith(ctx, path, known, count)
+}
+
 // Owned refuses PATH when a name on the way to it belongs to someone else than root, the user UID or the user who ran sudo.
 func Owned(path string, uid int) error { return owned(path, uid) }
 
