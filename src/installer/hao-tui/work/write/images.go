@@ -329,7 +329,7 @@ func contentSHA256(ctx context.Context, root *os.Root, top string, without []str
 			case !e.info.IsDir():
 				return fmt.Errorf("%s is not a file, folder or link", e.name)
 			}
-			fmt.Fprintf(h, "%s %s %s\n", rel, perm(e.info), body)
+			work.TreeHashLine(h, rel, modeBits(e.info), body)
 		}
 		for _, e := range entries {
 			if e.info.IsDir() {

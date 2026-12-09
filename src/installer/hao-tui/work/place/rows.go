@@ -372,7 +372,7 @@ func (r Row) hashWith(ctx context.Context, path string, known map[string]string,
 			}
 			e.body = "file " + sum
 		}
-		fmt.Fprintf(h, "%s %04o %s\n", e.rel, e.mode, e.body)
+		work.TreeHashLine(h, e.rel, e.mode, e.body)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

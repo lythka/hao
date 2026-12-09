@@ -113,7 +113,7 @@ func (p *part) drop() {
 func treeSum(files map[string]string) string {
 	h := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		fmt.Fprintf(h, "%s 0644 file %s\n", name, files[name])
+		work.TreeHashLine(h, name, 0o644, "file "+files[name])
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

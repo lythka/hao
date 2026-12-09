@@ -210,7 +210,7 @@ func (m *maker) take(ctx context.Context, root string) error {
 
 // tools adds the map as the row pins it, and the program that installs the row with nothing but the row.
 func (m *maker) tools() error {
-	if err := write(filepath.Join(m.out, "install-map.json"), m.profile.text, 0o644); err != nil {
+	if err := work.WriteNew(filepath.Join(m.out, "install-map.json"), m.profile.text, 0o644); err != nil {
 		return err
 	}
 	from, to := filepath.Join(m.Top, unit), filepath.Join(m.out, "install-tools")
@@ -258,15 +258,6 @@ func mkdirs(top, rel string) error {
 	return nil
 }
 
-func write(file string, b []byte, mode fs.FileMode) error {
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	return errors.Join(err, f.Chmod(mode), f.Close())
-}
-
 // copyFile copies a file of the hao tree with its time: a program stays one.
 func copyFile(src, dst string) error {
 	st, err := os.Lstat(src)
@@ -284,7 +275,7 @@ func copyFile(src, dst string) error {
 	if st.Mode()&0o100 != 0 {
 		mode = 0o755
 	}
-	return errors.Join(write(dst, b, mode), os.Chtimes(dst, st.ModTime(), st.ModTime()))
+	return errors.Join(work.WriteNew(dst, b, mode), os.Chtimes(dst, st.ModTime(), st.ModTime()))
 }
 
 // resolved is NAME as a whole path with its links followed, for the record.
@@ -365,7 +356,7 @@ func (m *maker) record(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return write(filepath.Join(m.out, "build.json"), append(b, '\n'), 0o644)
+	return work.WriteNew(filepath.Join(m.out, "build.json"), append(b, '\n'), 0o644)
 }
 
 // modeBits are a file's permission bits with its set-id and sticky bits, as a number.

@@ -112,6 +112,21 @@ func NewFile(ctx context.Context, root *os.Root, name string, perm os.FileMode, 
 	return sum, n, errors.Join(err, f.Close())
 }
 
+// WriteNew writes DATA to the new file PATH with PERM whatever the umask is. A file or link that is there is an error.
+func WriteNew(path string, data []byte, perm os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Chmod(perm), f.Close())
+}
+
+// TreeHashLine writes one entry line in pipeline/lock.py's content_sha256 format.
+func TreeHashLine(w io.Writer, rel string, mode uint32, body string) {
+	fmt.Fprintf(w, "%s %04o %s\n", rel, mode&0o7777, body)
+}
+
 // Reader is R, which gives CTX's cause once CTX has ended and counts what is read, for a reader handed on, as to an
 // archive's reader.
 func Reader(ctx context.Context, r io.Reader, count func(int64)) io.Reader {

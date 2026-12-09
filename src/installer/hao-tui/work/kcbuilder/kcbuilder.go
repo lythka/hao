@@ -123,7 +123,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	case err != nil:
 		return unusable("it could not be read", err)
 	}
-	if err := write(file, data, 0o755); err != nil {
+	if err := work.WriteNew(file, data, 0o755); err != nil {
 		return err
 	}
 	rep.Set(int64(len(data)), int64(len(data)))
@@ -222,7 +222,7 @@ func record(ctx context.Context, rep *work.Report, c Config, out, file, cacheSum
 	if err != nil {
 		return err
 	}
-	if err := write(filepath.Join(out, "extraction.json"), text, 0o644); err != nil {
+	if err := work.WriteNew(filepath.Join(out, "extraction.json"), text, 0o644); err != nil {
 		return err
 	}
 	stats := map[string]any{}
@@ -251,7 +251,7 @@ func record(ctx context.Context, rep *work.Report, c Config, out, file, cacheSum
 	if err != nil {
 		return err
 	}
-	return write(filepath.Join(out, "build.json"), append(b, '\n'), 0o644)
+	return work.WriteNew(filepath.Join(out, "build.json"), append(b, '\n'), 0o644)
 }
 
 // verification is the check's record for the signed library. Bytes that were checked when the row was pinned have their
@@ -280,16 +280,6 @@ func inTree(top, p string) string {
 		return rel
 	}
 	return p
-}
-
-// write makes FILE with MODE whatever the person's umask is.
-func write(file string, b []byte, mode fs.FileMode) error {
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	return errors.Join(err, f.Chmod(mode), f.Close())
 }
 
 // unusable is a shared cache that is not what the release names.

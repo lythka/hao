@@ -346,9 +346,11 @@ func hashOf(ctx context.Context, rep *work.Report, root *os.Root, name string) (
 
 func node(i fs.FileInfo) uint64 { return i.Sys().(*syscall.Stat_t).Ino }
 
+func modeBits(i fs.FileInfo) uint32 { return uint32(i.Sys().(*syscall.Stat_t).Mode) & 0o7777 }
+
 // perm is a file's mode as a manifest has it: 0644, 4755.
 func perm(i fs.FileInfo) string {
-	return fmt.Sprintf("%04o", i.Sys().(*syscall.Stat_t).Mode&0o7777)
+	return fmt.Sprintf("%04o", modeBits(i))
 }
 
 // resolved is P with every link followed.

@@ -79,6 +79,22 @@ func TestFileHelpers(t *testing.T) {
 	if n, err := Copy(cut, &w, bytes.NewReader(data), func(int64) { cancel(stop) }); !errors.Is(err, stop) || n != 1<<20 {
 		t.Fatalf("Copy that ends after one block: %d %v", n, err)
 	}
+
+	p := filepath.Join(dir, "exact")
+	if err := WriteNew(p, []byte("hi"), 0o755); err != nil {
+		t.Fatalf("WriteNew: %v", err)
+	}
+	if st, err := os.Stat(p); err != nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("WriteNew mode: %v %v", st, err)
+	}
+	if err := WriteNew(p, []byte("again"), 0o644); err == nil {
+		t.Fatal("WriteNew overwrote existing file")
+	}
+	var line bytes.Buffer
+	TreeHashLine(&line, "a/b", 0o104755, "file deadbeef")
+	if got := line.String(); got != "a/b 4755 file deadbeef\n" {
+		t.Fatalf("TreeHashLine: %q", got)
+	}
 }
 
 type failing struct{ err error }
