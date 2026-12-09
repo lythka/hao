@@ -25,9 +25,11 @@ var (
 type Tools struct {
 	// Apple runs one of macOS's own tools and returns its output. Nil is the tools of this Mac.
 	Apple func(ctx context.Context, name string, args ...string) ([]byte, error)
-	// Kit runs a program of the kit with the recipes' environment and returns its standard output.
+	// Kit is no longer used: the step starts no program of the kit but the rebuild (Step.Start). It goes when the
+	// assembler stops setting it.
 	Kit func(ctx context.Context, argv ...string) ([]byte, error)
-	// Python is the kit's interpreter, for the recipe programs a step still starts.
+	// Python is the kit's interpreter, for the shared-cache rebuild (the release's cachebuild.py), the one program the
+	// step still starts in Python.
 	Python string
 	// Say gets a line for the build's log.
 	Say func(string)

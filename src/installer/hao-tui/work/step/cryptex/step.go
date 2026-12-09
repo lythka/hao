@@ -18,6 +18,8 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/detect"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
+	haoruntime "github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/runtime"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/tahoe"
 )
 
 // Step builds the OS and App cryptexes once and puts them on Preboot. The OS cryptex is Golden Gate's SystemOS,
@@ -43,7 +45,7 @@ type Step struct {
 	Cache         string // golden-gate-shared-cache-install's staged folder; empty for RosettaOS's repaired cache
 	Families      string // a developer build's store of built families; empty for none
 	DriverKit     string // the Tahoe DriverKit donor folder
-	DonorTool     string // the donor tool that installs it
+	DonorTool     string // not read: the DriverKit donor is installed in Go; goes when the assembler stops setting it
 	Target        cachefix.Target
 	Temp          string // where the mount points are made; empty for the system's
 
@@ -55,6 +57,8 @@ type Step struct {
 	free    func(path string) (int64, error)
 	// repairs stands in for repair in a test that has no cache family to repair
 	repairs func(ctx context.Context, dyld, arm64e string, counts *pyjson.Object) error
+	// launchers is the hao payload's manifest of launchers, read once
+	launchers *haoruntime.Launchers
 }
 
 // What only root may do to a file of the image; a test that is not root stands in for them.
@@ -447,8 +451,11 @@ func (s *Step) source(ctx context.Context, rep *work.Report, goldenOS, rosetta, 
 	if err := repairs(ctx, dyld, filepath.Join(goldenOS, dyldDir), counts); err != nil || !programs {
 		return err
 	}
-	hao := filepath.Join(s.Recipe, "inputs/hao_runtime")
-	manifest, err := readObject(filepath.Join(hao, "embed/manifest.json"))
+	launchers, err := s.payload()
+	if err != nil {
+		return err
+	}
+	listed, err := launchers.Programs("OS")
 	if err != nil {
 		return err
 	}
@@ -464,11 +471,7 @@ func (s *Step) source(ctx context.Context, rep *work.Report, goldenOS, rosetta, 
 		_, _, err := copyFile(ctx, rep, filepath.Join(goldenOS, rel), filepath.Join(source, rel))
 		return err
 	}
-	for _, v := range manifest.List("files") {
-		entry, _ := v.(*pyjson.Object)
-		if entry == nil || !strings.HasPrefix(entry.Str("path"), prefix) {
-			continue
-		}
+	for _, entry := range listed {
 		if err := take(entry.Str("path")); err != nil {
 			return err
 		}
@@ -480,8 +483,36 @@ func (s *Step) source(ctx context.Context, rep *work.Report, goldenOS, rosetta, 
 			}
 		}
 	}
-	_, err = s.embedStubs(ctx, s.Recipe, hao, "OS", source)
+	_, err = s.embed("OS", source)
 	return err
+}
+
+// payload is the hao payload's manifest of launchers, read once for the step.
+func (s *Step) payload() (*haoruntime.Launchers, error) {
+	if s.launchers == nil {
+		l, err := haoruntime.ReadLaunchers(filepath.Join(s.Recipe, "inputs/hao_runtime"))
+		if err != nil {
+			return nil, err
+		}
+		s.launchers = l
+	}
+	return s.launchers, nil
+}
+
+// embed gives the programs of cryptex NAME, mounted at MOUNT, their launchers, and returns the record.
+func (s *Step) embed(name, mount string) (*pyjson.Object, error) {
+	launchers, err := s.payload()
+	if err != nil {
+		return nil, err
+	}
+	n, already, err := launchers.Embed(name, mount)
+	if err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		s.say("%s cryptex: embedded %d hao stubs (%d already)", name, n, already)
+	}
+	return pyjson.New().Set("embedded", int64(n)).Set("already", int64(already)), nil
 }
 
 // repaired says the repairs edit or sign the cache file NAME: every file of the family but its two lists.
@@ -568,7 +599,7 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 		return nil, err
 	}
 	// hao's launchers for the arm64-only programs of SystemOS (Safari's and WebKit's XPC services), before sealing
-	stubs, err := s.embedStubs(ctx, s.Recipe, filepath.Join(s.Recipe, "inputs/hao_runtime"), "OS", mount)
+	stubs, err := s.embed("OS", mount)
 	if err != nil {
 		return nil, err
 	}
@@ -578,12 +609,8 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 	}
 	counts.Set("hao_stubs", stubs).Set("added_subtrees", m.added).Set("universal_files", m.universal)
 	// 27.x ships DriverKit only for arm64e: the Tahoe x86_64 DriverKit cache family is added from its donor folder
-	said, err := s.Kit(ctx, s.Python, "-I", s.DonorTool, "install-driverkit", "--artifact", s.DriverKit, "--cryptex", mount)
-	if err != nil {
+	if err := installDriverKit(ctx, rep, s.DriverKit, mount); err != nil {
 		return nil, err
-	}
-	for line := range strings.Lines(string(said)) {
-		s.say("%s", strings.TrimRight(line, "\n"))
 	}
 	driverkit := []any{}
 	if entries, err := os.ReadDir(filepath.Join(mount, driverKitDir)); err == nil {
@@ -638,6 +665,20 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 	return sums, nil
 }
 
+// installDriverKit installs the x86_64 DriverKit cache family of the Tahoe donor folder ARTIFACT into the OS cryptex
+// mounted at MOUNT (tahoe-donors/make install-driverkit).
+func installDriverKit(ctx context.Context, rep *work.Report, artifact, mount string) error {
+	dir := filepath.Join(mount, driverKitDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(tahoe.Install(ctx, rep, artifact, root, "driverkit-cache"), root.Close())
+}
+
 // sealedFamily reads the family back from the sealed image WORK and returns the list of its installed files.
 func (s *Step) sealedFamily(ctx context.Context, work, mounts string, spec []byte) (manifest []byte, err error) {
 	var v views
@@ -679,12 +720,8 @@ func (s *Step) repair(ctx context.Context, dyld, arm64e string, counts *pyjson.O
 		{"legacy_trackpad_v3", func() (*cachefix.Plan, error) { return x.Trackpad(locators) }},
 		{"endpoint_security_selectors", func() (*cachefix.Plan, error) { return x.EndpointSecurity(locators) }},
 		{"core_routine_console_uid", func() (*cachefix.Plan, error) { return x.CoreRoutine(locators) }},
-		{"mps_matrix_initializer", func() (*cachefix.Plan, error) {
-			return s.toolPlan(ctx, dyld, filepath.Join(s.Recipe, "build/metal-fixes/metal-fixes"), "mps-plan", "--cache", dyld)
-		}},
-		{"audio_no_console_notification", func() (*cachefix.Plan, error) {
-			return s.toolPlan(ctx, dyld, filepath.Join(s.Recipe, "build/audiomxd-fix/audiomxd-fix"), "plan", "--cache", dyld)
-		}},
+		{"mps_matrix_initializer", x.MPSMatrix},
+		{"audio_no_console_notification", x.AudioNoConsole},
 		// Sidecar, AirPlay to Mac and Continuity Camera: this Mac's entry in their unsupported-model lists is renamed
 		{"model_gates", func() (*cachefix.Plan, error) { return x.ModelGates(gates, s.Target) }},
 		// Apple's x86_64 cache leaves some Swift conformance type references unadjusted; the arm64e cache names the types
@@ -771,12 +808,15 @@ func swiftRecord(images int, totals cachefix.Totals) *pyjson.Object {
 // launchers for it; otherwise a new raw image with the files of SOURCE, Apple's image mounted, and the launchers,
 // sealed.
 func (s *Step) buildApp(ctx context.Context, rep *work.Report, payload, source, work, mounts string) (*pyjson.Object, error) {
-	hao := filepath.Join(s.Recipe, "inputs/hao_runtime")
-	n, err := s.stubEntries(ctx, s.Recipe, hao, "App")
+	launchers, err := s.payload()
 	if err != nil {
 		return nil, err
 	}
-	if n == 0 {
+	programs, err := launchers.Programs("App")
+	if err != nil {
+		return nil, err
+	}
+	if len(programs) == 0 {
 		if _, _, err := copyFile(ctx, rep, filepath.Join(payload, "app.dmg"), work); err != nil {
 			return nil, err
 		}
@@ -799,7 +839,7 @@ func (s *Step) buildApp(ctx context.Context, rep *work.Report, payload, source, 
 	mount, err := s.view(ctx, &v, work, mounts, "combined-app", true)
 	if err == nil {
 		if err = copyTree(ctx, source, mount, run); err == nil {
-			if stubs, err = s.embedStubs(ctx, s.Recipe, hao, "App", mount); err == nil {
+			if stubs, err = s.embed("App", mount); err == nil {
 				err = meta.apply(mount)
 			}
 		}
