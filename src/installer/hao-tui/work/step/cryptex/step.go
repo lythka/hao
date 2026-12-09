@@ -45,7 +45,6 @@ type Step struct {
 	Cache         string // golden-gate-shared-cache-install's staged folder; empty for RosettaOS's repaired cache
 	Families      string // a developer build's store of built families; empty for none
 	DriverKit     string // the Tahoe DriverKit donor folder
-	DonorTool     string // not read: the DriverKit donor is installed in Go; goes when the assembler stops setting it
 	Target        cachefix.Target
 	Temp          string // where the mount points are made; empty for the system's
 

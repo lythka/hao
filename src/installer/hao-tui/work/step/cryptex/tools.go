@@ -25,9 +25,6 @@ var (
 type Tools struct {
 	// Apple runs one of macOS's own tools and returns its output. Nil is the tools of this Mac.
 	Apple func(ctx context.Context, name string, args ...string) ([]byte, error)
-	// Kit is no longer used: the step starts no program of the kit but the rebuild (Step.Start). It goes when the
-	// assembler stops setting it.
-	Kit func(ctx context.Context, argv ...string) ([]byte, error)
 	// Python is the kit's interpreter, for the shared-cache rebuild (the release's cachebuild.py), the one program the
 	// step still starts in Python.
 	Python string

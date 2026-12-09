@@ -40,20 +40,21 @@ func need(t *testing.T, names ...string) map[string]string {
 	return out
 }
 
-// realTools runs macOS's tools and the kit's Python as they are, with the recipes' environment.
+// realTools runs macOS's tools with the recipes' environment.
 func realTools(t *testing.T, python string) Tools {
-	env := append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	return Tools{Python: python, Say: func(s string) { t.Log(s) },
-		Kit: func(ctx context.Context, argv ...string) ([]byte, error) {
-			cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-			cmd.Env = env
-			out, err := cmd.Output()
-			var exit *exec.ExitError
-			if errors.As(err, &exit) {
-				err = errors.New(err.Error() + ": " + string(exit.Stderr))
-			}
-			return out, err
-		}}
+	return Tools{Python: python, Say: func(s string) { t.Log(s) }}
+}
+
+// runPython starts the kit's Python for a reference answer, as the recipe's program would be started.
+func runPython(ctx context.Context, argv ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		err = errors.New(err.Error() + ": " + string(exit.Stderr))
+	}
+	return out, err
 }
 
 func realTarget(t *testing.T) cachefix.Target {
@@ -148,7 +149,7 @@ func TestRealGate(t *testing.T) {
 	g, err := cachefix.GatePrespecialization(e["HAO_CRYPTEX_SYSTEM"], dyld, &data)
 	code := "import json, sys\nsys.path.insert(0, sys.argv[1])\nimport prespecialization\ntry:\n    print(json.dumps(prespecialization.gate(sys.argv[2], sys.argv[3])))\n" +
 		"except SystemExit as error:\n    print(json.dumps({'refused': str(error)}))\n"
-	out, kitErr := realTools(t, e["HAO_CRYPTEX_PYTHON"]).Kit(context.Background(), e["HAO_CRYPTEX_PYTHON"], "-I", "-B", "-c", code, e["HAO_CRYPTEX_RECIPE"], e["HAO_CRYPTEX_SYSTEM"], dyld)
+	out, kitErr := runPython(context.Background(), e["HAO_CRYPTEX_PYTHON"], "-I", "-B", "-c", code, e["HAO_CRYPTEX_RECIPE"], e["HAO_CRYPTEX_SYSTEM"], dyld)
 	if kitErr != nil {
 		t.Fatal(kitErr)
 	}

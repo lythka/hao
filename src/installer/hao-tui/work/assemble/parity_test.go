@@ -121,7 +121,7 @@ var differences = []difference{
 	{
 		name:   "Preboot and Recovery files are installed by this program",
 		python: []string{"/staged/python -I /staged/tahoe-donors/make install-role *"},
-		reason: "tahoe-donors/make install-role is in this program (installDonor): the same entries in the same order, owners, " +
+		reason: "tahoe-donors/make install-role is in this program (tahoe.Install): the same entries in the same order, owners, " +
 			"modes, attributes and flags from the manifest, through os.Root opened on the group's folder.",
 	},
 	{

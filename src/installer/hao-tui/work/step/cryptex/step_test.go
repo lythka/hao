@@ -215,7 +215,7 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 	}
 	t.Cleanup(func() { root.Close() })
 	c.s = &Step{Tools: w.tools(), System: system, Preboot: preboot, PrebootRoot: root, PrebootDevice: "preboot-uuid", Data: data, DataDevice: "data-uuid",
-		Group: group, Recipe: recipe, DriverKit: filepath.Join(base, "driverkit"), DonorTool: "/kit/tahoe-donors/make", Temp: filepath.Join(base, "temp"),
+		Group: group, Recipe: recipe, DriverKit: filepath.Join(base, "driverkit"), Temp: filepath.Join(base, "temp"),
 		Target: cachefix.Target{Model: "MacBookPro9,2", Data: []byte(`{"model_gates": {"renamed": "NacBookPro9,2"}}`)},
 		now:    func() time.Time { return time.Unix(1_800_000_000, 0) }, euid: func() int { return 0 }, machine: "arm64",
 		private: func(context.Context, string) (string, error) { return "", nil },

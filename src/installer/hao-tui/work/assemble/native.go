@@ -198,9 +198,6 @@ func (a *assembler) stepTools(env map[string]string) cryptex.Tools {
 			}
 			return a.cmd.call(ctx, Call{Argv: append([]string{name}, args...), Capture: true})
 		},
-		Kit: func(ctx context.Context, argv ...string) ([]byte, error) {
-			return a.cmd.call(ctx, Call{Argv: argv, Env: env, Capture: true})
-		},
 		Python: env["OCLP_PYTHON"],
 		Say:    a.cmd.say,
 	}
@@ -226,8 +223,7 @@ func stepTarget(env map[string]string) (cachefix.Target, error) {
 const cacheRecipe = "golden-gate-shared-cache-install"
 
 // cryptexStep is the one step that builds the OS and App cryptexes, from golden-gate-userspace's staged folder and,
-// when the set has the cache recipe, that recipe's. The kit's Python still runs the recipe programs named in
-// work/step/cryptex/python.go and the rebuild itself.
+// when the set has the cache recipe, that recipe's. The kit's Python still runs the shared-cache rebuild.
 func (a *assembler) cryptexStep(ctx context.Context, it item) (*cryptex.Step, error) {
 	env := a.hookEnvironment(it)
 	target, err := stepTarget(env)
@@ -245,7 +241,7 @@ func (a *assembler) cryptexStep(ctx context.Context, it item) (*cryptex.Step, er
 	}
 	step := &cryptex.Step{Tools: a.stepTools(env), System: a.mounts["system"], Preboot: a.mounts["preboot"], PrebootRoot: pre,
 		PrebootDevice: env["PBU"], Data: a.mounts["data"], DataDevice: env["DATU"], Group: a.group, DriverKit: env["TAHOE_DRIVERKIT_ARTIFACT"],
-		DonorTool: env["TAHOE_DONOR_TOOL"], Families: a.config.CacheFamily, Target: target,
+		Families: a.config.CacheFamily, Target: target,
 		Start: func(ctx context.Context, argv ...string) error { return a.kit(ctx, env, argv...) }}
 	for _, h := range a.config.Hooks {
 		switch h.Name {
