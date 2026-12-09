@@ -3,6 +3,7 @@ package cacherebuild
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,9 @@ import (
 // JSON file {"request": Request, "spec": the release's cache-rebuild spec file, "out": a new folder}. It takes about
 // eight minutes and 30 GB. The record of the run (every message, every phase the step showed with the second it
 // began, the family's checksums) is written beside the folder as OUT.record.json.
+//
+// With "stopat": a phase's id, the rebuild is stopped when that phase begins: the test then says how long the worker
+// took to end, whether it had to be killed, and what it left in the folder.
 func TestRealRebuild(t *testing.T) {
 	path := os.Getenv("HAO_CACHE_REBUILD")
 	if path == "" {
@@ -29,6 +33,7 @@ func TestRealRebuild(t *testing.T) {
 		Request Request
 		Spec    string
 		Out     string
+		StopAt  string
 	}
 	text, err := os.ReadFile(path)
 	if err == nil {
@@ -59,7 +64,34 @@ func TestRealRebuild(t *testing.T) {
 	w.Trace = &worker.Trace{}
 	began := time.Now()
 	var res *worker.Result
-	ran, err := workertest.Step(context.Background(), func(ctx context.Context, rep *work.Report) (err error) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	if asked.StopAt != "" {
+		var stopped time.Time
+		w.Trace.Each = func(line string) {
+			if strings.HasPrefix(line, `{"at":"`+asked.StopAt+`"`) {
+				stopped = time.Now()
+				cancel(errors.New("the test stopped it"))
+			}
+		}
+		_, err := workertest.Step(ctx, func(ctx context.Context, rep *work.Report) error {
+			_, err := w.Run(ctx, rep, asked.Request, asked.Out)
+			return err
+		})
+		left, _ := os.ReadDir(asked.Out)
+		var names []string
+		for _, e := range left {
+			names = append(names, e.Name())
+		}
+		fmt.Printf("stopped at %s after %.0f s: the worker ended %.1f s later (killed: %v, exit %d); last message %s; left in the folder: %v; %v\n",
+			asked.StopAt, stopped.Sub(began).Seconds(), time.Since(stopped).Seconds(), w.Trace.Killed, w.Trace.Exit,
+			w.Trace.Lines[len(w.Trace.Lines)-1], names, err)
+		if stopped.IsZero() || w.Trace.Killed || len(names) != 0 {
+			t.Errorf("the rebuild did not stop cleanly in its time")
+		}
+		return
+	}
+	ran, err := workertest.Step(ctx, func(ctx context.Context, rep *work.Report) (err error) {
 		res, err = w.Run(ctx, rep, asked.Request, asked.Out)
 		return err
 	})
