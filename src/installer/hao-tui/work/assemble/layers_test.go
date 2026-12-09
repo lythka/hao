@@ -476,6 +476,17 @@ func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
 	if got := itemSteps(a.items["cache-install"]); !reflect.DeepEqual(got, []string{"recipe cache install", "recipe hao", "overlay selectors", "recipe metal"}) {
 		t.Fatalf("cache-install: %v", got)
 	}
+	// a kit's own cache recipe is one step of this program, at the install layer's turn: nothing to go on from
+	split := b.Config
+	hooks[2] = newObject().set("name", cacheRecipe).set("kc_hook", "/staged/cache/kc-hook.sh")
+	b.Config = c.with("hooks", hooks).with("cache_rebuild_hook", cacheRecipe)
+	b.Config.kitDir = "/kit"
+	a, _, err = b.prepare()
+	must(t, err)
+	if got := itemSteps(a.items["cache-install"]); len(a.items["cache-build"]) != 0 || got[0] != "recipe "+cacheRecipe+" install" {
+		t.Fatalf("a kit's cache layers: %v, %v", itemSteps(a.items["cache-build"]), got)
+	}
+	b.Config = split
 	plan2, err := b.Plan()
 	must(t, err)
 	if len(plan2.Steps) != 1+len(Layers)+3+1+4+1 || plan2.Steps[0].ID != stepCheckKit {

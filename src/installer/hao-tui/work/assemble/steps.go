@@ -14,8 +14,9 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
 )
 
-// A recipe at its turn, in set order. Its files are installed by this program (work/overlay). Its target step is still
-// its own script, started exactly as golden-image.py starts it, with the same arguments and the same environment.
+// A recipe at its turn, in set order. Its files are installed by this program (work/overlay). Its target step is done
+// by this program where native.go has it; any other is still its own script, started exactly as golden-image.py starts
+// it, with the same arguments and the same environment.
 
 func init() {
 	layerFuncs["recipes"] = (*assembler).recipes
@@ -121,8 +122,13 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 			if it.phase != "" {
 				a.cachePhase = it.phase
 			}
-			fn = func(ctx context.Context, _ *work.Report) error {
-				return a.kit(ctx, a.hookEnvironment(it), "sh", "-eu", it.script, a.mounts["system"])
+			fn = func(ctx context.Context, rep *work.Report) error {
+				// A kit's recipes are the ones this program knows. A configuration that was written by hand may name a
+				// script of its own under a recipe's name: it is started as it is, here and for the posts below.
+				if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
+					return native(a, ctx, rep, it)
+				}
+				return a.hookScript(ctx, it)
 			}
 		case "post":
 			output := filepath.Join(a.work, "post", it.recipe)
@@ -131,7 +137,12 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 			}
 			env := maps.Clone(post)
 			env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
-			fn = func(ctx context.Context, _ *work.Report) error { return a.kit(ctx, env, "sh", "-eu", it.script) }
+			fn = func(ctx context.Context, rep *work.Report) error {
+				if native := nativePosts[it.recipe]; native != nil && a.config.kitDir != "" {
+					return native(a, ctx, rep, it, env)
+				}
+				return a.kit(ctx, env, "sh", "-eu", it.script)
+			}
 		}
 		if err := a.step(ctx, it.step, fn); err != nil {
 			return err

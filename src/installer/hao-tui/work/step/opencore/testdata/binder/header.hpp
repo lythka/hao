@@ -1,0 +1,17 @@
+static constexpr uintptr_t addr_printf = 0xffffff8000102c00ULL;
+static constexpr uintptr_t addr_PE_state = 0xffffff8000400800ULL;
+static constexpr uintptr_t addr_user_trap = 0xffffff8000102a00ULL;
+static constexpr uintptr_t addr_iosurface_header = 0xffffff8000900000ULL;
+static constexpr uintptr_t addr_iosurface_set_value = 0xffffff8000900200ULL;
+static const unsigned char iosurface_uuid[] = {64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79};
+static const unsigned char iosurface_prefix[] = {85,72,137,229,65,87,65,86,65,85,65,84,83,80};
+static constexpr unsigned user_trap_prefix_length = 17;
+static const unsigned char user_trap_prefix[] = {85,72,137,229,65,87,65,86,65,85,65,84,83,72,131,236,104};
+static constexpr uintptr_t pe_state_bootargs_offset = 0xa0;
+static constexpr uintptr_t boot_args_csr_offset = 0x498;
+static constexpr uintptr_t addr_kernel_header = 0xffffff8000100000ULL;
+static const uintptr_t alias_slots[] = {0xffffff8000400900ULL};
+static const uintptr_t map_slots[] = {0xffffff8000200020ULL};
+static const unsigned char target_uuid[] = {16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31};
+static const uintptr_t hook_sites[] = {0xffffff8000102800ULL,0xffffff8000102900ULL};
+static const unsigned char hook_original[][14] = {{85,72,137,229,131,61,253,220,47,0,3,124,64,246},{85,72,137,229,93,195,102,46,15,31,132,0,0,0}};

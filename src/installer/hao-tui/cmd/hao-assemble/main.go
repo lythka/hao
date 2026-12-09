@@ -2,10 +2,10 @@
 // pipeline/stages/golden-assemble.sh does with Python. It is for developers and for the builder VM, as root: the same kit is
 // built with both and the volumes compared (cmd/hao-volumes).
 //
-//	hao-assemble -volgroup PROGRAM [-finish KINDS] [-no-cryptex-cache] KIT LOCAL
+//	hao-assemble -volgroup PROGRAM [-finish KINDS] [-no-cryptex-cache] [-unlisted-kit] KIT LOCAL
 //
-// KIT is the folder golden-run --stage-kit made; it is not compared with a list. LOCAL is new or empty. Nothing but the
-// new image file is written to as a disk.
+// KIT is the staged folder with its file list, checked before staging and building; -unlisted-kit says that the kit has
+// none and is built as it is. LOCAL is new or empty. Nothing but the new image file is written to as a disk.
 package main
 
 import (
@@ -29,6 +29,7 @@ func run() int {
 	volgroup := flag.String("volgroup", "", "our program that groups System and Data (src/build volgroup)")
 	finish := flag.String("finish", "", "what is left to the target: firmlinks,snapshot")
 	noCache := flag.Bool("no-cryptex-cache", false, "neither reuse nor store sealed cryptex images")
+	unlisted := flag.Bool("unlisted-kit", false, "build a kit that has no list of its files (one the Python stager made)")
 	flag.Parse()
 	if flag.NArg() != 2 {
 		flag.Usage()
@@ -48,14 +49,18 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
-	unchecked := assemble.Unchecked("a developer's build of a kit on this Mac")
+	// nil: the kit is compared with the list made when it was staged, before staging and again before building
+	var check func(context.Context, *work.Report) error
+	if *unlisted {
+		check = assemble.Unchecked("a developer's build of a kit that was staged without a list")
+	}
 	var made *assemble.Local
 	const copies work.StepID = "copies"
 	plan := work.Plan{Title: "Copying the kit's programs", Steps: []work.Step{{ID: copies, Name: "The kit's programs"}}}
 	if err := follow(work.Begin(ctx, plan, func(r *work.Run) error {
 		return r.Step(copies, func(sctx context.Context, rep *work.Report) (err error) {
 			// the build below needs what Stage starts (it keeps this Mac awake) after this step has ended
-			made, err = assemble.Staging{Kit: kit, Local: local, Runner: assemble.System{}, CheckKit: unchecked}.Stage(context.WithoutCancel(sctx), rep)
+			made, err = assemble.Staging{Kit: kit, Local: local, Runner: assemble.System{}, CheckKit: check}.Stage(context.WithoutCancel(sctx), rep)
 			return err
 		})
 	})); err != nil {
@@ -72,7 +77,7 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
-	b := &assemble.Build{Config: config, Runner: assemble.System{}, Environ: made.Environ, VolGroup: program, CheckKit: unchecked}
+	b := &assemble.Build{Config: config, Runner: assemble.System{}, Environ: made.Environ, VolGroup: program, CheckKit: check}
 	if plan, err = b.Plan(); err != nil {
 		return fail(err)
 	}

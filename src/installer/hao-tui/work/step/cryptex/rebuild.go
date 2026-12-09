@@ -1,0 +1,374 @@
+package cryptex
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
+)
+
+// The part of the step a set with golden-gate-shared-cache-install adds: the x86_64 family rebuilt from the target's
+// own files, checked against the release's pins, and the provider files it holds retired from the System (the
+// recipe's rebuild.py and golden-gate-shared-cache's fold.py are the reference).
+
+// rebuild is the release's record of the rebuild, read and checked before anything is made.
+type rebuild struct {
+	spec      *Spec
+	text      []byte // config.json
+	inventory *pyjson.Object
+	reviewed  *reviewed
+	space     int64     // what the image needs free on the target, after the rebuild
+	store     *families // a developer build's; nil for none
+}
+
+func (s *Step) item(format string, a ...any) { s.say("Shared cache: "+format, a...) }
+
+// readRebuild reads the cache recipe's staged folder: the spec, the source inventory, the pins of the builder and
+// its catalogs with the staged files checked against them, and the reviewed providers.
+func (s *Step) readRebuild() (*rebuild, error) {
+	if s.euid == nil {
+		s.euid = os.Geteuid
+	}
+	if s.euid() != 0 {
+		return nil, halt(5, "the cache install hook runs as root in the installer")
+	}
+	config := filepath.Join(s.Cache, "build/cache")
+	c := &rebuild{}
+	var err error
+	if c.text, err = os.ReadFile(filepath.Join(config, "config.json")); err != nil {
+		return nil, err
+	}
+	if c.spec, err = ReadSpec(c.text); err != nil {
+		return nil, err
+	}
+	if c.inventory, err = readObject(filepath.Join(config, "inputs.json")); err != nil {
+		return nil, err
+	}
+	if format, ok := c.inventory.Int("format"); !ok || format != 1 || c.inventory.Str("build") != c.spec.Build {
+		return nil, halt(4, "cache source inventory belongs to another build")
+	}
+	var ok bool
+	if c.space, ok = c.inventory.Int("install_space_bytes"); !ok || c.space <= 0 {
+		return nil, halt(4, "invalid cache installation space budget")
+	}
+	digests := map[string]string{}
+	for _, role := range c.spec.roles() {
+		if digests[role], err = pinned(filepath.Join(config, c.spec.Rows[role]+".pin")); err != nil {
+			return nil, err
+		}
+		path := filepath.Join(s.Cache, "inputs", c.spec.Rows[role])
+		if got, err := fileSHA256(context.Background(), path); err != nil || !regular(path) || got != digests[role] {
+			return nil, halt(4, "cache rebuild asset hash differs: %s", role)
+		}
+	}
+	if c.reviewed, err = readReviewed(filepath.Join(s.Cache, "build/fold/providers.txt")); err != nil {
+		return nil, err
+	}
+	if st, err := os.Stat(filepath.Join(s.Families, "in")); s.Families != "" && err == nil && st.IsDir() {
+		c.store = &families{folder: s.Families, key: familyKey(c.spec.doc, c.inventory, digests), say: s.say, now: s.now,
+			sleep: func(ctx context.Context, d time.Duration) error {
+				select {
+				case <-ctx.Done():
+					return context.Cause(ctx)
+				case <-time.After(d):
+					return nil
+				}
+			}}
+	}
+	return c, nil
+}
+
+// rebuild gives the rebuilt family, checked in everything but its files' sha256, which the copy into the image
+// takes: built now from SOURCE (the OS view), the System, the App view and Data, or, in a developer build, the one
+// its store has staged. It writes only the workspace.
+func (s *Step) rebuild(ctx context.Context, rep *work.Report, c *rebuild, source, app, workspace string) (*family, error) {
+	s.item("Checking the target files against the verified rebuild input inventory")
+	audited, err := auditSources(ctx, c.inventory, s.System, source)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.preflight(c.spec, source); err != nil {
+		return nil, err
+	}
+	f := &family{pins: c.spec.Files}
+	open := func(dir string) error {
+		names, err := c.spec.checkFamily(dir)
+		if err != nil {
+			return err
+		}
+		a, err := loadArtifact(dir)
+		if err == nil {
+			f.dir, f.names, f.rebuilt = dir, names, a
+		}
+		return err
+	}
+	if c.store != nil {
+		s.item("Looking for this family in the builder's store")
+		dir, err := c.store.staged(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if dir != "" {
+			if err := errors.Join(unpinned(ctx, dir, c.spec.Files), open(dir)); err != nil {
+				f = &family{pins: c.spec.Files}
+				c.store.result("corrupt", pyjson.New().Set("reason", err.Error()).Set("action", "building the family"))
+			} else {
+				c.store.result("hit", pyjson.New())
+			}
+		}
+	}
+	if f.dir == "" {
+		if free, err := s.free(workspace); err != nil {
+			return nil, err
+		} else if free < c.spec.Space {
+			return nil, &Halt{Text: "not enough space to rebuild the cache", Why: fmt.Sprintf("%d GB free; %d GB required", free/1e9, c.spec.Space/1e9), Code: 3}
+		}
+		if err := os.Mkdir(filepath.Join(workspace, "scratch"), 0o700); err != nil {
+			return nil, err
+		}
+		if err := s.buildFamily(ctx, source, app, workspace); err != nil {
+			return nil, err
+		}
+		s.item("Checking the cache UUID and the file list against the release")
+		if err := open(filepath.Join(workspace, "family")); err != nil {
+			return nil, err
+		}
+		// what the builder left is freed before the image is made, which needs space in the same container
+		if err := discard(workspace, "producer", "build", "scratch", "catalog.bin"); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkRoots(f.rebuilt.roots, c.reviewed); err != nil {
+		return nil, err
+	}
+	providers, err := checkProviders(ctx, s.System, f.rebuilt, audited)
+	if err != nil {
+		return nil, err
+	}
+	if free, err := s.free(workspace); err != nil {
+		return nil, err
+	} else if free < c.space {
+		return nil, halt(3, "cache verified, but cryptex installation needs 40 GB free on the target")
+	}
+	count, totals, issues, err := cachefix.VerifySwift(f.dir, "x86_64")
+	if err != nil {
+		return nil, err
+	}
+	if len(issues) > 0 {
+		return nil, refuse("%d bad Swift metadata references, first: %s", len(issues), issues[0])
+	}
+	if f.images, err = cachefix.ImagePaths(f.dir); err != nil {
+		return nil, err
+	}
+	// what the gate will find once the roots are gone, asked before anything is made
+	if _, left := stillLoaded(s.System, f.images, c.reviewed.notLoaded, f.rebuilt.roots); len(left) > 0 {
+		return nil, refuse("%d cache image(s) still on disk, dyld would load them: %s", len(left), pyStrings(left))
+	}
+	f.record = pyjson.New().Set("artifact", "family").Set("generator_revision", f.rebuilt.revision).Set("generator_commit", f.rebuilt.commit).
+		Set("generator_dirty", f.rebuilt.dirty).Set("providers", providers).Set("installed", nil).
+		Set("swift_references_x86_64", swiftRecord(count, totals)).Set("images", int64(len(f.images)))
+	return f, nil
+}
+
+// retire removes the provider files the new cache holds from the System, asks the gate, and writes the fold's
+// record and the list of the installed family. The new cryptex is in place: a stop here cannot be taken up again.
+func (s *Step) retire(ctx context.Context, c *rebuild, f *family, manifest []byte, started time.Time) error {
+	for _, root := range f.rebuilt.roots {
+		path := filepath.Join(s.System, root)
+		if err := syscall.Chflags(path, 0); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		s.say("golden-gate-shared-cache: removed /%s", root)
+	}
+	kept, left := stillLoaded(s.System, f.images, c.reviewed.notLoaded, nil)
+	if len(left) > 0 {
+		return refuse("%d cache image(s) still on disk, dyld would load them: %s", len(left), pyStrings(left))
+	}
+	if kept == nil {
+		kept = []string{}
+	}
+	f.record.Set("left_on_disk_not_loaded", kept).Set("seconds", seconds(s.now().Sub(started)))
+	if err := s.writeRecord(foldRecord, f.record); err != nil {
+		return err
+	}
+	short := pyjson.New()
+	for _, k := range f.record.Keys() {
+		if k != "providers" {
+			short.Set(k, f.record.Get(k))
+		}
+	}
+	s.say("golden-gate-shared-cache: %s", pyjson.Dumps(short, -1, false))
+	manifests := filepath.Join(s.Data, "private/var/db/hao/manifests")
+	if err := os.MkdirAll(manifests, 0o755); err != nil {
+		return err
+	}
+	return writeNew(filepath.Join(manifests, "shared-cache-family.json"), manifest, 0o644)
+}
+
+// auditSources checks every file of the source inventory in the views: its size and sha256, or, where the inventory
+// gives one, its code identity (a file the overlays signed on another Mac). It returns the sha256 of the System's files
+// it hashed, by path, so that nothing has to read them again.
+func auditSources(ctx context.Context, inventory *pyjson.Object, system, osRoot string) (map[string]string, error) {
+	roots := map[string]string{}
+	for view, path := range map[string]string{"system": system, "os": osRoot} {
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil, err
+		}
+		roots[view] = real
+	}
+	seen, audited := map[[2]string]bool{}, map[string]string{}
+	for _, v := range inventory.List("files") {
+		row, _ := v.(*pyjson.Object)
+		if row == nil {
+			return nil, halt(4, "invalid cache source inventory")
+		}
+		view, logical := row.Str("view"), row.Str("path")
+		if roots[view] == "" || !strings.HasPrefix(logical, "/") || slices.Contains(strings.Split(logical, "/"), "..") {
+			return nil, halt(4, "invalid cache source inventory")
+		}
+		if seen[[2]string{view, logical}] {
+			return nil, halt(4, "duplicate cache source inventory entry")
+		}
+		seen[[2]string{view, logical}] = true
+		path, err := filepath.EvalSymlinks(filepath.Join(roots[view], strings.TrimLeft(logical, "/")))
+		if err != nil {
+			return nil, err
+		}
+		st, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if path != roots[view] && !strings.HasPrefix(path, roots[view]+"/") || !st.Mode().IsRegular() {
+			return nil, halt(4, "cache source escapes target view: %s", logical)
+		}
+		size, _ := row.Int("size")
+		same := st.Size() == size
+		if same {
+			sum, err := fileSHA256(ctx, path)
+			if err != nil {
+				return nil, err
+			}
+			if same = sum == row.Str("sha256"); view == "system" {
+				audited[logical] = sum
+			}
+		}
+		if !same {
+			// the same code and signature identity is the same cache source; anything else stops
+			want := row.Str("code_identity")
+			ok := false
+			if want != "" {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return nil, err
+				}
+				got, err := CodeIdentity(data)
+				ok = err == nil && got == want
+			}
+			if !ok {
+				return nil, halt(4, "cache source differs from the verified build: %s", logical)
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil, halt(4, "empty cache source inventory")
+	}
+	return audited, nil
+}
+
+// preflight is cachebuild.py preflight for an offline target: a Mac that can run the builder, the System's build and
+// the source cache's UUID as the release names them.
+func (s *Step) preflight(spec *Spec, osRoot string) error {
+	if m := s.arch(); m != "x86_64" && m != "arm64" {
+		return halt(5, "cache build runs as root on the installed Intel Mac")
+	}
+	build := ""
+	if data, err := os.ReadFile(filepath.Join(s.System, versionPlist)); err == nil {
+		if root, _, err := patch.ReadPlist(data); err == nil {
+			if d, ok := root.(*patch.PlistDict); ok {
+				v, _ := d.Get("ProductBuildVersion")
+				build, _ = v.(string)
+			}
+		}
+	}
+	if build == "" {
+		return halt(5, "cannot read the installed System build")
+	}
+	if build != spec.Build {
+		return halt(5, "this cache rebuild needs macOS build %s, found %s", spec.Build, build)
+	}
+	id, err := cacheIdentity(filepath.Join(osRoot, dyldDir, cachefix.Stem))
+	if err != nil {
+		return err
+	}
+	if id != spec.Source {
+		return halt(4, "the installed source cache UUID differs from this release")
+	}
+	return nil
+}
+
+// discard removes NAMES of the workspace; a link there is refused.
+func discard(workspace string, names ...string) error {
+	for _, name := range names {
+		path := filepath.Join(workspace, name)
+		st, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			return halt(5, "unexpected link in cache workspace: %s", name)
+		}
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// buildFamily runs the rebuild itself: the pinned builder archive on the target's own files, into WORKSPACE/family.
+// It is the release's cachebuild.py build, started with the kit's Python as rebuild.py calls it, with the same views
+// and the workspace's scratch folder for temporary files; the builder's own output is WORKSPACE/build.log. The
+// rebuild as a worker of its own takes this function's place.
+func (s *Step) buildFamily(ctx context.Context, osRoot, app, workspace string) error {
+	if s.Start == nil || s.Python == "" {
+		return errors.New("the kit's Python is not known")
+	}
+	code := `import json, os, sys
+from pathlib import Path
+config = Path(sys.argv[1])
+sys.path.insert(0, str(config))
+import cachebuild as cache
+from console import Stopped
+class Console:
+    def item(self, text):
+        print('Shared cache: ' + text, flush=True)
+spec = cache.configuration({'cache_rebuild': json.loads((config/'config.json').read_text())})
+inputs, system, os_root, app, data, workspace = (Path(a) for a in sys.argv[2:8])
+assets = {role: inputs/row for role, row in spec['rows'].items()}
+os.environ['TMPDIR'] = str(workspace/'scratch')
+try:
+    cache.build(spec, assets['builder'], assets['catalog'], system, os_root, app, data, workspace, Console(),
+                guest_catalogs=[assets[role] for role in cache.guest_roles(spec)])
+except (Stopped, OSError, ValueError) as error:
+    print('Stopped: ' + str(error), file=sys.stderr)
+    sys.exit(error.code if isinstance(error, Stopped) else 1)
+`
+	return s.Start(ctx, s.Python, "-I", "-c", code, filepath.Join(s.Cache, "build/cache"), filepath.Join(s.Cache, "inputs"),
+		s.System, osRoot, app, s.Data, workspace)
+}
