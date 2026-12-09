@@ -148,8 +148,8 @@ func (s *Step) rebuild(ctx context.Context, rep *work.Report, c *rebuild, source
 		if err := open(filepath.Join(workspace, "family")); err != nil {
 			return nil, err
 		}
-		// what the builder left is freed before the image is made, which needs space in the same container
-		if err := discard(workspace, "producer", "build", "scratch", "catalog.bin"); err != nil {
+		// the worker's scratch is freed before the image is made, which needs space in the same container
+		if err := discard(workspace, "scratch"); err != nil {
 			return nil, err
 		}
 	}
@@ -359,43 +359,10 @@ func (s *Step) rebuildThreads() int {
 	return n
 }
 
-// buildFamily runs the rebuild itself into WORKSPACE/family. When the release stages the native cache-rebuild worker
-// and its pinned helpers, the worker runs directly with zero Python processes; otherwise it falls back to the pinned
-// Python builder archive (kept as reference and for legacy releases).
+// buildFamily runs the release's C++ cache-rebuild worker (operation "rebuild") on the target's own files, straight
+// into WORKSPACE/family, with the pinned helpers the spec names; no interpreter is started. The Python producer the
+// builder archive carries stays the reference (the recipe's rebuild.py) and runs only on the Python install path.
 func (s *Step) buildFamily(ctx context.Context, rep *work.Report, c *rebuild, osRoot, app, workspace string) error {
-	if c.spec.HasNativeWorker() {
-		return s.buildFamilyNative(ctx, rep, c, osRoot, app, workspace)
-	}
-	if s.Start == nil || s.Python == "" {
-		return errors.New("the kit's Python is not known")
-	}
-	code := `import json, os, sys
-from pathlib import Path
-config = Path(sys.argv[1])
-sys.path.insert(0, str(config))
-import cachebuild as cache
-from console import Stopped
-class Console:
-    def item(self, text):
-        print('Shared cache: ' + text, flush=True)
-spec = cache.configuration({'cache_rebuild': json.loads((config/'config.json').read_text())})
-inputs, system, os_root, app, data, workspace = (Path(a) for a in sys.argv[2:8])
-assets = {role: inputs/row for role, row in spec['rows'].items()}
-os.environ['TMPDIR'] = str(workspace/'scratch')
-try:
-    cache.build(spec, assets['builder'], assets['catalog'], system, os_root, app, data, workspace, Console(),
-                guest_catalogs=[assets[role] for role in cache.guest_roles(spec)])
-except (Stopped, OSError, ValueError) as error:
-    print('Stopped: ' + str(error), file=sys.stderr)
-    sys.exit(error.code if isinstance(error, Stopped) else 1)
-`
-	return s.Start(ctx, s.Python, "-I", "-c", code, filepath.Join(s.Cache, "build/cache"), filepath.Join(s.Cache, "inputs"),
-		s.System, osRoot, app, s.Data, workspace)
-}
-
-// buildFamilyNative runs the standalone C++ cache-rebuild worker (operation "rebuild") straight into WORKSPACE/family
-// without starting any Python interpreter.
-func (s *Step) buildFamilyNative(ctx context.Context, rep *work.Report, c *rebuild, osRoot, app, workspace string) error {
 	selection := filepath.Join(s.Cache, "build/cache/selection.json")
 	if !regular(selection) {
 		return halt(4, "missing cache rebuild provider selection: %s", selection)
@@ -404,50 +371,22 @@ func (s *Step) buildFamilyNative(ctx context.Context, rep *work.Report, c *rebui
 	if err := os.Mkdir(familyDir, 0o700); err != nil {
 		return err
 	}
-	asset := func(role string) (string, string) {
-		return filepath.Join(s.Cache, "inputs", c.spec.Rows[role]), c.digests[role]
+	path, sum := func(role string) string { return filepath.Join(s.Cache, "inputs", c.spec.Rows[role]) }, c.digests
+	req := cacherebuild.NativeRequest{Operation: "rebuild", OS: osRoot, System: s.System, App: app, Data: s.Data,
+		Selection: selection, Build: c.spec.Build, Scratch: filepath.Join(workspace, "scratch"), Threads: s.rebuildThreads(),
+		SwiftCatalog: path("catalog"), SwiftCatalogSHA256: sum["catalog"],
+		Generator: path("generator"), GeneratorSHA256: sum["generator"],
+		ObjCWriter: path("objc_writer"), ObjCWriterSHA256: sum["objc_writer"],
+		SwiftConformanceWriter: path("swift_conformance_writer"), SwiftConformanceWriterSHA256: sum["swift_conformance_writer"],
+		SwiftTableWriter: path("swift_table_writer"), SwiftTableWriterSHA256: sum["swift_table_writer"],
+		Relocate: path("relocate"), RelocateSHA256: sum["relocate"],
+		RuntimeO: path("runtime_object"), RuntimeOSHA256: sum["runtime_object"],
+		WitnessTemplate: path("witness_template"), WitnessTemplateSHA256: sum["witness_template"],
+		DisasmLib: path("llvm_disasm"), DisasmLibSHA256: sum["llvm_disasm"]}
+	if s.rebuilds != nil {
+		return s.rebuilds(ctx, req, familyDir)
 	}
-	workerPath, workerSHA := asset("worker")
-	catPath, catSHA := asset("catalog")
-	genPath, genSHA := asset("generator")
-	objcPath, objcSHA := asset("objc_writer")
-	stblPath, stblSHA := asset("swift_table_writer")
-	sconfPath, sconfSHA := asset("swift_conformance_writer")
-	relocPath, relocSHA := asset("relocate")
-	rtoPath, rtoSHA := asset("runtime_object")
-	witPath, witSHA := asset("witness_template")
-	disPath, disSHA := asset("llvm_disasm")
-
-	req := cacherebuild.NativeRequest{
-		Operation:                    "rebuild",
-		OS:                           osRoot,
-		System:                       s.System,
-		App:                          app,
-		Data:                         s.Data,
-		Selection:                    selection,
-		Build:                        c.spec.Build,
-		Scratch:                      filepath.Join(workspace, "scratch"),
-		SwiftCatalog:                 catPath,
-		SwiftCatalogSHA256:           catSHA,
-		Generator:                    genPath,
-		GeneratorSHA256:              genSHA,
-		ObjCWriter:                   objcPath,
-		ObjCWriterSHA256:             objcSHA,
-		SwiftConformanceWriter:       sconfPath,
-		SwiftConformanceWriterSHA256: sconfSHA,
-		SwiftTableWriter:             stblPath,
-		SwiftTableWriterSHA256:       stblSHA,
-		Relocate:                     relocPath,
-		RelocateSHA256:               relocSHA,
-		RuntimeO:                     rtoPath,
-		RuntimeOSHA256:               rtoSHA,
-		WitnessTemplate:              witPath,
-		WitnessTemplateSHA256:        witSHA,
-		DisasmLib:                    disPath,
-		DisasmLibSHA256:              disSHA,
-		Threads:                      s.rebuildThreads(),
-	}
-	w := cacherebuild.Native(workerPath, workerSHA, c.spec.Files)
+	w := cacherebuild.Native(path("worker"), sum["worker"], c.spec.Files)
 	run := func(r *work.Report) error {
 		_, err := w.Run(ctx, r, req, familyDir)
 		return err

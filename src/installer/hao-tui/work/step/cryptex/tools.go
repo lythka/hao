@@ -25,9 +25,6 @@ var (
 type Tools struct {
 	// Apple runs one of macOS's own tools and returns its output. Nil is the tools of this Mac.
 	Apple func(ctx context.Context, name string, args ...string) ([]byte, error)
-	// Python is the kit's interpreter, for the shared-cache rebuild (the release's cachebuild.py), the one program the
-	// step still starts in Python.
-	Python string
 	// Say gets a line for the build's log.
 	Say func(string)
 

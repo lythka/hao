@@ -242,7 +242,7 @@ func (w *world) apple(_ context.Context, tool string, args ...string) ([]byte, e
 }
 
 func (w *world) tools() Tools {
-	return Tools{Apple: w.apple, Python: "/kit/python", shrink: func(int64) int64 { return 1 << 20 }, Say: func(s string) { w.log = append(w.log, "say "+s) }}
+	return Tools{Apple: w.apple, shrink: func(int64) int64 { return 1 << 20 }, Say: func(s string) { w.log = append(w.log, "say "+s) }}
 }
 
 func sum(data []byte) string {

@@ -40,7 +40,8 @@ func halt(code int, format string, a ...any) *Halt {
 // metadataFiles are the producer's records beside the cache files; the fold reads them.
 var metadataFiles = []string{"build.json", "provider-provenance.json", "retired-roots.txt"}
 
-// nativeRoles are the pinned roles a release stages for the standalone C++ cache-rebuild worker (zero Python).
+// nativeRoles are the rows of the C++ cache-rebuild worker and its pinned helpers, which every spec names. A spec may
+// also name the Python builder archive ("builder") for the Python install path; this step only checks it.
 var nativeRoles = []string{
 	"worker", "generator", "objc_writer", "swift_table_writer", "swift_conformance_writer",
 	"relocate", "runtime_object", "witness_template", "llvm_disasm",
@@ -125,8 +126,10 @@ func ReadSpec(data []byte) (*Spec, error) {
 		}
 		s.Rows[role], used[row] = row, true
 	}
-	if !rows.Has("builder") && !s.HasNativeWorker() {
-		return nil, halt(4, "invalid cache rebuild asset rows")
+	for _, role := range nativeRoles {
+		if s.Rows[role] == "" {
+			return nil, halt(4, "invalid cache rebuild asset rows")
+		}
 	}
 	if len(used) != len(s.Rows) {
 		return nil, halt(4, "cache builder, catalog and guest catalogs must use separate rows")
@@ -138,16 +141,6 @@ func ReadSpec(data []byte) (*Spec, error) {
 		return nil, halt(4, "invalid cache feature name")
 	}
 	return s, nil
-}
-
-// HasNativeWorker reports whether the spec stages the native cache-rebuild worker and every pinned helper it needs.
-func (s *Spec) HasNativeWorker() bool {
-	for _, role := range nativeRoles {
-		if s.Rows[role] == "" {
-			return false
-		}
-	}
-	return s.Rows["catalog"] != ""
 }
 
 // roles are the spec's rows by role, in order.

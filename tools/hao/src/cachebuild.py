@@ -23,6 +23,9 @@ import safety
 
 REPO = Path(__file__).resolve().parents[3]
 BASE = 'dyld_shared_cache_x86_64'
+# rows of the Go installer's C++ rebuild worker (work/step/cryptex nativeRoles): staged and pinned, never run here
+NATIVE_ROLES = ('worker', 'generator', 'objc_writer', 'swift_table_writer', 'swift_conformance_writer', 'relocate',
+                'runtime_object', 'witness_template', 'llvm_disasm')
 VERSION = 'System/Library/CoreServices/SystemVersion.plist'
 
 
@@ -62,10 +65,10 @@ def configuration(release):
         if not isinstance(name, str) or not isinstance(digest, str) or not re.fullmatch(r'dyld_shared_cache_x86_64(?:\.[A-Za-z0-9_-]+)*', name) or not re.fullmatch('[0-9a-f]{64}', digest):
             raise Stopped('invalid cache family hash entry', code=4)
     # builder and catalog, plus optional guest_NAME rows: guest metadata catalogs the producer puts in the family's
-    # guest region (--swift-guest-catalog), one per app
+    # guest region (--swift-guest-catalog), one per app; the Go installer's native worker rows are carried, not used
     rows = spec['rows']
     if not isinstance(rows, dict) or not {'builder', 'catalog'} <= set(rows) \
-            or any(not (k in ('builder', 'catalog') or re.fullmatch('guest_[a-z0-9_]+', k)) for k in rows) \
+            or any(not (k in ('builder', 'catalog') + NATIVE_ROLES or re.fullmatch('guest_[a-z0-9_]+', k)) for k in rows) \
             or not all(isinstance(v, str) for v in rows.values()):
         raise Stopped('invalid cache rebuild asset rows', code=4)
     if len(set(rows.values())) != len(rows):

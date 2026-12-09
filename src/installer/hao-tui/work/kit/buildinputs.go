@@ -53,8 +53,18 @@ func (m *maker) buildInputs(name, script, out string) error {
 		if err := m.copy(spec+"-inputs.json", filepath.Join(dst, "inputs.json")); err != nil {
 			return err
 		}
-		var conf struct{ Rows map[string]string }
+		var conf struct {
+			Rows     map[string]string
+			Features string
+		}
 		if err := read(spec+".json", &conf); err != nil {
+			return err
+		}
+		// the providers the features select, which the native worker reads (the builder archive carries its own copy)
+		if !plain(conf.Features) {
+			return fmt.Errorf("invalid cache feature name %q", conf.Features)
+		}
+		if err := m.copy(filepath.Join(m.Top, "src/cache/shared-cache/features", conf.Features+".json"), filepath.Join(dst, "selection.json")); err != nil {
 			return err
 		}
 		for _, n := range conf.Rows {

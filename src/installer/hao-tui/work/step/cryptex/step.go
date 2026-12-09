@@ -20,6 +20,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
 	haoruntime "github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/runtime"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/tahoe"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/cacherebuild"
 )
 
 // Step builds the OS and App cryptexes once and puts them on Preboot. The OS cryptex is Golden Gate's SystemOS,
@@ -32,8 +33,6 @@ import (
 // cryptex.py, rebuild.py and fold.py stay the reference for what is in the image and for every refusal.
 type Step struct {
 	Tools
-	// Start runs a program of the kit whose output goes to the log as it comes: the rebuild itself.
-	Start         func(ctx context.Context, argv ...string) error
 	System        string   // the mounted System volume
 	Preboot       string   // the mounted Preboot volume
 	PrebootRoot   *os.Root // the same, entered
@@ -57,6 +56,8 @@ type Step struct {
 	free    func(path string) (int64, error)
 	// repairs stands in for repair in a test that has no cache family to repair
 	repairs func(ctx context.Context, dyld, arm64e string, counts *pyjson.Object) error
+	// rebuilds stands in for the cache-rebuild worker in a test: REQ as the worker gets it, the family into OUT
+	rebuilds func(ctx context.Context, req cacherebuild.NativeRequest, out string) error
 	// launchers is the hao payload's manifest of launchers, read once
 	launchers *haoruntime.Launchers
 }

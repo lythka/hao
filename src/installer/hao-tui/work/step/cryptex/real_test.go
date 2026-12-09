@@ -17,6 +17,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/cacherebuild"
 	"howett.net/plist"
 )
 
@@ -273,7 +274,7 @@ func (r *realImages) run(ctx context.Context, tool string, args ...string) ([]by
 
 // TestRealStep runs the whole step on real data, with the stand-in for the image tools: Apple's three images, the
 // recipes' own programs, the real cache repairs, and with HAO_STEP_CACHE the source audit of a real System, the
-// rebuild (HAO_STEP_REBUILD: the release's builder itself; otherwise the family HAO_STEP_FAMILIES stages) and the
+// rebuild (HAO_STEP_REBUILD: the release's worker itself; otherwise the family HAO_STEP_FAMILIES stages) and the
 // fold. The folder that would be the OS image stays in HAO_STEP_WORK/images/golden-gate-os.dmg for a listing.
 //
 //	HAO_CRYPTEX_RECIPE   a copy of golden-gate-userspace's staged folder (Apple's images in it: clones of one's own)
@@ -302,23 +303,20 @@ func TestRealStep(t *testing.T) {
 	defer root.Close()
 	r := &realImages{t: t, folders: filepath.Join(base, "images"), devices: map[string]string{}, mounts: map[string]string{}, sealed: map[string]bool{}, fail: os.Getenv("HAO_STEP_FAIL"),
 		apples: filepath.Join(e["HAO_CRYPTEX_RECIPE"], "inputs/golden_gate_userspace")}
-	tools := Tools{Apple: r.run, Python: os.Getenv("HAO_CRYPTEX_PYTHON"), Say: func(s string) { t.Log(s) }}
+	tools := Tools{Apple: r.run, Say: func(s string) { t.Log(s) }}
 	var owned []string
 	s := &Step{Tools: tools, System: e["HAO_STEP_SYSTEM"], Preboot: preboot, PrebootRoot: root, PrebootDevice: "preboot", Data: data, DataDevice: "data", Group: group,
 		Recipe: e["HAO_CRYPTEX_RECIPE"], Cache: os.Getenv("HAO_STEP_CACHE"), Families: os.Getenv("HAO_STEP_FAMILIES"), DriverKit: ownDonor(t, e["HAO_STEP_DRIVERKIT"], base),
 		Target: realTarget(t), Temp: filepath.Join(base, "mounts"),
-		euid: func() int { return 0 }, private: func(context.Context, string) (string, error) { return "", nil },
-		Start: func(ctx context.Context, argv ...string) error {
+		euid: func() int { return 0 }, private: func(context.Context, string) (string, error) { return "", nil }}
+	if r.fail == "rebuild" || os.Getenv("HAO_STEP_REBUILD") == "" {
+		s.rebuilds = func(context.Context, cacherebuild.NativeRequest, string) error {
 			if r.fail == "rebuild" {
 				return errors.New("the rebuild failed for the test")
 			}
-			if os.Getenv("HAO_STEP_REBUILD") == "" {
-				return errors.New("no family is staged and HAO_STEP_REBUILD is not set")
-			}
-			cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-			cmd.Env, cmd.Stdout, cmd.Stderr = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1"), os.Stderr, os.Stderr
-			return cmd.Run()
-		}}
+			return errors.New("no family is staged and HAO_STEP_REBUILD is not set")
+		}
+	}
 	// not root: what the step would give a file is noted, not done
 	setOwner = func(path string, uid, gid int) error {
 		owned = append(owned, fmt.Sprintf("owner %d:%d %s", uid, gid, strings.TrimPrefix(path, base)))

@@ -46,7 +46,7 @@ func mustJSON(v any) []byte {
 func TestSpecAgreesWithPython(t *testing.T) {
 	valid := map[string]any{"format": 1, "build": "26B131", "source_cache_uuid": sourceUUID, "cache_uuid": strings.ToUpper(familyUUID),
 		"files": map[string]any{cachefix.Stem: strings.Repeat("ab", 32), cachefix.Stem + ".01": strings.Repeat("cd", 32)},
-		"rows":  map[string]any{"builder": "b", "catalog": "c", "guest_one": "g"}, "features": "fold-in_26B131", "space_bytes": 55000000000}
+		"rows":  rowsWith(map[string]any{"builder": "b", "catalog": "c", "guest_one": "g"}), "features": "fold-in_26B131", "space_bytes": 55000000000}
 	change := func(key string, value any) map[string]any {
 		out := map[string]any{}
 		for k, v := range valid {
@@ -62,8 +62,8 @@ func TestSpecAgreesWithPython(t *testing.T) {
 	cases := []map[string]any{valid, change("format", 2), change("build", nil), change("build", "26B 131"), change("cache_uuid", "no uuid"),
 		change("source_cache_uuid", "{"+sourceUUID+"}"), change("files", map[string]any{"other": "x"}),
 		change("files", map[string]any{cachefix.Stem: "ABCD"}), change("files", map[string]any{cachefix.Stem: strings.Repeat("ab", 32), "dyld_shared_cache_arm64e": strings.Repeat("ab", 32)}),
-		change("rows", map[string]any{"builder": "b"}), change("rows", map[string]any{"builder": "b", "catalog": "b"}),
-		change("rows", map[string]any{"builder": "b", "catalog": "c", "other": "d"}), change("space_bytes", 1000), change("space_bytes", "much"),
+		change("rows", map[string]any{"builder": "b"}), change("rows", rowsWith(map[string]any{"builder": "b", "catalog": "b"})),
+		change("rows", rowsWith(map[string]any{"builder": "b", "catalog": "c", "other": "d"})), change("space_bytes", 1000), change("space_bytes", "much"),
 		change("features", "a b"), change("features", 3)}
 	out := python3(t, []string{"tools/hao/src"}, `import cachebuild
 from console import Stopped
@@ -95,6 +95,23 @@ print(json.dumps(answers))`, string(mustJSON(cases)))
 	if s, err := ReadSpec(mustJSON(valid)); err != nil || s.UUID != familyUUID || s.Rows["guest_one"] != "g" || s.Space != 55000000000 || len(s.Files) != 2 {
 		t.Fatal(s, err)
 	}
+	// the one rule only this reader has: the worker and every helper are named (the release's reader needs the builder)
+	for _, role := range nativeRoles {
+		rows := rowsWith(map[string]any{"builder": "b", "catalog": "c"})
+		delete(rows, role)
+		var h *Halt
+		if _, err := ReadSpec(mustJSON(change("rows", rows))); !errors.As(err, &h) || h.Code != 4 || h.Text != "invalid cache rebuild asset rows" {
+			t.Errorf("a spec without %s: %v", role, err)
+		}
+	}
+}
+
+// rowsWith is ROWS and a row for each of the native worker's roles.
+func rowsWith(rows map[string]any) map[string]any {
+	for _, role := range nativeRoles {
+		rows[role] = "row_" + role
+	}
+	return rows
 }
 
 func TestCodeIdentityAgreesWithPython(t *testing.T) {

@@ -7,7 +7,16 @@
   "space_bytes": 55000000000,
   "rows": {
     "builder": "shared_cache_builder",
-    "catalog": "swift_metadata_catalog"
+    "catalog": "swift_metadata_catalog",
+    "worker": "cache_rebuild_worker",
+    "generator": "shared_cache_generator",
+    "objc_writer": "shared_cache_objc_writer",
+    "swift_table_writer": "shared_cache_swift_table_writer",
+    "swift_conformance_writer": "shared_cache_swift_conformance_writer",
+    "relocate": "shared_cache_relocate",
+    "runtime_object": "shared_cache_runtime_object",
+    "witness_template": "shared_cache_witness_template",
+    "llvm_disasm": "llvm_disasm"
   },
   "files": {
     "dyld_shared_cache_x86_64": "3c4a97e605649d5c9959ee73be6d14a9b374f239e2c964e84b1c40a2e558a4d6",

@@ -17,6 +17,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/cacherebuild"
 )
 
 const (
@@ -146,8 +147,12 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 	c.current = filepath.Join(preboot, group, "cryptex1/current")
 	c.work = filepath.Join(data, "private/var/db/hao/cache-install", group)
 	const stubs = "System/Volumes/Preboot/Cryptexes/OS/"
+	rows := pyjson.New().Set("builder", "builder_row").Set("catalog", "catalog_row")
+	for _, role := range nativeRoles {
+		rows.Set(role, role+"_row")
+	}
 	spec := fmt.Sprintf(`{"format": 1, "build": "26B131", "source_cache_uuid": %q, "cache_uuid": %q, "features": "fold-in", "space_bytes": 38000000000,
- "rows": {"builder": "builder_row", "catalog": "catalog_row"}, "files": {%q: %q}}`, sourceUUID, familyUUID, cachefix.Stem, sum(c.main))
+ "rows": %s, "files": {%q: %q}}`, sourceUUID, familyUUID, pyjson.Dumps(rows, -1, false), cachefix.Stem, sum(c.main))
 	inventory := fmt.Sprintf(`{"format": 1, "build": "26B131", "install_space_bytes": 1000, "files": [
  {"view": "system", "path": "/%s", "sha256": %q, "size": 4}, {"view": "os", "path": "/%s", "sha256": %q, "size": %d},
  {"view": "os", "path": "/%s/%s", "sha256": %q, "size": %d}]}`, rootFile, sum([]byte("root")), helper, sum(c.result), len(c.result), dyldDir, cachefix.Stem, sum(c.source), len(c.source))
@@ -175,6 +180,7 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 		filepath.Join(rebuild, "build/cache/catalog_row.pin"):                   sum([]byte("catalog")) + " store/catalog.bin\n",
 		filepath.Join(rebuild, "inputs/builder_row"):                            "builder",
 		filepath.Join(rebuild, "inputs/catalog_row"):                            "catalog",
+		filepath.Join(rebuild, "build/cache/selection.json"):                    `{"providers": {}}`,
 		filepath.Join(rebuild, "build/fold/providers.txt"):                      "# reviewed\nR " + rootFile + "\nC usr/lib/libcompanion.dylib\nN usr/lib/libkept*\n",
 		filepath.Join(data, "private/var/db/hao/.keep"):                         "",
 		filepath.Join(base, "driverkit/payload/driverkit-cache", cachefix.Stem): "driverkit",
@@ -183,6 +189,10 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
  "required_driverkit_families": [%[1]q]}`, cachefix.Stem, os.Getuid(), os.Getgid(), sum([]byte("driverkit"))),
 	} {
 		put(t, path, body)
+	}
+	for _, role := range nativeRoles {
+		put(t, filepath.Join(rebuild, "inputs", role+"_row"), "asset-"+role)
+		put(t, filepath.Join(rebuild, "build/cache", role+"_row.pin"), sum([]byte("asset-"+role))+" store/"+role+"\n")
 	}
 	payload := filepath.Join(recipe, "inputs/golden_gate_userspace")
 	w.image(filepath.Join(payload, "os.dmg"), map[string]string{
@@ -227,22 +237,23 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 			counts.Set("resigned_4k", []any{cachefix.Stem})
 			return nil
 		},
-		Start: func(_ context.Context, argv ...string) error {
+		rebuilds: func(_ context.Context, req cacherebuild.NativeRequest, out string) error {
 			n := len(w.log)
-			workspace, view := argv[len(argv)-1], argv[len(argv)-4]
 			w.log = append(w.log, "start the rebuild")
 			if n == w.fail {
 				return errors.New("the rebuild failed for the test")
 			}
-			// the builder's OS view is the working folder: the repaired family and the programs with their launchers
-			if read(t, filepath.Join(view, helper)) != string(c.result) || !bytes.Equal([]byte(read(t, filepath.Join(view, dyldDir, cachefix.Stem))), c.source) {
+			// the worker's OS view is the working folder: the repaired family and the programs with their launchers
+			if read(t, filepath.Join(req.OS, helper)) != string(c.result) || !bytes.Equal([]byte(read(t, filepath.Join(req.OS, dyldDir, cachefix.Stem))), c.source) {
 				return errors.New("the rebuild's OS view lacks its files")
 			}
+			if req.GeneratorSHA256 != sum([]byte("asset-generator")) || req.Selection != filepath.Join(rebuild, "build/cache/selection.json") {
+				return errors.New("the request does not name the pinned helpers")
+			}
 			c.builds++
-			put(t, filepath.Join(workspace, "build.log"), "built")
-			put(t, filepath.Join(workspace, "producer/make"), "left by the builder")
+			put(t, filepath.Join(req.Scratch, "left"), "left by the worker")
 			for name, body := range c.family {
-				put(t, filepath.Join(workspace, "family", name), body)
+				put(t, filepath.Join(out, name), body)
 			}
 			return nil
 		}}
@@ -558,6 +569,12 @@ func TestRefusals(t *testing.T) {
 	check("a builder that is not the pinned one", 4, "cache rebuild asset hash differs: builder", func(c *fixture) {
 		os.WriteFile(filepath.Join(c.s.Cache, "inputs/builder_row"), []byte("another"), 0o644)
 	})
+	check("a helper that is not the pinned one", 4, "cache rebuild asset hash differs: generator", func(c *fixture) {
+		os.WriteFile(filepath.Join(c.s.Cache, "inputs/generator_row"), []byte("another"), 0o644)
+	})
+	check("no provider selection", 4, "missing cache rebuild provider selection", func(c *fixture) {
+		os.Remove(filepath.Join(c.s.Cache, "build/cache/selection.json"))
+	})
 	check("no space for the build", 3, "not enough space to rebuild the cache", func(c *fixture) { c.s.free = func(string) (int64, error) { return 1 << 30, nil } })
 	check("no space for the image", 3, "needs 40 GB free", func(c *fixture) {
 		c.s.free = func(string) (int64, error) {
@@ -653,23 +670,19 @@ func TestDeveloperFamilyStore(t *testing.T) {
 	}
 }
 
+// The worker itself, a script that speaks the worker protocol: its request, the family it writes, the image.
 func TestOneImageWithNativeCacheWorker(t *testing.T) {
 	w := newWorld(t)
 	c := newFixture(t, w, true)
-	// Remove Python and Start completely to prove zero Python processes are invoked.
-	c.s.Python = ""
-	c.s.Start = nil
-	c.s.Threads = 2
-
-	// Stage a native-worker release spec with all pinned helper roles and a fake POSIX sh worker.
-	fakeStage := filepath.Join(t.TempDir(), "staged-family")
-	var filesJSON []string
+	c.s.rebuilds, c.s.Threads = nil, 2
+	stage := t.TempDir()
+	var files []string
 	for name, body := range c.family {
-		put(t, filepath.Join(fakeStage, name), body)
-		filesJSON = append(filesJSON, fmt.Sprintf(`{"path":%q,"size":%d,"sha256":%q}`, name, len(body), sum([]byte(body))))
+		put(t, filepath.Join(stage, name), body)
+		files = append(files, fmt.Sprintf(`{"path":%q,"size":%d,"sha256":%q}`, name, len(body), sum([]byte(body))))
 	}
-	reqCapture := filepath.Join(t.TempDir(), "request.json")
-	workerScript := fmt.Sprintf(`#!/bin/sh
+	request := filepath.Join(t.TempDir(), "request.json")
+	script := fmt.Sprintf(`#!/bin/sh
 set -eu
 read -r req
 printf '%%s\n' "$req" > %q
@@ -681,89 +694,23 @@ cp %q/* "$out/"
 printf '{"at":"read-cache","done":1}\n' >&3
 printf '{"at":"verify","done":1,"total":1}\n' >&3
 printf '{"result":{"files":[%s],"counts":{}}}\n' >&3
-`, reqCapture, fakeStage, strings.Join(filesJSON, ","))
-
-	rows := map[string]string{
-		"catalog":                  "catalog_row",
-		"worker":                   "cache_rebuild_worker",
-		"generator":                "shared_cache_generator",
-		"objc_writer":              "shared_cache_objc_writer",
-		"swift_table_writer":       "shared_cache_swift_table_writer",
-		"swift_conformance_writer": "shared_cache_swift_conformance_writer",
-		"relocate":                 "shared_cache_relocate",
-		"runtime_object":           "shared_cache_runtime_object",
-		"witness_template":         "shared_cache_witness_template",
-		"llvm_disasm":              "llvm_disasm",
-	}
-	for role, row := range rows {
-		if role == "catalog" {
-			continue
-		}
-		body := "asset-" + role
-		mode := os.FileMode(0o644)
-		if role == "worker" {
-			body = workerScript
-			mode = 0o755
-		}
-		p := filepath.Join(c.s.Cache, "inputs", row)
-		put(t, p, body)
-		if err := os.Chmod(p, mode); err != nil {
-			t.Fatal(err)
-		}
-		put(t, filepath.Join(c.s.Cache, "build/cache", row+".pin"), sum([]byte(body))+" store/"+row+"\n")
-	}
-	put(t, filepath.Join(c.s.Cache, "build/cache/selection.json"), `{"providers":{}}`)
-	rowsObj := pyjson.New()
-	for _, role := range []string{"catalog", "worker", "generator", "objc_writer", "swift_table_writer",
-		"swift_conformance_writer", "relocate", "runtime_object", "witness_template", "llvm_disasm"} {
-		rowsObj.Set(role, rows[role])
-	}
-	spec := fmt.Sprintf(`{"format": 1, "build": "26B131", "source_cache_uuid": %q, "cache_uuid": %q, "features": "fold-in", "space_bytes": 38000000000,
- "rows": %s, "files": {%q: %q}}`, sourceUUID, familyUUID, string(pyjson.Dumps(rowsObj, -1, false)), cachefix.Stem, sum(c.main))
-	put(t, filepath.Join(c.s.Cache, "build/cache/config.json"), spec)
-
-	if err := c.run(); err != nil {
-		t.Fatalf("native worker rebuild failed: %v\n%s", err, strings.Join(w.log, "\n"))
-	}
-	// Verify the worker received the pinned request and the family was installed & providers retired.
-	gotReq := read(t, reqCapture)
-	for _, want := range []string{`"operation":"rebuild"`, `"threads":2`, `"generator-sha256":"` + sum([]byte("asset-generator")), `"selection":"`} {
-		if !strings.Contains(gotReq, want) {
-			t.Errorf("native worker request missing %s:\n%s", want, gotReq)
-		}
-	}
-	osVolume := w.volume(filepath.Join(c.current, "os.dmg"))
-	if got := read(t, filepath.Join(osVolume, dyldDir, cachefix.Stem)); got != string(c.main) {
-		t.Error("rebuilt cache from native worker was not installed")
-	}
-	if exists(filepath.Join(c.s.System, rootFile)) {
-		t.Error("provider root was not retired after native rebuild")
-	}
-
-	// Tampered helper pin must stop cleanly before starting the worker.
-	w2 := newWorld(t)
-	c2 := newFixture(t, w2, true)
-	c2.s.Python, c2.s.Start = "", nil
-	put(t, filepath.Join(c2.s.Cache, "build/cache/config.json"), spec)
-	put(t, filepath.Join(c2.s.Cache, "build/cache/selection.json"), `{"providers":{}}`)
-	for role, row := range rows {
-		if role == "catalog" {
-			continue
-		}
-		body := "asset-" + role
-		if role == "worker" {
-			body = workerScript
-		}
-		put(t, filepath.Join(c2.s.Cache, "inputs", row), body)
-		put(t, filepath.Join(c2.s.Cache, "build/cache", row+".pin"), sum([]byte(body))+" store/"+row+"\n")
-	}
-	put(t, filepath.Join(c2.s.Cache, "inputs/shared_cache_generator"), "tampered-generator")
-	if err := c2.s.Prepare(context.Background()); err != nil {
+`, request, stage, strings.Join(files, ","))
+	worker := filepath.Join(c.s.Cache, "inputs/worker_row")
+	put(t, worker, script)
+	if err := os.Chmod(worker, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err := c2.s.Apply(context.Background(), nil)
-	var h *Halt
-	if !errors.As(err, &h) || h.Code != 4 || !strings.Contains(h.Text, "cache rebuild asset hash differs: generator") {
-		t.Fatalf("expected generator pin refusal, got %v", err)
+	put(t, filepath.Join(c.s.Cache, "build/cache/worker_row.pin"), sum([]byte(script))+" store/worker\n")
+	if err := c.run(); err != nil {
+		t.Fatalf("%v\n%s", err, strings.Join(w.log, "\n"))
+	}
+	got := read(t, request)
+	for _, want := range []string{`"operation":"rebuild"`, `"threads":2`, `"generator-sha256":"` + sum([]byte("asset-generator")), `"selection":"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the request lacks %s:\n%s", want, got)
+		}
+	}
+	if read(t, filepath.Join(w.volume(filepath.Join(c.current, "os.dmg")), dyldDir, cachefix.Stem)) != string(c.main) || exists(filepath.Join(c.s.System, rootFile)) {
+		t.Error("the worker's family is not installed, or its provider was not retired")
 	}
 }
