@@ -49,6 +49,7 @@ const Grace = 30 * time.Second
 
 // places are macOS's tools, where macOS keeps them: no PATH decides what runs as root.
 var places = map[string]string{
+	"arch":              "/usr/bin/arch",
 	"bless":             "/usr/sbin/bless",
 	"caffeinate":        "/usr/bin/caffeinate",
 	"chflags":           "/usr/bin/chflags",

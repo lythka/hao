@@ -56,6 +56,18 @@ func (a *assembler) hookEnvironment(it item) map[string]string {
 	return env
 }
 
+// overlayTool adapts overlay.Installer's full-path Apple tool calls (such as /usr/bin/ditto) to places.
+func overlayTool(run func(context.Context, ...string) error) func(context.Context, ...string) error {
+	return func(ctx context.Context, argv ...string) error {
+		if len(argv) > 0 {
+			if base := filepath.Base(argv[0]); places[base] == argv[0] {
+				argv = append([]string{base}, argv[1:]...)
+			}
+		}
+		return run(ctx, argv...)
+	}
+}
+
 // installOverlay installs RECIPE's declared files from the overlays (work/overlay, in place of the kit's
 // golden-overlays.py), onto the volumes this build made and entered, and writes the record of what it did.
 func (a *assembler) installOverlay(ctx context.Context, rep *work.Report, recipe string) error {
@@ -63,7 +75,7 @@ func (a *assembler) installOverlay(ctx context.Context, rep *work.Report, recipe
 	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
 		return err
 	}
-	in := &overlay.Installer{Plan: a.overlays, Volumes: map[string]*overlay.Volume{}, Tool: a.cmd.run}
+	in := &overlay.Installer{Plan: a.overlays, Volumes: map[string]*overlay.Volume{}, Tool: overlayTool(a.cmd.run)}
 	for _, key := range []string{overlay.System, overlay.Data, overlay.ESP} {
 		if !slices.Contains(a.mounted, key) {
 			continue

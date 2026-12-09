@@ -33,6 +33,21 @@ func TestTheRunnerStartsOnlyWhatItKnows(t *testing.T) {
 	if exitCode(err) != 7 || said.String() != "/usr/bin:/bin:/usr/sbin:/sbin C []\n" {
 		t.Fatalf("a tool: %q %v", said.String(), err)
 	}
+	// arch is used by refreshAOT to test x86_64/Rosetta availability
+	if out, err := (System{}).Run(ctx, Call{Argv: []string{"arch"}, Capture: true}); err != nil || strings.TrimSpace(string(out)) == "" {
+		t.Fatalf("arch rejected or failed: %q %v", out, err)
+	}
+	// overlayTool maps known Apple full paths (like /usr/bin/ditto) to places names, and leaves unknown paths alone
+	var got []string
+	tool := overlayTool(func(_ context.Context, argv ...string) error { got = argv; return nil })
+	_ = tool(ctx, "/usr/bin/ditto", "--hfsCompression", "a", "b")
+	if strings.Join(got, " ") != "ditto --hfsCompression a b" {
+		t.Fatalf("overlayTool ditto: %v", got)
+	}
+	_ = tool(ctx, "/tmp/not-a-place", "a")
+	if strings.Join(got, " ") != "/tmp/not-a-place a" {
+		t.Fatalf("overlayTool unknown: %v", got)
+	}
 }
 
 // A stop ends the running command and everything it started.
