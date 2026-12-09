@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 )
@@ -39,7 +40,9 @@ func (c *census) run(_ context.Context, q call) ([]byte, error) {
 }
 
 func recoveryOn(c *census) *recovery {
-	return newRecovery(c.run, func(string, int64, int64) {}, func(string) {})
+	r := newRecovery(c.run, func(string, int64, int64) {}, func(string) {})
+	r.pause = func(context.Context, time.Duration) error { return nil }
+	return r
 }
 
 func TestOnlyThePrivateImageIsDetached(t *testing.T) {
@@ -123,5 +126,25 @@ func TestARecoveryRequestIsChecked(t *testing.T) {
 	// a file that ends early is not taken for a whole one
 	if _, err := io.ReadAll(&exactly{r: strings.NewReader("ab"), left: 3}); err != io.ErrUnexpectedEOF {
 		t.Error(err)
+	}
+}
+
+func TestClearWaitsForTransientAttachment(t *testing.T) {
+	dir := resolved(t.TempDir()) + "/hao-recovery-1"
+	must(t, os.Mkdir(dir, 0o700))
+	must(t, os.WriteFile(dir+"/writable.dmg", nil, 0o600))
+	calls := 0
+	c := &census{images: map[string]string{filepath.Join(dir, "writable.dmg"): "/dev/disk9"}}
+	r := newRecovery(func(ctx context.Context, q call) ([]byte, error) {
+		calls++
+		if calls >= 3 {
+			c.images = nil
+		}
+		return c.run(ctx, q)
+	}, func(string, int64, int64) {}, func(string) {})
+	r.pause = func(context.Context, time.Duration) error { return nil }
+	must(t, r.clear(t.Context(), dir))
+	if calls != 3 || exists(dir) {
+		t.Errorf("calls %d, kept %v", calls, exists(dir))
 	}
 }

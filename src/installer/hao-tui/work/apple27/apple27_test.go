@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"howett.net/plist"
 
@@ -329,15 +330,45 @@ func diskImage(t *testing.T, files map[string][]byte) string {
 
 func isAttached(t *testing.T, image string) bool {
 	t.Helper()
-	b, err := exec.Command("/usr/bin/hdiutil", "info").Output()
+	b, err := exec.Command("/usr/bin/hdiutil", "info", "-plist").Output()
 	if err != nil {
+		t.Fatal(err)
+	}
+	var info struct {
+		Images []struct {
+			Path string `plist:"image-path"`
+		} `plist:"images"`
+	}
+	if _, err := plist.Unmarshal(b, &info); err != nil {
 		t.Fatal(err)
 	}
 	real, err := filepath.EvalSymlinks(image)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bytes.Contains(b, []byte(real)) || bytes.Contains(b, []byte(image))
+	for _, im := range info.Images {
+		p := im.Path
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		if p == real || im.Path == image || im.Path == real {
+			return true
+		}
+	}
+	return false
+}
+
+// waitAttached polls hdiutil info briefly: under load DiskArbitration can lag behind attach or detach.
+func waitAttached(t *testing.T, image string, want bool) bool {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := isAttached(t, image)
+		if got == want || !time.Now().Before(deadline) {
+			return got
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func artImage(t *testing.T, buttons int) string {
@@ -365,13 +396,13 @@ func TestInstallerArt(t *testing.T) {
 	if err != nil || end.State != work.Done {
 		t.Error(end.State, err)
 	}
-	if got := names(t, filepath.Dir(out)); !slices.Equal(got, []string{"art.tar"}) || isAttached(t, dmg) || len(names(t, dir)) != 0 {
+	if got := names(t, filepath.Dir(out)); !slices.Equal(got, []string{"art.tar"}) || waitAttached(t, dmg, false) || len(names(t, dir)) != 0 {
 		t.Errorf("made %v, attached %v, left %v", got, isAttached(t, dmg), names(t, dir))
 	}
 	for _, n := range []int{0, 2} {
 		dmg, out := artImage(t, n), filepath.Join(t.TempDir(), "art.tar")
 		_, _, err := step(t, func(ctx context.Context, r *work.Report) error { return m.InstallerArt(ctx, r, dmg, out, pin) }, nil)
-		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d installer buttons", n)) || isAttached(t, dmg) {
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d installer buttons", n)) || waitAttached(t, dmg, false) {
 			t.Errorf("%d buttons: %v", n, err)
 		}
 	}
@@ -409,7 +440,7 @@ func TestKernel(t *testing.T) {
 		if want == "" && (err != nil || !bytes.Equal(got, kernel)) || want != "" && (err == nil || !strings.Contains(err.Error(), want) || got != nil) {
 			t.Errorf("want %q: %v, %d bytes", want, err, len(got))
 		}
-		if isAttached(t, dmg) {
+		if waitAttached(t, dmg, false) {
 			t.Errorf("want %q: still attached", want)
 		}
 	}
@@ -428,7 +459,7 @@ func TestNothingStaysAttached(t *testing.T) {
 		j := work.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "x"}}}, func(r *work.Run) error {
 			return r.Step("x", func(ctx context.Context, rep *work.Report) error {
 				return m.mounted(ctx, rep, dmg, func(root *os.Root) error {
-					if _, err := root.Stat("a"); err != nil || !isAttached(t, dmg) {
+					if _, err := root.Stat("a"); err != nil || !waitAttached(t, dmg, true) {
 						t.Errorf("%s: not attached: %v", name, err)
 					}
 					return fn(ctx, <-jobs)
@@ -436,7 +467,7 @@ func TestNothingStaysAttached(t *testing.T) {
 			})
 		})
 		jobs <- j
-		if err := j.Wait(); err == nil || isAttached(t, dmg) || len(names(t, dir)) != 0 {
+		if err := j.Wait(); err == nil || waitAttached(t, dmg, false) || len(names(t, dir)) != 0 {
 			t.Errorf("%s: %v, attached %v, left %v", name, err, isAttached(t, dmg), names(t, dir))
 		}
 	}

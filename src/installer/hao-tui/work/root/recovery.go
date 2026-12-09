@@ -65,12 +65,13 @@ type recovery struct {
 	sums     [2]string
 	progress func(phase string, done, total int64)
 	log      func(string)
+	pause    func(context.Context, time.Duration) error
 	unsure   error  // why the image may still be attached
 	retained string // a folder that could not be cleared
 }
 
 func newRecovery(run runner, progress func(string, int64, int64), log func(string)) *recovery {
-	return &recovery{run: run, tmp: "/private/tmp", sums: [2]string{pythonSums[runtime.GOARCH], livepatchSum}, progress: progress, log: log}
+	return &recovery{run: run, tmp: "/private/tmp", sums: [2]string{pythonSums[runtime.GOARCH], livepatchSum}, progress: progress, log: log, pause: sleep}
 }
 
 var (
@@ -432,17 +433,26 @@ func mountedAt(dir string) string {
 }
 
 // clear removes DIR, unless something in it is still attached or mounted, or nobody can say: removing it would then empty
-// the mounted system.
+// the mounted system. Under load hdiutil info can briefly list a detached image, so a clean detach waits for it to clear.
 func (r *recovery) clear(ctx context.Context, dir string) error {
-	info, err := r.attached(ctx)
-	err = errors.Join(err, r.unsure) // what hdiutil leaves out now does not make up for a detach that failed
-	for _, i := range info.List("images") {
-		if p := resolved(engine.AsDict(i).Str("image-path")); p == dir || strings.HasPrefix(p, dir+"/") {
-			err = errors.New(p + " is still attached")
+	check := func() error {
+		info, err := r.attached(ctx)
+		err = errors.Join(err, r.unsure) // what hdiutil leaves out now does not make up for a detach that failed
+		for _, i := range info.List("images") {
+			if p := resolved(engine.AsDict(i).Str("image-path")); p == dir || strings.HasPrefix(p, dir+"/") {
+				err = errors.New(p + " is still attached")
+			}
 		}
+		if at := mountedAt(filepath.Join(dir, "mount")); at != "" {
+			err = errors.New(at + " is still mounted")
+		}
+		return err
 	}
-	if at := mountedAt(filepath.Join(dir, "mount")); at != "" {
-		err = errors.New(at + " is still mounted")
+	err := r.unsure
+	if err == nil {
+		err = settled(context.WithoutCancel(ctx), r.pause, check)
+	} else {
+		err = check()
 	}
 	if err != nil {
 		r.retained = dir

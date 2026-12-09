@@ -50,10 +50,23 @@ func attachedIn(t *testing.T, dir string) (found []string) {
 	return found
 }
 
+// waitDetached polls hdiutil info briefly after a detach: under load macOS can keep listing the detached image for a moment.
+func waitDetached(t *testing.T, check func() []string) []string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		left := check()
+		if len(left) == 0 || !time.Now().Before(deadline) {
+			return left
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // letGo detaches whatever a failed test left attached in DIR, and nothing else.
 func letGo(t *testing.T, dir string) {
 	t.Cleanup(func() {
-		for _, image := range attachedIn(t, dir) {
+		for _, image := range waitDetached(t, func() []string { return attachedIn(t, dir) }) {
 			t.Errorf("%s was still attached", image)
 			_ = detach(context.Background(), quiet, devicesNow(t, image))
 		}
@@ -61,7 +74,6 @@ func letGo(t *testing.T, dir string) {
 }
 
 func TestEraseAnImageFile(t *testing.T) {
-	t.Parallel()
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	image := filepath.Join(dir, "installer.img")
@@ -132,7 +144,7 @@ func TestEraseAnImageFile(t *testing.T) {
 		return p.Eject(ctx, target)
 	})
 	must(t, err)
-	if devs := devicesNow(t, image); len(devs) > 0 {
+	if devs := waitDetached(t, func() []string { return devicesNow(t, image) }); len(devs) > 0 {
 		t.Errorf("still attached: %v", devs)
 	}
 	if i, err := os.Stat(image); err != nil || i.Size() != imageSize {
@@ -141,7 +153,6 @@ func TestEraseAnImageFile(t *testing.T) {
 }
 
 func TestAnUnfinishedImageFileIsRemoved(t *testing.T) {
-	t.Parallel()
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	image := filepath.Join(dir, "installer.img")
@@ -284,7 +295,6 @@ func python(t *testing.T, dir string) string {
 }
 
 func TestPrepareARecovery(t *testing.T) {
-	t.Parallel()
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	out := filepath.Join(dir, "prepared.dmg")
@@ -316,7 +326,6 @@ func TestPrepareARecovery(t *testing.T) {
 }
 
 func TestARecoveryThatMustNotBeMade(t *testing.T) {
-	t.Parallel()
 	me := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
 	for name, c := range map[string]struct {
 		owner string
@@ -417,7 +426,6 @@ func hanging(t *testing.T) string {
 
 // An app that is killed, or whose terminal closes, cannot tell the helper anything. The helper still lets go of everything.
 func TestTheAppGoesAway(t *testing.T) {
-	t.Parallel()
 	for name, sig := range map[string]syscall.Signal{"killed": syscall.SIGKILL, "terminal closed": syscall.SIGHUP} {
 		t.Run(name, func(t *testing.T) {
 			dir := hanging(t)
@@ -441,7 +449,7 @@ func TestTheAppGoesAway(t *testing.T) {
 
 func checkGone(t *testing.T, dir string) {
 	t.Helper()
-	if a := attachedIn(t, dir); len(a) > 0 {
+	if a := waitDetached(t, func() []string { return attachedIn(t, dir) }); len(a) > 0 {
 		t.Errorf("still attached: %v", a)
 	}
 	if left, _ := os.ReadDir(filepath.Join(dir, "tmp")); len(left) > 0 {
@@ -458,7 +466,6 @@ func checkGone(t *testing.T, dir string) {
 }
 
 func TestStoppingARecovery(t *testing.T) {
-	t.Parallel()
 	dir := hanging(t)
 	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l"}}}
 	j := work.Begin(t.Context(), plan, func(r *work.Run) error {
@@ -470,7 +477,7 @@ func TestStoppingARecovery(t *testing.T) {
 			}
 			err = h.Recovery(ctx, work.RecoveryRequest{BaseSystem: filepath.Join(dir, "BaseSystem.dmg"), Overlays: []string{filepath.Join(dir, "overlay")},
 				Out: filepath.Join(dir, "prepared.dmg")}, rep)
-			if attached := attachedIn(t, dir); len(attached) > 0 { // the answer comes after the cleanup
+			if attached := waitDetached(t, func() []string { return attachedIn(t, dir) }); len(attached) > 0 { // the answer comes after the cleanup
 				return fmt.Errorf("answered with %v attached: %w", attached, err)
 			}
 			return err
