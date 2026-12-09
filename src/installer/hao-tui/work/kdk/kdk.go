@@ -108,7 +108,7 @@ func Expand(ctx context.Context, rep *work.Report, c Config) (err error) {
 	case err != nil:
 		return err
 	}
-	if err := settle(tree); err != nil {
+	if err := layout(tree, true); err != nil {
 		return err
 	}
 	if err := os.Rename(tree, c.Out); err != nil {
@@ -207,7 +207,7 @@ func unpack(ctx context.Context, rep *work.Report, aa string, root *os.Root, tre
 
 // settle checks that TREE holds what is used and nothing else, and opens the folders above it to readers, as the package
 // has them.
-func settle(tree string) error {
+func layout(tree string, setMode bool) error {
 	for dir, want := range map[string][]string{
 		"": {"System"}, "System": {"Library"}, "System/Library": {"CoreServices", "Extensions"},
 		filepath.Dir(SystemVersion): {filepath.Base(SystemVersion)},
@@ -220,8 +220,10 @@ func settle(tree string) error {
 		if err != nil || !slices.Equal(got, want) {
 			return lacks(fmt.Sprintf("%s holds %q, not %q", filepath.Join("/", dir), got, want))
 		}
-		if err := os.Chmod(filepath.Join(tree, dir), 0o755); err != nil {
-			return apple27.Failed(notExpanded, err)
+		if setMode {
+			if err := os.Chmod(filepath.Join(tree, dir), 0o755); err != nil {
+				return apple27.Failed(notExpanded, err)
+			}
 		}
 	}
 	kexts, err := os.ReadDir(filepath.Join(tree, Extensions))
