@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -267,11 +268,13 @@ func (a *assembler) system(ctx context.Context, rep *work.Report) error {
 		if !state.ungrouped() {
 			return errors.New("System must be sole and ungrouped")
 		}
-		progress, err := a.copyProgress(rep, source)
+		progress, err := a.copyProgress(rep, a.mounts["system"])
 		if err != nil {
 			return err
 		}
-		found, err := a.copySystemTree(ctx, src, dst, source, a.mounts["system"], progress)
+		stop := progress.watch()
+		found, err := a.copySystemTree(ctx, src, dst, source, a.mounts["system"])
+		stop(err == nil)
 		if err != nil {
 			return err
 		}
@@ -347,7 +350,7 @@ func firmlinkPaths(root *os.Root) ([]string, error) {
 // copySystemTree copies SRC to DST: ordinary subtrees whole, with ditto, and only the declared, empty firmlink anchors
 // and the folders above them one by one, with their metadata but not what makes an anchor a firmlink. Set-ID modes are
 // put back after each ditto. It returns the source's set-ID files.
-func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTop, dstTop string, progress *copyProgress) ([]setID, error) {
+func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTop, dstTop string) ([]setID, error) {
 	anchors, err := firmlinkPaths(src)
 	if err != nil {
 		return nil, err
@@ -387,11 +390,7 @@ func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTo
 			if err := dst.Symlink(target, name); err != nil {
 				return err
 			}
-			if err := a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false); err != nil {
-				return err
-			}
-			progress.complete(rel)
-			return nil
+			return a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false)
 		case above:
 			if !info.IsDir() {
 				return errors.New("firmlink ancestor is not a directory: " + rel)
@@ -411,17 +410,9 @@ func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTo
 			// a folder's protections and times after everything in it
 			return a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false)
 		}
-		argv := []string{"ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, rel), filepath.Join(dstTop, rel)}
-		if progress != nil {
-			argv = slices.Insert(argv, 1, "-V")
-			err = a.cmd.lines(ctx, func(line string) { progress.line(line, rel) }, argv...)
-		} else {
-			err = a.cmd.run(ctx, argv...)
-		}
-		if err != nil {
+		if err := a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, rel), filepath.Join(dstTop, rel)); err != nil {
 			return err
 		}
-		progress.subtree(rel)
 		ids, err := restoreSetID(ctx, src, dst, rel)
 		found = append(found, ids...)
 		return err
@@ -445,21 +436,19 @@ func dirNames(root *os.Root, name string) ([]string, error) {
 
 // copyProgress counts the System copy in bytes: ditto's lines of finished files, and the kit's list of the source's files
 // with their sizes (hard links once). Without that list the copy has no total, and so no fraction.
+// copyProgress counts the System copy by the space its volume uses, against the bytes the kit's inventory lists: no
+// line per file from ditto, and nothing to look up for each one.
 type copyProgress struct {
-	rep       *work.Report
-	source    string
-	entries   map[string][2]int64 // name: hard link group, size
-	seen      map[string]bool
-	groups    map[int64]bool
-	ambiguous []string
-	done      int64
-	total     int64
+	rep         *work.Report
+	volume      string
+	base, total int64
 }
 
 var sha256Text = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// copyProgress reads the kit's inventory of the System image, when it has one, checked as golden-layout.py checks it.
-func (a *assembler) copyProgress(rep *work.Report, source string) (*copyProgress, error) {
+// copyProgress reads the kit's inventory of the System image, when it has one, checked as golden-layout.py checks it, for
+// a copy onto the volume mounted at VOLUME.
+func (a *assembler) copyProgress(rep *work.Report, volume string) (*copyProgress, error) {
 	c := a.config
 	if c.CopyInventory == "" {
 		return nil, nil
@@ -481,8 +470,9 @@ func (a *assembler) copyProgress(rep *work.Report, source string) (*copyProgress
 	if entries == nil {
 		return bad("missing copy inventory entries")
 	}
-	p := &copyProgress{rep: rep, source: source, entries: map[string][2]int64{}, seen: map[string]bool{}, groups: map[int64]bool{}}
+	p := &copyProgress{rep: rep, volume: volume}
 	sizes := map[int64]int64{}
+	files := 0
 	for _, name := range entries.keys {
 		pair, _ := entries.vals[name].([]any)
 		if name == "" || strings.HasPrefix(name, "/") || slices.ContainsFunc(strings.Split(name, "/"), func(s string) bool { return s == "" || s == "." || s == ".." }) {
@@ -502,74 +492,54 @@ func (a *assembler) copyProgress(rep *work.Report, source string) (*copyProgress
 			return bad("conflicting copy inventory hardlink")
 		}
 		sizes[n[0]] = n[1]
-		p.entries[name] = n
-		if strings.ContainsAny(name, "\n\r") || !utf8Clean(name) {
-			p.ambiguous = append(p.ambiguous, name)
-		}
+		files++
 	}
 	for _, size := range sizes {
 		p.total += size
 	}
-	files, _ := record.get("files").(json.Number)
+	listed, _ := record.get("files").(json.Number)
 	total, _ := record.get("bytes").(json.Number)
-	if files.String() != fmt.Sprint(len(p.entries)) || total.String() != fmt.Sprint(p.total) {
+	if listed.String() != fmt.Sprint(files) || total.String() != fmt.Sprint(p.total) {
 		return bad("copy inventory totals differ")
 	}
 	rep.Phase("copying", p.total)
 	return p, nil
 }
 
-func utf8Clean(s string) bool { return !strings.ContainsRune(s, '�') }
-
-// complete counts NAME once, and its bytes once for all its hard links.
-func (p *copyProgress) complete(name string) {
-	if p == nil {
-		return
+// used is what the volume holds now, in bytes.
+func (p *copyProgress) used() int64 {
+	var st unix.Statfs_t
+	if unix.Statfs(p.volume, &st) != nil {
+		return 0
 	}
-	entry, ok := p.entries[name]
-	if !ok || p.seen[name] {
-		return
-	}
-	p.seen[name] = true
-	if !p.groups[entry[0]] {
-		p.groups[entry[0]] = true
-		p.done += entry[1]
-		p.rep.Set(p.done, p.total)
-	}
+	return int64(st.Blocks-st.Bfree) * int64(st.Bsize)
 }
 
-var dittoDone = regexp.MustCompile(`^(?:([0-9]+) bytes for |cloned |linked )(.*)$`)
-
-// line reads one line of ditto -V copying REL. Only its lines of finished files count, and none below a name that could
-// forge one: such a subtree is counted when its whole copy has succeeded.
-func (p *copyProgress) line(text, rel string) {
-	m := dittoDone.FindStringSubmatch(text)
-	if m == nil || slices.ContainsFunc(p.ambiguous, func(n string) bool { return n == rel || strings.HasPrefix(n, rel+"/") }) {
-		return
-	}
-	name := m[2]
-	switch {
-	case strings.HasPrefix(name, "./"):
-		name = path.Join(rel, name[2:])
-	case name == filepath.Join(p.source, rel):
-		name = rel
-	default:
-		return
-	}
-	entry, ok := p.entries[name]
-	if !ok || (m[1] != "" && m[1] != fmt.Sprint(entry[1])) {
-		return
-	}
-	p.complete(name)
-}
-
-func (p *copyProgress) subtree(rel string) {
+// watch reports the copy once a second until the function it gives is called with whether the copy succeeded.
+func (p *copyProgress) watch() func(bool) {
 	if p == nil {
-		return
+		return func(bool) {}
 	}
-	for name := range p.entries {
-		if name == rel || strings.HasPrefix(name, rel+"/") {
-			p.complete(name)
+	p.base = p.used()
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				p.rep.Set(min(max(p.used()-p.base, 0), p.total-1), p.total)
+			}
+		}
+	}()
+	return func(ok bool) {
+		close(stop)
+		<-done
+		if ok {
+			p.rep.Set(p.total, p.total)
 		}
 	}
 }

@@ -211,19 +211,6 @@ type commands struct {
 	entries []*commandRow
 }
 
-// lines runs a tool and gives each line of its output to LINE as it comes.
-func (c *commands) lines(ctx context.Context, line func(string), argv ...string) error {
-	say := c.say
-	c.say = func(s string) {
-		line(s)
-		if say != nil {
-			say(s)
-		}
-	}
-	defer func() { c.say = say }()
-	return c.run(ctx, argv...)
-}
-
 func (c *commands) call(ctx context.Context, call Call) ([]byte, error) {
 	row := &commandRow{Command: call.Argv, Started: c.now().UTC().Format("2006-01-02T15:04:05.000000+00:00")}
 	var log io.WriteCloser

@@ -140,6 +140,20 @@ func (a *assembler) unmount(ctx context.Context, what string) error {
 	return a.cmd.run(ctx, "diskutil", "unmount", "force", what)
 }
 
+// unmountVolume unmounts KEY's volume (WHAT: its mount point or device) and forgets the mount. This program's own handle
+// on the volume goes first: an open folder makes diskutil refuse, "dissented by" this program.
+func (a *assembler) unmountVolume(ctx context.Context, key, what string) error {
+	if r := a.roots[key]; r != nil {
+		r.Close()
+		delete(a.roots, key)
+	}
+	if err := a.unmount(ctx, what); err != nil {
+		return err
+	}
+	a.unmounted(key)
+	return nil
+}
+
 // refreshMount mounts KEY where the assembler expects it: updatePreboot and bless may move or unmount this image's
 // Preboot volume. The device's real mount point decides, never the folder that was used before.
 func (a *assembler) refreshMount(ctx context.Context, key string) error {
@@ -155,7 +169,7 @@ func (a *assembler) refreshMount(ctx context.Context, key string) error {
 		return nil
 	}
 	if actual != "" {
-		if err := a.unmount(ctx, a.devices[key]); err != nil {
+		if err := a.unmountVolume(ctx, key, a.devices[key]); err != nil {
 			return err
 		}
 	}

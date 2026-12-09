@@ -727,10 +727,9 @@ func (a *assembler) snapshot(ctx context.Context, _ *work.Report) error {
 			return err
 		}
 	}
-	if err := a.unmount(ctx, a.mounts["preboot"]); err != nil {
+	if err := a.unmountVolume(ctx, "preboot", a.mounts["preboot"]); err != nil {
 		return err
 	}
-	a.unmounted("preboot")
 	if slices.Contains(a.finish, "snapshot") {
 		// the target's finish takes it, after the changes to the System it makes
 		a.cmd.say("the boot snapshot is left to the target's finish")

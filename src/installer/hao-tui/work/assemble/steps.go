@@ -193,10 +193,9 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	// post recipes get a read-only System
-	if err := a.unmount(ctx, a.mounts["system"]); err != nil {
+	if err := a.unmountVolume(ctx, "system", a.mounts["system"]); err != nil {
 		return err
 	}
-	a.unmounted("system")
 	if err := a.mountSystemReadonly(ctx); err != nil {
 		return err
 	}
