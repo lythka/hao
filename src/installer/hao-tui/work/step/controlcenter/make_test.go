@@ -145,6 +145,44 @@ func TestMakeRefusesAnotherOriginal(t *testing.T) {
 	}
 }
 
+func TestBuilderLayoutRefillsSlackFromBefore(t *testing.T) {
+	// Thin 64-bit Mach-O with one LC_CODE_SIGNATURE holding a 1-blob SuperBlob of 28 bytes and 36 bytes of slack.
+	dataoff, datasize := 32+16, 64
+	signed := make([]byte, dataoff+datasize)
+	copy(signed, []byte{0xcf, 0xfa, 0xed, 0xfe})
+	le.PutUint32(signed[16:], 1)
+	le.PutUint32(signed[20:], 16)
+	le.PutUint32(signed[32:], lcCodeSignature)
+	le.PutUint32(signed[36:], 16)
+	le.PutUint32(signed[40:], uint32(dataoff))
+	le.PutUint32(signed[44:], uint32(datasize))
+	blob := signed[dataoff:]
+	be.PutUint32(blob[0:], 0xfade0cc0)
+	be.PutUint32(blob[4:], 28)
+	be.PutUint32(blob[8:], 1)
+	be.PutUint32(blob[12:], 0)
+	be.PutUint32(blob[16:], 20)
+	be.PutUint32(blob[20:], 0xfade0c02)
+	be.PutUint32(blob[24:], 8)
+	for i := 28; i < datasize; i++ {
+		blob[i] = 0xee // overwritten slack
+	}
+	before := bytes.Repeat([]byte{0x5a}, dataoff+40) // ends 24 bytes before signed ends
+	out, err := builderLayout(signed, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out[:dataoff+28], signed[:dataoff+28]) {
+		t.Fatal("builderLayout modified bytes inside the SuperBlob")
+	}
+	if !bytes.Equal(out[dataoff+28:dataoff+40], bytes.Repeat([]byte{0x5a}, 12)) {
+		t.Fatal("builderLayout did not refill slack from before")
+	}
+	if !bytes.Equal(out[dataoff+40:], make([]byte, datasize-40)) {
+		t.Fatal("builderLayout did not zero slack past before's end")
+	}
+}
+
 type real struct {
 	original, embedded, info, seal []byte
 	contents, python               string

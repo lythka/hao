@@ -38,6 +38,7 @@ const (
 	infoSlot       = 1
 	resourcesSlot  = 3
 	codesignTool   = "/usr/bin/codesign"
+	builderReserve = 18000 // what the image builder's codesign keeps after the signature blobs (work/patch/make/sign.go)
 )
 
 var (
@@ -355,9 +356,63 @@ func bind(mo []byte, bound [][]byte) ([]byte, error) {
 	return out, nil
 }
 
-// codesign signs MO ad hoc as IDENTIFIER with the XML ENTITLEMENTS (as they are) and, if RUNTIME, the hardened runtime.
-// The result must verify on its own, before any special slot is bound. It starts /usr/bin/codesign: the signature's
-// bytes are those of Apple's signer, as when the Python starts it.
+// builderLayout refills what codesign reserved after a thin slice's signature blobs with the bytes BEFORE had there
+// (zeros past its end), matching the image builder VM's codesign layout so every host produces the same cdhash and
+// signature slack.
+func builderLayout(signed, before []byte) ([]byte, error) {
+	cmds, err := loadCommands(signed)
+	if err != nil {
+		return nil, err
+	}
+	var at []int
+	for _, c := range cmds {
+		if c.cmd == lcCodeSignature {
+			if c.size < 16 {
+				return nil, refuse("bad load command")
+			}
+			at = append(at, c.at)
+		}
+	}
+	if len(at) != 1 {
+		return nil, refuse("not one LC_CODE_SIGNATURE")
+	}
+	dataoff, datasize := uint64(le.Uint32(signed[at[0]+8:])), uint64(le.Uint32(signed[at[0]+12:]))
+	if dataoff+datasize > uint64(len(signed)) || datasize < 12 {
+		return nil, refuse("no SuperBlob")
+	}
+	blob := signed[dataoff : dataoff+datasize]
+	if be.Uint32(blob) != 0xfade0cc0 {
+		return nil, refuse("no SuperBlob")
+	}
+	count := uint64(be.Uint32(blob[8:]))
+	if 12+8*count > datasize {
+		return nil, refuse("no SuperBlob")
+	}
+	end := 12 + 8*count
+	for k := range count {
+		off := uint64(be.Uint32(blob[12+8*k+4:]))
+		if off+8 > datasize {
+			return nil, refuse("a signature blob runs past the signature")
+		}
+		size := uint64(be.Uint32(blob[off+4:]))
+		if size < 8 || off+size > datasize {
+			return nil, refuse("a signature blob runs past the signature")
+		}
+		end = max(end, off+size)
+	}
+	out := bytes.Clone(signed)
+	for i := dataoff + end; i < dataoff+datasize; i++ {
+		out[i] = 0
+		if i < uint64(len(before)) {
+			out[i] = before[i]
+		}
+	}
+	return out, nil
+}
+
+// codesign signs MO ad hoc as IDENTIFIER with the XML ENTITLEMENTS (as they are) and, if RUNTIME, the hardened runtime,
+// reserving builderReserve bytes with builderLayout so macOS 27 and Tahoe VMs produce the same bytes and cdhashes.
+// The result must verify on its own, before any special slot is bound.
 func codesign(ctx context.Context, mo []byte, identifier string, entitlements []byte, runtime bool, work, name string) ([]byte, error) {
 	path, ents := filepath.Join(work, name), filepath.Join(work, name+".entitlements")
 	if err := os.WriteFile(path, mo, 0600); err != nil {
@@ -366,7 +421,7 @@ func codesign(ctx context.Context, mo []byte, identifier string, entitlements []
 	if err := os.WriteFile(ents, entitlements, 0600); err != nil {
 		return nil, err
 	}
-	args := []string{"-f", "-s", "-", "-i", identifier, "--entitlements", ents}
+	args := []string{"-f", "-s", "-", "-i", identifier, "--entitlements", ents, "--signature-size", fmt.Sprint(builderReserve)}
 	if runtime {
 		args = append(args, "-o", "runtime")
 	}
@@ -386,13 +441,26 @@ func codesign(ctx context.Context, mo []byte, identifier string, entitlements []
 		}
 		return nil, refuse("codesign %s: %s", name, said)
 	}
+	signed, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	laid, err := builderLayout(signed, mo)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(laid, signed) {
+		if err := os.WriteFile(path, laid, 0600); err != nil {
+			return nil, err
+		}
+	}
 	if said, err := run("--verify", "--strict", path); err != nil {
 		if ctx.Err() != nil {
 			return nil, err
 		}
 		return nil, refuse("codesign --verify %s: %s", name, said)
 	}
-	return os.ReadFile(path)
+	return laid, nil
 }
 
 func sliceRecord(s *sig) []byte {
