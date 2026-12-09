@@ -81,9 +81,10 @@ func targetFor(c *Config) (Target, error) {
 
 // imageTarget is a new raw image file of SIZE bytes, attached without mounting.
 type imageTarget struct {
-	image string
-	size  int64
-	dev   string
+	image  string
+	size   int64
+	dev    string
+	darwin int // host Darwin major version; >= 26 releases with diskutil eject
 }
 
 var wholeDevice = regexp.MustCompile(`^/dev/disk[0-9]+$`)
@@ -140,7 +141,13 @@ func (i *imageTarget) adopt(ctx context.Context, t tools) error {
 }
 
 func (i *imageTarget) release(ctx context.Context, t tools) error {
-	if err := t.run(ctx, "hdiutil", "detach", i.dev); err != nil {
+	var err error
+	if i.darwin >= 26 {
+		err = t.run(ctx, "diskutil", "eject", i.dev)
+	} else {
+		err = t.run(ctx, "hdiutil", "detach", i.dev)
+	}
+	if err != nil {
 		return err
 	}
 	i.dev = ""

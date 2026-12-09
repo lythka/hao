@@ -35,6 +35,7 @@ type world struct {
 	systemCopied    bool
 	displacePreboot bool
 	esp             string
+	attachedRO      map[string]string // device -> mount point for diskutil image attach
 	snapshots       []any
 	sealed          any
 	groupAs         string // the group volgroup makes; empty: Data's UUID, as the real one
@@ -118,6 +119,25 @@ func (w *world) answer(c Call) ([]byte, error) {
 		return plistBytes(map[string]any{"system-entities": []any{map[string]any{"dev-entry": "/dev/disk70"}}}), nil
 	case has(a, "hdiutil", "attach", "-readonly"):
 		return nil, goldenSource(after(a, "-mountpoint"))
+	case has(a, "diskutil", "image", "attach"):
+		mp := after(a, "--mountPoint")
+		if err := goldenSource(mp); err != nil {
+			return nil, err
+		}
+		if w.attachedRO == nil {
+			w.attachedRO = map[string]string{}
+		}
+		w.attachedRO["/dev/disk80"] = mp
+		return []byte("/dev/disk80\n/dev/disk81\tEF57347C-0000-11AA-AA11-0030654\n/dev/disk81s1\t41504653-0000-11AA-AA11-0030654\t" + mp + "\n"), nil
+	case has(a, "diskutil", "eject"):
+		if mp, ok := w.attachedRO[last]; ok {
+			delete(w.attachedRO, last)
+			return nil, emptied(mp)
+		}
+		if !strings.HasPrefix(last, "/dev/") {
+			return nil, emptied(last)
+		}
+		return nil, nil
 	case has(a, "hdiutil", "info"):
 		devs := []any{}
 		for _, d := range []string{"/dev/disk70", "/dev/disk70s1", "/dev/disk70s2", "/dev/disk71"} {
@@ -184,6 +204,14 @@ func (w *world) answer(c Call) ([]byte, error) {
 				}
 			}
 			v.mount, v.files, v.writable = point, point, !readonly
+		} else if !readonly && strings.HasSuffix(device, "s1") {
+			// FSKit ESP mount on Darwin >= 26
+			if w.esp != "" && w.esp != point {
+				if err := copyTree(w.esp, point); err != nil {
+					return nil, err
+				}
+			}
+			w.esp = point
 		}
 	case has(a, "diskutil", "apfs", "listSnapshots", "-plist"):
 		return plistBytes(map[string]any{"Snapshots": w.snapshots}), nil
@@ -409,7 +437,7 @@ func worldBuild(t *testing.T, c *Config) (*Build, *world) {
 	testAltName(t)
 	w := newWorld(t, c)
 	b := &Build{Config: c, Runner: answering{w}, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup", Environ: fixtureEnviron, Source: "test", now: fixedClock(),
-		machine: "arm64", pause: func(context.Context, time.Duration) error { return nil },
+		machine: "arm64", darwin: 25, pause: func(context.Context, time.Duration) error { return nil },
 		enter: func(mount, _ string) (*os.Root, error) { return os.OpenRoot(mount) }}
 	return b, w
 }

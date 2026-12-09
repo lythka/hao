@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -83,6 +84,7 @@ type Build struct {
 	now     func() time.Time
 	pause   func(context.Context, time.Duration) error
 	machine string
+	darwin  int // host Darwin kernel major version (0 = detect from kern.osrelease)
 	enter   func(mount, device string) (*os.Root, error)
 	layers  map[string]layerFunc
 }
@@ -155,6 +157,9 @@ func (b *Build) defaults() {
 			b.machine = runtime.GOARCH
 		}
 	}
+	if b.darwin == 0 {
+		b.darwin = hostDarwinMajor()
+	}
 	if b.enter == nil {
 		b.enter = enterVolume
 	}
@@ -171,6 +176,28 @@ func sleep(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+// parseDarwinMajor returns the major version from a kern.osrelease string such as "27.2.0", or 0 if unparseable.
+func parseDarwinMajor(rel string) int {
+	head, _, _ := strings.Cut(strings.TrimSpace(rel), ".")
+	n, err := strconv.Atoi(head)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func hostDarwinMajor() int {
+	rel, err := unix.Sysctl("kern.osrelease")
+	if err != nil {
+		return 0
+	}
+	return parseDarwinMajor(rel)
+}
+
+// modernDiskutil reports whether the host runs macOS 27+ (Darwin 26+), where FAT mounts through FSKit (diskutil mount)
+// and read-only disk images attach/eject via diskutil image attach / diskutil eject instead of hdiutil.
+func (a *assembler) modernDiskutil() bool { return a.build.darwin >= 26 }
 
 // prepare checks everything that can be checked before anything is touched, and returns the run and the layer it starts at.
 func (b *Build) prepare() (*assembler, int, error) {
@@ -211,6 +238,9 @@ func (b *Build) prepare() (*assembler, int, error) {
 	target, err := targetFor(config)
 	if err != nil {
 		return nil, 0, err
+	}
+	if img, ok := target.(*imageTarget); ok {
+		img.darwin = b.darwin
 	}
 	a := &assembler{checkKit: check, build: b, config: config, target: target, work: config.Work, mounts: map[string]string{}, devices: map[string]string{},
 		uuids: map[string]string{}, roots: map[string]*os.Root{}, owners: map[string]*pyjson.Object{}, manifests: pyjson.New(), kept: map[string]bool{},

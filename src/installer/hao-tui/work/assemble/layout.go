@@ -289,18 +289,37 @@ func (a *assembler) system(ctx context.Context, rep *work.Report) error {
 }
 
 // attachReadOnly attaches IMAGE read only at the new folder MOUNT and enters it for USE. The image is let go afterwards,
-// also after a stop, and its folder goes only when it is.
+// also after a stop, and its folder goes only when it is. On macOS 27+ (Darwin 26+) it uses diskutil image attach and
+// diskutil eject; earlier releases keep hdiutil attach and detach.
 func (a *assembler) attachReadOnly(ctx context.Context, image, mount string, use func(*os.Root) error) (err error) {
 	if err := os.Mkdir(mount, 0o755); err != nil {
 		return err
 	}
-	if err := a.cmd.run(ctx, "hdiutil", "attach", "-readonly", "-nobrowse", "-owners", "on", "-mountpoint", mount, image); err != nil {
+	detachArgv := []string{"hdiutil", "detach", mount}
+	if a.modernDiskutil() {
+		out, aerr := a.cmd.call(ctx, Call{
+			Argv:    []string{"diskutil", "image", "attach", "--readOnly", "--nobrowse", "--mountOptions", "owners", "--mountPoint", mount, image},
+			Capture: true,
+		})
+		if aerr != nil {
+			_ = os.Remove(mount)
+			return aerr
+		}
+		target := attachedWholeDisk(out)
+		if target == "" {
+			target = mount
+		}
+		detachArgv = []string{"diskutil", "eject", target}
+	} else if err := a.cmd.run(ctx, "hdiutil", "attach", "-readonly", "-nobrowse", "-owners", "on", "-mountpoint", mount, image); err != nil {
+		_ = os.Remove(mount)
 		return err
 	}
 	defer func() {
-		_, derr := a.cmd.call(context.WithoutCancel(ctx), Call{Argv: []string{"hdiutil", "detach", mount}, Limit: unmountLimit})
+		_, derr := a.cmd.call(context.WithoutCancel(ctx), Call{Argv: detachArgv, Limit: unmountLimit})
 		if derr == nil {
-			derr = os.Remove(mount)
+			if rerr := os.Remove(mount); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				derr = rerr
+			}
 		}
 		if err == nil {
 			err = derr
@@ -312,6 +331,24 @@ func (a *assembler) attachReadOnly(ctx context.Context, image, mount string, use
 	}
 	defer root.Close()
 	return use(root)
+}
+
+// attachedWholeDisk extracts the first whole-disk device path (/dev/diskN) from diskutil image attach output.
+func attachedWholeDisk(out []byte) string {
+	for line := range strings.SplitSeq(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		tok := fields[0]
+		if !strings.HasPrefix(tok, "/dev/") && strings.HasPrefix(tok, "disk") {
+			tok = "/dev/" + tok
+		}
+		if wholeDevice.MatchString(tok) {
+			return tok
+		}
+	}
+	return ""
 }
 
 // firmlinkPaths are the firmlink anchors usr/share/firmlinks of ROOT declares, without their first slash, each checked:

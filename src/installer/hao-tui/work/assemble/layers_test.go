@@ -50,7 +50,7 @@ func loopBuild(t *testing.T) (*Build, *imageFake, *[]string) {
 	f := &imageFake{image: c.Image, listedAs: c.Image}
 	var ran []string
 	b := &Build{Config: c, Runner: f, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup", Environ: fixtureEnviron, Source: "test", now: fixedClock(),
-		layers: map[string]layerFunc{}}
+		darwin: 25, layers: map[string]layerFunc{}}
 	for _, l := range Layers {
 		b.layers[l.Name] = func(a *assembler, ctx context.Context, rep *work.Report) error {
 			ran = append(ran, l.Name)
@@ -200,7 +200,7 @@ func TestAnUnmountFailureKeepsTheImageAttachedAndFailsTheBuild(t *testing.T) {
 	if record.Str("status") != "failed" || record.Str("attached_device") != "/dev/disk70" || len(record.List("cleanup_errors")) != 1 {
 		t.Fatalf("status %q attached %v", record.Str("status"), record.Get("attached_device"))
 	}
-	if slices.ContainsFunc(joined(f.calls), func(c string) bool { return strings.HasPrefix(c, "hdiutil detach") }) {
+	if slices.ContainsFunc(joined(f.calls), func(c string) bool { return strings.HasPrefix(c, "hdiutil detach") || strings.HasPrefix(c, "diskutil eject") }) {
 		t.Fatal("the image was detached with a volume mounted")
 	}
 }

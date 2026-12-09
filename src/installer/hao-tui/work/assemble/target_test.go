@@ -285,6 +285,14 @@ func TestTheImageTargetMakesANewFileAndAttachesIt(t *testing.T) {
 	if got := joined(f.calls)[2]; got != "hdiutil detach /dev/disk70" || target.attached() != "" {
 		t.Fatalf("release: %q", got)
 	}
+	// Darwin 26+ releases with diskutil eject
+	f27 := &imageFake{image: image, listedAs: image}
+	t27 := &imageTarget{image: image, size: 32768, darwin: 27}
+	must(t, t27.adopt(context.Background(), toolsFor(f27)))
+	must(t, t27.release(context.Background(), toolsFor(f27)))
+	if got := joined(f27.calls)[2]; got != "diskutil eject /dev/disk70" || t27.attached() != "" {
+		t.Fatalf("Darwin 27 release: %q", got)
+	}
 }
 
 func TestAnExistingImageIsNotOverwrittenOrAttached(t *testing.T) {
