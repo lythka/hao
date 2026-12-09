@@ -1,6 +1,7 @@
 #include "hao_worker.h"
 #include "intake.h"
 #include "sidecars/write.h"
+#include "metadata/swift_rows.h"
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -98,6 +99,7 @@ int main() {
   std::string capture, captureSha;
   fs::path family;
   bool verify = operation == "verify";
+  bool swift = operation == "swift-conformance-rows";
   bool copy = operation == "write-family";
   bool map = operation == "render-map";
   bool atlas = operation == "render-atlas";
@@ -110,9 +112,9 @@ int main() {
   } else if (verify || copy) {
     phase.id = copy ? "write-family" : "verify";
     family = hao_req_string("family");
-  } else if (audit) {
-    phase.id = "prepare";
-    phase.unit = "files";
+  } else if (audit || swift) {
+    phase.id = swift ? "swift-conformance" : "prepare";
+    phase.unit = swift ? "rows" : "files";
     capture = hao_req_string("capture");
     captureSha = hao_req_string("capture-sha256");
   } else if (operation == "read-cache") {
@@ -154,6 +156,8 @@ int main() {
       documents = renderMap(model);
     else if (verify)
       documents = inspectFamily(family);
+    else if (swift)
+      documents = swiftRows(capture, captureSha);
     else if (audit)
       documents = auditSources(capture, captureSha);
     else

@@ -7,6 +7,7 @@ from collections import Counter
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -56,15 +57,21 @@ def writer(directory):
 
 def emit(binary, directory, kind, rows, read_name):
     directory = Path(directory)
-    rows, names = canonical_rows(kind, rows, read_name)
-    data = bytearray(struct.pack('<III', 0x31435753, KINDS.index(kind), len(rows)))
-    for a, b, raw in rows:
-        data += struct.pack('<QQQ', a, b, raw)
-        if kind == 'foreign':
-            data += names[a]
     source, destination = directory/(kind+'.input'), directory/(kind+'.bin')
     require(not source.exists() and not destination.exists(), 'conformance output must be fresh')
-    source.write_bytes(data)
+    worker = os.environ.get('HAO_NATIVE_SWIFT_ROWS')
+    if worker:
+        from .native_swift_rows import canonical_input
+        require(kind in KINDS, 'unknown conformance table kind')
+        rows = canonical_input(worker, KINDS.index(kind), rows, read_name, source)
+    else:
+        rows, names = canonical_rows(kind, rows, read_name)
+        data = bytearray(struct.pack('<III', 0x31435753, KINDS.index(kind), len(rows)))
+        for a, b, raw in rows:
+            data += struct.pack('<QQQ', a, b, raw)
+            if kind == 'foreign':
+                data += names[a]
+        source.write_bytes(data)
     result = subprocess.run([str(binary), str(source), str(destination)], capture_output=True, text=True, timeout=300)
     require(result.returncode == 0, 'Apple conformance writer refused: ' + result.stderr)
     blob = destination.read_bytes()
