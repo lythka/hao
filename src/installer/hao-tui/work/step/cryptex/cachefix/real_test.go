@@ -79,7 +79,7 @@ func TestRealFamily(t *testing.T) {
 		{"trackpad", func() (*Plan, error) { return x.Trackpad(locators) }},
 		{"endpoint", func() (*Plan, error) { return x.EndpointSecurity(locators) }},
 		{"routine", func() (*Plan, error) { return x.CoreRoutine(locators) }},
-		{"matrix", nil}, {"audio", nil},
+		{"matrix", x.MPSMatrix}, {"audio", x.AudioNoConsole},
 		{"gates", func() (*Plan, error) { return x.ModelGates(gates, target) }},
 		{"swift", func() (*Plan, error) { return PlanSwift(dir, os.Getenv("HAO_CACHEFIX_ARM64E")) }},
 		{"carrier", nil},
@@ -95,7 +95,7 @@ func TestRealFamily(t *testing.T) {
 				theirs.Add(name, Edit{int64(e[0].(float64)), before, after, e[3].(string)})
 			}
 		}
-		if p.plan == nil { // a planner that stays the recipe's program: its plan is taken as it is
+		if p.plan == nil { // the carrier is planned in package identity: its plan is taken as it is
 			merged.Merge(theirs)
 			continue
 		}
