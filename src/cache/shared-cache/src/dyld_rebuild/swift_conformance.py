@@ -7,7 +7,6 @@ from collections import Counter
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import struct
 import subprocess
@@ -55,11 +54,10 @@ def writer(directory):
     return compile_adapter(directory, 'swift-conformance-writer', [ROOT/'tools/swift-conformance-writer.cpp'])
 
 
-def emit(binary, directory, kind, rows, read_name):
+def emit(binary, directory, kind, rows, read_name, *, worker=None):
     directory = Path(directory)
     source, destination = directory/(kind+'.input'), directory/(kind+'.bin')
     require(not source.exists() and not destination.exists(), 'conformance output must be fresh')
-    worker = os.environ.get('HAO_NATIVE_SWIFT_ROWS')
     if worker:
         from .native_swift_rows import canonical_input, canonical_words
         require(kind in KINDS, 'unknown conformance table kind')
@@ -187,7 +185,7 @@ def collect(family):
     return rows, dict(stats)
 
 
-def regenerate(manifest, output, binary=None):
+def regenerate(manifest, output, binary=None, *, worker=None):
     """Fresh, signed family stage before loader generation; refuse table growth.
 
     Existing table extents are the reservations. This preserves every VM address
@@ -221,7 +219,7 @@ def regenerate(manifest, output, binary=None):
         for kind in KINDS:
             old = read_table(family.read, base+roots[kind], kind)
             extents.append((old.address, old.address+len(old.data)))
-            blob, stats = emit(binary, tables, kind, rows[kind], lambda a,n: family.read(base+a,n))
+            blob, stats = emit(binary, tables, kind, rows[kind], lambda a,n: family.read(base+a,n), worker=worker)
             require(len(blob) <= len(old.data), 'regenerated '+kind+' table exceeds original reservation')
             replacement = blob + bytes(len(old.data)-len(blob))
             file, at = family.locate(old.address, len(old.data))

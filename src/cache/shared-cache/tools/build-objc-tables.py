@@ -335,7 +335,7 @@ def main():
         if mode!='oracle':
             p.add_argument('--subcache-count',type=int,required=True);p.add_argument('--candidate',type=Path,required=True);p.add_argument('--metadata-plan',type=Path,required=True)
             p.add_argument('--allocation',type=Path,required=True)
-        if mode in ('tables','headers','bootstrap'):p.add_argument('--objc-worker',type=Path)
+        if mode in ('tables','headers','bootstrap'):p.add_argument('--worker',dest='objc_worker',type=Path)
         if mode=='headers':
             p.add_argument('--pbl-addresses',type=Path,required=True);p.add_argument('--cached-pbl',type=Path,required=True)
     args=ap.parse_args()

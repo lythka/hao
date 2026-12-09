@@ -127,6 +127,7 @@ def _invoke(worker, out, request, expected):
             require(record['sha256'] == row['sha256'] and record['size'] == row['size'],
                     'native cache worker output differs: ' + name)
             pins[name] = record
+        print('native operation ' + request.get('operation', 'read-cache'), flush=True)
         return pins
     except BaseException:
         shutil.rmtree(out)

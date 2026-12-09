@@ -279,16 +279,8 @@ def audit_views(inventory, system, os_root, repo=REPO):
     return len(inventory['files'])
 
 
-def candidate_spec(spec, family, *, worker=None):
+def candidate_spec(spec, family):
     """SPEC with the UUID and file hashes of FAMILY (a family no spec pins yet), checked like a pinned one."""
-    if worker is not None:
-        # The opt-in host build runs in a checkout containing the producer.
-        sys.path.insert(0, str(REPO / 'src/cache/shared-cache/src'))
-        try:
-            from dyld_rebuild.native_final import inventory
-        finally:
-            sys.path.pop(0)
-        return configuration({'cache_rebuild': dict(spec, **inventory(worker, family))})
     files = {p.name: sha256(p) for p in sorted(Path(family).glob(BASE + '*'))}
     out = dict(spec, cache_uuid=identity(Path(family) / BASE), files=files)
     verify_family(Path(family), configuration({'cache_rebuild': out}))
@@ -302,7 +294,7 @@ def checkout_identity(repo=REPO):
 
 
 def host_build(views, workspace, console, *, build_name='26B131', repo=REPO, builder=None, catalog=None, new='stop',
-               development=False, verify_worker=None):
+               development=False):
     """The family of this checkout's spec on a build Mac (no builder VM): VIEWS (system, os, app, data: the image's
     volumes before the fold) audited against the source inventory, the pinned builder and catalog rows (or BUILDER
     and CATALOG, a candidate bundle not pinned yet), the guest catalog rows. A family the spec pins must come out
@@ -335,7 +327,7 @@ def host_build(views, workspace, console, *, build_name='26B131', repo=REPO, bui
                    guest_catalogs=[rows[r] for r in guest_roles(spec)], verify=False, development=development)
     shutil.rmtree(workspace / 'build', ignore_errors=True)
     (workspace / 'catalog.bin').unlink(missing_ok=True)
-    made = candidate_spec(spec, family, worker=verify_worker)
+    made = candidate_spec(spec, family)
     pinned = made['cache_uuid'] == str(uuid.UUID(spec['cache_uuid'])) and made['files'] == spec['files']
     state = 'verified' if pinned else 'new'
     # the spec that pins this family (the pinned one when it is that family), in the spec file's own format
@@ -389,8 +381,7 @@ def host_command(args, console):
     if not args.work or str(args.work).startswith('/private/var/db/hao'):
         raise Stopped('give --work: a new folder of yours for the build (the default is the installed Mac\'s)', code=2)
     work = Path(args.work)
-    record = host_build(args.views, work, console, build_name=args.build, new='pin' if args.pin else 'stop',
-                        verify_worker=getattr(args, 'verify_worker', None))
+    record = host_build(args.views, work, console, build_name=args.build, new='pin' if args.pin else 'stop')
     console.item('Family %s: %s (%d files)' % (record['cache_uuid'].upper(), record['state'], len(record['files'])))
     keep(record, work, console, seed=args.seed, pack=args.pack, build_name=args.build)
     console.item('Record: ' + str(work / 'result.json'))

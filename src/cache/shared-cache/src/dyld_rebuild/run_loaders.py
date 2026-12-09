@@ -272,11 +272,10 @@ def retirement_records(original, original_keys, views):
     return rows
 
 
-def collect_program_inputs(source_manifest, candidate_manifest, views, output):
+def collect_program_inputs(source_manifest, candidate_manifest, views, output, *, worker=None):
     out=Path(output).resolve();require(not out.exists(),'program intake output must be fresh')
     original,original_pins=open_family(source_manifest)
     try:
-        worker = os.environ.get('HAO_NATIVE_PROGRAM_INVENTORY')
         if worker:
             from .native_program_inventory import original_inventory as native_inventory, program_dependencies
             required,keys=native_inventory(worker, original)

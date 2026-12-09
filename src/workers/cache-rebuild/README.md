@@ -13,7 +13,37 @@ cmake --build "$BUILD" --parallel 3
 ctest --test-dir "$BUILD" --output-on-failure
 ```
 
-Use `DYLD_SOURCE` and `HAO_WORKER_DIR` as CMake path overrides if the two sources live in other checkouts. Launch a mixed producer build by adding `--read-cache-worker "$BUILD/cache-rebuild"` to the normal `src/cache/shared-cache/make` command.
+Use `DYLD_SOURCE` and `HAO_WORKER_DIR` as CMake path overrides if the two sources live in other checkouts. Launch a mixed producer build by adding `--worker "$BUILD/cache-rebuild" --native-phases read-cache` to the normal `src/cache/shared-cache/make` command.
+
+## Choosing native phases
+
+The producer accepts one executable with `--worker PATH` and a comma-separated
+`--native-phases` list. With neither option it runs the Python producer. Only selected phases use
+native code at their supported seams. The opt-in belongs to the current
+producer. The release wrapper still starts its pinned builder bundle.
+
+For a development proof with the release helper inputs, extract the pinned
+builder in a private work directory. Place the current checkout's `make`,
+`src/dyld_rebuild/*.py` and `tools/build-objc-tables.py` into the corresponding
+`src/cache/shared-cache` paths of that private copy. Keep the bundle's
+`inputs/` and `pipeline/inputs/common/` together so the producer can verify
+each helper against the bundled digest. Pass the two switches to that copy of
+`make` with its ordinary producer options.
+
+| Selection | Native work |
+|---|---|
+| read-cache, prepare | Intake manifests and source-page/slide audit |
+| metadata, package | Canonical name pools and checked global metadata recipe |
+| tables, bootstrap, headers | Image ordering, lookup-table verification, bootstrap and final header emission |
+| swift-conformance | Canonical conformance rows for the Apple writer |
+| program-inputs, loader-serializer | Original program inventory, dependency closure inputs and serializer inputs |
+| sidecars, write-family | Atlas and map serialization, member copies and recipe preservation |
+| verify | Finished family UUID and member hashes |
+
+The work directory records the selected phases and worker and producer digests
+in `native-selection.json`. The producer prints `native operation OPERATION` after checking each response
+and every returned file. Direct producer runs save the finished inventory under
+the work directory as `verified-family.json` when `verify` is selected.
 
 ## Request and result
 
@@ -30,7 +60,7 @@ The phase reports bytes read for hashes. It uses two readers by default and acce
 
 ## Read-only preparation audit
 
-`--source-audit-worker PATH` verifies the original x86_64 cache members during preparation.
+Selecting `prepare` verifies the original x86_64 cache members during preparation.
 The worker reads the pinned capture manifest, verifies each file and CodeDirectory page, and
 counts the members of each supported slide chain. It publishes `source-audit.json`.
 The default producer continues to use its Python audit.
@@ -41,8 +71,7 @@ The default producer continues to use its Python audit.
 
 ## Objective-C metadata
 
-Pass `--objc-worker PATH` to use native canonical name-pool generation during
-`metadata` and native recipe assembly during `package`. The name-pool operation
+Select `metadata` for native canonical name-pool generation and `package` for native recipe assembly. The name-pool operation
 takes the allocation, missing names, and distinct method type strings. It
 returns the three binary pools, their name-to-address maps, and method offsets.
 The package operation takes the tables, headers, and name-pool directories plus
@@ -51,7 +80,7 @@ image ordering, and overlaps before publishing the global Objective-C recipe.
 The recipe records the worker executable's digest as its source identity.
 
 
-With the same option, `tables` compares each emitted Apple lookup-table bucket
+Selecting `tables` compares each emitted Apple lookup-table bucket
 with the logical OTW1 writer input. It checks the canonical name address,
 check byte, ordered class/protocol owner records, duplicate ranges, and unused
 buckets. The Apple perfect-hash writer also performs lookups. The `bootstrap`
