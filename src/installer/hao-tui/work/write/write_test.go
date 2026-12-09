@@ -553,9 +553,10 @@ func TestTheReleaseGoesOnWithItsSignatureAndSums(t *testing.T) {
 	f.write("rel/release.json.sig", "sig")
 	f.write("rel/SHA256SUMS", "sums")
 	k.Startup = f.write("installer-boot.tar", "tar")
+	k.App = f.write("bin/hao-app", "macho-universal")
 	k.Tools = map[string]string{"ssdinstall": f.write("tools/ssdinstall", "elf")}
 	top := f.written(f.bootOf(), k)
-	for name, want := range map[string]string{"release.json": "{}", "release.json.sig": "sig", "SHA256SUMS": "sums", "installer-boot.tar": "tar", "ssdtools/ssdinstall": "elf"} {
+	for name, want := range map[string]string{"release.json": "{}", "release.json.sig": "sig", "SHA256SUMS": "sums", "installer-boot.tar": "tar", "hao-app": "macho-universal", "ssdtools/ssdinstall": "elf"} {
 		if got := f.read(filepath.Join(top, name)); got != want {
 			t.Errorf("%s has %q", name, got)
 		}
@@ -564,8 +565,10 @@ func TestTheReleaseGoesOnWithItsSignatureAndSums(t *testing.T) {
 	if m["release_sha256"] != work.SHA256([]byte("{}")) || stickJSON(f, top)["release_sha256"] != work.SHA256([]byte("{}")) {
 		t.Error("the release's sha256 is not recorded")
 	}
-	if i := get[fs.FileInfo](t)(os.Stat(top + "/ssdtools/ssdinstall")); i.Mode().Perm() != 0o755 {
-		t.Errorf("ssdinstall has mode %v", i.Mode())
+	for _, exe := range []string{"/hao-app", "/ssdtools/ssdinstall"} {
+		if i := get[fs.FileInfo](t)(os.Stat(top + exe)); i.Mode().Perm() != 0o755 {
+			t.Errorf("%s has mode %v", exe, i.Mode())
+		}
 	}
 }
 
@@ -576,8 +579,11 @@ func TestLaunchers(t *testing.T) {
 		if !strings.Contains(l[name], want) || !strings.Contains(l[name], "export HAO_STICK=$D\n") {
 			t.Errorf("%s:\n%s", name, l[name])
 		}
-		if strings.Index(l[name], "PY=$M") > strings.Index(l[name], `"$PY/bin/python3.12"`) {
-			t.Errorf("%s does not run Python from memory", name)
+		if strings.Index(l[name], "BIN=$M/hao-app") < 0 || strings.Index(l[name], "BIN=$M/hao-app") > strings.LastIndex(l[name], `"$BIN" `) {
+			t.Errorf("%s does not run hao-app from memory", name)
+		}
+		if strings.Contains(l[name], "python") {
+			t.Errorf("%s must not invoke python:\n%s", name, l[name])
 		}
 	}
 	all := launchers(Record{Assembly: "it's a", Unproven: []string{"x"}, BuildOnDrive: true})["install"]

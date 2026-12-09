@@ -53,6 +53,7 @@ type Kit struct {
 	Staged  string            // the installation files golden-run --stage-kit put together (its share folder, with kit.json)
 	Rows    []Row             // the rows whose files are on the drive already; Staged has links to them
 	Hao     string            // this hao's folder: a release's, or a checkout
+	App     string            // the universal Go hao-app binary copied to HAO/hao-app for install and report
 	Release string            // the verified release.json, its .sig and SHA256SUMS beside it; empty in a checkout
 	Startup string            // installer-boot.tar, kept for writing the startup files again
 	Tools   map[string]string // the disk writer, name → file, for a drive that builds macOS on itself
@@ -107,6 +108,11 @@ func (d *Drive) writeKit(ctx context.Context, rep *work.Report, k Kit) error {
 	rec := k.Record
 	if filepath.IsAbs(rec.Assembly) { // composed outside hao: carried with it. A path of this Mac never reaches the drive.
 		if rec.Assembly, err = d.carryComposed(ctx, rec.Assembly); err != nil {
+			return err
+		}
+	}
+	if k.App != "" {
+		if _, err := v.copyPath(ctx, nil, k.App, "hao-app", 0o755); err != nil {
 			return err
 		}
 	}
@@ -321,23 +327,22 @@ func (d *Drive) carryComposed(ctx context.Context, assembly string) (string, err
 	return path.Join(to, "assemblies", filepath.Base(assembly)), nil
 }
 
-// launcher is stick.py's, byte for byte.
+// launcher runs HAO's universal Go binary directly with no Python.
 const launcher = `#!/bin/sh
-# WHAT, from the stick: hao CMD with the kit's own CPython (the Recovery has no Python).
+# WHAT, from the stick: hao-app CMD (universal Go binary, no Python).
 D=$(cd "$(dirname "$0")" && pwd)
 export HAO_STICK=$D
-case $(uname -m) in x86_64) PY=$D/kit/py-x86_64 ;; *) PY=$D/kit/py ;; esac
-# Run that CPython from memory (64 MB): the install first reads the whole drive to check it, and a page of a running
+BIN=$D/hao-app
+# Run the binary from memory: the install first reads the whole drive to check it, and a page of a running
 # program read back from a USB drive under that load can fail (SIGBUS). Where /private/var/tmp is not writable, as is.
 M=
 case " $* " in *" --quiet "*|*" --log json "*) ;; *) printf 'Starting hao CMD...\n' ;; esac
 if [ -w /private/var/tmp ]; then
-    M=$(mktemp -d /private/var/tmp/hao-py.XXXXXXXX) || exit 1
+    M=$(mktemp -d /private/var/tmp/hao-bin.XXXXXXXX) || exit 1
     trap 'rm -rf "$M"' EXIT
-    if ditto "$PY" "$M" 2>/dev/null; then PY=$M; fi
+    if cp "$BIN" "$M/hao-app" 2>/dev/null && chmod 755 "$M/hao-app" 2>/dev/null; then BIN=$M/hao-app; fi
 fi
-export PYTHONDONTWRITEBYTECODE=1
-"$PY/bin/python3.12" -I -B "$D/hao/tools/hao/hao" CMD ARGS"$@"
+"$BIN" CMD ARGS"$@"
 exit $?
 `
 

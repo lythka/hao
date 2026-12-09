@@ -15,7 +15,10 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/tui"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/bundle"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/installer"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/report"
 )
 
 // latest answers with the newest release's address. It is the one thing the app asks a server about besides the downloads.
@@ -23,7 +26,7 @@ const latest = "https://github.com/lythka/hao-patcher/releases/latest"
 
 const installLine = "curl -fsSL " + latest + "/download/hao | sh"
 
-// tools are the app's other panes: images, NetBoot and the release. What they do is hao's Python command, out of sight.
+// tools are the app's other panes: images (Go assembler + bundle), report (Go), NetBoot and release verify.
 type tools struct {
 	*maker
 	home  string
@@ -40,8 +43,11 @@ func one(title, name, doing, leaves string, done tui.Result, fn func(context.Con
 	return tui.Task{Plan: plan, Leaves: func(*work.Board) string { return leaves }, Done: done, Work: func(r *work.Run) error { return r.Step("one", fn) }}
 }
 
-// command runs hao's own command as a step.
+// command runs hao's Python command for paths that still use it (release verify).
 func (t *tools) command(ctx context.Context, rep *work.Report, what string, args ...string) error {
+	if t.hao.Python == "" {
+		return &work.Stop{What: what, Why: "Python is not installed beside " + t.hao.Top, Left: "nothing was changed"}
+	}
 	argv := append([]string{t.hao.Python, "-I", "-B", filepath.Join(t.hao.Top, "tools", "hao", "hao")}, args...)
 	err := program.Run(ctx, rep, program.Command{Argv: append(argv, "--log", "json"), Dir: t.home, Events: true})
 	var f *program.Failed
@@ -85,21 +91,43 @@ func (t *tools) Suggest(have []engine.Image, mac engine.Choice) string {
 }
 
 func (t *tools) Build(name string, mac engine.Choice) tui.Task {
-	args := []string{"build-image", "--name", name}
-	switch mac.Kind {
-	case "generic":
-		args = append(args, "--profile", mac.Model)
-	case "model":
-		args = append(args, "--model", mac.Model)
+	o, err := t.hao.Order(context.Background(), mac)
+	if err != nil {
+		return one("Building "+name, name, "", "Nothing was changed.", tui.Result{}, func(context.Context, *work.Report) error {
+			return err
+		})
 	}
-	return t.typed("Building "+name, "building an image", args...)
+	outDir := filepath.Join(t.home, "hao-images", name)
+	plan := o.ImagePlan(name, false)
+	done := tui.Result{
+		Title: "The image is built",
+		Facts: []engine.Row{
+			{Label: "Image", Value: name},
+			{Label: "Folder", Value: engine.Tilde(outDir)},
+		},
+		Next: []string{"Serve it with NetBoot, or copy it to a drive."},
+	}
+	return tui.Task{
+		Plan:   plan,
+		Leaves: func(*work.Board) string { return "Nothing on any disk was changed." },
+		Done:   done,
+		Work: func(r *work.Run) error {
+			if err := o.BuildImage(installer.ImageOptions{Name: name, OutDir: outDir})(r); err != nil {
+				return err
+			}
+			x := engine.LoadImageIndex(t.index)
+			now := time.Now()
+			x.Put(engine.ImageRec{Path: outDir, Name: name, Model: o.Model(), Verified: &engine.Verdict{At: now, OK: true}})
+			_ = x.Save(t.index)
+			return nil
+		},
+	}
 }
 
 func (t *tools) Verify(im engine.Image) tui.Task {
 	return one("Verifying "+im.Name, im.Name, "reading it and checking every part", "The image stays as it is.", tui.Result{Title: "Every part of the image is right"},
 		func(ctx context.Context, rep *work.Report) error {
-			tool := filepath.Join(t.hao.Top, "tools", "bin", "ssdimg")
-			err := program.Run(ctx, rep, program.Command{Argv: []string{t.hao.Python, "-I", "-B", tool, "bundle-check", im.Path}})
+			err := bundle.Check(ctx, rep, im.Path)
 			if ctx.Err() != nil {
 				return context.Cause(ctx)
 			}
@@ -222,8 +250,12 @@ func (t release) Report() tui.Task {
 	file := filepath.Join(t.home, "hao-report-"+time.Now().Format("20060102-150405")+".txt")
 	return one("Making a report", "Report", "collecting what went wrong, without names and serial numbers", "No report is written.",
 		tui.Result{Title: "The report is written", Facts: []engine.Row{{Label: "File", Value: engine.Tilde(file)}}, Next: []string{"Attach it to an issue on GitHub."}},
-		func(ctx context.Context, rep *work.Report) error {
-			return t.command(ctx, rep, "the report could not be made", "report", "--output", file)
+		func(ctx context.Context, _ *work.Report) error {
+			text := report.Collect(ctx, report.Options{Top: t.hao.Top, Host: t.hao.Host})
+			if _, err := report.Write(file, text, false); err != nil {
+				return &work.Stop{What: "the report could not be made", Why: err.Error(), Left: "no report is written", Err: err}
+			}
+			return nil
 		})
 }
 

@@ -33,12 +33,26 @@ var nativeHooks = map[string]func(a *assembler, ctx context.Context, rep *work.R
 	"golden-gate-native-identities":     (*assembler).listNativeIdentities,
 }
 
+func hookDir(it item) string {
+	if it.folder != "" {
+		return it.folder
+	}
+	return filepath.Dir(it.script)
+}
+
+func hookPath(h Hook) string {
+	if h.Folder != "" {
+		return h.Folder
+	}
+	return filepath.Dir(h.Script)
+}
+
 // embedRuntime is the step of the three hao-runtime recipes (hao-runtime's embed_step.py): each arm64-only program of the
 // System that the payload lists gets its x86_64 launcher slice in place, the whole System is checked for launchers that
 // are bound to nothing, and usr/lib/hao/install.json, the AOT caches' folder and private/var/db/hao are written. The
 // payload is the recipe's row beside its script (inputs/hao_runtime, inputs/hao_runtime_fold, ...).
 func (a *assembler) embedRuntime(ctx context.Context, rep *work.Report, it item) error {
-	payload := filepath.Join(filepath.Dir(it.script), "inputs", strings.ReplaceAll(it.recipe, "-", "_"))
+	payload := filepath.Join(hookDir(it), "inputs", strings.ReplaceAll(it.recipe, "-", "_"))
 	done, err := hrt.Embed(ctx, rep, a.mounts["system"], payload)
 	if done.Line != "" {
 		a.cmd.say(done.Line)
@@ -96,7 +110,7 @@ func (a *assembler) listNativeIdentities(ctx context.Context, rep *work.Report, 
 // withPristine attaches the build's pristine System, the filesystem.dmg of the row golden_gate_userspace beside the
 // recipe's script, read only as the recipes' own scripts did, for USE; it is let go afterwards, also after a stop.
 func (a *assembler) withPristine(ctx context.Context, it item, use func(*os.Root) error) error {
-	return a.attachReadOnly(ctx, filepath.Join(filepath.Dir(it.script), "inputs/golden_gate_userspace/filesystem.dmg"),
+	return a.attachReadOnly(ctx, filepath.Join(hookDir(it), "inputs/golden_gate_userspace/filesystem.dmg"),
 		filepath.Join(a.work, it.recipe+"-pristine"), use)
 }
 
@@ -121,6 +135,29 @@ var nativePosts = map[string]func(a *assembler, ctx context.Context, rep *work.R
 		}
 		return a.changeConfig(ctx, func(sys, esp *os.Root) error { return opencore.EarlyKexts(sys, esp, roots) })
 	},
+	"opencore-generic": func(a *assembler, ctx context.Context, _ *work.Report, it item, _ map[string]string) error {
+		ref, err := os.OpenRoot(filepath.Join(it.folder, "inputs/qemu_reference_efi"))
+		if err != nil {
+			return err
+		}
+		defer ref.Close()
+		return a.changeConfig(ctx, func(_, esp *os.Root) error {
+			line, err := opencore.Generic(esp, ref, filepath.Join(it.folder, "inputs/oclp_source"))
+			if line != "" {
+				a.cmd.say(line)
+			}
+			return err
+		})
+	},
+	"opencore-user": func(a *assembler, ctx context.Context, _ *work.Report, _ item, _ map[string]string) error {
+		return a.changeConfig(ctx, func(_, esp *os.Root) error {
+			line, err := opencore.MergeBack(esp)
+			if line != "" {
+				a.cmd.say(line)
+			}
+			return err
+		})
+	},
 	"golden-gate-live-text-service": func(a *assembler, ctx context.Context, _ *work.Report, _ item, _ map[string]string) error {
 		return a.changeConfig(ctx, opencore.LiveText)
 	},
@@ -140,7 +177,7 @@ func (a *assembler) linkCollections(ctx context.Context, _ *work.Report, it item
 	if err != nil {
 		return err
 	}
-	h, err := os.OpenRoot(filepath.Dir(it.script))
+	h, err := os.OpenRoot(hookDir(it))
 	if err != nil {
 		return err
 	}
@@ -244,9 +281,9 @@ func (a *assembler) cryptexStep(ctx context.Context, it item) (*cryptex.Step, er
 	for _, h := range a.config.Hooks {
 		switch h.Name {
 		case "golden-gate-userspace":
-			step.Recipe = filepath.Dir(h.Script)
+			step.Recipe = hookPath(h)
 		case cacheRecipe:
-			step.Cache = filepath.Dir(h.Script)
+			step.Cache = hookPath(h)
 		}
 	}
 	return step, nil

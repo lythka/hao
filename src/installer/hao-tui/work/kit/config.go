@@ -28,21 +28,15 @@ func (m *maker) configuration() error {
 	hooks, posts := []any{}, []any{}
 	for i, s := range m.plan.Steps {
 		dir := stepDir(s.Stage, s.Name, i)
-		script := func(name string) any {
-			if exists(m.at(dir, name)) {
-				return local + "/" + dir + "/" + name
-			}
-			return nil
-		}
 		if s.Stage == "oclp-hook" {
-			hooks = append(hooks, obj("name", s.Name, "kc_hook", script("kc-hook.sh")))
+			hooks = append(hooks, obj("name", s.Name, "kc_hook", nil, "folder", local+"/"+dir))
 		} else {
-			posts = append(posts, obj("name", s.Name, "script", script("apply.sh"), "folder", local+"/"+dir))
+			posts = append(posts, obj("name", s.Name, "script", nil, "folder", local+"/"+dir))
 		}
 	}
 	var hardware any
 	if m.a.Inputs["hardware"] != "" {
-		hardware = obj("tool", local+"/source/hardware/apply", "artifact", kit+"/assembly-inputs/hardware")
+		hardware = obj("artifact", kit+"/assembly-inputs/hardware")
 	}
 	// This is also the order in which the assembler installs the donors.
 	donors := pyjson.New()
@@ -55,28 +49,26 @@ func (m *maker) configuration() error {
 		"work", local+"/work",
 		"size_bytes", m.a.Size,
 		"name", m.a.Name,
-		"python", local+"/py/bin/python3.12",
-		"layout_helper", local+"/source/golden-layout.py",
-		"pristine_script", local+"/source/golden-pristine.sh",
 		"payload", kit+"/hooks/02-golden-gate-userspace/inputs/golden_gate_userspace",
 		"kernel", local+"/hooks/01-darwin27-kernel/inputs/darwin27_kernel",
 		"kdk", kit+"/kdk/"+m.kdk,
-		"kdk_preparer", local+"/source/kdk_intel_payload.py",
 		"fl", local+"/source/fl",
-		"donor_tool", local+"/source/tahoe-donors/make",
 		"donors", donors,
 		"esp", local+"/source/esp",
 		"hardware", hardware,
 		"declared", kit+"/declared.json",
 		"hooks", hooks,
 		"posts", posts,
-		"environment", obj("PYTHONPATH", local+"/site", "PYTHONDONTWRITEBYTECODE", "1", "TMPDIR", local+"/tmp", "S", kit, "OCLP", kit+"/oclp", "HAO_TARGET_MODEL", m.target.Model, "HAO_TARGET_DATA", kit+"/target-data.json"),
-		"overlays", obj("plan", kit+"/overlay-plan.json", "files", kit+"/overlay-files", "installer", local+"/source/golden-overlays.py", "livepatch", local+"/source/livepatch.py"),
+		"environment", obj("TMPDIR", local+"/tmp", "S", kit, "HAO_TARGET_MODEL", m.target.Model, "HAO_TARGET_DATA", kit+"/target-data.json"),
+		"overlays", obj("plan", kit+"/overlay-plan.json", "files", kit+"/overlay-files"),
 	)
+	if exists(m.at("assembly-source", "volgroup")) {
+		config.Set("volgroup", local+"/source/volgroup")
+	}
 	if m.a.CacheHook != "" {
 		config.Set("cache_rebuild_hook", m.a.CacheHook)
 	}
-	record := obj("schema", 1, "assembly", strings.TrimSuffix(filepath.Base(m.Assembly), ".json"), "python_dirs", obj("arm64", "py", "x86_64", "py-x86_64"), "config", config)
+	record := obj("schema", 1, "assembly", strings.TrimSuffix(filepath.Base(m.Assembly), ".json"), "config", config)
 	if err := writeObject(m.at("kit.json"), record, 2); err != nil {
 		return err
 	}

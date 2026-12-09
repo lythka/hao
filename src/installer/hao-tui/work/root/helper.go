@@ -45,13 +45,15 @@ func handle(erasable rule) (code int, handled bool) {
 		return 2, true
 	}
 	home, err := user.LookupId(strconv.Itoa(uid))
+	gid, gerr := strconv.Atoi(home.Gid)
 	self, e := os.Executable()
-	if err = errors.Join(err, e); err != nil {
+	if err = errors.Join(err, gerr, e); err != nil {
 		fmt.Fprintln(os.Stderr, "hao:", err)
 		return 2, true
 	}
 	return serve(func(h *helper) {
 		h.drives = &drives{run: h.run, owner: uid, root: true, refuse: erasable(h.run, home.HomeDir, self), hold: openDisk, enter: openVolume, pause: sleep}
+		h.assemble = newAssembler(uid, gid, nil)
 	}), true
 }
 
@@ -78,6 +80,7 @@ type helper struct {
 	run      runner
 	drives   *drives
 	recovery *recovery
+	assemble *assembler
 	now      *running
 }
 
@@ -199,9 +202,10 @@ func (h *helper) take(m message) bool {
 		case <-h.now.done:
 		}
 		return true
-	case opErase, opRecovery, opEject:
+	case opErase, opRecovery, opAssemble, opEject:
 		if h.busy() || m.ID <= 0 || h.now != nil && m.ID <= h.now.id ||
-			(m.Erase != nil) != (m.Op == opErase) || (m.Recovery != nil) != (m.Op == opRecovery) || m.Size != 0 {
+			(m.Erase != nil) != (m.Op == opErase) || (m.Recovery != nil) != (m.Op == opRecovery) ||
+			(m.Assemble != nil) != (m.Op == opAssemble) || m.Size != 0 {
 			return false
 		}
 		h.start(m.request)
@@ -245,6 +249,16 @@ func (h *helper) work(ctx context.Context, n *running, q request) (vols work.Vol
 		return h.drives.erase(ctx, q.Erase)
 	case opEject:
 		return vols, h.drives.eject(ctx)
+	case opAssemble:
+		if h.assemble == nil {
+			h.assemble = newAssembler(0, 0, nil)
+		}
+		a := *h.assemble
+		a.progress = func(phase string, done, total int64) {
+			h.tell(reply{ID: q.ID, Kind: isProgress, Text: phase, Done: done, Total: total})
+		}
+		a.log = func(s string) { h.tell(reply{Kind: isLog, Text: s}) }
+		return vols, a.make(ctx, q.Assemble)
 	}
 	r := *h.recovery
 	r.progress = func(phase string, done, total int64) {

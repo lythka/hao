@@ -405,3 +405,39 @@ func (p *client) feed(ctx context.Context, id int, list []localFile) error {
 	}
 	return nil
 }
+
+// Assemble implements work.Assembler: asks the root helper to assemble a staged kit into an image file LOCAL/target.img.
+func (p *client) Assemble(ctx context.Context, req work.AssembleRequest, rep *work.Report) error {
+	kitAbs, err1 := filepath.Abs(req.KitDir)
+	localAbs, err2 := filepath.Abs(req.LocalDir)
+	vgAbs, err3 := filepath.Abs(req.VolGroup)
+	if err := errors.Join(err1, err2, err3); err != nil {
+		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: untouched, Err: err}
+	}
+	q := &assembleRequest{
+		KitDir:   filepath.Clean(kitAbs),
+		LocalDir: filepath.Clean(localAbs),
+		VolGroup: filepath.Clean(vgAbs),
+		Finish:   append([]string{}, req.Finish...),
+	}
+	if err := q.check(); err != nil {
+		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: untouched, Err: err}
+	}
+	phase := ""
+	_, err := p.ask(ctx, request{Op: opAssemble, Assemble: q}, nil, func(a answer) error {
+		if a.Kind == isProgress && rep != nil {
+			if a.Text != phase {
+				phase = a.Text
+				rep.Phase(plain(phase), a.Total)
+			}
+			if a.Total > 0 {
+				rep.Set(a.Done, a.Total)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return unsure(ctx, err, "assembling the macOS 27 image failed", "nothing on any disk was changed")
+	}
+	return nil
+}

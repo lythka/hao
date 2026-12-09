@@ -17,25 +17,27 @@ import (
 )
 
 // protocol changes with every change of the messages: an app and a helper from two versions of hao do not talk.
-const protocol = 1
+const protocol = 2
 
 const (
 	maxLine = 8 << 20 // one message; the list of a Recovery's files is the longest
 	maxData = 1 << 20 // raw bytes behind one message
 )
 
-// request is a message to the helper. These five are all there are.
+// request is a message to the helper. These six are all there are.
 type request struct {
 	ID       int              `json:"id"` // which request it starts, or belongs to
 	Op       string           `json:"op"`
 	Erase    *eraseRequest    `json:"erase,omitempty"`
 	Recovery *recoveryRequest `json:"recovery,omitempty"`
+	Assemble *assembleRequest `json:"assemble,omitempty"`
 	Size     int              `json:"size,omitempty"` // data: how many raw bytes follow the line
 }
 
 const (
 	opErase    = "erase"
 	opRecovery = "recovery"
+	opAssemble = "assemble"
 	opEject    = "eject"
 	opData     = "data"   // the next bytes of the Recovery's files
 	opCancel   = "cancel" // end the running request; it still answers
@@ -51,6 +53,13 @@ type eraseRequest struct {
 
 type recoveryRequest struct {
 	Files []sentFile `json:"files"` // their bytes follow in this order
+}
+
+type assembleRequest struct {
+	KitDir   string   `json:"kit_dir"`
+	LocalDir string   `json:"local_dir"`
+	VolGroup string   `json:"volgroup"`
+	Finish   []string `json:"finish,omitempty"`
 }
 
 type sentFile struct {
