@@ -588,7 +588,7 @@ func fixedOwners(ctx context.Context, root *os.Root, chown func(n vol.Node, uid,
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
-		n, err := vol.At(root, strings.TrimPrefix(name, "."))
+		n, err := vol.At(root, name)
 		if err != nil {
 			return err
 		}

@@ -87,6 +87,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', nargs='?', type=Path)
     parser.add_argument('--revision', help='ssdimg commit when the input is an image store')
+    parser.add_argument('--source-audit-worker', type=Path, help='verify source cache pages and slide chains with a native worker')
+    parser.add_argument('--read-cache-worker', type=Path, help='use a native intake worker for a mixed producer build')
     parser.add_argument('--system', type=Path)
     parser.add_argument('--os', type=Path)
     parser.add_argument('--app', type=Path)
@@ -161,7 +163,8 @@ def main():
         result = build(system, os_root, app, data, version['ProductBuildVersion'], selection,
                        args.work / 'build', args.output.resolve(), program_files=args.program_files,
                        swift_catalog=args.swift_catalog,swift_runtime_toolchain=args.swift_runtime_toolchain,
-                       prebuilt_loaders=not args.no_prebuilt_loaders,guest_catalogs=args.swift_guest_catalog)
+                       prebuilt_loaders=not args.no_prebuilt_loaders,guest_catalogs=args.swift_guest_catalog, read_cache_worker=args.read_cache_worker,
+                       source_audit_worker=args.source_audit_worker)
     if not args.keep_work:
         disk_guard.remove_intermediates(args.work)
     print(f'rebuilt_cache - {result}')

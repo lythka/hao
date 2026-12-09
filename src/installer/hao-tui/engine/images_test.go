@@ -3,7 +3,6 @@ package engine
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 )
@@ -99,29 +98,5 @@ func TestImageNames(t *testing.T) {
 	taken := map[string]bool{"a": true, "a-2": true}
 	if got := UniqueImageName("a", func(n string) bool { return taken[n] }); got != "a-3" {
 		t.Fatalf("unique: %q", got)
-	}
-}
-
-func TestStepLayer(t *testing.T) {
-	for line, want := range map[string]string{"STEP golden-system": "golden-system", "  STEP efi-bundle\n": "efi-bundle",
-		"RESUME at recipes": "", "STEP": "", "STEP two words": "", "a STEP layout": ""} {
-		got, ok := StepLayer(line)
-		if got != want || ok != (want != "") {
-			t.Errorf("%q: %q %v", line, got, ok)
-		}
-	}
-}
-
-func TestHaoCreateArgs(t *testing.T) {
-	r := HaoCreate{Release: "/r/release.json", Unsigned: true, Bundle: func() string { return "/i/dev-a" }}
-	got := r.Args(Job{Drive: Drive{ID: "disk4"}, Choice: Choice{Kind: "model", Model: "MacBookPro9,2"}})
-	want := []string{"create-installer", "disk4", "--confirm", "disk4", "--model", "MacBookPro9,2", "--release",
-		"/r/release.json", "--unsigned", "--bundle", "/i/dev-a"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("args\n got %q\nwant %q", got, want)
-	}
-	got = HaoCreate{}.Args(Job{Drive: Drive{ID: "disk5"}, Choice: Choice{Kind: "other", Model: "MacBookAir5,2"}})
-	if !reflect.DeepEqual(got, []string{"create-installer", "disk5", "--confirm", "disk5", "--model", "MacBookAir5,2", "--unproven"}) {
-		t.Fatalf("another Mac: %q", got)
 	}
 }

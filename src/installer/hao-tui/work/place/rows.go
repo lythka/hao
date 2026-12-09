@@ -421,7 +421,7 @@ func (r Row) Check(ctx context.Context, count func(int64)) error {
 	}
 	var errs []error
 	for _, c := range r.checks {
-		for _, bad := range r.payload(ctx, c) {
+		for _, bad := range r.payload(ctx, c, nil, func(int64) {}) {
 			errs = append(errs, fmt.Errorf("%s: %s: %s", r.source, r.Name, bad))
 		}
 	}
@@ -434,7 +434,7 @@ func (r Row) Check(ctx context.Context, count func(int64)) error {
 // payload is what is wrong with a hao-runtime payload by its own manifest (tools/hao-contract, check_payload): built from
 // a clean tree, for this macOS build and install layout, every listed file there and right. A listed file the row's
 // sha256 leaves out may be absent: it is made later.
-func (r Row) payload(ctx context.Context, c check) (bad []string) {
+func (r Row) payload(ctx context.Context, c check, generated []string, count func(int64)) (bad []string) {
 	if c.kind != "payload" {
 		return []string{"unknown check " + c.kind}
 	}
@@ -486,6 +486,12 @@ func (r Row) payload(ctx context.Context, c check) (bad []string) {
 		bad = append(bad, fmt.Sprintf("payload: install-layout version %v, the patcher declares %d", m["layout_version"], layout))
 	}
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
+		if ctx.Err() != nil {
+			return []string{context.Cause(ctx).Error()}
+		}
+		if covers(generated, rel) {
+			continue
+		}
 		if !filepath.IsLocal(rel) {
 			bad = append(bad, "payload: "+rel+" is not a path inside it")
 			continue
@@ -495,7 +501,7 @@ func (r Row) payload(ctx context.Context, c check) (bad []string) {
 			if !covers(r.without, rel) {
 				bad = append(bad, "payload: "+rel+" is listed but missing")
 			}
-		} else if got, err := hashFile(ctx, f, func(int64) {}); err != nil || got != files[rel] {
+		} else if got, err := hashFile(ctx, f, count); err != nil || got != files[rel] {
 			bad = append(bad, "payload: "+rel+" does not match its sha256")
 		}
 	}

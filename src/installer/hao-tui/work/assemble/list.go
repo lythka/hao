@@ -89,7 +89,7 @@ func errorsJoin(a, b error) error {
 
 // listEntry fills E for NAME and returns the device it is on.
 func listEntry(root *os.Root, name string, e *Entry, count func(int64)) int32 {
-	n, err := vol.At(root, strings.TrimPrefix(name, "."))
+	n, err := vol.At(root, name)
 	if err != nil {
 		e.Error = err.Error()
 		return 0

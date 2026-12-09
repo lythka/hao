@@ -1,0 +1,147 @@
+#include "hao_worker.h"
+#include "intake.h"
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <mach-o/dyld.h>
+#include <poll.h>
+#include <unistd.h>
+
+using namespace intake;
+namespace {
+class Outputs {
+  // All names below are private to this invocation. Existing files never enter
+  // this list, including if another publisher wins the link race.
+  std::vector<fs::path> scratch, published;
+  bool accepted = false;
+
+public:
+  ~Outputs() {
+    for (const auto &p : scratch)
+      unlink(p.c_str());
+    if (!accepted)
+      for (const auto &p : published)
+        unlink(p.c_str());
+  }
+  void write(const std::map<std::string, std::string> &docs) {
+    const fs::path out = hao_out();
+    for (const auto &[name, bytes] : docs) {
+      running();
+      auto temp = (out / ".cache-intake.XXXXXX").string();
+      int fd = mkstemp(temp.data());
+      if (fd < 0)
+        throw std::system_error(errno, std::generic_category());
+      scratch.emplace_back(temp);
+      int error = 0;
+      size_t at = 0;
+      while (at < bytes.size()) {
+        auto n = ::write(fd, bytes.data() + at, bytes.size() - at);
+        if (n < 0 && errno == EINTR)
+          continue;
+        if (n <= 0) {
+          error = n < 0 ? errno : EIO;
+          break;
+        }
+        at += n;
+      }
+      if (!error && fchmod(fd, 0644))
+        error = errno;
+      if (close(fd) && !error)
+        error = errno;
+      if (error)
+        throw std::system_error(error, std::generic_category());
+      hao_file_known(name.c_str(), bytes.size(),
+                     digest(llvm::arrayRefFromStringRef(bytes)).c_str());
+    }
+    size_t i = 0;
+    for (const auto &[name, bytes] : docs) {
+      running();
+      auto dest = out / name;
+      if (link(scratch[i++].c_str(), dest.c_str()) != 0)
+        throw std::system_error(errno, std::generic_category());
+      published.push_back(dest);
+    }
+  }
+  int finish() {
+    pollfd channels[] = {{STDIN_FILENO, 0, 0}, {3, POLLOUT, 0}};
+    while (true) {
+      running();
+      auto n = poll(channels, 2, 100);
+      if (n < 0 && errno == EINTR)
+        continue;
+      require(n >= 0 &&
+                  !(channels[0].revents & (POLLHUP | POLLERR | POLLNVAL)) &&
+                  !(channels[1].revents & (POLLHUP | POLLERR | POLLNVAL)),
+              "stopped");
+      if (channels[1].revents & POLLOUT)
+        break;
+    }
+    accepted = hao_done() == HAO_EXIT_OK && !hao_stopping();
+    return accepted ? HAO_EXIT_OK : HAO_EXIT_STOP;
+  }
+};
+fs::path executable() {
+  uint32_t n = 0;
+  _NSGetExecutablePath(nullptr, &n);
+  std::vector<char> result(n);
+  require(_NSGetExecutablePath(result.data(), &n) == 0, "worker-path");
+  return fs::canonical(result.data());
+}
+} // namespace
+int main() {
+  if (!hao_begin("cache-rebuild", "1"))
+    return HAO_EXIT_STOP;
+  std::string operation = hao_req_string_or("operation", "read-cache");
+  if (operation != "read-cache" && operation != "source-audit")
+    return hao_stop("bad-request", "field", "operation", "problem", "unknown",
+                    nullptr);
+  bool audit = operation == "source-audit";
+  Request r;
+  std::string capture, captureSha;
+  if (audit) {
+    capture = hao_req_string("capture");
+    captureSha = hao_req_string("capture-sha256");
+  } else {
+    r.os = hao_req_string("os");
+    r.system = hao_req_string("system");
+    r.selection = hao_req_string("selection");
+    r.build = hao_req_string("build");
+    r.identity = hao_req_string_or("pristine-identity", "");
+    r.identitySha = hao_req_string_or("pristine-sha256", "");
+  }
+  auto threads = hao_req_int_or("threads", 2);
+  if (!hao_req_check())
+    return HAO_EXIT_STOP;
+  if (threads < 1 || threads > 8)
+    return hao_stop("bad-request", "field", "threads", "problem", "range",
+                    nullptr);
+  if (r.identity.empty() != r.identitySha.empty())
+    return hao_stop("bad-request", "field", "pristine-identity", "problem",
+                    "missing-pair", nullptr);
+  r.threads = threads;
+  hao_phase_t phase = {audit ? "prepare" : "read-cache",
+                       audit ? "files" : "bytes", HAO_UNKNOWN, 1};
+  hao_plan(&phase, 1);
+  hao_phase(phase.id);
+  try {
+    r.executable = executable();
+    auto documents = audit ? auditSources(capture, captureSha) : readInputs(r);
+    Outputs out;
+    out.write(documents);
+    hao_count("manifests", documents.size());
+    return out.finish();
+  } catch (const Stop &e) {
+    if (std::string(e.reason) == "stopped")
+      return hao_stop("stopped", nullptr);
+    return hao_stop("input-differs", "reason", e.reason, "path", e.path.c_str(),
+                    nullptr);
+  } catch (const fs::filesystem_error &e) {
+    return hao_stop("input-differs", "reason", "source-path", "path",
+                    e.path1().c_str(), nullptr);
+  } catch (const std::system_error &e) {
+    return hao_stop_io(hao_out(), e.code().value());
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "cache-rebuild: %s\n", e.what());
+    return hao_stop("worker-failed", "worker", "cache-rebuild", nullptr);
+  }
+}

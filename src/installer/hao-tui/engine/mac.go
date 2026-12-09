@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"syscall"
 )
@@ -37,4 +38,12 @@ func ReadThisMac(ctx context.Context, h Host, home string) ThisMac {
 		m.FreeBytes = int64(st.Bavail) * int64(st.Bsize)
 	}
 	return m
+}
+
+// Tilde writes a path under the home folder as ~/...
+func Tilde(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(p, home) {
+		return "~" + strings.TrimPrefix(p, home)
+	}
+	return p
 }

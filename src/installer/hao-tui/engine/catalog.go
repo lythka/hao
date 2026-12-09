@@ -312,61 +312,6 @@ func (p *PackInfo) Proven(model string) bool {
 	return false
 }
 
-// DetectProfile is the file the composer writes: hao detect's format 1, which hao create-installer --profile and
-// build-image --profile read. Packs is the composer's choice.
-type DetectProfile struct {
-	Format        int             `json:"format"`
-	Model         string          `json:"model"`
-	BoardID       string          `json:"board_id,omitempty"`
-	Machine       string          `json:"machine"`
-	Target        string          `json:"target,omitempty"`
-	OCLPPatchsets []string        `json:"oclp_patchsets"`
-	Source        string          `json:"patchsets_source"`
-	Packs         []string        `json:"packs"`
-	Proven        map[string]bool `json:"proven"`
-	ProvenModel   bool            `json:"proven_model"`
-	Notes         []string        `json:"notes"`
-	From          string          `json:"from"`
-	// The devices hao detect lists on a real Mac. The composer probes nothing, so they are empty, but present:
-	// hao reads them by key (detect.show).
-	GPU     []any  `json:"gpu"`
-	Wifi    []any  `json:"wifi"`
-	Audio   []any  `json:"audio"`
-	Matched []any  `json:"matched"`
-	GPUName string `json:"gpu_name,omitempty"`
-}
-
-// WriteProfile writes the composer's choice for MAC to PATH.
-func WriteProfile(path string, m Mac, target string, packs []string, cat *Catalog, notes []string) error {
-	p := DetectProfile{Format: 1, Model: m.Model, BoardID: m.BoardID, Machine: "x86_64", Target: target,
-		OCLPPatchsets: m.Patchsets, Source: "hao app composer", Packs: packs, Proven: map[string]bool{},
-		Notes: notes, From: "composer", GPU: []any{}, Wifi: []any{}, Audio: []any{}, Matched: []any{}, GPUName: m.GPUName}
-	if p.OCLPPatchsets == nil {
-		p.OCLPPatchsets = []string{}
-	}
-	if p.Notes == nil {
-		p.Notes = []string{}
-	}
-	all := len(packs) > 0
-	for _, n := range packs {
-		ok := false
-		if pk := cat.ByID[n]; pk != nil {
-			ok = pk.Proven(m.Model)
-		}
-		p.Proven[n] = ok
-		all = all && ok
-	}
-	p.ProvenModel = all
-	b, err := json.MarshalIndent(p, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, append(b, '\n'), 0o644)
-}
-
 // Model is one Intel Mac in OCLP's model table (src/host-tools/oclp-hardware/models.json).
 type Model struct {
 	ID, Name, BoardID, CPUGen string

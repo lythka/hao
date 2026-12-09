@@ -245,25 +245,57 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		return j.oclp
 	case slices.Contains(tahoe.Rows, rows[0]):
 		return j.tahoe
+	case slices.ContainsFunc(rows, place.RuntimeRow):
+		return func(ctx context.Context, rep *work.Report) error {
+			return j.runtime(ctx, rep, rows)
+		}
 	case rows[0] == kcbuilder.Row:
 		return j.kcbuilder
 	}
 	return func(ctx context.Context, rep *work.Report) error { return j.makeOnMac(ctx, rep, rows) }
 }
 
+// The public runtime archive is placed and checked by place.All. A complete
+// row needs no external producer. Earlier archives still carry their own
+// producer for the files that must be made locally.
+func (j *job) runtime(ctx context.Context, rep *work.Report, rows []string) error {
+	var pending []string
+	for _, name := range rows {
+		if place.RuntimeRow(name) {
+			row, ok := j.tree.Find(name)
+			if !ok || len(row.SHA256) != 64 {
+				return failed(ctx, "the runtime payload could not be checked", fmt.Errorf("no checksum for %s", name))
+			}
+			rep.Item(name)
+			if err := row.Check(ctx, rep.Add); err == nil {
+				rep.Log(work.Info, name+": the complete runtime matches its checksum")
+				continue
+			}
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+		}
+		pending = append(pending, name)
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	return j.makeOnMac(ctx, rep, pending)
+}
+
 // userspace writes macOS 27's images to their place on the drive, where everything that reads them finds them.
 func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin apple27.Pin) error {
-	argv := []string{j.Python, "-I", "-B", filepath.Join(j.Top, "pipeline/patches.py"), "plan", j.recipes, j.mac,
-		j.record.GoldenBuild + "/" + j.record.DonorBuild, "--locks", strings.Join([]string{filepath.Join(j.Top, "pipeline/inputs/golden", j.record.GoldenBuild),
-			filepath.Join(j.Top, "pipeline/inputs", j.record.DonorBuild), filepath.Join(j.Top, "pipeline/inputs/common")}, ":")}
-	for _, g := range j.skip {
-		argv = append(argv, "--skip-optional", g)
-	}
-	plan, err := j.Host.Run(ctx, argv...)
+	tree, err := recipe.Open(j.Top)
 	if err != nil {
 		return failed(ctx, "the installer's parts could not be listed", err)
 	}
-	if j.images, err = j.drive.Images(ctx, plan, userspace); err != nil {
+	inputs := filepath.Join(j.Top, "pipeline/inputs")
+	plan, err := tree.Plan(ctx, j.recipes, j.mac, j.record.GoldenBuild+"/"+j.record.DonorBuild, recipe.PlanOptions{Skip: j.skip,
+		Locks: []string{filepath.Join(inputs, "golden", j.record.GoldenBuild), filepath.Join(inputs, j.record.DonorBuild), filepath.Join(inputs, "common")}})
+	if err != nil {
+		return failed(ctx, "the installer's parts could not be listed", err)
+	}
+	if j.images, err = j.drive.Images(ctx, []byte(plan.Text()), userspace); err != nil {
 		return err
 	}
 	if err := j.apple.Userspace(ctx, rep, j.images.Dir, pin); err != nil {
@@ -351,11 +383,7 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	if c, ready := j.goKit(); ready {
-		if j.set == nil || j.set.SourceKit == nil {
-			return failed(ctx, "The signed recipe files could not be read", errors.New("missing source kit pin"))
-		}
-		s := j.set.SourceKit
-		edits, err := recipe.OpenSpecEdits(ctx, fetch.Path(j.Fetch.Cache, s.SHA256), s.Size, s.SHA256, j.record.HaoCommit)
+		edits, err := j.signedEdits(ctx)
 		if err != nil {
 			return failed(ctx, "The signed recipe files could not be read", err)
 		}
@@ -389,6 +417,14 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 	rep.Phase("collecting", 0)
 	return j.tool(ctx, rep, "the installation files could not be put together", "pipeline/golden-run", j.assembly, "--stage-kit", "--link-on-target",
 		"--no-cryptex-cache", "--work", filepath.Join(j.dir, "stage"), "--record", filepath.Join(j.dir, "record"))
+}
+
+func (j *job) signedEdits(ctx context.Context) (*recipe.SpecEdits, error) {
+	if j.set == nil || j.set.SourceKit == nil {
+		return nil, errors.New("missing source kit pin")
+	}
+	s := j.set.SourceKit
+	return recipe.OpenSpecEdits(ctx, fetch.Path(j.Fetch.Cache, s.SHA256), s.Size, s.SHA256, j.record.HaoCommit)
 }
 
 // Older releases use their original stager. A release with the OpenCore
@@ -434,14 +470,7 @@ func (j *job) prepared() string { return filepath.Join(j.dir, "BaseSystem.dmg") 
 
 func (j *job) recovery(ctx context.Context, rep *work.Report) error {
 	const what = "the installer's Recovery could not be prepared"
-	base, _, err := j.input("tahoe_basesystem")
-	if err != nil {
-		return err
-	}
-	if err := j.tool(ctx, rep, what, "tools/hao/src/recovery.py", j.assembly, base, filepath.Join(j.dir, "recovery")); err != nil {
-		return err
-	}
-	x, err := j.extras()
+	base, x, err := j.recoveryFiles(ctx, rep)
 	if err != nil {
 		return failed(ctx, what, err)
 	}
