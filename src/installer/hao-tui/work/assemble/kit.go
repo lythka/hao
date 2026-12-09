@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -38,7 +39,7 @@ func PythonDir(machine string) (string, error) {
 // Kit is a staged kit, read and not yet rendered.
 type Kit struct {
 	Dir    string
-	config *object
+	config *pyjson.Object
 }
 
 // ReadKit reads DIR/kit.json. A link in its place is not followed.
@@ -57,18 +58,18 @@ func ReadKit(dir string) (*Kit, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := decodeJSON(data)
+	v, err := pyjson.Decode(data)
 	if err != nil {
 		return nil, fmt.Errorf("kit.json is not JSON: %w", err)
 	}
-	top, _ := v.(*object)
-	if n, _ := top.get("schema").(json.Number); top == nil || n.String() != "1" {
-		return nil, fmt.Errorf("kit.json schema %s, this hao reads %d", dumps(top.get("schema"), -1, false), Schema)
+	top, _ := v.(*pyjson.Object)
+	if n, _ := top.Get("schema").(json.Number); top == nil || n.String() != "1" {
+		return nil, fmt.Errorf("kit.json schema %s, this hao reads %d", pyjson.Dumps(top.Get("schema"), -1, false), Schema)
 	}
-	if top.obj("config") == nil {
+	if top.Obj("config") == nil {
 		return nil, errors.New("kit.json has no configuration")
 	}
-	return &Kit{Dir: dir, config: top.obj("config")}, nil
+	return &Kit{Dir: dir, config: top.Obj("config")}, nil
 }
 
 // Rendering is where a kit is assembled and into what.
@@ -95,9 +96,9 @@ func (k *Kit) Render(r Rendering) (*Config, error) {
 	}
 	config := mapStrings(k.config, false, func(s string) string {
 		return strings.ReplaceAll(strings.ReplaceAll(s, localToken, local), kitToken, kit)
-	}).(*object)
+	}).(*pyjson.Object)
 	if r.NoCryptexCache {
-		config.del("cryptex_cache")
+		config.Del("cryptex_cache")
 	}
 	switch {
 	case r.Disk != "":
@@ -111,20 +112,20 @@ func (k *Kit) Render(r Rendering) (*Config, error) {
 		if policy != engine.Internal && policy != engine.External {
 			return nil, fmt.Errorf("disk policy %q: internal or external", policy)
 		}
-		config.set("disk", r.Disk).set("confirm_disk", r.ConfirmDisk).set("disk_policy", string(policy))
+		config.Set("disk", r.Disk).Set("confirm_disk", r.ConfirmDisk).Set("disk_policy", string(policy))
 		if r.Identity != nil {
-			config.set("disk_identity", identityJSON(*r.Identity))
+			config.Set("disk_identity", identityJSON(*r.Identity))
 		}
 	case r.Identity != nil:
 		return nil, errors.New("a disk identity needs a disk")
 	default:
-		config.set("image", local+"/target.img")
+		config.Set("image", local+"/target.img")
 	}
 	if len(r.Finish) > 0 {
 		if r.Disk != "" {
 			return nil, errors.New("finish steps are for an image file: an assembly onto a disk finishes there")
 		}
-		config.set("finish", toList(r.Finish))
+		config.Set("finish", toList(r.Finish))
 	}
 	rendered, err := newConfig(config)
 	if err != nil {
@@ -150,38 +151,38 @@ func toList(s []string) []any {
 }
 
 // identityJSON is tools/hao disks.identity()'s object.
-func identityJSON(id engine.Identity) *object {
+func identityJSON(id engine.Identity) *pyjson.Object {
 	parts := slices.Clone(id.Partitions)
 	slices.Sort(parts)
 	var bus any
 	if id.Bus != "" {
 		bus = id.Bus
 	}
-	return newObject().set("media", id.Media).set("size", id.Size).set("bus", bus).set("path", id.Path).set("partitions", toList(parts))
+	return pyjson.New().Set("media", id.Media).Set("size", id.Size).Set("bus", bus).Set("path", id.Path).Set("partitions", toList(parts))
 }
 
 // ParseIdentity reads a disk identity as hao writes it for --disk-identity: exactly its five keys.
 func ParseIdentity(data []byte) (*engine.Identity, error) {
-	v, err := decodeJSON(data)
-	o, _ := v.(*object)
+	v, err := pyjson.Decode(data)
+	o, _ := v.(*pyjson.Object)
 	if err != nil || o == nil {
 		return nil, errors.New("not a disk identity (bus, media, partitions, path, size)")
 	}
 	return identityOf(o)
 }
 
-func identityOf(o *object) (*engine.Identity, error) {
-	keys := slices.Sorted(slices.Values(o.keys))
+func identityOf(o *pyjson.Object) (*engine.Identity, error) {
+	keys := slices.Sorted(slices.Values(o.Keys()))
 	if !slices.Equal(keys, []string{"bus", "media", "partitions", "path", "size"}) {
 		return nil, errors.New("not a disk identity (bus, media, partitions, path, size)")
 	}
-	id := &engine.Identity{Media: o.str("media"), Bus: o.str("bus"), Path: o.str("path")}
-	if n, ok := o.get("size").(json.Number); ok {
+	id := &engine.Identity{Media: o.Str("media"), Bus: o.Str("bus"), Path: o.Str("path")}
+	if n, ok := o.Get("size").(json.Number); ok {
 		id.Size, _ = n.Int64()
-	} else if n, ok := o.get("size").(int64); ok {
+	} else if n, ok := o.Get("size").(int64); ok {
 		id.Size = n
 	}
-	for _, p := range o.list("partitions") {
+	for _, p := range o.List("partitions") {
 		s, ok := p.(string)
 		if !ok {
 			return nil, errors.New("not a disk identity: a partition is no text")
@@ -223,7 +224,7 @@ type Overlays struct {
 // Config is golden-image.py's configuration, rendered for one run. Its JSON is the same file.
 type Config struct {
 	kitDir string // the directory checked when building from ReadKit.Render
-	raw    *object
+	raw    *pyjson.Object
 
 	Work           string            `json:"work"`
 	Image          string            `json:"image"`
@@ -262,42 +263,42 @@ type Config struct {
 
 // ParseConfig reads a rendered configuration (LOCAL/config.json), Python's or this program's.
 func ParseConfig(data []byte) (*Config, error) {
-	v, err := decodeJSON(data)
-	o, _ := v.(*object)
+	v, err := pyjson.Decode(data)
+	o, _ := v.(*pyjson.Object)
 	if err != nil || o == nil {
 		return nil, errors.New("the configuration is not a JSON object")
 	}
 	return newConfig(o)
 }
 
-func newConfig(raw *object) (*Config, error) {
+func newConfig(raw *pyjson.Object) (*Config, error) {
 	c := &Config{raw: raw}
-	if err := json.Unmarshal(dumps(raw, -1, false), c); err != nil {
+	if err := json.Unmarshal(pyjson.Dumps(raw, -1, false), c); err != nil {
 		return nil, fmt.Errorf("the kit's configuration cannot be read: %w", err)
 	}
 	c.raw = raw
 	if c.Work == "" || c.Name == "" {
 		return nil, errors.New("the kit's configuration names no work folder or no volume name")
 	}
-	if id := raw.obj("disk_identity"); id != nil {
+	if id := raw.Obj("disk_identity"); id != nil {
 		var err error
 		if c.Identity, err = identityOf(id); err != nil {
 			return nil, err
 		}
 	}
-	if d := raw.obj("donors"); d != nil {
-		c.donorOrder = slices.Clone(d.keys)
+	if d := raw.Obj("donors"); d != nil {
+		c.donorOrder = d.Keys()
 	}
 	return c, nil
 }
 
 // JSON is the configuration as kit.py writes LOCAL/config.json.
-func (c *Config) JSON() []byte { return append(dumps(c.raw, 2, false), '\n') }
+func (c *Config) JSON() []byte { return append(pyjson.Dumps(c.raw, 2, false), '\n') }
 
 // with is the configuration with KEY set to VALUE.
 func (c *Config) with(key string, value any) *Config {
-	raw := clone(c.raw).(*object)
-	raw.set(key, value)
+	raw := pyjson.Clone(c.raw).(*pyjson.Object)
+	raw.Set(key, value)
 	n, err := newConfig(raw)
 	if err != nil {
 		panic("a fault in hao: " + err.Error())

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // What a post recipe (System read-only) may write: the EFI partition, and Data through the image's firmlinks.
@@ -94,7 +94,7 @@ func (t *Tree) kinds(names []string) (noHook, split, layered []string, err error
 // declared preconditions. The plan is the build's overlay-plan.json: {"format", "steps", "deferred", "counts"}. It refuses a
 // set where a recipe without a step cannot install from the overlays, and one where a deferred path would be made before
 // what it waits for.
-func (t *Tree) InstallPlan(steps []Step, res *Result, out string, o InstallOptions) (pyjson.Object, error) {
+func (t *Tree) InstallPlan(steps []Step, res *Result, out string, o InstallOptions) (*pyjson.Object, error) {
 	plan, err := t.installPlan(steps, res, out, o)
 	if err != nil {
 		var s *work.Stop
@@ -106,7 +106,7 @@ func (t *Tree) InstallPlan(steps []Step, res *Result, out string, o InstallOptio
 	return plan, nil
 }
 
-func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOptions) (pyjson.Object, error) {
+func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOptions) (*pyjson.Object, error) {
 	names := make([]string, len(rows))
 	order, stageOf := map[string]int{}, map[string]string{}
 	for i, r := range rows {
@@ -124,7 +124,7 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 		return nil
 	}
 	// the manifests, by pack name order as they are read
-	manifests := map[string]pyjson.Object{}
+	manifests := map[string]*pyjson.Object{}
 	var packs []string
 	for _, f := range manifestFiles(out) {
 		m, err := readObject(f)
@@ -137,26 +137,26 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 		}
 		manifests[pack] = m
 	}
-	members := func(m pyjson.Object, key string) pyjson.Object {
-		o, _ := get(m, key).(pyjson.Object)
+	members := func(m *pyjson.Object, key string) *pyjson.Object {
+		o, _ := get(m, key).(*pyjson.Object)
 		return o
 	}
 	madeSHA := map[string]any{}
-	meta, linkMeta, dirs := map[string]pyjson.Object{}, map[string]pyjson.Object{}, map[string]pyjson.Object{}
+	meta, linkMeta, dirs := map[string]*pyjson.Object{}, map[string]*pyjson.Object{}, map[string]*pyjson.Object{}
 	var dirOrder []string
 	for _, pack := range packs {
 		m := manifests[pack]
-		for _, f := range members(m, "files") {
-			madeSHA[f.Key] = get(f.Value, "sha256")
-			meta[f.Key] = append(slices.Clone(f.Value.(pyjson.Object)), pyjson.Member{Key: "pack", Value: pack})
+		for key, value := range members(m, "files").All() {
+			madeSHA[key] = get(value, "sha256")
+			meta[key] = with(value.(*pyjson.Object), "pack", pack)
 		}
-		for _, f := range members(m, "links") {
-			linkMeta[f.Key] = append(slices.Clone(f.Value.(pyjson.Object)), pyjson.Member{Key: "pack", Value: pack})
+		for key, value := range members(m, "links").All() {
+			linkMeta[key] = with(value.(*pyjson.Object), "pack", pack)
 		}
-		for _, d := range members(m, "dirs") {
-			if _, there := dirs[d.Key]; !there {
-				dirs[d.Key] = d.Value.(pyjson.Object)
-				dirOrder = append(dirOrder, d.Key)
+		for key, value := range members(m, "dirs").All() {
+			if _, there := dirs[key]; !there {
+				dirs[key] = value.(*pyjson.Object)
+				dirOrder = append(dirOrder, key)
 			}
 		}
 	}
@@ -288,7 +288,7 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 		slices.Sort(stuck)
 		return nil, fmt.Errorf("no hook to fall back on: %s", strings.Join(stuck, "; "))
 	}
-	filesOf, linksOf := map[string][]pyjson.Object{}, map[string][]pyjson.Object{}
+	filesOf, linksOf := map[string][]*pyjson.Object{}, map[string][]*pyjson.Object{}
 	created, folders := map[string][]string{}, map[string][]string{}
 	for _, r := range res.Report {
 		if r.Outcome != "made" {
@@ -304,7 +304,7 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 		if !inOrder(r.Recipe) || mode[r.Recipe] != "overlay" {
 			continue
 		}
-		check, _ := get(r.entry, "base").(pyjson.Object)
+		check, _ := get(r.entry, "base").(*pyjson.Object)
 		for _, w := range strs(get(r.entry, "writers")) {
 			if mode[w] != "overlay" {
 				check = nil
@@ -318,24 +318,23 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 			if !ok {
 				return nil, fmt.Errorf("%s was made but is in no manifest", p)
 			}
-			row := append(slices.Clone(m), pyjson.Member{Key: "path", Value: p}, pyjson.Member{Key: "volume", Value: volume(p, stageOf[r.Recipe])})
+			row := with(m, "path", p, "volume", volume(p, stageOf[r.Recipe]))
 			if check != nil && p == r.Path {
-				row = append(row, pyjson.Member{Key: "base", Value: check})
+				row.Set("base", check)
 			}
 			filesOf[r.Recipe] = append(filesOf[r.Recipe], row)
 		}
 		for _, p := range strs(get(r.entry, "links")) { // an unpacked archive's symbolic links
-			linksOf[r.Recipe] = append(linksOf[r.Recipe], append(slices.Clone(linkMeta[p]), pyjson.Member{Key: "path", Value: p},
-				pyjson.Member{Key: "volume", Value: volume(p, stageOf[r.Recipe])}))
+			linksOf[r.Recipe] = append(linksOf[r.Recipe], with(linkMeta[p], "path", p, "volume", volume(p, stageOf[r.Recipe])))
 		}
 	}
-	byName := func(a, b pyjson.Object) int { return strings.Compare(str(get(a, "path")), str(get(b, "path"))) }
+	byName := func(a, b *pyjson.Object) int { return strings.Compare(str(get(a, "path")), str(get(b, "path"))) }
 	var planned []any
 	counts := map[string]int{}
 	installedAt, systemAfter := map[string]int{}, map[string]int{}
 	for _, row := range rows {
 		name := row.Name
-		step := pyjson.Object{{Key: "name", Value: name}, {Key: "stage", Value: row.Stage}, {Key: "mode", Value: mode[name]}, {Key: "reason", Value: reason[name]}}
+		step := pyjson.New().Set("name", name).Set("stage", row.Stage).Set("mode", mode[name]).Set("reason", reason[name])
 		if slices.Contains(split, name) {
 			step.Set("step", true) // after its files: the target step, for what only the target makes
 		}
@@ -353,12 +352,12 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 			}
 			counts["files"] += len(files)
 			step.Set("files", list)
-			stepDirs := pyjson.Object{}
+			stepDirs := pyjson.New()
 			sortedDirs := slices.Clone(dirOrder)
 			slices.Sort(sortedDirs)
 			for _, d := range sortedDirs {
-				if slices.Contains(created[name], d) || slices.ContainsFunc(files, func(f pyjson.Object) bool { return strings.HasPrefix(str(get(f, "path")), d+"/") }) {
-					stepDirs = append(stepDirs, pyjson.Member{Key: d, Value: append(slices.Clone(dirs[d]), pyjson.Member{Key: "volume", Value: volume(d, row.Stage)})})
+				if slices.Contains(created[name], d) || slices.ContainsFunc(files, func(f *pyjson.Object) bool { return strings.HasPrefix(str(get(f, "path")), d+"/") }) {
+					stepDirs.Set(d, with(dirs[d], "volume", volume(d, row.Stage)))
 				}
 			}
 			step.Set("dirs", stepDirs)
@@ -389,8 +388,8 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 				if v == "" {
 					v = "system"
 				}
-				o, _ := x.(pyjson.Object)
-				checks = append(checks, append(slices.Clone(o), pyjson.Member{Key: "volume", Value: v}))
+				o, _ := x.(*pyjson.Object)
+				checks = append(checks, with(o, "volume", v))
 			}
 			step.Set("preconditions", checks)
 		}
@@ -400,7 +399,7 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 	waiting := []any{}
 	for _, r := range res.Report {
 		if r.Outcome == "deferred" && inOrder(r.Recipe) {
-			waiting = append(waiting, append(slices.Clone(r.entry), pyjson.Member{Key: "runs_in", Value: r.Recipe}))
+			waiting = append(waiting, with(r.entry, "runs_in", r.Recipe))
 			deferredAt[r.Path] = order[r.Recipe]
 		}
 	}
@@ -431,8 +430,8 @@ func (t *Tree) installPlan(rows []Step, res *Result, out string, o InstallOption
 			}
 		}
 	}
-	return pyjson.Object{{Key: "format", Value: 1}, {Key: "steps", Value: planned}, {Key: "deferred", Value: waiting},
-		{Key: "counts", Value: pyjson.Object{{Key: "overlay", Value: counts["overlay"]}, {Key: "hook", Value: counts["hook"]}, {Key: "files", Value: counts["files"]}}}}, nil
+	return pyjson.New().Set("format", 1).Set("steps", planned).Set("deferred", waiting).
+		Set("counts", pyjson.New().Set("overlay", counts["overlay"]).Set("hook", counts["hook"]).Set("files", counts["files"])), nil
 }
 
 // manifestFiles are the manifests of the overlays in OUT, in the order of their folders' names.

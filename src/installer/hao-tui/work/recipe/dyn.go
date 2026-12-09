@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The recipes, packs, targets and profiles are JSON that Python reads as plain dicts, and parts of them go into the
@@ -24,12 +24,12 @@ func readJSON(path string) (any, error) {
 	return v, nil
 }
 
-func readObject(path string) (pyjson.Object, error) {
+func readObject(path string) (*pyjson.Object, error) {
 	v, err := readJSON(path)
 	if err != nil {
 		return nil, err
 	}
-	o, ok := v.(pyjson.Object)
+	o, ok := v.(*pyjson.Object)
 	if !ok {
 		return nil, &os.PathError{Op: "read", Path: path, Err: errNotObject}
 	}
@@ -43,16 +43,13 @@ func (e plainError) Error() string { return string(e) }
 const errNotObject = plainError("not a JSON object")
 
 func get(v any, key string) any {
-	if o, ok := v.(pyjson.Object); ok {
-		x, _ := o.Get(key)
-		return x
-	}
-	return nil
+	o, _ := v.(*pyjson.Object)
+	return o.Get(key)
 }
 
 func has(v any, key string) bool {
-	o, ok := v.(pyjson.Object)
-	return ok && o.Has(key)
+	o, _ := v.(*pyjson.Object)
+	return o.Has(key)
 }
 
 func str(v any) string {
@@ -96,8 +93,8 @@ func truthy(v any) bool {
 		return len(v) > 0
 	case []string:
 		return len(v) > 0
-	case pyjson.Object:
-		return len(v) > 0
+	case *pyjson.Object:
+		return v.Len() > 0
 	case map[string]any:
 		return len(v) > 0
 	}
@@ -141,17 +138,28 @@ func pyRepr(v any) string {
 			parts[i] = pyRepr(x)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyjson.Object:
-		parts := make([]string, len(v))
-		for i, m := range v {
-			parts[i] = pyRepr(m.Key) + ": " + pyRepr(m.Value)
+	case *pyjson.Object:
+		var parts []string
+		for k, x := range v.All() {
+			parts = append(parts, pyRepr(k)+": "+pyRepr(x))
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
-	b, _ := pyjson.Encode(v, pyjson.Style{Indent: -1})
-	return string(b)
+	return string(pyjson.Dumps(v, -1, false))
 }
 
 func under(path, root string) bool {
 	return path == root || strings.HasPrefix(path, strings.TrimRight(root, "/")+"/")
+}
+
+// with is a copy of O, an empty object for nil, with the keys and values KV set: Python's dict(o, key=value, ...).
+func with(o *pyjson.Object, kv ...any) *pyjson.Object {
+	c, _ := pyjson.Clone(o).(*pyjson.Object)
+	if c == nil {
+		c = pyjson.New()
+	}
+	for i := 0; i+1 < len(kv); i += 2 {
+		c.Set(kv[i].(string), kv[i+1])
+	}
+	return c
 }

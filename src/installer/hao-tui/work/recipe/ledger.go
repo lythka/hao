@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The layers that install files before any recipe runs: a "files" entry with one of them names a base, not a write.
@@ -22,7 +22,7 @@ type Writer struct {
 	Action string // "origin" or "edits"
 
 	// an origin
-	Origin pyjson.Object
+	Origin *pyjson.Object
 	Tree   bool
 	Unpack bool
 	// an edit spec
@@ -187,7 +187,7 @@ func (t *Tree) ledger(ctx context.Context, setfile, target, build string) (*Ledg
 		name string
 	}
 	var answered []layered
-	recipes := map[string]pyjson.Object{}
+	recipes := map[string]*pyjson.Object{}
 	for _, name := range plan.Names() {
 		p, err := t.Recipe(name)
 		if err != nil {
@@ -240,7 +240,7 @@ func (t *Tree) ledger(ctx context.Context, setfile, target, build string) (*Ledg
 				}
 				w.OriginKind = kind
 			} else {
-				origin, ok := get(f, "origin").(pyjson.Object)
+				origin, ok := get(f, "origin").(*pyjson.Object)
 				if !ok {
 					return nil, fmt.Errorf("%s: %s has neither an origin nor edits", name, path)
 				}
@@ -369,7 +369,7 @@ func writerNames(e *Entry) []string {
 type Expected struct {
 	Chain   any
 	Writers []string
-	raw     pyjson.Object
+	raw     *pyjson.Object
 }
 
 // ExpectedChains reads pipeline/ledger-expected.json: for a path or a pattern, the chains that are expected on it.
@@ -383,12 +383,12 @@ func (t *Tree) ExpectedChains() (paths []string, chains map[string][]Expected, e
 	if err != nil {
 		return nil, nil, err
 	}
-	chainsObj, _ := get(data, "chains").(pyjson.Object)
-	for _, m := range chainsObj {
-		paths = append(paths, m.Key)
-		for _, w := range list(m.Value) {
-			o, _ := w.(pyjson.Object)
-			chains[m.Key] = append(chains[m.Key], Expected{Chain: get(o, "chain"), Writers: strs(get(o, "writers")), raw: o})
+	chainsObj, _ := get(data, "chains").(*pyjson.Object)
+	for key, value := range chainsObj.All() {
+		paths = append(paths, key)
+		for _, w := range list(value) {
+			o, _ := w.(*pyjson.Object)
+			chains[key] = append(chains[key], Expected{Chain: get(o, "chain"), Writers: strs(get(o, "writers")), raw: o})
 		}
 	}
 	return paths, chains, nil
@@ -443,7 +443,7 @@ func expectedEntry(e *Entry, wants []Expected, dev []string) *Expected {
 	for {
 		for i, want := range wants {
 			chain, isText := want.Chain.(string)
-			if len(want.raw) == 2 && want.raw.Has("chain") && want.raw.Has("writers") && isText && chain == e.Chain &&
+			if want.raw.Len() == 2 && want.raw.Has("chain") && want.raw.Has("writers") && isText && chain == e.Chain &&
 				len(list(get(want.raw, "writers"))) == len(want.Writers) && slices.Equal(want.Writers, names) {
 				return &wants[i]
 			}
@@ -503,8 +503,7 @@ func (t *Tree) Lint(l *Ledger) ([]string, error) {
 				for _, w := range wants {
 					raw = append(raw, w.raw)
 				}
-				b, _ := pyjson.Encode(raw, pyjson.Style{Indent: -1})
-				note = " (expected " + string(b) + ")"
+				note = " (expected " + string(pyjson.Dumps(raw, -1, false)) + ")"
 			}
 			bad = append(bad, fmt.Sprintf("%s: %s by %s is not in ledger-expected.json%s", path, e.Chain, strings.Join(writerNames(e), " -> "), note))
 		}

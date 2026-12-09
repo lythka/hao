@@ -12,6 +12,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The target's side of a build made on a host (tools/hao/src/waydown.py, the finish): what only the Mac the image is for
@@ -40,25 +41,25 @@ type FinishManifest struct {
 	Model, Target       string // "": any Mac; the generic image
 	Startup             string // opencore: bless the disk's OpenCore; firmware: nothing (a VM or PC starts EFI/BOOT/BOOTX64.EFI)
 	Bootstrap, Fallback string
-	InstallRecord       *object // written to Data with "disk" set; nil: none
+	InstallRecord       *pyjson.Object // written to Data with "disk" set; nil: none
 	Restart             bool
 	System              *FinishSystem
 }
 
 // SystemOf is the manifest's "system" from build.json's "finish", or nil when the build left nothing to the target.
 func SystemOf(buildFinish []byte) (*FinishSystem, error) {
-	v, err := decodeJSON(buildFinish)
-	o, _ := v.(*object)
+	v, err := pyjson.Decode(buildFinish)
+	o, _ := v.(*pyjson.Object)
 	if err != nil {
 		return nil, err
 	}
-	if o == nil || len(o.keys) == 0 {
+	if o == nil || o.Len() == 0 {
 		return nil, nil
 	}
-	kinds := o.list("kinds")
-	s := &FinishSystem{Volume: o.str("system_volume"), Snapshot: slices.Contains(kinds, any("snapshot"))}
+	kinds := o.List("kinds")
+	s := &FinishSystem{Volume: o.Str("system_volume"), Snapshot: slices.Contains(kinds, any("snapshot"))}
 	if slices.Contains(kinds, any("firmlinks")) {
-		for _, row := range o.list("firmlinks") {
+		for _, row := range o.List("firmlinks") {
 			pair, _ := row.([]any)
 			if len(pair) != 2 {
 				return nil, errors.New("a firmlink of the build's finish is no pair")
@@ -74,66 +75,66 @@ func SystemOf(buildFinish []byte) (*FinishSystem, error) {
 // ParseFinish reads a finish manifest and refuses one this program cannot carry out, with every reason: an unknown key or
 // value means a newer hao made the image, and half a finish is worse than none.
 func ParseFinish(data []byte) (*FinishManifest, error) {
-	v, err := decodeJSON(data)
-	m, _ := v.(*object)
+	v, err := pyjson.Decode(data)
+	m, _ := v.(*pyjson.Object)
 	if err != nil || m == nil {
 		return nil, errors.New("finish manifest: not a JSON object")
 	}
 	known := []string{"schema", "kind", "model", "target", "startup", "bootstrap", "fallback", "install_record", "restart"}
 	var why []string
-	for _, k := range slices.Sorted(slices.Values(m.keys)) {
+	for _, k := range slices.Sorted(slices.Values(m.Keys())) {
 		if !slices.Contains(known, k) && k != "system" {
 			why = append(why, "unknown key "+k)
 		}
 	}
 	for _, k := range slices.Sorted(slices.Values(known)) {
-		if !m.has(k) {
+		if !m.Has(k) {
 			why = append(why, "missing key "+k)
 		}
 	}
-	text := func(v any) string { return string(dumps(v, -1, false)) }
-	if text(m.get("schema")) != "1" || m.str("kind") != finishKind {
-		why = append(why, fmt.Sprintf("schema %s kind %s: this hao reads schema 1 %s", text(m.get("schema")), text(m.get("kind")), finishKind))
+	text := func(v any) string { return string(pyjson.Dumps(v, -1, false)) }
+	if text(m.Get("schema")) != "1" || m.Str("kind") != finishKind {
+		why = append(why, fmt.Sprintf("schema %s kind %s: this hao reads schema 1 %s", text(m.Get("schema")), text(m.Get("kind")), finishKind))
 	}
-	if s := m.str("startup"); s != "opencore" && s != "firmware" {
-		why = append(why, fmt.Sprintf("startup %s: one of opencore, firmware", text(m.get("startup"))))
+	if s := m.Str("startup"); s != "opencore" && s != "firmware" {
+		why = append(why, fmt.Sprintf("startup %s: one of opencore, firmware", text(m.Get("startup"))))
 	}
 	inside := func(p string) bool {
 		return p != "" && !strings.HasPrefix(p, "/") && !slices.Contains(strings.Split(p, "/"), "..")
 	}
 	for _, k := range []string{"bootstrap", "fallback"} {
-		if !inside(m.str(k)) {
-			why = append(why, fmt.Sprintf("%s %s: a path inside the EFI partition", k, text(m.get(k))))
+		if !inside(m.Str(k)) {
+			why = append(why, fmt.Sprintf("%s %s: a path inside the EFI partition", k, text(m.Get(k))))
 		}
 	}
-	if r := m.get("install_record"); r != nil && m.obj("install_record") == nil {
+	if r := m.Get("install_record"); r != nil && m.Obj("install_record") == nil {
 		why = append(why, "install_record: an object or null")
 	}
-	restart, ok := m.get("restart").(bool)
+	restart, ok := m.Get("restart").(bool)
 	if !ok {
 		why = append(why, "restart: true or false")
 	}
 	for _, k := range []string{"model", "target"} {
-		if _, ok := m.get(k).(string); m.get(k) != nil && !ok {
+		if _, ok := m.Get(k).(string); m.Get(k) != nil && !ok {
 			why = append(why, k+": a string or null")
 		}
 	}
-	out := &FinishManifest{Model: m.str("model"), Target: m.str("target"), Startup: m.str("startup"), Bootstrap: m.str("bootstrap"),
-		Fallback: m.str("fallback"), InstallRecord: m.obj("install_record"), Restart: restart}
-	if sys := m.get("system"); sys != nil {
-		s := m.obj("system")
-		if s == nil || !slices.Equal(slices.Sorted(slices.Values(s.keys)), []string{"firmlinks", "snapshot", "volume"}) {
+	out := &FinishManifest{Model: m.Str("model"), Target: m.Str("target"), Startup: m.Str("startup"), Bootstrap: m.Str("bootstrap"),
+		Fallback: m.Str("fallback"), InstallRecord: m.Obj("install_record"), Restart: restart}
+	if sys := m.Get("system"); sys != nil {
+		s := m.Obj("system")
+		if s == nil || !slices.Equal(slices.Sorted(slices.Values(s.Keys())), []string{"firmlinks", "snapshot", "volume"}) {
 			why = append(why, `system: {"volume", "firmlinks", "snapshot"} or null`)
 		} else {
-			out.System = &FinishSystem{Volume: s.str("volume")}
+			out.System = &FinishSystem{Volume: s.Str("volume")}
 			if len(out.System.Volume) != 36 {
-				why = append(why, fmt.Sprintf("system volume %s: an APFS volume UUID", text(s.get("volume"))))
+				why = append(why, fmt.Sprintf("system volume %s: an APFS volume UUID", text(s.Get("volume"))))
 			}
-			snapshot, ok := s.get("snapshot").(bool)
+			snapshot, ok := s.Get("snapshot").(bool)
 			if out.System.Snapshot = snapshot; !ok {
 				why = append(why, "system snapshot: true or false")
 			}
-			links, ok := s.get("firmlinks").([]any)
+			links, ok := s.Get("firmlinks").([]any)
 			if !ok {
 				why = append(why, "system firmlinks: a list")
 			}
@@ -197,8 +198,8 @@ func (f *Finisher) Finish(ctx context.Context, rep *work.Report, m *FinishManife
 		}
 	}
 	if m.InstallRecord != nil {
-		record := clone(m.InstallRecord).(*object)
-		f.record(ctx, rep, record.set("disk", f.Disk))
+		record := pyjson.Clone(m.InstallRecord).(*pyjson.Object)
+		f.record(ctx, rep, record.Set("disk", f.Disk))
 	}
 	if m.Startup == "firmware" {
 		rep.Log(work.Info, "start-up disk: the firmware starts "+m.Fallback+" (no bless on a VM or PC)")
@@ -310,7 +311,7 @@ func (f *Finisher) mounted(ctx context.Context, device string) (mount string, he
 
 // record writes the install record on the installed Data volume, root:wheel 0644. A failure is a warning and no stop:
 // the system is installed.
-func (f *Finisher) record(ctx context.Context, rep *work.Report, record *object) {
+func (f *Finisher) record(ctx context.Context, rep *work.Report, record *pyjson.Object) {
 	t := f.tools()
 	warn := func(why string) {
 		rep.Log(work.Warn, "the install record was not written ("+why+"): hao status will not know this install")
@@ -338,7 +339,7 @@ func (f *Finisher) record(ctx context.Context, rep *work.Report, record *object)
 	err = root.MkdirAll(path.Dir(installRecord), 0o755)
 	if err == nil {
 		_ = root.Remove(tmp)
-		err = root.WriteFile(tmp, append(dumps(record, 1, true), '\n'), 0o644)
+		err = root.WriteFile(tmp, append(pyjson.Dumps(record, 1, true), '\n'), 0o644)
 	}
 	if err == nil {
 		err = root.Chmod(tmp, 0o644)
@@ -451,19 +452,19 @@ func (m *FinishManifest) FinishJSON() []byte {
 		}
 		return s
 	}
-	o := newObject().set("schema", 1).set("kind", finishKind).set("model", null(m.Model)).set("target", null(m.Target)).
-		set("startup", m.Startup).set("bootstrap", m.Bootstrap).set("fallback", m.Fallback).set("restart", m.Restart)
+	o := pyjson.New().Set("schema", 1).Set("kind", finishKind).Set("model", null(m.Model)).Set("target", null(m.Target)).
+		Set("startup", m.Startup).Set("bootstrap", m.Bootstrap).Set("fallback", m.Fallback).Set("restart", m.Restart)
 	if m.InstallRecord != nil {
-		o.set("install_record", m.InstallRecord)
+		o.Set("install_record", m.InstallRecord)
 	} else {
-		o.set("install_record", nil)
+		o.Set("install_record", nil)
 	}
 	if s := m.System; s != nil {
 		links := []any{}
 		for _, l := range s.Firmlinks {
 			links = append(links, []any{l[0], l[1]})
 		}
-		o.set("system", newObject().set("volume", s.Volume).set("firmlinks", links).set("snapshot", s.Snapshot))
+		o.Set("system", pyjson.New().Set("volume", s.Volume).Set("firmlinks", links).Set("snapshot", s.Snapshot))
 	}
-	return append(dumps(o, 1, true), '\n')
+	return append(pyjson.Dumps(o, 1, true), '\n')
 }

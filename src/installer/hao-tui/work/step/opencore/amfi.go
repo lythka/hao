@@ -20,7 +20,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"howett.net/plist"
 )
 
@@ -342,13 +342,10 @@ func AMFIDyld(ctx context.Context, rep *work.Report, sys, esp *os.Root) (*AMFIPo
 	sum := sha256.Sum256(data)
 	config256 := sha256.Sum256(written)
 	offset := "0x" + strconv.FormatInt(int64(site.offset), 16)
-	record, err := pyjson.Dumps(pyjson.Object{{Key: "unit", Value: "patches/hao-opencore"}, {Key: "operation", Value: "amfi-dyld"},
-		{Key: "boot_kc_sha256", Value: hex.EncodeToString(sum[:])}, {Key: "amfi_uuid", Value: uuid}, {Key: "darwin_version", Value: darwin},
-		{Key: "site_fileoff", Value: offset}, {Key: "hardening_enabled", Value: site.target}, {Key: "find", Value: hex.EncodeToString(site.find)},
-		{Key: "replace", Value: hex.EncodeToString(site.replace)}, {Key: "config_sha256", Value: hex.EncodeToString(config256[:])}}, false)
-	if err != nil {
-		return nil, err
-	}
+	record := append(pyjson.Dumps(pyjson.New().Set("unit", "patches/hao-opencore").Set("operation", "amfi-dyld").
+		Set("boot_kc_sha256", hex.EncodeToString(sum[:])).Set("amfi_uuid", uuid).Set("darwin_version", darwin).
+		Set("site_fileoff", offset).Set("hardening_enabled", site.target).Set("find", hex.EncodeToString(site.find)).
+		Set("replace", hex.EncodeToString(site.replace)).Set("config_sha256", hex.EncodeToString(config256[:])), 1, false), '\n')
 	shown := "None"
 	if len(member.uuid) > 0 {
 		shown = hex.EncodeToString(member.uuid)

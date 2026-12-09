@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -68,7 +70,7 @@ func (a *assembler) copyMetadata(ctx context.Context, src, dst *os.Root, srcTop,
 	if err != nil {
 		return fail("attributes", err)
 	}
-	for _, name := range slices.Sorted(mapKeys(attrs)) {
+	for _, name := range slices.Sorted(maps.Keys(attrs)) {
 		if firmlink && name == firmlinkName {
 			continue
 		}
@@ -222,11 +224,11 @@ func setIDJSON(found []setID) []byte {
 	for _, f := range found {
 		rows = append(rows, []any{f.path, int(f.mode), int(f.uid), int(f.gid)})
 	}
-	return append(dumps(rows, 1, false), '\n')
+	return append(pyjson.Dumps(rows, 1, false), '\n')
 }
 
 func parseSetID(data []byte) ([]setID, error) {
-	v, err := decodeJSON(data)
+	v, err := pyjson.Decode(data)
 	rows, ok := v.([]any)
 	if err != nil || !ok {
 		return nil, errors.New("the record of the System's set-ID files cannot be read")

@@ -11,7 +11,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The four answers to "Which Mac is the installer for?" (engine.Choice.Kind).
@@ -86,7 +86,7 @@ func (t *Tree) choose(ctx context.Context, h engine.Host, releasePath, kind, nam
 		return nil, damaged(filepath.Base(releasePath), err)
 	}
 	v, err := pyjson.Decode(data)
-	rel, ok := v.(pyjson.Object)
+	rel, ok := v.(*pyjson.Object)
 	if err != nil || !ok {
 		return nil, damaged(filepath.Base(releasePath), errors.New("it is not a release"))
 	}
@@ -119,7 +119,7 @@ func (t *Tree) choose(ctx context.Context, h engine.Host, releasePath, kind, nam
 		if a.image == "" {
 			a.assembly = str(get(rel, "assembly"))
 		} else {
-			entry, ok := get(get(rel, "profiles"), a.image).(pyjson.Object)
+			entry, ok := get(get(rel, "profiles"), a.image).(*pyjson.Object)
 			if !ok {
 				return nil, stopReleaseLacksProfile(releaseName(rel), a.image, keys(get(rel, "profiles")))
 			}
@@ -131,20 +131,20 @@ func (t *Tree) choose(ctx context.Context, h engine.Host, releasePath, kind, nam
 		return nil, err
 	}
 	view := ""
-	if profiles, _ := get(rel, "profiles").(pyjson.Object); len(profiles) >= 2 {
+	if profiles, _ := get(rel, "profiles").(*pyjson.Object); profiles.Len() >= 2 {
 		view = a.image
 		if view == "" {
 			view = a.releaseProfile
 		}
 		if view == "" {
-			for _, m := range profiles {
-				if s, ok := get(m.Value, "assembly").(string); ok && s == a.assembly {
-					view = m.Key
+			for k, v := range profiles.All() {
+				if s, ok := get(v, "assembly").(string); ok && s == a.assembly {
+					view = k
 					break
 				}
 			}
 		}
-		if _, ok := profiles.Get(view); view != "" && !ok {
+		if view != "" && !profiles.Has(view) {
 			return nil, stopNoImageFor(profile.Model, releaseName(rel), view, profiles.Keys())
 		}
 	}
@@ -162,9 +162,7 @@ func (t *Tree) choose(ctx context.Context, h engine.Host, releasePath, kind, nam
 	if view != "" {
 		seen = releaseView(rel, view)
 	}
-	if out.Release, err = pyjson.Encode(seen, pyjson.Style{Indent: -1}); err != nil {
-		return nil, err
-	}
+	out.Release = pyjson.Dumps(seen, -1, false)
 	out.Record = Record{Model: profile.Model, Target: str(get(asm.doc, "target")), Assembly: t.assemblyRef(asm.path),
 		GoldenBuild: str(get(asm.doc, "golden_build")), DonorBuild: str(get(asm.doc, "donor_build")),
 		HaoCommit: str(get(rel, "hao_patcher")), Unproven: reasons, Profile: a.image}
@@ -183,7 +181,7 @@ func (t *Tree) choose(ctx context.Context, h engine.Host, releasePath, kind, nam
 // resolved is PATH without links, as far as it exists.
 func resolved(path string) string { return realpath(path) }
 
-func releaseName(rel pyjson.Object) string {
+func releaseName(rel *pyjson.Object) string {
 	if v := get(rel, "version"); truthy(v) {
 		return pyStr(v)
 	}
@@ -191,7 +189,7 @@ func releaseName(rel pyjson.Object) string {
 }
 
 func keys(v any) []string {
-	o, _ := v.(pyjson.Object)
+	o, _ := v.(*pyjson.Object)
 	return o.Keys()
 }
 
@@ -319,7 +317,7 @@ func (t *Tree) assemblyRef(path string) string {
 // assembly is an assembly with a composed target's paths made whole.
 type assembly struct {
 	path, name string
-	doc        pyjson.Object
+	doc        *pyjson.Object
 	targetFile string // the target's file
 	set        string // the set: a name, or a composed target's profile file
 }
@@ -513,29 +511,28 @@ func (t *Tree) gate(a *answer, p *Profile) ([]string, error) {
 // releaseView is RELEASE as one of its image profiles sees it: the profile's assembly, target, set and recipes at the top,
 // only the downloads, assets and made-on-Mac rows it uses and its own harvested rows. The rows of the release's one
 // installer Recovery are every profile's: each USB installer carries it.
-func releaseView(rel pyjson.Object, name string) pyjson.Object {
+func releaseView(rel *pyjson.Object, name string) *pyjson.Object {
 	entry := get(get(rel, "profiles"), name)
 	rows := map[string]bool{}
 	for _, r := range slices.Concat(strs(get(entry, "rows")), strs(get(get(rel, "installer"), "inputs"))) {
 		rows[r] = true
 	}
-	out := pyjson.Object{}
-	for _, m := range rel {
-		if m.Key != "profiles" {
-			out = append(out, m)
-		}
-	}
-	for _, k := range []string{"assembly", "target", "patch_set", "recipes", "dev_only_recipes", "proven_models"} {
-		if v, ok := entry.(pyjson.Object).Get(k); ok {
+	out := pyjson.New()
+	for k, v := range rel.All() {
+		if k != "profiles" {
 			out.Set(k, v)
 		}
 	}
-	out.Set("profile", name)
-	harvested, ok := entry.(pyjson.Object).Get("harvested")
-	if !ok {
-		if harvested, ok = rel.Get("harvested"); !ok {
-			harvested = []any{}
+	e := entry.(*pyjson.Object)
+	for _, k := range []string{"assembly", "target", "patch_set", "recipes", "dev_only_recipes", "proven_models"} {
+		if e.Has(k) {
+			out.Set(k, e.Get(k))
 		}
+	}
+	out.Set("profile", name)
+	harvested := rel.Get("harvested")
+	if e.Has("harvested") {
+		harvested = e.Get("harvested")
 	}
 	out.Set("harvested", append([]any{}, list(harvested)...))
 	out.Set("install_cache_rebuild", truthy(get(entry, "install_cache_rebuild")))

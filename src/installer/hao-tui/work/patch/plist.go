@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // A property list as hao changes it: the order of a dictionary's keys is kept, and so is which values of a binary list
@@ -246,28 +248,6 @@ func plistText(s string) (string, error) {
 	return plistEscape.Replace(s), nil
 }
 
-// pyFloat is Python's repr of a float.
-func pyFloat(f float64) string {
-	switch {
-	case math.IsNaN(f):
-		return "nan"
-	case math.IsInf(f, 1):
-		return "inf"
-	case math.IsInf(f, -1):
-		return "-inf"
-	}
-	e := strconv.FormatFloat(f, 'e', -1, 64)
-	exp, _ := strconv.Atoi(e[strings.IndexByte(e, 'e')+1:])
-	if f == 0 || (exp >= -4 && exp < 16) {
-		s := strconv.FormatFloat(f, 'f', -1, 64)
-		if !strings.Contains(s, ".") {
-			s += ".0"
-		}
-		return s
-	}
-	return e
-}
-
 func writeXMLValue(b *bytes.Buffer, v any, depth int) error {
 	if depth > plistDepth {
 		return errors.New("a property list nested too deeply")
@@ -288,7 +268,7 @@ func writeXMLValue(b *bytes.Buffer, v any, depth int) error {
 	case uint64:
 		line("<integer>" + strconv.FormatUint(v, 10) + "</integer>")
 	case float64:
-		line("<real>" + pyFloat(v) + "</real>")
+		line("<real>" + pyjson.Repr(v) + "</real>")
 	case time.Time:
 		line("<date>" + v.UTC().Format("2006-01-02T15:04:05Z") + "</date>")
 	case []byte:

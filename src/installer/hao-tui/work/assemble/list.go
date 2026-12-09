@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -208,7 +209,7 @@ func (c Compare) Differences(a, b []Entry) []Difference {
 		return m
 	}
 	ma, mb := index(a), index(b)
-	names := slices.Collect(mapKeys(ma))
+	names := slices.Collect(maps.Keys(ma))
 	for n := range mb {
 		if _, ok := ma[n]; !ok {
 			names = append(names, n)
@@ -249,7 +250,7 @@ func (c Compare) fields(x, y Entry) []string {
 	differ("sha256", x.SHA256, y.SHA256)
 	differ("hard links", x.Links, y.Links)
 	differ("error", x.Error, y.Error)
-	names := slices.Collect(mapKeys(x.Xattrs))
+	names := slices.Collect(maps.Keys(x.Xattrs))
 	for n := range y.Xattrs {
 		if _, ok := x.Xattrs[n]; !ok {
 			names = append(names, n)

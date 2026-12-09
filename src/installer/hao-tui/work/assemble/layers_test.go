@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // These tests run the build's own loop with layers that do next to nothing: the order, the record, and what a failure or a
@@ -26,16 +27,16 @@ func began(t *testing.T, b *Build) error {
 	return work.Begin(context.Background(), plan, b.Run).Wait()
 }
 
-func readRecord(t *testing.T, c *Config) *object {
+func readRecord(t *testing.T, c *Config) *pyjson.Object {
 	t.Helper()
 	p, err := ReadPrior(c.Work)
 	must(t, err)
 	return p.raw
 }
 
-func stepNames(record *object) (names []string) {
-	for _, s := range record.list("steps") {
-		names = append(names, s.(*object).str("name"))
+func stepNames(record *pyjson.Object) (names []string) {
+	for _, s := range record.List("steps") {
+		names = append(names, s.(*pyjson.Object).Str("name"))
 	}
 	return names
 }
@@ -94,25 +95,25 @@ func TestTheLayersRunInOrderAndTheRecordHasPythonsFields(t *testing.T) {
 	if got := stepNames(record); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the record's steps: %v", got)
 	}
-	for _, s := range record.list("steps") {
-		if row := s.(*object); !complete(row) || !row.has("started") || !row.has("seconds") {
-			t.Fatalf("a step's row: %s", dumps(row, -1, false))
+	for _, s := range record.List("steps") {
+		if row := s.(*pyjson.Object); !complete(row) || !row.Has("started") || !row.Has("seconds") {
+			t.Fatalf("a step's row: %s", pyjson.Dumps(row, -1, false))
 		}
 	}
 	// the fields of a record golden-image.py wrote for the same configuration (pipeline/tests/fixtures)
-	python := pythonFixture(t).obj("full").obj("record")
-	keys := append(slices.Clone(python.keys), "date", "source_sha256", "configuration_sha256") // the fixture leaves these three out
+	python := pythonFixture(t).Obj("full").Obj("record")
+	keys := append(python.Keys(), "date", "source_sha256", "configuration_sha256") // the fixture leaves these three out
 	slices.Sort(keys)
-	if got := slices.Sorted(slices.Values(record.keys)); !reflect.DeepEqual(got, keys) {
+	if got := slices.Sorted(slices.Values(record.Keys())); !reflect.DeepEqual(got, keys) {
 		t.Fatalf("build.json has %v\nPython's has %v", got, keys)
 	}
-	if record.str("status") != "assembled" || record.get("attached_device") != nil || record.str("operation") != "golden-first-image" {
-		t.Fatalf("status %q", record.str("status"))
+	if record.Str("status") != "assembled" || record.Get("attached_device") != nil || record.Str("operation") != "golden-first-image" {
+		t.Fatalf("status %q", record.Str("status"))
 	}
-	if got, want := record.str("configuration_sha256"), sha256Hex(dumps(b.Config.raw, -1, true)); got != want {
+	if got, want := record.Str("configuration_sha256"), sha256Hex(pyjson.Dumps(b.Config.raw, -1, true)); got != want {
 		t.Fatalf("configuration_sha256 %s", got)
 	}
-	if !equalJSON(record.get("configuration"), b.Config.raw) {
+	if !pyjson.Equal(record.Get("configuration"), b.Config.raw) {
 		t.Fatal("the configuration is not in the record as it was given")
 	}
 	// the end: unmounted in reverse order, then the image detached
@@ -122,8 +123,8 @@ func TestTheLayersRunInOrderAndTheRecordHasPythonsFields(t *testing.T) {
 		"hdiutil detach /dev/disk70"}) {
 		t.Fatalf("the end: %v", got)
 	}
-	commands := record.list("commands")
-	if len(commands) != len(calls) || commands[0].(*object).str("log") != filepath.Join(work, "command-000.log") {
+	commands := record.List("commands")
+	if len(commands) != len(calls) || commands[0].(*pyjson.Object).Str("log") != filepath.Join(work, "command-000.log") {
 		t.Fatalf("%d commands recorded of %d", len(commands), len(calls))
 	}
 	if _, err := os.Stat(filepath.Join(work, "command-000.log")); err != nil {
@@ -131,13 +132,13 @@ func TestTheLayersRunInOrderAndTheRecordHasPythonsFields(t *testing.T) {
 	}
 }
 
-func pythonFixture(t *testing.T) *object {
+func pythonFixture(t *testing.T) *pyjson.Object {
 	t.Helper()
 	data, err := os.ReadFile("../../../../../pipeline/tests/fixtures/golden-image-commands.json")
 	must(t, err)
-	v, err := decodeJSON(data)
+	v, err := pyjson.Decode(data)
 	must(t, err)
-	return v.(*object)
+	return v.(*pyjson.Object)
 }
 
 func TestAFailedLayerLeavesEverythingUnmountedAndARecord(t *testing.T) {
@@ -153,12 +154,12 @@ func TestAFailedLayerLeavesEverythingUnmountedAndARecord(t *testing.T) {
 		t.Fatal("a layer ran after the failed one")
 	}
 	record := readRecord(t, b.Config)
-	if record.str("status") != "failed" || record.str("error") != "the overlay does not fit" || record.get("attached_device") != nil {
-		t.Fatalf("record: status %q error %q", record.str("status"), record.str("error"))
+	if record.Str("status") != "failed" || record.Str("error") != "the overlay does not fit" || record.Get("attached_device") != nil {
+		t.Fatalf("record: status %q error %q", record.Str("status"), record.Str("error"))
 	}
-	steps := record.list("steps")
-	if last := steps[len(steps)-1].(*object); last.str("name") != "hardware" || complete(last) {
-		t.Fatalf("the last step: %s", dumps(last, -1, false))
+	steps := record.List("steps")
+	if last := steps[len(steps)-1].(*pyjson.Object); last.Str("name") != "hardware" || complete(last) {
+		t.Fatalf("the last step: %s", pyjson.Dumps(last, -1, false))
 	}
 	calls := joined(f.calls)
 	if calls[len(calls)-1] != "hdiutil detach /dev/disk70" {
@@ -196,8 +197,8 @@ func TestAnUnmountFailureKeepsTheImageAttachedAndFailsTheBuild(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	record := readRecord(t, b.Config)
-	if record.str("status") != "failed" || record.str("attached_device") != "/dev/disk70" || len(record.list("cleanup_errors")) != 1 {
-		t.Fatalf("status %q attached %v", record.str("status"), record.get("attached_device"))
+	if record.Str("status") != "failed" || record.Str("attached_device") != "/dev/disk70" || len(record.List("cleanup_errors")) != 1 {
+		t.Fatalf("status %q attached %v", record.Str("status"), record.Get("attached_device"))
 	}
 	if slices.ContainsFunc(joined(f.calls), func(c string) bool { return strings.HasPrefix(c, "hdiutil detach") }) {
 		t.Fatal("the image was detached with a volume mounted")
@@ -231,8 +232,8 @@ func TestAStopInTheMiddleOfALayerPutsEverythingBack(t *testing.T) {
 		t.Fatalf("after the stop: %v", got)
 	}
 	record := readRecord(t, b.Config)
-	if record.str("status") != "failed" || record.get("attached_device") != nil || !strings.Contains(record.str("error"), "stopped") {
-		t.Fatalf("record: %q %q", record.str("status"), record.str("error"))
+	if record.Str("status") != "failed" || record.Get("attached_device") != nil || !strings.Contains(record.Str("error"), "stopped") {
+		t.Fatalf("record: %q %q", record.Str("status"), record.Str("error"))
 	}
 	if got := stepNames(record); got[len(got)-1] != "golden-finalize" {
 		t.Fatalf("steps: %v", got)
@@ -241,14 +242,14 @@ func TestAStopInTheMiddleOfALayerPutsEverythingBack(t *testing.T) {
 
 func TestTheRecordIsOnTheDiskAfterEveryStep(t *testing.T) {
 	b, _, _ := loopBuild(t)
-	var seen *object
+	var seen *pyjson.Object
 	b.layers["hardware"] = func(a *assembler, _ context.Context, _ *work.Report) error {
 		seen = readRecord(t, a.config) // as a run that lost power here would leave it
 		return nil
 	}
 	must(t, began(t, b))
-	if seen.str("status") != "failed" || !strings.Contains(seen.str("error"), "interrupted after step boot-and-esp") {
-		t.Fatalf("status %q error %q", seen.str("status"), seen.str("error"))
+	if seen.Str("status") != "failed" || !strings.Contains(seen.Str("error"), "interrupted after step boot-and-esp") {
+		t.Fatalf("status %q error %q", seen.Str("status"), seen.Str("error"))
 	}
 	at, err := ResumePoint(b.Config, &Prior{Work: b.Config.Work, raw: seen}, false)
 	if err != nil || Layers[at].Name != "hardware" {
@@ -267,7 +268,7 @@ func TestTheKitIsCheckedBeforeAnythingElse(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "kernel differs from the list") || len(*ran) != 0 || len(f.calls) != 0 {
 		t.Fatalf("got %v after %v and %d commands", err, *ran, len(f.calls))
 	}
-	if readRecord(t, b.Config).str("status") != "failed" {
+	if readRecord(t, b.Config).Str("status") != "failed" {
 		t.Fatal("no record of the refused kit")
 	}
 }
@@ -284,7 +285,7 @@ func TestRunnerOnlyFactsNeverComeFromTheEnvironment(t *testing.T) {
 	b, _, _ := loopBuild(t)
 	b.Environ = append(slices.Clone(fixtureEnviron), "GOLDEN_CRYPTEX_CACHE=/elsewhere/cryptex", "HAO_CACHE_FAMILY_STORE=/elsewhere/family",
 		"HAO_TARGET_DATA=/elsewhere/target.json", "HAO_TARGET_MODEL=Elsewhere1,1", "HAO_CACHE_PHASE=install")
-	b.Config = b.Config.with("environment", newObject().set("HAO_TARGET_MODEL", "MacBookPro9,2").set("PYTHONPATH", "/staged/site"))
+	b.Config = b.Config.with("environment", pyjson.New().Set("HAO_TARGET_MODEL", "MacBookPro9,2").Set("PYTHONPATH", "/staged/site"))
 	a, _, err := b.prepare()
 	must(t, err)
 	want := map[string]string{"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/var/root", "LANG": "C", "PYTHONPATH": "/staged/site",
@@ -317,10 +318,10 @@ func TestFinishKinds(t *testing.T) {
 
 func TestAnInterruptedRecordWriteKeepsThePreviousOne(t *testing.T) {
 	dir := t.TempDir()
-	must(t, writeRecord(dir, newObject().set("status", "failed").set("step", "cache-build")))
+	must(t, writeRecord(dir, pyjson.New().Set("status", "failed").Set("step", "cache-build")))
 	replaceFile = func(string, string) error { return errors.New("interrupted") }
 	defer func() { replaceFile = os.Rename }()
-	if err := writeRecord(dir, newObject().set("status", "assembled")); err == nil {
+	if err := writeRecord(dir, pyjson.New().Set("status", "assembled")); err == nil {
 		t.Fatal("no error")
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "build.json"))
@@ -338,19 +339,19 @@ func priorAt(t *testing.T, old, stopped string, extra ...string) *Prior {
 	steps := []any{}
 	for _, l := range Layers {
 		if l.Name == stopped {
-			steps = append(steps, newObject().set("name", l.Name).set("started", 1.0))
+			steps = append(steps, pyjson.New().Set("name", l.Name).Set("started", 1.0))
 			break
 		}
-		steps = append(steps, newObject().set("name", l.Name).set("started", 1.0).set("seconds", 1.0).set("complete", true))
+		steps = append(steps, pyjson.New().Set("name", l.Name).Set("started", 1.0).Set("seconds", 1.0).Set("complete", true))
 	}
 	for _, name := range extra {
-		row := newObject().set("name", strings.TrimSuffix(name, "!")).set("started", 1.0)
+		row := pyjson.New().Set("name", strings.TrimSuffix(name, "!")).Set("started", 1.0)
 		if strings.HasSuffix(name, "!") {
-			row.set("complete", true)
+			row.Set("complete", true)
 		}
 		steps = append(steps, row)
 	}
-	raw := newObject().set("status", "failed").set("configuration", c.raw).set("steps", steps)
+	raw := pyjson.New().Set("status", "failed").Set("configuration", c.raw).Set("steps", steps)
 	return &Prior{Work: c.Work, raw: raw}
 }
 
@@ -384,20 +385,20 @@ func TestResumePoint(t *testing.T) {
 	if got := at(done, false); !strings.Contains(got, "nothing to resume") {
 		t.Errorf("every step complete: %s", got)
 	}
-	done.raw.set("status", "assembled")
+	done.raw.Set("status", "assembled")
 	if got := at(done, false); got != "the run to resume did not fail (status assembled)" {
 		t.Errorf("a run that did not fail: %s", got)
 	}
 	// another kit
 	other := priorAt(t, "/local-a", "hardware")
-	hooks := other.raw.obj("configuration").list("hooks")
-	other.raw.obj("configuration").set("hooks", hooks[:len(hooks)-1]).set("cache_family", "/local-a/family")
+	hooks := other.raw.Obj("configuration").List("hooks")
+	other.raw.Obj("configuration").Set("hooks", hooks[:len(hooks)-1]).Set("cache_family", "/local-a/family")
 	if got := at(other, false); got != "the kit's configuration differs from the failed run's (cache_family, hooks): start from an empty disk" {
 		t.Errorf("another kit: %s", got)
 	}
 	// the disk may have another name after a restart, and the image is the failed run's
 	renamed := priorAt(t, "/local-a", "boot-and-esp")
-	renamed.raw.obj("configuration").set("disk", "disk0").set("confirm_disk", "disk0").set("image", "/elsewhere.img")
+	renamed.raw.Obj("configuration").Set("disk", "disk0").Set("confirm_disk", "disk0").Set("image", "/elsewhere.img")
 	if got := at(renamed, false); got != "at boot-and-esp" {
 		t.Errorf("another disk name: %s", got)
 	}
@@ -412,12 +413,12 @@ func TestResumePointAfterTheSnapshot(t *testing.T) {
 		}
 		return "at " + Layers[i].Name
 	}
-	snapshot := newObject().set("volume_uuid", "SYSTEM-UUID").set("snapshots", []any{}).set("sealed", nil)
+	snapshot := pyjson.New().Set("volume_uuid", "SYSTEM-UUID").Set("snapshots", []any{}).Set("sealed", nil)
 	p := priorAt(t, "/local-a", "posts", "post esp!", "post second")
 	if got := try(p); !strings.Contains(got, "recorded no snapshot") {
 		t.Errorf("no snapshot recorded: %s", got)
 	}
-	p.raw.set("snapshot", snapshot)
+	p.raw.Set("snapshot", snapshot)
 	if got := try(p); got != "at posts" {
 		t.Errorf("after the snapshot: %s", got)
 	}
@@ -426,12 +427,12 @@ func TestResumePointAfterTheSnapshot(t *testing.T) {
 	}
 	// a run from before that record: its bless --create-snapshot with status 0
 	old := priorAt(t, "/local-a", "posts", "post esp")
-	old.raw.set("commands", []any{newObject().set("command", toList([]string{"bless", "--mount", "/local-a/work/mnt/system", "--create-snapshot"})).set("returncode", 1)})
+	old.raw.Set("commands", []any{pyjson.New().Set("command", toList([]string{"bless", "--mount", "/local-a/work/mnt/system", "--create-snapshot"})).Set("returncode", 1)})
 	if got := try(old); !strings.Contains(got, "recorded no snapshot") {
 		t.Errorf("a failed bless: %s", got)
 	}
-	v, _ := decodeJSON([]byte(`[{"command": ["bless", "--mount", "/local-a/work/mnt/system", "--create-snapshot"], "returncode": 0}]`))
-	old.raw.set("commands", v)
+	v, _ := pyjson.Decode([]byte(`[{"command": ["bless", "--mount", "/local-a/work/mnt/system", "--create-snapshot"], "returncode": 0}]`))
+	old.raw.Set("commands", v)
 	if got := try(old); got != "at posts" {
 		t.Errorf("a successful bless: %s", got)
 	}
@@ -449,8 +450,8 @@ func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
 		{"name": "darwin27-kernel", "mode": "hook"}, {"name": "golden-gate-userspace", "mode": "overlay", "step": {"script": "x"}},
 		{"name": "hao", "mode": "hook"}, {"name": "selectors", "mode": "overlay", "files": []}, {"name": "metal", "mode": "hook"},
 		{"name": "esp", "mode": "overlay"}]}`), 0o644))
-	c := fixtureConfig(t, dir).with("overlays", newObject().set("plan", plan).set("files", "/share/overlay-files").
-		set("installer", "/staged/golden-overlays.py").set("livepatch", "/staged/livepatch.py"))
+	c := fixtureConfig(t, dir).with("overlays", pyjson.New().Set("plan", plan).Set("files", "/share/overlay-files").
+		Set("installer", "/staged/golden-overlays.py").Set("livepatch", "/staged/livepatch.py"))
 	b := &Build{Config: c, Runner: &imageFake{}, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup"}
 	a, _, err := b.prepare()
 	must(t, err)
@@ -462,8 +463,8 @@ func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
 		t.Fatalf("posts: %v", got)
 	}
 	// the cache rebuild splits the set
-	hooks := append(slices.Clone(c.raw.list("hooks")[:2]), newObject().set("name", "cache").set("kc_hook", "/staged/cache/kc-hook.sh"))
-	hooks = append(hooks, c.raw.list("hooks")[2:]...)
+	hooks := append(slices.Clone(c.raw.List("hooks")[:2]), pyjson.New().Set("name", "cache").Set("kc_hook", "/staged/cache/kc-hook.sh"))
+	hooks = append(hooks, c.raw.List("hooks")[2:]...)
 	b.Config = c.with("hooks", hooks).with("cache_rebuild_hook", "cache")
 	a, _, err = b.prepare()
 	must(t, err)
@@ -478,7 +479,7 @@ func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
 	}
 	// a kit's own cache recipe is one step of this program, at the install layer's turn: nothing to go on from
 	split := b.Config
-	hooks[2] = newObject().set("name", cacheRecipe).set("kc_hook", "/staged/cache/kc-hook.sh")
+	hooks[2] = pyjson.New().Set("name", cacheRecipe).Set("kc_hook", "/staged/cache/kc-hook.sh")
 	b.Config = c.with("hooks", hooks).with("cache_rebuild_hook", cacheRecipe)
 	b.Config.kitDir = "/kit"
 	a, _, err = b.prepare()
@@ -495,11 +496,11 @@ func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
 	// refusals, before anything is touched
 	for why, change := range map[string]func() *Config{
 		"no src/kc-hook.sh and the overlay plan does not install it: required-fix": func() *Config {
-			return c.with("hooks", append(slices.Clone(c.raw.list("hooks")), newObject().set("name", "required-fix").set("kc_hook", nil)))
+			return c.with("hooks", append(slices.Clone(c.raw.List("hooks")), pyjson.New().Set("name", "required-fix").Set("kc_hook", nil)))
 		},
 		"cache rebuild hook must appear exactly once":               func() *Config { return c.with("cache_rebuild_hook", "absent") },
 		"cache rebuild must follow source recipes and run its hook": func() *Config { return c.with("cache_rebuild_hook", "golden-gate-userspace") },
-		"post recipe has no apply.sh":                               func() *Config { return c.with("posts", []any{newObject().set("name", "later").set("script", nil)}) },
+		"post recipe has no apply.sh":                               func() *Config { return c.with("posts", []any{pyjson.New().Set("name", "later").Set("script", nil)}) },
 	} {
 		b.Config = change()
 		if _, err := b.Plan(); err == nil || !strings.Contains(err.Error(), why) {

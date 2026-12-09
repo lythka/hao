@@ -65,7 +65,7 @@ func TestTheFirstLayersOnARealImage(t *testing.T) {
 		t.Errorf("an image of this test is still attached:\n%s", out)
 	}
 	if record, rerr := ReadPrior(c.Work); rerr == nil {
-		t.Logf("record: status %s, attached %v", record.raw.str("status"), record.raw.get("attached_device"))
+		t.Logf("record: status %s, attached %v", record.raw.Str("status"), record.raw.Get("attached_device"))
 	}
 }
 

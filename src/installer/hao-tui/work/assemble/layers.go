@@ -19,6 +19,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Layer is one layer of the image: a step of the build with a fixed place.
@@ -127,16 +128,16 @@ type assembler struct {
 	group       string
 	environment map[string]string
 
-	steps          []*object
-	owners         map[string]*object
+	steps          []*pyjson.Object
+	owners         map[string]*pyjson.Object
 	ownersOrder    []string
-	manifests      *object
+	manifests      *pyjson.Object
 	overlays       *overlay.Plan // the checked install plan; nil without one
 	finish         []string
 	after          bool            // going on after the snapshot
 	kept           map[string]bool // post steps a failed run completed: not run again
 	snapshotRecord any
-	resumed        *object
+	resumed        *pyjson.Object
 	started        string
 	items          map[string][]item
 	cachePhase     string // the cache rebuild's phase that ran last: the recipes after it run in its environment
@@ -197,7 +198,7 @@ func (b *Build) prepare() (*assembler, int, error) {
 			return nil, 0, err
 		}
 		if config.Image != "" { // the failed run's image is the one to go on with
-			config = config.with("image", b.Prior.raw.obj("configuration").str("image"))
+			config = config.with("image", b.Prior.raw.Obj("configuration").Str("image"))
 		}
 	}
 	if start <= groupLayer && !filepath.IsAbs(b.VolGroup) {
@@ -208,7 +209,7 @@ func (b *Build) prepare() (*assembler, int, error) {
 		return nil, 0, err
 	}
 	a := &assembler{checkKit: check, build: b, config: config, target: target, work: config.Work, mounts: map[string]string{}, devices: map[string]string{},
-		uuids: map[string]string{}, roots: map[string]*os.Root{}, owners: map[string]*object{}, manifests: newObject(), kept: map[string]bool{},
+		uuids: map[string]string{}, roots: map[string]*os.Root{}, owners: map[string]*pyjson.Object{}, manifests: pyjson.New(), kept: map[string]bool{},
 		after: b.AfterSnapshot}
 	for _, k := range volumeKeys {
 		a.mounts[k] = filepath.Join(config.Work, "mnt", k)
@@ -248,8 +249,8 @@ func (b *Build) prepare() (*assembler, int, error) {
 			wanted[it.step] = true
 		}
 		for _, row := range b.Prior.steps() {
-			if wanted[row.str("name")] && complete(row) {
-				a.kept[row.str("name")] = true
+			if wanted[row.Str("name")] && complete(row) {
+				a.kept[row.Str("name")] = true
 			}
 		}
 	}
@@ -300,7 +301,7 @@ func (b *Build) Run(run *work.Run) (err error) {
 		if b.AfterSnapshot {
 			why = afterSnapshotWhy
 		}
-		a.resumed = newObject().set("work", b.Prior.Work).set("step", Layers[start].Name).set("why", why)
+		a.resumed = pyjson.New().Set("work", b.Prior.Work).Set("step", Layers[start].Name).Set("why", why)
 	}
 	failure := a.layers(ctx, start)
 	// Putting things back goes on when the job was stopped, and ends by itself.
@@ -340,7 +341,7 @@ func (a *assembler) stopped(err error, cleanup []string) error {
 	}
 	what := "macOS 27 was not built"
 	if n := len(a.steps); n > 0 && !complete(a.steps[n-1]) {
-		what = "building macOS 27 stopped in the step " + a.steps[n-1].str("name")
+		what = "building macOS 27 stopped in the step " + a.steps[n-1].Str("name")
 	}
 	do := []string{"Start again from an empty disk."}
 	if _, rerr := ResumePoint(a.config, &Prior{Work: a.work, raw: a.record("failed", err.Error(), cleanup)}, false); rerr == nil {
@@ -363,21 +364,21 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 		}
 		var kept []any
 		for _, row := range b.Prior.steps() {
-			if before[row.str("name")] {
+			if before[row.Str("name")] {
 				a.reuse(row)
 			}
 		}
 		if a.after {
 			for _, row := range b.Prior.steps() {
-				if a.kept[row.str("name")] {
+				if a.kept[row.Str("name")] {
 					a.reuse(row)
-					kept = append(kept, row.str("name"))
+					kept = append(kept, row.Str("name"))
 				}
 			}
 			if kept == nil {
 				kept = []any{}
 			}
-			a.resumed.set("after_snapshot", true).set("kept", kept)
+			a.resumed.Set("after_snapshot", true).Set("kept", kept)
 		}
 		// every planned step of the layers that are not run again has an end
 		for _, l := range Layers[:start] {
@@ -395,7 +396,7 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 			if err != nil {
 				return err
 			}
-			a.resumed.set("snapshot", how)
+			a.resumed.Set("snapshot", how)
 		}
 	}
 	for _, l := range Layers[start:] {
@@ -418,16 +419,16 @@ func itemSteps(items []item) []string {
 	return out
 }
 
-func (a *assembler) reuse(row *object) {
-	r := clone(row).(*object)
-	a.steps = append(a.steps, r.set("reused", true))
+func (a *assembler) reuse(row *pyjson.Object) {
+	r := pyjson.Clone(row).(*pyjson.Object)
+	a.steps = append(a.steps, r.Set("reused", true))
 }
 
 // step runs FN as the step NAME: a row in the record, and a step of the job. The record is written after it, so a run
 // that loses power can be continued where that is safe.
 func (a *assembler) step(ctx context.Context, name string, fn func(context.Context, *work.Report) error) error {
 	began := a.build.now()
-	row := newObject().set("name", name).set("started", float64(began.UnixNano())/1e9)
+	row := pyjson.New().Set("name", name).Set("started", float64(began.UnixNano())/1e9)
 	a.steps = append(a.steps, row)
 	if (name == "cache-build" || name == "cache-install") && a.config.CacheHook != "" {
 		// before a step that takes an hour and can be continued: what it needs to be found again is on the disk
@@ -438,7 +439,7 @@ func (a *assembler) step(ctx context.Context, name string, fn func(context.Conte
 	if err := a.run.Step(work.StepID(name), fn); err != nil {
 		return err
 	}
-	row.set("seconds", a.build.now().Sub(began).Seconds()).set("complete", true)
+	row.Set("seconds", a.build.now().Sub(began).Seconds()).Set("complete", true)
 	return a.checkpoint("assembly interrupted after step " + name)
 }
 
@@ -450,7 +451,7 @@ func (a *assembler) checkpoint(why string) error {
 		}
 	}
 	r := a.record("failed", why, nil)
-	r.del("commands") // the list is long, and only a whole run's is read
+	r.Del("commands") // the list is long, and only a whole run's is read
 	return writeRecord(a.work, r)
 }
 

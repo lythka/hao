@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -111,14 +112,14 @@ func TestWhatTheLayersPutOnTheVolumes(t *testing.T) {
 	if read(t, c.Work, "BootKernelExtensions.kc") != "authored collection" || read(t, c.Work, "kc/SystemKernelExtensions.kc") != "authored system collection" {
 		t.Error("the collections are not kept as darwin27-kernel linked them")
 	}
-	v, err := decodeJSON([]byte(read(t, c.Work, "boot-efi/manifest.json")))
+	v, err := pyjson.Decode([]byte(read(t, c.Work, "boot-efi/manifest.json")))
 	must(t, err)
-	efi := v.(*object)
-	if efi.str("model") != "FixtureModel" || efi.str("os_build") != "26A428" || efi.get("kernel_repairs_applied") != false ||
-		efi.obj("files").str("boot.efi") != sha256Hex([]byte("authored ESP")) || efi.obj("opencore_revision").has("Hardware-Probe") ||
-		string(dumps(efi.obj("opencore_revision"), -1, false)) != `{"Build": 7, "Original-Model": "FixtureModel"}` ||
-		efi.str("kernel_collection_sha256") != sha256Hex([]byte("edited by /staged/metal/kc-hook.sh")) {
-		t.Errorf("boot-efi/manifest.json: %s", dumps(efi, 1, false))
+	efi := v.(*pyjson.Object)
+	if efi.Str("model") != "FixtureModel" || efi.Str("os_build") != "26A428" || efi.Get("kernel_repairs_applied") != false ||
+		efi.Obj("files").Str("boot.efi") != sha256Hex([]byte("authored ESP")) || efi.Obj("opencore_revision").Has("Hardware-Probe") ||
+		string(pyjson.Dumps(efi.Obj("opencore_revision"), -1, false)) != `{"Build": 7, "Original-Model": "FixtureModel"}` ||
+		efi.Str("kernel_collection_sha256") != sha256Hex([]byte("edited by /staged/metal/kc-hook.sh")) {
+		t.Errorf("boot-efi/manifest.json: %s", pyjson.Dumps(efi, 1, false))
 	}
 	if read(t, c.Work, "post/esp/fixture-producer.json") != `{"generated": true}` {
 		t.Error("the post's output folder")
@@ -150,7 +151,7 @@ func TestWhatTheLayersPutOnTheVolumes(t *testing.T) {
 	if got := read(t, mnt, "data", manifestsDir, "kernel.json"); got != want {
 		t.Errorf("the manifest:\n%s", got)
 	}
-	if got := string(dumps(readRecord(t, c).get("manifests"), -1, false)); got != `{"kernel": 2}` {
+	if got := string(pyjson.Dumps(readRecord(t, c).Get("manifests"), -1, false)); got != `{"kernel": 2}` {
 		t.Errorf("manifests in the record: %s", got)
 	}
 }
@@ -159,7 +160,7 @@ func ownerText() string {
 	return strings.Join([]string{itoa(os.Getuid()), itoa(os.Getgid())}, ":")
 }
 
-func itoa(n int) string { return string(dumps(n, -1, false)) }
+func itoa(n int) string { return string(pyjson.Dumps(n, -1, false)) }
 
 // A System that lost a set-ID mode is never snapshotted, and without the record of them nothing is sealed.
 func TestTheSetIDGateBeforeTheSeal(t *testing.T) {
@@ -221,7 +222,7 @@ func TestAHeldVolumeIsUnmountedAgainThenForced(t *testing.T) {
 func failedAfterSnapshot(t *testing.T) (*world, *Config, *Prior) {
 	t.Helper()
 	b, w, c := fullBuild(t)
-	posts := append(slices.Clone(c.raw.list("posts")), newObject().set("name", "second").set("script", "/staged/posts/second/apply.sh").set("folder", "/staged/posts/second"))
+	posts := append(slices.Clone(c.raw.List("posts")), pyjson.New().Set("name", "second").Set("script", "/staged/posts/second/apply.sh").Set("folder", "/staged/posts/second"))
 	*c = *c.with("posts", posts)
 	b.Config, w.config = c, c
 	w.fail = func(a []string) bool { return slices.Contains(a, "/staged/posts/second/apply.sh") }
@@ -254,7 +255,7 @@ func TestGoingOnAfterTheSnapshotNeedsTheRecordedSnapshot(t *testing.T) {
 	}
 	// a lost seal
 	w, c, prior = failedAfterSnapshot(t)
-	prior.raw.obj("snapshot").set("sealed", "Yes")
+	prior.raw.Obj("snapshot").Set("sealed", "Yes")
 	if _, err := goOn(t, w, c, prior, true); err == nil || !strings.Contains(err.Error(), "not the ones the failed run recorded") {
 		t.Fatalf("a lost seal: %v", err)
 	}
@@ -282,10 +283,10 @@ func TestGoingOnAfterTheSnapshotNeedsTheRecordedSnapshot(t *testing.T) {
 		t.Fatalf("the System was mounted writable, blessed or erased:\n%s", strings.Join(calls, "\n"))
 	}
 	record := readRecord(t, c2)
-	if got := string(dumps(record.obj("resumed").get("kept"), -1, false)); got != `["post esp"]` || record.str("status") != "assembled" {
-		t.Fatalf("kept %s, status %s", got, record.str("status"))
+	if got := string(pyjson.Dumps(record.Obj("resumed").Get("kept"), -1, false)); got != `["post esp"]` || record.Str("status") != "assembled" {
+		t.Fatalf("kept %s, status %s", got, record.Str("status"))
 	}
-	if !equalJSON(record.get("snapshot"), prior.raw.get("snapshot")) {
+	if !pyjson.Equal(record.Get("snapshot"), prior.raw.Get("snapshot")) {
 		t.Fatal("the snapshot in the record is not the failed run's")
 	}
 }
@@ -324,11 +325,11 @@ func installed(t *testing.T, rows []any, payload map[string]string, before func(
 		must(t, os.WriteFile(p, []byte(text), 0o644))
 	}
 	must(t, os.MkdirAll(artifact, 0o755))
-	manifest := newObject().set("entries", rows)
+	manifest := pyjson.New().Set("entries", rows)
 	if policy != "" {
-		manifest.set("replacement_policy", policy)
+		manifest.Set("replacement_policy", policy)
 	}
-	must(t, os.WriteFile(filepath.Join(artifact, "manifest.json"), dumps(manifest, 1, false), 0o644))
+	must(t, os.WriteFile(filepath.Join(artifact, "manifest.json"), pyjson.Dumps(manifest, 1, false), 0o644))
 	if before != nil {
 		before(artifact, target)
 	}
@@ -341,9 +342,9 @@ func installed(t *testing.T, rows []any, payload map[string]string, before func(
 	})
 }
 
-func donorFile(name, text string) *object {
-	return newObject().set("role", "system").set("path", name).set("kind", "file").set("uid", os.Getuid()).set("gid", os.Getgid()).
-		set("mode", "644").set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()).set("sha256", sha256Hex([]byte(text)))
+func donorFile(name, text string) *pyjson.Object {
+	return pyjson.New().Set("role", "system").Set("path", name).Set("kind", "file").Set("uid", os.Getuid()).Set("gid", os.Getgid()).
+		Set("mode", "644").Set("flags", "0").Set("mtime_ns", nil).Set("xattrs", pyjson.New()).Set("sha256", sha256Hex([]byte(text)))
 }
 
 func TestDonorFilesAreCheckedWhileTheyAreInstalled(t *testing.T) {
@@ -365,9 +366,9 @@ func TestDonorFilesAreCheckedWhileTheyAreInstalled(t *testing.T) {
 		}},
 		"a path out of the volume": {why: "expected relative donor path: ../escape", rows: []any{donorFile("../escape", "a")}},
 		"an absolute path":         {why: "expected relative donor path: /etc/escape", rows: []any{donorFile("/etc/escape", "a")}},
-		"an unknown kind":          {why: "unknown donor entry kind: device", rows: []any{donorFile("usr/lib/a.dylib", "a").set("kind", "device")}},
+		"an unknown kind":          {why: "unknown donor entry kind: device", rows: []any{donorFile("usr/lib/a.dylib", "a").Set("kind", "device")}},
 		"another policy":           {why: "unsupported donor replacement policy", rows: good, policy: "merge"},
-		"no entry of the role":     {why: "artifact has no requested donor role: system", rows: []any{donorFile("usr/lib/a.dylib", "a").set("role", "extensions")}},
+		"no entry of the role":     {why: "artifact has no requested donor role: system", rows: []any{donorFile("usr/lib/a.dylib", "a").Set("role", "extensions")}},
 		"a link in the volume on the way": {why: "", rows: good, before: func(_, target string) {
 			// usr is a link out of the volume: nothing is written through it
 			must(t, os.Symlink(t.TempDir(), filepath.Join(target, "usr")))
@@ -391,8 +392,8 @@ func TestDonorFilesAreCheckedWhileTheyAreInstalled(t *testing.T) {
 // What a declared top entry replaces goes first, whole, also when it is locked.
 func TestADonorReplacesWhatIsThere(t *testing.T) {
 	rows := []any{
-		newObject().set("role", "system").set("path", "Kexts").set("kind", "directory").set("uid", os.Getuid()).set("gid", os.Getgid()).
-			set("mode", "750").set("flags", "8000").set("mtime_ns", 1600000000123456789).set("xattrs", newObject()),
+		pyjson.New().Set("role", "system").Set("path", "Kexts").Set("kind", "directory").Set("uid", os.Getuid()).Set("gid", os.Getgid()).
+			Set("mode", "750").Set("flags", "8000").Set("mtime_ns", 1600000000123456789).Set("xattrs", pyjson.New()),
 		donorFile("Kexts/new", "new"),
 	}
 	target, err := installed(t, rows, map[string]string{"Kexts/new": "new"}, func(_, target string) {
@@ -487,8 +488,8 @@ func TestCryptexImagesAreLeftWithoutHoles(t *testing.T) {
 	f.Close()
 	filled, err := a.allocateCryptexImages(ctx, root, ".", dir, 1<<40)
 	must(t, err)
-	if n, _ := filled.get("os.dmg").(int64); n == 0 || len(filled.keys) != 2 {
-		t.Fatalf("filled: %s", dumps(filled, -1, false))
+	if n, _ := filled.Get("os.dmg").(int64); n == 0 || filled.Len() != 2 {
+		t.Fatalf("filled: %s", pyjson.Dumps(filled, -1, false))
 	}
 	for _, name := range []string{"os.dmg", "app.dmg", "os.clone.dmg"} {
 		f, err := os.Open(filepath.Join(dir, name))
@@ -503,8 +504,8 @@ func TestCryptexImagesAreLeftWithoutHoles(t *testing.T) {
 	}
 	again, err := a.allocateCryptexImages(ctx, root, ".", dir, -1)
 	must(t, err)
-	if string(dumps(again, -1, false)) != `{"os.dmg": 0, "app.dmg": 0}` {
-		t.Fatalf("a second time: %s", dumps(again, -1, false))
+	if string(pyjson.Dumps(again, -1, false)) != `{"os.dmg": 0, "app.dmg": 0}` {
+		t.Fatalf("a second time: %s", pyjson.Dumps(again, -1, false))
 	}
 }
 
@@ -545,12 +546,12 @@ func TestRenderedKitInstallsCheckedCollections(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(h, "prelinked"), 0755))
 	k := []byte("Darwin27 kernel")
 	must(t, os.WriteFile(filepath.Join(h, "inputs/darwin27_kernel"), k, 0644))
-	files := newObject()
+	files := pyjson.New()
 	for name, text := range map[string]string{"BootKernelExtensions.kc": "checked boot", "SystemKernelExtensions.kc": "checked system", "BootKernelExtensions.kc.elides": "test.kext\n"} {
 		must(t, os.WriteFile(filepath.Join(h, "prelinked", name), []byte(text), 0644))
-		files.set(name, sha256Hex([]byte(text)))
+		files.Set(name, sha256Hex([]byte(text)))
 	}
-	must(t, os.WriteFile(filepath.Join(h, "prelinked/prelinked.json"), dumps(newObject().set("files", files).set("kernel_sha256", sha256Hex(k)), 2, true), 0644))
+	must(t, os.WriteFile(filepath.Join(h, "prelinked/prelinked.json"), pyjson.Dumps(pyjson.New().Set("files", files).Set("kernel_sha256", sha256Hex(k)), 2, true), 0644))
 	c.kitDir = h
 	c.Hooks[0].Script = filepath.Join(h, "kc-hook.sh")
 	// a kit's userspace step is this program's too; here it only has to be reached, with its recipe's folder

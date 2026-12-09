@@ -6,13 +6,13 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The files read here are hao's own JSON, kept as pyjson values so that what is written again has Python's bytes.
 // These few readers are copies of work/recipe's unexported ones.
 
-func readObject(path string) (pyjson.Object, error) {
+func readObject(path string) (*pyjson.Object, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -21,7 +21,7 @@ func readObject(path string) (pyjson.Object, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	o, ok := v.(pyjson.Object)
+	o, ok := v.(*pyjson.Object)
 	if !ok {
 		return nil, fmt.Errorf("%s is not a JSON object", path)
 	}
@@ -29,11 +29,8 @@ func readObject(path string) (pyjson.Object, error) {
 }
 
 func get(v any, key string) any {
-	if o, ok := v.(pyjson.Object); ok {
-		x, _ := o.Get(key)
-		return x
-	}
-	return nil
+	o, _ := v.(*pyjson.Object)
+	return o.Get(key)
 }
 
 func str(v any) string {
@@ -78,8 +75,8 @@ func truthy(v any) bool {
 		return err != nil || f != 0
 	case []any:
 		return len(v) > 0
-	case pyjson.Object:
-		return len(v) > 0
+	case *pyjson.Object:
+		return v.Len() > 0
 	}
 	return true
 }
@@ -119,14 +116,13 @@ func same(a, b any) bool {
 		b = json.Number(strconv.Itoa(n))
 	}
 	switch a := a.(type) {
-	case pyjson.Object:
-		b, ok := b.(pyjson.Object)
-		if !ok || len(a) != len(b) {
+	case *pyjson.Object:
+		b, ok := b.(*pyjson.Object)
+		if !ok || a.Len() != b.Len() {
 			return false
 		}
-		for _, m := range a {
-			x, ok := b.Get(m.Key)
-			if !ok || !same(m.Value, x) {
+		for k, v := range a.All() {
+			if !b.Has(k) || !same(v, b.Get(k)) {
 				return false
 			}
 		}
@@ -157,30 +153,11 @@ func same(a, b any) bool {
 	return a == b
 }
 
-// clone is a deep copy of a JSON value.
-func clone(v any) any {
-	switch v := v.(type) {
-	case pyjson.Object:
-		out := make(pyjson.Object, len(v))
-		for i, m := range v {
-			out[i] = pyjson.Member{Key: m.Key, Value: clone(m.Value)}
-		}
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, x := range v {
-			out[i] = clone(x)
-		}
-		return out
-	}
-	return v
-}
-
 // obj makes an object from keys and values in turn.
-func obj(kv ...any) pyjson.Object {
-	out := make(pyjson.Object, 0, len(kv)/2)
+func obj(kv ...any) *pyjson.Object {
+	out := pyjson.New()
 	for i := 0; i+1 < len(kv); i += 2 {
-		out = append(out, pyjson.Member{Key: kv[i].(string), Value: kv[i+1]})
+		out.Set(kv[i].(string), kv[i+1])
 	}
 	return out
 }

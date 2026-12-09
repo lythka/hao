@@ -20,7 +20,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 var (
@@ -409,7 +409,7 @@ func fileSize(p string) int64 {
 // header): it keeps those of the installed libhao that are bound to a signed guest's cdhash and need no CPU feature
 // beyond the baseline, and removes the rest; then the mapped-code companions and retired metadata files. It gives
 // the record.
-func checkAOTCaches(system string, errs *[]string) pyjson.Object {
+func checkAOTCaches(system string, errs *[]string) *pyjson.Object {
 	d := filepath.Join(system, aotDirs[0])
 	gen, haveGen := machoUUID(filepath.Join(system, "usr/lib/hao/libhao.dylib"))
 	var genValue any
@@ -418,9 +418,9 @@ func checkAOTCaches(system string, errs *[]string) pyjson.Object {
 	}
 	caches, size := 0, int64(0)
 	removed := []any{}
-	record := func() pyjson.Object {
-		return pyjson.Object{{Key: "libhao_uuid", Value: genValue}, {Key: "caches", Value: caches}, {Key: "bytes", Value: size},
-			{Key: "removed_stale", Value: removed}}
+	record := func() *pyjson.Object {
+		return pyjson.New().Set("libhao_uuid", genValue).Set("caches", caches).Set("bytes", size).
+			Set("removed_stale", removed)
 	}
 	if !isDir(d) || isLink(d) {
 		return record()
@@ -523,16 +523,16 @@ func mappedPair(code, pin, ordinary string) bool {
 // checkBound says why the stub's special slots -1 (Info.plist) and -3 (resource seal) are not what the manifest
 // entry's "bound" list says, or that a bound file in SYSTEM has not that hash; "" if all is as listed. Entries that
 // predate the list are accepted only if their stub binds no resource seal.
-func checkBound(system string, e pyjson.Object, stub []byte) string {
-	bv, hasBound := e.Get("bound")
-	listed := map[uint32]pyjson.Object{}
+func checkBound(system string, e *pyjson.Object, stub []byte) string {
+	bv, hasBound := e.Get("bound"), e.Has("bound")
+	listed := map[uint32]*pyjson.Object{}
 	if hasBound {
 		list, ok := bv.([]any)
 		if !ok {
 			return "bad bound entry or stub signature: bound is not a list"
 		}
 		for _, x := range list {
-			b, ok := x.(pyjson.Object)
+			b, ok := x.(*pyjson.Object)
 			n, isNumber := get(b, "slot").(interface{ Int64() (int64, error) })
 			if !ok || !isNumber {
 				return "bad bound entry or stub signature: 'slot'"
@@ -556,17 +556,17 @@ func checkBound(system string, e pyjson.Object, stub []byte) string {
 			}
 			continue
 		}
-		if (len(have) != 0) != (isListed && len(b) != 0) {
+		if (len(have) != 0) != (isListed && b.Len() != 0) {
 			is, says := "is empty", "not bound"
 			if len(have) != 0 {
 				is = "is bound"
 			}
-			if isListed && len(b) != 0 {
+			if isListed && b.Len() != 0 {
 				says = "bound"
 			}
 			return fmt.Sprintf("stub slot -%d %s but the manifest says %s", slot, is, says)
 		}
-		if !isListed || len(b) == 0 || b.Has("section") {
+		if !isListed || b.Len() == 0 || b.Has("section") {
 			continue // nothing bound, or the stub's own carried __info_plist (in result_sha256)
 		}
 		name, ok := get(b, "file").(string)
@@ -646,7 +646,7 @@ type embedded struct {
 	done, already, native, missing, bound, restubbed, keptStubs []string
 }
 
-func text(e pyjson.Object, key string) (string, error) {
+func text(e *pyjson.Object, key string) (string, error) {
 	s, ok := get(e, key).(string)
 	if !ok {
 		return "", fmt.Errorf("the embed manifest has an entry without %s", key)
@@ -658,7 +658,7 @@ func text(e pyjson.Object, key string) (string, error) {
 // slice, in place. A file that already has the recorded result hash counts as embedded; one whose x86_64 slice is a
 // hao stub of another build gets this payload's stub when that gives the recorded result; other files that already
 // carry an x86_64 slice are left alone. What is refused goes to ERRS.
-func embedPrograms(ctx context.Context, rep *work.Report, system string, manifest pyjson.Object, staged *staging, errs *[]string) (*embedded, error) {
+func embedPrograms(ctx context.Context, rep *work.Report, system string, manifest *pyjson.Object, staged *staging, errs *[]string) (*embedded, error) {
 	list, err := entries(manifest)
 	if err != nil {
 		return nil, err
@@ -712,7 +712,7 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 			}
 			if b, ok := get(e, "bound").([]any); ok {
 				for _, x := range b {
-					if bo, ok := x.(pyjson.Object); ok && bo.Has("file") {
+					if bo, ok := x.(*pyjson.Object); ok && bo.Has("file") {
 						out.bound = append(out.bound, p) // a bundle's main executable: Info.plist and seal bound
 						break
 					}
@@ -784,7 +784,7 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 
 // replacedFiles is hao-install.py's replace step without writing: the whole-file fixes (usr/lib/dyld) come from the
 // overlays, so each must be in place already; the paths that are give the record's "replaced".
-func replacedFiles(system string, replace pyjson.Object, staged *staging, errs *[]string) ([]string, error) {
+func replacedFiles(system string, replace *pyjson.Object, staged *staging, errs *[]string) ([]string, error) {
 	replaced := []string{}
 	list, err := entries(replace)
 	if err != nil {

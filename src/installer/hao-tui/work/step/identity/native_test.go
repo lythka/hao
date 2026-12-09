@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The cases of patches/golden-gate-native-identities/tests, on the same fixtures: made from this Mac's Apple-signed
@@ -427,12 +428,11 @@ func TestEntitlementsDigestIsPythonsJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var b strings.Builder
-	v.json(&b)
+	b := string(pyjson.Dumps(v.value(), -1, true))
 	// json.dumps(_typed({...}), sort_keys=True)
 	const want = `["d", {"a": ["a", [["i", 3], ["i", -2], ["s", "x\"y\\z\n\u007f` + "\\u00e9\\ud83d\\ude00" + `"]]], "b": ["b", true], "c": ["d", {}], "d": ["a", []]}]`
-	if b.String() != want {
-		t.Fatalf("%q\n%q", b.String(), want)
+	if b != want {
+		t.Fatalf("%q\n%q", b, want)
 	}
 	for _, bad := range []any{1.5, []byte("x"), nil, map[string]any{"k": 2.0}} {
 		if _, err := typedOf(bad, 0); err == nil {

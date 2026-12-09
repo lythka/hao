@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // maker holds what every stub of one run is made from.
@@ -347,7 +347,7 @@ func (pr *prepared) sign(ctx context.Context) ([]byte, error) {
 type fatal struct{ error }
 
 // entry is the record of one stub, as hao-embed's manifest.json has it.
-func (pr *prepared) entry(stub []byte, x *libraries, tree *Root, root string) (pyjson.Object, error) {
+func (pr *prepared) entry(stub []byte, x *libraries, tree *Root, root string) (*pyjson.Object, error) {
 	rel := pr.rel
 	if strings.HasPrefix(rel, "..") {
 		return nil, fmt.Errorf("not under %s", root)
@@ -380,15 +380,15 @@ func (pr *prepared) entry(stub []byte, x *libraries, tree *Root, root string) (p
 	if err != nil {
 		return nil, err
 	}
-	e := pyjson.Object{{Key: "path", Value: rel}, {Key: "identifier", Value: pr.ident}, {Key: "stub", Value: "stubs/" + stubName(rel)},
-		{Key: "stub_sha256", Value: sha(stub)}, {Key: "source_sha256", Value: pr.source}, {Key: "result_sha256", Value: pr.result},
-		{Key: "entitlements", Value: keys}}
+	e := pyjson.New().Set("path", rel).Set("identifier", pr.ident).Set("stub", "stubs/"+stubName(rel)).
+		Set("stub_sha256", sha(stub)).Set("source_sha256", pr.source).Set("result_sha256", pr.result).
+		Set("entitlements", keys)
 	bounds := []any{}
 	for _, b := range pr.bound {
 		if b.source == "" {
 			continue
 		}
-		o := pyjson.Object{{Key: "slot", Value: -int(b.slot)}, {Key: "sha256", Value: sha(b.data)}}
+		o := pyjson.New().Set("slot", -int(b.slot)).Set("sha256", sha(b.data))
 		if b.source == infoSection {
 			o.Set("section", b.source)
 		} else {
@@ -400,20 +400,20 @@ func (pr *prepared) entry(stub []byte, x *libraries, tree *Root, root string) (p
 		}
 		bounds = append(bounds, o)
 	}
-	e = append(e, pyjson.Object{{Key: "bound", Value: bounds},
-		{Key: "uuid", Value: strings.ToUpper(fmt.Sprintf("%x-%x-%x-%x-%x", u[0:4], u[4:6], u[6:8], u[8:10], u[10:16]))},
-		{Key: "platform", Value: []any{platform, version(bv[1]), version(bv[2])}},
-		{Key: "links", Value: len(pr.links)}, {Key: "weak_links", Value: weak}, {Key: "not_linked", Value: notLinked},
-		{Key: "corefoundation", Value: cf}}...)
+	e.Set("bound", bounds).
+		Set("uuid", strings.ToUpper(fmt.Sprintf("%x-%x-%x-%x-%x", u[0:4], u[4:6], u[6:8], u[8:10], u[10:16]))).
+		Set("platform", []any{platform, version(bv[1]), version(bv[2])}).
+		Set("links", len(pr.links)).Set("weak_links", weak).Set("not_linked", notLinked).
+		Set("corefoundation", cf)
 	if len(pr.carried) != 0 || len(pr.dropped) != 0 {
 		carried, dropped := []any{}, []any{}
 		for _, k := range pr.carried {
 			carried = append(carried, codesig.ConstraintSlots[k])
 		}
 		for _, d := range pr.dropped {
-			dropped = append(dropped, pyjson.Object{{Key: "slot", Value: d.slot}, {Key: "cdhash", Value: d.cdhash}, {Key: "sha256", Value: d.sha256}})
+			dropped = append(dropped, pyjson.New().Set("slot", d.slot).Set("cdhash", d.cdhash).Set("sha256", d.sha256))
 		}
-		e.Set("constraints", pyjson.Object{{Key: "carried", Value: carried}, {Key: "dropped", Value: dropped}})
+		e.Set("constraints", pyjson.New().Set("carried", carried).Set("dropped", dropped))
 	}
 	return e, nil
 }

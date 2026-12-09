@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -488,7 +490,7 @@ func donorMetadata(root *os.Root, r donorRow) error {
 	if err := n.Chmod(uint32(mode)); err != nil {
 		return err
 	}
-	for _, name := range slices.Sorted(mapKeys(r.Xattrs)) {
+	for _, name := range slices.Sorted(maps.Keys(r.Xattrs)) {
 		value, err := hex.DecodeString(r.Xattrs[name])
 		if err != nil {
 			return fmt.Errorf("attribute %s is no hexadecimal", name)
@@ -557,7 +559,7 @@ func (a *assembler) hardware(ctx context.Context, _ *work.Report) error {
 	c := a.config
 	report := filepath.Join(a.work, "hardware.json")
 	if c.Hardware == nil {
-		text := dumps(newObject().set("overlay", nil).set("why", "the target selects no OCLP patch sets"), 2, false)
+		text := pyjson.Dumps(pyjson.New().Set("overlay", nil).Set("why", "the target selects no OCLP patch sets"), 2, false)
 		if err := os.WriteFile(report, append(text, '\n'), 0o644); err != nil {
 			return err
 		}
@@ -622,7 +624,7 @@ func fixedOwners(ctx context.Context, root *os.Root, chown func(n vol.Node, uid,
 }
 
 func (a *assembler) fixOwners(ctx context.Context, when string, keys []string) error {
-	counts := newObject()
+	counts := pyjson.New()
 	var said []string
 	for _, key := range keys {
 		if !slices.Contains(a.mounted, key) {
@@ -636,7 +638,7 @@ func (a *assembler) fixOwners(ctx context.Context, when string, keys []string) e
 		if err != nil {
 			return err
 		}
-		counts.set(key, n)
+		counts.Set(key, n)
 		if n > 0 {
 			said = append(said, fmt.Sprintf("%s %d", key, n))
 		}
@@ -814,7 +816,7 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return err
 	}
-	files := newObject()
+	files := pyjson.New()
 	err = fs.WalkDir(out.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -824,7 +826,7 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 		}
 		if d.Type().IsRegular() {
 			sum, err := hashFile(out, name, rep.Add)
-			files.set(name, sum)
+			files.Set(name, sum)
 			return err
 		}
 		return nil
@@ -833,27 +835,27 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	// some upstream configurations embed binary hardware probes: only what JSON can say goes into the manifest
-	revision, model := newObject(), any(nil)
+	revision, model := pyjson.New(), any(nil)
 	if r, ok := config["#Revision"].(map[string]any); ok {
-		for _, k := range slices.Sorted(mapKeys(r)) {
+		for _, k := range slices.Sorted(maps.Keys(r)) {
 			switch v := r[k].(type) {
 			case string, bool:
-				revision.set(k, v)
+				revision.Set(k, v)
 			case int64:
-				revision.set(k, v)
+				revision.Set(k, v)
 			case uint64:
-				revision.set(k, int64(v))
+				revision.Set(k, int64(v))
 			}
 		}
 		if m, ok := r["Original-Model"].(string); ok {
 			model = m
 		}
 	}
-	manifest := newObject().set("schema", 1).set("kind", "hao-prepared-efi").set("os_build", version["ProductBuildVersion"]).
-		set("model", model).set("kernel_collection_sha256", collection).set("opencore_revision", revision).
-		set("kernel_repairs_applied", repaired).set("files", files).
-		set("installation", "Install this complete payload after restoring its matching OS image. Do not regenerate a stock OCLP EFI over it.")
-	return os.WriteFile(filepath.Join(destination, "manifest.json"), append(dumps(manifest, 2, false), '\n'), 0o644)
+	manifest := pyjson.New().Set("schema", 1).Set("kind", "hao-prepared-efi").Set("os_build", version["ProductBuildVersion"]).
+		Set("model", model).Set("kernel_collection_sha256", collection).Set("opencore_revision", revision).
+		Set("kernel_repairs_applied", repaired).Set("files", files).
+		Set("installation", "Install this complete payload after restoring its matching OS image. Do not regenerate a stock OCLP EFI over it.")
+	return os.WriteFile(filepath.Join(destination, "manifest.json"), append(pyjson.Dumps(manifest, 2, false), '\n'), 0o644)
 }
 
 // holeMap is the holes of F as [start, end) pairs; none when the file system cannot report them.
@@ -894,7 +896,7 @@ var cryptexImages = []string{"os.dmg", "app.dmg"}
 // contents and seal are unchanged. Zeros go over every hole, os.clone.dmg is cloned again from a filled os.dmg, and it
 // refuses before writing when the volume has less free space than the holes, or when a hole is left. FREE below 0: the
 // volume is asked. It returns the bytes filled, by name.
-func (a *assembler) allocateCryptexImages(ctx context.Context, root *os.Root, current, at string, free int64) (*object, error) {
+func (a *assembler) allocateCryptexImages(ctx context.Context, root *os.Root, current, at string, free int64) (*pyjson.Object, error) {
 	open := func(name string, flag int) *os.File {
 		info, err := root.Lstat(path.Join(current, name))
 		if err != nil || !info.Mode().IsRegular() {
@@ -942,7 +944,7 @@ func (a *assembler) allocateCryptexImages(ctx context.Context, root *os.Root, cu
 			return nil, fmt.Errorf("%s: the cryptex images have %d bytes of holes to fill (#90) and Preboot has %d bytes free; nothing was written", at, need, free)
 		}
 	}
-	filled := newObject()
+	filled := pyjson.New()
 	zero := make([]byte, 1<<20)
 	for _, name := range names {
 		var sum int64
@@ -970,7 +972,7 @@ func (a *assembler) allocateCryptexImages(ctx context.Context, root *os.Root, cu
 				return nil, err
 			}
 		}
-		filled.set(name, sum)
+		filled.Set(name, sum)
 	}
 	if reclone {
 		if err := root.Remove(path.Join(current, "os.clone.dmg")); err != nil {
@@ -1005,7 +1007,7 @@ var flagNames = []struct {
 }{{0x1, "nodump"}, {0x2, "uchg"}, {0x8000, "hidden"}, {0x20000, "schg"}, {0x80000, "restricted"}, {0x100000, "sunlnk"}}
 
 // manifestEntry is {sha256, mode, owner, flags} of REL in the first of ROOTS that has it as a regular file, or nil.
-func manifestEntry(roots []*os.Root, rel string, count func(int64)) (*object, error) {
+func manifestEntry(roots []*os.Root, rel string, count func(int64)) (*pyjson.Object, error) {
 	for _, root := range roots {
 		info, err := root.Lstat(rel)
 		if err != nil || !info.Mode().IsRegular() {
@@ -1031,8 +1033,8 @@ func manifestEntry(roots []*os.Root, rel string, count func(int64)) (*object, er
 			}
 		}
 		slices.Sort(flags)
-		return newObject().set("sha256", sum).set("mode", fmt.Sprintf("%04o", st.Mode&0o7777)).
-			set("owner", fmt.Sprintf("%d:%d", st.Uid, st.Gid)).set("flags", toList(flags)), nil
+		return pyjson.New().Set("sha256", sum).Set("mode", fmt.Sprintf("%04o", st.Mode&0o7777)).
+			Set("owner", fmt.Sprintf("%d:%d", st.Uid, st.Gid)).Set("flags", toList(flags)), nil
 	}
 	return nil, nil
 }
@@ -1040,9 +1042,9 @@ func manifestEntry(roots []*os.Root, rel string, count func(int64)) (*object, er
 // writeManifests writes one manifest per recipe of the files it declares, as they are installed now that the System is
 // sealed: Data/private/var/db/hao/manifests/RECIPE.json, root:wheel 0644. A declared seed file (bytes macOS changes after
 // the install) also carries "content": "seed" and its reason.
-func writeManifests(declared []byte, system, data *os.Root, count func(int64)) (*object, error) {
-	v, err := decodeJSON(declared)
-	top, _ := v.(*object)
+func writeManifests(declared []byte, system, data *os.Root, count func(int64)) (*pyjson.Object, error) {
+	v, err := pyjson.Decode(declared)
+	top, _ := v.(*pyjson.Object)
 	if err != nil || top == nil {
 		return nil, errors.New("the list of declared files cannot be read")
 	}
@@ -1060,14 +1062,14 @@ func writeManifests(declared []byte, system, data *os.Root, count func(int64)) (
 		}
 		return n.Chmod(mode)
 	}
-	counts := newObject()
-	for _, name := range slices.Sorted(slices.Values(top.keys)) {
-		entry := top.obj(name)
+	counts := pyjson.New()
+	for _, name := range slices.Sorted(slices.Values(top.Keys())) {
+		entry := top.Obj(name)
 		if name == "" || strings.ContainsAny(name, "/\x00") || name == "." || name == ".." {
 			return nil, fmt.Errorf("the declared recipe %q has no name a file can have", name)
 		}
-		files := newObject()
-		for _, f := range entry.list("files") {
+		files := pyjson.New()
+		for _, f := range entry.List("files") {
 			rel, _ := f.(string)
 			found, err := manifestEntry([]*os.Root{system, data}, rel, count)
 			if err != nil {
@@ -1076,20 +1078,20 @@ func writeManifests(declared []byte, system, data *os.Root, count func(int64)) (
 			if found == nil {
 				continue
 			}
-			if seed := entry.obj("seed"); seed != nil && seed.has(rel) {
-				found.set("content", "seed").set("reason", seed.get(rel))
+			if seed := entry.Obj("seed"); seed != nil && seed.Has(rel) {
+				found.Set("content", "seed").Set("reason", seed.Get(rel))
 			}
-			files.set(rel, found)
+			files.Set(rel, found)
 		}
 		target := path.Join(manifestsDir, name+".json")
-		text := dumps(newObject().set("format", 1).set("recipe", name).set("pack", entry.get("pack")).set("files", files).set("dirs", newObject()), 1, true)
+		text := pyjson.Dumps(pyjson.New().Set("format", 1).Set("recipe", name).Set("pack", entry.Get("pack")).Set("files", files).Set("dirs", pyjson.New()), 1, true)
 		if err := data.WriteFile(target, append(text, '\n'), 0o644); err != nil {
 			return nil, err
 		}
 		if err := own(target, 0o644); err != nil {
 			return nil, err
 		}
-		counts.set(name, len(files.keys))
+		counts.Set(name, files.Len())
 	}
 	return counts, own(manifestsDir, 0o755)
 }

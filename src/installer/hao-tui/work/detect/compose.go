@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Support is how far hao supports a Mac.
@@ -37,8 +37,8 @@ type LeftOut struct {
 type Target struct {
 	Name         string
 	Support      Support
-	Doc, OCLP    pyjson.Object // the target and its OCLP profile
-	TargetBytes  []byte        // their files
+	Doc, OCLP    *pyjson.Object // the target and its OCLP profile
+	TargetBytes  []byte         // their files
 	ProfileBytes []byte
 	Packs        []string
 	Kept         []string  // OCLP hardware items it keeps
@@ -55,7 +55,7 @@ type Target struct {
 }
 
 // OCLP's OpenCore build settings for a composed Mac: the reviewed MacBookPro9,2's, none of them model-specific.
-func efiSettings() pyjson.Object {
+func efiSettings() *pyjson.Object {
 	return obj("sip_status", false, "secure_status", false, "serial_settings", "None", "opencore_debug", false,
 		"showpicker", false, "oc_timeout", 0, "disable_mediaanalysisd", true, "boot_efi", false)
 }
@@ -119,13 +119,13 @@ func nameFor(model string) string {
 func key(s string) string { return notAlnum.ReplaceAllString(strings.ToLower(s), "") }
 
 // table is OCLP's model table.
-func (t *Tree) table() (pyjson.Object, error) {
+func (t *Tree) table() (*pyjson.Object, error) {
 	const file = "src/host-tools/oclp-hardware/models.json"
 	m, err := readObject(t.path(filepath.FromSlash(file)))
 	if err != nil {
 		return nil, damaged(file, err)
 	}
-	if _, ok := get(m, "models").(pyjson.Object); !ok {
+	if _, ok := get(m, "models").(*pyjson.Object); !ok {
 		return nil, damaged(file, errors.New("it has no models"))
 	}
 	return m, nil
@@ -137,12 +137,12 @@ func (t *Tree) Models() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return get(m, "models").(pyjson.Object).Keys(), nil
+	return get(m, "models").(*pyjson.Object).Keys(), nil
 }
 
 // reviewed is the name of the reviewed, boot-proven target for MODEL, or empty. The generic target is no model's.
-func (t *Tree) reviewed(model string) (string, pyjson.Object, error) {
-	return forModel(t.targets(), model, func(d pyjson.Object) bool {
+func (t *Tree) reviewed(model string) (string, *pyjson.Object, error) {
+	return forModel(t.targets(), model, func(d *pyjson.Object) bool {
 		return !truthy(get(d, "generic")) && !truthy(get(d, "composed"))
 	})
 }
@@ -230,7 +230,7 @@ func (t *Tree) Compose(p *Profile, model string, golden bool) (*Target, error) {
 			return t.verbatim(name, Proven, noteReviewed(model, name))
 		}
 	}
-	row, known := get(get(models, "models"), model).(pyjson.Object)
+	row, known := get(get(models, "models"), model).(*pyjson.Object)
 	if !mac || !known {
 		r, err := t.verbatim(generic, Generic, noteGeneric(vendor, model))
 		if err != nil {
@@ -309,11 +309,7 @@ func (t *Tree) Compose(p *Profile, model string, golden bool) (*Target, error) {
 	if len(gpus) > 0 {
 		gpu = strings.Join(gpus, ", ")
 	}
-	sorted, err := pyjson.Encode(models, pyjson.Style{Indent: -1, Sort: true})
-	if err != nil {
-		return nil, damaged("src/host-tools/oclp-hardware/models.json", err)
-	}
-	sum := sha256.Sum256(sorted)
+	sum := sha256.Sum256(pyjson.Dumps(models, -1, true))
 	commit := str(get(models, "source_commit"))
 	facts := obj("gpu", anys(families), "firmware", "none", "cpu", obj("flags", anys(flags), "why", why))
 	if p != nil {
@@ -336,15 +332,15 @@ func (t *Tree) Compose(p *Profile, model string, golden bool) (*Target, error) {
 			"marketing_name", get(row, "marketing_name")),
 		"facts", facts,
 		"efi_build", obj("source", efiSource, "settings", efiSettings()),
-		"platform_data", pyjson.Object{})
+		"platform_data", pyjson.New())
 	darwin := get(models, "darwin")
-	patches := pyjson.Object{}
+	patches := pyjson.New()
 	for _, s := range patchsets {
-		ops, ok := get(models, "patchsets").(pyjson.Object).Get(s)
-		if !ok {
+		sets := get(models, "patchsets").(*pyjson.Object)
+		if !sets.Has(s) {
 			return nil, damaged("src/host-tools/oclp-hardware/models.json", fmt.Errorf("%s needs the patch set %q, which the table does not describe", model, s))
 		}
-		patches = append(patches, pyjson.Member{Key: s, Value: ops})
+		patches.Set(s, sets.Get(s))
 	}
 	out.OCLP = obj("schema", 1, "name", fmt.Sprintf("%s-composed-darwin%s", out.Name, pyStr(get(darwin, "major"))), "model", model,
 		"composed", true, "oclp_version", get(models, "oclp_version"), "source_commit", get(models, "source_commit"),
@@ -369,21 +365,18 @@ func (t *Tree) Compose(p *Profile, model string, golden bool) (*Target, error) {
 	default:
 		out.Support = Composed
 	}
-	return out, out.rebytes()
+	return out.rebytes(), nil
 }
 
-func (r *Target) rebytes() (err error) {
-	if r.TargetBytes, err = pyjson.Dumps(r.Doc, false); err != nil {
-		return err
-	}
-	r.ProfileBytes, err = pyjson.Dumps(r.OCLP, false)
-	return err
+func (r *Target) rebytes() *Target {
+	r.TargetBytes, r.ProfileBytes = append(pyjson.Dumps(r.Doc, 1, false), '\n'), append(pyjson.Dumps(r.OCLP, 1, false), '\n')
+	return r
 }
 
 // overlays are the reviewed targets whose OCLP profile selects patch sets: the hardware overlays a release has a row for.
-func (t *Tree) overlays() ([]string, map[string]pyjson.Object, error) {
+func (t *Tree) overlays() ([]string, map[string]*pyjson.Object, error) {
 	var names []string
-	out := map[string]pyjson.Object{}
+	out := map[string]*pyjson.Object{}
 	for _, n := range named(t.targets()) {
 		d, err := readObject(filepath.Join(t.targets(), n+".json"))
 		if err != nil {
@@ -440,7 +433,7 @@ func (t *Tree) Fit(r *Target) (*Target, error) {
 		if !slices.Equal(strs(get(prof, "patchset_order")), order) || !same(get(prof, "patches"), get(r.OCLP, "patches")) {
 			continue
 		}
-		o := clone(r.OCLP).(pyjson.Object)
+		o := pyjson.Clone(r.OCLP).(*pyjson.Object)
 		entries := get(prof, "entries")
 		if entries == nil {
 			entries = []any{}
@@ -448,7 +441,7 @@ func (t *Tree) Fit(r *Target) (*Target, error) {
 		o.Set("entries", entries)
 		o.Set("comment", overlayComment(name))
 		out.OCLP, out.Overlay, out.Base = o, name, name
-		return &out, out.rebytes()
+		return out.rebytes(), nil
 	}
 	out.Notes = slices.Clone(r.Notes)
 	out.Left = slices.Clone(r.Left)
@@ -458,20 +451,20 @@ func (t *Tree) Fit(r *Target) (*Target, error) {
 	}
 	out.Deferred = slices.Concat(r.Deferred, r.Kept)
 	out.Kept = []string{}
-	doc := clone(r.Doc).(pyjson.Object)
-	composed := get(doc, "composed").(pyjson.Object)
+	doc := pyjson.Clone(r.Doc).(*pyjson.Object)
+	composed := get(doc, "composed").(*pyjson.Object)
 	composed.Set("kept", []any{})
 	composed.Set("deferred", anys(out.Deferred))
 	doc.Set("composed", composed)
-	facts := get(doc, "facts").(pyjson.Object)
+	facts := get(doc, "facts").(*pyjson.Object)
 	facts.Set("gpu", []any{})
 	doc.Set("facts", facts)
-	o := clone(r.OCLP).(pyjson.Object)
+	o := pyjson.Clone(r.OCLP).(*pyjson.Object)
 	o.Set("patchset_order", []any{})
-	o.Set("patches", pyjson.Object{})
+	o.Set("patches", pyjson.New())
 	out.Doc, out.OCLP, out.Support, out.Base = doc, o, Partial, blank
 	if out.Packs, err = t.rec.SelectPacks(nil, get(doc, "board_id")); err != nil {
 		return nil, err
 	}
-	return &out, out.rebytes()
+	return out.rebytes(), nil
 }

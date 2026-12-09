@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // world is test_golden_image.py's FakeCommands: a disk image (or with DISK, test_golden_target.py's whole disk) whose
@@ -434,15 +435,15 @@ func makeDonors(t *testing.T, c *Config) {
 		must(t, os.MkdirAll(filepath.Join(dir, "payload", role, "sub"), 0o755))
 		must(t, os.WriteFile(filepath.Join(dir, "payload", role, "sub/fixture"), []byte(text), 0o644))
 		rows := []any{
-			newObject().set("role", role).set("path", "sub").set("kind", "directory").set("uid", uid).set("gid", gid).set("mode", "755").
-				set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()),
-			newObject().set("role", role).set("path", "sub/fixture").set("kind", "file").set("uid", uid).set("gid", gid).set("mode", "640").
-				set("flags", "8000").set("mtime_ns", nil).set("xattrs", newObject().set("hao.test.donor", "6b6579")).set("sha256", sha256Hex([]byte(text))),
-			newObject().set("role", role).set("path", "sub/link").set("kind", "symlink").set("uid", uid).set("gid", gid).set("mode", "755").
-				set("flags", "0").set("mtime_ns", nil).set("xattrs", newObject()).set("link_target", "fixture"),
+			pyjson.New().Set("role", role).Set("path", "sub").Set("kind", "directory").Set("uid", uid).Set("gid", gid).Set("mode", "755").
+				Set("flags", "0").Set("mtime_ns", nil).Set("xattrs", pyjson.New()),
+			pyjson.New().Set("role", role).Set("path", "sub/fixture").Set("kind", "file").Set("uid", uid).Set("gid", gid).Set("mode", "640").
+				Set("flags", "8000").Set("mtime_ns", nil).Set("xattrs", pyjson.New().Set("hao.test.donor", "6b6579")).Set("sha256", sha256Hex([]byte(text))),
+			pyjson.New().Set("role", role).Set("path", "sub/link").Set("kind", "symlink").Set("uid", uid).Set("gid", gid).Set("mode", "755").
+				Set("flags", "0").Set("mtime_ns", nil).Set("xattrs", pyjson.New()).Set("link_target", "fixture"),
 		}
-		manifest := newObject().set("schema", 1).set("entries", rows).set("replacement_policy", "replace-maximal-declared-roots")
-		must(t, os.WriteFile(filepath.Join(dir, "manifest.json"), dumps(manifest, 2, true), 0o644))
+		manifest := pyjson.New().Set("schema", 1).Set("entries", rows).Set("replacement_policy", "replace-maximal-declared-roots")
+		must(t, os.WriteFile(filepath.Join(dir, "manifest.json"), pyjson.Dumps(manifest, 2, true), 0o644))
 	}
 	must(t, os.MkdirAll(filepath.Join(c.ESP, "EFI/OC"), 0o755))
 	must(t, os.WriteFile(filepath.Join(c.ESP, "boot.efi"), []byte("authored ESP"), 0o644))

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The Go assembler and golden-image.py get the same configuration and the same answers of diskutil, hdiutil, bless and
@@ -163,31 +164,31 @@ func matches(patterns []string, line string) bool {
 
 type pythonRun struct {
 	commands     []recorded
-	record       *object
-	config       *object
+	record       *pyjson.Object
+	config       *pyjson.Object
 	failed       bool
 	environments []map[string]string
 }
 
-func pythonScenario(t *testing.T, o *object) pythonRun {
+func pythonScenario(t *testing.T, o *pyjson.Object) pythonRun {
 	t.Helper()
 	var envs []map[string]string
-	for _, e := range o.list("environments") {
+	for _, e := range o.List("environments") {
 		m := map[string]string{}
-		for _, k := range e.(*object).keys {
-			m[k] = e.(*object).str(k)
+		for k, v := range e.(*pyjson.Object).All() {
+			m[k], _ = v.(string)
 		}
 		envs = append(envs, m)
 	}
-	run := pythonRun{record: o.obj("record"), config: o.obj("config"), failed: o.get("error") != nil, environments: envs}
-	for _, c := range o.list("commands") {
-		row := c.(*object)
+	run := pythonRun{record: o.Obj("record"), config: o.Obj("config"), failed: o.Get("error") != nil, environments: envs}
+	for _, c := range o.List("commands") {
+		row := c.(*pyjson.Object)
 		var argv []string
-		for _, a := range row.list("command") {
+		for _, a := range row.List("command") {
 			argv = append(argv, a.(string))
 		}
-		capture, _ := row.get("capture").(bool)
-		n, _ := row.get("environment").(interface{ Int64() (int64, error) }).Int64()
+		capture, _ := row.Get("capture").(bool)
+		n, _ := row.Get("environment").(interface{ Int64() (int64, error) }).Int64()
 		run.commands = append(run.commands, recorded{Argv: argv, Capture: capture, Env: envs[n]})
 	}
 	return run
@@ -332,46 +333,46 @@ var goScenarios = map[string]goScenario{
 	"disk": {world: func(w *world, _ *Config) { w.disk = newDiskFake() }},
 }
 
-func scenarioConfig(t *testing.T, python *object, root string) *Config {
+func scenarioConfig(t *testing.T, python *pyjson.Object, root string) *Config {
 	t.Helper()
 	raw := mapStrings(python, false, func(s string) string { return strings.ReplaceAll(s, "<root>", root) })
-	c, err := ParseConfig(dumps(raw, -1, false))
+	c, err := ParseConfig(pyjson.Dumps(raw, -1, false))
 	must(t, err)
 	return c
 }
 
 // summary is what of a build record has to be the same from both assemblers.
-func summary(record *object, root string) string {
-	r := mapStrings(record, false, func(s string) string { return strings.ReplaceAll(s, root, "<root>") }).(*object)
+func summary(record *pyjson.Object, root string) string {
+	r := mapStrings(record, false, func(s string) string { return strings.ReplaceAll(s, root, "<root>") }).(*pyjson.Object)
 	steps := []any{}
-	for _, s := range r.list("steps") {
-		row := s.(*object)
-		steps = append(steps, newObject().set("name", row.str("name")).set("complete", complete(row)).set("reused", row.get("reused") == true))
+	for _, s := range r.List("steps") {
+		row := s.(*pyjson.Object)
+		steps = append(steps, pyjson.New().Set("name", row.Str("name")).Set("complete", complete(row)).Set("reused", row.Get("reused") == true))
 	}
-	out := newObject().set("status", r.str("status")).set("failed", r.has("error")).set("steps", steps)
+	out := pyjson.New().Set("status", r.Str("status")).Set("failed", r.Has("error")).Set("steps", steps)
 	for _, k := range []string{"volumes", "group_uuid", "snapshot", "owners_fixed", "manifests", "attached_device", "target", "finish", "configuration"} {
-		out.set(k, r.get(k))
+		out.Set(k, r.Get(k))
 	}
-	if resumed := r.obj("resumed"); resumed != nil {
-		out.set("resumed", resumed)
+	if resumed := r.Obj("resumed"); resumed != nil {
+		out.Set("resumed", resumed)
 	}
-	return string(dumps(out, 1, true))
+	return string(pyjson.Dumps(out, 1, true))
 }
 
 func TestTheSameCommandsAsGoldenImagePy(t *testing.T) {
 	data, err := os.ReadFile("testdata/python-commands.json")
 	must(t, err)
-	v, err := decodeJSON(data)
+	v, err := pyjson.Decode(data)
 	must(t, err)
-	recorded := v.(*object)
-	if len(recorded.keys) != len(goScenarios) {
-		t.Fatalf("testdata has %d scenarios, this test %d", len(recorded.keys), len(goScenarios))
+	recorded := v.(*pyjson.Object)
+	if recorded.Len() != len(goScenarios) {
+		t.Fatalf("testdata has %d scenarios, this test %d", recorded.Len(), len(goScenarios))
 	}
 	used := map[string]int{}
-	for _, name := range recorded.keys {
+	for _, name := range recorded.Keys() {
 		t.Run(name, func(t *testing.T) {
 			s := goScenarios[name]
-			python := pythonScenario(t, recorded.obj(name))
+			python := pythonScenario(t, recorded.Obj(name))
 			root := t.TempDir()
 			c := scenarioConfig(t, python.config, root)
 			if c.Overlays != nil { // the plan record.py wrote for this scenario
@@ -402,7 +403,7 @@ func TestTheSameCommandsAsGoldenImagePy(t *testing.T) {
 			if !s.second {
 				return
 			}
-			again := pythonScenario(t, recorded.obj(name).obj("resumed"))
+			again := pythonScenario(t, recorded.Obj(name).Obj("resumed"))
 			c2 := scenarioConfig(t, again.config, root).with("image", filepath.Join(root, "b/target.img"))
 			prior, err := ReadPrior(c.Work)
 			must(t, err)
@@ -449,14 +450,14 @@ func TestThePythonRecordIsCurrent(t *testing.T) {
 func TestARecipesFilesComeFromTheOverlays(t *testing.T) {
 	data, err := os.ReadFile("testdata/python-commands.json")
 	must(t, err)
-	v, err := decodeJSON(data)
+	v, err := pyjson.Decode(data)
 	must(t, err)
 	for _, tampered := range []bool{false, true} {
 		root := t.TempDir()
-		python := pythonScenario(t, v.(*object).obj("overlays"))
+		python := pythonScenario(t, v.(*pyjson.Object).Obj("overlays"))
 		c := scenarioConfig(t, python.config, root)
 		files := filepath.Join(root, "overlay-files")
-		c = c.with("overlays", newObject().set("plan", c.Overlays.Plan).set("files", files).set("installer", c.Overlays.Installer).set("livepatch", c.Overlays.Livepatch))
+		c = c.with("overlays", pyjson.New().Set("plan", c.Overlays.Plan).Set("files", files).Set("installer", c.Overlays.Installer).Set("livepatch", c.Overlays.Livepatch))
 		must(t, os.MkdirAll(filepath.Join(files, "usr/lib"), 0o755))
 		must(t, os.MkdirAll(filepath.Join(files, "EFI/OC"), 0o755))
 		must(t, os.WriteFile(filepath.Join(files, "usr/lib/selectors.dylib"), []byte("selectors"), 0o644))

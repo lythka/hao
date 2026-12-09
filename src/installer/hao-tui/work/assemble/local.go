@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -203,7 +204,7 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 			out.Environ = append(out.Environ, kv)
 		}
 	}
-	for _, k := range slices.Sorted(mapKeys(set)) {
+	for _, k := range slices.Sorted(maps.Keys(set)) {
 		out.Environ = append(out.Environ, k+"="+set[k])
 	}
 	return out, nil

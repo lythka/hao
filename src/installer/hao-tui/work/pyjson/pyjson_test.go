@@ -1,6 +1,9 @@
 package pyjson
 
-import "testing"
+import (
+	"os/exec"
+	"testing"
+)
 
 // The expected texts are what Python 3.12 prints for json.dumps of the same value.
 func TestDumpsAsPython(t *testing.T) {
@@ -34,5 +37,60 @@ func TestDumpsAsPython(t *testing.T) {
 	}
 	if _, err := Decode([]byte(`{} {}`)); err == nil {
 		t.Error("two values were read as one")
+	}
+}
+
+func TestDumpsIsPythons(t *testing.T) {
+	in := `{"b": [1, 2.5, {"z": null, "a": true}], "a": "é\u0001\"\\\n😀", "e": {}, "l": [], "f": 1e16, "g": 0.00001, "h": 100.0, "i": -3}`
+	v, err := Decode([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n \"b\": [\n  1,\n  2.5,\n  {\n   \"z\": null,\n   \"a\": true\n  }\n ],\n \"a\": \"\\u00e9\\u0001\\\"\\\\\\n\\ud83d\\ude00\",\n \"e\": {},\n \"l\": [],\n \"f\": 1e+16,\n \"g\": 1e-05,\n \"h\": 100.0,\n \"i\": -3\n}"
+	if got := string(Dumps(v, 1, false)); got != want {
+		t.Errorf("indent:\n got %s\nwant %s", got, want)
+	}
+}
+
+// TestAgainstPython asks the Python on this Mac, when there is one.
+func TestAgainstPython(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	in := `{"k": [0.1, 123456789012345680.0, 1.5e-7, 12345.678, 5e-324, 2, "a\u007f\u0080\u2028"], "o": {"y": 1, "x": {"q": []}}}`
+	for _, c := range []struct {
+		code   string
+		indent int
+		sorted bool
+	}{
+		{"json.dumps(v, indent=1)", 1, false},
+		{"json.dumps(v, indent=1, sort_keys=True)", 1, true},
+		{"json.dumps(v)", -1, false},
+	} {
+		want, err := exec.Command(py, "-I", "-c", "import json,sys;v=json.loads(sys.argv[1]);sys.stdout.write("+c.code+")", in).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _ := Decode([]byte(in))
+		if got := Dumps(v, c.indent, c.sorted); string(got) != string(want) {
+			t.Errorf("%s:\n got %s\nwant %s", c.code, got, want)
+		}
+	}
+}
+
+func TestDumpsSortedAndDEL(t *testing.T) {
+	// json.dumps({'b': [1, 2.5, True, None, 'é\n"\\\x7f😀'], 'a': {}, 'c': []}, sort_keys=True) and with indent=1
+	v, err := Decode([]byte(`{"b": [1, 2.5, true, null, "é\n\"\\\u007f😀"], "a": {}, "c": []}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"a": {}, "b": [1, 2.5, true, null, "\u00e9\n\"\\\u007f\ud83d\ude00"], "c": []}`
+	if got := string(Dumps(v, -1, true)); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	want = "{\n \"b\": [\n  1,\n  2.5,\n  true,\n  null,\n  \"\\u00e9\\n\\\"\\\\\\u007f\\ud83d\\ude00\"\n ],\n \"a\": {},\n \"c\": []\n}"
+	if got := string(Dumps(v, 1, false)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

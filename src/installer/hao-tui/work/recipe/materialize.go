@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Edits makes the changed file of a declared path. work/patch implements it; this package only says which edit specs apply,
@@ -61,7 +61,7 @@ var (
 const overlays = "overlays" // an "after" entry: every overlay file of the build installed first
 
 // lateAfter are the installed paths SPEC's late operations read on the target.
-func lateAfter(spec pyjson.Object) []any {
+func lateAfter(spec *pyjson.Object) []any {
 	out := []any{}
 	for _, e := range list(get(spec, "edits")) {
 		if str(get(e, "kind")) != "op" {
@@ -78,9 +78,9 @@ func lateAfter(spec pyjson.Object) []any {
 
 // facts are what composing a path found out besides its bytes.
 type facts struct {
-	base    pyjson.Object // the file on the target the first edit starts from: path, sha256
-	skipped []any         // the writers left out for this target
-	archive *made         // a tree with each member's own attributes
+	base    *pyjson.Object // the file on the target the first edit starts from: path, sha256
+	skipped []any          // the writers left out for this target
+	archive *made          // a tree with each member's own attributes
 	links   map[string]map[string]any
 }
 
@@ -90,12 +90,12 @@ type composer struct {
 	tree     *Tree
 	src      *sources
 	edits    Edits
-	platform pyjson.Object // the target's platform_data
+	platform *pyjson.Object // the target's platform_data
 }
 
 // compose is the files of one ledger entry (a tree yields many paths).
 func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
-	specs := map[int]pyjson.Object{}
+	specs := map[int]*pyjson.Object{}
 	for i, w := range e.Writers {
 		if w.Action != "edits" {
 			continue
@@ -107,8 +107,8 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 		specs[i] = spec
 		// an edit spec with "when_target" applies only on a target whose platform_data has that key
 		if key, ok := get(spec, "when_target").(string); ok && !c.platform.Has(key) {
-			f.skipped = append(f.skipped, pyjson.Object{{Key: "recipe", Value: w.Recipe}, {Key: "spec", Value: w.Spec},
-				{Key: "reason", Value: "the target has no platform_data " + key}})
+			f.skipped = append(f.skipped, pyjson.New().Set("recipe", w.Recipe).Set("spec", w.Spec).
+				Set("reason", "the target has no platform_data "+key))
 		}
 	}
 	isSkipped := func(w Writer) bool {
@@ -189,7 +189,7 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 				if err := whole(c.src.moved(str(get(o, "moved_from")))); err != nil {
 					return nil, err
 				}
-				f.base = pyjson.Object{{Key: "path", Value: get(o, "moved_from")}, {Key: "sha256", Value: sha256hex(data)}}
+				f.base = pyjson.New().Set("path", get(o, "moved_from")).Set("sha256", sha256hex(data))
 			case !truthy(get(o, "row")):
 				return nil, &deferred{fmt.Sprintf("%s generates %s on the target", w.Recipe, e.Path), after}
 			case w.Unpack: // as `tar -xp` / `ditto -x` unpacks SOURCE (ARCHIVE!MEMBER)
@@ -264,12 +264,12 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 				if data, err = c.src.base(str(get(w.Input, "path")), str(get(w.Input, "kind"))); err != nil {
 					return nil, err
 				}
-				f.base = pyjson.Object{{Key: "path", Value: get(w.Input, "path")}, {Key: "sha256", Value: sha256hex(data)}}
+				f.base = pyjson.New().Set("path", get(w.Input, "path")).Set("sha256", sha256hex(data))
 			default:
 				if data, err = c.src.base(e.Path, e.Base.Kind); err != nil {
 					return nil, err
 				}
-				f.base = pyjson.Object{{Key: "path", Value: e.Path}, {Key: "sha256", Value: sha256hex(data)}}
+				f.base = pyjson.New().Set("path", e.Path).Set("sha256", sha256hex(data))
 			}
 			have = true
 		}
@@ -320,11 +320,11 @@ type Outcome struct {
 	Pack, Recipe          string   // the last writer and its pack
 	Paths                 []string // the files it made
 	After                 []string // a deferred path: what it comes after on the target
-	entry                 pyjson.Object
+	entry                 *pyjson.Object
 }
 
 // JSON is the path's entry of report.json.
-func (o Outcome) JSON() pyjson.Object { return o.entry }
+func (o Outcome) JSON() *pyjson.Object { return o.entry }
 
 // materialise makes every path of L into OUT/<pack>/files with OUT/<pack>/manifest.json, and writes OUT/report.json and
 // OUT/deferred.json.
@@ -366,8 +366,7 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 			writers = append(writers, w.Recipe)
 		}
 		unpacked := func() {
-			report = append(report, Outcome{Path: path, Outcome: "unpacked", Reason: last + " is in no pack", entry: pyjson.Object{
-				{Key: "path", Value: path}, {Key: "outcome", Value: "unpacked"}, {Key: "reason", Value: last + " is in no pack"}, {Key: "pack", Value: nil}}})
+			report = append(report, Outcome{Path: path, Outcome: "unpacked", Reason: last + " is in no pack", entry: pyjson.New().Set("path", path).Set("outcome", "unpacked").Set("reason", last+" is in no pack").Set("pack", nil)})
 		}
 		item(rep, path)
 		if lastWriter.Action == "origin" && truthy(get(lastWriter.Origin, "folder")) {
@@ -384,9 +383,8 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 				owner = v
 			}
 			sub(manifest(pack), "dirs")[path] = map[string]any{"mode": mode, "owner": owner}
-			report = append(report, Outcome{Path: path, Outcome: "made", Pack: pack, Recipe: last, entry: pyjson.Object{
-				{Key: "path", Value: path}, {Key: "outcome", Value: "made"}, {Key: "files", Value: 0}, {Key: "pack", Value: pack}, {Key: "recipe", Value: last},
-				{Key: "writers", Value: writers}, {Key: "paths", Value: []any{}}, {Key: "dirs", Value: []any{path}}, {Key: "folder", Value: true}}})
+			report = append(report, Outcome{Path: path, Outcome: "made", Pack: pack, Recipe: last, entry: pyjson.New().Set("path", path).Set("outcome", "made").Set("files", 0).Set("pack", pack).Set("recipe", last).
+				Set("writers", writers).Set("paths", []any{}).Set("dirs", []any{path}).Set("folder", true)})
 			continue
 		}
 		var f facts
@@ -402,22 +400,19 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 		case c.ctx.Err() != nil:
 			return nil, context.Cause(c.ctx)
 		case errors.As(err, &sk):
-			report = append(report, Outcome{Path: path, Outcome: "skipped", Reason: sk.msg, Pack: pack, Recipe: last, entry: pyjson.Object{
-				{Key: "path", Value: path}, {Key: "outcome", Value: "skipped"}, {Key: "reason", Value: sk.msg}, {Key: "pack", Value: packValue}, {Key: "recipe", Value: last}}})
+			report = append(report, Outcome{Path: path, Outcome: "skipped", Reason: sk.msg, Pack: pack, Recipe: last, entry: pyjson.New().Set("path", path).Set("outcome", "skipped").Set("reason", sk.msg).Set("pack", packValue).Set("recipe", last)})
 			continue
 		case errors.As(err, &df):
 			var after []string
 			for _, a := range df.after {
 				after = append(after, pyStr(a))
 			}
-			report = append(report, Outcome{Path: path, Outcome: "deferred", Reason: df.msg, Pack: pack, Recipe: last, After: after, entry: pyjson.Object{
-				{Key: "path", Value: path}, {Key: "outcome", Value: "deferred"}, {Key: "reason", Value: df.msg}, {Key: "pack", Value: packValue}, {Key: "recipe", Value: last},
-				{Key: "after", Value: append([]any{}, df.after...)}}})
+			report = append(report, Outcome{Path: path, Outcome: "deferred", Reason: df.msg, Pack: pack, Recipe: last, After: after, entry: pyjson.New().Set("path", path).Set("outcome", "deferred").Set("reason", df.msg).Set("pack", packValue).Set("recipe", last).
+				Set("after", append([]any{}, df.after...))})
 			continue
 		case errors.As(err, &un), errors.As(err, &pe):
 			reason := osText(err)
-			report = append(report, Outcome{Path: path, Outcome: "unresolved", Reason: reason, Pack: pack, entry: pyjson.Object{
-				{Key: "path", Value: path}, {Key: "outcome", Value: "unresolved"}, {Key: "reason", Value: reason}, {Key: "pack", Value: packValue}}})
+			report = append(report, Outcome{Path: path, Outcome: "unresolved", Reason: reason, Pack: pack, entry: pyjson.New().Set("path", path).Set("outcome", "unresolved").Set("reason", reason).Set("pack", packValue)})
 			continue
 		default:
 			return nil, err
@@ -506,14 +501,14 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 		for p, a := range linked {
 			sub(m, "links")[p] = a
 		}
-		r := pyjson.Object{{Key: "path", Value: path}, {Key: "outcome", Value: "made"}, {Key: "files", Value: len(files)}, {Key: "pack", Value: pack},
-			{Key: "recipe", Value: last}, {Key: "writers", Value: writers}, {Key: "paths", Value: names}}
+		r := pyjson.New().Set("path", path).Set("outcome", "made").Set("files", len(files)).Set("pack", pack).
+			Set("recipe", last).Set("writers", writers).Set("paths", names)
 		if f.base != nil {
-			r.Set("base", append(slices.Clone(f.base), pyjson.Member{Key: "edited", Value: true})) // the bytes the first edit reads must be these
+			r.Set("base", with(f.base, "edited", true)) // the bytes the first edit reads must be these
 		} else if _, one := files[path]; one && len(files) == 1 {
 			// a whole file that replaces one a layer installed: what is expected to be there
 			if data, err := c.src.base(path, e.Base.Kind); err == nil {
-				r.Set("base", pyjson.Object{{Key: "path", Value: path}, {Key: "sha256", Value: sha256hex(data)}, {Key: "edited", Value: false}})
+				r.Set("base", pyjson.New().Set("path", path).Set("sha256", sha256hex(data)).Set("edited", false))
 			} else if !errors.As(err, &un) && !errors.As(err, &df) && !errors.As(err, &pe) {
 				return nil, err
 			}
@@ -548,11 +543,11 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 		}
 	}
 	all := []any{}
-	var waiting []pyjson.Object
+	var waiting []*pyjson.Object
 	for _, r := range report {
 		all = append(all, r.entry)
 		if r.Outcome == "deferred" {
-			d := pyjson.Object{}
+			d := pyjson.New()
 			for _, k := range []string{"path", "recipe", "pack", "reason", "after"} {
 				d.Set(k, get(r.entry, k))
 			}
@@ -566,21 +561,17 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 }
 
 func writeJSON(file string, v any, sort bool) error {
-	b, err := pyjson.Dumps(v, sort)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(file, b, 0o666)
+	return os.WriteFile(file, append(pyjson.Dumps(v, 1, sort), '\n'), 0o666)
 }
 
 // deferredOrder puts the deferred paths in an order where each comes after what it names: a path, or "overlays", which
 // means after every overlay file and every other deferred path that does not itself wait for "overlays".
-func deferredOrder(waiting []pyjson.Object) []any {
-	pending := map[string]pyjson.Object{}
+func deferredOrder(waiting []*pyjson.Object) []any {
+	pending := map[string]*pyjson.Object{}
 	for _, d := range waiting {
 		pending[str(get(d, "path"))] = d
 	}
-	waits := func(d pyjson.Object) bool { return slices.Contains(list(get(d, "after")), any(overlays)) }
+	waits := func(d *pyjson.Object) bool { return slices.Contains(list(get(d, "after")), any(overlays)) }
 	done := map[string]bool{}
 	out := []any{}
 	for len(pending) > 0 {

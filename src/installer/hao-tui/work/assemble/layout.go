@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -218,7 +220,7 @@ func (a *assembler) topology(ctx context.Context, data string) (topologyState, e
 		return none, errors.New("expected sole System, or only the explicit System/Data pair")
 	}
 	state := topologyState{container: container, system: system, volumes: map[string]volumeState{}}
-	for _, device := range slices.Sorted(mapKeys(wanted)) {
+	for _, device := range slices.Sorted(maps.Keys(wanted)) {
 		role := wanted[device]
 		listed, ok := volumes[device]
 		if !ok {
@@ -461,23 +463,23 @@ func (a *assembler) copyProgress(rep *work.Report, source string) (*copyProgress
 	if err != nil {
 		return nil, err
 	}
-	v, err := decodeJSON(data)
-	record, _ := v.(*object)
+	v, err := pyjson.Decode(data)
+	record, _ := v.(*pyjson.Object)
 	bad := func(why string) (*copyProgress, error) { return nil, errors.New(why) }
-	if n, _ := record.get("format").(json.Number); err != nil || record == nil || n.String() != "1" {
+	if n, _ := record.Get("format").(json.Number); err != nil || record == nil || n.String() != "1" {
 		return bad("invalid copy inventory format")
 	}
-	if !sha256Text.MatchString(c.CopySHA256) || record.str("image_sha256") != c.CopySHA256 {
+	if !sha256Text.MatchString(c.CopySHA256) || record.Str("image_sha256") != c.CopySHA256 {
 		return bad("copy inventory image differs")
 	}
-	entries := record.obj("entries")
+	entries := record.Obj("entries")
 	if entries == nil {
 		return bad("missing copy inventory entries")
 	}
 	p := &copyProgress{rep: rep, source: source, entries: map[string][2]int64{}, seen: map[string]bool{}, groups: map[int64]bool{}}
 	sizes := map[int64]int64{}
-	for _, name := range entries.keys {
-		pair, _ := entries.vals[name].([]any)
+	for name, v := range entries.All() {
+		pair, _ := v.([]any)
 		if name == "" || strings.HasPrefix(name, "/") || slices.ContainsFunc(strings.Split(name, "/"), func(s string) bool { return s == "" || s == "." || s == ".." }) {
 			return bad("invalid copy inventory path")
 		}
@@ -503,8 +505,8 @@ func (a *assembler) copyProgress(rep *work.Report, source string) (*copyProgress
 	for _, size := range sizes {
 		p.total += size
 	}
-	files, _ := record.get("files").(json.Number)
-	total, _ := record.get("bytes").(json.Number)
+	files, _ := record.Get("files").(json.Number)
+	total, _ := record.Get("bytes").(json.Number)
 	if files.String() != fmt.Sprint(len(p.entries)) || total.String() != fmt.Sprint(p.total) {
 		return bad("copy inventory totals differ")
 	}

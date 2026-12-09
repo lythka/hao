@@ -1,20 +1,26 @@
-// Package pyjson reads JSON with the order of its keys kept and writes it as Python's json.Dumps does, for the records
-// that Python wrote before and still reads.
+// Package pyjson reads JSON with the order of its keys kept and writes it as Python's json.dumps does, byte for byte
+// (ensure_ascii, Python's float repr): records, manifests and reports that Python wrote or reads, several of them
+// pinned by sha256 or compared with Python's output.
 package pyjson
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"iter"
+	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
-// Object is a JSON object with its keys in the order they were read or set.
+// Object is a JSON object with its keys in the order they were read or set. A nil *Object is written as null.
 type Object struct {
 	keys []string
 	vals map[string]any
@@ -22,6 +28,7 @@ type Object struct {
 
 func New() *Object { return &Object{vals: map[string]any{}} }
 
+// Set gives K the value V: in its place when K is there, as a dict does, else at the end.
 func (o *Object) Set(k string, v any) *Object {
 	if _, ok := o.vals[k]; !ok {
 		o.keys = append(o.keys, k)
@@ -44,7 +51,13 @@ func (o *Object) Get(k string) any {
 	return o.vals[k]
 }
 
-func (o *Object) Has(k string) bool { _, ok := o.vals[k]; return ok }
+func (o *Object) Has(k string) bool {
+	if o == nil {
+		return false
+	}
+	_, ok := o.vals[k]
+	return ok
+}
 
 func (o *Object) Str(k string) string { s, _ := o.Get(k).(string); return s }
 
@@ -52,10 +65,53 @@ func (o *Object) Obj(k string) *Object { v, _ := o.Get(k).(*Object); return v }
 
 func (o *Object) List(k string) []any { v, _ := o.Get(k).([]any); return v }
 
-// Clone is a copy that shares no Object or list with O.
+// Int is the whole number at K; false when there is none.
+func (o *Object) Int(k string) (int64, bool) {
+	switch n := o.Get(k).(type) {
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	}
+	return 0, false
+}
+
+// Keys are the keys of O in their order.
+func (o *Object) Keys() []string {
+	if o == nil {
+		return nil
+	}
+	return slices.Clone(o.keys)
+}
+
+func (o *Object) Len() int {
+	if o == nil {
+		return 0
+	}
+	return len(o.keys)
+}
+
+// All gives the keys of O in their order, each with its value.
+func (o *Object) All() iter.Seq2[string, any] {
+	return func(yield func(string, any) bool) {
+		for _, k := range o.Keys() {
+			if !yield(k, o.vals[k]) {
+				return
+			}
+		}
+	}
+}
+
+// Clone is a copy that shares no Object or list with V.
 func Clone(v any) any {
 	switch t := v.(type) {
 	case *Object:
+		if t == nil {
+			return t
+		}
 		c := New()
 		for _, k := range t.keys {
 			c.Set(k, Clone(t.vals[k]))
@@ -121,7 +177,9 @@ func decodeValue(d *json.Decoder) (any, error) {
 	return t, nil
 }
 
-// Dumps is Python's json.Dumps(V, indent=INDENT, sort_keys=SORTED); INDENT below 0 is none.
+// Dumps is Python's json.dumps(V, indent=INDENT, sort_keys=SORTED); INDENT below 0 is none. V is made of nil, bool,
+// string, json.Number, int, int64, float64, []string, []any, *Object and maps of strings to any, string or int (their
+// keys sorted); anything else, such as a struct, is taken as encoding/json writes it.
 func Dumps(v any, indent int, sorted bool) []byte {
 	var b bytes.Buffer
 	dump(&b, v, indent, sorted, 0)
@@ -132,7 +190,9 @@ func dump(b *bytes.Buffer, v any, indent int, sorted bool, depth int) {
 	line := func(d int) {
 		if indent >= 0 {
 			b.WriteByte('\n')
-			b.WriteString(strings.Repeat(" ", indent*d))
+			for range indent * d {
+				b.WriteByte(' ')
+			}
 		}
 	}
 	comma := ", "
@@ -147,17 +207,19 @@ func dump(b *bytes.Buffer, v any, indent int, sorted bool, depth int) {
 	case string:
 		dumpString(b, t)
 	case json.Number:
-		b.WriteString(t.String())
+		if strings.ContainsAny(string(t), ".eE") { // a float to Python, written as its repr
+			f, _ := strconv.ParseFloat(string(t), 64)
+			dump(b, f, indent, sorted, depth)
+		} else {
+			b.WriteString(string(t))
+		}
 	case int:
 		b.WriteString(strconv.Itoa(t))
 	case int64:
 		b.WriteString(strconv.FormatInt(t, 10))
 	case float64:
-		s := strconv.FormatFloat(t, 'f', -1, 64)
-		if !strings.ContainsAny(s, ".e") {
-			s += ".0"
-		}
-		b.WriteString(s)
+		s := Repr(t)
+		b.WriteString(cmp.Or(nonFinite[s], s))
 	case []string:
 		a := make([]any, len(t))
 		for i, s := range t {
@@ -179,18 +241,12 @@ func dump(b *bytes.Buffer, v any, indent int, sorted bool, depth int) {
 		}
 		line(depth)
 		b.WriteByte(']')
+	case map[string]any:
+		dump(b, sortedObject(t), indent, sorted, depth)
 	case map[string]string:
-		o := New()
-		for _, k := range slices.Sorted(mapKeys(t)) {
-			o.Set(k, t[k])
-		}
-		dump(b, o, indent, sorted, depth)
+		dump(b, sortedObject(t), indent, sorted, depth)
 	case map[string]int:
-		o := New()
-		for _, k := range slices.Sorted(mapKeys(t)) {
-			o.Set(k, t[k])
-		}
-		dump(b, o, indent, sorted, depth)
+		dump(b, sortedObject(t), indent, sorted, depth)
 	case *Object:
 		if t == nil {
 			b.WriteString("null")
@@ -202,7 +258,7 @@ func dump(b *bytes.Buffer, v any, indent int, sorted bool, depth int) {
 		}
 		keys := t.keys
 		if sorted {
-			keys = slices.Sorted(slices.Values(t.keys))
+			keys = slices.Sorted(slices.Values(t.keys)) // by code point, as Python sorts: the order of UTF-8's bytes
 		}
 		b.WriteByte('{')
 		for i, k := range keys {
@@ -217,49 +273,73 @@ func dump(b *bytes.Buffer, v any, indent int, sorted bool, depth int) {
 		line(depth)
 		b.WriteByte('}')
 	default:
-		panic(fmt.Sprintf("a fault in hao: %T is no JSON value", v))
-	}
-}
-
-func mapKeys[V any](m map[string]V) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for k := range m {
-			if !yield(k) {
-				return
-			}
+		j, err := json.Marshal(v)
+		if err == nil {
+			v, err = Decode(j)
 		}
+		if err != nil {
+			panic(fmt.Sprintf("a fault in hao: %T is no JSON value: %v", t, err))
+		}
+		dump(b, v, indent, sorted, depth)
 	}
 }
 
-// dumpString writes S as Python does with ensure_ascii.
+func sortedObject[V any](m map[string]V) *Object {
+	o := New()
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		o.Set(k, m[k])
+	}
+	return o
+}
+
+// nonFinite are the floats json.dumps spells otherwise than repr.
+var nonFinite = map[string]string{"nan": "NaN", "inf": "Infinity", "-inf": "-Infinity"}
+
+var escapes = map[rune]string{'"': `\"`, '\\': `\\`, '\n': `\n`, '\r': `\r`, '\t': `\t`, '\b': `\b`, '\f': `\f`}
+
+// dumpString writes S as Python does with ensure_ascii: everything but printable ASCII escaped.
 func dumpString(b *bytes.Buffer, s string) {
 	b.WriteByte('"')
-	for _, r := range s {
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && n == 1 {
+			r = 0xdc00 + rune(s[i]) // a byte that is no UTF-8: Python holds it as a lone surrogate (surrogateescape)
+		}
+		i += n
 		switch {
-		case r == '"':
-			b.WriteString(`\"`)
-		case r == '\\':
-			b.WriteString(`\\`)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r == '\b':
-			b.WriteString(`\b`)
-		case r == '\f':
-			b.WriteString(`\f`)
-		case r < 0x20 || (r > 0x7e && r <= 0xffff && r != 0x7f):
-			fmt.Fprintf(b, `\u%04x`, r)
+		case r >= ' ' && r <= '~' && r != '"' && r != '\\':
+			b.WriteByte(byte(r))
+		case escapes[r] != "":
+			b.WriteString(escapes[r])
 		case r > 0xffff:
 			hi, lo := utf16.EncodeRune(r)
 			fmt.Fprintf(b, `\u%04x\u%04x`, hi, lo)
 		default:
-			b.WriteRune(r)
+			fmt.Fprintf(b, `\u%04x`, r)
 		}
 	}
 	b.WriteByte('"')
+}
+
+// Repr is Python's repr of F: the shortest digits that read back as F, with an exponent below 1e-4 and from 1e16 on.
+func Repr(f float64) string {
+	switch {
+	case math.IsNaN(f):
+		return "nan"
+	case math.IsInf(f, 1):
+		return "inf"
+	case math.IsInf(f, -1):
+		return "-inf"
+	}
+	e := strconv.FormatFloat(f, 'e', -1, 64)
+	if exp, _ := strconv.Atoi(e[strings.IndexByte(e, 'e')+1:]); f != 0 && (exp < -4 || exp >= 16) {
+		return e
+	}
+	s := strconv.FormatFloat(f, 'f', -1, 64)
+	if !strings.Contains(s, ".") {
+		s += ".0"
+	}
+	return s
 }
 
 // Equal compares two decoded values as Python compares them: objects without regard to order, numbers by value.
@@ -304,26 +384,4 @@ func Equal(a, b any) bool {
 		return err1 == nil && err2 == nil && f == g
 	}
 	return a == b
-}
-
-// Keys are the keys of O in their order.
-func (o *Object) Keys() []string {
-	if o == nil {
-		return nil
-	}
-	return slices.Clone(o.keys)
-}
-
-// Int is the whole number at K; false when there is none.
-func (o *Object) Int(k string) (int64, bool) {
-	switch n := o.Get(k).(type) {
-	case json.Number:
-		i, err := n.Int64()
-		return i, err == nil
-	case int:
-		return int64(n), true
-	case int64:
-		return n, true
-	}
-	return 0, false
 }

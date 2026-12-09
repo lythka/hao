@@ -3,6 +3,7 @@ package identity
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -11,7 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"howett.net/plist"
 )
 
@@ -43,49 +44,30 @@ func (t typed) equal(o typed) bool {
 	return maps.EqualFunc(t.d, o.d, typed.equal)
 }
 
-// pyString writes S as Python's json.dumps does: ASCII only, the rest as \\uXXXX.
-func pyString(b *strings.Builder, s string) {
-	var out bytes.Buffer
-	pyjson.String(&out, s)
-	b.Write(out.Bytes())
-}
-
-// json writes T as json.dumps(value, sort_keys=True) writes the Python's typed value: a pair of its kind and its value.
-func (t typed) json(b *strings.Builder) {
-	b.WriteString(`["` + string(t.kind) + `", `)
+// value is T as the Python's typed value, a pair of its kind and its value: what json.dumps(value, sort_keys=True) writes.
+func (t typed) value() any {
+	var v any
 	switch t.kind {
 	case 'b':
-		if t.b {
-			b.WriteString("true")
-		} else {
-			b.WriteString("false")
-		}
+		v = t.b
 	case 'i':
-		b.WriteString(t.i.String())
+		v = json.Number(t.i.String())
 	case 's':
-		pyString(b, t.s)
+		v = t.s
 	case 'a':
-		b.WriteByte('[')
-		for k, v := range t.a {
-			if k > 0 {
-				b.WriteString(", ")
-			}
-			v.json(b)
+		a := []any{}
+		for _, x := range t.a {
+			a = append(a, x.value())
 		}
-		b.WriteByte(']')
+		v = a
 	case 'd':
-		b.WriteByte('{')
-		for k, key := range slices.Sorted(maps.Keys(t.d)) {
-			if k > 0 {
-				b.WriteString(", ")
-			}
-			pyString(b, key)
-			b.WriteString(": ")
-			t.d[key].json(b)
+		o := pyjson.New()
+		for k, x := range t.d {
+			o.Set(k, x.value())
 		}
-		b.WriteByte('}')
+		v = o
 	}
-	b.WriteByte(']')
+	return []any{string(t.kind), v}
 }
 
 // der reads one DER item of data[at:end], strictly: minimal lengths, items inside their container, BOOLEAN 00/FF,
@@ -345,12 +327,11 @@ func signatureProfile(data []byte, pageShift byte, bound ...uint32) (*profile, e
 	if !utf8.Valid(ident) {
 		return nil, errors.New("the CodeDirectory's identifier is not text")
 	}
-	var text strings.Builder
-	fromXML.json(&text)
+	text := pyjson.Dumps(fromXML.value(), -1, true)
 	h := sha256.Sum256(cd)
 	return &profile{cdhash: fmt.Sprintf("%x", h[:20]), identifier: string(ident),
 		policy:  sha256hex(slices.Concat(fixed, []byte("\x00requirements\x00"), blobs[2])),
-		slackAt: dataoff + total, slack: blob[total:], entitlements: sha256hex([]byte(text.String()))}, nil
+		slackAt: dataoff + total, slack: blob[total:], entitlements: sha256hex(text)}, nil
 }
 
 // slackProblem says why the signature's slack is not exactly the one this layout allows, or "". codesign leaves the

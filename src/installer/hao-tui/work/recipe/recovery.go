@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The Recovery's set, as tools/hao/src/recovery.py asks for it.
@@ -84,37 +84,32 @@ func (t *Tree) splitEFI(out string) (*Split, error) {
 		if err != nil {
 			return nil, err
 		}
-		files, _ := get(m, "files").(pyjson.Object)
-		var keep pyjson.Object
-		efi := 0
-		for _, f := range files {
-			if !strings.HasPrefix(f.Key, "EFI/") {
-				keep = append(keep, f)
+		files, _ := get(m, "files").(*pyjson.Object)
+		keep, efi := pyjson.New(), 0
+		for key, value := range files.All() {
+			if !strings.HasPrefix(key, "EFI/") {
+				keep.Set(key, value)
 				continue
 			}
 			efi++
-			dest := filepath.Join(esp, "files", f.Key)
+			dest := filepath.Join(esp, "files", key)
 			if err := os.MkdirAll(filepath.Dir(dest), 0o777); err != nil {
 				return nil, err
 			}
-			if err := os.Rename(filepath.Join(filepath.Dir(file), "files", f.Key), dest); err != nil {
+			if err := os.Rename(filepath.Join(filepath.Dir(file), "files", key), dest); err != nil {
 				return nil, err
 			}
-			moved[f.Key] = f.Value
+			moved[key] = value
 		}
 		if efi == 0 {
 			continue
 		}
-		dirs := pyjson.Object{}
-		if all, ok := get(m, "dirs").(pyjson.Object); ok {
-			for _, d := range all {
-				if !strings.HasPrefix(d.Key, "EFI") {
-					dirs = append(dirs, d)
-				}
+		dirs := pyjson.New()
+		all, _ := get(m, "dirs").(*pyjson.Object)
+		for key, value := range all.All() {
+			if !strings.HasPrefix(key, "EFI") {
+				dirs.Set(key, value)
 			}
-		}
-		if keep == nil {
-			keep = pyjson.Object{}
 		}
 		m.Set("files", keep)
 		m.Set("dirs", dirs)

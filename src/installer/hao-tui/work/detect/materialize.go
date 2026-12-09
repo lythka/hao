@@ -8,15 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Written is a fitted composed target as the pipeline reads it: four files under Composed/NAME.
 type Written struct {
 	Folder   string
-	Assembly string        // Folder/assemblies/NAME-GOLDEN.json
-	Doc      pyjson.Object // the assembly
-	Release  string        // the release profile whose rows it builds from, or empty
+	Assembly string         // Folder/assemblies/NAME-GOLDEN.json
+	Doc      *pyjson.Object // the assembly
+	Release  string         // the release profile whose rows it builds from, or empty
 	files    []file
 }
 
@@ -26,7 +26,7 @@ type file struct {
 }
 
 // defaultAssembly is TARGET-GOLDEN, the assembly hao builds for a reviewed target (or for blank) by default.
-func (t *Tree) defaultAssembly(target string) (string, pyjson.Object, error) {
+func (t *Tree) defaultAssembly(target string) (string, *pyjson.Object, error) {
 	for _, n := range named(t.assemblies()) {
 		a, err := readObject(filepath.Join(t.assemblies(), n+".json"))
 		if err != nil {
@@ -41,7 +41,7 @@ func (t *Tree) defaultAssembly(target string) (string, pyjson.Object, error) {
 
 // releaseProfile is the release profile whose rows a composed build takes: generic for blank (blank never boots alone;
 // generic's rows are blank's and more), else the image profile the base assembly builds when it ships.
-func (t *Tree) releaseProfile(base pyjson.Object) string {
+func (t *Tree) releaseProfile(base *pyjson.Object) string {
 	name := strings.TrimSuffix(filepath.Base(str(get(base, "patch_set"))), ".json")
 	if name == blank {
 		return generic
@@ -74,7 +74,7 @@ func (t *Tree) Plan(r *Target) (*Written, error) {
 	name, golden := r.Name, pyStr(get(base, "golden_build"))
 	profile := obj("comment", profileComment(str(get(r.Doc, "model")), r.Base, r.Packs), "target", name,
 		"target_file", "../targets/"+name+".json", "recipes", []any{}, "variants", variants)
-	asm := clone(base).(pyjson.Object)
+	asm := pyjson.Clone(base).(*pyjson.Object)
 	release := t.releaseProfile(base)
 	asm.Set("target", name)
 	asm.Set("target_file", "../targets/"+name+".json")
@@ -82,35 +82,22 @@ func (t *Tree) Plan(r *Target) (*Written, error) {
 	asm.Set("repo", fmt.Sprintf("store/images/%s-%s", name, golden))
 	asm.Set("composed", obj("base", baseName, "overlay", orNull(r.Overlay), "support", string(r.Support),
 		"deferred", anys(r.Deferred), "release_profile", orNull(release)))
-	inputs := pyjson.Object{}
-	for _, m := range get(base, "inputs").(pyjson.Object) {
-		if m.Key != "hardware" || r.Overlay != "" {
-			inputs = append(inputs, m)
+	inputs := pyjson.New()
+	for k, v := range get(base, "inputs").(*pyjson.Object).All() {
+		if k != "hardware" || r.Overlay != "" {
+			inputs.Set(k, v)
 		}
 	}
 	asm.Set("inputs", inputs)
-	kept := asm[:0]
-	for _, m := range asm {
-		if m.Key != "cache_rebuild" && m.Key != "cache_rebuild_hook" {
-			kept = append(kept, m)
-		}
-	}
-	asm = kept
+	asm.Del("cache_rebuild")
+	asm.Del("cache_rebuild_hook")
 	folder := filepath.Join(t.Composed, name)
 	w := &Written{Folder: folder, Doc: asm, Release: release, Assembly: filepath.Join(folder, "assemblies", name+"-"+golden+".json")}
-	pb, err := pyjson.Dumps(profile, false)
-	if err != nil {
-		return nil, err
-	}
-	ab, err := pyjson.Encode(asm, pyjson.Style{Indent: 2})
-	if err != nil {
-		return nil, err
-	}
 	w.files = []file{
 		{filepath.Join(folder, "targets", name+".json"), r.TargetBytes},
 		{filepath.Join(folder, "oclp", name+".json"), r.ProfileBytes},
-		{filepath.Join(folder, "profiles", name+".json"), pb},
-		{w.Assembly, append(ab, '\n')},
+		{filepath.Join(folder, "profiles", name+".json"), append(pyjson.Dumps(profile, 1, false), '\n')},
+		{w.Assembly, append(pyjson.Dumps(asm, 2, false), '\n')},
 	}
 	return w, nil
 }

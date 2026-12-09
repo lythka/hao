@@ -1,18 +1,14 @@
 package tahoe
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"unicode/utf16"
 
 	"golang.org/x/sys/unix"
 )
@@ -119,28 +115,4 @@ func size(p string) (n int64, err error) {
 		return err
 	})
 	return n, err
-}
-
-// pyJSON is Python's json.dumps(V, indent=2, sort_keys=True) and a line end, byte for byte: the rows' checksums cover it. A
-// struct's fields are in the order of their names.
-func pyJSON(v any) ([]byte, error) {
-	var b, out bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	for _, r := range b.String() {
-		switch {
-		case r < 0x7f:
-			out.WriteByte(byte(r))
-		case r > 0xffff:
-			hi, lo := utf16.EncodeRune(r)
-			fmt.Fprintf(&out, `\u%04x\u%04x`, hi, lo)
-		default:
-			fmt.Fprintf(&out, `\u%04x`, r)
-		}
-	}
-	return out.Bytes(), nil
 }
