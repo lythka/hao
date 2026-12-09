@@ -15,8 +15,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
@@ -210,6 +213,31 @@ func intelTool(data []byte) ([]byte, error) {
 	return data, nil
 }
 
+// parseDarwinMajor returns the major version from a kern.osrelease string such as "27.2.0", or 0 if unparseable.
+func parseDarwinMajor(rel string) int {
+	head, _, _ := strings.Cut(strings.TrimSpace(rel), ".")
+	n, err := strconv.Atoi(head)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func hostDarwinMajor() int {
+	rel, err := unix.Sysctl("kern.osrelease")
+	if err != nil {
+		return 0
+	}
+	return parseDarwinMajor(rel)
+}
+
+// needsTahoeBuilder reports whether Tahoe's x86_64 libKernelCollectionBuilder.dylib must be loaded instead of the
+// running OS's: Intel hosts (macOS 27 Recovery/runtime) and Apple silicon hosts on macOS 27+ (Darwin 26+), whose
+// system builder refuses -a x86_64. Tahoe arm64 (Darwin 25) links natively without Rosetta.
+func needsTahoeBuilder(arch string, darwinMajor int) bool {
+	return arch == "amd64" || darwinMajor >= 26
+}
+
 type Run func(context.Context, string, ...string) error
 
 func build(ctx context.Context, sys, h *os.Root, run Run) error {
@@ -227,7 +255,7 @@ func build(ctx context.Context, sys, h *os.Root, run Run) error {
 	if err != nil {
 		return err
 	}
-	if runtime.GOARCH == "amd64" {
+	if needsTahoeBuilder(runtime.GOARCH, hostDarwinMajor()) {
 		b, err = intelTool(b)
 		if err != nil {
 			return err

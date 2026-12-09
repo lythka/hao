@@ -99,3 +99,31 @@ func TestPrelinked(t *testing.T) {
 		t.Fatal("accepted mismatched collection")
 	}
 }
+
+func TestNeedsTahoeBuilder(t *testing.T) {
+	if got := parseDarwinMajor("27.2.0"); got != 27 {
+		t.Fatalf("parseDarwinMajor(27.2.0) = %d", got)
+	}
+	if got := parseDarwinMajor("25.7.0"); got != 25 {
+		t.Fatalf("parseDarwinMajor(25.7.0) = %d", got)
+	}
+	if got := parseDarwinMajor(""); got != 0 {
+		t.Fatalf("parseDarwinMajor(\"\") = %d", got)
+	}
+	cases := []struct {
+		arch  string
+		major int
+		want  bool
+	}{
+		{"amd64", 25, true},
+		{"amd64", 27, true},
+		{"arm64", 25, false}, // Tahoe builder VM links x86_64 natively
+		{"arm64", 26, true},  // macOS 27+ drops x86_64 from host builder
+		{"arm64", 27, true},
+	}
+	for _, c := range cases {
+		if got := needsTahoeBuilder(c.arch, c.major); got != c.want {
+			t.Errorf("needsTahoeBuilder(%q, %d) = %v, want %v", c.arch, c.major, got, c.want)
+		}
+	}
+}
