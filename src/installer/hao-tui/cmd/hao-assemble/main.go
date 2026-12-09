@@ -10,7 +10,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,7 +25,6 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/programs"
 )
 
 func main() { os.Exit(run()) }
@@ -155,26 +153,6 @@ func recipeStep(args []string) int {
 			return fail(err)
 		}
 		fmt.Println(string(out))
-		return 0
-	}
-	if len(args) == 3 && args[0] == "runtime-files" {
-		sys, err := os.OpenRoot(args[1])
-		if err != nil {
-			return fail(err)
-		}
-		defer sys.Close()
-		payload, err := os.OpenRoot(args[2])
-		if err != nil {
-			return fail(err)
-		}
-		defer payload.Close()
-		hashes, err := programs.RuntimeFiles(ctx, sys, payload)
-		if err != nil {
-			return fail(err)
-		}
-		if err = json.NewEncoder(os.Stdout).Encode(hashes); err != nil {
-			return fail(err)
-		}
 		return 0
 	}
 	if len(args) == 4 && args[0] == "audit-config" {

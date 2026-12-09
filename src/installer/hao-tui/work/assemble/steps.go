@@ -40,7 +40,7 @@ func (a *assembler) hookEnvironment(it item) map[string]string {
 	env := maps.Clone(a.environment)
 	// This executable comes from Build, never from the caller's environment.
 	delete(env, "HAO_ASSEMBLE_STEP_TOOL")
-	if a.build.StepTool != "" && (it.recipe == "golden-gate-userspace" || it.recipe == "golden-gate-shared-cache-install" || it.recipe == "hao-runtime-fold-catalog") {
+	if a.build.StepTool != "" && (it.recipe == "golden-gate-userspace" || it.recipe == "golden-gate-shared-cache-install") {
 		env["HAO_ASSEMBLE_STEP_TOOL"] = a.build.StepTool
 	}
 	env["TAHOE_DRIVERKIT_ARTIFACT"] = c.Donors["driverkit"]
@@ -155,9 +155,6 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 						}
 						return a.cmd.run(ctx, append([]string{tool}, args...)...)
 					})
-				}
-				if a.config.kitDir != "" && (it.recipe == "golden-gate-control-center-guards" || it.recipe == "golden-gate-native-identities") {
-					return a.programHook(ctx, it)
 				}
 				return a.kit(ctx, a.hookEnvironment(it), "sh", "-eu", it.script, a.mounts["system"])
 			}
