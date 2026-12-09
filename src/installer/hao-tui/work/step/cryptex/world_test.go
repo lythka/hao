@@ -29,8 +29,6 @@ type world struct {
 	log      []string
 	// fail stops the command with this number with an error; -1 for none
 	fail int
-	// kit answers a program of the kit; nil refuses every one
-	kit func(argv []string) ([]byte, error)
 }
 
 func newWorld(t *testing.T) *world {
@@ -244,18 +242,7 @@ func (w *world) apple(_ context.Context, tool string, args ...string) ([]byte, e
 }
 
 func (w *world) tools() Tools {
-	return Tools{Apple: w.apple, Python: "/kit/python", shrink: func(int64) int64 { return 1 << 20 }, Say: func(s string) { w.log = append(w.log, "say "+s) },
-		Kit: func(_ context.Context, argv ...string) ([]byte, error) {
-			n := len(w.log)
-			w.log = append(w.log, "kit "+strings.Join(argv, " "))
-			if n == w.fail {
-				return nil, errors.New("a program of the kit failed for the test")
-			}
-			if w.kit == nil {
-				return nil, errors.New("the test has no kit")
-			}
-			return w.kit(argv)
-		}}
+	return Tools{Apple: w.apple, Python: "/kit/python", shrink: func(int64) int64 { return 1 << 20 }, Say: func(s string) { w.log = append(w.log, "say "+s) }}
 }
 
 func sum(data []byte) string {
