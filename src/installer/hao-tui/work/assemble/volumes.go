@@ -2,6 +2,7 @@ package assemble
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -96,8 +97,17 @@ func (a *assembler) mount(ctx context.Context, key string) error {
 	}
 	var err error
 	if key == "esp" {
-		// DiskArbitration's FSKit activation timed out on a clean FAT volume: the direct FAT mount.
+		// DiskArbitration's FSKit activation timed out on a clean FAT volume in the builder VM: the direct FAT mount
+		// first. A Mac whose msdosfs.kext does not load (macOS 27 refuses its signature: "msdos filesystem is not
+		// available") mounts it through FSKit.
 		err = a.cmd.run(ctx, "/sbin/mount_msdos", "-o", "nobrowse", a.devices[key], destination)
+		if err != nil && ctx.Err() == nil {
+			if fsk := a.cmd.run(ctx, "diskutil", "mount", "-mountOptions", "nobrowse", "-mountPoint", destination, a.devices[key]); fsk != nil {
+				err = errors.Join(err, fsk)
+			} else {
+				err = nil
+			}
+		}
 	} else {
 		err = a.cmd.run(ctx, "diskutil", "mount", "-mountOptions", "nobrowse", "-mountPoint", destination, a.devices[key])
 	}
