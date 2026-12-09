@@ -202,8 +202,22 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
     return final_collection
 
 
+NATIVE_PHASES = ('prepare', 'emit')
+
+
+def native_phases(worker, phases):
+    """{phase: worker} for --native-worker PATH --native-phases a,b; every name must be a phase that has a native form."""
+    names = [name for name in (phases or '').split(',') if name]
+    require(all(name in NATIVE_PHASES for name in names) and len(set(names)) == len(names), 'unknown or repeated native phase')
+    require(bool(names) == (worker is not None), '--native-worker and --native-phases go together')
+    return {name: Path(worker).resolve(strict=True) for name in names}
+
+
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
-          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None):
+          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None,
+          native=None):
+    # native: {phase: worker path} for the phases a native worker does at their old seams (native_phases below).
+    native = native or {}
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
     if read_cache_worker is None:
@@ -211,9 +225,11 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     else:
         from .native_intake import prepare_native
         intake = prepare_native(read_cache_worker, os_root, system, build_id, work / 'intake', selection)
-    prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id, source_audit_worker=source_audit_worker)
+    prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id, source_audit_worker=source_audit_worker,
+                                prepare_worker=native.get('prepare'))
     prep = prepared['report']
-    structure = emit_structural(prep['path'], work / 'structural', preparation_sha256=prep['sha256'])['structural_manifest']
+    structure = emit_structural(prep['path'], work / 'structural', preparation_sha256=prep['sha256'],
+                                emit_worker=native.get('emit'))['structural_manifest']
     meta = prepare_metadata(prep['path'], structure['path'], work / 'metadata',
                             preparation_sha256=prep['sha256'], structural_sha256=structure['sha256'],
                             swift_catalog=swift_catalog,swift_runtime_toolchain=swift_runtime_toolchain,

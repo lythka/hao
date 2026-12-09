@@ -1,4 +1,5 @@
 #include "hao_worker.h"
+#include "core/operation.h"
 #include "intake.h"
 #include <cerrno>
 #include <cstdio>
@@ -92,6 +93,9 @@ int main() {
   if (!hao_begin("cache-rebuild", "1"))
     return HAO_EXIT_STOP;
   std::string operation = hao_req_string_or("operation", "read-cache");
+  // The later phases register themselves (core/operation.h); the two first ones are handled below.
+  if (const cache::Operation *registered = cache::findOperation(operation))
+    return registered->run();
   if (operation != "read-cache" && operation != "source-audit")
     return hao_stop("bad-request", "field", "operation", "problem", "unknown",
                     nullptr);

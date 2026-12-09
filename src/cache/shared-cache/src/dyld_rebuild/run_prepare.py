@@ -340,7 +340,7 @@ def source_audit(family, output):
           classification='complete source signature pages and supported slide chains decoded; final-output gates not checked here'))
 
 
-def prepare_producer(intake_directory, output, *, intake_pins, build=None, source_audit_worker=None):
+def prepare_producer(intake_directory, output, *, intake_pins, build=None, source_audit_worker=None, prepare_worker=None):
     """Prepare current-run plans/baselines from externally bound intake pins.
 
     Returns pinned artifacts and backend_ready=False. Callers must refuse cache
@@ -378,39 +378,49 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None, sourc
             require(path.is_relative_to(patched), 'provider source outside supplied patched System')
     require(Path(provenance['target_dyld']['path']).is_relative_to(patched), 'target dyld outside supplied patched System')
     require(capture['main'] == pins['inputs']['cache_main']['path'] == capture['files'][0]['path'], 'cache/provider source identity differs')
-    out.mkdir(parents=True); inputs = out/'producer-inputs'; inputs.mkdir()
+    out.mkdir(parents=True)
     providers, prepared, normalizations = {}, {}, {}
-    for key, canonical in selected.items():
-        record = pins['inputs'][key]; raw = Path(record['path']).read_bytes()
-        require(hashlib.sha256(raw).hexdigest() == record['sha256'], 'provider changed after verification')
-        if record['normalization']:
-            old = record['normalization']['source_install_name']
-            from .graphics_identity import normalize_graphics
-            normalized, transformation = normalize_graphics(raw,record['sha256'],old,canonical)
-            verification = {}
-            path = inputs/key
-            with path.open('xb') as stream: stream.write(normalized)
-            prepared[key] = pin(path); raw = normalized
-            normalizations[key] = dict(**prepared[key],transformation=transformation,verification=verification)
-        else: prepared[key] = _verified(record)
-        providers[key] = Provider(key,raw,canonical)
+    if prepare_worker is None:
+        inputs = out/'producer-inputs'; inputs.mkdir()
+        for key, canonical in selected.items():
+            record = pins['inputs'][key]; raw = Path(record['path']).read_bytes()
+            require(hashlib.sha256(raw).hexdigest() == record['sha256'], 'provider changed after verification')
+            if record['normalization']:
+                old = record['normalization']['source_install_name']
+                from .graphics_identity import normalize_graphics
+                normalized, transformation = normalize_graphics(raw,record['sha256'],old,canonical)
+                verification = {}
+                path = inputs/key
+                with path.open('xb') as stream: stream.write(normalized)
+                prepared[key] = pin(path); raw = normalized
+                normalizations[key] = dict(**prepared[key],transformation=transformation,verification=verification)
+            else: prepared[key] = _verified(record)
+            providers[key] = Provider(key,raw,canonical)
     family = CandidateFamily(capture['main'],image_count=capture['images'],subcache_count=capture['cache_files']-1)
     try:
-        _json(out/'import-closure.json',import_closure(family,providers))
-        plan = producer_plan(family,pins,providers,prepared,intake/'provider-inputs.json',normalizations,verified)
-        plan['source_manifest'] = dict(path=str(intake/'capture-manifest.json'),sha256=intake_pins['capture-manifest.json']['sha256'])
-        _json(out/'provider-plan.json',plan)
-        baseline = out/'source-metadata'; baseline.mkdir()
-        audit = None
-        if source_audit_worker is not None:
-            from functools import partial
-            from .native_intake import audit_native
-            audit = partial(audit_native, source_audit_worker, intake_pins['capture-manifest.json'])
-        source_metadata(family, baseline, audit)
-        from .objc_transfer import inspect as transfer
-        readers = {p.canonical:p.reader for p in providers.values()}
-        targets = {r['path'] for r in plan['path_trie']['replacements']}
-        _json(out/'objc-transfer.json',transfer(family,{p.canonical:p.image for p in providers.values()},readers,targets))
+        if prepare_worker is None:
+            _json(out/'import-closure.json',import_closure(family,providers))
+            plan = producer_plan(family,pins,providers,prepared,intake/'provider-inputs.json',normalizations,verified)
+            plan['source_manifest'] = dict(path=str(intake/'capture-manifest.json'),sha256=intake_pins['capture-manifest.json']['sha256'])
+            _json(out/'provider-plan.json',plan)
+        else:
+            # The native worker's `prepare` at the same seam: producer-inputs, import-closure.json, provider-plan.json
+            # source-metadata/ (with its audit) and objc-transfer.json. Only the report below is left to Python.
+            from .native_prepare import plan_native
+            plan = plan_native(prepare_worker,intake,intake_pins,build,out)
+        if prepare_worker is None:
+            baseline = out/'source-metadata'; baseline.mkdir()
+            audit = None
+            if source_audit_worker is not None:
+                from functools import partial
+                from .native_intake import audit_native
+                audit = partial(audit_native, source_audit_worker, intake_pins['capture-manifest.json'])
+            source_metadata(family, baseline, audit)
+        if prepare_worker is None:
+            from .objc_transfer import inspect as transfer
+            readers = {p.canonical:p.reader for p in providers.values()}
+            targets = {r['path'] for r in plan['path_trie']['replacements']}
+            _json(out/'objc-transfer.json',transfer(family,{p.canonical:p.image for p in providers.values()},readers,targets))
     finally: family.close()
     for row in verified.values(): _verified(row)
     for row in intake_pins.values(): _verified(row)
