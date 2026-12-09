@@ -23,7 +23,9 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kcbuilder"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kdk"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/livetext"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/metal27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/metallib"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/oclp"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
@@ -32,6 +34,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/runtime"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/tahoe"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/shaderrepair"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
 )
 
@@ -254,6 +257,31 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		}
 	case rows[0] == kcbuilder.Row:
 		return j.kcbuilder
+	case slices.Contains(metallib.Rows, rows[0]):
+		return func(ctx context.Context, rep *work.Report) error {
+			images, _, err := j.input(userspace)
+			if err != nil {
+				return err
+			}
+			w, err := shaderrepair.New(j.tree)
+			if err != nil {
+				return err
+			}
+			return metallib.Make(ctx, rep, metallib.Config{Top: j.Top, Tree: j.tree, Repair: w, Rows: rows,
+				Image: filepath.Join(images, "filesystem.dmg"), Work: j.dir, Commit: j.record.HaoCommit})
+		}
+	case rows[0] == livetext.Row:
+		return func(ctx context.Context, rep *work.Report) error {
+			images, _, err := j.input(userspace)
+			if err != nil {
+				return err
+			}
+			w, err := shaderrepair.New(j.tree)
+			if err != nil {
+				return err
+			}
+			return livetext.Make(ctx, rep, livetext.Config{Tree: j.tree, System: filepath.Join(images, "filesystem.dmg"), Repair: w, Work: j.dir})
+		}
 	case rows[0] == compilerservice.Row:
 		return func(ctx context.Context, rep *work.Report) error {
 			hardware, _, err := j.input("oclp_hardware")

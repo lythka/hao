@@ -164,7 +164,7 @@
   },
   "live_text_framework": {
    "class": "ours",
-   "publish": "tar",
+   "inputs": ["shader_repair"], "publish": "tar",
    "include": [
     "build.json",
     "original/libhelloblur.dylib",
