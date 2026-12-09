@@ -113,6 +113,8 @@ func TrimSignature(data []byte, want uint64) []byte {
 			to := min(max(cd+hashes+(q+1)*hsize, from), uint64(len(d)))
 			if h := full[:min(hsize, uint64(len(full)))]; uint64(len(h)) == to-from {
 				copy(d[from:to], h)
+			} else if to == uint64(len(d)) {
+				d = append(d[:from], h...)
 			} else {
 				d = slices.Concat(d[:from], h, d[to:])
 			}
@@ -137,7 +139,7 @@ func Pin(data []byte, want string) (out []byte, changed bool) {
 			mo, n = p.Data, n+1
 		}
 	}
-	if n != 1 {
+	if n != 1 || len(mo) < 32 {
 		return data, false
 	}
 	ncmds, at, off, found := le.Uint32(mo[16:]), uint64(32), uint64(0), false
