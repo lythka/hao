@@ -198,6 +198,7 @@ type commandRow struct {
 	Command []string
 	Log     string
 	Started string
+	Seconds float64 // how long it ran; 0 for one left running
 	Code    *int
 }
 
@@ -212,7 +213,8 @@ type commands struct {
 }
 
 func (c *commands) call(ctx context.Context, call Call) ([]byte, error) {
-	row := &commandRow{Command: call.Argv, Started: c.now().UTC().Format("2006-01-02T15:04:05.000000+00:00")}
+	start := c.now()
+	row := &commandRow{Command: call.Argv, Started: start.UTC().Format("2006-01-02T15:04:05.000000+00:00")}
 	var log io.WriteCloser
 	if c.work != "" {
 		row.Log = filepath.Join(c.work, fmt.Sprintf("command-%03d.log", len(c.entries)))
@@ -243,6 +245,7 @@ func (c *commands) call(ctx context.Context, call Call) ([]byte, error) {
 	}
 	if !call.Background {
 		row.Code = &code
+		row.Seconds = c.now().Sub(start).Seconds()
 	}
 	return out, err
 }

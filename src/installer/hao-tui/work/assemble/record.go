@@ -241,7 +241,7 @@ func (a *assembler) record(status, failure string, cleanup []string) *object {
 	for i, e := range a.cmd.entries {
 		row := newObject().set("command", toList(e.Command)).set("log", e.Log).set("started", e.Started)
 		if e.Code != nil {
-			row.set("returncode", *e.Code)
+			row.set("seconds", e.Seconds).set("returncode", *e.Code)
 		}
 		commands[i] = row
 	}
