@@ -9,8 +9,9 @@ from .run_inputs import pin
 
 
 def canonical_input(worker, kind_index, rows, read_name, destination):
-    """Write sorted SWC1 and return its rows for the independent output check."""
-    rows = list(rows)
+    """Write sorted SWC1 and return its size for the independent output check."""
+    if not isinstance(rows, (list, tuple)):
+        rows = list(rows)
     require(len(rows) <= 1_000_000, 'conformance count exceeds bound')
     with TemporaryDirectory(dir=destination.parent) as scratch:
         directory = Path(scratch)
@@ -30,16 +31,18 @@ def canonical_input(worker, kind_index, rows, read_name, destination):
         output = directory/'canonical'
         _invoke(worker, output, {'operation': 'swift-conformance-rows', 'capture': str(raw.resolve()),
                                  'capture-sha256': pin(raw)['sha256'], 'out': str(output.resolve())}, {'rows.input'})
-        source = output/'rows.input'
-        canonical = []
-        with source.open('rb') as f:
-            require(f.read(12) == struct.pack('<III', 0x31435753, kind_index, len(rows)), 'bad canonical row header')
-            for _ in rows:
-                words = struct.unpack('<QQQ', f.read(24))
-                canonical.append(words)
-                if kind_index == 2:
-                    size = words[0] >> 48
-                    require(len(f.read(size)) == size, 'truncated canonical foreign name')
-            require(not f.read(1), 'trailing canonical input')
-        source.rename(destination)
-        return canonical
+        (output/'rows.input').rename(destination)
+    return len(rows)
+
+
+def canonical_words(source, kind_index, count):
+    """Stream canonical rows for comparison with the independent table decoder."""
+    with source.open('rb') as f:
+        require(f.read(12) == struct.pack('<III', 0x31435753, kind_index, count), 'bad canonical row header')
+        for _ in range(count):
+            words = struct.unpack('<QQQ', f.read(24))
+            if kind_index == 2:
+                size = words[0] >> 48
+                require(len(f.read(size)) == size, 'truncated canonical foreign name')
+            yield words
+        require(not f.read(1), 'trailing canonical input')

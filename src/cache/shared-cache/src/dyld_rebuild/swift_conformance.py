@@ -61,11 +61,13 @@ def emit(binary, directory, kind, rows, read_name):
     require(not source.exists() and not destination.exists(), 'conformance output must be fresh')
     worker = os.environ.get('HAO_NATIVE_SWIFT_ROWS')
     if worker:
-        from .native_swift_rows import canonical_input
+        from .native_swift_rows import canonical_input, canonical_words
         require(kind in KINDS, 'unknown conformance table kind')
-        rows = canonical_input(worker, KINDS.index(kind), rows, read_name, source)
+        count = canonical_input(worker, KINDS.index(kind), rows, read_name, source)
+        expected = canonical_words(source, KINDS.index(kind), count)
     else:
         rows, names = canonical_rows(kind, rows, read_name)
+        count, expected = len(rows), iter(rows)
         data = bytearray(struct.pack('<III', 0x31435753, KINDS.index(kind), len(rows)))
         for a, b, raw in rows:
             data += struct.pack('<QQQ', a, b, raw)
@@ -80,9 +82,11 @@ def emit(binary, directory, kind, rows, read_name):
         return blob[address:address+size]
     table = read_table(read, 0, kind)
     require(len(table.data) == len(blob), 'trailing conformance output')
-    require([(a, b, raw & ~1) for _, a, b, raw in table.rows] == rows, 'conformance roundtrip differs')
+    require(len(table.rows) == count and
+            all((a, b, raw & ~1) == want for (_, a, b, raw), want in zip(table.rows, expected, strict=True)),
+            'conformance roundtrip differs')
     stats = json.loads(result.stdout)
-    require(stats == dict(keys=len(table.groups), values=len(rows), bytes=len(blob), misses_checked=len(table.groups)),
+    require(stats == dict(keys=len(table.groups), values=count, bytes=len(blob), misses_checked=len(table.groups)),
             'Apple conformance oracle counts differ')
     return blob, stats
 
