@@ -275,7 +275,13 @@ def retirement_records(original, original_keys, views):
 def collect_program_inputs(source_manifest, candidate_manifest, views, output):
     out=Path(output).resolve();require(not out.exists(),'program intake output must be fresh')
     original,original_pins=open_family(source_manifest)
-    try: required,keys=original_inventory(original)
+    try:
+        worker = os.environ.get('HAO_NATIVE_PROGRAM_INVENTORY')
+        if worker:
+            from .native_program_inventory import original_inventory as native_inventory, program_dependencies
+            required,keys=native_inventory(worker, original)
+        else:
+            required,keys=original_inventory(original)
     finally:original.close()
     views.verify_privileged_programs(required)
     retired=retirement_records(required,keys,views)
@@ -286,7 +292,7 @@ def collect_program_inputs(source_manifest, candidate_manifest, views, output):
     files={};lookups={};metadata={};edges={};unresolved=[]
     try:
         graph=FinalGraph(candidate,{})
-        def ensure(path):
+        def ensure(path, *, batch=False):
             if path in files:return True
             lookup=views.resolve(path);lookups[path]=lookup
             if lookup['found'] is None:return False
@@ -301,11 +307,17 @@ def collect_program_inputs(source_manifest, candidate_manifest, views, output):
                     raise
                 physical=views.program_files/path.lstrip('/')
                 record=pin(physical)
-            dependencies(physical.read_bytes())
             files[path]=dict(record,virtual_path=path,physical_path=str(physical))
+            if not batch:
+                if worker:
+                    metadata.update(program_dependencies(worker, {path:files[path]}))
+                else:
+                    metadata[path] = dependencies(physical.read_bytes())
             return True
-        missing=[path for path in programs if not ensure(path)]
+        missing=[path for path in programs if not ensure(path, batch=bool(worker))]
         require(not missing,'required current program input missing; no sets dropped: '+repr(missing))
+        if worker:
+            metadata.update(program_dependencies(worker, files))
         for main in programs:
             require(graph.canonical(main) is None,'required program unexpectedly became a cached dylib')
             queue=deque([(main,())]);seen=set()

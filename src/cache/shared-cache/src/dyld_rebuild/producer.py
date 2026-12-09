@@ -111,10 +111,17 @@ def clear_same_uuid_overrides(blob, views, images):
 def serialize(helper, manifest, collection, directory, *, programs=False, cached=None, views=None):
     directory.mkdir()
     main, count, images, inputs = cache_manifest(manifest)
-    files, paths = load_root_manifest(collection['root']['path'])
     mapping = directory / 'root.tsv'
-    mapping.write_text(''.join(f"{path}\t{row['physical_path']}\n" for path, row in sorted(files.items())))
-    command = [str(helper), str(main), files[paths[0]]['physical_path'], paths[0]]
+    worker = os.environ.get('HAO_NATIVE_SERIALIZER_INPUTS')
+    if worker:
+        from .native_program_inventory import serializer_inputs
+        from .loader_generation import ROOT
+        first, paths = serializer_inputs(worker, collection['root'], ROOT, directory, programs)
+    else:
+        files, paths = load_root_manifest(collection['root']['path'])
+        mapping.write_text(''.join(f"{path}\t{row['physical_path']}\n" for path, row in sorted(files.items())))
+        first = files[paths[0]]['physical_path']
+    command = [str(helper), str(main), first, paths[0]]
     if not programs:
         blob = directory / 'cached-dylibs.pbl'
         subprocess.run([*command, str(blob), 'cached', str(images), str(count), str(mapping), '-'], check=True)
@@ -124,7 +131,8 @@ def serialize(helper, manifest, collection, directory, *, programs=False, cached
         return write(directory / 'result.json', dict(mode='cached', cache_inputs=inputs, not_overridable=cleared,
                      cached_set=dict(file=blob.name, size=blob.stat().st_size, sha256=sha(blob))))
     batch = directory / 'batch.tsv'
-    batch.write_text(''.join(f'{path}\t{directory}/program-{i:04d}.pbl\t{directory}/program-{i:04d}.log\n'
+    if not worker:
+        batch.write_text(''.join(f'{path}\t{directory}/program-{i:04d}.pbl\t{directory}/program-{i:04d}.log\n'
                              for i, path in enumerate(paths)))
     subprocess.run([*command, str(directory / 'batch-output'), 'program-batch', str(images), str(count),
                     str(mapping), str(cached), str(batch)], check=True)
