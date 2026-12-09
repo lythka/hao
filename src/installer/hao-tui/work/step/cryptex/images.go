@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -28,10 +27,7 @@ func plistCommand(ctx context.Context, run command, name string, args ...string)
 	return engine.Dict(v), err
 }
 
-// NewImage creates a fresh sparse raw file and formats only the device verified to belong to it.
-func NewImage(ctx context.Context, image string, size int64, like string) error {
-	return newImage(ctx, image, size, like, apple)
-}
+// newImage creates a fresh sparse raw file and formats only the device verified to belong to it.
 func newImage(ctx context.Context, image string, size int64, like string, run command) (err error) {
 	const mib = 1 << 20
 	if size <= 0 || size > (1<<63-1)-(mib-1) {
@@ -94,20 +90,15 @@ func alias(pre *os.Root) error {
 	return pre.Symlink(target, link)
 }
 
-// Install places the finished images in the prepared Preboot group. It makes the new OS clone before replacing the old one.
-func Install(ctx context.Context, pre *os.Root, group, kind string) error {
-	_, err := install(ctx, pre, group, kind, apple)
-	return err
-}
-
-// install returns whether a new image took an old one's place: until then a failure leaves Preboot's images as they
+// install places the finished images in the prepared Preboot group. It makes the new OS clone before replacing the old
+// one, and returns whether a new image took an old one's place: until then a failure leaves Preboot's images as they
 // were.
-func install(ctx context.Context, pre *os.Root, group, kind string, run command) (placed bool, err error) {
-	err = place(ctx, pre, group, kind, run, &placed)
+func install(ctx context.Context, pre *os.Root, group string, run command) (placed bool, err error) {
+	err = place(ctx, pre, group, run, &placed)
 	return placed, err
 }
 
-func place(ctx context.Context, pre *os.Root, group, kind string, run command, placed *bool) error {
+func place(ctx context.Context, pre *os.Root, group string, run command, placed *bool) error {
 	if !fs.ValidPath(group) || group == "." || strings.Contains(group, "/") {
 		return errors.New("invalid Preboot group")
 	}
@@ -117,17 +108,8 @@ func place(ctx context.Context, pre *os.Root, group, kind string, run command, p
 		return err
 	}
 	defer dir.Close()
-	osName := ".golden-gate-os.dmg"
-	var inputs []string
-	switch kind {
-	case "userspace":
-		inputs = []string{osName, ".golden-gate-app.dmg"}
-	case "cache":
-		osName = ".golden-gate-shared-cache-os.dmg"
-		inputs = []string{osName}
-	default:
-		return errors.New("unknown cryptex install")
-	}
+	const osName = osWorkName
+	inputs := []string{osName, appWorkName}
 	for _, p := range inputs {
 		st, err := dir.Lstat(p)
 		if err != nil {
@@ -137,10 +119,8 @@ func place(ctx context.Context, pre *os.Root, group, kind string, run command, p
 			return fmt.Errorf("expected finished image at %s", p)
 		}
 	}
-	if kind == "userspace" {
-		if err = alias(pre); err != nil {
-			return err
-		}
+	if err = alias(pre); err != nil {
+		return err
 	}
 	const clone = ".hao-install-clone.dmg"
 	if err = dir.Remove(clone); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -151,11 +131,7 @@ func place(ctx context.Context, pre *os.Root, group, kind string, run command, p
 		return err
 	}
 	defer dir.Remove(clone)
-	outputs := []string{"os.dmg", "os.clone.dmg"}
-	if kind == "userspace" {
-		outputs = append(outputs, "app.dmg")
-	}
-	for _, p := range outputs {
+	for _, p := range []string{"os.dmg", "os.clone.dmg", "app.dmg"} {
 		st, err := dir.Lstat(p)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -170,13 +146,11 @@ func place(ctx context.Context, pre *os.Root, group, kind string, run command, p
 			return err
 		}
 	}
-	for _, pair := range [][2]string{{osName, "os.dmg"}, {clone, "os.clone.dmg"}, {".golden-gate-app.dmg", "app.dmg"}} {
-		if slices.Contains(outputs, pair[1]) {
-			if err = dir.Rename(pair[0], pair[1]); err != nil {
-				return err
-			}
-			*placed = true
+	for _, pair := range [][2]string{{osName, "os.dmg"}, {clone, "os.clone.dmg"}, {appWorkName, "app.dmg"}} {
+		if err = dir.Rename(pair[0], pair[1]); err != nil {
+			return err
 		}
+		*placed = true
 	}
 	return nil
 }

@@ -1,7 +1,6 @@
 package cryptex
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -163,50 +162,5 @@ func TestFnmatchAgreesWithPython(t *testing.T) {
 		if got := fnmatch(p[0], p[1]); got != want[i] {
 			t.Errorf("%q against %q: %v, Python %v", p[0], p[1], got, want[i])
 		}
-	}
-}
-
-// A family made before a later group of the userspace step's edits is still this image's: the installed cache with
-// exactly those edits taken back out, and signed again, is the cache the family was made from.
-func TestMatchInputTakesLaterEditsBackOut(t *testing.T) {
-	made := cacheFile(t, 0x11, "/usr/lib/libsystem.dylib") // the cache the family was made from
-	one := cachefix.Edit{Offset: 0x3000, Before: made[0x3000:0x3002], After: []byte{0xa1, 0xa2}, Reason: "one"}
-	two := cachefix.Edit{Offset: 0x3800, Before: made[0x3800:0x3802], After: []byte{0xb1, 0xb2}, Reason: "two"}
-	edits := map[string]map[string][]cachefix.Edit{"model-gates": {cachefix.Stem: {one}}, "prespecialization": {cachefix.Stem: {two}}, "other": {"another file": {one}}}
-	inputs := map[string]string{cachefix.Stem: sum(made)}
-	for _, c := range []struct {
-		applied []cachefix.Edit
-		want    string
-	}{{nil, `"as-built"`}, {[]cachefix.Edit{two}, `["prespecialization"]`}, {[]cachefix.Edit{one}, `["model-gates"]`}, {[]cachefix.Edit{one, two}, `["model-gates","prespecialization"]`}} {
-		dyld, workspace := t.TempDir(), t.TempDir()
-		path := filepath.Join(dyld, cachefix.Stem)
-		os.WriteFile(path, made, 0o644)
-		if len(c.applied) > 0 {
-			if err := cachefix.Apply(path, c.applied); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := cachefix.Resign(path, true); err != nil {
-				t.Fatal(err)
-			}
-		}
-		got, err := matchInput(context.Background(), dyld, inputs, workspace, edits)
-		if err != nil || string(mustJSON(got)) != c.want {
-			t.Errorf("%d edits applied: %s %v, want %s", len(c.applied), mustJSON(got), err, c.want)
-		}
-		if left, _ := os.ReadDir(workspace); len(left) != 0 {
-			t.Error("a copy was left in the workspace")
-		}
-	}
-	// another edit than the known groups: another cache
-	dyld := t.TempDir()
-	os.WriteFile(filepath.Join(dyld, cachefix.Stem), append([]byte{}, made...), 0o644)
-	cachefix.Apply(filepath.Join(dyld, cachefix.Stem), []cachefix.Edit{{Offset: 0x3400, Before: made[0x3400:0x3401], After: []byte{0xff}}})
-	if _, err := matchInput(context.Background(), dyld, inputs, t.TempDir(), edits); err == nil || !strings.Contains(err.Error(), "matches with no combination of ['model-gates', 'prespecialization'] taken out") {
-		t.Fatal(err)
-	}
-	// other files than the family was made from
-	os.WriteFile(filepath.Join(dyld, cachefix.Stem+".01"), made, 0o644)
-	if _, err := matchInput(context.Background(), dyld, inputs, t.TempDir(), edits); err == nil || !strings.Contains(err.Error(), "the artifact was made from cache files ['dyld_shared_cache_x86_64'], this image has ['dyld_shared_cache_x86_64', 'dyld_shared_cache_x86_64.01']") {
-		t.Fatal(err)
 	}
 }

@@ -2,59 +2,16 @@ package cryptex
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
-// CopyTree replaces the ordinary contents of a freshly mounted cryptex, leaving APFS's own folders in place.
-func CopyTree(ctx context.Context, source, target string) error {
-	src, err := filepath.EvalSymlinks(source)
-	if err != nil {
-		return err
-	}
-	dst, err := filepath.EvalSymlinks(target)
-	if err != nil {
-		return err
-	}
-	src, err = filepath.Abs(src)
-	if err != nil {
-		return err
-	}
-	dst, err = filepath.Abs(dst)
-	if err != nil {
-		return err
-	}
-	if src == dst || src == "/" || dst == "/" || strings.HasPrefix(src, dst+"/") || strings.HasPrefix(dst, src+"/") {
-		return errors.New("overlapping cryptex views")
-	}
-	// The source may be Apple's mounted cryptex. The replacement must be the mount point of an image.
-	images, err := plistCommand(ctx, apple, "/usr/bin/hdiutil", "info", "-plist")
-	if err != nil {
-		return err
-	}
-	for _, i := range images.List("images") {
-		row := engine.AsDict(i)
-		if row.Str("image-path") == "" {
-			continue
-		}
-		for _, entity := range row.List("system-entities") {
-			mount := engine.AsDict(entity).Str("mount-point")
-			resolved, err := filepath.EvalSymlinks(mount)
-			if err == nil && resolved == dst {
-				return copyTree(ctx, src, dst, apple)
-			}
-		}
-	}
-	return fmt.Errorf("%s is not an attached image mount point", dst)
-}
+// copyTree replaces the ordinary contents of a freshly mounted cryptex, leaving APFS's own folders in place.
 func copyTree(ctx context.Context, src, dst string, run command) error {
 	source, err := os.OpenRoot(src)
 	if err != nil {

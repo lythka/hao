@@ -125,7 +125,7 @@ func TestInstallOnDirectory(t *testing.T) {
 		}
 		return nil, errors.New("unexpected command")
 	}
-	if _, err = install(context.Background(), r, "id", "userspace", run); err != nil {
+	if _, err = install(context.Background(), r, "id", run); err != nil {
 		t.Fatal(err)
 	}
 	for p, body := range map[string]string{"os.dmg": "new OS", "os.clone.dmg": "new OS", "app.dmg": "new app"} {

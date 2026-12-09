@@ -272,11 +272,6 @@ func read(t *testing.T, path string) string {
 	return string(data)
 }
 
-func exists(path string) bool {
-	_, err := os.Lstat(path)
-	return err == nil
-}
-
 func mount(w *world, device string) bool { _, ok := w.mounts[device]; return ok }
 
 // spelled is the image's path as the stand-in reports it: another spelling for a mounted image.

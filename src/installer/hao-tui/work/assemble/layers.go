@@ -583,7 +583,13 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 	}
 	hooks("recipes", before)
 	if cache != nil {
-		for _, phase := range []string{"build", "install"} {
+		phases := []string{"build", "install"}
+		if a.config.kitDir != "" && nativeHooks[cache.Name] != nil {
+			// this program's own step builds the cache and the cryptex that holds it in one turn, and writes nothing it
+			// could go on from: it is the install layer's, which is never taken up again
+			phases = phases[1:]
+		}
+		for _, phase := range phases {
 			items["cache-"+phase] = []item{{step: "recipe " + cache.Name + " " + phase, recipe: cache.Name, kind: "recipe", script: cache.Script, phase: phase}}
 		}
 		hooks("cache-install", rest)

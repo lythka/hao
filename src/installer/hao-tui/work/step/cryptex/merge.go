@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -14,13 +15,17 @@ import (
 )
 
 // merged counts what mergeRosetta did.
-type merged struct{ added, universal int64 }
+type merged struct {
+	added, universal int64
+	replaced         []string
+}
 
 // mergeRosetta adds RosettaOS, mounted at SOURCE, to the OS cryptex being built at TARGET: what the cryptex lacks is
-// copied (the x86_64 cache, the Intel-only files), and a Mach-O file both have gets RosettaOS's slices beside its own,
-// neither's code or signature changed. Everything else of the cryptex stays (cryptex.py merge_rosetta).
-func (t *Tools) mergeRosetta(ctx context.Context, source, target string) (merged, error) {
-	var m merged
+// copied (the Intel-only files), and a Mach-O file both have gets RosettaOS's slices beside its own, neither's code or
+// signature changed. Everything else of the cryptex stays (cryptex.py merge_rosetta). The files REPLACED of RosettaOS's
+// x86_64 cache family are counted and not copied: the step writes the repaired or rebuilt ones in their place.
+func (t *Tools) mergeRosetta(ctx context.Context, source, target string, replaced []string) (merged, error) {
+	m := merged{replaced: replaced}
 	src, err := os.OpenRoot(source)
 	if err != nil {
 		return m, err
@@ -55,8 +60,10 @@ func (t *Tools) merge(ctx context.Context, c copier, dir string, m *merged) erro
 		rel := path.Join(dir, e.Name())
 		there, err := c.target.Lstat(rel)
 		if errors.Is(err, os.ErrNotExist) {
-			if err := c.path(ctx, rel, e.Type()&os.ModeSymlink != 0); err != nil {
-				return err
+			if dir != dyldDir || !slices.Contains(m.replaced, e.Name()) {
+				if err := c.path(ctx, rel, e.Type()&os.ModeSymlink != 0); err != nil {
+					return err
+				}
 			}
 			m.added++
 			continue

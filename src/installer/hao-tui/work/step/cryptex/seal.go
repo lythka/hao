@@ -26,8 +26,7 @@ func apple(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return b, err
 }
 
-// Seal asks APFS to seal a regular raw image and confirms the returned volume is sealed.
-func Seal(ctx context.Context, image string) (string, error) { return seal(ctx, image, apple) }
+// seal asks APFS to seal a regular raw image and confirms the returned volume is sealed.
 func seal(ctx context.Context, image string, run command) (line string, err error) {
 	image, err = filepath.Abs(image)
 	if err != nil {

@@ -21,7 +21,7 @@ var nativeHooks = map[string]func(a *assembler, ctx context.Context, rep *work.R
 	"golden-gate-userspace":             (*assembler).buildCryptexes,
 	"hao-runtime-fold-catalog":          (*assembler).embedRuntime,
 	"golden-gate-control-center-guards": (*assembler).guardControlCenter,
-	"golden-gate-shared-cache-install":  (*assembler).rebuildCache,
+	cacheRecipe:                         (*assembler).rebuildCache,
 	"golden-gate-native-identities":     (*assembler).listNativeIdentities,
 }
 
@@ -191,50 +191,61 @@ func stepTarget(env map[string]string) (cachefix.Target, error) {
 	return target, nil
 }
 
-// buildCryptexes is golden-gate-userspace's step: the combined OS cryptex and the App cryptex, sealed and put on
-// Preboot, and the step's record on the System. The kit's Python still runs the recipe programs named in
-// work/step/cryptex/python.go.
-func (a *assembler) buildCryptexes(ctx context.Context, rep *work.Report, it item) error {
+// cacheRecipe is the recipe whose turn the cryptex step waits for when the set has it: the rebuild reads the System
+// files of every recipe before it.
+const cacheRecipe = "golden-gate-shared-cache-install"
+
+// cryptexStep is the one step that builds the OS and App cryptexes, from golden-gate-userspace's staged folder and,
+// when the set has the cache recipe, that recipe's. The kit's Python still runs the recipe programs named in
+// work/step/cryptex/python.go and the rebuild itself.
+func (a *assembler) cryptexStep(ctx context.Context, it item) (*cryptex.Step, error) {
 	env := a.hookEnvironment(it)
 	target, err := stepTarget(env)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := a.refreshMount(ctx, "preboot"); err != nil {
-		return err
+	for _, key := range []string{"preboot", "data"} {
+		if err := a.refreshMount(ctx, key); err != nil {
+			return nil, err
+		}
 	}
 	pre, err := a.root(ctx, "preboot")
 	if err != nil {
+		return nil, err
+	}
+	step := &cryptex.Step{Tools: a.stepTools(env), System: a.mounts["system"], Preboot: a.mounts["preboot"], PrebootRoot: pre,
+		PrebootDevice: env["PBU"], Data: a.mounts["data"], DataDevice: env["DATU"], Group: a.group, DriverKit: env["TAHOE_DRIVERKIT_ARTIFACT"],
+		DonorTool: env["TAHOE_DONOR_TOOL"], Families: a.config.CacheFamily, Target: target,
+		Start: func(ctx context.Context, argv ...string) error { return a.kit(ctx, env, argv...) }}
+	for _, h := range a.config.Hooks {
+		switch h.Name {
+		case "golden-gate-userspace":
+			step.Recipe = filepath.Dir(h.Script)
+		case cacheRecipe:
+			step.Cache = filepath.Dir(h.Script)
+		}
+	}
+	return step, nil
+}
+
+// buildCryptexes is golden-gate-userspace's turn: the step's first part, and the images at once when the set has no
+// cache recipe to wait for.
+func (a *assembler) buildCryptexes(ctx context.Context, rep *work.Report, it item) error {
+	step, err := a.cryptexStep(ctx, it)
+	if err != nil {
 		return err
 	}
-	step := cryptex.Userspace{Tools: a.stepTools(env), System: a.mounts["system"], Preboot: a.mounts["preboot"], PrebootRoot: pre,
-		PrebootDevice: env["PBU"], Group: a.group, Recipe: filepath.Dir(it.script), DriverKit: env["TAHOE_DRIVERKIT_ARTIFACT"],
-		DonorTool: env["TAHOE_DONOR_TOOL"], Store: env["GOLDEN_CRYPTEX_CACHE"], Target: target}
+	if err := step.Prepare(ctx); err != nil || step.Cache != "" {
+		return err
+	}
 	return step.Apply(ctx, rep)
 }
 
-// rebuildCache is golden-gate-shared-cache-install's step in the phase of its turn: the rebuilt shared-cache family
-// built or reused in a workspace on Data, then folded into the OS cryptex. The rebuild itself is the release's
-// builder, started with the kit's Python.
+// rebuildCache is the cache recipe's turn: both images, the OS one with the cache rebuilt from the target's files.
 func (a *assembler) rebuildCache(ctx context.Context, rep *work.Report, it item) error {
-	env := a.hookEnvironment(it)
-	target, err := stepTarget(env)
+	step, err := a.cryptexStep(ctx, it)
 	if err != nil {
 		return err
 	}
-	if err := a.refreshMount(ctx, "preboot"); err != nil {
-		return err
-	}
-	pre, err := a.root(ctx, "preboot")
-	if err != nil {
-		return err
-	}
-	if err := a.refreshMount(ctx, "data"); err != nil {
-		return err
-	}
-	step := cryptex.Rebuild{Tools: a.stepTools(env), Phase: env["HAO_CACHE_PHASE"], System: a.mounts["system"],
-		Preboot: a.mounts["preboot"], PrebootRoot: pre, PrebootDevice: env["PBU"], Data: a.mounts["data"], DataDevice: env["DATU"],
-		SystemDevice: env["SYSU"], Group: a.group, Recipe: filepath.Dir(it.script), FamilyStore: env["HAO_CACHE_FAMILY_STORE"], Target: target,
-		Start: func(ctx context.Context, argv ...string) error { return a.kit(ctx, env, argv...) }}
 	return step.Apply(ctx, rep)
 }

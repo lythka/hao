@@ -151,9 +151,10 @@ func (t *Tools) remove(ctx context.Context, path string) error {
 	return os.RemoveAll(path)
 }
 
-// logicalSize is the sum of the sizes of everything in the tree at ROOT that is not a folder, links by their own
-// size; a link to a folder does not count (cryptex.py logical_size, which walks with os.walk).
-func logicalSize(ctx context.Context, root string) (int64, error) {
+// treeSize is the sum of the sizes of everything in the tree at ROOT that is not a folder, links by their own size;
+// a link to a folder does not count. STORED: the blocks the volume keeps each in, which for a compressed file is less
+// than its size.
+func treeSize(ctx context.Context, root string, stored bool) (int64, error) {
 	var sum int64
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -171,7 +172,9 @@ func logicalSize(ctx context.Context, root string) (int64, error) {
 		if err != nil {
 			return err
 		}
-		sum += st.Size()
+		if sum += st.Size(); stored {
+			sum += st.Sys().(*syscall.Stat_t).Blocks*512 - st.Size()
+		}
 		return nil
 	})
 	return sum, err
@@ -186,18 +189,11 @@ func usedBytes(mount string) (int64, error) {
 	return int64(st.Blocks-st.Bfree) * int64(st.Bsize), nil
 }
 
-// fittedSize is the image size for a volume whose files and metadata use USED bytes: room for the seal's integrity
-// data and APFS's own reserve, rounded up to 1 MiB.
-func fittedSize(used int64) int64 {
-	size := used + max(1<<30, used*3/100)
+// fittedSize is the image size for a volume whose files will take NEED bytes: room for the file system's own records,
+// the seal's integrity data and APFS's reserve, rounded up to 1 MiB.
+func fittedSize(need int64) int64 {
+	size := need + max(1<<30, need*3/100)
 	return (size + 1<<20 - 1) / (1 << 20) * (1 << 20)
-}
-
-// builtPath is where compact keeps WORK's first image while it copies: beside it and still named .dmg, because
-// hdiutil knows a raw image by that ending.
-func builtPath(work string) string {
-	ext := filepath.Ext(work)
-	return strings.TrimSuffix(work, ext) + ".built" + ext
 }
 
 // rootMeta is the mode and flags of a mounted volume's top folder.
@@ -218,54 +214,8 @@ func (m rootMeta) apply(path string) error {
 	if err := syscall.Chmod(path, m.mode); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if err := syscall.Chflags(path, int(m.flags)); err != nil {
+	if err := setFlags(path, int(m.flags)); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
-}
-
-// Sizes is the record of compact: the first image's size, what its volume used, and the new image's size.
-type Sizes struct{ Built, Used, Size int64 }
-
-// compact copies the unsealed volume of the image WORK into a new image sized to what it holds and puts that at WORK.
-// The first image is made at the files' logical size, but most of them are stored compressed, and the whole image is
-// allocated on Preboot later, so the unused part would take space for nothing. META is given to the new volume's top.
-// A stop leaves the first image at builtPath(WORK) and maybe a part of the new one at WORK; the caller removes both.
-func (t *Tools) compact(ctx context.Context, work, workspace string, meta rootMeta) (s Sizes, err error) {
-	built := builtPath(work)
-	if err = os.Rename(work, built); err != nil {
-		return s, err
-	}
-	st, err := os.Stat(built)
-	if err != nil {
-		return s, err
-	}
-	s.Built = st.Size()
-	tag := strings.TrimLeft(filepath.Base(work), ".")
-	var v views
-	err = func() error {
-		source, err := t.view(ctx, &v, built, workspace, tag+"-compact-source", false)
-		if err != nil {
-			return err
-		}
-		if s.Used, err = usedBytes(source); err != nil {
-			return err
-		}
-		s.Size = fittedSize(s.Used)
-		if err := newImage(ctx, work, t.sized(s.Size), source, t.apple()); err != nil {
-			return err
-		}
-		target, err := t.view(ctx, &v, work, workspace, tag+"-compact-target", true)
-		if err != nil {
-			return err
-		}
-		if err := copyTree(ctx, source, target, t.apple()); err != nil {
-			return err
-		}
-		return meta.apply(target)
-	}()
-	if err = errors.Join(err, v.close()); err != nil {
-		return s, err
-	}
-	return s, t.remove(ctx, built)
 }
