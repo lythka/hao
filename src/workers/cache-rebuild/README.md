@@ -38,3 +38,14 @@ The default producer continues to use its Python audit.
 ```json
 {"operation":"source-audit","capture":"/intake/capture-manifest.json","capture-sha256":"<sha256>","out":"/work/audit"}
 ```
+
+## Objective-C metadata
+
+Pass `--objc-worker PATH` to use native canonical name-pool generation during
+`metadata` and native recipe assembly during `package`. The name-pool operation
+takes the allocation, missing names, and distinct method type strings. It
+returns the three binary pools, their name-to-address maps, and method offsets.
+The package operation takes the tables, headers, and name-pool directories plus
+the provider recipe and allocation file. It checks hashes, allocation bounds,
+image ordering, and overlaps before publishing the global Objective-C recipe.
+The recipe records the worker executable's digest as its source identity.

@@ -118,7 +118,7 @@ def allocate_metadata(plan, baseline, inventory, transfer, *, program_pool_size,
 
 
 def prepare_metadata(preparation_report, structural_manifest, output, *, preparation_sha256, structural_sha256,
-                     swift_catalog=None, swift_runtime_toolchain=None, guest_catalogs=()):
+                     swift_catalog=None, swift_runtime_toolchain=None, guest_catalogs=(), objc_worker=None):
     """Emit allocation, fresh name pools and checked provider ObjC recipe."""
     preparation_report = Path(preparation_report).resolve(strict=True)
     structural_manifest = Path(structural_manifest).resolve(strict=True)
@@ -216,7 +216,7 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
                                           swift_sizes=swift_sizes,swift_code_anchor=swift_code_anchor)
         layout['provider_plan_sha256'] = pin(plan_path)['sha256']
         geometry = validate(layout,candidate,plan)
-        pools = out/'canonical-additions'; pools.mkdir()
+        pools = out/'canonical-additions'
         if swift_catalog:
             swift_recipe = prepare(catalog, candidate, layout, out / 'swift',runtime_toolchain=swift_runtime_toolchain,
                                    guest_catalogs=guest_catalogs)
@@ -224,23 +224,32 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
             _json(out / 'swift/recipe.json', swift_recipe)
         allocation_pin = _json(out/'metadata-layout.json',layout)
         missing_pin = _json(out/'new-names.json',missing)
-        names = dict(schema=1,pools={},allocation_sha256=allocation_pin['sha256'],missing_names_sha256=missing_pin['sha256'])
+        if objc_worker:
+            from .native_intake import native_names
+            names, method_types = native_names(objc_worker, out/'metadata-layout.json', out/'new-names.json',
+                                               method_type_strings(inventory), pools)
+            names_pin = pin(pools/'names.json')
+        else:
+            pools.mkdir()
+            names = dict(schema=1,pools={},allocation_sha256=allocation_pin['sha256'],missing_names_sha256=missing_pin['sha256'])
+            for group,kind,slot in [('selectors','selector','selector_names'),('classes','class','class_names'),('protocols','protocol','protocol_names')]:
+                data,additions = extend_pool(b'',layout[slot]['address'],layout[slot]['reserve'],{},missing[group])
+                if group == 'selectors':
+                    # method type strings follow the new selector names in the same pool (a string equal to one is shared)
+                    strings = method_type_strings(inventory)
+                    data,with_types = extend_pool(data,layout[slot]['address'],layout[slot]['reserve'],additions,
+                                                  [s for s in strings if s not in additions])
+                    method_types = {s: with_types[s] for s in strings}
+                path = pools/(group+'.bin'); path.write_bytes(data)
+                names[group] = additions
+                names['pools'][group] = dict(address=hex(layout[slot]['address']),bytes=len(data),reserve=layout[slot]['reserve'],
+                                            path=str(path),sha256=pin(path)['sha256'])
+            names_pin = _json(pools/'names.json',names)
         maps = {}
-        for group,kind,slot in [('selectors','selector','selector_names'),('classes','class','class_names'),('protocols','protocol','protocol_names')]:
+        for group, kind in [('selectors','selector'), ('classes','class'), ('protocols','protocol')]:
             canonical = json.loads(artifact('source-metadata/'+kind+'-canonical.json').read_text())
             _json(out/(kind+'-canonical.json'),canonical)
-            data,additions = extend_pool(b'',layout[slot]['address'],layout[slot]['reserve'],{},missing[group])
-            if group == 'selectors':
-                # method type strings follow the new selector names in the same pool (a string equal to one is shared)
-                strings = method_type_strings(inventory)
-                data,with_types = extend_pool(data,layout[slot]['address'],layout[slot]['reserve'],additions,
-                                              [s for s in strings if s not in additions])
-                method_types = {s: with_types[s] for s in strings}
-            path = pools/(group+'.bin'); path.write_bytes(data)
-            names[group] = additions; maps[group] = {**canonical,**additions}
-            names['pools'][group] = dict(address=hex(layout[slot]['address']),bytes=len(data),reserve=layout[slot]['reserve'],
-                                        path=str(path),sha256=pin(path)['sha256'])
-        names_pin = _json(pools/'names.json',names)
+            maps[group] = {**canonical, **names[group]}
         protocol_objects = json.loads(artifact('source-metadata/protocol-objects.json').read_text())
         _json(out/'protocol-objects.json',protocol_objects)
         protocol_objects.update({n:layout['new_protocol']['address'] for n in missing['protocols']})

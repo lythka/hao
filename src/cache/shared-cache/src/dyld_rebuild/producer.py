@@ -203,7 +203,7 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
 
 
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
-          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None):
+          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=(), read_cache_worker=None, source_audit_worker=None, objc_worker=None):
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
     if read_cache_worker is None:
@@ -217,13 +217,13 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     meta = prepare_metadata(prep['path'], structure['path'], work / 'metadata',
                             preparation_sha256=prep['sha256'], structural_sha256=structure['sha256'],
                             swift_catalog=swift_catalog,swift_runtime_toolchain=swift_runtime_toolchain,
-                            guest_catalogs=guest_catalogs)['report']
+                            guest_catalogs=guest_catalogs, objc_worker=objc_worker)['report']
     patch = prepare_patch(prep['path'], meta['path'], structure['path'], work / 'patch',
                           preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
                           structural_sha256=structure['sha256'])
     global_ = prepare_global_objc(prep['path'], meta['path'], structure['path'], work / 'global',
                                  preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
-                                 structural_sha256=structure['sha256'])['report']
+                                 structural_sha256=structure['sha256'], objc_worker=objc_worker)['report']
     assembly = assemble_bootstrap(prep['path'], meta['path'], global_['path'], structure['path'],
                                  patch['patch_report']['path'], patch['lookup_report']['path'], work / 'assembled',
                                  preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],

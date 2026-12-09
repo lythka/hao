@@ -92,13 +92,27 @@ int main() {
   if (!hao_begin("cache-rebuild", "1"))
     return HAO_EXIT_STOP;
   std::string operation = hao_req_string_or("operation", "read-cache");
-  if (operation != "read-cache" && operation != "source-audit")
+  if (operation != "read-cache" && operation != "source-audit" &&
+      operation != "objc-package" && operation != "objc-names")
     return hao_stop("bad-request", "field", "operation", "problem", "unknown",
                     nullptr);
   bool audit = operation == "source-audit";
+  const bool namePools = operation == "objc-names";
+  const bool packaging = operation == "objc-package";
+  fs::path tables, headers, names, provider, allocation, missing, methods;
   Request r;
   std::string capture, captureSha;
-  if (audit) {
+  if (namePools) {
+    allocation = hao_req_string("allocation");
+    missing = hao_req_string("missing");
+    methods = hao_req_string("methods");
+  } else if (packaging) {
+    tables = hao_req_string("tables");
+    headers = hao_req_string("headers");
+    names = hao_req_string("names");
+    provider = hao_req_string("provider");
+    allocation = hao_req_string("allocation");
+  } else if (audit) {
     capture = hao_req_string("capture");
     captureSha = hao_req_string("capture-sha256");
   } else {
@@ -119,13 +133,21 @@ int main() {
     return hao_stop("bad-request", "field", "pristine-identity", "problem",
                     "missing-pair", nullptr);
   r.threads = threads;
-  hao_phase_t phase = {audit ? "prepare" : "read-cache",
+  hao_phase_t phase = {namePools   ? "metadata"
+                       : packaging ? "package"
+                       : audit     ? "prepare"
+                                   : "read-cache",
                        audit ? "files" : "bytes", HAO_UNKNOWN, 1};
   hao_plan(&phase, 1);
   hao_phase(phase.id);
   try {
     r.executable = executable();
-    auto documents = audit ? auditSources(capture, captureSha) : readInputs(r);
+    auto documents =
+        namePools   ? canonicalNames(allocation, missing, methods, hao_out())
+        : packaging ? packageObjC(tables, headers, names, provider, allocation,
+                                  r.executable)
+        : audit     ? auditSources(capture, captureSha)
+                    : readInputs(r);
     Outputs out;
     out.write(documents);
     hao_count("manifests", documents.size());

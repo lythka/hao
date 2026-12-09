@@ -60,7 +60,7 @@ def emit_structural(preparation_report, output, *, preparation_sha256):
 
 
 def prepare_global_objc(preparation_report, metadata_report, structural_manifest, output, *,
-                        preparation_sha256, metadata_sha256, structural_sha256):
+                        preparation_sha256, metadata_sha256, structural_sha256, objc_worker=None):
     """Generate global lookup/header blobs with current-source Apple roundtrips."""
     prep_path,prep=_document(preparation_report,preparation_sha256,'dyld-cache-build/producer-preparation')
     metadata_path,metadata=_document(metadata_report,metadata_sha256,'dyld-cache-build/metadata-preparation')
@@ -77,9 +77,13 @@ def prepare_global_objc(preparation_report, metadata_report, structural_manifest
             '--allocation',allocation['path'],*explicit]
     _run(out,'tables','tools/build-objc-tables.py','tables',*common,'--output-dir',tables)
     _run(out,'bootstrap','tools/build-objc-tables.py','bootstrap',*common,'--output-dir',bootstrap)
-    _run(out,'package','tools/package-objc-recipe.py','--tables',tables,'--headers',bootstrap,
-         '--names',Path(metadata['outputs']['canonical-additions/names.json']['path']).parent,
-         '--provider-recipe',component['path'],'--allocation',allocation['path'],'--output',recipe)
+    names = Path(metadata['outputs']['canonical-additions/names.json']['path']).parent
+    if objc_worker is None:
+        _run(out,'package','tools/package-objc-recipe.py','--tables',tables,'--headers',bootstrap,
+             '--names',names,'--provider-recipe',component['path'],'--allocation',allocation['path'],'--output',recipe)
+    else:
+        from .native_intake import package_native
+        package_native(objc_worker, tables, bootstrap, names, component['path'], allocation['path'], recipe)
     return _record(out,'dyld-cache-build/global-objc-stage',dict(preparation=pin(prep_path),metadata=pin(metadata_path),structural=pin(manifest)),
                    dict(tables_report=pin(tables/'report.json'),bootstrap_report=pin(bootstrap/'report.json'),global_recipe=pin(recipe)))
 

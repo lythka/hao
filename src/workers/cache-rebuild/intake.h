@@ -54,4 +54,12 @@ struct Request {
 std::map<std::string, std::string> readInputs(const Request &);
 std::map<std::string, std::string> auditSources(const fs::path &,
                                                 const std::string &);
+std::map<std::string, std::string>
+packageObjC(const fs::path &tables, const fs::path &headers,
+            const fs::path &names, const fs::path &provider,
+            const fs::path &allocation, const fs::path &executable);
+std::map<std::string, std::string> canonicalNames(const fs::path &allocation,
+                                                  const fs::path &missing,
+                                                  const fs::path &methods,
+                                                  const fs::path &out);
 } // namespace intake
