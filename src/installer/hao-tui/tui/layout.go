@@ -100,26 +100,6 @@ func bandRows(h int, opening, facts, next bool, work int) (o, f, wk, n int) {
 	return o, f, max(1, rest()), n
 }
 
-// about is how wide what is said about a choice is.
-func (l layout) about() int {
-	if l.right > 0 {
-		return l.right
-	}
-	return l.w
-}
-
-// beside sets a page's two columns next to each other, or the second under the first when there is room for it in H rows.
-func beside(l layout, left, right []string, h int) []string {
-	left = strings.Split(strings.Join(left, "\n"), "\n")
-	switch {
-	case l.right > 0:
-		return joinBeside(fit(left, l.left, max(len(left), len(right)), ""), right, l.left+gutter)
-	case len(right) == 0 || len(left)+1+len(right) > h:
-		return left
-	}
-	return append(append(left, ""), right...)
-}
-
 // fit makes ROWS exactly W by H cells: a longer row is cut with a mark, missing ones are blank.
 func fit(rows []string, w, h int, more string) []string {
 	rows = strings.Split(strings.Join(rows, "\n"), "\n")

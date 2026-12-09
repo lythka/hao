@@ -117,9 +117,6 @@ func Get(id string) (Theme, bool) {
 	return all[i], true
 }
 
-// Index is a theme's position in All, or 0.
-func Index(id string) int { return byID[id] }
-
 // Brick is a layer of the stack in a source's colour: FILL is what is there, REST what is not there yet, each with its
 // readable text. SHADE sets a brick apart from the one below it when both have the same source.
 func (t Theme) Brick(source int, shade bool) (fill, onFill, rest, onRest string) {

@@ -218,17 +218,3 @@ func (e heard) stop() *work.Stop {
 	}
 	return &work.Stop{What: clean(e.What), Why: clean(why), Left: clean(e.Untouched), Do: e.Options}
 }
-
-// Refused is the failure one of hao's tools told in OUT, its whole output, when it was asked a question and not run as a step;
-// nil when there is none.
-func Refused(out []byte) *work.Stop {
-	for line := range strings.Lines(string(out)) {
-		var e heard
-		if js, ok := strings.CutPrefix(line, "@hao "); ok && json.Unmarshal([]byte(js), &e) == nil {
-			if stop := e.stop(); stop != nil {
-				return stop
-			}
-		}
-	}
-	return nil
-}

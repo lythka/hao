@@ -47,7 +47,6 @@ type Target interface {
 	attached() string
 	// release gives the target back, once every volume is unmounted.
 	release(ctx context.Context, t tools) error
-	summary() (key, value string)
 	// record is build.json's "target"; nil for an image, whose record has none.
 	record() *pyjson.Object
 }
@@ -94,8 +93,6 @@ func (i *imageTarget) whole() string          { return i.dev }
 func (i *imageTarget) binding() string        { return i.image }
 func (i *imageTarget) attached() string       { return i.dev }
 func (i *imageTarget) record() *pyjson.Object { return nil }
-
-func (i *imageTarget) summary() (string, string) { return "image", i.image }
 
 func (i *imageTarget) prepare(ctx context.Context, t tools) error {
 	if err := os.MkdirAll(filepath.Dir(i.image), 0o755); err != nil {
@@ -168,8 +165,6 @@ func (d *diskTarget) binding() string  { return d.accepted }
 func (d *diskTarget) attached() string { return "" }
 
 func (d *diskTarget) release(context.Context, tools) error { return nil }
-
-func (d *diskTarget) summary() (string, string) { return "disk", "/dev/" + d.name }
 
 func (d *diskTarget) record() *pyjson.Object {
 	return pyjson.New().Set("kind", "disk").Set("disk", "/dev/"+d.name).Set("policy", string(d.policy)).

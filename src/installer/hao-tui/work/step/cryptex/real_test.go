@@ -40,11 +40,6 @@ func need(t *testing.T, names ...string) map[string]string {
 	return out
 }
 
-// realTools runs macOS's tools with the recipes' environment.
-func realTools(t *testing.T, python string) Tools {
-	return Tools{Python: python, Say: func(s string) { t.Log(s) }}
-}
-
 // runPython starts the kit's Python for a reference answer, as the recipe's program would be started.
 func runPython(ctx context.Context, argv ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)

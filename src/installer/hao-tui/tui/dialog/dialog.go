@@ -158,12 +158,6 @@ func hints(s style.Styles, keys []key.Binding, w int) (string, int) {
 	return "", 0
 }
 
-// Fits reports a row of KEYS that is whole in W cells.
-func Fits(s style.Styles, keys []key.Binding, w int) bool {
-	_, n := hints(s, keys, w)
-	return n == len(keys)
-}
-
 // sepW is the width of what is between two hints.
 const sepW = 5
 

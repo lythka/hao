@@ -54,9 +54,6 @@ func shift(s string, dl, chroma float64) string {
 // mix blends a toward b by t in OKLab.
 func mix(a, b string, t float64) string { return toHex(hex(a).BlendOkLab(hex(b), t)) }
 
-// Mix is mix for callers outside the package (gradients, tints).
-func Mix(a, b string, t float64) string { return mix(a, b, t) }
-
 // ensure raises (on a dark ground) the lightness of fg, hue kept, until it reaches min contrast on every ground. Chroma
 // eases off near white so the colour stays in gamut instead of clipping to a different hue.
 func ensure(fg string, min float64, grounds ...string) string {
@@ -112,10 +109,6 @@ func clamp(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
 
 // OnFill is the readable text colour for any fill, as the derivation picks it for the accent.
 func OnFill(fill string) string { return onFill(fill) }
-
-// Ensure is ensure for callers outside the package: FG with its lightness raised, hue kept, until it reaches MIN contrast
-// on every one of GROUNDS. The tones of a source (style/tones.go) are solved with it.
-func Ensure(fg string, min float64, grounds ...string) string { return ensure(fg, min, grounds...) }
 
 // OkLab is a colour's OKLab coordinates.
 func OkLab(s string) (l, a, b float64) { return hex(s).OkLab() }

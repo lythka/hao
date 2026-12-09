@@ -430,28 +430,6 @@ func (f *makeFlow) pick(m *UI, i int) tea.Cmd {
 	return nil
 }
 
-// options are the rows of the answers that can be chosen, from the top of the stage: under the question, and what it says
-// about the drive.
-func (f *makeFlow) options() []int {
-	n, from := 0, 1
-	switch {
-	case f.stage == stageMac:
-		n = len(f.macs)
-	case f.stage == stageDrive && f.driveQ != nil && f.scanErr == nil:
-		from = 2
-		for _, d := range f.drives {
-			if d.Refusal == "" {
-				n++
-			}
-		}
-	}
-	out := make([]int, n)
-	for i := range out {
-		out[i] = from + i
-	}
-	return out
-}
-
 // rail is the five stages with their marks and the answers given, bright, a thin rule in the border's colour between them.
 func (f *makeFlow) rail(m *UI, w int) string {
 	s, at := m.look.s, f.at(m.run)
@@ -931,27 +909,6 @@ func security(l *look, statement string, w int) []string {
 		if !strings.HasPrefix(rest[i:], "Install it only on a Mac that holds nothing you need to protect.") {
 			out = append(out, para(rest[i:], w-2, s.Base)...)
 		}
-	}
-	return out
-}
-
-// driverWords is "graphics, Wi-Fi, audio", and what there is none for.
-func driverWords(parts []engine.Check) string {
-	var have, none []string
-	for _, c := range parts {
-		name := c.Name
-		if !strings.Contains(name, "-") && !strings.HasPrefix(name, "USB") {
-			name = strings.ToLower(name)
-		}
-		if c.State == engine.OK {
-			have = append(have, name)
-		} else {
-			none = append(none, name)
-		}
-	}
-	out := strings.Join(have, ", ")
-	if len(none) > 0 {
-		out = strings.TrimPrefix(out+"; none for "+strings.Join(none, ", "), "; ")
 	}
 	return out
 }

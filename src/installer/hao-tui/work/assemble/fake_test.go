@@ -128,14 +128,6 @@ func (r *diskOnly) Run(_ context.Context, c Call) ([]byte, error) {
 	return out, err
 }
 
-func argvs(calls []recorded) [][]string {
-	out := make([][]string, len(calls))
-	for i, c := range calls {
-		out[i] = c.Argv
-	}
-	return out
-}
-
 func joined(calls []recorded) []string {
 	out := make([]string, len(calls))
 	for i, c := range calls {
