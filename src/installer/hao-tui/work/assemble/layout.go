@@ -29,7 +29,6 @@ func init() {
 	layerFuncs["layout"] = (*assembler).create
 	layerFuncs["golden-system"] = (*assembler).system
 	layerFuncs["group-volumes"] = (*assembler).groupVolumes
-	defaultGroup = GroupWithDiskutil
 }
 
 // create erases the target and leaves one APFS container with the System volume, mounted.
@@ -671,25 +670,33 @@ func (a *assembler) copyAltlink(ctx context.Context, src, dst *os.Root) error {
 	return nil
 }
 
-// GroupWithDiskutil adds Data with diskutil's own -groupWith. golden-layout.py groups an existing pair with a private call
-// (APFSContainerVolumeGroupAdd), which Go without C cannot make.
-func GroupWithDiskutil(ctx context.Context, tool func(context.Context, ...string) error, q GroupRequest) error {
-	return tool(ctx, "diskutil", "apfs", "addVolume", q.Container, "APFS", q.Name, "-role", "D", "-groupWith", q.System, "-nomount")
-}
-
 var volumeDevice = regexp.MustCompile(`^(disk[0-9]+)s([0-9]+)$`)
 
-// groupData makes the Data volume in one group with System, with every check of golden-layout.py group around the one
-// change: before it the System alone and in no group; after it exactly one new volume, the pair with the roles System
-// and Data, Data unmounted, the System's UUID unchanged, both in the group whose UUID is Data's, and the OS cryptex link
-// unchanged (inode, target, bytes).
+// groupData makes the Data volume and puts it into one group with System, with every check of golden-layout.py group around
+// the one change: before it exactly the pair with the roles System and Data, in no group, Data unmounted; after it the
+// same pair with the same UUIDs, both in the group whose UUID is Data's, and the OS cryptex link unchanged (inode, target,
+// bytes). diskutil has no working way to do it: addVolume -groupWith fails as root too (-69624).
 func (a *assembler) groupData(ctx context.Context) error {
-	before, err := a.topology(ctx, "")
+	alone, err := a.topology(ctx, "")
+	if err != nil {
+		return err
+	}
+	if !alone.ungrouped() {
+		return errors.New("pair must be ungrouped")
+	}
+	if err := a.plainVolume(ctx, "data", a.config.Name+" - Data", "D"); err != nil {
+		return err
+	}
+	data := a.devices["data"]
+	before, err := a.topology(ctx, data)
 	if err != nil {
 		return err
 	}
 	if !before.ungrouped() {
 		return errors.New("pair must be ungrouped")
+	}
+	if before.container != alone.container || before.system != alone.system || before.volumes[before.system] != alone.volumes[alone.system] {
+		return errors.New("the System volume is another one than before Data was made")
 	}
 	dst, err := a.root(ctx, "system")
 	if err != nil {
@@ -699,28 +706,33 @@ func (a *assembler) groupData(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	request := GroupRequest{Container: before.container, System: before.system, Name: a.config.Name + " - Data"}
-	if err := a.addVolume(ctx, "data", func() error { return a.build.Group(ctx, a.cmd.run, request) }); err != nil {
-		return err
-	}
-	data := a.devices["data"]
+	argv := []string{a.build.VolGroup, before.container}
 	for _, device := range []string{before.system, data} {
-		if m := volumeDevice.FindStringSubmatch(device); m == nil || m[1] != before.container {
+		m := volumeDevice.FindStringSubmatch(device)
+		if m == nil || m[1] != before.container {
 			return errors.New("volume index outside explicit container")
 		}
+		argv = append(argv, m[2])
+	}
+	expected := before.volumes[data].uuid
+	said, err := a.cmd.call(ctx, Call{Argv: argv, Env: map[string]string{"PATH": toolPath, "LC_ALL": "C"}, Capture: true})
+	if err != nil {
+		return err
+	}
+	if got := strings.TrimSpace(string(said)); expected == "" || !strings.EqualFold(got, expected) {
+		return fmt.Errorf("the volume group is %q and has to be Data's UUID %q", got, expected)
 	}
 	after, err := a.topology(ctx, data)
 	if err != nil {
 		return err
 	}
-	expected := after.volumes[data].uuid
-	wanted := topologyState{container: before.container, system: before.system, volumes: map[string]volumeState{
-		before.system: {uuid: before.volumes[before.system].uuid, group: expected, role: "System"},
-		data:          {uuid: expected, group: expected, role: "Data"},
-	}}
-	if expected == "" || !upperGroups(after).equal(wanted) {
-		return fmt.Errorf("group/volume readback differs: the group's UUID has to be Data's (%s); System is in %q, Data in %q",
-			expected, after.volumes[before.system].group, after.volumes[data].group)
+	for k, v := range before.volumes {
+		v.group = expected
+		before.volumes[k] = v
+	}
+	if !upperGroups(after).equal(before) {
+		return fmt.Errorf("group/volume readback differs: System is in %q, Data in %q, not in %q",
+			after.volumes[before.system].group, after.volumes[data].group, expected)
 	}
 	now, err := altlink(dst)
 	if err != nil {

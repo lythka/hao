@@ -48,7 +48,7 @@ func loopBuild(t *testing.T) (*Build, *imageFake, *[]string) {
 	c := fixtureConfig(t, root)
 	f := &imageFake{image: c.Image, listedAs: c.Image}
 	var ran []string
-	b := &Build{Config: c, Runner: f, CheckKit: Unchecked("a test"), Environ: fixtureEnviron, Source: "test", now: fixedClock(),
+	b := &Build{Config: c, Runner: f, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup", Environ: fixtureEnviron, Source: "test", now: fixedClock(),
 		layers: map[string]layerFunc{}}
 	for _, l := range Layers {
 		b.layers[l.Name] = func(a *assembler, ctx context.Context, rep *work.Report) error {
@@ -309,7 +309,7 @@ func TestFinishKinds(t *testing.T) {
 	}
 	// a disk the assembly writes is the target itself: nothing can be left to it
 	disk := diskConfig(t).with("finish", []any{"snapshot"})
-	b := &Build{Config: disk, Runner: &diskOnly{disk: newDiskFake()}, CheckKit: Unchecked("a test")}
+	b := &Build{Config: disk, Runner: &diskOnly{disk: newDiskFake()}, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup"}
 	if _, _, err := b.prepare(); err == nil || !strings.Contains(err.Error(), "finish steps are for an image") {
 		t.Fatalf("finish with a disk: %v", err)
 	}
@@ -451,7 +451,7 @@ func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
 		{"name": "esp", "mode": "overlay"}]}`), 0o644))
 	c := fixtureConfig(t, dir).with("overlays", newObject().set("plan", plan).set("files", "/share/overlay-files").
 		set("installer", "/staged/golden-overlays.py").set("livepatch", "/staged/livepatch.py"))
-	b := &Build{Config: c, Runner: &imageFake{}, CheckKit: Unchecked("a test")}
+	b := &Build{Config: c, Runner: &imageFake{}, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup"}
 	a, _, err := b.prepare()
 	must(t, err)
 	if got := itemSteps(a.items["recipes"]); !reflect.DeepEqual(got, []string{"recipe darwin27-kernel", "overlay golden-gate-userspace",

@@ -95,7 +95,8 @@ func TestLayoutSystemAndGroupInAWorldOfFolders(t *testing.T) {
 		"hdiutil attach -readonly -nobrowse -owners on -mountpoint " + wk + "/filesystem /staged/golden-payload/filesystem.dmg",
 		"ditto --rsrc --extattr --acl " + wk + "/filesystem/System " + wk + "/mnt/system/System",
 		"hdiutil detach " + wk + "/filesystem",
-		"diskutil apfs addVolume disk71 APFS Golden - Data -role D -groupWith disk71s2 -nomount",
+		"diskutil apfs addVolume disk71 APFS Golden - Data -role D -nomount",
+		"/staged/volgroup disk71 2 3",
 		"diskutil mount -mountOptions nobrowse -mountPoint " + wk + "/mnt/data disk71s3",
 		"diskutil apfs addVolume disk71 APFS Preboot -role B -nomount",
 		"diskutil apfs addVolume disk71 APFS Recovery -role R -nomount",
@@ -127,7 +128,10 @@ func TestGroupingIsCheckedBeforeAndAfter(t *testing.T) {
 		why    string
 		change func(b *Build, w *world)
 	}{
-		"the group has another UUID than Data's": {"the group's UUID has to be Data's (DATA-UUID)", func(_ *Build, w *world) { w.groupAs = "SYSTEM-UUID" }},
+		"the group has another UUID than Data's": {`the volume group is "SYSTEM-UUID" and has to be Data's UUID "DATA-UUID"`, func(_ *Build, w *world) { w.groupAs = "SYSTEM-UUID" }},
+		"the program says Data's UUID and made another group": {"group/volume readback differs", func(_ *Build, w *world) {
+			w.groupAs, w.groupSays = "SYSTEM-UUID", "DATA-UUID"
+		}},
 		"the System is in a group already": {"pair must be ungrouped", func(_ *Build, w *world) {
 			w.before = func(c Call) error {
 				if has(c.Argv, "hdiutil", "detach") && len(w.volumes) == 1 {
@@ -138,7 +142,7 @@ func TestGroupingIsCheckedBeforeAndAfter(t *testing.T) {
 		}},
 		"the OS cryptex link is another file after it": {"altlink inode, target or bytes changed during grouping", func(_ *Build, w *world) {
 			w.before = func(c Call) error {
-				if slices.Contains(c.Argv, "-groupWith") {
+				if c.Argv[0] == "/staged/volgroup" {
 					link := filepath.Join(w.work(), "mnt/system", altPath)
 					must(w.t, os.Rename(link, link+".old"))
 					must(w.t, os.Symlink(cryptexLink, link))
@@ -147,13 +151,9 @@ func TestGroupingIsCheckedBeforeAndAfter(t *testing.T) {
 				return nil
 			}
 		}},
-		"the grouper made no volume": {"addVolume did not create exactly one data volume", func(b *Build, _ *world) {
-			b.Group = func(context.Context, func(context.Context, ...string) error, GroupRequest) error { return nil }
-		}},
-		"Data was left ungrouped": {"the group's UUID has to be Data's", func(b *Build, _ *world) {
-			b.Group = func(ctx context.Context, tool func(context.Context, ...string) error, q GroupRequest) error {
-				return tool(ctx, "diskutil", "apfs", "addVolume", q.Container, "APFS", q.Name, "-role", "D", "-nomount")
-			}
+		"the program made no group": {"group/volume readback differs", func(_ *Build, w *world) { w.groupNothing, w.groupSays = true, "DATA-UUID" }},
+		"the program failed": {"volgroup", func(_ *Build, w *world) {
+			w.fail = func(argv []string) bool { return argv[0] == "/staged/volgroup" }
 		}},
 		"Data came mounted": {"Data must be unmounted during grouping", func(_ *Build, w *world) {
 			w.before = func(c Call) error {
@@ -194,22 +194,15 @@ func TestGroupingIsCheckedBeforeAndAfter(t *testing.T) {
 	}
 }
 
-// A helper beside fl can take the place of diskutil's -groupWith: it gets the container and the System, and the same checks
-// run around it.
-func TestAnotherGrouperTakesThePlace(t *testing.T) {
+// Without the program nothing is begun: the refusal comes before the disk is touched.
+func TestNoProgramToGroupTheVolumes(t *testing.T) {
 	b, w := firstLayers(t)
-	var got GroupRequest
-	b.Group = func(ctx context.Context, tool func(context.Context, ...string) error, q GroupRequest) error {
-		got = q
-		if err := tool(ctx, "diskutil", "apfs", "addVolume", q.Container, "APFS", q.Name, "-role", "D", "-nomount"); err != nil {
-			return err
-		}
-		w.volumes[0].group, w.volumes[1].group, w.grouped = "DATA-UUID", "DATA-UUID", true // what the private call does
-		return nil
+	b.VolGroup = ""
+	if err := began(t, b); err == nil || !strings.Contains(err.Error(), "no program that puts System and Data into one volume group") {
+		t.Fatalf("%v", err)
 	}
-	must(t, began(t, b))
-	if got != (GroupRequest{Container: "disk71", System: "disk71s2", Name: "Golden - Data"}) {
-		t.Fatalf("request: %+v", got)
+	if len(w.calls) != 0 {
+		t.Errorf("ran %v", joined(w.calls))
 	}
 }
 

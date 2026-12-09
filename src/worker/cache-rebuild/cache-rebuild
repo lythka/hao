@@ -1,0 +1,337 @@
+#!/usr/bin/env python3.14
+"""cache-rebuild: the Python shared-cache rebuild as a worker (src/worker/README.md), until that rebuild is one itself.
+
+A layer around the rebuild, which it does not change: it reads one request on standard input, runs the release's
+cache builder the way tools/hao/src/cachebuild.py does, and says the rebuild's own phases on descriptor 3. The
+builder is a pinned artifact and says nothing itself; inside.py, loaded into its process, says where each phase
+begins. The family comes out byte for byte as without the layer.
+
+Request: out (the workspace, which exists and is empty); system, os, app, data (the four views of the image's
+volumes); builder (the cache builder archive); catalog (the Swift metadata catalog); features; source_cache_uuid;
+guest_catalogs (a list, in the spec's order; may be left out); inventory (the source inventory to check the views
+against first; may be left out).
+Result: every file of out/family, and the count of them. out/build.log is the builder's own output.
+Stops: stopped, bad-request, cannot-write, no-space, fault; views-differ (facts: problems), refused (what, why),
+rebuild-failed (log, line).
+"""
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+GRACE = 10          # seconds from the input closing to the end
+BUILD = '1'
+
+# The rebuild's phases in the order they run, with the second each began in the measured run (this Mac, 2026-12-07,
+# runs/cache-timings-20261207/family-2.phases.json; the whole took END seconds). A phase's weight is the time to the
+# next one's start, so what happens between two phases counts for the earlier one. None of them counts anything from
+# out here but the last, which this layer does itself.
+PHASES = (
+    ('audit-views', 0.0), ('unpack-producer', 5.406), ('unpack-catalog', 5.493), ('runtime-toolchain', 7.725),
+    ('read-cache', 7.753), ('prepare', 13.369), ('emit', 62.192), ('metadata', 107.065), ('patch-tables', 134.513),
+    ('tables', 165.688), ('bootstrap', 214.515), ('package', 228.969), ('assemble', 229.316),
+    ('swift-conformance', 264.656), ('program-inputs', 289.011), ('loader-serializer', 299.942),
+    ('cached-loaders', 299.944), ('headers', 309.607), ('cached-finalize', 324.484),
+    ('final-program-inputs', 339.839), ('final-cached-loaders', 349.782), ('programs', 356.479),
+    ('program-finalize', 396.104), ('sidecars', 409.685), ('write-family', 417.276), ('clean-up', 425.362),
+    ('verify', 426.01),
+)
+END = 431.937
+FIELDS = dict(out=str, system=str, os=str, app=str, data=str, builder=str, catalog=str, features=str,
+              source_cache_uuid=str, guest_catalogs=list, inventory=str)
+OPTIONAL = ('guest_catalogs', 'inventory')
+
+
+def plan(audit):
+    """The plan's phases: id, weight, and for the one that is counted its unit."""
+    out = []
+    for i, (name, start) in enumerate(PHASES):
+        if name == 'audit-views' and not audit:
+            continue
+        after = PHASES[i + 1][1] if i + 1 < len(PHASES) else END
+        out.append(dict(id=name, weight=max(round(after - start, 3), 0.001)))
+    out[-1]['unit'] = 'bytes'
+    return out
+
+
+class Stop(Exception):
+    """The worker ends with this stop."""
+
+    def __init__(self, code, **facts):
+        super().__init__(code)
+        self.code, self.facts = code, {k: str(v)[:1024] for k, v in facts.items()}
+
+
+class Worker:
+    """The worker's side of the contract: the messages, the request and the closing of the input."""
+
+    def __init__(self, messages=3, stdin=0):
+        self.lock = threading.Lock()
+        self.messages, self.stdin = messages, stdin
+        self.stopping = threading.Event()
+        self.child = None
+        self.ended = False
+        self.phases, self.at, self.done, self.total, self.sent = [], -1, 0, None, 0.0
+        try:
+            os.set_inheritable(messages, False)     # nothing this worker starts can write there
+        except OSError:
+            self.messages = 2                       # run by hand: the messages go to standard error
+
+    def say(self, message):
+        line = (json.dumps(message, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8', 'replace')
+        with self.lock:
+            if self.ended:
+                return
+            self.ended = 'result' in message or 'stop' in message
+            try:
+                while line:
+                    line = line[os.write(self.messages, line):]
+            except OSError:
+                self.stopping.set()     # nobody reads any more: the app is gone
+
+    def request(self):
+        """The request, checked; the input is watched from here on."""
+        self.say(dict(hao=1, worker='cache-rebuild', build=BUILD))
+        line = b''
+        while not line.endswith(b'\n'):
+            chunk = os.read(self.stdin, 65536)
+            if not chunk:
+                self.stopping.set()
+                break
+            line += chunk
+        if not line:
+            raise Stop('stopped')
+        threading.Thread(target=self.watch, daemon=True).start()
+        try:
+            request = json.loads(line.split(b'\n')[0])
+        except ValueError:
+            raise Stop('bad-request', field='', problem='not-json') from None
+        if not isinstance(request, dict):
+            raise Stop('bad-request', field='', problem='not-an-object')
+        for key in request:
+            if key not in FIELDS:
+                raise Stop('bad-request', field=key, problem='unknown')
+        for key, kind in FIELDS.items():
+            if key not in request:
+                if key not in OPTIONAL:
+                    raise Stop('bad-request', field=key, problem='missing')
+            elif not isinstance(request[key], kind) or (kind is list and not all(isinstance(v, str) for v in request[key])):
+                raise Stop('bad-request', field=key, problem='not-text' if kind is str else 'not-a-list-of-text')
+        if not os.path.isabs(request['out']) or not os.path.isdir(request['out']):
+            raise Stop('bad-request', field='out', problem='not-a-folder')
+        return request
+
+    def watch(self):
+        """Waits for the input to close, then ends what runs; after GRACE everything this worker started is killed."""
+        try:
+            while not self.stopping.is_set() and os.read(self.stdin, 4096):
+                pass
+        except OSError:
+            pass
+        self.stopping.set()
+        leads = os.getpgrp() == os.getpid()     # the app starts every worker as the leader of its own group
+        told = None
+        until = time.monotonic() + GRACE - 1
+        while time.monotonic() < until:
+            child = self.child
+            if child is not None and child is not told and child.poll() is None:    # also one that starts only now
+                told = child
+                if leads:
+                    os.killpg(os.getpgrp(), signal.SIGINT)      # the builder and its tools; this process has a handler
+                else:
+                    child.send_signal(signal.SIGINT)
+            time.sleep(0.05)
+        self.say(dict(stop=dict(code='stopped', facts=dict(late='yes'))))
+        if leads:
+            os.killpg(os.getpgrp(), signal.SIGKILL)
+        os._exit(1)
+
+    def plan(self, phases):
+        self.phases = phases
+        self.say(dict(plan=phases))
+
+    def phase(self, name):
+        """Begins NAME, the next phase of the plan. A phase the plan has not is a fault: the plan is the contract."""
+        if self.stopping.is_set():
+            raise Stop('stopped')
+        with self.lock:
+            if self.at + 1 >= len(self.phases) or self.phases[self.at + 1]['id'] != name:
+                raise Stop('fault', what='the phase %s is not the next one of the plan' % name)
+            self.at, self.done, self.total = self.at + 1, 0, self.phases[self.at + 1].get('total')
+            counted = 'unit' in self.phases[self.at]
+        self.say(dict(at=name, done=0) if counted else dict(at=name))
+
+    def total_is(self, total):
+        self.total = total
+        self.say(dict(at=self.phases[self.at]['id'], done=self.done, total=total))
+
+    def add(self, n, item=None):
+        self.done += n
+        now = time.monotonic()
+        if now - self.sent >= 0.1 or self.done == self.total:     # at most ten a second, and always the last
+            self.sent = now
+            self.say(dict(at=self.phases[self.at]['id'], done=self.done, **({'item': item[:256]} if item else {})))
+
+    def log(self, text, level='info'):
+        self.say(dict(log=str(text)[:4096].encode('utf-8', 'replace')[:4096].decode('utf-8', 'ignore'), level=level))
+
+
+class Console:
+    """What cachebuild.py tells its console goes to the log."""
+
+    def __init__(self, worker):
+        self.worker = worker
+
+    def item(self, text, *more):
+        self.worker.log(text)
+
+
+def run_builder(worker):
+    """The `run` cachebuild.build starts the builder with: the same command with inside.py in front, so the builder's
+    process says its phases, in this worker's own group, so the app's end of the group ends it too."""
+    def run(command, *, env, stdout, stderr):
+        at = command.index('-B') + 1
+        command = command[:at] + [str(HERE / 'inside.py')] + command[at:]
+        env = dict(env, HAO_EVENTS='1', PYTHONUNBUFFERED='1')
+        process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        worker.child = process
+        try:
+            for raw in process.stdout:
+                line = raw.decode('utf-8', 'replace').rstrip('\n')
+                if line.startswith('@hao '):
+                    try:
+                        event = json.loads(line[5:])
+                    except ValueError:
+                        event = {}
+                    if event.get('ev') == 'phase' and event.get('at') == 'start':
+                        worker.phase(event['name'])
+                    continue
+                stdout.write(line + '\n')       # build.log, as without the layer
+                stdout.flush()
+                if line.strip():
+                    run.last = line
+                    print(line, flush=True)     # and the app's log
+            return subprocess.CompletedProcess(command, process.wait())
+        finally:
+            if process.poll() is None:      # this layer failed: the builder does not go on without it
+                process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=GRACE - 3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            worker.child = None
+    run.last = ''
+    return run
+
+
+def rebuild(worker, request, cachebuild, Stopped):
+    out = Path(request['out'])
+    views = [Path(request[k]) for k in ('system', 'os', 'app', 'data')]
+    worker.plan(plan('inventory' in request))
+    if 'inventory' in request:
+        worker.phase('audit-views')
+        inventory = json.loads(Path(request['inventory']).read_text())
+        try:
+            cachebuild.audit_views(inventory, views[0], views[1], REPO)
+        except Stopped as exc:
+            raise Stop('views-differ', problems=str(exc)) from None
+    # cachebuild.build unpacks the builder, then copies and checks the catalog, then runs the builder: the two phases
+    # before the builder's own begin around its `extract`.
+    extract = cachebuild.extract
+
+    def unpack(archive, destination):
+        worker.phase('unpack-producer')
+        extract(archive, destination)
+        worker.phase('unpack-catalog')
+    cachebuild.extract = unpack
+    run = run_builder(worker)
+    spec = dict(features=request['features'], source_cache_uuid=request['source_cache_uuid'])
+    try:
+        family = cachebuild.build(spec, Path(request['builder']), Path(request['catalog']), *views, out, Console(worker),
+                                  guest_catalogs=[Path(p) for p in request.get('guest_catalogs', [])], run=run, verify=False)
+    except Stopped as exc:
+        if worker.stopping.is_set():
+            raise Stop('stopped') from None
+        if str(exc) == 'shared-cache rebuild failed':
+            raise Stop('rebuild-failed', log=str(out / 'build.log'), line=run.last) from None
+        raise Stop('refused', what=str(exc), why=exc.cause or '') from None
+    finally:
+        cachebuild.extract = extract
+    # what the driver removes after the builder (cachebuild.host_build): the rest of the phase clean-up
+    shutil.rmtree(out / 'build', ignore_errors=True)
+    (out / 'catalog.bin').unlink(missing_ok=True)
+
+    worker.phase('verify')
+    files = sorted(p for p in family.rglob('*') if p.is_file() and not p.is_symlink())
+    worker.total_is(sum(p.stat().st_size for p in files))
+    result = []
+    for path in files:
+        digest, size = hashlib.sha256(), 0
+        with path.open('rb') as stream:
+            while chunk := stream.read(1 << 20):
+                if worker.stopping.is_set():
+                    raise Stop('stopped')
+                digest.update(chunk)
+                size += len(chunk)
+                worker.add(len(chunk), path.name)
+        result.append(dict(path=str(path.relative_to(out)), size=size, sha256=digest.hexdigest()))
+    if worker.done != worker.total:
+        raise Stop('fault', what='the family changed while it was read')
+    return dict(files=result, counts=dict(files=len(result)))
+
+
+def main():
+    # The input closing is how this worker is stopped; the interrupt it sends its group is for the builder. A handler,
+    # not SIG_IGN: what is ignored stays ignored in every program started from here.
+    signal.signal(signal.SIGINT, lambda *_: None)
+    worker = Worker()
+    out = None
+    try:
+        request = worker.request()
+        out = Path(request['out'])
+        sys.path.insert(0, str(REPO / 'tools/hao/src'))
+        import cachebuild
+        from console import Stopped
+        result = rebuild(worker, request, cachebuild, Stopped)
+        worker.say(dict(result=result))
+        return 0
+    except Stop as stop:
+        code, facts = stop.code, stop.facts
+    except OSError as exc:
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            code, facts = 'no-space', dict(path=str(exc.filename or out))
+        elif exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            code, facts = 'cannot-write', dict(path=str(exc.filename or out), reason=exc.strerror or '')
+        else:
+            code, facts = 'fault', dict(what=str(exc))
+    except Exception as exc:    # the layer or the driver is wrong: said, not hidden
+        code, facts = 'fault', dict(what='%s: %s' % (type(exc).__name__, exc))
+    if worker.stopping.is_set():
+        code, facts = 'stopped', {}
+    if out is not None:         # as `hao cache build` leaves a failed run: its logs, no partial cache
+        if code == 'rebuild-failed':
+            for log in (out / 'build').rglob('*.log'):
+                target = out / 'failure-logs' / log.relative_to(out / 'build')
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(log, target)
+        for name in ('build', 'family', 'producer'):
+            shutil.rmtree(out / name, ignore_errors=True)
+        (out / 'catalog.bin').unlink(missing_ok=True)
+        if code == 'stopped':
+            (out / 'build.log').unlink(missing_ok=True)
+    worker.say(dict(stop=dict(code=code, facts=facts)))
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

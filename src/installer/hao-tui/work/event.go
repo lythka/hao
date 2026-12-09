@@ -103,7 +103,8 @@ type Progress struct {
 	Step        StepID
 	Phase       string // "downloading", "checking"; empty when the step has one phase
 	Item        string // the file or part it is on
-	Done, Total int64  // bytes of this phase; Total 0: not known, and then there is no fraction
+	Done, Total int64  // how much of this phase; Total 0: not known, and then the phase adds nothing to the fraction
+	Unit        string // what Done and Total count: "libraries", "shaders", "files"; empty: bytes
 	Fraction    float64
 	At          time.Time
 }

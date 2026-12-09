@@ -22,8 +22,8 @@ func TestTheFirstLayersOnARealImage(t *testing.T) {
 	if dir == "" {
 		t.Skip("set HAO_ASSEMBLE_IMAGE to a folder for the image files")
 	}
-	// Changes to APFS volumes belong in the builder VM. On a Mac that people use, a failed -groupWith left the image's
-	// container busy until a restart (2026-12-08, macOS 27).
+	// Changes to APFS volumes belong in the builder VM: a failed one can leave an image's container busy until a restart.
+	// HAO_VOLGROUP names the built volgroup (src/build volgroup). It needs root.
 	if v, err := unix.SysctlUint32("kern.hv_vmm_present"); err != nil || v != 1 {
 		t.Fatal("this test changes APFS volumes: it runs only in the builder VM")
 	}
@@ -42,7 +42,7 @@ func TestTheFirstLayersOnARealImage(t *testing.T) {
 		t.Fatalf("hdiutil create: %s%v", out, err)
 	}
 	c := fixtureConfig(t, dir).with("payload", payload).with("size_bytes", 8<<30) // sparse; diskutil makes an EFI partition only on a disk of some size
-	b := &Build{Config: c, Runner: logged{t}, CheckKit: Unchecked("a test"), Source: "test", layers: map[string]layerFunc{}}
+	b := &Build{Config: c, Runner: logged{t}, CheckKit: Unchecked("a test"), VolGroup: os.Getenv("HAO_VOLGROUP"), Source: "test", layers: map[string]layerFunc{}}
 	reached := "nothing"
 	for _, l := range Layers {
 		b.layers[l.Name] = func(*assembler, context.Context, *work.Report) error { return nil }

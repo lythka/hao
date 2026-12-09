@@ -94,6 +94,23 @@ func amount(done, total int64) string {
 	return have + " of " + whole
 }
 
+// amountOf is how much of its phase a running step has done, in what it counts: "3.1 of 18.4 GB", "1,216 of 3,400 libraries".
+func amountOf(v work.StepView) string {
+	if v.Unit == "" {
+		return amount(v.Done, v.Total)
+	}
+	return grouped(v.Done) + " of " + grouped(v.Total) + " " + v.Unit
+}
+
+// grouped is N with a comma between thousands.
+func grouped(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
 // line is an event as one line of words, for the log and for plain output. A step has one, when it has ended. OK is false for
 // events that have none.
 func line(b *work.Board, e work.Event) (text string, at time.Time, level work.Level, ok bool) {
