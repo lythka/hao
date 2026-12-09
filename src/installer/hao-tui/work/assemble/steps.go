@@ -133,7 +133,7 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 				if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
 					return native(a, ctx, it)
 				}
-				return a.kit(ctx, a.hookEnvironment(it), "sh", "-eu", it.script, a.mounts["system"])
+				return a.hookScript(ctx, it)
 			}
 		case "post":
 			output := filepath.Join(a.work, "post", it.recipe)

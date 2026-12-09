@@ -15,7 +15,41 @@ import (
 
 // nativeHooks are the steps of oclp-hook recipes, with the System writable.
 var nativeHooks = map[string]func(a *assembler, ctx context.Context, it item) error{
-	"darwin27-kernel": (*assembler).linkCollections,
+	"darwin27-kernel":                   (*assembler).linkCollections,
+	"hao-runtime-fold-catalog":          (*assembler).embedRuntime,
+	"golden-gate-control-center-guards": (*assembler).guardControlCenter,
+	"golden-gate-native-identities":     (*assembler).listNativeIdentities,
+}
+
+// The next three steps decide which re-signed programs macOS treats as Apple's. Each is still its recipe's own script,
+// started here unchanged with the mounted System as its one argument and the hooks' environment; what it reads and
+// writes is what its patch.json declares. The Go version of a step takes the place of the one call in its function.
+
+// embedRuntime gives each arm64-only program of the System that the payload lists its x86_64 launcher slice in place,
+// checks the whole System for launchers that are bound to nothing, and writes usr/lib/hao/install.json, the AOT caches'
+// folder and private/var/db/hao. It reads the row hao_runtime_fold_catalog beside its script (inputs/), and writes that
+// row's embed/manifest.json.
+func (a *assembler) embedRuntime(ctx context.Context, it item) error { return a.hookScript(ctx, it) }
+
+// guardControlCenter rebuilds Control Center's program on the System from Apple's original (the row
+// golden_gate_userspace beside its script) after embedRuntime gave it its launcher: the arm64e slice with the guards,
+// signed again, and the launcher bound to that slice. It writes the program and
+// System/Library/CoreServices/golden-gate-control-center-guards.json.
+func (a *assembler) guardControlCenter(ctx context.Context, it item) error {
+	return a.hookScript(ctx, it)
+}
+
+// listNativeIdentities scans the finished System, after every overlay file, for the programs hao signed again, copies
+// their Apple-signed originals below usr/lib/hao/originals and writes usr/lib/hao/native-identities and
+// System/Library/CoreServices/golden-gate-native-identities.json. It reads Apple's originals from the row
+// golden_gate_userspace beside its script and from the native donor folder (TAHOE_NATIVE_ARTIFACT).
+func (a *assembler) listNativeIdentities(ctx context.Context, it item) error {
+	return a.hookScript(ctx, it)
+}
+
+// hookScript starts an oclp-hook recipe's own script as golden-image.py starts it.
+func (a *assembler) hookScript(ctx context.Context, it item) error {
+	return a.kit(ctx, a.hookEnvironment(it), "sh", "-eu", it.script, a.mounts["system"])
 }
 
 // nativePosts are the steps of post recipes, with the System read-only. ENV is what the recipe's script would get.
