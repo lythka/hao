@@ -580,6 +580,23 @@ func (a *assembler) checkpoint(why string) error {
 // unmountLimit is how long one unmount at the end may take: it is not cancelled, so it has to end.
 const unmountLimit = 2 * time.Minute
 
+// unmountClean unmounts WHAT without forcing, retrying briefly while mds, fseventsd, or Rosetta releases it.
+func (a *assembler) unmountClean(ctx context.Context, what string) error {
+	var err error
+	for try := 1; try <= unmountTries; try++ {
+		if _, err = a.cmd.call(ctx, Call{Argv: []string{"diskutil", "unmount", what}, Limit: unmountLimit}); err == nil {
+			return nil
+		}
+		if try < unmountTries {
+			a.cmd.say(fmt.Sprintf("unmount of %s refused (attempt %d of %d): retrying", what, try, unmountTries))
+			if perr := a.build.pause(ctx, unmountWait); perr != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
 // close unmounts everything in reverse order and gives the target back. It returns what could not be put back.
 func (a *assembler) close(ctx context.Context) []string {
 	var errs []string
@@ -588,7 +605,7 @@ func (a *assembler) close(ctx context.Context) []string {
 	}
 	clear(a.roots)
 	for _, key := range slices.Backward(slices.Clone(a.mounted)) {
-		if _, err := a.cmd.call(ctx, Call{Argv: []string{"diskutil", "unmount", a.mounts[key]}, Limit: unmountLimit}); err != nil {
+		if err := a.unmountClean(ctx, a.mounts[key]); err != nil {
 			errs = append(errs, err.Error())
 			continue
 		}

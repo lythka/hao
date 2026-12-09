@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
@@ -50,7 +51,7 @@ func loopBuild(t *testing.T) (*Build, *imageFake, *[]string) {
 	f := &imageFake{image: c.Image, listedAs: c.Image}
 	var ran []string
 	b := &Build{Config: c, Runner: f, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup", Environ: fixtureEnviron, Source: "test", now: fixedClock(),
-		darwin: 25, layers: map[string]layerFunc{}}
+		pause: func(context.Context, time.Duration) error { return nil }, darwin: 25, layers: map[string]layerFunc{}}
 	for _, l := range Layers {
 		b.layers[l.Name] = func(a *assembler, ctx context.Context, rep *work.Report) error {
 			ran = append(ran, l.Name)
@@ -202,6 +203,31 @@ func TestAnUnmountFailureKeepsTheImageAttachedAndFailsTheBuild(t *testing.T) {
 	}
 	if slices.ContainsFunc(joined(f.calls), func(c string) bool { return strings.HasPrefix(c, "hdiutil detach") || strings.HasPrefix(c, "diskutil eject") }) {
 		t.Fatal("the image was detached with a volume mounted")
+	}
+}
+
+func TestCloseRetriesTransientUnmountFailure(t *testing.T) {
+	b, f, _ := loopBuild(t)
+	sys := filepath.Join(b.Config.Work, "mnt/system")
+	tries := 0
+	b.Runner = failing{f, func(argv []string) bool {
+		if strings.Join(argv, " ") == "diskutil unmount "+sys {
+			tries++
+			return tries <= 2
+		}
+		return false
+	}}
+	must(t, began(t, b))
+	if tries != 3 {
+		t.Fatalf("expected 3 unmount attempts for system, got %d", tries)
+	}
+	record := readRecord(t, b.Config)
+	if record.Str("status") != "assembled" || record.Get("attached_device") != nil {
+		t.Fatalf("status %q attached %v", record.Str("status"), record.Get("attached_device"))
+	}
+	calls := joined(f.calls)
+	if calls[len(calls)-1] != "hdiutil detach /dev/disk70" {
+		t.Fatalf("expected image detach after retry succeeded, got %v", calls[len(calls)-1])
 	}
 }
 

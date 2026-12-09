@@ -154,6 +154,14 @@ var differences = []difference{
 		reason: "engine.IdentityOf, the one copy of the rule, also reads the APFS containers (its describe): one read more, the " +
 			"same identity. The USB installer's behaviour is not changed for it.",
 	},
+	{
+		name:   "teardown retries a refused unmount without forcing",
+		python: []string{"diskutil unmount <root>*/work/mnt/data"},
+		golang: []string{"diskutil unmount <root>*/work/mnt/data"},
+		must:   []string{"diskutil unmount <root>*/work/mnt/data"},
+		reason: "On macOS, mds, fseventsd, or Rosetta can briefly hold a volume at teardown. close retries clean diskutil unmount " +
+			"up to unmountTries times without forcing; if it still fails, the image stays attached as in golden-image.py.",
+	},
 }
 
 // Differences that are no commands, and so not in the list above:
