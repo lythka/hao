@@ -17,6 +17,8 @@ type Report struct {
 	phases, at  int       // how many phases the step has, and which one runs (from 0)
 	weights     []float64 // each phase's share of the step's time; nil: the same for each
 	done, total int64
+	phaseBytes  int64   // peak byte-unit count in the current phase
+	totalBytes  int64   // completed byte-unit counts across earlier phases
 	strict      bool    // the step weighs its phases or names a unit: its fraction never goes back and is whole only at its end
 	sent        float64 // the largest fraction said so far
 	note        string
@@ -72,6 +74,8 @@ func (p *Report) PhaseOf(name, unit string, total int64) {
 
 // begin begins the next phase; p.mu is held.
 func (p *Report) begin(name, unit string, total int64) {
+	p.totalBytes += p.phaseBytes
+	p.phaseBytes = 0
 	p.phase, p.unit, p.done, p.total = name, unit, 0, total
 	p.at = min(p.at+1, p.phases-1)
 	if p.phases == 1 {
@@ -93,6 +97,9 @@ func (p *Report) Add(n int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.done += n
+	if p.unit == "" && p.done > p.phaseBytes {
+		p.phaseBytes = p.done
+	}
 	p.send()
 }
 
@@ -101,7 +108,60 @@ func (p *Report) Set(done, total int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.done, p.total = done, total
+	if p.unit == "" && done > p.phaseBytes {
+		p.phaseBytes = done
+	}
 	p.send()
+}
+
+func (p *Report) reportedBytes() int64 {
+	return p.totalBytes + p.phaseBytes
+}
+
+// Span runs FN as a timed sub-step of this step and emits a Span event with its measured resource usage.
+func (p *Report) Span(substep string, fn func() error) error {
+	if p == nil || p.run == nil || p.run.job == nil {
+		return fn()
+	}
+	j := p.run.job
+	start := j.now()
+	p.mu.Lock()
+	beforeBytes := p.reportedBytes()
+	p.mu.Unlock()
+	sp := j.sampler.openSpan(start)
+	err := fn()
+	end := j.now()
+	p.mu.Lock()
+	deltaBytes := max(int64(0), p.reportedBytes()-beforeBytes)
+	p.mu.Unlock()
+	state := Done
+	if err != nil {
+		if p.run.ctx.Err() != nil {
+			state = Stopped
+		} else {
+			state = Failed
+		}
+	}
+	j.put(Span{
+		Step:    p.step,
+		Substep: substep,
+		State:   state,
+		Start:   start,
+		At:      end,
+		Metrics: sp.finish(end, deltaBytes),
+	})
+	return err
+}
+
+// RecordSpan records an externally measured sub-step (for example, forwarded from the root helper).
+func (p *Report) RecordSpan(s Span) {
+	if p == nil || p.run == nil || p.run.job == nil {
+		return
+	}
+	if s.Step == "" {
+		s.Step = p.step
+	}
+	p.run.job.put(s)
 }
 
 // Note is what the step made, shown once it has ended.

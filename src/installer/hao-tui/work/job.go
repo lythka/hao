@@ -22,15 +22,16 @@ var ErrStopped = errors.New("stopped")
 
 // Job is one running piece of work. The app owns at most one: every way of leaving the app stops it and waits for it.
 type Job struct {
-	plan   Plan
-	steps  map[StepID]bool // known steps, and whether they ended
-	cancel context.CancelCauseFunc
-	out    chan []Event
-	done   chan struct{}
-	gone   chan struct{}
-	leave  sync.Once
-	err    error
-	now    func() time.Time
+	plan    Plan
+	steps   map[StepID]bool // known steps, and whether they ended
+	cancel  context.CancelCauseFunc
+	out     chan []Event
+	done    chan struct{}
+	gone    chan struct{}
+	leave   sync.Once
+	err     error
+	now     func() time.Time
+	sampler *procSampler
 
 	mu      sync.Mutex
 	queue   []Event
@@ -61,7 +62,7 @@ func Begin(parent context.Context, plan Plan, fn func(*Run) error, opts ...Optio
 func begin(parent context.Context, plan Plan, fn func(*Run) error, tick <-chan time.Time, stopTick func(), now func() time.Time, opts ...Option) *Job {
 	ctx, cancel := context.WithCancelCause(parent)
 	j := &Job{plan: plan, steps: map[StepID]bool{}, cancel: cancel, out: make(chan []Event), done: make(chan struct{}),
-		gone: make(chan struct{}), now: now, latest: map[StepID]int{}}
+		gone: make(chan struct{}), now: now, sampler: newProcSampler(), latest: map[StepID]int{}}
 	for _, s := range plan.Steps {
 		j.steps[s.ID] = false
 	}
@@ -81,6 +82,7 @@ func begin(parent context.Context, plan Plan, fn func(*Run) error, tick <-chan t
 		err = errors.Join(err, j.undoAll())
 		j.err = err
 		j.put(Finished{Err: err, At: now()})
+		j.sampler.close()
 		cancel(nil)
 		j.mu.Lock()
 		keepers := j.keepers
@@ -293,13 +295,15 @@ func (r *Run) Step(id StepID, fn func(context.Context, *Report) error) error {
 // call runs FN for the step ID and says how it ended.
 func (r *Run) call(ctx context.Context, id StepID, fn func(context.Context, *Report) error) End {
 	rep := &Report{run: &Run{job: r.job, ctx: ctx}, step: id, phases: 1}
+	sp := r.job.sampler.openSpan(r.job.now())
 	err := context.Cause(ctx)
 	if err == nil {
 		err = guard(func() error { return fn(ctx, rep) })
 	}
+	at := r.job.now()
 	rep.mu.Lock()
 	defer rep.mu.Unlock()
-	end := End{Step: id, State: Done, Err: err, Note: rep.note, At: r.job.now()}
+	end := End{Step: id, State: Done, Err: err, Note: rep.note, At: at, Metrics: sp.finish(at, rep.reportedBytes())}
 	switch {
 	case err != nil && ctx.Err() != nil:
 		end.State = Stopped

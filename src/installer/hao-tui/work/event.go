@@ -109,13 +109,38 @@ type Progress struct {
 	At          time.Time
 }
 
+// Metrics records measured resource usage for a completed step or sub-step, including its child processes.
+type Metrics struct {
+	WallSec      float64 `json:"wall_s"`
+	CPUUserSec   float64 `json:"cpu_user_s"`
+	CPUSysSec    float64 `json:"cpu_sys_s"`
+	DiskRead     uint64  `json:"disk_read_bytes"`
+	DiskWrite    uint64  `json:"disk_write_bytes"`
+	LogicalWrite uint64  `json:"logical_write_bytes"`
+	ReportBytes  int64   `json:"report_bytes,omitempty"`
+	PeakMem      uint64  `json:"peak_mem_bytes"`
+	PeakThreads  int     `json:"peak_threads"`
+	Subprocesses int     `json:"subprocesses,omitempty"`
+}
+
 // End is a step's end: Done, Kept, Failed or Stopped. Run.Step sends it, always.
 type End struct {
-	Step  StepID
-	State State
-	Note  string // what it made: "19 files, each checked"
-	Err   error
-	At    time.Time
+	Step    StepID
+	State   State
+	Note    string // what it made: "19 files, each checked"
+	Err     error
+	At      time.Time
+	Metrics *Metrics
+}
+
+// Span records a completed sub-step inside a step (such as a kit phase or an assembler layer/recipe).
+type Span struct {
+	Step    StepID
+	Substep string
+	State   State
+	Start   time.Time
+	At      time.Time
+	Metrics *Metrics
 }
 
 // Held is a step of a Queue that does not run now and has not ended: Paused by the person, Waiting for a place again, or
@@ -158,6 +183,7 @@ func (Began) event()    {}
 func (Start) event()    {}
 func (Progress) event() {}
 func (End) event()      {}
+func (Span) event()     {}
 func (Held) event()     {}
 func (Line) event()     {}
 func (Accepted) event() {}

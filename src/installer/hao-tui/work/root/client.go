@@ -424,7 +424,8 @@ func (p *client) Assemble(ctx context.Context, req work.AssembleRequest, rep *wo
 	}
 	phase := ""
 	_, err := p.ask(ctx, request{Op: opAssemble, Assemble: q}, nil, func(a answer) error {
-		if a.Kind == isProgress && rep != nil {
+		switch {
+		case a.Kind == isProgress && rep != nil:
 			if a.Text != phase {
 				phase = a.Text
 				rep.Phase(plain(phase), a.Total)
@@ -432,6 +433,14 @@ func (p *client) Assemble(ctx context.Context, req work.AssembleRequest, rep *wo
 			if a.Total > 0 {
 				rep.Set(a.Done, a.Total)
 			}
+		case a.Kind == isSpan && a.Span != nil && rep != nil:
+			rep.RecordSpan(work.Span{
+				Substep: plain(a.Span.Substep),
+				State:   parseState(a.Span.State),
+				Start:   time.Unix(0, a.Span.StartNano),
+				At:      time.Unix(0, a.Span.EndNano),
+				Metrics: a.Span.Metrics,
+			})
 		}
 		return nil
 	})
@@ -439,4 +448,23 @@ func (p *client) Assemble(ctx context.Context, req work.AssembleRequest, rep *wo
 		return unsure(ctx, err, "assembling the macOS 27 image failed", "nothing on any disk was changed")
 	}
 	return nil
+}
+
+func parseState(s string) work.State {
+	switch s {
+	case "done":
+		return work.Done
+	case "kept":
+		return work.Kept
+	case "failed":
+		return work.Failed
+	case "stopped":
+		return work.Stopped
+	case "running":
+		return work.Running
+	case "paused":
+		return work.Paused
+	default:
+		return work.Waiting
+	}
 }

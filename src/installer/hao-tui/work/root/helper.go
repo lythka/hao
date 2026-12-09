@@ -260,6 +260,15 @@ func (h *helper) work(ctx context.Context, n *running, q request) (vols work.Vol
 		a.progress = func(phase string, done, total int64) {
 			h.tell(reply{ID: q.ID, Kind: isProgress, Text: phase, Done: done, Total: total})
 		}
+		a.span = func(s work.Span) {
+			h.tell(reply{ID: q.ID, Kind: isSpan, Span: &spanReply{
+				Substep:   s.Substep,
+				State:     s.State.String(),
+				StartNano: s.Start.UnixNano(),
+				EndNano:   s.At.UnixNano(),
+				Metrics:   s.Metrics,
+			}})
+		}
 		a.log = func(s string) { h.tell(reply{Kind: isLog, Text: s}) }
 		return vols, a.make(ctx, q.Assemble)
 	}

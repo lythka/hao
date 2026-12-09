@@ -91,7 +91,20 @@ func (l *LogFile) Event(e Event) {
 	case Held:
 		add(e.At, "step.held", tell(e.Err, map[string]any{"step": e.Step, "state": e.State.String()}))
 	case End:
-		add(e.At, "step.end", tell(e.Err, map[string]any{"step": e.Step, "state": e.State.String(), "note": e.Note}))
+		m := tell(e.Err, map[string]any{"step": e.Step, "state": e.State.String(), "note": e.Note})
+		if e.Metrics != nil {
+			m["metrics"] = e.Metrics
+		}
+		add(e.At, "step.end", m)
+	case Span:
+		m := map[string]any{"step": e.Step, "substep": e.Substep, "state": e.State.String()}
+		if !e.Start.IsZero() && !l.began.IsZero() {
+			m["start_t"] = max(0.0, e.Start.Sub(l.began).Round(time.Millisecond).Seconds())
+		}
+		if e.Metrics != nil {
+			m["metrics"] = e.Metrics
+		}
+		add(e.At, "span", m)
 	case Line:
 		if l.lines++; l.lines > logLines { // the oldest goes: what a run ended with says why
 			if i := slices.IndexFunc(l.events, func(m map[string]any) bool { return m["ev"] == "line" }); i >= 0 {

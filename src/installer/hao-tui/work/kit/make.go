@@ -146,6 +146,10 @@ func (m *maker) publish(stages []phase) (err error) {
 		}
 		if m.rep != nil {
 			m.rep.Phase(stage.name, 0)
+			if err := m.rep.Span("kit:"+stage.name, stage.run); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := stage.run(); err != nil {
 			return err

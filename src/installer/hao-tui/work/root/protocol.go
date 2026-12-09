@@ -17,7 +17,7 @@ import (
 )
 
 // protocol changes with every change of the messages: an app and a helper from two versions of hao do not talk.
-const protocol = 3
+const protocol = 4
 
 const (
 	maxLine = 8 << 20 // one message; the list of a Recovery's files is the longest
@@ -78,12 +78,22 @@ type reply struct {
 	Size    int           `json:"size,omitempty"`
 	Volumes *work.Volumes `json:"volumes,omitempty"`
 	Failed  *failure      `json:"failed,omitempty"`
+	Span    *spanReply    `json:"span,omitempty"`
+}
+
+type spanReply struct {
+	Substep   string        `json:"substep"`
+	State     string        `json:"state"`
+	StartNano int64         `json:"start_ns"`
+	EndNano   int64         `json:"end_ns"`
+	Metrics   *work.Metrics `json:"metrics,omitempty"`
 }
 
 const (
 	isHello    = "hello"
 	isLog      = "log"
 	isProgress = "progress"
+	isSpan     = "span"
 	isData     = "data"
 	isDone     = "done"
 	isFailed   = "failed"

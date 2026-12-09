@@ -258,6 +258,9 @@ func (ij *imageJob) stageKit(ctx context.Context, rep *work.Report) error {
 }
 
 func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
+	if dst := os.Getenv("HAO_BUILD_RECORD"); dst != "" {
+		defer saveBuildRecord(filepath.Join(ij.localDir, "work", "build.json"), dst)
+	}
 	exe, _ := os.Executable()
 	env := map[string]string{}
 	for _, kv := range os.Environ() {
@@ -308,15 +311,36 @@ func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return err
 	}
+	starts := map[work.StepID]time.Time{}
 	j := work.Begin(ctx, plan, b.Run)
 	for batch := range j.Events() {
 		for _, ev := range batch {
-			if l, ok := ev.(work.Line); ok {
-				rep.Log(l.Level, l.Text)
+			switch e := ev.(type) {
+			case work.Start:
+				starts[e.Step] = e.At
+			case work.End:
+				rep.RecordSpan(work.Span{Substep: string(e.Step), State: e.State, Start: starts[e.Step], At: e.At, Metrics: e.Metrics})
+			case work.Line:
+				rep.Log(e.Level, e.Text)
 			}
 		}
 	}
 	return j.Wait()
+}
+
+// saveBuildRecord copies work/build.json to DST when requested (HAO_BUILD_RECORD), so command-level build records stay
+// available for profiling after the job's Undo deletes the temporary workspace.
+func saveBuildRecord(src, dst string) {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(dst), 0o755)
+	part := dst + ".part"
+	if err := os.WriteFile(part, b, 0o644); err != nil {
+		return
+	}
+	_ = os.Rename(part, dst)
 }
 
 func (ij *imageJob) packageBundle(ctx context.Context, rep *work.Report) error {
