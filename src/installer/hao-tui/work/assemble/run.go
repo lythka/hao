@@ -25,6 +25,8 @@ type Call struct {
 	// Env is the whole environment of a program or script of the kit. Nil for one of macOS's own tools, which gets a
 	// fixed one.
 	Env map[string]string
+	// In is the program's standard input; nil is none.
+	In []byte
 	// Capture says the standard output is an answer (a property list, JSON) and is returned.
 	Capture bool
 	// Background says it runs until the context ends, and Run returns once it has started.
@@ -101,6 +103,9 @@ func (s System) Run(ctx context.Context, c Call) ([]byte, error) {
 	}
 	var out, errs bytes.Buffer
 	cmd := &exec.Cmd{Path: prog, Args: c.Argv, Dir: "/", Env: env, SysProcAttr: &syscall.SysProcAttr{Setpgid: true}}
+	if c.In != nil {
+		cmd.Stdin = bytes.NewReader(c.In)
+	}
 	sink := c.Out
 	if sink == nil {
 		sink = io.Discard

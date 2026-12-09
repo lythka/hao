@@ -18,7 +18,6 @@ import json
 import os
 from pathlib import Path
 import plistlib
-import subprocess
 import sys
 
 REASONS = Path(__file__).resolve().parent / 'config-reasons.json'
@@ -140,15 +139,6 @@ def main():
     parser.add_argument('--provenance', type=Path, default=PROVENANCE)
     parser.add_argument('--target-data', type=Path, help="the target's platform_data (default: HAO_TARGET_DATA)")
     args = parser.parse_args()
-    if (args.command == 'check' and args.kexts == args.config.parent/'Kexts'
-            and args.reasons == REASONS and args.provenance == PROVENANCE
-            and os.environ.get('HAO_ASSEMBLE_STEP_TOOL')):
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent/'build'))
-        from assembler_step import assembler_step_tool
-        tool = assembler_step_tool()
-        if tool:
-            target = str(args.target_data or os.environ.get('HAO_TARGET_DATA', ''))
-            return subprocess.call([tool, 'recipe-step', 'audit-config', args.config, REASONS.parent, target])
     data = target_data(args.target_data)
     with open(args.config, 'rb') as f:
         config = plistlib.load(f)

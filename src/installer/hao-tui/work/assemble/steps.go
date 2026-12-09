@@ -12,13 +12,11 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/folders"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/kernel"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
 )
 
-// A recipe at its turn, in set order. Its files are installed by this program (work/overlay). Its target step is still
-// its own script, started exactly as golden-image.py starts it, with the same arguments and the same environment.
+// A recipe at its turn, in set order. Its files are installed by this program (work/overlay). Its target step is done
+// by this program where native.go has it; any other is still its own script, started exactly as golden-image.py starts
+// it, with the same arguments and the same environment.
 
 func init() {
 	layerFuncs["recipes"] = (*assembler).recipes
@@ -38,11 +36,6 @@ func init() {
 func (a *assembler) hookEnvironment(it item) map[string]string {
 	c := a.config
 	env := maps.Clone(a.environment)
-	// This executable comes from Build, never from the caller's environment.
-	delete(env, "HAO_ASSEMBLE_STEP_TOOL")
-	if a.build.StepTool != "" && (it.recipe == "golden-gate-userspace" || it.recipe == "golden-gate-shared-cache-install" || it.recipe == "hao-runtime-fold-catalog") {
-		env["HAO_ASSEMBLE_STEP_TOOL"] = a.build.StepTool
-	}
 	env["TAHOE_DRIVERKIT_ARTIFACT"] = c.Donors["driverkit"]
 	env["TAHOE_DONOR_TOOL"] = c.DonorTool
 	env["TAHOE_NATIVE_ARTIFACT"] = c.Donors["native"]
@@ -130,36 +123,12 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 				a.cachePhase = it.phase
 			}
 			fn = func(ctx context.Context, _ *work.Report) error {
-				// A relocated kit owns the kernel inputs beside its script. Standalone guest
-				// configurations may instead supply an independent external hook.
-				if it.recipe == "darwin27-kernel" && a.config.kitDir != "" {
-					sys, err := a.root(ctx, "system")
-					if err != nil {
-						return err
-					}
-					if err = a.refreshMount(ctx, "preboot"); err != nil {
-						return err
-					}
-					pre, err := a.root(ctx, "preboot")
-					if err != nil {
-						return err
-					}
-					h, err := os.OpenRoot(filepath.Dir(it.script))
-					if err != nil {
-						return err
-					}
-					defer h.Close()
-					return kernel.Link(ctx, sys, pre, h, a.group, func(ctx context.Context, tool string, args ...string) error {
-						if filepath.IsAbs(tool) {
-							return a.kit(ctx, a.environment, append([]string{tool}, args...)...)
-						}
-						return a.cmd.run(ctx, append([]string{tool}, args...)...)
-					})
+				// A kit's recipes are the ones this program knows. A configuration that was written by hand may name a
+				// script of its own under a recipe's name: it is started as it is, here and for the posts below.
+				if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
+					return native(a, ctx, it)
 				}
-				if a.config.kitDir != "" && (it.recipe == "golden-gate-control-center-guards" || it.recipe == "golden-gate-native-identities") {
-					return a.programHook(ctx, it)
-				}
-				return a.kit(ctx, a.hookEnvironment(it), "sh", "-eu", it.script, a.mounts["system"])
+				return a.hookScript(ctx, it)
 			}
 		case "post":
 			output := filepath.Join(a.work, "post", it.recipe)
@@ -167,41 +136,10 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 				return err
 			}
 			env := maps.Clone(post)
-			delete(env, "HAO_ASSEMBLE_STEP_TOOL")
-			if it.recipe == "hao-opencore" && a.build.StepTool != "" {
-				env["HAO_ASSEMBLE_STEP_TOOL"] = a.build.StepTool
-			}
 			env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
 			fn = func(ctx context.Context, rep *work.Report) error {
-				if it.recipe == "hao-command" {
-					data, err := a.root(ctx, "data")
-					if err != nil {
-						return err
-					}
-					return folders.Secure(ctx, rep, data)
-				}
-				if it.recipe == "golden-gate-live-text-service" || it.recipe == "opencore-mbp92" {
-					sys, err := a.root(ctx, "system")
-					if err != nil {
-						return err
-					}
-					esp, err := a.root(ctx, "esp")
-					if err != nil {
-						return err
-					}
-					if it.recipe == "opencore-mbp92" {
-						roots, readErr := os.ReadFile(filepath.Join(it.folder, "src/early-kexts.txt"))
-						if readErr != nil {
-							return readErr
-						}
-						err = opencore.EarlyKexts(sys, esp, roots)
-					} else {
-						err = opencore.LiveText(sys, esp)
-					}
-					if err != nil {
-						return err
-					}
-					return a.cmd.run(ctx, "plutil", "-lint", filepath.Join(a.mounts["esp"], opencore.Config))
+				if native := nativePosts[it.recipe]; native != nil && a.config.kitDir != "" {
+					return native(a, ctx, rep, it, env)
 				}
 				return a.kit(ctx, env, "sh", "-eu", it.script)
 			}

@@ -10,32 +10,22 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/programs"
 )
 
 func main() { os.Exit(run()) }
 
 func run() int {
-	if len(os.Args) > 1 && os.Args[1] == "recipe-step" {
-		return recipeStep(os.Args[2:])
-	}
-
 	volgroup := flag.String("volgroup", "", "our program that groups System and Data (src/build volgroup)")
 	finish := flag.String("finish", "", "what is left to the target: firmlinks,snapshot")
 	noCache := flag.Bool("no-cryptex-cache", false, "neither reuse nor store sealed cryptex images")
@@ -87,11 +77,7 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return fail(err)
-	}
-	b := &assemble.Build{StepTool: self, Config: config, Runner: assemble.System{}, Environ: made.Environ, VolGroup: program, CheckKit: check}
+	b := &assemble.Build{Config: config, Runner: assemble.System{}, Environ: made.Environ, VolGroup: program, CheckKit: check}
 	if plan, err = b.Plan(); err != nil {
 		return fail(err)
 	}
@@ -99,112 +85,6 @@ func run() int {
 		return fail(err)
 	}
 	return 0
-}
-
-// recipeStep serves the two operations shared by the transitional cryptex hooks.
-func recipeStep(args []string) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if len(args) == 3 && args[0] == "copy-cryptex" {
-		if err := cryptex.CopyTree(ctx, args[1], args[2]); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	if len(args) == 4 && args[0] == "new-image" {
-		size, err := strconv.ParseInt(args[2], 10, 64)
-		if err != nil {
-			return fail(err)
-		}
-		if err = cryptex.NewImage(ctx, args[1], size, args[3]); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	if len(args) == 4 && args[0] == "install-cryptex" {
-		pre, err := os.OpenRoot(args[1])
-		if err != nil {
-			return fail(err)
-		}
-		defer pre.Close()
-		if err = cryptex.Install(ctx, pre, args[2], args[3]); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	if len(args) == 2 && args[0] == "seal" {
-		out, err := cryptex.Seal(ctx, args[1])
-		if err != nil {
-			return fail(err)
-		}
-		fmt.Println(out)
-		return 0
-	}
-	if len(args) == 3 && args[0] == "cache-manifest" {
-		dir, err := os.OpenRoot(args[1])
-		if err != nil {
-			return fail(err)
-		}
-		defer dir.Close()
-		spec, err := os.ReadFile(args[2])
-		if err != nil {
-			return fail(err)
-		}
-		out, err := cryptex.CacheManifest(ctx, dir, spec)
-		if err != nil {
-			return fail(err)
-		}
-		fmt.Println(string(out))
-		return 0
-	}
-	if len(args) == 3 && args[0] == "runtime-files" {
-		sys, err := os.OpenRoot(args[1])
-		if err != nil {
-			return fail(err)
-		}
-		defer sys.Close()
-		payload, err := os.OpenRoot(args[2])
-		if err != nil {
-			return fail(err)
-		}
-		defer payload.Close()
-		hashes, err := programs.RuntimeFiles(ctx, sys, payload)
-		if err != nil {
-			return fail(err)
-		}
-		if err = json.NewEncoder(os.Stdout).Encode(hashes); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	if len(args) == 4 && args[0] == "audit-config" {
-		espPath := filepath.Dir(filepath.Dir(filepath.Dir(args[1])))
-		if filepath.Clean(args[1]) != filepath.Join(espPath, opencore.Config) {
-			return fail(errors.New("expected EFI/OC/config.plist"))
-		}
-		esp, err := os.OpenRoot(espPath)
-		if err != nil {
-			return fail(err)
-		}
-		defer esp.Close()
-		recipe, err := os.OpenRoot(args[2])
-		if err != nil {
-			return fail(err)
-		}
-		defer recipe.Close()
-		var target []byte
-		if args[3] != "" {
-			target, err = os.ReadFile(args[3])
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fail(err)
-			}
-		}
-		if err = opencore.Audit(ctx, esp, recipe, target); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	return fail(fmt.Errorf("expected recipe-step seal IMAGE or cache-manifest DIRECTORY SPEC"))
 }
 
 // follow prints the job's steps and its log until it ends.
