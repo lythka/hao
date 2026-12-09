@@ -10,6 +10,13 @@ namespace {
 
 const uint32_t LOADER_SET_VERSION = 0x9593b355; // PrebuiltLoaderSet versionHash of 26B131's dyld
 
+json::Value O(std::initializer_list<std::pair<const char *, json::Value>> rows) {
+  json::Object o;
+  for (auto &row : rows)
+    o.set(row.first, row.second);
+  return o;
+}
+
 // A document written piece by piece into one output file.
 struct Document {
   worker::Outputs::Stream file;
@@ -41,21 +48,6 @@ ObjcHeader objcHeader(const Family &family) {
   return header;
 }
 
-struct NameEntry {
-  std::string_view name;
-  uint64_t address;
-  uint32_t firstObject, objectCount; // into ObjcTable::objects
-  uint64_t orderMajor, orderMinor;   // duplicate-array position first, then single keys by bucket
-};
-
-struct ObjcTable {
-  uint64_t address;
-  Span data;
-  std::vector<NameEntry> entries; // in bucket order
-  std::vector<std::pair<uint64_t, uint32_t>> objects; // (object address, header-info index)
-  std::vector<uint32_t> order; // entries as the runtime's duplicate array lists them
-};
-
 std::string_view nameAt(const Family &family, uint64_t address) {
   Location at = family.locate(address, 1);
   uint64_t room = 0;
@@ -68,6 +60,8 @@ std::string_view nameAt(const Family &family, uint64_t address) {
   require(nul != nullptr, "objc-name-without-terminator");
   return {reinterpret_cast<const char *>(window.data), static_cast<size_t>(nul - window.data)};
 }
+
+} // namespace
 
 ObjcTable readObjcTable(const Family &family, uint64_t address, bool selectors) {
   Span header = family.read(address, 1056);
@@ -153,6 +147,8 @@ ObjcTable readObjcTable(const Family &family, uint64_t address, bool selectors) 
   });
   return table;
 }
+
+namespace {
 
 // The entries in the order of sort_keys over their names.
 std::vector<uint32_t> byName(const ObjcTable &table) {
@@ -322,11 +318,6 @@ void objcBaselines(const Family &family, worker::Outputs &outputs, unsigned thre
 
 // ---- Swift ----------------------------------------------------------------------------------------------------
 
-struct SwiftHead {
-  uint32_t capacity, occupied, shift, mask, sentinel, rounded;
-  uint64_t byteSize;
-};
-
 SwiftHead swiftHead(Span data) {
   require(data.size >= 1056, "swift-hash-header-truncated");
   SwiftHead h{data.u32(0), data.u32(4), data.u32(8), data.u32(12), data.u32(16), data.u32(20), 0};
@@ -339,91 +330,72 @@ SwiftHead swiftHead(Span data) {
   return h;
 }
 
-// Decodes every bucket and duplicate chain of one Swift table and writes its record.
-void swiftTable(const Family &family, uint64_t address, const char *kind, json::Stream &out) {
-  bool pointer = std::string_view(kind) == "pointer", foreign = std::string_view(kind) == "foreign";
-  SwiftHead head = swiftHead(family.read(address, 1056));
-  Span prefix = family.read(address, head.byteSize);
-  uint64_t offsetsAt = 1056ull + head.rounded + head.capacity;
-  std::vector<uint32_t> starts;
-  for (uint32_t b = 0; b < head.capacity; b++) {
-    uint32_t o = prefix.u32(offsetsAt + 4ull * b);
-    if (o != head.sentinel)
-      starts.push_back(o);
+// The value array is dense: its end is found from the last bucket's chain.
+uint64_t swiftValuesEnd(const Family &family, const SwiftTable &t, const std::vector<uint32_t> &starts) {
+  if (starts.empty())
+    return t.head.byteSize;
+  uint64_t end = starts.back();
+  for (uint32_t i = 0; i < 1000000; i++) {
+    uint64_t raw = family.read(t.address + end, t.stride).u64(t.stride - 8);
+    end += t.stride;
+    if (!(t.pointer ? raw >> 63 : raw & 1))
+      return end;
   }
-  std::sort(starts.begin(), starts.end());
-  require(starts.size() == head.occupied && std::adjacent_find(starts.begin(), starts.end()) == starts.end(),
-          "swift-bucket-count-or-alias");
-  const uint64_t stride = pointer ? 16 : 24;
-  for (uint32_t o : starts)
-    require(o >= head.byteSize && (o - head.byteSize) % stride == 0, "swift-value-offset");
-  // The values are one dense array: its end is found from the last bucket's chain.
-  uint64_t end = starts.empty() ? head.byteSize : starts.back();
-  bool terminated = starts.empty();
-  for (uint32_t i = 0; i < 1000000 && !starts.empty(); i++) {
-    uint64_t raw = family.read(address + end, stride).u64(stride - 8);
-    end += stride;
-    if (!(pointer ? raw >> 63 : raw & 1)) {
-      terminated = true;
-      break;
-    }
-  }
-  require(terminated, "swift-duplicate-chain-unterminated");
-  require((end - head.byteSize) / stride <= 1000000, "swift-value-count");
-  Span data = family.read(address, end);
-  uint64_t rowCount = (end - head.byteSize) / stride, maximumEnd = end;
-  std::vector<bool> seen(rowCount);
-  std::vector<std::pair<uint64_t, uint32_t>> groups; // (first row offset, length)
-  uint64_t visited = 0;
-  for (uint32_t start : starts) {
-    uint64_t pos = start;
-    uint32_t length = 0;
-    while (true) {
-      require(pos < end && !seen[(pos - head.byteSize) / stride], "swift-duplicate-chain-overlap");
-      bool duplicate;
-      if (pointer) {
-        uint32_t keyOffset = data.u32(pos), count = data.u32(pos + 4);
-        uint64_t raw = data.u64(pos + 8);
-        require(count > 0 && count <= 64 && keyOffset % 8 == 0 && keyOffset >= end, "swift-pointer-key-array");
-        require(keyOffset + count * 8ull < (1ull << 32), "swift-key-offset-overflow");
-        Span keys = family.read(address + keyOffset, count * 8ull);
-        maximumEnd = std::max<uint64_t>(maximumEnd, keyOffset + count * 8ull);
-        if (length) {
-          uint32_t firstOffset = data.u32(start), firstCount = data.u32(start + 4);
-          require(firstCount == count && family.read(address + firstOffset, count * 8ull).equals(keys),
-                  "swift-duplicate-chain-changes-key");
-        }
-        duplicate = raw >> 63;
-      } else {
-        require(!length || (data.u64(pos) == data.u64(start) && data.u64(pos + 8) == data.u64(start + 8)),
+  refuse("swift-duplicate-chain-unterminated");
+}
+
+// One bucket's chain of values with the same key; returns its length and marks its rows as seen.
+uint32_t swiftChain(const Family &family, SwiftTable &t, uint32_t start, std::vector<bool> &seen) {
+  Span data = t.data;
+  uint64_t pos = start;
+  uint32_t length = 0;
+  while (true) {
+    require(pos < t.end && !seen[(pos - t.head.byteSize) / t.stride], "swift-duplicate-chain-overlap");
+    bool duplicate;
+    if (t.pointer) {
+      uint32_t keyOffset = data.u32(pos), count = data.u32(pos + 4);
+      require(count > 0 && count <= 64 && keyOffset % 8 == 0 && keyOffset >= t.end, "swift-pointer-key-array");
+      require(keyOffset + count * 8ull < (1ull << 32), "swift-key-offset-overflow");
+      Span keys = family.read(t.address + keyOffset, count * 8ull);
+      t.maximumEnd = std::max<uint64_t>(t.maximumEnd, keyOffset + count * 8ull);
+      if (length)
+        require(data.u32(start + 4) == count && family.read(t.address + data.u32(start), count * 8ull).equals(keys),
                 "swift-duplicate-chain-changes-key");
-        duplicate = data.u64(pos + 16) & 1;
-      }
-      seen[(pos - head.byteSize) / stride] = true;
-      visited++, length++;
-      if (!duplicate)
-        break;
-      pos += stride;
+      duplicate = data.u64(pos + 8) >> 63;
+    } else {
+      require(!length || (data.u64(pos) == data.u64(start) && data.u64(pos + 8) == data.u64(start + 8)),
+              "swift-duplicate-chain-changes-key");
+      duplicate = data.u64(pos + 16) & 1;
     }
-    groups.emplace_back(start, length);
+    seen[(pos - t.head.byteSize) / t.stride] = true;
+    length++;
+    if (!duplicate)
+      return length;
+    pos += t.stride;
   }
-  require(visited == rowCount, "swift-value-array-has-holes");
-  if (!pointer) {
-    // The builder's order of values: by key, then value, the duplicate bit aside.
-    auto key = [&](uint64_t pos) {
-      uint64_t a = data.u64(pos), b = data.u64(pos + 8), raw = data.u64(pos + 16) & ~1ull;
-      return foreign ? std::make_tuple(a & ((1ull << 48) - 1), a >> 48, b, raw) : std::make_tuple(a, b, raw, uint64_t(0));
-    };
-    for (uint64_t pos = head.byteSize; pos + stride < end; pos += stride)
-      require(key(pos) <= key(pos + stride), "swift-value-order");
-  }
+}
+
+// The builder's order of values: by key, then value, the duplicate bit aside.
+void swiftValueOrder(const SwiftTable &t) {
+  Span data = t.data;
+  auto key = [&](uint64_t pos) {
+    uint64_t a = data.u64(pos), b = data.u64(pos + 8), raw = data.u64(pos + 16) & ~1ull;
+    return t.foreign ? std::make_tuple(a & ((1ull << 48) - 1), a >> 48, b, raw) : std::make_tuple(a, b, raw, uint64_t(0));
+  };
+  for (uint64_t pos = t.head.byteSize; pos + t.stride < t.end; pos += t.stride)
+    require(key(pos) <= key(pos + t.stride), "swift-value-order");
+}
+
+void swiftTableDocument(const Family &family, const SwiftTable &t, json::Stream &out) {
+  Span data = t.data;
+  const SwiftHead &head = t.head;
   out.beginObject();
-  out.key("address"), out.number(address);
+  out.key("address"), out.number(t.address);
   out.key("groups"), out.beginArray();
-  for (auto &[start, length] : groups) {
+  for (auto &[start, length] : t.groups) {
     out.beginArray();
     for (uint32_t i = 0; i < length; i++)
-      out.number(start + i * stride);
+      out.number(start + i * t.stride);
     out.end();
   }
   out.end();
@@ -436,14 +408,14 @@ void swiftTable(const Family &family, uint64_t address, const char *kind, json::
   out.key("sentinel"), out.number(head.sentinel);
   out.key("shift"), out.number(head.shift);
   out.end();
-  out.key("kind"), out.string(kind);
+  out.key("kind"), out.string(t.kind);
   out.key("pointer_keys"), out.beginArray();
-  if (pointer)
-    for (uint64_t pos = head.byteSize; pos < end; pos += stride) {
+  if (t.pointer)
+    for (uint64_t pos = head.byteSize; pos < t.end; pos += t.stride) {
       out.beginArray();
       out.number(pos);
       out.beginArray();
-      Span keys = family.read(address + data.u32(pos), data.u32(pos + 4) * 8ull);
+      Span keys = family.read(t.address + data.u32(pos), data.u32(pos + 4) * 8ull);
       for (uint32_t i = 0; i < data.u32(pos + 4); i++)
         out.number(keys.u64(8ull * i));
       out.end();
@@ -451,19 +423,58 @@ void swiftTable(const Family &family, uint64_t address, const char *kind, json::
     }
   out.end();
   out.key("rows"), out.beginArray();
-  for (uint64_t pos = head.byteSize; pos < end; pos += stride) {
+  for (uint64_t pos = head.byteSize; pos < t.end; pos += t.stride) {
     out.beginArray();
     out.number(pos);
-    if (pointer)
+    if (t.pointer)
       out.number(data.u32(pos)), out.number(data.u32(pos + 4)), out.number(data.u64(pos + 8));
     else
       out.number(data.u64(pos)), out.number(data.u64(pos + 8)), out.number(data.u64(pos + 16));
     out.end();
   }
   out.end();
-  out.key("sha256"), out.string(Sha256::hexOf(family.read(address, maximumEnd)));
+  out.key("sha256"), out.string(Sha256::hexOf(family.read(t.address, t.maximumEnd)));
   out.end();
 }
+
+} // namespace
+
+SwiftTable readSwiftTable(const Family &family, uint64_t address, const char *kind) {
+  SwiftTable t{};
+  t.kind = kind, t.address = address;
+  t.pointer = std::string_view(kind) == "pointer", t.foreign = std::string_view(kind) == "foreign";
+  t.stride = t.pointer ? 16 : 24;
+  t.head = swiftHead(family.read(address, 1056));
+  Span prefix = family.read(address, t.head.byteSize);
+  uint64_t offsetsAt = 1056ull + t.head.rounded + t.head.capacity;
+  std::vector<uint32_t> starts;
+  for (uint32_t b = 0; b < t.head.capacity; b++) {
+    uint32_t o = prefix.u32(offsetsAt + 4ull * b);
+    if (o != t.head.sentinel)
+      starts.push_back(o);
+  }
+  std::sort(starts.begin(), starts.end());
+  require(starts.size() == t.head.occupied && std::adjacent_find(starts.begin(), starts.end()) == starts.end(),
+          "swift-bucket-count-or-alias");
+  for (uint32_t o : starts)
+    require(o >= t.head.byteSize && (o - t.head.byteSize) % t.stride == 0, "swift-value-offset");
+  t.end = t.maximumEnd = swiftValuesEnd(family, t, starts);
+  uint64_t rows = (t.end - t.head.byteSize) / t.stride, visited = 0;
+  require(rows <= 1000000, "swift-value-count");
+  t.data = family.read(address, t.end);
+  std::vector<bool> seen(rows);
+  for (uint32_t start : starts) {
+    uint32_t length = swiftChain(family, t, start, seen);
+    t.groups.emplace_back(start, length);
+    visited += length;
+  }
+  require(visited == rows, "swift-value-array-has-holes");
+  if (!t.pointer)
+    swiftValueOrder(t);
+  return t;
+}
+
+namespace {
 
 void swiftBaseline(const Family &family, worker::Outputs &outputs) {
   Span main = family.main().bytes();
@@ -508,11 +519,11 @@ void swiftBaseline(const Family &family, worker::Outputs &outputs) {
   out.end();
   out.key("schema"), out.number(1);
   out.key("tables"), out.beginArray();
-  swiftTable(family, family.base + offsets[0], "type", out);
-  swiftTable(family, family.base + offsets[1], "metadata", out);
-  swiftTable(family, family.base + offsets[2], "foreign", out);
+  static const char *kinds[] = {"type", "metadata", "foreign"};
+  for (int i = 0; i < 3; i++)
+    swiftTableDocument(family, readSwiftTable(family, family.base + offsets[i], kinds[i]), out);
   for (uint64_t p : pointers)
-    swiftTable(family, family.base + p, "pointer", out);
+    swiftTableDocument(family, readSwiftTable(family, family.base + p, "pointer"), out);
   out.end();
   out.end();
   doc.close();
@@ -520,142 +531,190 @@ void swiftBaseline(const Family &family, worker::Outputs &outputs) {
 
 // ---- Prebuilt loader sets ---------------------------------------------------------------------------------------
 
-json::Value O(std::initializer_list<std::pair<const char *, json::Value>> rows) {
-  json::Object o;
-  for (auto &row : rows)
-    o.set(row.first, row.second);
-  return o;
-}
-
-json::Value bindTarget(uint64_t word, uint64_t cachedCount, uint64_t appCount) {
+BindTarget bindTarget(uint64_t word, uint64_t cachedCount, uint64_t appCount) {
   uint64_t kind = word >> 62;
   require(kind <= 2, "bind-target-kind");
+  BindTarget t{};
   if (kind == 1) {
-    uint64_t value = (word >> 8) & ((1ull << 54) - 1);
-    if (value & (1ull << 53))
-      value |= 0xc0000000000000ull;
-    value |= (word & 255) << 56;
-    return O({{"kind", "absolute"}, {"value", value}});
+    t.kind = BindTarget::Absolute;
+    t.value = (word >> 8) & ((1ull << 54) - 1);
+    if (t.value & (1ull << 53))
+      t.value |= 0xc0000000000000ull;
+    t.value |= (word & 255) << 56;
+    return t;
   }
   uint64_t ref = word & 65535;
-  bool app = ref & 0x8000;
-  uint64_t index = ref & 0x7fff;
-  require(index < (app ? appCount : cachedCount), "bind-loader-reference-outside-set");
-  if (kind == 2)
-    return O({{"kind", "function_variant"}, {"app", app}, {"index", index}, {"variant", (word >> 16) & 1023},
-              {"table_offset", (word >> 26) & ((1ull << 36) - 1)}});
-  uint64_t offset = (word >> 24) & ((1ull << 38) - 1);
-  if (offset & (1ull << 37))
-    offset |= 0x00ffffc000000000ull;
-  offset |= ((word >> 16) & 255) << 56;
-  return O({{"kind", "image_offset"}, {"app", app}, {"index", index}, {"offset", offset}});
+  t.app = ref & 0x8000;
+  t.index = ref & 0x7fff;
+  require(t.index < (t.app ? appCount : cachedCount), "bind-loader-reference-outside-set");
+  if (kind == 2) {
+    t.kind = BindTarget::FunctionVariant;
+    t.variant = (word >> 16) & 1023, t.value = (word >> 26) & ((1ull << 36) - 1);
+    return t;
+  }
+  t.kind = BindTarget::ImageOffset;
+  t.value = (word >> 24) & ((1ull << 38) - 1);
+  if (t.value & (1ull << 37))
+    t.value |= 0x00ffffc000000000ull;
+  t.value |= ((word >> 16) & 255) << 56;
+  return t;
 }
 
-json::Value readSet(Span data, uint64_t cachedCount, bool app) {
+// One loader of a set. LOADER is its bytes up to the next thing in the set.
+Loader readLoader(Span loader, uint32_t index, uint32_t offset, uint64_t cachedCount, uint32_t count, bool app) {
+  Span fixed = loader.sub(0, 448);
+  Loader l{};
+  l.index = index, l.offset = offset, l.flags = fixed.u16(4);
+  require(fixed.u32(0) == 0x6c347964 && (l.flags & 1) && ((l.flags & 2) != 0) != app &&
+              fixed.u16(6) == (index | (app ? 0x8000u : 0u)),
+          "loader-identity-or-reference");
+  uint16_t pathOffset = loader.u16(32), depsOffset = loader.u16(34), kindOffset = loader.u16(36), bits = loader.u16(44),
+           regionsOffset = loader.u16(46), depCount = loader.u16(48), bindOffset = loader.u16(50);
+  l.validationOffset = loader.u16(42);
+  uint32_t bindCount = loader.u32(52);
+  require(pathOffset >= 448, "loader-path-in-fixed-header");
+  uint64_t regionCount = bits >> 5; // eleven bits after five flags
+  const std::pair<uint64_t, uint64_t> arrays[] = {{depsOffset, depCount * 2ull},
+                                                  {kindOffset, kindOffset ? depCount : 0u},
+                                                  {l.validationOffset, l.validationOffset ? 56u : 0u},
+                                                  {regionsOffset, regionCount * 16},
+                                                  {bindOffset, bindCount * 8ull}};
+  for (auto &[start, extent] : arrays) {
+    require(!extent || start >= 448, "loader-array-in-fixed-header");
+    loader.sub(start, extent);
+  }
+  l.path = loader.cstring(pathOffset);
+  require(!l.path.empty() && l.path[0] == '/', "loader-path-not-absolute");
+  for (uint32_t i = 0; i < depCount; i++) {
+    uint16_t dep = loader.u16(depsOffset + 2ull * i);
+    require(dep == 0x7fff || (dep & 0x7fffu) < ((dep & 0x8000) ? count : cachedCount), "dependent-loader-reference");
+    l.dependencies.push_back(dep);
+    uint8_t attribute = kindOffset ? loader.u8(kindOffset + static_cast<uint64_t>(i)) : 0;
+    require(attribute <= 15, "dependency-attributes");
+    l.attributes.push_back(attribute);
+  }
+  for (uint64_t n = 0; n < regionCount; n++) {
+    Span region = loader.sub(regionsOffset + n * 16, 16);
+    uint64_t word = region.u64(0);
+    l.regions.push_back({word & ((1ull << 59) - 1), static_cast<uint32_t>((word >> 59) & 7), (word & (1ull << 62)) != 0,
+                         (word >> 63) != 0, region.u32(8), region.u32(12)});
+  }
+  for (uint32_t n = 0; n < bindCount; n++)
+    l.binds.push_back(bindTarget(loader.u64(bindOffset + 8ull * n), cachedCount, count));
+  uint32_t overrideOffset = loader.u32(92), overrideCount = loader.u32(96);
+  loader.sub(overrideOffset, overrideCount * 8ull);
+  for (uint32_t n = 0; n < overrideCount; n++)
+    l.overrides.push_back(bindTarget(loader.u64(overrideOffset + 8ull * n), cachedCount, count));
+  l.uuid = loader.sub(8, 16), l.sectionLocations = loader.sub(104, 344);
+  l.cpuSubtype = loader.u32(24), l.properties = bits & 31u;
+  l.exportsOffset = loader.u64(64), l.exportsSize = loader.u32(72), l.objcInfoOffset = loader.u32(56);
+  l.twinIndex = loader.u16(60);
+  if (l.validationOffset) {
+    Span info = loader.sub(l.validationOffset, 56);
+    require(info.u8(52) <= 1 && info.u8(53) <= 1, "file-validation-flags");
+    l.validation = LoaderValidation{info.u64(0), info.sub(32, 20), info.u8(52) != 0, info.u8(53) != 0};
+  }
+  return l;
+}
+
+json::Value bindDocument(const BindTarget &t) {
+  switch (t.kind) {
+  case BindTarget::Absolute:
+    return O({{"kind", "absolute"}, {"value", t.value}});
+  case BindTarget::FunctionVariant:
+    return O({{"kind", "function_variant"}, {"app", t.app}, {"index", t.index}, {"variant", t.variant}, {"table_offset", t.value}});
+  default:
+    return O({{"kind", "image_offset"}, {"app", t.app}, {"index", t.index}, {"offset", t.value}});
+  }
+}
+
+json::Value loaderDocument(const Loader &l) {
+  json::Array dependencies, attributes, regions, binds, overrides;
+  for (uint16_t dep : l.dependencies)
+    dependencies.push_back(static_cast<unsigned>(dep));
+  for (uint8_t attribute : l.attributes)
+    attributes.push_back(static_cast<unsigned>(attribute));
+  for (auto &r : l.regions)
+    regions.push_back(O({{"vm_offset", r.vmOffset}, {"protection", r.protection}, {"zero_fill", r.zeroFill},
+                         {"read_only_data", r.readOnlyData}, {"file_offset", r.fileOffset}, {"file_size", r.fileSize}}));
+  for (auto &b : l.binds)
+    binds.push_back(bindDocument(b));
+  for (auto &b : l.overrides)
+    overrides.push_back(bindDocument(b));
+  json::Value row = O({{"path", l.path}, {"index", l.index}, {"offset", l.offset}, {"flags", static_cast<unsigned>(l.flags)},
+                       {"uuid", hexBytes(l.uuid.data, 16)}, {"cpu_subtype", l.cpuSubtype}, {"properties", l.properties},
+                       {"dependencies", std::move(dependencies)}, {"dependency_attributes", std::move(attributes)},
+                       {"regions", std::move(regions)}, {"binds", std::move(binds)}, {"exports_offset", l.exportsOffset},
+                       {"exports_size", l.exportsSize}, {"objc_info_offset", l.objcInfoOffset},
+                       {"twin_index", static_cast<unsigned>(l.twinIndex)},
+                       {"file_validation_offset", static_cast<unsigned>(l.validationOffset)},
+                       {"override_bind_count", l.overrides.size()}, {"override_binds", std::move(overrides)},
+                       {"section_locations", hexBytes(l.sectionLocations.data, 344)}});
+  if (l.validation)
+    row.dict().set("validation", O({{"slice_offset", l.validation->sliceOffset}, {"cdhash", hexBytes(l.validation->cdhash.data, 20)},
+                                    {"check_inode_mtime", l.validation->checkInodeMtime},
+                                    {"check_cdhash", l.validation->checkCdhash}}));
+  return row;
+}
+
+json::Value setDocument(const LoaderSet &set) {
+  json::Array rows, missing;
+  for (auto &l : set.loaders)
+    rows.push_back(loaderDocument(l));
+  for (auto path : set.missingPaths)
+    missing.push_back(path);
+  return O({{"length", set.length}, {"version", hex(set.version)}, {"loaders", std::move(rows)},
+            {"objc_maps", json::Array{set.objcMaps[0], set.objcMaps[1], set.objcMaps[2]}},
+            {"swift_maps", json::Array{set.swiftMaps[0], set.swiftMaps[1], set.swiftMaps[2]}},
+            {"must_be_missing_count", set.missingPaths.size()}, {"must_be_missing_paths", std::move(missing)}});
+}
+
+} // namespace
+
+LoaderSet readLoaderSet(Span data, uint64_t cachedCount, bool app) {
   Span head = data.sub(0, 20);
-  uint32_t version = head.u32(4), length = head.u32(8), count = head.u32(12), array = head.u32(16);
-  require(head.u32(0) == 0x73703464 && version == LOADER_SET_VERSION && length == data.size, "loader-set-schema-or-length");
+  LoaderSet set{};
+  set.version = head.u32(4), set.length = head.u32(8);
+  uint32_t count = head.u32(12), array = head.u32(16);
+  require(head.u32(0) == 0x73703464 && set.version == LOADER_SET_VERSION && set.length == data.size, "loader-set-schema-or-length");
   require(count > 0 && count < 0x7fff && (app || count == cachedCount), "loader-set-count");
   require(array == 80, "loader-array-offset");
   Span offsets = data.sub(array, 4ull * count);
   for (uint32_t i = 0; i + 1 < count; i++)
     require(offsets.u32(4ull * i) < offsets.u32(4ull * i + 4), "loaders-overlap-or-unordered");
   require(offsets.u32(0) >= array + count * 4ull, "loaders-overlap-or-unordered");
+  // A loader ends where the next one or the next table of the set begins.
   static const unsigned metadata[] = {24, 28, 36, 40, 44, 48, 64, 68, 72};
   std::vector<uint32_t> marks;
   for (unsigned at : metadata) {
     uint32_t value = data.u32(at);
-    require(!value || (value >= 80 && value < length), "loader-set-metadata-offset");
+    require(!value || (value >= 80 && value < set.length), "loader-set-metadata-offset");
     marks.push_back(value);
   }
-  json::Array rows;
   for (uint32_t index = 0; index < count; index++) {
     uint32_t offset = offsets.u32(4ull * index);
-    uint64_t boundary = data.size;
-    if (index + 1 < count)
-      boundary = std::min<uint64_t>(boundary, offsets.u32(4ull * index + 4));
+    uint64_t boundary = index + 1 < count ? offsets.u32(4ull * index + 4) : data.size;
     for (uint32_t mark : marks)
       if (mark > offset)
         boundary = std::min<uint64_t>(boundary, mark);
-    Span loader = data.sub(offset, boundary - offset);
-    Span fixed = loader.sub(0, 448);
-    uint16_t flags = fixed.u16(4), ref = fixed.u16(6);
-    require(fixed.u32(0) == 0x6c347964 && (flags & 1) && ((flags & 2) != 0) != app && ref == (index | (app ? 0x8000u : 0u)),
-            "loader-identity-or-reference");
-    uint16_t pathOffset = loader.u16(32), depsOffset = loader.u16(34), kindOffset = loader.u16(36),
-             altOffset = loader.u16(40), validationOffset = loader.u16(42), bits = loader.u16(44),
-             regionsOffset = loader.u16(46), depCount = loader.u16(48), bindOffset = loader.u16(50);
-    (void)altOffset;
-    uint32_t bindCount = loader.u32(52);
-    require(pathOffset >= 448, "loader-path-in-fixed-header");
-    uint64_t regionCount = bits >> 5; // eleven bits after five flags
-    const std::pair<uint64_t, uint64_t> arrays[] = {{depsOffset, depCount * 2ull},
-                                                    {kindOffset, kindOffset ? depCount : 0u},
-                                                    {validationOffset, validationOffset ? 56u : 0u},
-                                                    {regionsOffset, regionCount * 16},
-                                                    {bindOffset, bindCount * 8ull}};
-    for (auto &[start, extent] : arrays) {
-      require(!extent || start >= 448, "loader-array-in-fixed-header");
-      loader.sub(start, extent);
-    }
-    std::string_view path = loader.cstring(pathOffset);
-    require(!path.empty() && path[0] == '/', "loader-path-not-absolute");
-    json::Array dependencies, attributes, regions, binds, overrides;
-    for (uint32_t i = 0; i < depCount; i++) {
-      uint16_t dep = loader.u16(depsOffset + 2ull * i);
-      require(dep == 0x7fff || (dep & 0x7fffu) < ((dep & 0x8000) ? count : cachedCount), "dependent-loader-reference");
-      dependencies.push_back(static_cast<unsigned>(dep));
-      unsigned attribute = kindOffset ? loader.u8(kindOffset + static_cast<uint64_t>(i)) : 0u;
-      require(attribute <= 15, "dependency-attributes");
-      attributes.push_back(attribute);
-    }
-    for (uint64_t n = 0; n < regionCount; n++) {
-      Span region = loader.sub(regionsOffset + n * 16, 16);
-      uint64_t word = region.u64(0);
-      regions.push_back(O({{"vm_offset", word & ((1ull << 59) - 1)}, {"protection", (word >> 59) & 7},
-                           {"zero_fill", (word & (1ull << 62)) != 0}, {"read_only_data", (word >> 63) != 0},
-                           {"file_offset", region.u32(8)}, {"file_size", region.u32(12)}}));
-    }
-    for (uint32_t n = 0; n < bindCount; n++)
-      binds.push_back(bindTarget(loader.u64(bindOffset + 8ull * n), cachedCount, count));
-    uint32_t overrideOffset = loader.u32(92), overrideCount = loader.u32(96);
-    loader.sub(overrideOffset, overrideCount * 8ull);
-    for (uint32_t n = 0; n < overrideCount; n++)
-      overrides.push_back(bindTarget(loader.u64(overrideOffset + 8ull * n), cachedCount, count));
-    json::Value row = O({{"path", path}, {"index", index}, {"offset", offset}, {"flags", static_cast<unsigned>(flags)},
-                         {"uuid", hexBytes(loader.at(8, 16), 16)}, {"cpu_subtype", loader.u32(24)},
-                         {"properties", bits & 31u}, {"dependencies", std::move(dependencies)},
-                         {"dependency_attributes", std::move(attributes)}, {"regions", std::move(regions)},
-                         {"binds", std::move(binds)}, {"exports_offset", loader.u64(64)},
-                         {"exports_size", loader.u32(72)}, {"objc_info_offset", loader.u32(56)},
-                         {"twin_index", static_cast<unsigned>(loader.u16(60))},
-                         {"file_validation_offset", static_cast<unsigned>(validationOffset)},
-                         {"override_bind_count", overrideCount}, {"override_binds", std::move(overrides)},
-                         {"section_locations", hexBytes(loader.at(104, 344), 344)}});
-    if (validationOffset) {
-      Span info = loader.sub(validationOffset, 56);
-      require(info.u8(52) <= 1 && info.u8(53) <= 1, "file-validation-flags");
-      row.dict().set("validation", O({{"slice_offset", info.u64(0)}, {"cdhash", hexBytes(info.at(32, 20), 20)},
-                                      {"check_inode_mtime", info.u8(52) != 0}, {"check_cdhash", info.u8(53) != 0}}));
-    }
-    rows.push_back(std::move(row));
+    set.loaders.push_back(readLoader(data.sub(offset, boundary - offset), index, offset, cachedCount, count, app));
   }
   uint32_t missingCount = data.u32(32), missingOffset = data.u32(36);
-  require(!missingCount || (missingOffset >= 80 && missingOffset < length), "missing-path-array-outside-set");
-  json::Array missing;
+  require(!missingCount || (missingOffset >= 80 && missingOffset < set.length), "missing-path-array-outside-set");
   uint64_t at = missingOffset;
   for (uint32_t i = 0; i < missingCount; i++) {
     uint64_t next = 0;
     std::string_view path = data.cstring(at, &next);
     require(!path.empty() && path[0] == '/', "missing-path-not-absolute");
-    missing.push_back(path);
+    set.missingPaths.push_back(path);
     at = next;
   }
-  return O({{"length", length}, {"version", hex(version)}, {"loaders", std::move(rows)},
-            {"objc_maps", json::Array{data.u32(40), data.u32(44), data.u32(48)}},
-            {"swift_maps", json::Array{data.u32(64), data.u32(68), data.u32(72)}},
-            {"must_be_missing_count", missingCount}, {"must_be_missing_paths", std::move(missing)}});
+  for (int i = 0; i < 3; i++)
+    set.objcMaps[i] = data.u32(40 + 4 * i), set.swiftMaps[i] = data.u32(64 + 4 * i);
+  return set;
 }
+
+namespace {
 
 void loaderBaselines(const Family &family, worker::Outputs &outputs, const std::string &named, unsigned threads) {
   Span main = family.main().bytes();
@@ -669,11 +728,11 @@ void loaderBaselines(const Family &family, worker::Outputs &outputs, const std::
   {
     json::Value decoded;
     if (decodable) {
-      decoded = readSet(cachedBytes, family.images.size(), false);
-      auto &loaders = decoded.at("loaders").list();
-      require(loaders.size() == family.images.size(), "cached-loader-identities-differ");
-      for (size_t i = 0; i < loaders.size(); i++)
-        require(loaders[i].at("path").str() == family.images[i].path, "cached-loader-identities-differ");
+      LoaderSet set = readLoaderSet(cachedBytes, family.images.size(), false);
+      require(set.loaders.size() == family.images.size(), "cached-loader-identities-differ");
+      for (size_t i = 0; i < set.loaders.size(); i++)
+        require(set.loaders[i].path == family.images[i].path, "cached-loader-identities-differ");
+      decoded = setDocument(set);
     }
     Document doc(outputs, "source-metadata/cached-loader-baseline.json");
     doc.json.value(O({{"schema", 1}, {"address", cachedAddress}, {"length", cachedLength}, {"version_hash", version},
@@ -707,7 +766,7 @@ void loaderBaselines(const Family &family, worker::Outputs &outputs, const std::
     Span raw = family.read(pool + relative, length);
     json::Value decoded;
     if (decodable)
-      decoded = readSet(raw, family.images.size(), true);
+      decoded = setDocument(readLoaderSet(raw, family.images.size(), true));
     char name[64];
     snprintf(name, sizeof name, "source-metadata/program-baselines/%04zu.json", number);
     std::string text = json::dump(O({{"schema", 1}, {"address", pool + relative}, {"sha256", Sha256::hexOf(raw)},
