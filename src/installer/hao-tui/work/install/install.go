@@ -209,6 +209,11 @@ func Run(ctx context.Context, o Options) error {
 		}
 	}
 
+	// An image server's image needs no hao files here: in a Recovery the app may be all there is.
+	if IsServerImage(o.FromBundle) && !isHaoTree(o.Top) {
+		return InstallFromServer(ctx, o, o.FromBundle, nil, slices.Clone(o.Sources))
+	}
+
 	// 3. Resolve Mac profile, proof gate (exit 5), assembly, and recipes.
 	res, err := Resolve(ctx, o.host(), ResolveOptions{
 		Top:      o.Top,
@@ -236,6 +241,9 @@ func Run(ctx context.Context, o Options) error {
 	}
 
 	// 4. Dispatch --from-bundle.
+	if IsServerImage(o.FromBundle) {
+		return InstallFromServer(ctx, o, o.FromBundle, res.Profile, sources)
+	}
 	if o.FromBundle != "" {
 		bundleAbs, err := resolvePath(o.FromBundle)
 		if err != nil {
@@ -727,4 +735,10 @@ func freeSpaceBytes(dir string) int64 {
 		return 0
 	}
 	return int64(st.Bavail) * int64(st.Bsize)
+}
+
+// isHaoTree reports hao's files at TOP: what Resolve reads.
+func isHaoTree(top string) bool {
+	return top != "" && isRegularFile(filepath.Join(top, "tools", "hao", "data", "names.json")) &&
+		isRegularFile(filepath.Join(top, "pipeline", "order.txt"))
 }
