@@ -548,6 +548,17 @@ func (c *counter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// ReadFrom keeps the response writer's own ReadFrom, which hands a file to the kernel (sendfile) instead of copying it
+// through this program, as netboot-server.py does.
+func (c *counter) ReadFrom(r io.Reader) (int64, error) {
+	if rf, ok := c.ResponseWriter.(io.ReaderFrom); ok {
+		n, err := rf.ReadFrom(r)
+		c.n.Add(n)
+		return n, err
+	}
+	return io.Copy(struct{ io.Writer }{c}, r)
+}
+
 // answerSearch answers "HAOFIND1 MODEL NONCE" with "HAOHERE1 NONCE URL NAME", from the address the target reaches this
 // Mac on, when an offered image fits the model.
 func (s *Server) answerSearch(ctx context.Context, pc net.PacketConn) {
