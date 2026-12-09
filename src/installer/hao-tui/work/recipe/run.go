@@ -12,7 +12,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Config is what the overlays of a set are made from.
@@ -96,10 +96,10 @@ func Make(ctx context.Context, rep *work.Report, c Config) (res *Result, err err
 	if err != nil {
 		return nil, err
 	}
-	platform := pyjson.Object{}
+	platform := pyjson.New()
 	if target.Has("platform_data") {
 		var ok bool
-		if platform, ok = get(target, "platform_data").(pyjson.Object); !ok {
+		if platform, ok = get(target, "platform_data").(*pyjson.Object); !ok {
 			return nil, errors.New("platform data must be a JSON object")
 		}
 	}

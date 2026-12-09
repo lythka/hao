@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
@@ -103,17 +104,16 @@ func (m *maker) steps() error {
 	if err != nil {
 		return err
 	}
-	target, ok := value.(pyjson.Object)
+	target, ok := value.(*pyjson.Object)
 	if !ok {
 		return errors.New("target is not an object")
 	}
-	profile, _ := target.Get("oclp_hardware_profile")
-	if err := writeObject(m.at("profile.json"), profile, 1); err != nil {
+	if err := writeObject(m.at("profile.json"), target.Get("oclp_hardware_profile"), 1); err != nil {
 		return err
 	}
-	platform, has := target.Get("platform_data")
-	if !has {
-		platform = pyjson.Object{}
+	platform := target.Get("platform_data")
+	if !target.Has("platform_data") {
+		platform = pyjson.New()
 	}
 	if err := writeObject(m.at("target-data.json"), platform, 2); err != nil {
 		return err
@@ -121,7 +121,7 @@ func (m *maker) steps() error {
 	return m.declared()
 }
 func (m *maker) declared() error {
-	out := pyjson.Object{}
+	out := pyjson.New()
 	for _, s := range m.plan.Steps {
 		var p struct {
 			Pack  *string
@@ -134,7 +134,7 @@ func (m *maker) declared() error {
 			return err
 		}
 		files := []string{}
-		seed := pyjson.Object{}
+		seed := pyjson.New()
 		for _, f := range p.Files {
 			if f.Path != "" && f.Layer == "" {
 				files = append(files, f.Path)
@@ -152,7 +152,7 @@ func (m *maker) declared() error {
 		if p.Pack != nil {
 			pack = *p.Pack
 		}
-		value := pyjson.Object{}
+		value := pyjson.New()
 		value.Set("pack", pack)
 		value.Set("files", slices.Compact(files))
 		value.Set("seed", seed)

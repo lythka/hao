@@ -13,10 +13,10 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 const manifestName = "manifest.json"
@@ -185,11 +185,7 @@ func (d *Drive) verify(ctx context.Context, rep *work.Report) error {
 	if err := d.Check(ctx); err != nil {
 		return err
 	}
-	b, err := pyJSON(m)
-	if err != nil {
-		return err
-	}
-	if err := v.writeNew(ctx, manifestName, b); err != nil {
+	if err := v.writeNew(ctx, manifestName, append(pyjson.Dumps(m, 1, true), '\n')); err != nil {
 		return err
 	}
 	rep.Note(fmt.Sprintf("%d files, each read back", files+len(m.Files)))
@@ -387,29 +383,4 @@ func readManifest(root *os.Root) (*Manifest, error) {
 		return nil, errors.New("not a format-1 manifest")
 	}
 	return &m, nil
-}
-
-// pyJSON is Python's json.dumps(V, indent=1, sort_keys=True) and a line end, byte for byte, so it does not matter which
-// of the two wrote a drive. A struct's fields are in the order of their names.
-func pyJSON(v any) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", " ")
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	var out bytes.Buffer
-	for _, r := range b.String() {
-		switch {
-		case r < 0x7f:
-			out.WriteByte(byte(r))
-		case r > 0xffff:
-			hi, lo := utf16.EncodeRune(r)
-			fmt.Fprintf(&out, `\u%04x\u%04x`, hi, lo)
-		default:
-			fmt.Fprintf(&out, `\u%04x`, r)
-		}
-	}
-	return out.Bytes(), nil
 }

@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The Go form of cc_guards.py's make: the program the image installs, from Apple's original and the file hao-runtime
@@ -409,19 +409,15 @@ type Facts struct {
 
 // JSON is the record as the Python writes it.
 func (f *Facts) JSON() []byte {
-	guards := pyjson.Object{}
+	guards := pyjson.New()
 	for _, g := range f.Guards {
-		guards = append(guards, pyjson.Member{Key: g.Name, Value: fmt.Sprintf("%#x", g.At)})
+		guards.Set(g.Name, fmt.Sprintf("%#x", g.At))
 	}
-	b, err := pyjson.Dumps(pyjson.Object{{Key: "path", Value: Path}, {Key: "original_sha256", Value: originalSHA256}, {Key: "installed_sha256", Value: f.InstalledSHA256},
-		{Key: "sha256", Value: f.SHA256}, {Key: "uuid", Value: guardUUID},
-		{Key: "arm64e", Value: pyjson.Object{{Key: "apple_cdhash", Value: f.AppleCDHash}, {Key: "cdhash", Value: f.CDHash}}},
-		{Key: "stub", Value: pyjson.Object{{Key: "installed_cdhash", Value: f.InstalledStub}, {Key: "cdhash", Value: f.StubCDHash}, {Key: "uuid", Value: f.StubUUID}}},
-		{Key: "guards", Value: guards}}, false)
-	if err != nil {
-		panic(err) // only strings and objects are given
-	}
-	return b
+	return append(pyjson.Dumps(pyjson.New().Set("path", Path).Set("original_sha256", originalSHA256).Set("installed_sha256", f.InstalledSHA256).
+		Set("sha256", f.SHA256).Set("uuid", guardUUID).
+		Set("arm64e", pyjson.New().Set("apple_cdhash", f.AppleCDHash).Set("cdhash", f.CDHash)).
+		Set("stub", pyjson.New().Set("installed_cdhash", f.InstalledStub).Set("cdhash", f.StubCDHash).Set("uuid", f.StubUUID)).
+		Set("guards", guards), 1, false), '\n')
 }
 
 // Lines is what the Python prints about the record.

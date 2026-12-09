@@ -12,6 +12,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // A recipe at its turn, in set order. Its files are installed by this program (work/overlay). Its target step is done
@@ -231,7 +232,7 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 		if err != nil {
 			return err
 		}
-		a.cmd.say("cryptex holes filled " + string(dumps(filled, -1, false)))
+		a.cmd.say("cryptex holes filled " + string(pyjson.Dumps(filled, -1, false)))
 	}
 	if declared, err := os.ReadFile(a.config.Declared); a.config.Declared != "" && err == nil {
 		system, err := a.root(ctx, "system")
@@ -245,7 +246,7 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 		if a.manifests, err = writeManifests(declared, system, data, rep.Add); err != nil {
 			return err
 		}
-		a.cmd.say(fmt.Sprintf("manifests for %d recipes in %s", len(a.manifests.keys), manifestsDir))
+		a.cmd.say(fmt.Sprintf("manifests for %d recipes in %s", a.manifests.Len(), manifestsDir))
 	}
 	return a.cmd.run(ctx, "sync")
 }

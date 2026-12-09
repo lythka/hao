@@ -15,7 +15,7 @@ import (
 	"syscall"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Every recipe that edits a native program re-signs it ad hoc, which loses the program's Apple signature, so a
@@ -795,23 +795,19 @@ func install(ctx context.Context, rep *work.Report, sys *os.Root, sources []*os.
 	return got, recordJSON(got, sources, sha256hex(back)), nil
 }
 
-func (r *Row) object() pyjson.Object {
-	o := pyjson.Object{{Key: "path", Value: r.Path}, {Key: "observed", Value: r.Observed}, {Key: "reference", Value: r.Reference}}
+func (r *Row) object() *pyjson.Object {
+	o := pyjson.New().Set("path", r.Path).Set("observed", r.Observed).Set("reference", r.Reference)
 	if r.Arch != "" {
-		bundle := []any{}
-		for _, f := range r.Bundle {
-			bundle = append(bundle, f)
-		}
-		return append(o, pyjson.Object{{Key: "arch", Value: r.Arch}, {Key: "source", Value: r.Source}, {Key: "root", Value: r.Root}, {Key: "bundle", Value: bundle},
-			{Key: "identifier", Value: r.Identifier}, {Key: "same", Value: r.Same}}...)
+		return o.Set("arch", r.Arch).Set("source", r.Source).Set("root", r.Root).Set("bundle", r.Bundle).
+			Set("identifier", r.Identifier).Set("same", r.Same)
 	}
-	return append(o, pyjson.Object{{Key: "source", Value: r.Source}, {Key: "identifier", Value: r.Identifier}, {Key: "same", Value: r.Same}}...)
+	return o.Set("source", r.Source).Set("identifier", r.Identifier).Set("same", r.Same)
 }
 
-func (n *Notes) object() pyjson.Object {
-	o := pyjson.Object{}
+func (n *Notes) object() *pyjson.Object {
+	o := pyjson.New()
 	for _, p := range n.Paths {
-		o = append(o, pyjson.Member{Key: p, Value: n.why[p]})
+		o.Set(p, n.why[p])
 	}
 	return o
 }
@@ -824,17 +820,9 @@ func (f *Found) rows() []any {
 	return rows
 }
 
-func dumps(v any) []byte {
-	b, err := pyjson.Encode(v, pyjson.Style{Indent: 2})
-	if err != nil {
-		panic(err) // only strings, lists and objects are given
-	}
-	return append(b, '\n')
-}
-
 // JSON is what the Python's scan prints: the rows, what was skipped and what is refused.
 func (f *Found) JSON() []byte {
-	return dumps(pyjson.Object{{Key: "rows", Value: f.rows()}, {Key: "skipped", Value: f.Skipped.object()}, {Key: "refused", Value: f.Refused.object()}})
+	return append(pyjson.Dumps(pyjson.New().Set("rows", f.rows()).Set("skipped", f.Skipped.object()).Set("refused", f.Refused.object()), 2, false), '\n')
 }
 
 // recordJSON writes the record as Python's json.dumps(record, indent=2) does.
@@ -843,8 +831,8 @@ func recordJSON(got *Found, sources []*os.Root, listSum string) []byte {
 	for _, s := range sources {
 		names = append(names, s.Name())
 	}
-	return dumps(pyjson.Object{{Key: "list", Value: List}, {Key: "rows", Value: got.rows()}, {Key: "skipped", Value: got.Skipped.object()},
-		{Key: "sources", Value: names}, {Key: "list_sha256", Value: listSum}})
+	return append(pyjson.Dumps(pyjson.New().Set("list", List).Set("rows", got.rows()).Set("skipped", got.Skipped.object()).
+		Set("sources", names).Set("list_sha256", listSum), 2, false), '\n')
 }
 
 // Install copies the Apple-signed original of every program the image re-signed ad hoc under usr/lib/hao/originals of

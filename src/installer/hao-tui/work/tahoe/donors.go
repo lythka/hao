@@ -2,7 +2,6 @@ package tahoe
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The donor folders: what is taken from Tahoe for one purpose, as files under payload/ROLE and a manifest with everything
@@ -232,11 +232,8 @@ func (m *maker) putTogether(ctx context.Context) error {
 		return wrong(err)
 	}
 	for _, d := range donors { // who made it: outside the row's checksum
-		b, err := pyJSON(map[string]any{"unit": "src/installer/hao-tui/work/tahoe", "revision": 1, "operation": d.operation, "commit": m.Commit, "origin": from})
-		if err == nil {
-			err = os.WriteFile(filepath.Join(d.dir, "build.json"), b, 0o644)
-		}
-		if err != nil {
+		b := append(pyjson.Dumps(map[string]any{"unit": "src/installer/hao-tui/work/tahoe", "revision": 1, "operation": d.operation, "commit": m.Commit, "origin": from}, 2, true), '\n')
+		if err := os.WriteFile(filepath.Join(d.dir, "build.json"), b, 0o644); err != nil {
 			return err
 		}
 	}
@@ -442,18 +439,7 @@ func (m *maker) addCut(d *donor) error {
 		c.report.Cache.Directory = "cache" // by its part in the row, not its place on this Mac
 		report[c.Path] = map[string]any{"cache": "cache", "family": c.Family, "main_sha256": c.main, "extraction": c.report, "verification": c.checked}
 	}
-	// the report's keys in order, as the manifest's: Go sorts a map's keys, not a record's fields
-	b, err := json.Marshal(report)
-	if err != nil {
-		return err
-	}
-	var sorted any
-	if err := json.Unmarshal(b, &sorted); err != nil {
-		return err
-	}
-	if b, err = pyJSON(sorted); err != nil {
-		return err
-	}
+	b := append(pyjson.Dumps(report, 2, true), '\n')
 	f := filepath.Join(d.dir, "cache-images.json")
 	return errors.Join(os.WriteFile(f, b, 0o644), os.Chmod(f, 0o644))
 }
@@ -480,10 +466,7 @@ func (m *maker) write(d *donor, from origin) error {
 			t.Bytes += r.Size
 		}
 	}
-	b, err := pyJSON(out)
-	if err != nil {
-		return err
-	}
+	b := append(pyjson.Dumps(out, 2, true), '\n')
 	f := filepath.Join(d.dir, "manifest.json")
 	return errors.Join(os.WriteFile(f, b, 0o644), os.Chmod(f, 0o644))
 }

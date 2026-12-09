@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // tools is how a Target asks and changes macOS: through the assembler, so every command is recorded.
@@ -48,7 +49,7 @@ type Target interface {
 	release(ctx context.Context, t tools) error
 	summary() (key, value string)
 	// record is build.json's "target"; nil for an image, whose record has none.
-	record() *object
+	record() *pyjson.Object
 }
 
 // partition makes one GPT: s1 the ESP diskutil adds, s2 the APFS container with its first volume.
@@ -88,11 +89,11 @@ type imageTarget struct {
 
 var wholeDevice = regexp.MustCompile(`^/dev/disk[0-9]+$`)
 
-func (i *imageTarget) Kind() string     { return "image" }
-func (i *imageTarget) whole() string    { return i.dev }
-func (i *imageTarget) binding() string  { return i.image }
-func (i *imageTarget) attached() string { return i.dev }
-func (i *imageTarget) record() *object  { return nil }
+func (i *imageTarget) Kind() string           { return "image" }
+func (i *imageTarget) whole() string          { return i.dev }
+func (i *imageTarget) binding() string        { return i.image }
+func (i *imageTarget) attached() string       { return i.dev }
+func (i *imageTarget) record() *pyjson.Object { return nil }
 
 func (i *imageTarget) summary() (string, string) { return "image", i.image }
 
@@ -170,9 +171,9 @@ func (d *diskTarget) release(context.Context, tools) error { return nil }
 
 func (d *diskTarget) summary() (string, string) { return "disk", "/dev/" + d.name }
 
-func (d *diskTarget) record() *object {
-	return newObject().set("kind", "disk").set("disk", "/dev/"+d.name).set("policy", string(d.policy)).
-		set("minimum_bytes", d.minimum).set("accepted", d.accepted != "")
+func (d *diskTarget) record() *pyjson.Object {
+	return pyjson.New().Set("kind", "disk").Set("disk", "/dev/"+d.name).Set("policy", string(d.policy)).
+		Set("minimum_bytes", d.minimum).Set("accepted", d.accepted != "")
 }
 
 // refusal is the first reason this disk may not be erased, or "". The rules and their order are engine.Refusal's (whole

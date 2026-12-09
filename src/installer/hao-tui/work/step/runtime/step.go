@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Embedded says what Embed did.
@@ -149,8 +149,8 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 			errs = append(errs, name+" (required, not embedded)")
 		}
 	}
-	stubSum, ok := manifest.Get("stub_sha256")
-	if !ok {
+	stubSum := manifest.Get("stub_sha256")
+	if !manifest.Has("stub_sha256") {
 		return refused(unsafef("embed/manifest.json: malformed (no stub_sha256)"))
 	}
 	bundleBound := 0
@@ -166,22 +166,19 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 		}
 		return a
 	}
-	record := pyjson.Object{{Key: "installed_files", Value: installed}, {Key: "embedded", Value: len(emb.done)},
-		{Key: "already_embedded", Value: len(emb.already)}, {Key: "required", Value: required},
-		{Key: "kept_native", Value: list(emb.native)}, {Key: "restubbed", Value: list(emb.restubbed)},
-		{Key: "kept_stubs", Value: list(emb.keptStubs)}, {Key: "legacy_stubs", Value: list(legacyPaths)},
-		{Key: "bundle_bound", Value: bundleBound}, {Key: "missing", Value: list(emb.missing)},
-		{Key: "replaced", Value: list(replaced)}, {Key: "aot_dirs", Value: list(dirs)}, {Key: "aot_caches", Value: caches},
-		{Key: "errors", Value: list(errs)}, {Key: "stub_sha256", Value: stubSum}, {Key: "payload", Value: payloadIdentity(payload)}}
-	text, err := pyjson.Dumps(record, false)
-	if err != nil {
-		return out, err
-	}
+	record := pyjson.New().Set("installed_files", installed).Set("embedded", len(emb.done)).
+		Set("already_embedded", len(emb.already)).Set("required", required).
+		Set("kept_native", list(emb.native)).Set("restubbed", list(emb.restubbed)).
+		Set("kept_stubs", list(emb.keptStubs)).Set("legacy_stubs", list(legacyPaths)).
+		Set("bundle_bound", bundleBound).Set("missing", list(emb.missing)).
+		Set("replaced", list(replaced)).Set("aot_dirs", list(dirs)).Set("aot_caches", caches).
+		Set("errors", list(errs)).Set("stub_sha256", stubSum).Set("payload", payloadIdentity(payload))
+	text := append(pyjson.Dumps(record, 1, false), '\n')
 	if err := writeRecord(system, recordPath, text); err != nil {
 		return refused(err)
 	}
 	out.Record, out.Errors = text, errs
-	nCaches, _ := caches.Get("caches")
+	nCaches := caches.Get("caches")
 	out.Line = fmt.Sprintf("hao: %d runtime files from the overlays; embedded %d executables; %d bind their bundle's Info.plist; "+
 		"kept %d native; %d restubbed; %d kept hao stubs of another build; %d unbound hao stubs; %d missing; "+
 		"replaced %s; AOT dirs %s; AOT caches %v; %d errors", installed, len(emb.done), bundleBound, len(emb.native),

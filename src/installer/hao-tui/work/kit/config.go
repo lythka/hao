@@ -1,13 +1,12 @@
 package kit
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 func (m *maker) configuration() error {
@@ -19,8 +18,8 @@ func (m *maker) configuration() error {
 	if err := read(m.at("copy-inventory.json"), &inventory); err != nil {
 		return err
 	}
-	obj := func(fields ...any) pyjson.Object {
-		out := pyjson.Object{}
+	obj := func(fields ...any) *pyjson.Object {
+		out := pyjson.New()
 		for i := 0; i < len(fields); i += 2 {
 			out.Set(fields[i].(string), fields[i+1])
 		}
@@ -46,7 +45,7 @@ func (m *maker) configuration() error {
 		hardware = obj("tool", local+"/source/hardware/apply", "artifact", kit+"/assembly-inputs/hardware")
 	}
 	// This is also the order in which the assembler installs the donors.
-	donors := pyjson.Object{}
+	donors := pyjson.New()
 	for _, role := range []string{"native", "extensions", "boot", "driverkit", "recovery"} {
 		donors.Set(role, kit+"/assembly-inputs/"+role)
 	}
@@ -94,9 +93,5 @@ func (m *maker) configuration() error {
 }
 
 func writeObject(path string, value any, indent int) error {
-	b, err := pyjson.Encode(value, pyjson.Style{Indent: indent})
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, append(bytes.TrimSuffix(b, []byte{'\n'}), '\n'), 0644)
+	return os.WriteFile(path, append(pyjson.Dumps(value, indent, false), '\n'), 0644)
 }

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // firstLayers is a build whose layers after group-volumes do nothing.
@@ -114,11 +115,11 @@ func TestLayoutSystemAndGroupInAWorldOfFolders(t *testing.T) {
 		at += i + 1
 	}
 	record := readRecord(t, b.Config)
-	if got := string(dumps(record.get("volumes"), -1, false)); got != `{"system": "disk71s2", "data": "disk71s3", "preboot": "disk71s4", "recovery": "disk71s5", "vm": "disk71s6", "esp": "/dev/disk70s1"}` {
+	if got := string(pyjson.Dumps(record.Get("volumes"), -1, false)); got != `{"system": "disk71s2", "data": "disk71s3", "preboot": "disk71s4", "recovery": "disk71s5", "vm": "disk71s6", "esp": "/dev/disk70s1"}` {
 		t.Errorf("volumes: %s", got)
 	}
-	if record.str("group_uuid") != "DATA-UUID" || record.str("status") != "assembled" {
-		t.Errorf("group %q status %q", record.str("group_uuid"), record.str("status"))
+	if record.Str("group_uuid") != "DATA-UUID" || record.Str("status") != "assembled" {
+		t.Errorf("group %q status %q", record.Str("group_uuid"), record.Str("status"))
 	}
 }
 
@@ -187,7 +188,7 @@ func TestGroupingIsCheckedBeforeAndAfter(t *testing.T) {
 			if index(calls, "diskutil apfs addVolume disk71 APFS Preboot") >= 0 {
 				t.Fatal("Preboot was made after a refused grouping")
 			}
-			if calls[len(calls)-1] != "hdiutil detach /dev/disk70" || readRecord(t, b.Config).str("status") != "failed" {
+			if calls[len(calls)-1] != "hdiutil detach /dev/disk70" || readRecord(t, b.Config).Str("status") != "failed" {
 				t.Fatalf("the end: %v", calls[len(calls)-3:])
 			}
 		})

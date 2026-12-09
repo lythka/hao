@@ -1,7 +1,7 @@
 package overlay
 
 import (
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Record is what one recipe's turn did: golden-overlays.py's --record file.
@@ -43,18 +43,14 @@ func (r *Record) JSON() []byte {
 		if f.Before != nil {
 			before = *f.Before
 		}
-		files = append(files, pyjson.Object{{Key: "path", Value: f.Path}, {Key: "volume", Value: f.Volume}, {Key: "before", Value: before},
-			{Key: "after", Value: f.After}, {Key: "not_set", Value: list(f.NotSet)}})
+		files = append(files, pyjson.New().Set("path", f.Path).Set("volume", f.Volume).Set("before", before).
+			Set("after", f.After).Set("not_set", list(f.NotSet)))
 	}
 	links := []any{}
 	for _, l := range r.Links {
-		links = append(links, pyjson.Object{{Key: "path", Value: l.Path}, {Key: "volume", Value: l.Volume}, {Key: "target", Value: l.Target},
-			{Key: "not_set", Value: list(l.NotSet)}})
+		links = append(links, pyjson.New().Set("path", l.Path).Set("volume", l.Volume).Set("target", l.Target).
+			Set("not_set", list(l.NotSet)))
 	}
-	out, err := pyjson.Dumps(pyjson.Object{{Key: "recipe", Value: r.Recipe}, {Key: "files", Value: files}, {Key: "warnings", Value: []any{}},
-		{Key: "folders", Value: list(r.Folders)}, {Key: "links", Value: links}}, false)
-	if err != nil {
-		panic("a fault in hao: " + err.Error())
-	}
-	return out
+	return append(pyjson.Dumps(pyjson.New().Set("recipe", r.Recipe).Set("files", files).Set("warnings", []any{}).
+		Set("folders", list(r.Folders)).Set("links", links), 1, false), '\n')
 }

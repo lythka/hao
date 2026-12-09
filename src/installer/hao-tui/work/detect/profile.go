@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Match is a device a rule knows, with the OCLP patch sets the rule gives it.
@@ -186,7 +186,7 @@ func Named(model string) *Profile {
 }
 
 // JSON is the profile as `hao detect` writes it, key by key.
-func (p *Profile) JSON() pyjson.Object {
+func (p *Profile) JSON() *pyjson.Object {
 	devices := func(l []Device) []any {
 		out := []any{}
 		for _, d := range l {
@@ -198,9 +198,9 @@ func (p *Profile) JSON() pyjson.Object {
 	for _, m := range p.Matched {
 		matched = append(matched, obj("device", m.Device, "role", orNull(m.Role), "family", m.Family, "patchsets", anys(m.Patchsets)))
 	}
-	proven := pyjson.Object{}
+	proven := pyjson.New()
 	for _, n := range p.Packs {
-		proven = append(proven, pyjson.Member{Key: n, Value: p.Proven[n]})
+		proven.Set(n, p.Proven[n])
 	}
 	unknown := []any{}
 	for _, u := range p.Unknown {
@@ -226,8 +226,7 @@ func (p *Profile) JSON() pyjson.Object {
 
 // File is the profile's file: `hao detect --out`.
 func (p *Profile) File() []byte {
-	data, _ := pyjson.Dumps(p.JSON(), false)
-	return data
+	return append(pyjson.Dumps(p.JSON(), 1, false), '\n')
 }
 
 // recordedFile is where a composed target's or a reviewed one's OCLP profile is.

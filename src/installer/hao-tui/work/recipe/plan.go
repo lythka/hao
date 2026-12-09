@@ -17,7 +17,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Tree is a hao tree as the recipes see it. Its files are read once.
@@ -25,7 +25,7 @@ type Tree struct {
 	Top     string // the tree: pipeline/, packs/, src/host-tools/
 	Patches string // the recipes' folder, Top/patches
 
-	recipes map[string]pyjson.Object
+	recipes map[string]*pyjson.Object
 	packs   []Pack
 	rows    *place.Tree
 }
@@ -52,7 +52,7 @@ func (t *Tree) rel(path string) string {
 }
 
 // Recipe is patches/NAME/patch.json.
-func (t *Tree) Recipe(name string) (pyjson.Object, error) {
+func (t *Tree) Recipe(name string) (*pyjson.Object, error) {
 	if p, ok := t.recipes[name]; ok {
 		return p, nil
 	}
@@ -61,7 +61,7 @@ func (t *Tree) Recipe(name string) (pyjson.Object, error) {
 		return nil, err
 	}
 	if t.recipes == nil {
-		t.recipes = map[string]pyjson.Object{}
+		t.recipes = map[string]*pyjson.Object{}
 	}
 	t.recipes[name] = p
 	return p, nil
@@ -116,7 +116,7 @@ func isDir(p string) bool {
 // Pack is packs/NAME.json with the recipes that name it, in build order.
 type Pack struct {
 	Name    string
-	Def     pyjson.Object
+	Def     *pyjson.Object
 	Recipes []string
 }
 
@@ -340,7 +340,7 @@ func (t *Tree) Generate(profile string) ([]string, error) {
 }
 
 // targetFile is the target file of SPEC (an assembly or a profile read from BASE): its "target_file", else the tree's.
-func (t *Tree) targetFile(spec pyjson.Object, base string) string {
+func (t *Tree) targetFile(spec *pyjson.Object, base string) string {
 	if f := str(get(spec, "target_file")); f != "" {
 		return filepath.Clean(filepath.Join(base, f))
 	}
@@ -354,7 +354,7 @@ type targetInfo struct {
 	firmware any
 }
 
-func targetFacts(target pyjson.Object) targetInfo {
+func targetFacts(target *pyjson.Object) targetInfo {
 	f := get(target, "facts")
 	cpu := get(f, "cpu")
 	if has(target, "oclp_hardware_profile") {
@@ -420,8 +420,8 @@ func applies(rule, model any, build string) (bool, error) {
 	if s, ok := rule.(string); ok && s == "any" {
 		return true, nil
 	}
-	o, ok := rule.(pyjson.Object)
-	bad := !ok || len(o) == 0
+	o, ok := rule.(*pyjson.Object)
+	bad := !ok || o.Len() == 0
 	for _, k := range o.Keys() {
 		bad = bad || k != "models" && k != "builds"
 	}
@@ -493,8 +493,7 @@ func (p *Plan) Record(skip []string) []byte {
 	for n, s := range p.Skipped {
 		skipped[n] = map[string]any{"group": s.Group, "reason": s.Reason}
 	}
-	b, _ := pyjson.Dumps(map[string]any{"ran": ran, "skipped": skipped, "skip_optional": append([]string{}, skip...)}, true)
-	return b
+	return append(pyjson.Dumps(map[string]any{"ran": ran, "skipped": skipped, "skip_optional": append([]string{}, skip...)}, 1, true), '\n')
 }
 
 // PlanOptions are what decides more than the set, the target and the builds do.

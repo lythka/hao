@@ -83,7 +83,7 @@ func TestRenderRefusals(t *testing.T) {
 	}
 	c, err := fixtureKit(t).Render(Rendering{Local: "/l", Disk: "disk9", ConfirmDisk: "disk9"})
 	must(t, err)
-	if c.DiskPolicy != "internal" || c.Image != "" || c.Identity != nil || c.raw.has("image") {
+	if c.DiskPolicy != "internal" || c.Image != "" || c.Identity != nil || c.raw.Has("image") {
 		t.Fatalf("a disk configuration: %s", c.JSON())
 	}
 }
@@ -163,19 +163,5 @@ func TestPythonDir(t *testing.T) {
 	}
 	if _, err := PythonDir("ppc"); err == nil {
 		t.Fatal("a kit Python for ppc")
-	}
-}
-
-func TestDumpsIsPythons(t *testing.T) {
-	// json.dumps({'b': [1, 2.5, True, None, 'é\n"\\\x7f😀'], 'a': {}, 'c': []}, sort_keys=True) and with indent=1
-	v, err := decodeJSON([]byte(`{"b": [1, 2.5, true, null, "é\n\"\\\u007f😀"], "a": {}, "c": []}`))
-	must(t, err)
-	want := `{"a": {}, "b": [1, 2.5, true, null, "\u00e9\n\"\\` + "\x7f" + `\ud83d\ude00"], "c": []}`
-	if got := string(dumps(v, -1, true)); got != want {
-		t.Errorf("got  %s\nwant %s", got, want)
-	}
-	want = "{\n \"b\": [\n  1,\n  2.5,\n  true,\n  null,\n  \"\\u00e9\\n\\\"\\\\\x7f\\ud83d\\ude00\"\n ],\n \"a\": {},\n \"c\": []\n}"
-	if got := string(dumps(v, 1, false)); got != want {
-		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The stub maker of hao-embed, as hao-runtime-on-mac uses it: `--stubs OUT --root ROOT --skeletons DIR --list LIST`.
@@ -509,8 +509,8 @@ func fillSkeleton(dir string, sections map[sectionKey]section, key string) ([]by
 		return nil, err
 	}
 	bad := fmt.Errorf("skeleton %s: its list of sections is malformed", key)
-	o, _ := v.(pyjson.Object)
-	list, _ := o.Get("sections")
+	o, _ := v.(*pyjson.Object)
+	list := o.Get("sections")
 	meta, ok := list.([]any)
 	if !ok {
 		return nil, bad

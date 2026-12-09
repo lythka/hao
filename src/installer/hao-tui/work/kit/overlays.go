@@ -14,8 +14,8 @@ import (
 	"syscall"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
 	"howett.net/plist"
 )
 
@@ -107,10 +107,7 @@ func (m *maker) overlayFiles(system string) error {
 	if err != nil {
 		return err
 	}
-	b, err := pyjson.Encode(plan, pyjson.Style{Indent: 2})
-	if err != nil {
-		return err
-	}
+	b := pyjson.Dumps(plan, 2, false)
 	if err := os.WriteFile(m.at("overlay-plan.json"), append(b, '\n'), 0644); err != nil {
 		return err
 	}

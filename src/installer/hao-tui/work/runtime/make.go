@@ -25,7 +25,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // Archive names what Make reads and where it writes.
@@ -95,23 +95,20 @@ func Make(ctx context.Context, rep *work.Report, a Archive) (Made, error) {
 			return made, stop("A folder the launchers are made from is missing", fmt.Sprintf("%s not found: %s", c[1], c[0]), untouched, err)
 		}
 	}
-	entries, _ := embed.Get("files")
+	entries := embed.Get("files")
 	list, _ := entries.([]any)
 	var programs []string
 	var dropped strings.Builder
 	for _, e := range list {
-		o, _ := e.(pyjson.Object)
+		o, _ := e.(*pyjson.Object)
 		p, ok := str(o, "path")
 		if !ok {
 			return made, stop("The list of launchers could not be read", "an entry names no path", untouched, nil)
 		}
 		programs = append(programs, filepath.Join(root, p))
-		c, _ := o.Get("constraints")
-		cons, _ := c.(pyjson.Object)
-		d, _ := cons.Get("dropped")
-		ds, _ := d.([]any)
+		ds := o.Obj("constraints").List("dropped")
 		for _, x := range ds { // the payload build's decision, from its manifest
-			do, _ := x.(pyjson.Object)
+			do, _ := x.(*pyjson.Object)
 			slot, _ := str(do, "slot")
 			cdhash, _ := str(do, "cdhash")
 			sum, _ := str(do, "sha256")
@@ -198,13 +195,13 @@ func Make(ctx context.Context, rep *work.Report, a Archive) (Made, error) {
 }
 
 // str gives the string O has for KEY.
-func str(o pyjson.Object, key string) (string, bool) {
-	v, _ := o.Get(key)
+func str(o *pyjson.Object, key string) (string, bool) {
+	v := o.Get(key)
 	s, ok := v.(string)
 	return s, ok
 }
 
-func readObject(path string) (pyjson.Object, error) {
+func readObject(path string) (*pyjson.Object, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -213,7 +210,7 @@ func readObject(path string) (pyjson.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	o, ok := v.(pyjson.Object)
+	o, ok := v.(*pyjson.Object)
 	if !ok {
 		return nil, fmt.Errorf("%s is not a JSON object", path)
 	}
@@ -226,8 +223,8 @@ func manifestFiles(path string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, _ := o.Get("files")
-	f, ok := v.(pyjson.Object)
+	v := o.Get("files")
+	f, ok := v.(*pyjson.Object)
 	if !ok {
 		return nil, fmt.Errorf("%s lists no files", path)
 	}
@@ -383,7 +380,7 @@ func makeStubs(ctx context.Context, rep *work.Report, a Archive, root, x86, stub
 			fails = append(fails, r.line)
 		}
 	}
-	inputs := pyjson.Object{}
+	inputs := pyjson.New()
 	for _, f := range []string{"front/stub.o", "libhao.dylib", "libhao_identity.dylib"} {
 		sum, err := hashFile(ctx, nil, filepath.Join(m.build, f))
 		if err != nil {
@@ -399,12 +396,9 @@ func makeStubs(ctx context.Context, rep *work.Report, a Archive, root, x86, stub
 	if libs != nil {
 		cacheUUID = libs.uuid
 	}
-	manifest, err := pyjson.Dumps(pyjson.Object{{Key: "stub_sha256", Value: stubSum}, {Key: "x86_cache_uuid", Value: cacheUUID},
-		{Key: "inputs_sha256", Value: inputs}, {Key: "required", Value: []any{"sbin/launchd", "usr/libexec/xpcproxy"}},
-		{Key: "files", Value: entries}}, false)
-	if err != nil {
-		return nil, nil, lines, err
-	}
+	manifest := append(pyjson.Dumps(pyjson.New().Set("stub_sha256", stubSum).Set("x86_cache_uuid", cacheUUID).
+		Set("inputs_sha256", inputs).Set("required", []any{"sbin/launchd", "usr/libexec/xpcproxy"}).
+		Set("files", entries), 1, false), '\n')
 	if len(fails) != 0 {
 		return nil, manifest, lines, fmt.Errorf("%d programs got no launcher: %s", len(fails),
 			strings.ReplaceAll(strings.Join(fails[:min(len(fails), 10)], "; "), "\t", " "))

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The whole-disk target, as pipeline/tests/test_golden_target.py DiskTargetTests has it: every refusal, in its order, and
@@ -63,7 +64,7 @@ func TestAnEligibleDiskIsAcceptedAfterItsChecks(t *testing.T) {
 	if espDevice(target) != "/dev/disk70s1" || storeOf(target) != "disk70s2" {
 		t.Fatalf("esp %q store %q", espDevice(target), storeOf(target))
 	}
-	if got := string(dumps(target.record(), -1, false)); got != `{"kind": "disk", "disk": "/dev/disk70", "policy": "internal", "minimum_bytes": 32768, "accepted": true}` {
+	if got := string(pyjson.Dumps(target.record(), -1, false)); got != `{"kind": "disk", "disk": "/dev/disk70", "policy": "internal", "minimum_bytes": 32768, "accepted": true}` {
 		t.Fatalf("record: %s", got)
 	}
 }
@@ -94,8 +95,8 @@ func TestEveryRefusalOfTheDiskTarget(t *testing.T) {
 		{name: "another name typed", why: "not confirmed: confirm_disk must be disk70", config: func(c *Config) *Config { return c.with("confirm_disk", "disk7") }},
 		{name: "no name typed", why: "not confirmed: confirm_disk must be disk70", config: func(c *Config) *Config { return c.with("confirm_disk", "") }},
 		{name: "no identity", why: "not confirmed: the configuration has no identity", config: func(c *Config) *Config {
-			raw := clone(c.raw).(*object)
-			raw.del("disk_identity")
+			raw := pyjson.Clone(c.raw).(*pyjson.Object)
+			raw.Del("disk_identity")
 			n, _ := newConfig(raw)
 			return n
 		}},
@@ -133,7 +134,7 @@ func TestEveryRefusalOfTheDiskTarget(t *testing.T) {
 			if target.whole() != "" {
 				t.Fatal("a refused disk was accepted")
 			}
-			if got := string(dumps(target.record().get("accepted"), -1, false)); got != "false" {
+			if got := string(pyjson.Dumps(target.record().Get("accepted"), -1, false)); got != "false" {
 				t.Fatalf("the record says accepted: %s", got)
 			}
 		})
@@ -187,7 +188,7 @@ func TestExternalPolicyTakesAnExternalUSBDisk(t *testing.T) {
 	c := diskConfig(t).with("disk_policy", "external").with("disk_identity", identityJSON(id))
 	target, _, err := prepared(t, c, d)
 	must(t, err)
-	if got := target.record().str("policy"); got != "external" {
+	if got := target.record().Str("policy"); got != "external" {
 		t.Fatal(got)
 	}
 	if _, err := targetFor(diskConfig(t).with("disk_policy", "either")); err == nil {

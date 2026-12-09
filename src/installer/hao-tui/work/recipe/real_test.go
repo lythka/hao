@@ -19,7 +19,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 // The real proof: the Python engine and this one on the same inputs, compared. HAO_RECIPE_TOP is a hao tree whose rows
@@ -334,7 +334,7 @@ func TestRealOverlays(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			gotLedger, _ := pyjson.Dumps(res.Ledger.JSON(), true)
+			gotLedger := append(pyjson.Dumps(res.Ledger.JSON(), 1, true), '\n')
 			if !bytes.Equal(gotLedger, wantLedger) {
 				os.WriteFile(out+".ledger.json", gotLedger, 0o644)
 				t.Errorf("the ledger differs from Python's: compare %s with %s", out+".ledger.json", ref+".meta/ledger.json")
@@ -343,7 +343,7 @@ func TestRealOverlays(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			gotLint, _ := pyjson.Dumps(problems, false)
+			gotLint := append(pyjson.Dumps(problems, 1, false), '\n')
 			if wantLint, _ := os.ReadFile(ref + ".meta/lint.json"); !bytes.Equal(gotLint, wantLint) {
 				t.Errorf("lint differs from Python's:\n%s\nwant:\n%s", gotLint, wantLint)
 			}
@@ -361,9 +361,9 @@ func TestRealOverlays(t *testing.T) {
 				var gotPlan []byte
 				install, err := tree.InstallPlan(plan.Steps, res, out, InstallOptions{System: c.System})
 				if err != nil {
-					gotPlan, _ = pyjson.Dumps(pyjson.Object{{Key: "refused", Value: why(err)}}, false)
+					gotPlan = append(pyjson.Dumps(pyjson.New().Set("refused", why(err)), 1, false), '\n')
 				} else {
-					gotPlan, _ = pyjson.Dumps(install, false)
+					gotPlan = append(pyjson.Dumps(install, 1, false), '\n')
 				}
 				if !bytes.Equal(gotPlan, wantPlan) {
 					os.WriteFile(out+".overlay-plan.json", gotPlan, 0o644)
@@ -419,7 +419,7 @@ func TestRealOverlays(t *testing.T) {
 				for _, f := range split.Overlays {
 					folders = append(folders, filepath.Base(f))
 				}
-				gotSplit, _ := pyjson.Dumps(pyjson.Object{{Key: "overlays", Value: folders}, {Key: "esp", Value: esp}, {Key: "order", Value: append([]string{}, split.Kexts...)}}, false)
+				gotSplit := append(pyjson.Dumps(pyjson.New().Set("overlays", folders).Set("esp", esp).Set("order", append([]string{}, split.Kexts...)), 1, false), '\n')
 				a, b := listing(t, ref+".meta/split"), listing(t, copyTo)
 				if !bytes.Equal(gotSplit, wantSplit) || !reflect.DeepEqual(a, b) {
 					t.Errorf("the split of the EFI files differs from recovery.py's:\n%s\nwant:\n%s\n(%d and %d entries)", gotSplit, wantSplit, len(b), len(a))
@@ -436,8 +436,8 @@ func TestRealOverlays(t *testing.T) {
 	}
 }
 
-func firstLine(plan pyjson.Object) string {
-	b, _ := pyjson.Encode(get(plan, "counts"), pyjson.Style{Indent: -1})
+func firstLine(plan *pyjson.Object) string {
+	b := pyjson.Dumps(get(plan, "counts"), -1, false)
 	if len(b) == 4 {
 		return "refused, as Python refuses it"
 	}

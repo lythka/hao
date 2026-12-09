@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write/kitlayout"
 )
 
@@ -192,11 +193,7 @@ func (d *Drive) common(ctx context.Context, release string) error {
 // finish writes stick.json, takes write access from everyone else and flushes.
 func (d *Drive) finish(ctx context.Context, rep *work.Report) error {
 	v := d.kit()
-	b, err := pyJSON(d.record)
-	if err != nil {
-		return err
-	}
-	if _, err := v.put(ctx, nil, "stick.json", bytes.NewReader(b), meta{mode: 0o644}); err != nil {
+	if _, err := v.put(ctx, nil, "stick.json", bytes.NewReader(append(pyjson.Dumps(d.record, 1, true), '\n')), meta{mode: 0o644}); err != nil {
 		return err
 	}
 	if err := v.closeTree(ctx); err != nil {

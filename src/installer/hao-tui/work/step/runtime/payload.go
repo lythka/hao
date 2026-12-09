@@ -25,7 +25,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 const (
@@ -88,10 +88,10 @@ func repr(v any) string {
 			parts[i] = repr(x)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyjson.Object:
-		parts := make([]string, len(t))
-		for i, m := range t {
-			parts[i] = repr(m.Key) + ": " + repr(m.Value)
+	case *pyjson.Object:
+		var parts []string
+		for k, x := range t.All() {
+			parts = append(parts, repr(k)+": "+repr(x))
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
@@ -237,29 +237,28 @@ func payloadInventory(payload string) (map[string]admittedFile, error) {
 	if err != nil {
 		return nil, malformed(err)
 	}
-	o, ok := v.(pyjson.Object)
+	o, ok := v.(*pyjson.Object)
 	if !ok {
 		return nil, malformed("not an object")
 	}
-	fv, ok := o.Get("files")
-	files, isObject := fv.(pyjson.Object)
-	if !ok || !isObject {
+	files, ok := o.Get("files").(*pyjson.Object)
+	if !ok {
 		return nil, malformed("'files'")
 	}
 	listed := map[string]any{}
-	for _, m := range files {
-		if _, err := relative(m.Key); err != nil {
+	for k, v := range files.All() {
+		if _, err := relative(k); err != nil {
 			return nil, unsafef("%s: %s", manifestName, err)
 		}
-		listed[m.Key] = m.Value
+		listed[k] = v
 	}
-	for _, m := range files {
-		if _, ok := listed[m.Key]; !ok {
+	for k := range files.All() {
+		if _, ok := listed[k]; !ok {
 			continue
 		}
-		d, ok := listed[m.Key].(string)
-		if m.Key == manifestName || !ok || len(d) != 64 || strings.Trim(d, "0123456789abcdef") != "" {
-			return nil, unsafef("%s: bad entry %s", manifestName, repr(m.Key))
+		d, ok := listed[k].(string)
+		if k == manifestName || !ok || len(d) != 64 || strings.Trim(d, "0123456789abcdef") != "" {
+			return nil, unsafef("%s: bad entry %s", manifestName, repr(k))
 		}
 	}
 	have := map[string]admittedFile{}
@@ -583,16 +582,16 @@ func hashRest(payload string, admitted map[string]admittedFile, staged *staging)
 	return nil
 }
 
-func get(o pyjson.Object, key string) any { v, _ := o.Get(key); return v }
+func get(o *pyjson.Object, key string) any { v := o.Get(key); return v }
 
-func entries(man pyjson.Object) ([]pyjson.Object, error) {
+func entries(man *pyjson.Object) ([]*pyjson.Object, error) {
 	list, ok := get(man, "files").([]any)
 	if !ok {
 		return nil, errors.New("'files'")
 	}
-	out := make([]pyjson.Object, len(list))
+	out := make([]*pyjson.Object, len(list))
 	for i, e := range list {
-		if out[i], ok = e.(pyjson.Object); !ok {
+		if out[i], ok = e.(*pyjson.Object); !ok {
 			return nil, errors.New("an entry that is not an object")
 		}
 	}
@@ -600,35 +599,34 @@ func entries(man pyjson.Object) ([]pyjson.Object, error) {
 }
 
 // manifestNames checks every path the manifests name before the step touches the System.
-func manifestNames(what string, man pyjson.Object, keys ...string) error {
+func manifestNames(what string, man *pyjson.Object, keys ...string) error {
 	list, err := entries(man)
 	if err != nil {
 		return unsafef("%s/manifest.json: malformed (%s)", what, err)
 	}
 	for _, e := range list {
 		for _, k := range keys {
-			v, ok := e.Get(k)
-			if !ok {
+			v := e.Get(k)
+			if !e.Has(k) {
 				return unsafef("%s/manifest.json: malformed (KeyError: %s)", what, repr(k))
 			}
 			if _, err := relative(v); err != nil {
 				return unsafef("%s/manifest.json: %s", what, err)
 			}
 		}
-		b, ok := e.Get("bound")
-		if !ok {
+		if !e.Has("bound") {
 			continue
 		}
-		bounds, ok := b.([]any)
+		bounds, ok := e.Get("bound").([]any)
 		if !ok {
 			return unsafef("%s/manifest.json: malformed (bound is not a list)", what)
 		}
 		for _, x := range bounds {
-			bo, ok := x.(pyjson.Object)
+			bo, ok := x.(*pyjson.Object)
 			if !ok {
 				return unsafef("%s/manifest.json: malformed (a bound entry is not an object)", what)
 			}
-			if f, ok := bo.Get("file"); ok {
+			if f := bo.Get("file"); bo.Has("file") {
 				if _, err := relative(f); err != nil {
 					return unsafef("%s/manifest.json: %s", what, err)
 				}
@@ -640,7 +638,7 @@ func manifestNames(what string, man pyjson.Object, keys ...string) error {
 
 // loadPayload stages the manifests and every file the step reads, and checks the names they give and the payload's
 // other files, all before the first write.
-func loadPayload(system, payload string, admitted map[string]admittedFile, staged *staging) (manifest pyjson.Object, replace pyjson.Object, hasReplace bool, recordPath string, err error) {
+func loadPayload(system, payload string, admitted map[string]admittedFile, staged *staging) (manifest *pyjson.Object, replace *pyjson.Object, hasReplace bool, recordPath string, err error) {
 	names := []string{"embed/manifest.json"}
 	if _, ok := admitted["replace/manifest.json"]; ok {
 		names, hasReplace = append(names, "replace/manifest.json"), true
@@ -648,7 +646,7 @@ func loadPayload(system, payload string, admitted map[string]admittedFile, stage
 	if err = stage(payload, admitted, names, staged); err != nil {
 		return
 	}
-	read := func(rel string) (pyjson.Object, error) {
+	read := func(rel string) (*pyjson.Object, error) {
 		data, err := staged.read(rel)
 		if err != nil {
 			return nil, err
@@ -657,7 +655,7 @@ func loadPayload(system, payload string, admitted map[string]admittedFile, stage
 		if err != nil {
 			return nil, unsafef("a payload manifest is not JSON (%s)", err)
 		}
-		o, ok := v.(pyjson.Object)
+		o, ok := v.(*pyjson.Object)
 		if !ok {
 			return nil, unsafef("%s: malformed (not an object)", rel)
 		}
@@ -721,11 +719,11 @@ func payloadIdentity(payload string) any {
 		return nil
 	}
 	v, err := pyjson.Decode(data)
-	o, ok := v.(pyjson.Object)
+	o, ok := v.(*pyjson.Object)
 	if err != nil || !ok {
 		return nil
 	}
-	out := pyjson.Object{}
+	out := pyjson.New()
 	for _, k := range []string{"version", "commit", "os_build", "cache_uuid", "layout_version"} {
 		out.Set(k, get(o, k))
 	}

@@ -10,22 +10,23 @@ import (
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
 
 const finishUUID = "11111111-2222-3333-4444-555555555555"
 
-func goodFinish() *object {
-	return newObject().set("schema", 1).set("kind", "hao-finish").set("model", "MacBookPro9,2").set("target", "mbp92").
-		set("startup", "opencore").set("bootstrap", finishBootstrap).set("fallback", finishFallback).set("install_record", nil).set("restart", true)
+func goodFinish() *pyjson.Object {
+	return pyjson.New().Set("schema", 1).Set("kind", "hao-finish").Set("model", "MacBookPro9,2").Set("target", "mbp92").
+		Set("startup", "opencore").Set("bootstrap", finishBootstrap).Set("fallback", finishFallback).Set("install_record", nil).Set("restart", true)
 }
 
-func goodSystem() *object {
-	return newObject().set("volume", finishUUID).set("snapshot", true).
-		set("firmlinks", []any{[]any{"/Applications", "Applications"}, []any{"/Users", "Users"}})
+func goodSystem() *pyjson.Object {
+	return pyjson.New().Set("volume", finishUUID).Set("snapshot", true).
+		Set("firmlinks", []any{[]any{"/Applications", "Applications"}, []any{"/Users", "Users"}})
 }
 
 func TestTheFinishManifestIsKnownOrRefused(t *testing.T) {
-	m, err := ParseFinish(dumps(goodFinish().set("system", goodSystem()), -1, false))
+	m, err := ParseFinish(pyjson.Dumps(goodFinish().Set("system", goodSystem()), -1, false))
 	must(t, err)
 	if m.Model != "MacBookPro9,2" || !m.Restart || m.System.Volume != finishUUID || !m.System.Snapshot ||
 		!reflect.DeepEqual(m.System.Firmlinks, [][2]string{{"/Applications", "Applications"}, {"/Users", "Users"}}) {
@@ -36,28 +37,28 @@ func TestTheFinishManifestIsKnownOrRefused(t *testing.T) {
 	if !reflect.DeepEqual(back.System, m.System) || back.Startup != "opencore" {
 		t.Fatal("it does not read back as it is written")
 	}
-	if m, err := ParseFinish(dumps(goodFinish(), -1, false)); err != nil || m.System != nil {
+	if m, err := ParseFinish(pyjson.Dumps(goodFinish(), -1, false)); err != nil || m.System != nil {
 		t.Fatalf("without a system: %v", err)
 	}
-	for why, bad := range map[string]*object{
-		"unknown key seal":           goodFinish().set("seal", true),
-		"missing key restart":        func() *object { o := goodFinish(); o.del("restart"); return o }(),
-		"this hao reads schema 1":    goodFinish().set("schema", 2),
-		"startup":                    goodFinish().set("startup", "grub"),
-		"a path inside the EFI":      goodFinish().set("bootstrap", "/System/boot.efi"),
-		"fallback":                   goodFinish().set("fallback", "EFI/../../x"),
-		"install_record: an object":  goodFinish().set("install_record", "yes"),
-		"restart: true or false":     goodFinish().set("restart", "yes"),
-		"model: a string or null":    goodFinish().set("model", 9),
-		"need the snapshot":          goodFinish().set("system", goodSystem().set("snapshot", false)),
-		"system firmlink":            goodFinish().set("system", goodSystem().set("firmlinks", []any{[]any{"Applications", "Applications"}})),
-		`system firmlink ["/a"`:      goodFinish().set("system", goodSystem().set("firmlinks", []any{[]any{"/a", "../b"}})),
-		"an APFS volume UUID":        goodFinish().set("system", goodSystem().set("volume", "disk1s1")),
-		`system: {"volume"`:          goodFinish().set("system", newObject().set("volume", finishUUID)),
-		"system firmlinks: a list":   goodFinish().set("system", goodSystem().set("firmlinks", "none")),
-		"system snapshot: true or f": goodFinish().set("system", goodSystem().set("snapshot", "yes")),
+	for why, bad := range map[string]*pyjson.Object{
+		"unknown key seal":           goodFinish().Set("seal", true),
+		"missing key restart":        func() *pyjson.Object { o := goodFinish(); o.Del("restart"); return o }(),
+		"this hao reads schema 1":    goodFinish().Set("schema", 2),
+		"startup":                    goodFinish().Set("startup", "grub"),
+		"a path inside the EFI":      goodFinish().Set("bootstrap", "/System/boot.efi"),
+		"fallback":                   goodFinish().Set("fallback", "EFI/../../x"),
+		"install_record: an object":  goodFinish().Set("install_record", "yes"),
+		"restart: true or false":     goodFinish().Set("restart", "yes"),
+		"model: a string or null":    goodFinish().Set("model", 9),
+		"need the snapshot":          goodFinish().Set("system", goodSystem().Set("snapshot", false)),
+		"system firmlink":            goodFinish().Set("system", goodSystem().Set("firmlinks", []any{[]any{"Applications", "Applications"}})),
+		`system firmlink ["/a"`:      goodFinish().Set("system", goodSystem().Set("firmlinks", []any{[]any{"/a", "../b"}})),
+		"an APFS volume UUID":        goodFinish().Set("system", goodSystem().Set("volume", "disk1s1")),
+		`system: {"volume"`:          goodFinish().Set("system", pyjson.New().Set("volume", finishUUID)),
+		"system firmlinks: a list":   goodFinish().Set("system", goodSystem().Set("firmlinks", "none")),
+		"system snapshot: true or f": goodFinish().Set("system", goodSystem().Set("snapshot", "yes")),
 	} {
-		_, err := ParseFinish(dumps(bad, -1, false))
+		_, err := ParseFinish(pyjson.Dumps(bad, -1, false))
 		var stop *work.Stop
 		if !errors.As(err, &stop) || !strings.Contains(stop.Why, why) || stop.What != "this installer cannot finish this image" {
 			t.Errorf("want %q, got %v", why, err)
@@ -149,7 +150,7 @@ func finished(t *testing.T, f *Finisher, m *FinishManifest) (blessed bool, err e
 
 func TestTheFinishRunsFirmlinksThenTheSnapshotThenTheRest(t *testing.T) {
 	d, f := newInstalled(t)
-	m, err := ParseFinish(dumps(goodFinish().set("system", goodSystem()).set("install_record", newObject().set("release", "v0.0.1")), -1, false))
+	m, err := ParseFinish(pyjson.Dumps(goodFinish().Set("system", goodSystem()).Set("install_record", pyjson.New().Set("release", "v0.0.1")), -1, false))
 	must(t, err)
 	blessed, err := finished(t, f, m)
 	must(t, err)

@@ -24,7 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -150,20 +150,20 @@ func parsePlan(data []byte) (*Plan, error) {
 	if err != nil {
 		return nil, fmt.Errorf("it is not JSON: %w", err)
 	}
-	top, ok := v.(pyjson.Object)
+	top, ok := v.(*pyjson.Object)
 	if !ok {
 		return nil, errors.New("it is not an object")
 	}
-	if n, _ := get(top, "format").(json.Number); n.String() != "1" {
+	if n, _ := top.Get("format").(json.Number); n.String() != "1" {
 		return nil, errors.New("it is not format 1")
 	}
-	steps, ok := get(top, "steps").([]any)
+	steps, ok := top.Get("steps").([]any)
 	if !ok {
 		return nil, errors.New("it has no steps")
 	}
 	p := &Plan{byName: map[string]*Step{}}
 	for i, raw := range steps {
-		o, ok := raw.(pyjson.Object)
+		o, ok := raw.(*pyjson.Object)
 		if !ok {
 			return nil, fmt.Errorf("step %d is not an object", i)
 		}
@@ -182,14 +182,9 @@ func parsePlan(data []byte) (*Plan, error) {
 	return p, nil
 }
 
-func get(o pyjson.Object, key string) any {
-	v, _ := o.Get(key)
-	return v
-}
-
 // text is the string at KEY; a missing key or null is "".
-func text(o pyjson.Object, key string) (string, error) {
-	switch v := get(o, key).(type) {
+func text(o *pyjson.Object, key string) (string, error) {
+	switch v := o.Get(key).(type) {
 	case nil:
 		return "", nil
 	case string:
@@ -215,8 +210,8 @@ func truthy(v any) bool {
 		return f != 0
 	case []any:
 		return len(v) > 0
-	case pyjson.Object:
-		return len(v) > 0
+	case *pyjson.Object:
+		return v.Len() > 0
 	}
 	return true
 }
@@ -245,7 +240,7 @@ func CheckPath(p string) error {
 	return nil
 }
 
-func volumeOf(o pyjson.Object, allowed ...string) (string, error) {
+func volumeOf(o *pyjson.Object, allowed ...string) (string, error) {
 	v, err := text(o, "volume")
 	if err != nil {
 		return "", err
@@ -272,7 +267,7 @@ var flagBits = map[string]uint32{"restricted": 0x80000, "schg": 0x20000, "sunlnk
 // systemFlags are the flags only root sets.
 const systemFlags = 0xffff0000
 
-func parseMeta(o pyjson.Object) (Meta, error) {
+func parseMeta(o *pyjson.Object) (Meta, error) {
 	var m Meta
 	var err error
 	if m.Mode, err = text(o, "mode"); err != nil {
@@ -293,7 +288,7 @@ func parseMeta(o pyjson.Object) (Meta, error) {
 			return m, fmt.Errorf("the owner %q is no user and group", m.Owner)
 		}
 	}
-	switch flags := get(o, "flags").(type) {
+	switch flags := o.Get("flags").(type) {
 	case nil:
 	case []any:
 		for _, f := range flags {
@@ -311,25 +306,25 @@ func parseMeta(o pyjson.Object) (Meta, error) {
 	default:
 		return m, errors.New("flags is not a list")
 	}
-	switch attrs := get(o, "xattrs").(type) {
+	switch attrs := o.Get("xattrs").(type) {
 	case nil:
-	case pyjson.Object:
-		for _, a := range attrs {
-			s, _ := a.Value.(string)
+	case *pyjson.Object:
+		for key, v := range attrs.All() {
+			s, ok := v.(string)
 			value, err := hex.DecodeString(s)
-			if _, ok := a.Value.(string); !ok || err != nil {
-				return m, fmt.Errorf("the attribute %s is not hexadecimal", a.Key)
+			if !ok || err != nil {
+				return m, fmt.Errorf("the attribute %s is not hexadecimal", key)
 			}
-			if a.Key == "" || strings.ContainsRune(a.Key, 0) || len(a.Key) > 127 {
-				return m, fmt.Errorf("%q is no attribute name", a.Key)
+			if key == "" || strings.ContainsRune(key, 0) || len(key) > 127 {
+				return m, fmt.Errorf("%q is no attribute name", key)
 			}
-			m.Xattrs = append(m.Xattrs, Xattr{a.Key, value})
+			m.Xattrs = append(m.Xattrs, Xattr{key, value})
 		}
 		slices.SortFunc(m.Xattrs, func(a, b Xattr) int { return strings.Compare(a.Name, b.Name) })
 	default:
 		return m, errors.New("xattrs is not an object")
 	}
-	switch t := get(o, "mtime").(type) {
+	switch t := o.Get("mtime").(type) {
 	case nil:
 	case json.Number:
 		if m.Mtime, err = seconds(t); err != nil {
@@ -355,7 +350,7 @@ func seconds(n json.Number) (*unix2, error) {
 	return &unix2{Sec: int64(sec), Nsec: min(int64(math.Floor((f-sec)*1e9)), 999999999)}, nil
 }
 
-func parseStep(o pyjson.Object) (Step, error) {
+func parseStep(o *pyjson.Object) (Step, error) {
 	var s Step
 	var err error
 	if s.Name, err = text(o, "name"); err != nil || s.Name == "" {
@@ -368,34 +363,34 @@ func parseStep(o pyjson.Object) (Step, error) {
 	if s.Mode, err = text(o, "mode"); err != nil {
 		return s, err
 	}
-	s.Then = truthy(get(o, "step"))
+	s.Then = truthy(o.Get("step"))
 	if s.Mode != "overlay" { // its own step installs it: nothing here is for this package
 		return s, nil
 	}
 	s.dirs = map[string]*Dir{}
-	switch dirs := get(o, "dirs").(type) {
+	switch dirs := o.Get("dirs").(type) {
 	case nil:
-	case pyjson.Object:
-		for _, d := range dirs {
-			meta, ok := d.Value.(pyjson.Object)
+	case *pyjson.Object:
+		for key, v := range dirs.All() {
+			meta, ok := v.(*pyjson.Object)
 			if !ok {
-				return s, fmt.Errorf("the folder %s is not an object", d.Key)
+				return s, fmt.Errorf("the folder %s is not an object", key)
 			}
-			if err := CheckPath(d.Key); err != nil {
+			if err := CheckPath(key); err != nil {
 				return s, err
 			}
-			dir := Dir{Path: d.Key, Set: truthy(get(meta, "set"))}
+			dir := Dir{Path: key, Set: truthy(meta.Get("set"))}
 			if dir.Volume, err = volumeOf(meta, "", System, Data, ESP); err != nil {
-				return s, fmt.Errorf("the folder %s: %w", d.Key, err)
+				return s, fmt.Errorf("the folder %s: %w", key, err)
 			}
 			if dir.Meta, err = parseMeta(meta); err != nil {
-				return s, fmt.Errorf("the folder %s: %w", d.Key, err)
+				return s, fmt.Errorf("the folder %s: %w", key, err)
 			}
 			if dir.Compress {
-				return s, fmt.Errorf("the folder %s: a folder is not stored compressed", d.Key)
+				return s, fmt.Errorf("the folder %s: a folder is not stored compressed", key)
 			}
-			if s.dirs[d.Key] != nil {
-				return s, fmt.Errorf("the folder %s is in it twice", d.Key)
+			if s.dirs[key] != nil {
+				return s, fmt.Errorf("the folder %s is in it twice", key)
 			}
 			s.Dirs = append(s.Dirs, dir)
 		}
@@ -406,13 +401,13 @@ func parseStep(o pyjson.Object) (Step, error) {
 	for i := range s.Dirs {
 		s.dirs[s.Dirs[i].Path] = &s.Dirs[i]
 	}
-	list := func(key string) ([]pyjson.Object, error) {
-		var out []pyjson.Object
-		switch l := get(o, key).(type) {
+	list := func(key string) ([]*pyjson.Object, error) {
+		var out []*pyjson.Object
+		switch l := o.Get(key).(type) {
 		case nil:
 		case []any:
 			for _, x := range l {
-				row, ok := x.(pyjson.Object)
+				row, ok := x.(*pyjson.Object)
 				if !ok {
 					return nil, fmt.Errorf("an entry of %s is not an object", key)
 				}
@@ -458,13 +453,13 @@ func parseStep(o pyjson.Object) (Step, error) {
 		if f.Meta, err = parseMeta(row); err != nil {
 			return s, fmt.Errorf("%s: %w", f.Path, err)
 		}
-		switch base := get(row, "base").(type) {
+		switch base := row.Get("base").(type) {
 		case nil:
-		case pyjson.Object:
-			if len(base) == 0 { // Python: a base that is empty is none
+		case *pyjson.Object:
+			if base.Len() == 0 { // Python: a base that is empty is none
 				break
 			}
-			b := Base{Edited: truthy(get(base, "edited"))}
+			b := Base{Edited: truthy(base.Get("edited"))}
 			if b.Path, err = text(base, "path"); err != nil {
 				return s, err
 			}
@@ -480,7 +475,7 @@ func parseStep(o pyjson.Object) (Step, error) {
 		}
 		s.Files = append(s.Files, f)
 	}
-	switch folders := get(o, "folders").(type) {
+	switch folders := o.Get("folders").(type) {
 	case nil:
 	case []any:
 		for _, x := range folders {
@@ -536,7 +531,7 @@ func parseStep(o pyjson.Object) (Step, error) {
 		if err := CheckPath(c.Path); err != nil {
 			return s, err
 		}
-		present, ok := get(row, "present").(bool)
+		present, ok := row.Get("present").(bool)
 		if !ok {
 			return s, fmt.Errorf("the precondition on %s does not say whether it is to be there", c.Path)
 		}

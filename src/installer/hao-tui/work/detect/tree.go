@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
 )
 
 // Tree is a hao tree's data on Macs: the reviewed targets, OCLP's recorded profiles and model table, the device rules, the
@@ -60,7 +60,7 @@ func named(folder string) []string {
 }
 
 // forModel is the first file of FOLDER whose "model" is MODEL and that KEEP accepts: its name and content.
-func forModel(folder, model string, keep func(pyjson.Object) bool) (string, pyjson.Object, error) {
+func forModel(folder, model string, keep func(*pyjson.Object) bool) (string, *pyjson.Object, error) {
 	for _, n := range named(folder) {
 		d, err := readObject(filepath.Join(folder, n+".json"))
 		if err != nil {
@@ -74,7 +74,7 @@ func forModel(folder, model string, keep func(pyjson.Object) bool) (string, pyjs
 }
 
 // target is pipeline/targets/NAME.json, or nil when there is none that reads.
-func (t *Tree) target(name string) pyjson.Object {
+func (t *Tree) target(name string) *pyjson.Object {
 	if name == "" {
 		return nil
 	}
