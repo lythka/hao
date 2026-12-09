@@ -2,6 +2,7 @@
 // sorted or in insertion order, non-ASCII escaped), so a native phase and the Python phase make the same bytes.
 #pragma once
 #include "check.h"
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -96,5 +97,41 @@ struct Style {
 };
 // json.dumps(value, ...): no trailing newline.
 std::string dump(const Value &value, Style style = {});
+
+// For documents too large to hold as a Value: the pieces dump is made of.
+// Appends S as a JSON string with its quotes; a byte that is not UTF-8 is written as Python's surrogateescape form.
+void quote(std::string &out, std::string_view s);
+// The order of sort_keys: by code point, with such a byte counted as U+DC00 + byte.
+bool keyBefore(std::string_view a, std::string_view b);
+
+// Writes a document piece by piece in the indent=2 form of dump. The caller gives the keys of an object in
+// keyBefore order (checked: "json-stream-key-order"). SINK gets the text in pieces.
+class Stream {
+  struct Level {
+    bool object;
+    uint64_t count;
+    std::string lastKey;
+  };
+  std::vector<Level> levels;
+  std::string buffer;
+  bool keyed = false;
+  void item();
+
+public:
+  std::function<void(std::string_view)> sink;
+  explicit Stream(std::function<void(std::string_view)> sink) : sink(std::move(sink)) {}
+  void beginObject();
+  void beginArray();
+  void end();
+  void key(std::string_view name);
+  void number(uint64_t value);
+  void integer(int64_t value);
+  void string(std::string_view value);
+  void boolean(bool value);
+  void null();
+  void value(const Value &whole); // a subtree, keys sorted
+  // Ends the document: flushes and, with NEWLINE, adds the final line end Python's writers add.
+  void finish(bool newline = true);
+};
 
 } // namespace cache::json

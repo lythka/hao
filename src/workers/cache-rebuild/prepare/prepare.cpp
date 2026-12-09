@@ -1,9 +1,12 @@
-// Operation "prepare": from the three intake documents to the provider plan and the import closure, at the seam of
-// Python's run_prepare.prepare_producer. It reads the documents, checks every source file against its pin, reads
-// the providers, and writes producer-inputs/KEY (a provider whose install name had to be rewritten),
-// import-closure.json and provider-plan.json. The source baselines and the ObjC transfer plan are still Python's.
+// Operation "prepare": from the three intake documents to the provider plan, the import closure and the source
+// baselines, at the seam of Python's run_prepare.prepare_producer. It reads the documents, checks every source
+// file against its pin, reads the providers, and writes producer-inputs/KEY (a provider whose install name had to
+// be rewritten), import-closure.json, provider-plan.json and source-metadata/. The ObjC transfer plan and the
+// report over all of them are still Python's.
 #include "../core/files.h"
 #include "../core/operation.h"
+#include "../intake.h"
+#include "baselines.h"
 #include "../worker.h"
 #include "hao_worker.h"
 #include "plan.h"
@@ -15,24 +18,7 @@
 
 using namespace prepare;
 
-namespace {
-
-std::string realPath(const std::string &path) {
-  char buffer[PATH_MAX];
-  require(realpath(path.c_str(), buffer) != nullptr, "source-path", [&] { return path; });
-  return buffer;
-}
-
-// PATH is ROOT or below it; both are real paths.
-bool inside(const std::string &path, const std::string &root) {
-  return path == root || (path.size() > root.size() && path.compare(0, root.size(), root) == 0 && path[root.size()] == '/');
-}
-
-struct Source {
-  std::string path;
-  std::unique_ptr<MappedFile> file;
-  std::string sha256;
-};
+namespace prepare {
 
 // Runs WORK(i) for i below COUNT on up to THREADS threads; the first failure is thrown after all have ended.
 void parallel(size_t count, unsigned threads, const std::function<void(size_t)> &work) {
@@ -64,6 +50,27 @@ void parallel(size_t count, unsigned threads, const std::function<void(size_t)> 
   if (error)
     std::rethrow_exception(error);
 }
+
+} // namespace prepare
+
+namespace {
+
+std::string realPath(const std::string &path) {
+  char buffer[PATH_MAX];
+  require(realpath(path.c_str(), buffer) != nullptr, "source-path", [&] { return path; });
+  return buffer;
+}
+
+// PATH is ROOT or below it; both are real paths.
+bool inside(const std::string &path, const std::string &root) {
+  return path == root || (path.size() > root.size() && path.compare(0, root.size(), root) == 0 && path[root.size()] == '/');
+}
+
+struct Source {
+  std::string path;
+  std::unique_ptr<MappedFile> file;
+  std::string sha256;
+};
 
 // Python's pin and _verified: the record names the real path, and the file has that size and SHA-256 and did
 // not change while it was read.
@@ -127,6 +134,8 @@ int run() {
   // The plan names the rewritten provider inputs by path. They are named below this folder: the output folder,
   // or the place the caller will move its contents to.
   std::string publishedAt = hao_req_string_or("published-at", "");
+  // False leaves out source-metadata/: for a made-up cache without ObjC, Swift and loader tables (the tests).
+  bool baselines = hao_req_bool_or("baselines", true);
   int64_t threadCount = hao_req_int_or("threads", 4);
   if (!hao_req_check())
     return HAO_EXIT_STOP;
@@ -205,7 +214,7 @@ int run() {
             "cache-source-identity");
 
     // The providers: each read alone, so the order of the work does not matter.
-    hao_total(static_cast<int64_t>(2 * selected.size()));
+    hao_total(static_cast<int64_t>(2 * selected.size() + (baselines ? capture.at("cache_files").u64() : 0))); // the audit counts files
     std::vector<ProviderInput> providers(selected.size());
     std::vector<std::string> normalized(selected.size());
     std::vector<json::Value> transformations(selected.size());
@@ -242,23 +251,42 @@ int run() {
 
     Family family(capture.at("main").str(), Contract{static_cast<uint32_t>(capture.at("images").u64()),
                                                      static_cast<uint32_t>(capture.at("cache_files").u64() - 1)});
+    family.aliases(); // read once here: the jobs below share the family
     worker::running();
-    outputs.add("import-closure.json", json::dump(importClosure(family, providers)) + "\n");
-    worker::running();
-    const std::string manifest = intake + "/provider-inputs.json";
-    PlanInputs inputs{family, providers, manifest, intakePins.at("provider-inputs.json").at("sha256").str(),
-                      json::Value(std::move(normalizations)), json::Value(std::move(verified))};
-    json::Value plan = producerPlan(inputs);
-    plan.dict().set("source_manifest", O({{"path", intake + "/capture-manifest.json"},
-                                          {"sha256", intakePins.at("capture-manifest.json").at("sha256")}}));
-    outputs.add("provider-plan.json", json::dump(plan) + "\n");
-    hao_add(static_cast<int64_t>(selected.size()));
+    uint64_t bindUses = 0;
+    // Three jobs that share nothing but the read-only family: the plan, the source baselines, the source audit.
+    parallel(baselines ? 3 : 1, threads, [&](size_t job) {
+      if (job == 0) {
+        outputs.add("import-closure.json", json::dump(importClosure(family, providers)) + "\n");
+        worker::running();
+        const std::string manifest = intake + "/provider-inputs.json";
+        PlanInputs inputs{family, providers, manifest, intakePins.at("provider-inputs.json").at("sha256").str(),
+                          json::Value(std::move(normalizations)), json::Value(std::move(verified))};
+        json::Value plan = producerPlan(inputs);
+        plan.dict().set("source_manifest", O({{"path", intake + "/capture-manifest.json"},
+                                              {"sha256", intakePins.at("capture-manifest.json").at("sha256")}}));
+        bindUses = plan.at("resolved_pointer_bind_uses").u64();
+        outputs.add("provider-plan.json", json::dump(plan) + "\n");
+        hao_add(static_cast<int64_t>(selected.size()));
+      } else if (job == 1) {
+        sourceMetadata(family, outputs, named, std::max(1u, threads - 1));
+      } else {
+        // Every signed page and slide chain of the source family, as the operation source-audit does it.
+        try {
+          for (auto &[name, text] : intake::auditSources(intakePins.at("capture-manifest.json").at("path").str(),
+                                                         intakePins.at("capture-manifest.json").at("sha256").str(), false))
+            outputs.add("source-metadata/" + name, text);
+        } catch (const intake::Stop &stop) {
+          refuse(stop.reason, stop.path.string());
+        }
+      }
+    });
 
     family.unchanged();
     sources.again(threads);
     outputs.publish();
     hao_count("libraries", static_cast<int64_t>(selected.size()));
-    hao_count("imports", static_cast<int64_t>(plan.at("resolved_pointer_bind_uses").u64()));
+    hao_count("imports", static_cast<int64_t>(bindUses));
     return outputs.accept();
   });
 }

@@ -1,4 +1,4 @@
-"""The native worker's `prepare` at the producer's seam: the provider plan and the import closure."""
+"""The native worker's `prepare` at the producer's seam: the provider plan, the import closure and the source baselines."""
 import json
 from pathlib import Path
 import subprocess
@@ -31,8 +31,13 @@ def plan_native(worker, intake, intake_pins, build, out):
     require(code == 0 and terminal and 'result' in terminal, 'native cache worker stopped: ' + str(terminal))
     files = {row['path']: row for row in terminal['result']['files']}
     present = {str(p.relative_to(out)) for p in out.rglob('*') if p.is_file()}
-    required = {'import-closure.json', 'provider-plan.json'}
-    require(required <= set(files) == present and all(n in required or n.startswith('producer-inputs/') for n in files),
+    baselines = {'source-metadata/' + n for n in (
+        'selector-canonical.json', 'class-canonical.json', 'protocol-canonical.json', 'protocol-objects.json',
+        'objc-baseline.json', 'swift-baseline.json', 'cached-loader-baseline.json', 'program-inventory.json',
+        'source-audit.json')}
+    required = {'import-closure.json', 'provider-plan.json'} | baselines
+    require(required <= set(files) == present and
+            all(n in required or n.startswith(('producer-inputs/', 'source-metadata/program-baselines/')) for n in files),
             'native cache worker file list differs')
     for name, row in files.items():
         require(not (out / name).is_symlink(), 'native cache worker output is a symlink')

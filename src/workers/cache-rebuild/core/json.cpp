@@ -540,6 +540,97 @@ Value parse(std::string_view text) {
   return v;
 }
 
+void quote(std::string &out, std::string_view s) { escape(out, s); }
+bool keyBefore(std::string_view a, std::string_view b) { return before(a, b); }
+
+void Stream::item() {
+  if (buffer.size() >= (1 << 20)) {
+    sink(buffer);
+    buffer.clear();
+  }
+  if (levels.empty())
+    return;
+  Level &level = levels.back();
+  if (level.object) {
+    require(keyed, "json-stream-value-without-key");
+    keyed = false;
+    return;
+  }
+  if (level.count++)
+    buffer += ',';
+  buffer += '\n';
+  buffer.append(2 * levels.size(), ' ');
+}
+
+void Stream::key(std::string_view name) {
+  require(!levels.empty() && levels.back().object && !keyed, "json-stream-key-outside-object");
+  Level &level = levels.back();
+  require(level.count == 0 || before(level.lastKey, name), "json-stream-key-order");
+  level.lastKey.assign(name);
+  if (level.count++)
+    buffer += ',';
+  buffer += '\n';
+  buffer.append(2 * levels.size(), ' ');
+  escape(buffer, name);
+  buffer += ": ";
+  keyed = true;
+}
+
+void Stream::beginObject() {
+  item();
+  buffer += '{';
+  levels.push_back({true, 0, {}});
+}
+
+void Stream::beginArray() {
+  item();
+  buffer += '[';
+  levels.push_back({false, 0, {}});
+}
+
+void Stream::end() {
+  require(!levels.empty() && !keyed, "json-stream-end");
+  Level level = levels.back();
+  levels.pop_back();
+  if (level.count) {
+    buffer += '\n';
+    buffer.append(2 * levels.size(), ' ');
+  }
+  buffer += level.object ? '}' : ']';
+}
+
+void Stream::number(uint64_t v) {
+  item();
+  buffer += std::to_string(v);
+}
+void Stream::integer(int64_t v) {
+  item();
+  buffer += std::to_string(v);
+}
+void Stream::string(std::string_view v) {
+  item();
+  escape(buffer, v);
+}
+void Stream::boolean(bool v) {
+  item();
+  buffer += v ? "true" : "false";
+}
+void Stream::null() {
+  item();
+  buffer += "null";
+}
+void Stream::value(const Value &whole) {
+  item();
+  write(buffer, whole, Style{}, static_cast<unsigned>(levels.size()));
+}
+void Stream::finish(bool newline) {
+  require(levels.empty(), "json-stream-unfinished");
+  if (newline)
+    buffer += '\n';
+  sink(buffer);
+  buffer.clear();
+}
+
 std::string dump(const Value &value, Style style) {
   std::string out;
   write(out, value, style, 0);

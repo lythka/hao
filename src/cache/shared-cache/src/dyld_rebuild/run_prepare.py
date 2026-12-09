@@ -404,8 +404,8 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None, sourc
             plan['source_manifest'] = dict(path=str(intake/'capture-manifest.json'),sha256=intake_pins['capture-manifest.json']['sha256'])
             _json(out/'provider-plan.json',plan)
         else:
-            # The native worker's `prepare` at the same seam: producer-inputs, import-closure.json and
-            # provider-plan.json as above. The providers are read again here for the ObjC transfer plan below.
+            # The native worker's `prepare` at the same seam: producer-inputs, import-closure.json, provider-plan.json
+            # and source-metadata/ (with its audit). The providers are read again here for the ObjC transfer plan.
             from .native_prepare import plan_native
             plan = plan_native(prepare_worker,intake,intake_pins,build,out)
             for row in plan['providers']:
@@ -415,13 +415,14 @@ def prepare_producer(intake_directory, output, *, intake_pins, build=None, sourc
                 require(hashlib.sha256(raw).hexdigest() == record['sha256'], 'provider changed after verification')
                 providers[key] = Provider(key,raw,row['path'])
             require(list(providers) == list(selected), 'native plan provider list differs')
-        baseline = out/'source-metadata'; baseline.mkdir()
-        audit = None
-        if source_audit_worker is not None:
-            from functools import partial
-            from .native_intake import audit_native
-            audit = partial(audit_native, source_audit_worker, intake_pins['capture-manifest.json'])
-        source_metadata(family, baseline, audit)
+        if prepare_worker is None:
+            baseline = out/'source-metadata'; baseline.mkdir()
+            audit = None
+            if source_audit_worker is not None:
+                from functools import partial
+                from .native_intake import audit_native
+                audit = partial(audit_native, source_audit_worker, intake_pins['capture-manifest.json'])
+            source_metadata(family, baseline, audit)
         from .objc_transfer import inspect as transfer
         readers = {p.canonical:p.reader for p in providers.values()}
         targets = {r['path'] for r in plan['path_trie']['replacements']}

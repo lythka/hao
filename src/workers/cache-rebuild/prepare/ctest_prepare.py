@@ -64,7 +64,9 @@ def make(root, canonical, change=None):
 
 def run(intake, pins, out, architecture=None):
     out.mkdir(mode=0o700)
-    request = {'operation': 'prepare', 'intake': str(intake), 'intake-pins': pins, 'build': BUILD, 'out': str(out)}
+    # The made-up cache has no ObjC, Swift or loader tables: the plan and the closure are what is compared.
+    request = {'operation': 'prepare', 'intake': str(intake), 'intake-pins': pins, 'build': BUILD, 'out': str(out),
+               'baselines': False}
     prefix = ['arch', architecture] if architecture else []
     process = subprocess.Popen(['/bin/sh', '-c', 'exec 3>&1; exec "$@" >&2', 'prepare', *prefix, worker],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=out)
