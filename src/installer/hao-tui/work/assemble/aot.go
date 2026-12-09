@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/aot"
@@ -21,7 +24,8 @@ var runtimeRecipes = map[string]bool{"hao-runtime": true, "hao-runtime-fold": tr
 // the runtime would not take: one a recipe signed again after the payload was installed, or one without a cache. Left as
 // they were, the first boot makes them (Control Center's alone is 64 MB). The generator is x86_64 (Rosetta on an Apple
 // silicon build Mac) and refuses a cache folder below one that is not root's, so it writes into a folder of root's and
-// its files are put into the System unchanged; then every cache is looked at again.
+// its files are put into the System unchanged; then every cache is looked at again. The survey and the generators run
+// on every core.
 func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 	sys, err := a.root(ctx, "system")
 	if err != nil {
@@ -52,20 +56,32 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 	defer os.RemoveAll(scratch)
 	mount := a.mounts["system"]
 	env := map[string]string{"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "DYLD_LIBRARY_PATH": filepath.Join(mount, aot.Lib)}
+	// one generator per core at a time, each its own program's cache; a failure stops none of the others
 	rep.PhaseOf("translating", "programs", int64(len(todo)))
+	ok := make([]bool, len(todo))
+	var g errgroup.Group
+	g.SetLimit(runtime.GOMAXPROCS(0))
+	for i, p := range todo {
+		g.Go(func() error {
+			argv := []string{filepath.Join(mount, aot.Tool), "--aot", "--cache", scratch, "--cpu=baseline", "--", filepath.Join(mount, p.Path)}
+			_, err := a.cmd.call(ctx, Call{Argv: argv, Env: env})
+			ok[i] = err == nil
+			rep.Add(1)
+			return nil
+		})
+	}
+	_ = g.Wait()
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
 	var made []aot.Program
 	var failed []string
-	for _, p := range todo {
-		argv := []string{filepath.Join(mount, aot.Tool), "--aot", "--cache", scratch, "--cpu=baseline", "--", filepath.Join(mount, p.Path)}
-		if _, err := a.cmd.call(ctx, Call{Argv: argv, Env: env}); err != nil {
-			if ctx.Err() != nil {
-				return context.Cause(ctx)
-			}
-			failed = append(failed, p.Path)
-		} else {
+	for i, p := range todo {
+		if ok[i] {
 			made = append(made, p)
+		} else {
+			failed = append(failed, p.Path)
 		}
-		rep.Add(1)
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("the System's hao --aot failed for %d programs: %s", len(failed), strings.Join(failed, ", "))

@@ -21,7 +21,10 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"runtime"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
@@ -93,71 +96,115 @@ func Look(ctx context.Context, rep *work.Report, sys *os.Root) (Survey, error) {
 	if rep != nil {
 		rep.PhaseOf("checking", "programs", int64(len(paths)))
 	}
-	seen := map[string]bool{} // a file listed under two paths has one cache
-	for _, rel := range paths {
-		if err := context.Cause(ctx); err != nil {
-			return s, err
-		}
-		if err := s.look(sys, rel, gen, seen); err != nil {
-			return s, fmt.Errorf("%s: %w", rel, err)
-		}
-		if rep != nil {
-			rep.Add(1)
+	// every program is read and checked on its own core; the survey takes them in the list's order, so a file listed under
+	// two paths is counted once, under the first
+	found := make([]finding, len(paths))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(runtime.GOMAXPROCS(0))
+	for i, rel := range paths {
+		g.Go(func() error {
+			if err := context.Cause(gctx); err != nil {
+				return err
+			}
+			f, err := look(sys, rel, gen)
+			if err != nil {
+				return fmt.Errorf("%s: %w", rel, err)
+			}
+			found[i] = f
+			if rep != nil {
+				rep.Add(1)
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return s, err
+	}
+	seen := map[string]bool{}
+	for i, f := range found {
+		switch {
+		case f.kind == absent:
+			s.Absent++
+		case f.kind == native:
+			s.Native++
+		case seen[f.uuid]:
+			s.Again++
+		case f.kind == unsigned:
+			seen[f.uuid] = true
+			s.Unsigned++
+		case f.kind == valid:
+			seen[f.uuid] = true
+			s.Valid++
+		default:
+			seen[f.uuid] = true
+			p := Program{paths[i], f.uuid, f.why}
+			if f.kind == missing {
+				s.Missing = append(s.Missing, p)
+			} else {
+				s.Stale = append(s.Stale, p)
+			}
 		}
 	}
 	return s, nil
 }
 
-func (s *Survey) look(sys *os.Root, rel, gen string, seen map[string]bool) error {
+type kind uint8
+
+const (
+	valid kind = iota
+	absent
+	native
+	unsigned
+	missing
+	stale
+)
+
+// finding is what look found for one listed path.
+type finding struct {
+	kind kind
+	uuid string
+	why  string
+}
+
+func look(sys *os.Root, rel, gen string) (finding, error) {
 	if st, err := sys.Lstat(rel); err != nil || !st.Mode().IsRegular() {
-		s.Absent++ // the runtime counts it "listed but not present"
-		return nil
+		return finding{kind: absent}, nil // the runtime counts it "listed but not present"
 	}
 	data, err := sys.ReadFile(rel)
 	if err != nil {
-		return err
+		return finding{}, err
 	}
 	arm := guestSlice(codesig.Slices(data))
 	if arm == nil {
-		s.Native++
-		return nil
+		return finding{kind: native}, nil
 	}
 	u, err := codesig.UUID(arm)
 	if err != nil || u == nil {
-		return fmt.Errorf("its arm64 slice has no LC_UUID")
+		return finding{}, fmt.Errorf("its arm64 slice has no LC_UUID")
 	}
 	uuid := hex.EncodeToString(u)
-	if seen[uuid] {
-		s.Again++
-		return nil
-	}
-	seen[uuid] = true
 	off, size, signed, err := codesig.SignatureRange(arm)
 	if err != nil {
-		return err
+		return finding{}, err
 	}
 	if !signed || size == 0 || uint64(off)+uint64(size) > uint64(len(arm)) {
-		s.Unsigned++
-		return nil
+		return finding{kind: unsigned, uuid: uuid}, nil
 	}
 	sig, err := codesig.Parse(arm[off : off+size])
 	if err != nil {
-		return fmt.Errorf("its signature: %w", err)
+		return finding{}, fmt.Errorf("its signature: %w", err)
 	}
 	h, err := header(sys, uuid)
 	if errors.Is(err, fs.ErrNotExist) {
-		s.Missing = append(s.Missing, Program{rel, uuid, "no cache"})
-		return nil
+		return finding{missing, uuid, "no cache"}, nil
 	}
 	if err != nil {
-		return err
+		return finding{}, err
 	}
 	if why := h.differs(uuid, gen, sig.HashType, sig.CDHash); why != "" {
-		s.Stale = append(s.Stale, Program{rel, uuid, why})
-		return nil
+		return finding{stale, uuid, why}, nil
 	}
-	s.Valid++
-	return nil
+	return finding{kind: valid, uuid: uuid}, nil
 }
 
 // guestSlice is the slice hao runs and binds a cache to, as hao-runtime's hao_macho_choose_slice picks it: plain

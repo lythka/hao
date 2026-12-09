@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -209,6 +210,7 @@ type commands struct {
 	work    string // empty: no log files
 	now     func() time.Time
 	say     func(string) // a line of a program's output, for the log
+	mu      sync.Mutex   // commands may run at the same time: their rows and log numbers are taken under it
 	entries []*commandRow
 }
 
@@ -216,6 +218,7 @@ func (c *commands) call(ctx context.Context, call Call) ([]byte, error) {
 	start := c.now()
 	row := &commandRow{Command: call.Argv, Started: start.UTC().Format("2006-01-02T15:04:05.000000+00:00")}
 	var log io.WriteCloser
+	c.mu.Lock()
 	if c.work != "" {
 		row.Log = filepath.Join(c.work, fmt.Sprintf("command-%03d.log", len(c.entries)))
 		if f, err := openNew(row.Log); err == nil {
@@ -223,6 +226,7 @@ func (c *commands) call(ctx context.Context, call Call) ([]byte, error) {
 		}
 	}
 	c.entries = append(c.entries, row)
+	c.mu.Unlock()
 	say := c.say
 	if call.Capture { // an answer's warnings go to its log file, not to the person
 		say = nil
