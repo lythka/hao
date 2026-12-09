@@ -2,9 +2,7 @@ package identity
 
 import (
 	"bytes"
-	"crypto/sha1"
 	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -14,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 )
 
 // The readers of native_identities.py, each with its own rules: they decide what gets an identity, so they are ported
@@ -46,18 +46,11 @@ var (
 var errFormat = errors.New("not readable")
 
 func hashOf(hashType byte, data []byte) []byte {
-	switch hashType {
-	case 1:
-		h := sha1.Sum(data)
-		return h[:]
-	case 2, 3:
-		h := sha256.Sum256(data)
-		return h[:]
-	case 4:
-		h := sha512.Sum384(data)
-		return h[:]
+	h, err := codesig.Digest(hashType, data)
+	if err != nil {
+		return nil
 	}
-	return nil
+	return h
 }
 
 func sha256hex(data []byte) string {

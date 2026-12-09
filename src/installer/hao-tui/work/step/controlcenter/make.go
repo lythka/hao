@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -13,6 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
 )
 
 // The Go form of cc_guards.py's make: the program the image installs, from Apple's original and the file hao-runtime
@@ -44,20 +46,13 @@ var (
 	be            = binary.BigEndian
 )
 
-// digest is the CodeDirectory hash of DATA for a hash type, cut to its size by the caller; nil for an unknown type.
+// digest is the CodeDirectory hash of DATA for a hash type; nil for an unknown type.
 func digest(hashType byte, data []byte) []byte {
-	switch hashType {
-	case 1:
-		h := sha1.Sum(data)
-		return h[:]
-	case 2, 3:
-		h := sha256.Sum256(data)
-		return h[:]
-	case 4:
-		h := sha512.Sum384(data)
-		return h[:]
+	h, err := codesig.Digest(hashType, data)
+	if err != nil {
+		return nil
 	}
-	return nil
+	return h
 }
 
 type part struct {
@@ -90,26 +85,15 @@ func fatSlices(data []byte) ([]part, error) {
 // fatBuild writes the slices as a fat32 file: 16 KiB aligned, in order, no padding after the last (the layout
 // hao-runtime's hao_fat.combine writes).
 func fatBuild(parts []part) ([]byte, error) {
-	const align = 1 << alignLog2
-	head := be.AppendUint32(be.AppendUint32(nil, 0xcafebabe), uint32(len(parts)))
-	offset := uint64(align)
-	var body []byte
-	for k, p := range parts {
-		if offset > 0xffffffff || uint64(len(p.data)) > 0xffffffff {
-			return nil, refuse("a slice does not fit a fat32 file")
-		}
-		head = be.AppendUint32(be.AppendUint32(be.AppendUint32(be.AppendUint32(be.AppendUint32(head, uint32(p.cpu)), p.sub), uint32(offset)), uint32(len(p.data))), alignLog2)
-		pad := 0
-		if k+1 < len(parts) {
-			pad = -len(p.data) & (align - 1)
-		}
-		body = append(append(body, p.data...), make([]byte, pad)...)
-		offset += uint64(len(p.data) + pad)
+	slices := make([]codesig.Slice, len(parts))
+	for i, p := range parts {
+		slices[i] = codesig.Slice{CPU: uint32(p.cpu), Sub: p.sub, Data: p.data}
 	}
-	if len(head) > align {
-		return nil, refuse("bad fat header")
+	out, err := codesig.Build(slices)
+	if err != nil {
+		return nil, refuse("a slice does not fit a fat32 file")
 	}
-	return append(append(head, make([]byte, align-len(head))...), body...), nil
+	return out, nil
 }
 
 // loadCommands lists the load commands of a thin 64-bit Mach-O of any CPU.
@@ -117,19 +101,13 @@ func loadCommands(mo []byte) ([]command, error) {
 	if len(mo) < 32 || !bytes.Equal(mo[:4], []byte{0xcf, 0xfa, 0xed, 0xfe}) {
 		return nil, refuse("not a thin 64-bit Mach-O")
 	}
-	count, end := le.Uint32(mo[16:]), 32+int(le.Uint32(mo[20:]))
-	var out []command
-	at := 32
-	for range count {
-		if at+8 > len(mo) {
-			return nil, refuse("bad load command")
-		}
-		cmd, size := le.Uint32(mo[at:]), int(le.Uint32(mo[at+4:]))
-		if size < 8 || at+size > end || at+size > len(mo) {
-			return nil, refuse("bad load command")
-		}
-		out = append(out, command{cmd, at, size})
-		at += size
+	cmds, err := codesig.Commands(mo, "slice", 0)
+	if err != nil {
+		return nil, refuse("bad load command")
+	}
+	out := make([]command, len(cmds))
+	for i, c := range cmds {
+		out[i] = command{c.Cmd, c.Off, c.Size}
 	}
 	return out, nil
 }
@@ -366,26 +344,12 @@ func codeValid(mo []byte, s *sig) bool {
 	return uint64(s.codes) == (limit+page-1)/page
 }
 
-// bind sets special slot -N of every CodeDirectory to the hash of bySlot[N] (hao-runtime hao_codesig
+// bind sets special slot -N of every CodeDirectory to the hash of bound[N] (hao-runtime hao_codesig
 // bind_special_slots). Only the slot hashes change: an ad hoc signature has no CMS over the CodeDirectory.
 func bind(mo []byte, bound [][]byte) ([]byte, error) {
-	s, err := signature(mo)
+	out, err := codesig.BindSpecialSlots(mo, map[uint32][]byte{infoSlot: bound[infoSlot], resourcesSlot: bound[resourcesSlot]})
 	if err != nil {
-		return nil, err
-	}
-	out := bytes.Clone(mo)
-	for _, d := range s.directories {
-		for _, slot := range []uint32{infoSlot, resourcesSlot} {
-			if slot > d.special {
-				return nil, refuse("a CodeDirectory has no special slot -%d", slot)
-			}
-			h := digest(d.hashType, bound[slot])
-			at := int64(d.at) + int64(d.hashOff) - int64(slot)*int64(d.hashSize)
-			if h == nil || int(d.hashSize) > len(h) || at < 0 || at+int64(d.hashSize) > int64(len(out)) {
-				return nil, refuse("a CodeDirectory's special slot -%d cannot be set", slot)
-			}
-			copy(out[at:], h[:d.hashSize])
-		}
+		return nil, refuse("the special slots cannot be bound: %s", err)
 	}
 	return out, nil
 }
@@ -445,20 +409,19 @@ type Facts struct {
 
 // JSON is the record as the Python writes it.
 func (f *Facts) JSON() []byte {
-	var b strings.Builder
-	fmt.Fprintf(&b, "{\n \"path\": \"%s\",\n \"original_sha256\": \"%s\",\n \"installed_sha256\": \"%s\",\n \"sha256\": \"%s\",\n \"uuid\": \"%s\",\n",
-		Path, originalSHA256, f.InstalledSHA256, f.SHA256, guardUUID)
-	fmt.Fprintf(&b, " \"arm64e\": {\n  \"apple_cdhash\": \"%s\",\n  \"cdhash\": \"%s\"\n },\n", f.AppleCDHash, f.CDHash)
-	fmt.Fprintf(&b, " \"stub\": {\n  \"installed_cdhash\": \"%s\",\n  \"cdhash\": \"%s\",\n  \"uuid\": \"%s\"\n },\n \"guards\": {\n", f.InstalledStub, f.StubCDHash, f.StubUUID)
-	for k, g := range f.Guards {
-		sep := ","
-		if k == len(f.Guards)-1 {
-			sep = ""
-		}
-		fmt.Fprintf(&b, "  \"%s\": \"%#x\"%s\n", g.Name, g.At, sep)
+	guards := pyjson.Object{}
+	for _, g := range f.Guards {
+		guards = append(guards, pyjson.Member{Key: g.Name, Value: fmt.Sprintf("%#x", g.At)})
 	}
-	b.WriteString(" }\n}\n")
-	return []byte(b.String())
+	b, err := pyjson.Dumps(pyjson.Object{{Key: "path", Value: Path}, {Key: "original_sha256", Value: originalSHA256}, {Key: "installed_sha256", Value: f.InstalledSHA256},
+		{Key: "sha256", Value: f.SHA256}, {Key: "uuid", Value: guardUUID},
+		{Key: "arm64e", Value: pyjson.Object{{Key: "apple_cdhash", Value: f.AppleCDHash}, {Key: "cdhash", Value: f.CDHash}}},
+		{Key: "stub", Value: pyjson.Object{{Key: "installed_cdhash", Value: f.InstalledStub}, {Key: "cdhash", Value: f.StubCDHash}, {Key: "uuid", Value: f.StubUUID}}},
+		{Key: "guards", Value: guards}}, false)
+	if err != nil {
+		panic(err) // only strings and objects are given
+	}
+	return b
 }
 
 // Lines is what the Python prints about the record.

@@ -18,6 +18,8 @@ import (
 	"math/bits"
 	"slices"
 	"strings"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/codesig"
 )
 
 const (
@@ -174,19 +176,16 @@ func commands(data []byte) ([]command, error) {
 	if le.Uint32(data[4:]) != 0x0100000c || le.Uint32(data[8:])&0xff != 2 || le.Uint32(data[12:]) != 2 {
 		return nil, refuse("not an arm64e executable")
 	}
-	count, end := le.Uint32(data[16:]), 32+int(le.Uint32(data[20:]))
 	var out []command
-	at := 32
-	for range count {
-		if at+8 > len(data) {
+	for c, err := range codesig.LoadCommands(data, "slice", 0) {
+		if err != nil {
+			at := 32
+			if len(out) > 0 {
+				at = out[len(out)-1].at + out[len(out)-1].size
+			}
 			return nil, refuse("bad load command at %#x", at)
 		}
-		cmd, size := le.Uint32(data[at:]), int(le.Uint32(data[at+4:]))
-		if size < 8 || at+size > end || at+size > len(data) {
-			return nil, refuse("bad load command at %#x", at)
-		}
-		out = append(out, command{cmd, at, size})
-		at += size
+		out = append(out, command{c.Cmd, c.Off, c.Size})
 	}
 	return out, nil
 }

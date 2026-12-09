@@ -20,6 +20,7 @@ import (
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe/pyjson"
 	"howett.net/plist"
 )
 
@@ -334,23 +335,25 @@ func AMFIDyld(ctx context.Context, rep *work.Report, sys, esp *os.Root) (*AMFIPo
 	if err = esp.WriteFile(Config, written, 0644); err != nil {
 		return nil, err
 	}
-	uuid := "null"
+	var uuid any
 	if len(member.uuid) > 0 {
-		uuid = strconv.Quote(hex.EncodeToString(member.uuid))
+		uuid = hex.EncodeToString(member.uuid)
 	}
 	sum := sha256.Sum256(data)
 	config256 := sha256.Sum256(written)
 	offset := "0x" + strconv.FormatInt(int64(site.offset), 16)
-	var b strings.Builder
-	b.WriteString("{\n \"unit\": \"patches/hao-opencore\",\n \"operation\": \"amfi-dyld\",\n")
-	fmt.Fprintf(&b, " \"boot_kc_sha256\": \"%x\",\n \"amfi_uuid\": %s,\n \"darwin_version\": \"%s\",\n", sum, uuid, darwin)
-	fmt.Fprintf(&b, " \"site_fileoff\": \"%s\",\n \"hardening_enabled\": \"%s\",\n \"find\": \"%x\",\n \"replace\": \"%x\",\n", offset, site.target, site.find, site.replace)
-	fmt.Fprintf(&b, " \"config_sha256\": \"%x\"\n}\n", config256)
+	record, err := pyjson.Dumps(pyjson.Object{{Key: "unit", Value: "patches/hao-opencore"}, {Key: "operation", Value: "amfi-dyld"},
+		{Key: "boot_kc_sha256", Value: hex.EncodeToString(sum[:])}, {Key: "amfi_uuid", Value: uuid}, {Key: "darwin_version", Value: darwin},
+		{Key: "site_fileoff", Value: offset}, {Key: "hardening_enabled", Value: site.target}, {Key: "find", Value: hex.EncodeToString(site.find)},
+		{Key: "replace", Value: hex.EncodeToString(site.replace)}, {Key: "config_sha256", Value: hex.EncodeToString(config256[:])}}, false)
+	if err != nil {
+		return nil, err
+	}
 	shown := "None"
 	if len(member.uuid) > 0 {
 		shown = hex.EncodeToString(member.uuid)
 	}
-	return &AMFIPolicy{Record: []byte(b.String()), Line: fmt.Sprintf("amfi_dyld: hardened programs keep the dyld environment policy (AMFI %s, Darwin %s, site %s)", shown, darwin, offset)}, nil
+	return &AMFIPolicy{Record: record, Line: fmt.Sprintf("amfi_dyld: hardened programs keep the dyld environment policy (AMFI %s, Darwin %s, site %s)", shown, darwin, offset)}, nil
 }
 
 func amfiRead(ctx context.Context, rep *work.Report, sys *os.Root) ([]byte, error) {
