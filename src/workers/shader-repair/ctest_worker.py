@@ -33,16 +33,18 @@ class WorkerTests(unittest.TestCase):
         self.out = self.root / 'out'
         self.out.mkdir()
 
-    def assemble(self, ir, alias=True):
+    def assemble(self, ir, alias=True, to=None):
         if alias:
             ir += "\n@b = alias void (), void ()* @a\n"
         air = subprocess.run([llvm_as, '-opaque-pointers=0', '-o', '-', '-'],
                              input=ir.encode(), capture_output=True, check=True).stdout
-        self.source.write_bytes(mtlb.splice(fixture(), {'a': air}))
+        (to or self.source).write_bytes(mtlb.splice(fixture(), {'a': air}))
 
-    def invoke(self, **fields):
-        request = dict(source=str(self.source), profile='legacy-sync', out=str(self.out),
-                       library='fixture.metallib', threads=4)
+    def library(self, profile='legacy-sync', path='fixture.metallib', source=None):
+        return dict(source=str(source or self.source), path=path, profile=profile)
+
+    def invoke(self, profile='legacy-sync', **fields):
+        request = dict(libraries=[self.library(profile)], out=str(self.out), threads=4)
         request.update(fields)
         # The child shell assigns descriptor 3 before exec. Keep stdin open until it reports a result.
         with (self.root / 'events').open('wb') as log:
@@ -62,7 +64,7 @@ class WorkerTests(unittest.TestCase):
         code, msgs = self.invoke()
         self.assertEqual(code, 0, msgs)
         self.assertEqual(msgs[-1]['result']['counts']['functions'], 2)
-        path = self.out / 'default.metallib'
+        path = self.out / 'fixture.metallib'
         data = path.read_bytes()
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
         self.assertEqual(msgs[-1]['result']['files'][0]['sha256'], hashlib.sha256(data).hexdigest())
@@ -133,7 +135,7 @@ define void @dilateFlow({{ <4 x float>, i8 }}* %out) {{
 ''')
                 code, msgs = self.invoke(profile='golden-gate')
                 self.assertEqual(code, 0, msgs)
-                path = self.out / 'default.metallib'
+                path = self.out / 'fixture.metallib'
                 data = path.read_bytes()
                 lib = mtlb.check(data)
                 air = mtlb.bitcode(data, lib, lib['fns'][0])
@@ -158,7 +160,7 @@ define i1 @compare(i8 addrspace(1)** %slot, i8 addrspace(1)** %other) {
 ''')
         code, msgs = self.invoke(profile='golden-gate')
         self.assertEqual(code, 0, msgs)
-        data = (self.out / 'default.metallib').read_bytes()
+        data = (self.out / 'fixture.metallib').read_bytes()
         lib = mtlb.check(data)
         air = bytes(mtlb.bitcode(data, lib, lib['fns'][0]))
         tool = lambda name, stdin: subprocess.run(
@@ -186,8 +188,11 @@ define i1 @compare(i8 addrspace(1)** %slot, i8 addrspace(1)** %other) {
         self.source.write_bytes(original[:base] + bytes([original[base] ^ 1]) + original[base+1:])
         self.assertEqual(self.invoke()[1][-1]['stop']['facts'],
                          {'library': 'fixture.metallib', 'function': 'a', 'reason': 'bitcode-hash'})
-        for fields in [dict(threads=-1), dict(profile='unknown'), dict(extra=1)]:
-            self.assertEqual(self.invoke(**fields)[1][-1]['stop']['code'], 'bad-request')
+        for fields in [dict(threads=-1), dict(profile='unknown'), dict(extra=1), dict(libraries=[]),
+                       dict(libraries=[dict(self.library(), extra=1)]),
+                       *[dict(libraries=[self.library(path=p)]) for p in ['', '/abs', '../x', 'a//b', 'a/./b']],
+                       dict(libraries=[self.library(), self.library()])]:
+            self.assertEqual(self.invoke(**fields)[1][-1]['stop']['code'], 'bad-request', fields)
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_disconnected_event_reader(self):
@@ -196,7 +201,7 @@ define i1 @compare(i8 addrspace(1)** %slot, i8 addrspace(1)** %other) {
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
             self.assertEqual(json.loads(p.stdout.readline())['worker'], 'shader-repair')
             p.stdout.close()
-            request = dict(source=str(self.source), profile='legacy-sync', out=str(self.out))
+            request = dict(libraries=[self.library()], out=str(self.out))
             p.stdin.write(json.dumps(request).encode() + b'\n')
             p.stdin.flush()
             self.assertEqual(p.wait(timeout=10), 1)
@@ -204,11 +209,52 @@ define i1 @compare(i8 addrspace(1)** %slot, i8 addrspace(1)** %other) {
 
     def test_existing_output(self):
         self.assemble(BARRIER)
-        existing = self.out / 'default.metallib'
+        existing = self.out / 'fixture.metallib'
         existing.write_bytes(b'existing')
         self.assertEqual(self.invoke()[1][-1]['stop']['code'], 'cannot-write')
         self.assertEqual(existing.read_bytes(), b'existing')
         self.assertEqual(list(self.out.iterdir()), [existing])
+
+
+    def test_libraries_in_folders(self):
+        # Several libraries, each with its own profile, into folders the worker makes 0755 whatever the umask.
+        self.assemble(BARRIER)
+        paths = ['A.framework/Versions/A/Resources/default.metallib', 'A.framework/Versions/A/Resources/more/B.metallib']
+        old = os.umask(0o077)
+        try:
+            code, msgs = self.invoke(libraries=[self.library('legacy-sync', paths[0]), self.library('golden-gate', paths[1])])
+        finally:
+            os.umask(old)
+        self.assertEqual(code, 0, msgs)
+        result = msgs[-1]['result']
+        self.assertEqual([f['path'] for f in result['files']], paths)
+        self.assertEqual(result['counts'], {'functions': 4, 'libraries': 2})
+        self.assertEqual({m['at']: m.get('total') for m in msgs if 'at' in m and 'total' in m}, {'repair': 4})
+        self.assertLessEqual({m['item'] for m in msgs if 'item' in m}, {'A'})  # by framework
+        for f in result['files']:
+            data = (self.out / f['path']).read_bytes()
+            self.assertEqual(f['sha256'], hashlib.sha256(data).hexdigest())
+            self.assertEqual(stat.S_IMODE((self.out / f['path']).stat().st_mode), 0o644)
+        for d in ['A.framework', 'A.framework/Versions/A/Resources', 'A.framework/Versions/A/Resources/more']:
+            self.assertEqual(stat.S_IMODE((self.out / d).stat().st_mode), 0o755, d)
+
+    def test_a_stop_leaves_nothing(self):
+        # The second library is refused after the first was written: the first goes again, with its folders.
+        self.assemble(BARRIER)
+        broken = self.root / 'broken.metallib'
+        self.assemble(BARRIER.replace('i32 5, i32 1', 'i32 2, i32 1'), to=broken)
+        code, msgs = self.invoke(libraries=[self.library(path='A.framework/Resources/default.metallib'),
+                                            self.library(path='B.framework/Resources/default.metallib', source=broken)])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(msgs[-1]['stop']['facts'], {'library': 'B', 'function': 'a', 'reason': 'sync-order'})
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_a_missing_source_stops_before_anything_is_written(self):
+        self.assemble(BARRIER)
+        code, msgs = self.invoke(libraries=[self.library(), self.library(path='other.metallib', source=self.root / 'none')])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(msgs[-1]['stop']['facts']['reason'], 'source-read')
+        self.assertEqual(list(self.out.iterdir()), [])
 
 
 if __name__ == '__main__':
