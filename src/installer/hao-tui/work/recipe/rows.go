@@ -230,3 +230,28 @@ func privateDir(ctx context.Context, parent string) (string, error) {
 	}
 	return d, nil
 }
+
+// StageRow makes and checks a new copy of row in a private staging directory.
+// Neither a partial copy nor an existing destination may be used.
+func StageRow(ctx context.Context, top string, r place.Row, dest string, count func(int64)) error {
+	if count == nil {
+		count = func(int64) {}
+	}
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s is already there", dest)
+	}
+	dir, err := privateDir(ctx, filepath.Dir(dest))
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	copy := filepath.Join(dir, "row")
+	staging := checkedRows{ctx: ctx, top: top, count: count}
+	if err := staging.stage(r, copy); err != nil {
+		return err
+	}
+	return unix.RenamexNp(copy, dest, unix.RENAME_EXCL)
+}

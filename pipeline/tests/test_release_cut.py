@@ -72,6 +72,7 @@ class ReleaseCut(unittest.TestCase):
     def test_release_rows_add_the_builders_rows_and_apple_inputs(self):
         rows = [r for r, _ in R['release_rows'](ASSEMBLY)]
         for want in ('kdk', 'python_arm64', 'python_x86_64', 'python_site', 'fl', 'opencore_release',
+                     'efi_record', 'efi_record_license', 'ocbinarydata_hfsplus', 'virtualsmc_release',
                      'ipsw_27_0', 'installer'):
             self.assertIn(want, rows)
         self.assertEqual(len(rows), len(set(rows)))

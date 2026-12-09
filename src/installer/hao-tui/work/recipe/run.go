@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,6 +34,7 @@ type Config struct {
 	Packs    []string          // the selected packs; nil: those the target detects
 	Only     []string          // make only these declared paths
 	Builds   map[string]string // recipe: its make.sh output folder, when the build staged it; else make.sh runs here, once
+	Checked  map[string]string // rows already copied and checked in this private staging job
 	Expanded map[string]string // row: a folder made from it already and checked by the caller (the KDK's kexts)
 	Edits    Edits             // what applies edit specs (work/patch)
 }
@@ -116,7 +118,9 @@ func Make(ctx context.Context, rep *work.Report, c Config) (res *Result, err err
 	if rep != nil {
 		rep.Phase("", 0)
 	}
-	rows := &checkedRows{ctx: ctx, top: t.Top, rows: all, folder: private, copies: map[string]string{}, expanded: c.Expanded,
+	copies := map[string]string{}
+	maps.Copy(copies, c.Checked)
+	rows := &checkedRows{ctx: ctx, top: t.Top, rows: all, folder: private, copies: copies, expanded: c.Expanded,
 		count: func(n int64) { add(rep, n) }}
 	built := map[string]string{}
 	for k, v := range c.Builds {

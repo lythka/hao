@@ -17,6 +17,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/root"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/trust"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write"
@@ -24,6 +25,7 @@ import (
 
 // Hao is the hao this program belongs to: an unpacked release.
 type Hao struct {
+	Edits  recipe.Edits   // native recipe edit engine of a release with an OpenCore record
 	Top    string         // the folder with tools/, pipeline/ and store/
 	Signed *trust.Release // its release, checked; the installer carries it
 	Python string         // the Python that runs hao's tools

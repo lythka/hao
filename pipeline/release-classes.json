@@ -321,6 +321,18 @@
    ],
    "reason": "OCLP's legacy hardware overlay: Apple's older Intel GPU, Wi-Fi and audio binaries from PatcherSupportPkg"
   },
+  "efi_record": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "pipeline/efi-record make",
+   "inputs": ["oclp_source", "opencore_release", "ocbinarydata_hfsplus", "virtualsmc_release"],
+   "reason": "OpenCore file lists and OCLP-generated configuration. Binary files are taken from their pinned archives. The OCLP licence accompanies the record."
+  },
+  "efi_record_license": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "OpenCore Legacy Patcher's redistribution licence, shipped beside its generated configurations"
+  },
   "qemu_reference_efi": {
    "class": "made-on-mac",
    "producer": "pipeline/unpack/qemu-reference",

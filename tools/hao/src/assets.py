@@ -62,6 +62,8 @@ def rows(assembly_path, store):
         if Path(other).resolve() != Path(assembly_path).resolve():
             names += [r for r, _ in cut['rows_for'](str(other))]
     names += list(FIXED) + ['opencore_' + a.get('opencore', 'release')]
+    if any('efi_record' in rows for _, rows in tables):
+        names += ['efi_record', 'efi_record_license', 'ocbinarydata_hfsplus', 'virtualsmc_release']
     if (Path(store) / 'oclp').exists():
         try:
             names.append('psp_' + oclp_psp(store, a['oclp']))

@@ -27,3 +27,7 @@ func (r Row) Hash(ctx context.Context, path string, count func(int64)) (string, 
 
 // Owned refuses PATH when a name on the way to it belongs to someone else than root, the user UID or the user who ran sudo.
 func Owned(path string, uid int) error { return owned(path, uid) }
+
+// PathNames returns every component visited while resolving an absolute path,
+// including the directories containing symlinks before their targets are followed.
+func PathNames(path string) ([]string, error) { return onTheWay(path) }

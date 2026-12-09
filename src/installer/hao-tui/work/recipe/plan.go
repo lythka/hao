@@ -705,3 +705,6 @@ func refuse(what string, err error) error {
 	}
 	return &work.Stop{What: what, Why: err.Error(), Left: "nothing was changed", Err: err}
 }
+
+// HardwareSets reports the OCLP patch sets the target's hardware profile selects.
+func (t *Tree) HardwareSets(target string) ([]string, error) { return t.oclpPatchsets(target) }

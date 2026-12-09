@@ -400,6 +400,8 @@ def release_rows(assembly):
     tables = [(f, lock['rows'](str(f))) for f in folders if f.is_dir()]
     out = list(rows_for(assembly))
     names = list(assets['FIXED']) + ['opencore_' + a.get('opencore', 'release')]
+    if any('efi_record' in rows for _, rows in tables):
+        names += ['efi_record', 'efi_record_license']
     names.append('hao_app')                        # the app the bootstrap starts (src/installer/hao-tui)
     names += installer_rows(assembly)
     cache_rebuild = cache_rebuild_config(assembly)

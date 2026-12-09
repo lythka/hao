@@ -1,0 +1,197 @@
+package kit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestWholeList(t *testing.T) {
+	for _, change := range []string{"add", "replace", "mode", "missing", "link", "escape", "write-permission", "list-mode"} {
+		t.Run(change, func(t *testing.T) {
+			parent := t.TempDir()
+			dir := filepath.Join(parent, "share")
+			if err := os.Mkdir(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			p := filepath.Join(dir, "part")
+			link := filepath.Join(dir, "alias")
+			if err := os.WriteFile(p, []byte("first"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("part", link); err != nil {
+				t.Fatal(err)
+			}
+			if err := Record(t.Context(), nil, dir); err != nil {
+				t.Fatal(err)
+			}
+			verify := CheckKit(dir, true)
+			if err := verify(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			switch change {
+			case "add":
+				err = os.WriteFile(filepath.Join(dir, "extra"), nil, 0644)
+			case "replace":
+				err = os.WriteFile(p, []byte("other"), 0644)
+			case "mode":
+				err = os.Chmod(p, 0755)
+			case "missing":
+				err = os.Remove(p)
+			case "write-permission":
+				err = os.Chmod(p, 0666)
+			case "list-mode":
+				err = os.Chmod(filepath.Join(dir, listName), 0666)
+			case "link", "escape":
+				if err = os.Remove(link); err == nil {
+					target := "missing"
+					if change == "escape" {
+						target = "../"
+					}
+					err = os.Symlink(target, link)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := verify(t.Context(), nil); err == nil {
+				t.Fatal("accepted", change)
+			}
+		})
+	}
+}
+func TestStoppedListAndExistingDestination(t *testing.T) {
+	p := t.TempDir()
+	dir := filepath.Join(p, "share")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := Record(ctx, nil, dir); err == nil {
+		t.Fatal("recorded after stop")
+	}
+	if _, err := os.Stat(filepath.Join(dir, listName)); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := Record(t.Context(), nil, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(t.Context(), nil, dir); err == nil {
+		t.Fatal("replaced a list")
+	}
+	if left, err := os.ReadDir(p); err != nil || len(left) != 1 {
+		t.Fatalf("left %v: %v", left, err)
+	}
+}
+
+func TestStopAtEachStagingPhase(t *testing.T) {
+	for stopAt := range 7 {
+		t.Run(fmt.Sprint(stopAt), func(t *testing.T) {
+			dir := t.TempDir()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			m := maker{Config: Config{Out: filepath.Join(dir, "share")}, ctx: ctx}
+			var stages []phase
+			for i := range 7 {
+				stages = append(stages, phase{fmt.Sprint(i), func() error {
+					if err := os.MkdirAll(m.share, 0755); err != nil {
+						return err
+					}
+					if err := os.WriteFile(filepath.Join(m.share, "kit.json"), nil, 0644); err != nil {
+						return err
+					}
+					if i == stopAt {
+						cancel()
+					}
+					return nil
+				}})
+			}
+			if err := m.publish(stages); !errors.Is(err, context.Canceled) {
+				t.Fatalf("returned %v", err)
+			}
+			if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
+				t.Fatalf("left %v: %v", left, err)
+			}
+		})
+	}
+}
+
+func TestChecksAccessListsAlongLinks(t *testing.T) {
+	dir := t.TempDir()
+	private := filepath.Join(dir, "private")
+	if err := os.Mkdir(private, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(private, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if b, err := exec.Command("/bin/chmod", "-N", private).CombinedOutput(); err != nil {
+			t.Errorf("clearing test ACL: %v: %s", err, b)
+		}
+	})
+	if b, err := exec.Command("/bin/chmod", "+a", "everyone deny delete", private).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	if err := OthersCanChange(t.Context(), filepath.Join(link, "missing"), true); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command("/bin/chmod", "+a", "everyone allow add_file", private).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	if err := OthersCanChange(t.Context(), filepath.Join(link, "missing"), true); err == nil || !strings.Contains(err.Error(), "access list") {
+		t.Fatalf("accepted writable ACL: %v", err)
+	}
+}
+
+func TestInstalledInPlaceRecord(t *testing.T) {
+	parent := t.TempDir()
+	stage := filepath.Join(parent, "kit")
+	row := filepath.Join(parent, "row")
+	for _, dir := range []string{stage, row, filepath.Join(stage, "__pycache__")} {
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(row, "filesystem.dmg"), []byte("image"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(stage, "golden_gate_userspace")
+	src, err := filepath.EvalSymlinks(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := record(t.Context(), nil, stage, row); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(stage, "__pycache__")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(row, dst); err != nil {
+		t.Fatal(err)
+	}
+	verify := CheckKit(stage, true)
+	if err := verify(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "filesystem.dmg"), []byte("changed"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(t.Context(), nil); err == nil {
+		t.Fatal("accepted changed image")
+	}
+}

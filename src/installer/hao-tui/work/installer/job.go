@@ -22,6 +22,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kcbuilder"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kdk"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/oclp"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/program"
@@ -349,6 +350,23 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 	if err := place.Finish(ctx, rep, j.tree, j.rows); err != nil {
 		return err
 	}
+	if c, ready := j.goKit(); ready {
+		if err := os.MkdirAll(filepath.Dir(c.Out), 0700); err != nil {
+			return failed(ctx, "The staging folder could not be made", err)
+		}
+		if err := kit.Make(ctx, rep, c); err != nil {
+			return failed(ctx, "The installation files could not be put together", err)
+		}
+		kdks, err := os.ReadDir(filepath.Join(j.share(), "kdk"))
+		if err != nil {
+			return err
+		}
+		if len(kdks) != 1 {
+			return errors.New("the staged kit does not have exactly one Kernel Debug Kit")
+		}
+		j.kdk = filepath.Join(j.share(), "kdk", kdks[0].Name())
+		return nil
+	}
 	image, pin, err := j.input("kdk")
 	if err != nil {
 		return err
@@ -361,6 +379,28 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 	rep.Phase("collecting", 0)
 	return j.tool(ctx, rep, "the installation files could not be put together", "pipeline/golden-run", j.assembly, "--stage-kit", "--link-on-target",
 		"--no-cryptex-cache", "--work", filepath.Join(j.dir, "stage"), "--record", filepath.Join(j.dir, "record"))
+}
+
+// Older signed releases use the stager they shipped. Native staging requires
+// both the release's record and the implementation of its recipe edit format.
+func (j *job) goKit() (kit.Config, bool) {
+	c := kit.Config{Top: j.Top, Assembly: j.assembly, Out: j.share(), Rows: j.tree, Edits: j.Edits}
+	if c.Edits == nil || filepath.IsAbs(j.record.Assembly) {
+		return c, false
+	}
+	for _, asset := range j.Release.Assets {
+		if asset.Row == "efi_record" {
+			c.Digests = map[string]string{}
+			for name, digest := range j.Release.Recipes {
+				c.Digests[name] = string(digest)
+			}
+			if j.images != nil {
+				c.InPlace = j.images.Dir
+			}
+			return c, true
+		}
+	}
+	return c, false
 }
 
 func (j *job) share() string { return filepath.Join(j.dir, "stage", "share") }
