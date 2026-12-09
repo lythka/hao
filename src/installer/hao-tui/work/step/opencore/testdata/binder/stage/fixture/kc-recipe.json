@@ -1,0 +1,204 @@
+{
+ "kernel_uuid": "101112131415161718191a1b1c1d1e1f",
+ "kernel_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "definitions": {
+  "early-vm.json": {
+   "site": {
+    "segment": "__TEXT",
+    "offset": "0x1000",
+    "kernel_address": "0xffffff8000101000",
+    "length": 104
+   },
+   "range_call": {
+    "segment": "__TEXT",
+    "offset": "0x1100",
+    "kernel_address": "0xffffff8000101100",
+    "length": 11
+   },
+   "pv_hook": {
+    "segment": "__TEXT",
+    "offset": "0x1200",
+    "kernel_address": "0xffffff8000101200",
+    "length": 24
+   },
+   "pv_cave": {
+    "segment": "__TEXT",
+    "offset": "0x400",
+    "kernel_address": "0xffffff8000100400",
+    "capacity": 1024,
+    "tail": 32
+   },
+   "pv_addresses": {
+    "pv_zone": {
+     "segment": "__DATA_CONST",
+     "offset": "0x10",
+     "kernel_address": "0xffffff8000200010",
+     "symbol": "_pv_zone"
+    },
+    "zalloc_flags": {
+     "segment": "__TEXT",
+     "offset": "0x2400",
+     "kernel_address": "0xffffff8000102400",
+     "symbol": "_zalloc_flags"
+    },
+    "pv_hash_mask": {
+     "segment": "__DATA",
+     "offset": "0x200",
+     "kernel_address": "0xffffff8000400200",
+     "symbol": "_pv_hash_mask"
+    },
+    "pv_hash_table": {
+     "segment": "__DATA",
+     "offset": "0x208",
+     "kernel_address": "0xffffff8000400208",
+     "symbol": "_pv_hash_table"
+    },
+    "kernel_pmap": {
+     "segment": "__DATA",
+     "offset": "0x300",
+     "kernel_address": "0xffffff8000400300",
+     "symbol": "_kernel_pmap"
+    },
+    "avail_start": {
+     "segment": "__DATA",
+     "offset": "0x400",
+     "kernel_address": "0xffffff8000400400",
+     "symbol": "_avail_start"
+    },
+    "pmap_find_pa": {
+     "segment": "__TEXT",
+     "offset": "0x2500",
+     "kernel_address": "0xffffff8000102500",
+     "symbol": "_pmap_find_pa"
+    },
+    "last_managed_page": {
+     "segment": "__DATA",
+     "offset": "0x408",
+     "kernel_address": "0xffffff8000400408",
+     "symbol": "_last_managed_page"
+    },
+    "phys_attributes": {
+     "segment": "__DATA",
+     "offset": "0x410",
+     "kernel_address": "0xffffff8000400410",
+     "symbol": "_phys_attributes"
+    },
+    "pv_head_table": {
+     "segment": "__DATA",
+     "offset": "0x418",
+     "kernel_address": "0xffffff8000400418",
+     "symbol": "_pv_head_table"
+    },
+    "pmap_query_pagesize": {
+     "segment": "__TEXT",
+     "offset": "0x2600",
+     "kernel_address": "0xffffff8000102600",
+     "symbol": "_pmap_query_pagesize"
+    },
+    "virtual_avail": {
+     "segment": "__DATA",
+     "offset": "0x420",
+     "kernel_address": "0xffffff8000400420",
+     "symbol": "_virtual_avail"
+    },
+    "vm_pages_end": {
+     "segment": "__DATA",
+     "offset": "0x428",
+     "kernel_address": "0xffffff8000400428",
+     "symbol": "_vm_pages_end"
+    },
+    "pmap_remove_options": {
+     "segment": "__TEXT",
+     "offset": "0x2100",
+     "kernel_address": "0xffffff8000102100",
+     "symbol": "_pmap_remove_options"
+    }
+   },
+   "addresses": {
+    "pmap_virtual_space": {
+     "segment": "__TEXT",
+     "offset": "0x2300",
+     "kernel_address": "0xffffff8000102300",
+     "symbol": "_pmap_virtual_space"
+    },
+    "virtual_space_start": {
+     "segment": "__DATA",
+     "offset": "0x100",
+     "kernel_address": "0xffffff8000400100",
+     "symbol": "_virtual_space_start"
+    },
+    "virtual_space_end": {
+     "segment": "__DATA",
+     "offset": "0x108",
+     "kernel_address": "0xffffff8000400108",
+     "symbol": "_virtual_space_end"
+    },
+    "map_stolen_data": {
+     "segment": "__KLDDATA",
+     "offset": "0x80",
+     "kernel_address": "0xffffff8000600080",
+     "symbol": "_map_stolen_data"
+    },
+    "map_data_size": {
+     "segment": "__KLDDATA",
+     "offset": "0x88",
+     "kernel_address": "0xffffff8000600088",
+     "symbol": "_map_data_size"
+    },
+    "kentry_data_size": {
+     "segment": "__KLDDATA",
+     "offset": "0x90",
+     "kernel_address": "0xffffff8000600090",
+     "symbol": "_kentry_data_size"
+    },
+    "map_nodes_data_size": {
+     "segment": "__KLDDATA",
+     "offset": "0x98",
+     "kernel_address": "0xffffff8000600098",
+     "symbol": "_map_nodes_data_size"
+    }
+   }
+  }
+ },
+ "early_vm_template": {
+  "kernel_uuid": "00000000000000000000000000000000",
+  "collection_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "darwin_version": "0.0.0",
+  "site_address": "0x0",
+  "site_offset": "0x0",
+  "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "addresses": {},
+  "reservations": {
+   "map_data_size": 16384,
+   "kentry_data_size": 8192,
+   "map_nodes_data_size": 4096
+  },
+  "evidence": {
+   "source": "fixture"
+  },
+  "range_call": {
+   "offset": "0x0",
+   "address": "0x0",
+   "original": "0000000000000000000000",
+   "lower": "r14",
+   "upper": "rbx",
+   "evidence": "fixture"
+  },
+  "pv_aliases": {
+   "cave": {
+    "address": "0x0",
+    "offset": "0x0",
+    "capacity": 1024,
+    "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "hook": {
+    "address": "0x0",
+    "offset": "0x0",
+    "original": "000000000000000000000000000000000000000000000000",
+    "overwrite_size": 5
+   },
+   "addresses": {},
+   "evidence": "fixture"
+  }
+ }
+}

@@ -1,0 +1,119 @@
+package assemble
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/folders"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/kernel"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
+)
+
+// The target steps this program does itself, by recipe. A recipe that is not here runs its own script.
+
+// nativeHooks are the steps of oclp-hook recipes, with the System writable.
+var nativeHooks = map[string]func(a *assembler, ctx context.Context, it item) error{
+	"darwin27-kernel": (*assembler).linkCollections,
+}
+
+// nativePosts are the steps of post recipes, with the System read-only. ENV is what the recipe's script would get.
+var nativePosts = map[string]func(a *assembler, ctx context.Context, rep *work.Report, it item, env map[string]string) error{
+	"hao-command": func(a *assembler, ctx context.Context, rep *work.Report, _ item, _ map[string]string) error {
+		data, err := a.root(ctx, "data")
+		if err != nil {
+			return err
+		}
+		return folders.Secure(ctx, rep, data)
+	},
+	"opencore-mbp92": func(a *assembler, ctx context.Context, _ *work.Report, it item, _ map[string]string) error {
+		roots, err := os.ReadFile(filepath.Join(it.folder, "src/early-kexts.txt"))
+		if err != nil {
+			return err
+		}
+		return a.changeConfig(ctx, func(sys, esp *os.Root) error { return opencore.EarlyKexts(sys, esp, roots) })
+	},
+	"golden-gate-live-text-service": func(a *assembler, ctx context.Context, _ *work.Report, _ item, _ map[string]string) error {
+		return a.changeConfig(ctx, opencore.LiveText)
+	},
+	"hao-opencore": (*assembler).bindRepairs,
+}
+
+// linkCollections links the two kernel collections around the Darwin 27 kernel and installs them.
+func (a *assembler) linkCollections(ctx context.Context, it item) error {
+	sys, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	if err = a.refreshMount(ctx, "preboot"); err != nil {
+		return err
+	}
+	pre, err := a.root(ctx, "preboot")
+	if err != nil {
+		return err
+	}
+	h, err := os.OpenRoot(filepath.Dir(it.script))
+	if err != nil {
+		return err
+	}
+	defer h.Close()
+	return kernel.Link(ctx, sys, pre, h, a.group, func(ctx context.Context, tool string, args ...string) error {
+		if filepath.IsAbs(tool) {
+			return a.kit(ctx, a.environment, append([]string{tool}, args...)...)
+		}
+		return a.cmd.run(ctx, append([]string{tool}, args...)...)
+	})
+}
+
+// changeConfig makes one change of the OpenCore configuration and has macOS read the result.
+func (a *assembler) changeConfig(ctx context.Context, change func(sys, esp *os.Root) error) error {
+	sys, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	esp, err := a.root(ctx, "esp")
+	if err != nil {
+		return err
+	}
+	if err := change(sys, esp); err != nil {
+		return err
+	}
+	return a.cmd.run(ctx, "plutil", "-lint", filepath.Join(a.mounts["esp"], opencore.Config))
+}
+
+// bindRepairs is hao-opencore's step: the kernel repairs bound to the collection that was just linked, IntelCommpage and
+// HaoExec on the EFI partition, the configuration, and its checks. The kit's Python runs the three scripts that step
+// still starts, with the environment the recipe's own script would have.
+func (a *assembler) bindRepairs(ctx context.Context, _ *work.Report, it item, env map[string]string) error {
+	sys, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	esp, err := a.root(ctx, "esp")
+	if err != nil {
+		return err
+	}
+	var target []byte
+	if name := env["HAO_TARGET_DATA"]; name != "" {
+		if st, statErr := os.Stat(name); statErr == nil && st.Mode().IsRegular() {
+			if target, err = os.ReadFile(name); err != nil {
+				return err
+			}
+		}
+	}
+	python := env["OCLP_PYTHON"]
+	if python == "" {
+		python = "/private/var/ssdshare/py/bin/python3.12" // apply.sh's own default, for a kit without one
+	}
+	run := func(ctx context.Context, stdin []byte, argv ...string) error {
+		c := Call{Argv: argv, In: stdin}
+		if filepath.IsAbs(argv[0]) {
+			c.Env = env
+		}
+		_, err := a.cmd.call(ctx, c)
+		return err
+	}
+	return opencore.Step{System: sys, ESP: esp, SystemPath: a.mounts["system"], ESPPath: a.mounts["esp"], RecipePath: it.folder,
+		Output: env["PATCH_OUTPUT_DIR"], Target: target, Kit: opencore.Kit{Python: python, Run: run}, Say: a.cmd.say}.Apply(ctx)
+}

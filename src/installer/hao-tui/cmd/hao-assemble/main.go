@@ -24,7 +24,6 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/assemble"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
 )
 
 func main() { os.Exit(run()) }
@@ -99,7 +98,8 @@ func run() int {
 	return 0
 }
 
-// recipeStep serves the two operations shared by the transitional cryptex hooks.
+// recipeStep serves the operations the two cryptex recipes' Python still asks this program for, until their parents are
+// here too.
 func recipeStep(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -155,34 +155,7 @@ func recipeStep(args []string) int {
 		fmt.Println(string(out))
 		return 0
 	}
-	if len(args) == 4 && args[0] == "audit-config" {
-		espPath := filepath.Dir(filepath.Dir(filepath.Dir(args[1])))
-		if filepath.Clean(args[1]) != filepath.Join(espPath, opencore.Config) {
-			return fail(errors.New("expected EFI/OC/config.plist"))
-		}
-		esp, err := os.OpenRoot(espPath)
-		if err != nil {
-			return fail(err)
-		}
-		defer esp.Close()
-		recipe, err := os.OpenRoot(args[2])
-		if err != nil {
-			return fail(err)
-		}
-		defer recipe.Close()
-		var target []byte
-		if args[3] != "" {
-			target, err = os.ReadFile(args[3])
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fail(err)
-			}
-		}
-		if err = opencore.Audit(ctx, esp, recipe, target); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	return fail(fmt.Errorf("expected recipe-step seal IMAGE or cache-manifest DIRECTORY SPEC"))
+	return fail(errors.New("expected recipe-step copy-cryptex, new-image, install-cryptex, seal or cache-manifest with its arguments"))
 }
 
 // follow prints the job's steps and its log until it ends.
