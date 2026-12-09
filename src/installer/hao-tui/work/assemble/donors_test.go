@@ -536,3 +536,30 @@ func TestAnInvalidFirmlinkStopsBeforeDonorsAndKernel(t *testing.T) {
 		t.Fatal("a firmlink was set, or the KDK prepared")
 	}
 }
+
+// A rendered kit supplies the three Recovery collections alongside its kernel input.
+func TestRenderedKitInstallsCheckedCollections(t *testing.T) {
+	b, w, c := fullBuild(t)
+	h := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(h, "inputs"), 0755))
+	must(t, os.MkdirAll(filepath.Join(h, "prelinked"), 0755))
+	k := []byte("Darwin27 kernel")
+	must(t, os.WriteFile(filepath.Join(h, "inputs/darwin27_kernel"), k, 0644))
+	files := newObject()
+	for name, text := range map[string]string{"BootKernelExtensions.kc": "checked boot", "SystemKernelExtensions.kc": "checked system", "BootKernelExtensions.kc.elides": "test.kext\n"} {
+		must(t, os.WriteFile(filepath.Join(h, "prelinked", name), []byte(text), 0644))
+		files.set(name, sha256Hex([]byte(text)))
+	}
+	must(t, os.WriteFile(filepath.Join(h, "prelinked/prelinked.json"), dumps(newObject().set("files", files).set("kernel_sha256", sha256Hex(k)), 2, true), 0644))
+	c.kitDir = h
+	c.Hooks[0].Script = filepath.Join(h, "kc-hook.sh")
+	must(t, began(t, b))
+	if read(t, c.Work, "kc/BootKernelExtensions.kc") != "checked boot" || read(t, c.Work, "mnt/preboot/DATA-UUID/boot/System/Library/KernelCollections/BootKernelExtensions.kc") != "checked boot" {
+		t.Fatal("checked boot collection not installed or kept")
+	}
+	for _, call := range w.calls {
+		if slices.Contains(call.Argv, c.Hooks[0].Script) {
+			t.Fatal("legacy kernel hook ran for relocated kit")
+		}
+	}
+}

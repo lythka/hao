@@ -13,6 +13,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/folders"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/kernel"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/opencore"
 )
 
@@ -124,6 +125,29 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 				a.cachePhase = it.phase
 			}
 			fn = func(ctx context.Context, _ *work.Report) error {
+				// A relocated kit owns the kernel inputs beside its script. Standalone guest
+				// configurations may instead supply an independent external hook.
+				if it.recipe == "darwin27-kernel" && a.config.kitDir != "" {
+					sys, err := a.root(ctx, "system")
+					if err != nil {
+						return err
+					}
+					if err = a.refreshMount(ctx, "preboot"); err != nil {
+						return err
+					}
+					pre, err := a.root(ctx, "preboot")
+					if err != nil {
+						return err
+					}
+					h, err := os.OpenRoot(filepath.Dir(it.script))
+					if err != nil {
+						return err
+					}
+					defer h.Close()
+					return kernel.Link(ctx, sys, pre, h, a.group, func(ctx context.Context, tool string, args ...string) error {
+						return a.cmd.run(ctx, append([]string{tool}, args...)...)
+					})
+				}
 				return a.kit(ctx, a.hookEnvironment(it), "sh", "-eu", it.script, a.mounts["system"])
 			}
 		case "post":
