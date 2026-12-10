@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/detect"
@@ -440,10 +442,16 @@ func (s *Step) source(ctx context.Context, rep *work.Report, goldenOS, rosetta, 
 	if err != nil {
 		return err
 	}
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 6))
 	for _, name := range names {
-		if _, _, err := copyFile(ctx, rep, filepath.Join(rosetta, dyldDir, name), filepath.Join(dyld, name)); err != nil {
+		g.Go(func() error {
+			_, _, err := copyFile(gctx, rep, filepath.Join(rosetta, dyldDir, name), filepath.Join(dyld, name))
 			return err
-		}
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
 	}
 	repairs := s.repairs
 	if repairs == nil {
@@ -629,29 +637,42 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 	if err := syscall.Stat(filepath.Join(rosetta, dyldDir, cachefix.Stem), &ref); err != nil {
 		return nil, err
 	}
-	sums := map[string]string{}
-	installed := []any{}
-	put := func(name string, mode uint32) error {
-		target := filepath.Join(dyld, name)
-		sum, _, err := copyFile(ctx, rep, filepath.Join(f.dir, name), target)
-		if err != nil {
-			return err
-		}
-		if want, pinned := f.pins[name]; pinned && sum != want {
-			return halt(4, "rebuilt cache SHA256 differs: %s", name)
-		}
-		sums[name], installed = sum, append(installed, name)
-		return give(target, &ref, mode)
+	type putItem struct {
+		name string
+		mode uint32
 	}
+	items := make([]putItem, 0, len(f.names)+1)
 	for _, name := range f.names {
-		if err := put(name, uint32(ref.Mode)&0o7777); err != nil {
-			return nil, err
-		}
+		items = append(items, putItem{name: name, mode: uint32(ref.Mode) & 0o7777})
 	}
 	if regular(filepath.Join(f.dir, sidecar)) {
-		if err := put(sidecar, uint32(ref.Mode)&0o644); err != nil {
-			return nil, err
-		}
+		items = append(items, putItem{name: sidecar, mode: uint32(ref.Mode) & 0o644})
+	}
+	gotSums := make([]string, len(items))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 6))
+	for i, it := range items {
+		g.Go(func() error {
+			target := filepath.Join(dyld, it.name)
+			sum, _, err := copyFile(gctx, rep, filepath.Join(f.dir, it.name), target)
+			if err != nil {
+				return err
+			}
+			if want, pinned := f.pins[it.name]; pinned && sum != want {
+				return halt(4, "rebuilt cache SHA256 differs: %s", it.name)
+			}
+			gotSums[i] = sum
+			return give(target, &ref, it.mode)
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	sums := make(map[string]string, len(items))
+	installed := make([]any, len(items))
+	for i, it := range items {
+		sums[it.name] = gotSums[i]
+		installed[i] = it.name
 	}
 	if f.record != nil {
 		f.record.Set("installed", installed)
@@ -762,25 +783,40 @@ func (s *Step) repair(ctx context.Context, dyld, arm64e string, counts *pyjson.O
 	if err != nil {
 		return err
 	}
-	resigned := []any{}
+	var targets []string
 	for _, name := range names {
-		if !repaired(name) {
-			continue
+		if repaired(name) {
+			targets = append(targets, name)
 		}
-		if err := context.Cause(ctx); err != nil {
-			return err
-		}
-		path := filepath.Join(dyld, name)
-		if all.Has(name) {
-			if err := cachefix.Apply(path, all.Edits(name)); err != nil {
+	}
+	wroteFlags := make([]bool, len(targets))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+	for i, name := range targets {
+		g.Go(func() error {
+			if err := context.Cause(gctx); err != nil {
+				return err
+			}
+			path := filepath.Join(dyld, name)
+			if all.Has(name) {
+				if err := cachefix.Apply(path, all.Edits(name)); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+			}
+			wrote, err := cachefix.Resign(path, all.Has(name))
+			if err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
-		}
-		wrote, err := cachefix.Resign(path, all.Has(name))
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		if wrote {
+			wroteFlags[i] = wrote
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
+	resigned := []any{}
+	for i, name := range targets {
+		if wroteFlags[i] {
 			resigned = append(resigned, name)
 		}
 	}

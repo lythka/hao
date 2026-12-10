@@ -17,6 +17,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/worker/cacherebuild"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 )
 
@@ -235,7 +236,14 @@ func auditSources(ctx context.Context, inventory *pyjson.Object, system, osRoot 
 		}
 		roots[view] = real
 	}
-	seen, audited := map[[2]string]bool{}, map[string]string{}
+	type auditItem struct {
+		view, logical, path string
+		size                int64
+		sha256, codeID      string
+		sameSize            bool
+	}
+	seen := map[[2]string]bool{}
+	var items []auditItem
 	for _, v := range inventory.List("files") {
 		row, _ := v.(*pyjson.Object)
 		if row == nil {
@@ -261,35 +269,60 @@ func auditSources(ctx context.Context, inventory *pyjson.Object, system, osRoot 
 			return nil, halt(4, "cache source escapes target view: %s", logical)
 		}
 		size, _ := row.Int("size")
-		same := st.Size() == size
-		if same {
-			sum, err := work.HashFile(ctx, nil, path, nil)
-			if err != nil {
-				return nil, err
-			}
-			if same = sum == row.Str("sha256"); view == "system" {
-				audited[logical] = sum
-			}
-		}
-		if !same {
-			// the same code and signature identity is the same cache source; anything else stops
-			want := row.Str("code_identity")
-			ok := false
-			if want != "" {
-				data, err := os.ReadFile(path)
-				if err != nil {
-					return nil, err
-				}
-				got, err := CodeIdentity(data)
-				ok = err == nil && got == want
-			}
-			if !ok {
-				return nil, halt(4, "cache source differs from the verified build: %s", logical)
-			}
-		}
+		items = append(items, auditItem{
+			view:     view,
+			logical:  logical,
+			path:     path,
+			size:     size,
+			sha256:   row.Str("sha256"),
+			codeID:   row.Str("code_identity"),
+			sameSize: st.Size() == size,
+		})
 	}
-	if len(seen) == 0 {
+	if len(items) == 0 {
 		return nil, halt(4, "empty cache source inventory")
+	}
+	sysSums := make([]string, len(items))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+	for i, it := range items {
+		g.Go(func() error {
+			same := it.sameSize
+			if same {
+				sum, err := work.HashFile(gctx, nil, it.path, nil)
+				if err != nil {
+					return err
+				}
+				if same = sum == it.sha256; it.view == "system" {
+					sysSums[i] = sum
+				}
+			}
+			if !same {
+				// the same code and signature identity is the same cache source; anything else stops
+				ok := false
+				if it.codeID != "" {
+					data, err := os.ReadFile(it.path)
+					if err != nil {
+						return err
+					}
+					got, err := CodeIdentity(data)
+					ok = err == nil && got == it.codeID
+				}
+				if !ok {
+					return halt(4, "cache source differs from the verified build: %s", it.logical)
+				}
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	audited := map[string]string{}
+	for i, it := range items {
+		if sysSums[i] != "" {
+			audited[it.logical] = sysSums[i]
+		}
 	}
 	return audited, nil
 }

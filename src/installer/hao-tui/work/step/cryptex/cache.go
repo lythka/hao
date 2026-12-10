@@ -8,9 +8,12 @@ import (
 	"io"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
@@ -55,49 +58,71 @@ func CacheManifest(ctx context.Context, dir *os.Root, spec []byte) ([]byte, erro
 	if !slices.Equal(names, slices.Sorted(maps.Keys(want.Files))) {
 		return nil, errors.New("cache family file list differs")
 	}
-	files := map[string]entry{}
+	type checked struct {
+		name string
+		sum  string
+		ent  entry
+	}
+	results := make([]checked, len(names))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+	for i, n := range names {
+		g.Go(func() error {
+			f, err := vol.OpenPlain(dir, n)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			st, err := f.Stat()
+			if err != nil {
+				return err
+			}
+			if n == prefix {
+				var b [104]byte
+				_, err = io.ReadFull(f, b[:])
+				if err == nil && (!strings.HasPrefix(string(b[:]), "dyld_v1") || !strings.EqualFold(fmt.Sprintf("%x-%x-%x-%x-%x", b[88:92], b[92:94], b[94:96], b[96:98], b[98:104]), want.UUID)) {
+					err = errors.New("cache family UUID differs")
+				}
+				if err != nil {
+					return err
+				}
+			}
+			sum, err := work.HashAt(gctx, f, 0, st.Size(), nil)
+			if err != nil {
+				return err
+			}
+			stat := st.Sys().(*syscall.Stat_t)
+			flags := []string{}
+			for bit, label := range map[uint32]string{0x80000: "restricted", 0x20000: "schg", 0x100000: "sunlnk", 2: "uchg", 0x8000: "hidden", 1: "nodump"} {
+				if stat.Flags&bit != 0 {
+					flags = append(flags, label)
+				}
+			}
+			slices.Sort(flags)
+			results[i] = checked{
+				name: n,
+				sum:  sum,
+				ent:  entry{sum, fmt.Sprintf("%04o", stat.Mode&07777), fmt.Sprintf("%d:%d", stat.Uid, stat.Gid), flags},
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	byName := make(map[string]string, len(results))
+	files := make(map[string]entry, len(results))
+	for _, r := range results {
+		byName[r.name] = r.sum
+		files["System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/"+r.name] = r.ent
+	}
 	paths, hashes := make([]any, len(names)), make([]any, len(names))
 	for i, n := range names {
 		paths[i], hashes[i] = n, want.Files[n]
 	}
 	call := patch.LateCall{Name: "installed.check", Args: map[string]any{"paths": paths, "sha256": hashes}}
 	_, err = programs.Verify(call, func(n string) (string, error) {
-		f, err := vol.OpenPlain(dir, n)
-		if err != nil {
-			return "", err
-		}
-		defer f.Close()
-		st, err := f.Stat()
-		if err != nil {
-			return "", err
-		}
-		if n == prefix {
-			var b [104]byte
-			_, err = io.ReadFull(f, b[:])
-			if err == nil && (!strings.HasPrefix(string(b[:]), "dyld_v1") || !strings.EqualFold(fmt.Sprintf("%x-%x-%x-%x-%x", b[88:92], b[92:94], b[94:96], b[96:98], b[98:104]), want.UUID)) {
-				err = errors.New("cache family UUID differs")
-			}
-			if err != nil {
-
-				return "", err
-			}
-		}
-		sum, err := work.HashAt(ctx, f, 0, st.Size(), nil)
-
-		if err != nil {
-			return "", err
-		}
-
-		stat := st.Sys().(*syscall.Stat_t)
-		flags := []string{}
-		for bit, label := range map[uint32]string{0x80000: "restricted", 0x20000: "schg", 0x100000: "sunlnk", 2: "uchg", 0x8000: "hidden", 1: "nodump"} {
-			if stat.Flags&bit != 0 {
-				flags = append(flags, label)
-			}
-		}
-		slices.Sort(flags)
-		files["System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/"+n] = entry{sum, fmt.Sprintf("%04o", stat.Mode&07777), fmt.Sprintf("%d:%d", stat.Uid, stat.Gid), flags}
-		return sum, nil
+		return byName[n], nil
 	})
 	if err != nil {
 		return nil, err
