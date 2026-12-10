@@ -317,6 +317,9 @@ func TestPlistlibForm(t *testing.T) {
 // diskImage is a small image with FILES, made by hdiutil.
 func diskImage(t *testing.T, files map[string][]byte) string {
 	t.Helper()
+	if os.Getenv("HAO_IMAGE_TESTS") != "1" {
+		t.Skip("attaches disk images: HAO_IMAGE_TESTS=1")
+	}
 	dir := t.TempDir()
 	for name, b := range files {
 		put(t, filepath.Join(dir, "src", name), b, 0o644)

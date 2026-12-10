@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -32,7 +33,10 @@ type installer struct {
 
 const build = "25T1"
 
+var smallMade atomic.Bool
+
 var small = sync.OnceValue(func() (in installer) {
+	smallMade.Store(true)
 	in.dir, in.err = os.MkdirTemp("", "tahoe-test-")
 	if in.err != nil {
 		return in
@@ -149,8 +153,10 @@ func zipFolder(dir, to string) error {
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if in := small(); in.dir != "" {
-		_ = removeAll(in.dir)
+	if smallMade.Load() {
+		if in := small(); in.dir != "" {
+			_ = removeAll(in.dir)
+		}
 	}
 	os.Exit(code)
 }
@@ -187,6 +193,9 @@ func signer(_ context.Context, file string) error {
 // newConfig is the step on the small installer, with a hao tree of its own whose rows have the checksums SUMS.
 func newConfig(t *testing.T, sums map[string]string) Config {
 	t.Helper()
+	if os.Getenv("HAO_IMAGE_TESTS") != "1" {
+		t.Skip("attaches disk images: HAO_IMAGE_TESTS=1")
+	}
 	in := small()
 	if in.err != nil {
 		t.Fatal(in.err)

@@ -69,7 +69,15 @@ func letGo(t *testing.T, dir string) {
 	})
 }
 
+func requireImageTests(t *testing.T) {
+	t.Helper()
+	if os.Getenv("HAO_IMAGE_TESTS") != "1" {
+		t.Skip("attaches disk images: HAO_IMAGE_TESTS=1")
+	}
+}
+
 func TestEraseAnImageFile(t *testing.T) {
+	requireImageTests(t)
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	image := filepath.Join(dir, "installer.img")
@@ -149,6 +157,7 @@ func TestEraseAnImageFile(t *testing.T) {
 }
 
 func TestAnUnfinishedImageFileIsRemoved(t *testing.T) {
+	requireImageTests(t)
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	image := filepath.Join(dir, "installer.img")
@@ -255,6 +264,7 @@ func look(t *testing.T, dir, image string, fn func(mount string)) {
 }
 
 func TestPrepareARecovery(t *testing.T) {
+	requireImageTests(t)
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	out := filepath.Join(dir, "prepared.dmg")
@@ -286,6 +296,7 @@ func TestPrepareARecovery(t *testing.T) {
 }
 
 func TestARecoveryThatMustNotBeMade(t *testing.T) {
+	requireImageTests(t)
 	me := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
 	for name, c := range map[string]struct {
 		owner string
@@ -370,6 +381,7 @@ func hanging(t *testing.T) string {
 
 // An app that is killed, or whose terminal closes, cannot tell the helper anything. The helper still lets go of everything.
 func TestTheAppGoesAway(t *testing.T) {
+	requireImageTests(t)
 	for name, sig := range map[string]syscall.Signal{"killed": syscall.SIGKILL, "terminal closed": syscall.SIGHUP} {
 		t.Run(name, func(t *testing.T) {
 			dir := hanging(t)
@@ -410,6 +422,7 @@ func checkGone(t *testing.T, dir string) {
 }
 
 func TestStoppingARecovery(t *testing.T) {
+	requireImageTests(t)
 	dir := hanging(t)
 	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l"}}}
 	j := work.Begin(t.Context(), plan, func(r *work.Run) error {

@@ -323,6 +323,9 @@ func stat(t *testing.T, name string) os.FileInfo {
 
 // An image made by hdiutil is attached, read and detached.
 func TestExpandFromAnImage(t *testing.T) {
+	if os.Getenv("HAO_IMAGE_TESTS") != "1" {
+		t.Skip("attaches disk images: HAO_IMAGE_TESTS=1")
+	}
 	top := t.TempDir()
 	src := filepath.Join(top, "src")
 	if err := errors.Join(os.Mkdir(src, 0o755), os.WriteFile(filepath.Join(src, packageName), kitPackage(pbzx(cpio(kit)))[packageName], 0o644)); err != nil {
