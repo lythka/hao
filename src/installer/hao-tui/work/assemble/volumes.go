@@ -203,7 +203,13 @@ var uuidVariables = []struct{ key, variable string }{{"system", "SYSU"}, {"data"
 // found again by their UUIDs (device numbers change across restarts), mounted as group-volumes leaves them (READONLY: the
 // System read-only, as the posts mount it), and the environment the later steps read. Nothing is erased.
 func (a *assembler) adopt(ctx context.Context, prior *Prior, readonly bool) error {
-	text, err := os.ReadFile(filepath.Join(prior.Work, "uuids.env"))
+	return a.adoptFromDir(ctx, prior.Work, readonly)
+}
+
+// adoptFromDir attaches a.target, verifies its APFS volume UUIDs against DIR/{uuids.env,set-id.json}, mounts every
+// volume, and copies the volume metadata into a.work (unless DIR is already a.work).
+func (a *assembler) adoptFromDir(ctx context.Context, dir string, readonly bool) error {
+	text, err := os.ReadFile(filepath.Join(dir, "uuids.env"))
 	if err != nil {
 		return fmt.Errorf("the failed run left no list of its volumes: %w", err)
 	}
@@ -213,7 +219,7 @@ func (a *assembler) adopt(ctx context.Context, prior *Prior, readonly bool) erro
 			values[k] = shellUnquote(v)
 		}
 	}
-	setID, err := os.ReadFile(filepath.Join(prior.Work, "set-id.json"))
+	setID, err := os.ReadFile(filepath.Join(dir, "set-id.json"))
 	if err != nil {
 		return fmt.Errorf("the failed run left no record of the System's set-ID files: %w", err)
 	}
@@ -224,6 +230,9 @@ func (a *assembler) adopt(ctx context.Context, prior *Prior, readonly bool) erro
 	if err != nil {
 		return err
 	}
+	clear(a.devices)
+	a.deviceOrder = nil
+	clear(a.uuids)
 	a.container = info.Str("ContainerReference")
 	volumes := volumeIDs(info)
 	for _, v := range uuidVariables {
@@ -257,14 +266,16 @@ func (a *assembler) adopt(ctx context.Context, prior *Prior, readonly bool) erro
 			return err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(a.work, "uuids.env"), text, 0o644); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(a.work, "set-id.json"), setID, 0o644); err != nil {
-		return err
-	}
-	if links, err := os.ReadFile(filepath.Join(prior.Work, firmlinksFile)); err == nil { // the firmlinks it left to the target
-		return os.WriteFile(filepath.Join(a.work, firmlinksFile), links, 0o644)
+	if !samePath(dir, a.work) {
+		if err := os.WriteFile(filepath.Join(a.work, "uuids.env"), text, 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(a.work, "set-id.json"), setID, 0o644); err != nil {
+			return err
+		}
+		if links, err := os.ReadFile(filepath.Join(dir, firmlinksFile)); err == nil { // the firmlinks it left to the target
+			return os.WriteFile(filepath.Join(a.work, firmlinksFile), links, 0o644)
+		}
 	}
 	return nil
 }

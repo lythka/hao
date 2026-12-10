@@ -82,6 +82,9 @@ type Build struct {
 	// VolGroup is our program that puts System and Data into one volume group (src/host-tools/pristine-tools/volgroup.c), by
 	// its whole path. A run that makes the volumes needs it.
 	VolGroup string
+	// BaseCacheDir optionally holds content-addressed APFS clonefile snapshots of the post-hardware raw base image.
+	// Only used for fresh image-file builds (never physical disks or resumed runs).
+	BaseCacheDir string
 
 	now     func() time.Time
 	pause   func(context.Context, time.Duration) error
@@ -443,6 +446,24 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 			a.resumed.Set("snapshot", how)
 		}
 	}
+	var baseCacheKey string
+	baseCacheHit := false
+	if b.Prior == nil && start == 0 && a.target.Kind() == "image" && b.BaseCacheDir != "" && baseCacheResumeLayer > 0 {
+		key, kerr := a.baseCacheKey()
+		if kerr != nil {
+			a.cmd.say("base-image cache disabled for this run: " + kerr.Error())
+		} else if key != "" {
+			baseCacheKey = key
+			hit, rerr := a.restoreBaseCache(ctx, key)
+			if rerr != nil {
+				return rerr
+			}
+			if hit {
+				baseCacheHit = true
+				start = baseCacheResumeLayer
+			}
+		}
+	}
 	for _, l := range Layers[start:] {
 		fn := b.layers[l.Name]
 		if fn == nil {
@@ -450,6 +471,11 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 		}
 		if err := a.step(ctx, l.Name, func(ctx context.Context, rep *work.Report) error { return fn(a, ctx, rep) }); err != nil {
 			return err
+		}
+		if l.Name == "hardware" && !baseCacheHit && baseCacheKey != "" {
+			if err := a.saveBaseCache(ctx, baseCacheKey); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

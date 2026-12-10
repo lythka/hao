@@ -9,10 +9,11 @@ import (
 
 func TestAssembleRequestValidation(t *testing.T) {
 	valid := &assembleRequest{
-		KitDir:   "/tmp/kit",
-		LocalDir: "/tmp/local",
-		VolGroup: "/tmp/volgroup",
-		Finish:   []string{"firmlinks", "snapshot"},
+		KitDir:       "/tmp/kit",
+		LocalDir:     "/tmp/local",
+		VolGroup:     "/tmp/volgroup",
+		Finish:       []string{"firmlinks", "snapshot"},
+		BaseCacheDir: "/tmp/base-cache",
 	}
 	if err := valid.check(); err != nil {
 		t.Fatalf("valid request rejected: %v", err)
@@ -25,6 +26,8 @@ func TestAssembleRequestValidation(t *testing.T) {
 		{KitDir: "/tmp/kit", LocalDir: "/tmp/local", VolGroup: ""},
 		{KitDir: "/tmp/kit", LocalDir: "/tmp/local", VolGroup: "/tmp/volgroup", Finish: []string{"firmlinks"}},
 		{KitDir: "/tmp/kit", LocalDir: "/tmp/local", VolGroup: "/tmp/volgroup", Finish: []string{"unknown"}},
+		{KitDir: "/tmp/kit", LocalDir: "/tmp/local", VolGroup: "/tmp/volgroup", BaseCacheDir: "relative/cache"},
+		{KitDir: "/tmp/kit", LocalDir: "/tmp/local", VolGroup: "/tmp/volgroup", BaseCacheDir: "/tmp/cache/../evil"},
 	}
 	for i, tc := range badCases {
 		if err := tc.check(); err == nil {

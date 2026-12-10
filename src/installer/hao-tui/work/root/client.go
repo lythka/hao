@@ -410,7 +410,12 @@ func (p *client) Assemble(ctx context.Context, req work.AssembleRequest, rep *wo
 	kitAbs, err1 := filepath.Abs(req.KitDir)
 	localAbs, err2 := filepath.Abs(req.LocalDir)
 	vgAbs, err3 := filepath.Abs(req.VolGroup)
-	if err := errors.Join(err1, err2, err3); err != nil {
+	var baseCacheAbs string
+	var err4 error
+	if req.BaseCacheDir != "" {
+		baseCacheAbs, err4 = filepath.Abs(req.BaseCacheDir)
+	}
+	if err := errors.Join(err1, err2, err3, err4); err != nil {
 		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: untouched, Err: err}
 	}
 	q := &assembleRequest{
@@ -418,6 +423,9 @@ func (p *client) Assemble(ctx context.Context, req work.AssembleRequest, rep *wo
 		LocalDir: filepath.Clean(localAbs),
 		VolGroup: filepath.Clean(vgAbs),
 		Finish:   append([]string{}, req.Finish...),
+	}
+	if baseCacheAbs != "" {
+		q.BaseCacheDir = filepath.Clean(baseCacheAbs)
 	}
 	if err := q.check(); err != nil {
 		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: untouched, Err: err}

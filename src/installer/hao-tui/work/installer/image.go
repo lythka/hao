@@ -39,11 +39,12 @@ var validBundleName = regexp.MustCompile(`^[A-Za-z0-9._,+-]+$`)
 
 // ImageOptions configures Order.BuildImage.
 type ImageOptions struct {
-	Name     string // bundle folder name (e.g. "macOS-27-26B131-MacBookPro9-2")
-	OutDir   string // full destination path for the new bundle folder (must not exist)
-	VolGroup string // optional explicit path to volgroup helper
-	KitDir   string // optional pre-staged kit directory (skips download/place/parts/kit steps)
-	DryRun   bool
+	Name         string // bundle folder name (e.g. "macOS-27-26B131-MacBookPro9-2")
+	OutDir       string // full destination path for the new bundle folder (must not exist)
+	VolGroup     string // optional explicit path to volgroup helper
+	KitDir       string // optional pre-staged kit directory (skips download/place/parts/kit steps)
+	BaseCacheDir string // optional content-addressed APFS base-image cache directory (or HAO_BASE_IMAGE_CACHE env)
+	DryRun       bool
 }
 
 // ImagePlan returns the work.Plan for building an image bundle with Go (work/assemble + work/bundle, no Python).
@@ -413,11 +414,30 @@ func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
 			Do:   []string{"Stage volgroup into kit/assembly-source/volgroup or pass --volgroup PATH."},
 		}
 	}
+	baseCacheDir := strings.TrimSpace(ij.opts.BaseCacheDir)
+	if baseCacheDir == "" {
+		baseCacheDir = strings.TrimSpace(os.Getenv("HAO_BASE_IMAGE_CACHE"))
+	}
+	switch strings.ToLower(baseCacheDir) {
+	case "", "off", "0", "false", "none":
+		baseCacheDir = ""
+	default:
+		if abs, err := filepath.Abs(baseCacheDir); err == nil {
+			baseCacheDir = abs
+		}
+		if err := os.MkdirAll(baseCacheDir, 0o755); err != nil {
+			return &work.Stop{What: "base-image cache folder could not be created", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+		}
+		if real, err := filepath.EvalSymlinks(baseCacheDir); err == nil {
+			baseCacheDir = real
+		}
+	}
 	req := work.AssembleRequest{
-		KitDir:   ij.kitDir,
-		LocalDir: ij.localDir,
-		VolGroup: vg,
-		Finish:   ij.finish,
+		KitDir:       ij.kitDir,
+		LocalDir:     ij.localDir,
+		VolGroup:     vg,
+		Finish:       ij.finish,
+		BaseCacheDir: baseCacheDir,
 	}
 	if ij.root != nil {
 		a, ok := ij.root.(work.Assembler)
@@ -442,7 +462,7 @@ func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
 	if err := cfg.WriteConfig(filepath.Join(made.Dir, "config.json")); err != nil {
 		return err
 	}
-	b := &assemble.Build{Config: cfg, Runner: assemble.System{}, CheckKit: made.CheckKit, Environ: made.Environ, VolGroup: req.VolGroup}
+	b := &assemble.Build{Config: cfg, Runner: assemble.System{}, CheckKit: made.CheckKit, Environ: made.Environ, VolGroup: req.VolGroup, BaseCacheDir: req.BaseCacheDir}
 	plan, err := b.Plan()
 	if err != nil {
 		return err

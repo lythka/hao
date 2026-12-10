@@ -27,6 +27,11 @@ func (q *assembleRequest) check() error {
 			return fmt.Errorf("%s path is not a plain absolute path", name)
 		}
 	}
+	if q.BaseCacheDir != "" {
+		if !path.IsAbs(q.BaseCacheDir) || path.Clean(q.BaseCacheDir) != q.BaseCacheDir || strings.ContainsAny(q.BaseCacheDir, "\x00\n") {
+			return errors.New("base_cache_dir path is not a plain absolute path")
+		}
+	}
 	for _, k := range q.Finish {
 		if !slices.Contains(assemble.FinishKinds, k) {
 			return fmt.Errorf("unknown finish kind %q", k)
@@ -82,10 +87,18 @@ func (a *assembler) make(ctx context.Context, q *assembleRequest) error {
 	// invoking user can bundle target.img, read build.json, and remove temporary work files after success or failure.
 	if a.owner > 0 {
 		defer chownTree(q.LocalDir, a.owner, a.gid, os.Lchown)
+		if q.BaseCacheDir != "" {
+			defer chownTree(q.BaseCacheDir, a.owner, a.gid, os.Lchown)
+		}
 	}
-	// Check that volgroup cannot be altered by another user before root runs it.
+	// Check that volgroup (and optional base-image cache) cannot be altered by another user before root uses them.
 	if err := files.OthersCanChange(ctx, q.VolGroup, true); err != nil {
 		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+	}
+	if q.BaseCacheDir != "" {
+		if err := files.OthersCanChange(ctx, q.BaseCacheDir, true); err != nil {
+			return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
+		}
 	}
 	kit, err := assemble.ReadKit(q.KitDir)
 	if err != nil {
@@ -131,11 +144,12 @@ func (a *assembler) make(ctx context.Context, q *assembleRequest) error {
 	}
 
 	b := &assemble.Build{
-		Config:   cfg,
-		Runner:   a.runner,
-		CheckKit: made.CheckKit,
-		Environ:  made.Environ,
-		VolGroup: q.VolGroup,
+		Config:       cfg,
+		Runner:       a.runner,
+		CheckKit:     made.CheckKit,
+		Environ:      made.Environ,
+		VolGroup:     q.VolGroup,
+		BaseCacheDir: q.BaseCacheDir,
 	}
 	plan, err := b.Plan()
 	if err != nil {

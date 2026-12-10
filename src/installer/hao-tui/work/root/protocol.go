@@ -17,7 +17,7 @@ import (
 )
 
 // protocol changes with every change of the messages: an app and a helper from two versions of hao do not talk.
-const protocol = 4
+const protocol = 5
 
 const (
 	maxLine = 8 << 20 // one message; the list of a Recovery's files is the longest
@@ -56,10 +56,11 @@ type recoveryRequest struct {
 }
 
 type assembleRequest struct {
-	KitDir   string   `json:"kit_dir"`
-	LocalDir string   `json:"local_dir"`
-	VolGroup string   `json:"volgroup"`
-	Finish   []string `json:"finish,omitempty"`
+	KitDir       string   `json:"kit_dir"`
+	LocalDir     string   `json:"local_dir"`
+	VolGroup     string   `json:"volgroup"`
+	Finish       []string `json:"finish,omitempty"`
+	BaseCacheDir string   `json:"base_cache_dir,omitempty"`
 }
 
 type sentFile struct {

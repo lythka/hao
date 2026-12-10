@@ -43,10 +43,11 @@ type RecoveryRequest struct {
 
 // AssembleRequest asks the root helper to assemble a staged kit into an image file LOCAL/target.img.
 type AssembleRequest struct {
-	KitDir   string
-	LocalDir string
-	VolGroup string
-	Finish   []string
+	KitDir       string
+	LocalDir     string
+	VolGroup     string
+	Finish       []string
+	BaseCacheDir string
 }
 
 // Assembler is implemented by a Privileged helper that can assemble an image file as root.
