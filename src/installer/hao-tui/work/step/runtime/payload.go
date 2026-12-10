@@ -17,9 +17,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
@@ -411,34 +413,89 @@ func (s *staging) read(rel string) ([]byte, error) {
 func stage(ctx context.Context, payload string, admitted map[string]admittedFile, rels []string, out *staging) error {
 	rels = slices.Clone(rels)
 	slices.Sort(rels)
-	for _, rel := range slices.Compact(rels) {
+	rels = slices.Compact(rels)
+	var todo []string
+	for _, rel := range rels {
 		if out.has(rel) {
 			continue
 		}
-		a, ok := admitted[rel]
-		if !ok {
+		if _, ok := admitted[rel]; !ok {
 			return unsafef("payload %s is not in %s", rel, manifestName)
 		}
-		p, err := inside(payload, rel, false)
-		if err != nil {
-			return err
-		}
-		f, e := openNoFollow(p, unix.O_RDONLY)
-		if e != nil {
-			return unsafef("payload %s: not read (%s)", rel, e.strerror())
-		}
-		if !regular(f) {
+		todo = append(todo, rel)
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	// Pre-assign sequential staging names in sorted order so concurrent copies never race on len(out.files)
+	// and out.order stays strictly deterministic.
+	baseIdx := len(out.files)
+	results := make([]stagedFile, len(todo))
+	errs := make([]error, len(todo))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(goruntime.GOMAXPROCS(0), 12))
+	for i, rel := range todo {
+		idx := i
+		r := rel
+		a := admitted[r]
+		stagedName := fmt.Sprint(baseIdx + idx)
+		g.Go(func() error {
+			p, err := inside(payload, r, false)
+			if err != nil {
+				errs[idx] = err
+				return err
+			}
+			f, e := openNoFollow(p, unix.O_RDONLY)
+			if e != nil {
+				err := unsafef("payload %s: not read (%s)", r, e.strerror())
+				errs[idx] = err
+				return err
+			}
+			if !regular(f) {
+				f.Close()
+				err := unsafef("payload %s is not a regular file", r)
+				errs[idx] = err
+				return err
+			}
+			fd, err := unix.Openat(int(out.dir.Fd()), stagedName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+			if err != nil {
+				f.Close()
+				errs[idx] = err
+				return err
+			}
+			dst := os.NewFile(uintptr(fd), stagedName)
+			sum, _, cerr := work.CopyHash(gctx, dst, f, nil)
 			f.Close()
-			return unsafef("payload %s is not a regular file", rel)
+			var st unix.Stat_t
+			if cerr == nil {
+				cerr = unix.Fstat(fd, &st)
+			}
+			cerr = errors.Join(cerr, dst.Close())
+			if cerr != nil {
+				errs[idx] = cerr
+				return cerr
+			}
+			if sum != a.sha256 {
+				err := unsafef("payload %s does not match its sha256 in %s", r, manifestName)
+				errs[idx] = err
+				return err
+			}
+			results[idx] = stagedFile{name: stagedName, dev: st.Dev, ino: st.Ino}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		// Return the first error in sorted rel order for deterministic diagnostics.
+		for _, e := range errs {
+			if e != nil {
+				return e
+			}
 		}
-		digest, err := out.add(ctx, rel, f)
-		f.Close()
-		if err != nil {
-			return err
-		}
-		if digest != a.sha256 {
-			return unsafef("payload %s does not match its sha256 in %s", rel, manifestName)
-		}
+		return err
+	}
+	for i, rel := range todo {
+		out.files[rel] = results[i]
+		out.order = append(out.order, rel)
 	}
 	return nil
 }
@@ -558,23 +615,49 @@ func hashRest(ctx context.Context, payload string, admitted map[string]admittedF
 		}
 	}
 	slices.Sort(rest)
-	for _, rel := range rest {
-		p, err := inside(payload, rel, false)
-		if err != nil {
-			return err
+	if len(rest) == 0 {
+		return nil
+	}
+	errs := make([]error, len(rest))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(goruntime.GOMAXPROCS(0), 12))
+	for i, rel := range rest {
+		idx := i
+		r := rel
+		want := admitted[r].sha256
+		g.Go(func() error {
+			p, err := inside(payload, r, false)
+			if err != nil {
+				errs[idx] = err
+				return err
+			}
+			f, e := openNoFollow(p, unix.O_RDONLY)
+			if e != nil {
+				err := unsafef("payload %s: not read (%s)", r, e.strerror())
+				errs[idx] = err
+				return err
+			}
+			sum, _, err := work.Hash(gctx, f, nil)
+			f.Close()
+			if err != nil {
+				errs[idx] = err
+				return err
+			}
+			if sum != want {
+				err := unsafef("payload %s does not match its sha256 in %s", r, manifestName)
+				errs[idx] = err
+				return err
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		for _, e := range errs {
+			if e != nil {
+				return e
+			}
 		}
-		f, e := openNoFollow(p, unix.O_RDONLY)
-		if e != nil {
-			return unsafef("payload %s: not read (%s)", rel, e.strerror())
-		}
-		sum, _, err := work.Hash(ctx, f, nil)
-		f.Close()
-		if err != nil {
-			return err
-		}
-		if sum != admitted[rel].sha256 {
-			return unsafef("payload %s does not match its sha256 in %s", rel, manifestName)
-		}
+		return err
 	}
 	return nil
 }

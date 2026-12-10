@@ -7,9 +7,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -64,7 +66,8 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 	}
 	errs := []string{}
 
-	// the overlays installed every root/ file: each is there with the payload's bytes (read through no link)
+	// the overlays installed every root/ file: each is there with the payload's bytes (read through no link).
+	// Verify in parallel against the manifest SHA-256 already verified when staging the payload, preserving sorted order.
 	installed := 0
 	roots := []string{}
 	for _, r := range staged.order {
@@ -73,27 +76,41 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 		}
 	}
 	slices.Sort(roots)
-	for _, rel := range roots {
-		name := rel[len("root/"):]
-		p, err := inside(system, name, false)
-		var data []byte
-		if err == nil {
-			var e *osError
-			if data, e = readNoFollow(p); e != nil {
-				err = e
+	rootErrs := make([]string, len(roots))
+	rootOK := make([]bool, len(roots))
+	rg, _ := errgroup.WithContext(ctx)
+	rg.SetLimit(min(goruntime.GOMAXPROCS(0), 12))
+	for i, rel := range roots {
+		idx := i
+		r := rel
+		wantSHA := admitted[r].sha256
+		rg.Go(func() error {
+			name := r[len("root/"):]
+			p, err := inside(system, name, false)
+			var data []byte
+			if err == nil {
+				var e *osError
+				if data, e = readNoFollow(p); e != nil {
+					err = e
+				}
 			}
-		}
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s (not installed from the overlays: %s)", name, err))
-			continue
-		}
-		want, err := staged.read(rel)
-		if err != nil {
-			return refused(err)
-		}
-		if work.SHA256(data) != work.SHA256(want) {
-			errs = append(errs, name+" (not the payload's file: the overlays install it)")
-		} else {
+			if err != nil {
+				rootErrs[idx] = fmt.Sprintf("%s (not installed from the overlays: %s)", name, err)
+				return nil
+			}
+			if work.SHA256(data) != wantSHA {
+				rootErrs[idx] = name + " (not the payload's file: the overlays install it)"
+			} else {
+				rootOK[idx] = true
+			}
+			return nil
+		})
+	}
+	_ = rg.Wait()
+	for i := range roots {
+		if rootErrs[i] != "" {
+			errs = append(errs, rootErrs[i])
+		} else if rootOK[i] {
 			installed++
 		}
 	}

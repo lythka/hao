@@ -13,6 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 	"howett.net/plist"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	mk "github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch/make"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
@@ -338,5 +340,72 @@ func TestClosePreservesPatchPack(t *testing.T) {
 	a.closePack()
 	if a.pack != nil || a.packFile != nil {
 		t.Fatal("closePack() did not release patches.haop pack")
+	}
+}
+
+func TestBuildRecipeTasksContracts(t *testing.T) {
+	a := &assembler{
+		overlays: &overlay.Plan{
+			Steps: []overlay.Step{
+				{Name: "darwin27-kernel", Mode: "overlay", Then: true, Files: []overlay.File{{Volume: overlay.System, Path: "System/Library/Extensions/Foo.kext/Contents/Info.plist"}}},
+				{Name: "golden-gate-userspace", Mode: "overlay", Then: true, Files: []overlay.File{{Volume: overlay.System, Path: "System/Library/xpc/launchd.plist"}}},
+				{Name: "hao-runtime-fold-catalog", Mode: "overlay", Then: true, Files: []overlay.File{{Volume: overlay.System, Path: "usr/lib/hao/libhao.dylib"}}},
+				{Name: "golden-gate-metal-framebuffer", Mode: "overlay", Files: []overlay.File{{Volume: overlay.System, Path: "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/Driver"}}},
+				{Name: "golden-gate-metal-argbuf", Mode: "overlay", Files: []overlay.File{{Volume: overlay.System, Path: "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/Driver"}}},
+				{Name: "golden-gate-hello", Mode: "overlay", Files: []overlay.File{{Volume: overlay.System, Path: "System/Library/Frameworks/Metal.framework/Versions/A/Metal"}}},
+			},
+		},
+	}
+	items := []item{
+		{step: "overlay darwin27-kernel", recipe: "darwin27-kernel", kind: "overlay"},
+		{step: "recipe darwin27-kernel", recipe: "darwin27-kernel", kind: "recipe"},
+		{step: "overlay golden-gate-userspace", recipe: "golden-gate-userspace", kind: "overlay"},
+		{step: "recipe golden-gate-userspace", recipe: "golden-gate-userspace", kind: "recipe"},
+		{step: "overlay hao-runtime-fold-catalog", recipe: "hao-runtime-fold-catalog", kind: "overlay"},
+		{step: "recipe hao-runtime-fold-catalog", recipe: "hao-runtime-fold-catalog", kind: "recipe"},
+		{step: "overlay golden-gate-metal-framebuffer", recipe: "golden-gate-metal-framebuffer", kind: "overlay"},
+		{step: "overlay golden-gate-metal-argbuf", recipe: "golden-gate-metal-argbuf", kind: "overlay"},
+		{step: "overlay golden-gate-hello", recipe: "golden-gate-hello", kind: "overlay"},
+		{step: "recipe golden-gate-control-center-guards", recipe: "golden-gate-control-center-guards", kind: "recipe"},
+	}
+	tasks := a.buildRecipeTasks(items)
+	if len(tasks) != len(items) {
+		t.Fatalf("tasks = %d, want %d", len(tasks), len(items))
+	}
+	for i := range tasks {
+		tasks[i].Run = func(context.Context, work.Budget) error { return nil }
+	}
+	if err := work.Schedule(context.Background(), tasks, work.Pool{CPU: 4, DiskIO: 4}); err != nil {
+		t.Fatalf("Schedule: %v", err)
+	}
+	byID := map[work.StepID]work.Task{}
+	for _, tk := range tasks {
+		byID[tk.ID] = tk
+	}
+	hasEdge := func(taskID, afterID work.StepID) bool {
+		for _, e := range byID[taskID].After {
+			if e.After == afterID {
+				return true
+			}
+		}
+		return false
+	}
+	// Shared Metal driver path must serialize argbuf after framebuffer.
+	if !hasEdge("rec-07:overlay golden-gate-metal-argbuf", "rec-06:overlay golden-gate-metal-framebuffer") {
+		t.Errorf("expected argbuf to depend on framebuffer for shared driver path")
+	}
+	// Disjoint post-Embed overlay (hello) and control-center-guards both wait only on Embed barrier, NOT on each other.
+	embedID := work.StepID("rec-05:recipe hao-runtime-fold-catalog")
+	if !hasEdge("rec-08:overlay golden-gate-hello", embedID) {
+		t.Errorf("expected hello overlay to wait on Embed barrier")
+	}
+	if hasEdge("rec-08:overlay golden-gate-hello", "rec-07:overlay golden-gate-metal-argbuf") {
+		t.Errorf("disjoint hello overlay should not depend on metal-argbuf")
+	}
+	if !hasEdge("rec-09:recipe golden-gate-control-center-guards", embedID) {
+		t.Errorf("expected control-center-guards to wait on Embed barrier")
+	}
+	if hasEdge("rec-09:recipe golden-gate-control-center-guards", "rec-08:overlay golden-gate-hello") {
+		t.Errorf("control-center-guards should overlap disjoint hello overlay")
 	}
 }

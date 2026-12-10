@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
@@ -228,7 +229,136 @@ func (a *assembler) recipes(ctx context.Context, _ *work.Report) error {
 	if err := a.cmd.run(ctx, "rm", "-rf", filepath.Join(a.mounts["system"], ".Spotlight-V100")); err != nil {
 		return err
 	}
+	if a.config.kitDir != "" {
+		return a.runRecipesScheduled(ctx)
+	}
 	return a.runItems(ctx, "recipes", nil)
+}
+
+// runRecipesScheduled schedules disjoint pre-cache recipe steps concurrently via work.Schedule while
+// enforcing exact path contracts and whole-System barriers (e.g. hao-runtime legacyStubs walk and
+// golden-gate-userspace prespecialization gate).
+func (a *assembler) runRecipesScheduled(ctx context.Context) error {
+	items := a.items["recipes"]
+	if len(items) == 0 {
+		return nil
+	}
+	for _, key := range []string{"system", "data", "preboot"} {
+		if slices.Contains(a.mounted, key) {
+			if _, err := a.root(ctx, key); err != nil {
+				return err
+			}
+		}
+	}
+	tasks := a.buildRecipeTasks(items)
+	return work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
+}
+
+func (a *assembler) buildRecipeTasks(items []item) []work.Task {
+	lastWriter := map[string]work.StepID{}
+	var allPrev []work.StepID
+	var lastBarrier work.StepID
+	tasks := make([]work.Task, 0, len(items))
+
+	for i, raw := range items {
+		it := raw
+		id := work.StepID(fmt.Sprintf("rec-%02d:%s", i, it.step))
+		var outputs []string
+		seenOut := map[string]bool{}
+		addOut := func(k string) {
+			if !seenOut[k] {
+				seenOut[k] = true
+				outputs = append(outputs, k)
+			}
+		}
+
+		barrier := false
+		cpu, disk, weight := 1, work.DiskMed, 1.0
+
+		switch it.kind {
+		case "overlay":
+			if a.overlays != nil {
+				if step := a.overlays.Step(it.recipe); step != nil {
+					for _, f := range step.Files {
+						addOut("path:" + f.Volume + "/" + f.Path)
+						if f.Volume == overlay.System && (strings.HasPrefix(f.Path, "System/Library/Extensions/") || strings.HasPrefix(f.Path, "System/Library/Kernels/")) {
+							addOut("path:system/extensions")
+						}
+					}
+					if len(step.Files) > 500 {
+						cpu, disk, weight = 4, work.DiskHigh, 4.0
+					}
+				}
+			}
+			addOut("recipe:" + it.recipe)
+		case "recipe":
+			addOut("recipe:" + it.recipe)
+			switch {
+			case it.recipe == "darwin27-kernel":
+				addOut("vol:preboot")
+				addOut("path:system/extensions")
+				addOut("path:system/kc")
+				cpu, disk, weight = 4, work.DiskMed, 15.0
+			case it.recipe == "golden-gate-userspace":
+				// GatePrespecialization inspects System libraries before subsequent wifi/override overlays.
+				addOut("vol:preboot")
+				barrier = true
+				cpu, disk, weight = 2, work.DiskLow, 1.5
+			case runtimeRecipes[it.recipe]:
+				// Embed walks all of System (legacyStubs), so System must be quiescent across it.
+				barrier = true
+				cpu, disk, weight = max(4, runtime.GOMAXPROCS(0)), work.DiskHigh, 20.0
+			case it.recipe == "golden-gate-control-center-guards":
+				addOut("path:system/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter")
+				addOut("path:system/System/Library/CoreServices/golden-gate-control-center-guards.json")
+				cpu, disk, weight = 2, work.DiskLow, 1.5
+			default:
+				// Any other hook step conservatively acts as a barrier.
+				barrier = true
+			}
+		default:
+			barrier = true
+		}
+
+		var after []work.PolicyEdge
+		seenAfter := map[work.StepID]bool{}
+		addAfter := func(prev work.StepID, reason string) {
+			if prev != "" && !seenAfter[prev] {
+				seenAfter[prev] = true
+				after = append(after, work.PolicyEdge{After: prev, Reason: reason})
+			}
+		}
+		if barrier {
+			for _, prev := range allPrev {
+				addAfter(prev, "barrier before "+it.step)
+			}
+		} else {
+			if lastBarrier != "" {
+				addAfter(lastBarrier, "after barrier "+string(lastBarrier))
+			}
+			for _, outKey := range outputs {
+				if prev, ok := lastWriter[outKey]; ok {
+					addAfter(prev, "shared recipe output "+outKey)
+				}
+			}
+		}
+		for _, outKey := range outputs {
+			lastWriter[outKey] = id
+		}
+		allPrev = append(allPrev, id)
+		if barrier {
+			lastBarrier = id
+		}
+
+		tasks = append(tasks, work.Task{
+			ID: id, Outputs: outputs, After: after, CPU: cpu, Disk: disk, Weight: weight,
+			MountState: work.MountSystemRW,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				return a.runOneItem(ctx, it, nil)
+			},
+		})
+	}
+	return tasks
 }
 
 // posts runs the set's post recipes in set order with the System read-only, then fills the cryptex images' holes and

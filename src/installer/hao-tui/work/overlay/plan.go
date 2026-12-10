@@ -112,7 +112,17 @@ type Plan struct {
 }
 
 // Step is NAME's step; nil when the plan has none.
-func (p *Plan) Step(name string) *Step { return p.byName[name] }
+func (p *Plan) Step(name string) *Step {
+	if p.byName != nil {
+		return p.byName[name]
+	}
+	for i := range p.Steps {
+		if p.Steps[i].Name == name {
+			return &p.Steps[i]
+		}
+	}
+	return nil
+}
 
 // maxPlan is more than any plan: the release sets' plans are about 3 MB.
 const maxPlan = 256 << 20
