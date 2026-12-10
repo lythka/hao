@@ -22,6 +22,8 @@ IMPORT_IN_TEXT = re.compile(r'\bfrom ([A-Za-z_]\w*)[\w.]* import\b|^\s*import ([
 DEVELOPER = {
     ('pipeline/ci', 'pipeline/tests'): 'the commit gate runs the test suites',
     ('pipeline/ci', 'src/tests'): 'the commit gate runs the test suites',
+    ('pipeline/ci', 'src/installer/hao-tui'): 'the commit gate builds and tests the Go app',
+    ('pipeline/ci', 'src/installer/hao-tui/cmd/hao-patch'): 'the commit gate checks patch specs with Go hao-patch',
     ('pipeline/qemu-first-boot', 'src/vm/qemu-vm/qemu-vm'): 'a developer QEMU first boot',
     ('pipeline/qemu-first-boot', 'tools/bin/ssdimg'): 'a developer QEMU first boot',
     ('pipeline/golden-run', 'tools/bin/ssdimg'): 'commit_image: the builder VM commits to an image repository; '

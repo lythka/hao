@@ -16,12 +16,14 @@ def state(results, name):
     return [r['state'] for r in results if r['name'] == name]
 
 
-def runner(xcode='Xcode 27.2\nBuild version 27C5\n', metal=True):
+def runner(xcode='Xcode 27.2\nBuild version 27C5\n', metal=True, go='go version go1.27.4 darwin/arm64\n'):
     def run(argv, **kw):
         if argv[0].endswith('xcodebuild'):
             return subprocess.CompletedProcess(argv, 0 if xcode else 1, xcode or '', '')
         if argv[0].endswith('xcrun'):
             return subprocess.CompletedProcess(argv, 0 if metal else 1, '', '')
+        if argv[0] == 'go' or argv[0].endswith('/go'):
+            return subprocess.CompletedProcess(argv, 0 if go else 1, go or '', '')
         raise OSError('unexpected %s' % argv)
     return run
 
@@ -61,6 +63,21 @@ class Xcode(unittest.TestCase):
 
     def test_no_metal_toolchain(self):
         self.assertEqual(state(D.check_xcode('create-installer', P, runner(metal=False)), 'xcode'), ['ok', 'fail'])
+
+
+class Go(unittest.TestCase):
+    def test_missing_or_old_go_fails_ci(self):
+        self.assertEqual(state(D.check_go('ci', P, runner(go='')), 'go'), ['fail'])
+        self.assertEqual(state(D.check_go('ci', P, runner(go='go version go1.25.0 darwin/arm64\n')), 'go'), ['fail'])
+
+    def test_other_supported_go_warns_ci_and_fails_release(self):
+        run = runner(go='go version go1.26.2 darwin/arm64\n')
+        self.assertEqual(state(D.check_go('ci', P, run), 'go'), ['warn'])
+        self.assertEqual(state(D.check_go('release', P, run), 'go'), ['fail'])
+
+    def test_pinned_go_passes(self):
+        self.assertEqual(state(D.check_go('ci', P, runner()), 'go'), ['ok'])
+        self.assertEqual(state(D.check_go('release', P, runner()), 'go'), ['ok'])
 
 
 class Host(unittest.TestCase):

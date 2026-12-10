@@ -1,6 +1,7 @@
 """pipeline/release-cut: every row of an assembly classified by content and by build record; release.json and its
 staged assets.
 python3.14 -I -B -m unittest discover -s pipeline/tests -k release"""
+import contextlib
 import io
 import json
 import os
@@ -19,7 +20,7 @@ ASSEMBLY = TOP / 'pipeline/assemblies/mbp92-26B131.json'
 RELEASE_ASSEMBLY = TOP / 'pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json'
 DEV_ASSEMBLY = TOP / 'pipeline/assemblies/dev-mbp92-26B131-beta-v0.0.1.json'
 CONTENT = {"ours", "made-on-mac", "download", "harvested", "in-checkout", "dev-local", "private-input", "pending"}
-STORE = (TOP / 'store/artifacts').is_dir()
+STORE = not os.environ.get('HAO_CI') and (TOP / 'store/artifacts').is_dir()
 
 
 _LEDGER = tempfile.TemporaryDirectory()
@@ -96,7 +97,8 @@ class ReleaseCut(unittest.TestCase):
         self.assertEqual(len(config["files"]), 36)      # the pinned OCLP-Metal family (48F35CB1, witness-table catalog, guest provider v3, guest records in the region file)
         for row in config['rows'].values():
             self.assertIn(row, rows)
-            self.assertEqual(R['classes']()[row]['class'], 'ours')
+            want = 'pending' if row == 'shared_cache_relocate' else 'ours'
+            self.assertEqual(R['classes']()[row]['class'], want, row)
         self.assertNotIn('rebuilt_cache_catalog', config['rows'].values())
         self.assertIsNone(R['cache_rebuild_config'](ASSEMBLY))
 
@@ -492,6 +494,28 @@ class PrivateInputs(unittest.TestCase):
             self.assertNotIn('swift_guest_region_26B131', [x['row'] for x in rel['assets']])
 
 
+@contextlib.contextmanager
+def _no_store_in_ci():
+    """In pipeline/ci --here (HAO_CI=1 with a local store/), hide store/ paths so policy tests match exported CI."""
+    if not os.environ.get('HAO_CI') or not (TOP / 'store').exists():
+        yield
+        return
+    g = R['build_release'].__globals__
+    orig = g['release_rows']
+    def rows_no_store(assembly):
+        out = []
+        for row, hit in orig(assembly):
+            if hit and os.path.relpath(hit[1][1], TOP).startswith('store/'):
+                hit = (hit[0], (hit[1][0], str(TOP / '.ci-no-store' / row)))
+            out.append((row, hit))
+        return out
+    g['release_rows'] = rows_no_store
+    try:
+        yield
+    finally:
+        g['release_rows'] = orig
+
+
 class Write(unittest.TestCase):
     @unittest.skipUnless(STORE, 'needs the store')
     def test_release_written_and_staged(self):
@@ -578,18 +602,20 @@ class Write(unittest.TestCase):
             R['build_release'](ASSEMBLY, '27.2.1')
 
     def test_only_release_profiles_are_cut(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as d, _no_store_in_ci():
             a = Path(d) / 'a.json'
             a.write_text(json.dumps(dict(json.loads(ASSEMBLY.read_text()), patch_set='dev-beta-v0.0.1')))
             rel, problems = R['build_release'](a, 'v0.1.0-alpha.1')
         self.assertIn('profile dev-beta-v0.0.1: not marked "release": true', problems)
 
     def test_dev_refuses_a_release_profile(self):
-        rel, problems = R['build_release'](RELEASE_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
+        with _no_store_in_ci():
+            rel, problems = R['build_release'](RELEASE_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
         self.assertIn('profile beta-v0.0.1: a release profile is cut without --dev', problems)
 
     def test_a_dev_cut_is_marked_and_allows_the_dev_pack(self):
-        rel, problems = R['build_release'](DEV_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
+        with _no_store_in_ci():
+            rel, problems = R['build_release'](DEV_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
         self.assertIs(rel['dev'], True)
         self.assertNotIn('candidate', rel)
         self.assertEqual([p for p in problems if 'dev-layer' in p or 'status dev' in p or 'release": true' in p
@@ -598,7 +624,8 @@ class Write(unittest.TestCase):
                          {'test_host_key', 'test_authorized_key', 'screensharing_users'})
         self.assertTrue(any('dev-access' in u for u in rel['unvalidated']))
         # without --dev the same profile is refused, and its private rows are problems, never assets
-        plain, plain_problems = R['build_release'](DEV_ASSEMBLY, 'v0.1.0-alpha.1')
+        with _no_store_in_ci():
+            plain, plain_problems = R['build_release'](DEV_ASSEMBLY, 'v0.1.0-alpha.1')
         self.assertNotIn('dev', plain)
         self.assertNotIn('dev_local', plain)
         self.assertIn('profile dev-beta-v0.0.1: not marked "release": true', plain_problems)
@@ -608,7 +635,7 @@ class Write(unittest.TestCase):
     def test_an_experiment_recipe_is_listed_not_refused(self):
         # release-cut runs release_problems with the validated/experiment gate on; here against a small tree whose
         # release profile holds one experiment recipe.
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as d, _no_store_in_ci():
             root = Path(d)
             (root / 'patches/exp-a').mkdir(parents=True)
             (root / 'patches/exp-a/patch.json').write_text(json.dumps(

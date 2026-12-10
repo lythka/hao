@@ -24,6 +24,8 @@ class Chunklist(unittest.TestCase):
 
     def test_same_chunk_table_as_apple(self):
         # Apple's BaseSystem.dmg and its signed chunklist from a build's unpack output (skipped without the store)
+        if os.environ.get('HAO_CI'):
+            self.skipTest('no store in CI')
         lock = TOP / 'pipeline/inputs/25G332'
         r = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline/lock.py'), 'path', str(lock), 'unpack'],
                            capture_output=True, text=True)

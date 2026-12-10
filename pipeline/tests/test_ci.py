@@ -64,10 +64,28 @@ class Planted(unittest.TestCase):
         self.assertIn('golden-gate-26B131', out)
 
     def test_bad_edit_spec_fails_edit_specs(self):
+        ok, out = CI['check_edit_specs'](self.tree, {})
+        self.assertTrue(ok, out)
+        self.assertIn('specs valid', out)
         spec = sorted(p for pat in ('patches/*/changes/*.json', 'patches/*/edits/*.json') for p in self.tree.glob(pat))[0]
         self.planted(str(spec.relative_to(self.tree)), lambda t: json.dumps(dict(json.loads(t), surprise=1)))
         ok, out = CI['check_edit_specs'](self.tree, {})
         self.assertFalse(ok, out)
+
+    def test_go_build_passes_and_catches_broken_go(self):
+        ok, out = CI['check_go_build'](self.tree, {})
+        self.assertTrue(ok, out)
+        self.assertIn('darwin/arm64, darwin/amd64', out)
+        self.planted('src/installer/hao-tui/cmd/hao-patch/main.go', lambda t: t + '\nthis is not valid go\n')
+        ok, out = CI['check_go_build'](self.tree, {})
+        self.assertFalse(ok, out)
+
+    def test_every_tracked_go_test_is_under_the_go_module(self):
+        files = subprocess.run(['git', 'ls-files'], cwd=TOP, capture_output=True, text=True, check=True).stdout.split()
+        go_tests = [f for f in files if f.endswith('_test.go')]
+        self.assertTrue(go_tests)
+        outside = [f for f in go_tests if not f.startswith('src/installer/hao-tui/')]
+        self.assertEqual(outside, [])
 
     def test_suites_cover_every_test_folder_and_no_store(self):
         found = CI['suites'](self.tree)
@@ -89,6 +107,9 @@ class Planted(unittest.TestCase):
         e = CI['env']()
         self.assertEqual(e['https_proxy'], CI['CLOSED'])
         self.assertIn('127.0.0.1', e['no_proxy'])
+        self.assertEqual((e['GOPROXY'], e['GOTOOLCHAIN'], e['GOFLAGS']), ('off', 'local', '-mod=readonly'))
+        for k in ('HAO_IMAGE_TESTS', 'HAO_ROOT_TEST', 'HAO_ASSEMBLE_IMAGE'):
+            self.assertNotIn(k, e)
 
     def failing_doctor(self):
         """tools/hao/hao replaced by one whose doctor reports a failed check and exits 5, as on an unready Mac."""
@@ -100,6 +121,7 @@ class Planted(unittest.TestCase):
         ok, out = CI['check_doctor'](self.tree)
         self.assertTrue(ok, out)
         self.assertIn('python', out)
+        self.assertIn('go', out)
         self.failing_doctor()
         ok, out = CI['check_doctor'](self.tree)
         self.assertFalse(ok)

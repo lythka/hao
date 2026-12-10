@@ -4,6 +4,7 @@ Checks, each ok, warn (reported, not stopping) or fail (stopping):
   python    the interpreter running hao is the pinned one (data/host.json): 3.14 on a build Mac, the kit's 3.12 on the
             USB installer and the installed Mac; on a build Mac also python3.14 on PATH, which pipeline/ runs
   shebangs  (in a checkout, --for ci or release) Python scripts naming another interpreter than the pinned one
+  go        (in a checkout, --for ci or release) Go toolchain meeting go.mod's minimum; pinned version for a release proof
   xcode     Xcode and its Metal toolchain (the Metal rows are made with them); its version is the pinned one for a
             byte-for-byte release proof
   macos     the host macOS against the oldest one a build was made on (older is reported, not refused)
@@ -139,6 +140,31 @@ def check_shebangs(p, top=TOP, run=subprocess.run):
     detail = ', '.join('%d name %s' % (len(v), k) for k, v in sorted(other.items(), key=lambda kv: -len(kv[1])))
     return [check('shebangs', 'warn', '%s (pinned: %s)' % (detail, want),
                   'scripts run as "python%s -I SCRIPT" are unaffected; see each script\'s first line' % p['python']['build'])]
+
+
+def check_go(purpose, p, run=subprocess.run):
+    want = p.get('go') or {}
+    if not want:
+        return []
+    go_env = dict(os.environ, GOTOOLCHAIN='local')
+    try:
+        r = run(['go', 'version'], capture_output=True, text=True, timeout=30, env=go_env)
+        m = re.search(r'\bgo(\d+\.\d+(?:\.\d+)?)', r.stdout) if r.returncode == 0 else None
+        have = m.group(1) if m else ''
+    except (OSError, subprocess.SubprocessError):
+        have = ''
+    pinned, minimum = want['pinned'], want['min']
+    if not have:
+        return [check('go', 'fail', 'no Go toolchain (go version failed)',
+                      'install Go %s (https://go.dev/dl/)' % pinned)]
+    if version_tuple(have) < version_tuple(minimum):
+        return [check('go', 'fail', 'Go %s; src/installer/hao-tui requires %s or later' % (have, minimum),
+                      'install Go %s (https://go.dev/dl/)' % pinned)]
+    if version_tuple(have) != version_tuple(pinned):
+        return [check('go', 'fail' if purpose == 'release' else 'warn',
+                      'Go %s; release builds pin %s' % (have, pinned),
+                      'install Go %s for a release proof' % pinned)]
+    return [check('go', 'ok', 'Go %s' % have)]
 
 
 def check_xcode(purpose, p, run=subprocess.run):
@@ -361,6 +387,8 @@ def checks(purpose='create-installer', where='build', release=None, cache=None, 
         out += check_interpreter()      # only a root run starts Python as root (as a user, sudo runs diskutil alone)
     if purpose in ('ci', 'release'):
         out += check_shebangs(p, run=run)
+        if not frozen:
+            out += check_go(purpose, p, run=run)
     if frozen and purpose == 'create-installer':
         folder = Path(os.environ.get('HAO_METAL_LLVM', ''))
         need = bool(release and any(x.get('row') == 'metal_llvm' for x in release.get('assets', [])))

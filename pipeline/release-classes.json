@@ -930,6 +930,10 @@
    "producer": "src/build helpers",
    "reason": "Universal Swift conformance hash-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
   },
+  "shared_cache_relocate": {
+   "class": "pending",
+   "reason": "Universal x86_64 instruction relocator helper links GLib (LGPL) from the Frida devkit; held back from publishing until built on the user's Mac"
+  },
   "shared_cache_runtime_object": {
    "class": "ours",
    "publish": "file",
