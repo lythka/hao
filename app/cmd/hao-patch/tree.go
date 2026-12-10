@@ -122,6 +122,7 @@ func checkSpecsCmd() *cobra.Command {
 							problems = append(problems, fmt.Sprintf("%s: %s has format %d, expected 1", e.Name(), rel, sp.Format))
 						}
 					}
+					problems = append(problems, mk.LintSigning(rdir)...)
 				}
 			}
 			for _, arg := range args {
