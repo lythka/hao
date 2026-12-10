@@ -1257,9 +1257,7 @@ class BuilderTest(unittest.TestCase):
             self.assertTrue(c.events[-1]['ev'] == 'run.end' and c.events[-1]['ok'])
 
     def test_resumable_steps_are_the_assemblers(self):
-        spec = importlib.util.spec_from_file_location('gi', BUILD.TOP / 'pipeline' / 'stages' / 'golden-image.py')
-        gi = importlib.util.module_from_spec(spec); spec.loader.exec_module(gi)
-        self.assertEqual(set(BUILD.RESUMABLE), set(gi.RESUMABLE))
+        self.assertEqual(set(BUILD.RESUMABLE), {'boot-and-esp', 'cache-build', 'hardware', 'posts'})
 
     def test_install_detects_this_mac(self):
         c, out = console('edits')

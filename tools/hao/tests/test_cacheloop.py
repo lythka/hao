@@ -174,7 +174,7 @@ class Pack(Fixture):
         self.assertEqual(record['build'], 'TEST')
         for rel in ('tools/hao/src/cacheloop.py', 'patches/golden-gate-shared-cache/src/fold.py',
                     'patches/golden-gate-shared-cache/src/providers.txt', 'patches/golden-gate-userspace/src/cryptex.py',
-                    'patches/golden-gate-userspace/src/install.py', 'pipeline/stages/golden-image.py'):
+                    'patches/golden-gate-userspace/src/install.py'):
             self.assertTrue((out / 'code' / rel).is_file(), rel)
         self.assertFalse(list((out / 'code').rglob('__pycache__')) + list((out / 'code').rglob('tests')))
         self.assertTrue(os.access(out / 'cache-loop', os.X_OK))

@@ -62,7 +62,7 @@ import zipfile
 
 TOP = Path(__file__).resolve().parent.parent
 GUEST = '/private/var/ssdshare'
-KIT = runpy.run_path(str(TOP/'pipeline/kit.py'))
+KIT = runpy.run_path(str(TOP/'pipeline/kit.py')) if (TOP/'pipeline/kit.py').exists() else None
 PRELINKED = runpy.run_path(str(TOP/'pipeline/prelinked_kc.py'))
 DISK = runpy.run_path(str(TOP/'pipeline/diskguard.py'))
 INCREMENTAL = runpy.run_path(str(TOP/'pipeline/incremental.py'))

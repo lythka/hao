@@ -174,12 +174,6 @@ class NestedCancellation(unittest.TestCase):
                      "c=type('C',(),{'item':lambda *a:None})(); "
                      "log=open(%r,'w'); cachebuild.run_logged([sys.executable,'-c',%r],env=os.environ,stdout=log,stderr=None,console=c)"
                      % (str(HERE.parent / 'src'), module, str(root / 'cache.log'), inner))
-            if module == 'cachebuild':
-                stages = HERE.parents[2] / 'pipeline/stages/golden-image.py'
-                outer = ("import runpy,pathlib,sys; m=runpy.run_path(%r); "
-                         "m['Commands'](pathlib.Path(%r)).run(['/bin/sh','-c',"
-                         "'\"$@\"', 'recipe',sys.executable,'-c',%r])"
-                         % (str(stages), str(root), outer))
             driver = ("import sys; sys.path.insert(0,%r); import console_ui as console; import progress; "
                       "c=console.Console('quiet'); r=progress.Runner(c,'install',log=%r)\n"
                       "try: r([sys.executable,'-c',%r])\nexcept KeyboardInterrupt: sys.exit(130)"

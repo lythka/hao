@@ -83,7 +83,6 @@ HERE = Path(__file__).resolve().parent
 TOP = HERE.parents[2]                     # a checkout, or a bundle's code/ folder: the same layout
 FOLD = TOP / 'patches/golden-gate-shared-cache/src'
 USERSPACE = TOP / 'patches/golden-gate-userspace/src'
-GOLDEN_IMAGE = TOP / 'pipeline/stages/golden-image.py'
 WEAKEN = TOP / 'pipeline/stages/weaken-dylibs.py'   # the kit's x86_64 CPython gets the same edit (inputs.sh)
 # hdiutil refuses a mountpoint on the internal Data volume in the NetBoot Recovery ("Permission denied"): every image
 # and volume is mounted under a folder in the Recovery's own /private/tmp. Large files stay where they are (the new
@@ -107,8 +106,7 @@ APFS = '/System/Library/Filesystems/apfs.fs/Contents/Resources'
 TOOLS = ('/usr/bin/hdiutil', '/usr/sbin/diskutil', '/usr/bin/ditto', '/bin/cp', '/usr/bin/chflags',
          APFS + '/newfs_apfs', APFS + '/apfs_prepare_cryptex')
 CODE = (('tools/hao/src/cacheloop.py', None), ('patches/golden-gate-shared-cache/src', ('kc-hook.sh',)),
-        ('patches/golden-gate-userspace/src', ('inputs', 'build', 'kc-hook.sh', 'cryptex-cache-alias.sh')),
-        ('pipeline/stages/golden-image.py', None))
+        ('patches/golden-gate-userspace/src', ('inputs', 'build', 'kc-hook.sh', 'cryptex-cache-alias.sh')))
 FLAGS = {0x80000: 'restricted', 0x20000: 'schg', 0x100000: 'sunlnk', 2: 'uchg', 0x8000: 'hidden', 1: 'nodump'}
 LAUNCHER = '''#!/bin/sh
 # cache-loop (developers), as root: BUNDLE/cache-loop install | revert | status [--disk diskN] [--dry-run] from the
@@ -177,13 +175,84 @@ def write_json(path, value):
     os.replace(temporary, path)
 
 
+_CRYPTEX_IMAGES = ('os.dmg', 'app.dmg')
+_ZERO_1M = bytes(1 << 20)
+
+
+def _hole_map(path):
+    """[(start, end)] of PATH's holes (SEEK_HOLE/SEEK_DATA); [] when the file system cannot report them."""
+    holes = []
+    fd = os.open(str(path), os.O_RDONLY)
+    try:
+        size, at = os.fstat(fd).st_size, 0
+        while at < size:
+            try:
+                start = min(os.lseek(fd, at, os.SEEK_HOLE), size)
+            except OSError:
+                return []
+            if start >= size:
+                break
+            try:
+                end = os.lseek(fd, start, os.SEEK_DATA)
+            except OSError as error:
+                if getattr(error, 'errno', None) != 6:
+                    return []
+                end = size
+            if end <= start:
+                return []
+            holes.append((start, end))
+            at = end
+    finally:
+        os.close(fd)
+    return holes
+
+
+def allocate_cryptex_images(current, free=None, run=subprocess.check_call):
+    """Fill sparse holes in Preboot's cryptex images (os.dmg, app.dmg) and refresh os.clone.dmg if needed."""
+    current = Path(current)
+    holes = {name: _hole_map(current / name) for name in _CRYPTEX_IMAGES if (current / name).is_file()}
+    need = sum(e - s for h in holes.values() for s, e in h)
+    clone = current / 'os.clone.dmg'
+    reclone = clone.is_file() and (bool(holes.get('os.dmg')) or bool(_hole_map(clone)))
+    if need:
+        if free is None:
+            st = os.statvfs(str(current))
+            free = st.f_bavail * st.f_frsize
+        if free < need + (1 << 30):
+            raise RuntimeError('%s: the cryptex images have %d bytes of holes to fill (#90) and Preboot has %d bytes '
+                               'free; nothing was written' % (current, need, free))
+    filled = {}
+    for name, ranges in holes.items():
+        fd = os.open(str(current / name), os.O_WRONLY)
+        try:
+            for start, end in ranges:
+                at = start
+                while at < end:
+                    view = memoryview(_ZERO_1M)[:min(len(_ZERO_1M), end - at)]
+                    while view:
+                        n = os.pwrite(fd, view, at)
+                        view, at = view[n:], at + n
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        filled[name] = sum(e - s for s, e in ranges)
+    if reclone:
+        clone.unlink()
+        run(['cp', '-c', str(current / 'os.dmg'), str(clone)])
+    left = {name: _hole_map(current / name) for name in _CRYPTEX_IMAGES + ('os.clone.dmg',) if (current / name).is_file()}
+    left = {name: h for name, h in left.items() if h}
+    if left:
+        raise RuntimeError('%s: holes left in %s (#90)' % (current, ', '.join(sorted(left))))
+    return filled
+
+
 def modules():
-    """fold (golden-gate-shared-cache) and golden-image's functions, from this checkout or bundle."""
+    """fold (golden-gate-shared-cache) and cryptex hole-allocation helper, from this checkout or bundle."""
     for folder in (FOLD, USERSPACE):
         if str(folder) not in sys.path:
             sys.path.insert(0, str(folder))
     import fold
-    image = runpy.run_path(str(GOLDEN_IMAGE), run_name='golden_image')
+    image = {'allocate_cryptex_images': allocate_cryptex_images}
     return fold, image
 
 
