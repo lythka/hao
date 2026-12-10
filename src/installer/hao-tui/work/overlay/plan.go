@@ -60,14 +60,18 @@ type Base struct {
 	Edited       bool // the new file is an edit of it; else it replaces it whole
 }
 
-// File is one staged file and where it goes.
+// File is one staged file (or direct patches.haop entry when PatchRecipes is non-empty) and where it goes.
 type File struct {
 	Path, Volume, SHA256 string
 	Meta
-	Base *Base
+	Base         *Base
+	PatchRecipes []string // non-empty: apply these recipe entries in order from Installer.Pack onto Base
 
 	from *Volume // per-file source folder (ApplyOverlays); nil uses Installer.Files
 }
+
+// FromPack reports whether F is applied directly from patches.haop rather than copied from staged overlay-files.
+func (f File) FromPack() bool { return len(f.PatchRecipes) > 0 }
 
 // Dir is a folder of a step's "dirs": made when it is missing.
 type Dir struct {
@@ -483,6 +487,22 @@ func parseStep(o *pyjson.Object) (Step, error) {
 			f.Base = &b
 		default:
 			return s, fmt.Errorf("%s: base is not an object", f.Path)
+		}
+		switch pr := row.Get("patch_recipes").(type) {
+		case nil:
+		case []any:
+			for _, x := range pr {
+				rec, ok := x.(string)
+				if !ok || rec == "" || strings.ContainsAny(rec, "/\\") {
+					return s, fmt.Errorf("%s: invalid patch_recipes entry %q", f.Path, fmt.Sprint(x))
+				}
+				f.PatchRecipes = append(f.PatchRecipes, rec)
+			}
+			if len(f.PatchRecipes) > 0 && f.Base == nil {
+				return s, fmt.Errorf("%s: patch_recipes requires a base file", f.Path)
+			}
+		default:
+			return s, fmt.Errorf("%s: patch_recipes is not a list", f.Path)
 		}
 		s.Files = append(s.Files, f)
 	}

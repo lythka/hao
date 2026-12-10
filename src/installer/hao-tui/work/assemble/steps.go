@@ -76,7 +76,7 @@ func (a *assembler) installOverlay(ctx context.Context, rep *work.Report, recipe
 	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
 		return err
 	}
-	in := &overlay.Installer{Plan: a.overlays, Volumes: map[string]*overlay.Volume{}, Tool: overlayTool(a.cmd.run)}
+	in := &overlay.Installer{Plan: a.overlays, Pack: a.pack, Volumes: map[string]*overlay.Volume{}, Tool: overlayTool(a.cmd.run)}
 	for _, key := range []string{overlay.System, overlay.Data, overlay.ESP} {
 		if !slices.Contains(a.mounted, key) {
 			continue
@@ -87,7 +87,7 @@ func (a *assembler) installOverlay(ctx context.Context, rep *work.Report, recipe
 		}
 		in.Volumes[key] = &overlay.Volume{Root: root, Path: a.mounts[key]}
 	}
-	if step := a.overlays.Step(recipe); step != nil && len(step.Files) > 0 {
+	if step := a.overlays.Step(recipe); step != nil && slices.ContainsFunc(step.Files, func(f overlay.File) bool { return !f.FromPack() }) {
 		files, err := os.OpenRoot(a.config.Overlays.Files)
 		if err != nil {
 			return fmt.Errorf("the staged files of the recipes cannot be read: %w", err)

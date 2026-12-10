@@ -18,6 +18,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/overlay"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex"
 )
@@ -139,6 +140,8 @@ type assembler struct {
 	ownersOrder    []string
 	manifests      *pyjson.Object
 	overlays       *overlay.Plan // the checked install plan; nil without one
+	pack           *patch.Pack   // verified kit/patches.haop opened after CheckKit; nil when absent
+	packFile       *os.File
 	finish         []string
 	after          bool            // going on after the snapshot
 	kept           map[string]bool // post steps a failed run completed: not run again
@@ -398,6 +401,11 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 	if err := a.run.Step(stepCheckKit, a.checkKit); err != nil {
 		return err
 	}
+	if a.config.Overlays != nil && a.config.Overlays.Pack != "" {
+		if err := a.openPack(a.config.Overlays.Pack); err != nil {
+			return err
+		}
+	}
 	if b.Prior == nil {
 		if err := a.preflight(ctx); err != nil {
 			return err
@@ -642,6 +650,11 @@ func (a *assembler) close(ctx context.Context) []string {
 	}
 	clear(a.roots)
 	a.rootMu.Unlock()
+	if a.packFile != nil {
+		_ = a.packFile.Close()
+		a.packFile = nil
+		a.pack = nil
+	}
 	for _, key := range slices.Backward(slices.Clone(a.mounted)) {
 		if err := a.unmountClean(ctx, a.mounts[key]); err != nil {
 			errs = append(errs, err.Error())
@@ -672,6 +685,31 @@ func (a *assembler) setDevice(key, device string) {
 		a.deviceOrder = append(a.deviceOrder, key)
 	}
 	a.devices[key] = device
+}
+
+// openPack opens a kit's patches.haop archive after CheckKit has verified its SHA-256 against kit-files.jsonl.
+func (a *assembler) openPack(packPath string) error {
+	f, err := os.OpenFile(packPath, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return fmt.Errorf("patches.haop cannot be opened: %w", err)
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		f.Close()
+		return fmt.Errorf("patches.haop is not a regular file: %s", packPath)
+	}
+	pk, err := patch.OpenUnchecked(f, st.Size())
+	if err != nil {
+		f.Close()
+		return err
+	}
+	a.pack = pk
+	a.packFile = f
+	return nil
 }
 
 // fromOverlays reports whether the overlay plan installs NAME's files instead of running its hook.

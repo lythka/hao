@@ -214,10 +214,11 @@ type Hardware struct {
 	Artifact string `json:"artifact"`
 }
 
-// Overlays is the overlay plan and the kit's program that installs a recipe's files from it.
+// Overlays is the overlay plan, optional patches.haop pack, and the kit's program that installs a recipe's files from it.
 type Overlays struct {
 	Plan      string `json:"plan"`
 	Files     string `json:"files"`
+	Pack      string `json:"pack,omitempty"`
 	Installer string `json:"installer"`
 	Livepatch string `json:"livepatch"`
 }

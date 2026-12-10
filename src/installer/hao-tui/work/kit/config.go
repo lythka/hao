@@ -43,6 +43,10 @@ func (m *maker) configuration() error {
 	for _, role := range []string{"native", "extensions", "boot", "driverkit", "recovery"} {
 		donors.Set(role, kit+"/assembly-inputs/"+role)
 	}
+	overlaysObj := obj("plan", kit+"/overlay-plan.json", "files", kit+"/overlay-files")
+	if exists(m.at("patches.haop")) {
+		overlaysObj.Set("pack", kit+"/patches.haop")
+	}
 	config := obj(
 		"copy_inventory", kit+"/copy-inventory.json",
 		"copy_image_sha256", inventory.Hash,
@@ -60,7 +64,7 @@ func (m *maker) configuration() error {
 		"hooks", hooks,
 		"posts", posts,
 		"environment", obj("TMPDIR", local+"/tmp", "S", kit, "HAO_TARGET_MODEL", m.target.Model, "HAO_TARGET_DATA", kit+"/target-data.json"),
-		"overlays", obj("plan", kit+"/overlay-plan.json", "files", kit+"/overlay-files"),
+		"overlays", overlaysObj,
 	)
 	if exists(m.at("assembly-source", "volgroup")) {
 		config.Set("volgroup", local+"/source/volgroup")

@@ -31,6 +31,7 @@ type BuildPackConfig struct {
 	Out      string            // output .haop file path
 	Checked  map[string]string // optional pre-checked input rows
 	Expanded map[string]string // optional pre-expanded input rows
+	Builds   map[string]string // optional pre-built recipe make.sh outputs
 }
 
 // BuildPackResult summarizes a compiled patches.haop pack.
@@ -112,6 +113,7 @@ func BuildPack(ctx context.Context, c BuildPackConfig) (*BuildPackResult, error)
 	maps.Copy(copies, c.Checked)
 	rows := &checkedRows{ctx: ctx, top: t.Top, rows: all, folder: private, copies: copies, expanded: c.Expanded}
 	built := map[string]string{}
+	maps.Copy(built, c.Builds)
 	builds := func(recipe string) (string, error) {
 		if dir, ok := built[recipe]; ok {
 			return dir, nil

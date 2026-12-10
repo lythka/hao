@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -27,6 +29,7 @@ import (
 type Installer struct {
 	Plan    *Plan
 	Files   *Volume            // the staged files: FILES/<path>
+	Pack    *patch.Pack        // optional verified patches.haop pack for direct patch application
 	Volumes map[string]*Volume // "system" always; "data" and "esp" when they are mounted
 	// Attr decides what needs root; nil: this process's own user decides, and the calls are real.
 	Attr *Attributes
@@ -341,6 +344,15 @@ func (r *run) check() (int64, error) {
 		if _, err := r.attr.wanted(f.Meta, 0o644); err != nil {
 			return 0, fmt.Errorf("%s: %w", f.Path, err)
 		}
+		if f.FromPack() {
+			_, outSize, err := r.resolvePackChain(f)
+			if err != nil {
+				return 0, err
+			}
+			sizes[i] = outSize
+			total += outSize
+			continue
+		}
 		srcVol := f.from
 		if srcVol == nil {
 			srcVol = r.Files
@@ -384,20 +396,22 @@ func (r *run) check() (int64, error) {
 				if err := context.Cause(gctx); err != nil {
 					return err
 				}
-				src, err := r.staged(f)
-				if err != nil {
-					errs[i] = err
-					return err
-				}
-				sum, n, err := hashOpen(gctx, src, r.add)
-				src.Close()
-				if err != nil {
-					errs[i] = fmt.Errorf("%s: the staged file cannot be read: %w", f.Path, err)
-					return errs[i]
-				}
-				if sum != f.SHA256 || n != sizes[i] {
-					errs[i] = fmt.Errorf("%s: the staged file does not match the plan's sha256", f.Path)
-					return errs[i]
+				if !f.FromPack() {
+					src, err := r.staged(f)
+					if err != nil {
+						errs[i] = err
+						return err
+					}
+					sum, n, err := hashOpen(gctx, src, r.add)
+					src.Close()
+					if err != nil {
+						errs[i] = fmt.Errorf("%s: the staged file cannot be read: %w", f.Path, err)
+						return errs[i]
+					}
+					if sum != f.SHA256 || n != sizes[i] {
+						errs[i] = fmt.Errorf("%s: the staged file does not match the plan's sha256", f.Path)
+						return errs[i]
+					}
 				}
 				if checkBase[i] {
 					if err := r.base(r.Volumes[f.Volume], f); err != nil {
@@ -419,17 +433,19 @@ func (r *run) check() (int64, error) {
 	} else {
 		for i, f := range s.Files {
 			r.item(f.Path)
-			src, err := r.staged(f)
-			if err != nil {
-				return 0, err
-			}
-			sum, n, err := hashOpen(r.ctx, src, r.add)
-			src.Close()
-			if err != nil {
-				return 0, fmt.Errorf("%s: the staged file cannot be read: %w", f.Path, err)
-			}
-			if sum != f.SHA256 || n != sizes[i] {
-				return 0, fmt.Errorf("%s: the staged file does not match the plan's sha256", f.Path)
+			if !f.FromPack() {
+				src, err := r.staged(f)
+				if err != nil {
+					return 0, err
+				}
+				sum, n, err := hashOpen(r.ctx, src, r.add)
+				src.Close()
+				if err != nil {
+					return 0, fmt.Errorf("%s: the staged file cannot be read: %w", f.Path, err)
+				}
+				if sum != f.SHA256 || n != sizes[i] {
+					return 0, fmt.Errorf("%s: the staged file does not match the plan's sha256", f.Path)
+				}
 			}
 			if checkBase[i] {
 				if err := r.base(r.Volumes[f.Volume], f); err != nil {
@@ -855,6 +871,108 @@ func (f faulty) Write(b []byte) (int, error) {
 	return f.Writer.Write(b)
 }
 
+// singleInputSource exposes one verified base file as patch.InputName for direct pack application.
+type singleInputSource struct {
+	r    io.ReaderAt
+	size int64
+}
+
+func (s singleInputSource) Open(name string) (io.ReaderAt, int64, error) {
+	if name == patch.InputName {
+		return s.r, s.size, nil
+	}
+	return nil, 0, fmt.Errorf("direct pack apply only supports %q source, not %q", patch.InputName, name)
+}
+
+// resolvePackChain verifies that every recipe in F.PatchRecipes exists in r.Pack starting from
+// F.Base.SHA256, uses only patch.InputName, and produces F.SHA256.
+func (r *run) resolvePackChain(f File) ([]*patch.Patch, int64, error) {
+	if r.Pack == nil {
+		return nil, 0, fmt.Errorf("%s: plan requires patches.haop, but no patch pack was opened", f.Path)
+	}
+	if f.Base == nil {
+		return nil, 0, fmt.Errorf("%s: direct pack patch requires a base file", f.Path)
+	}
+	cur := f.Base.SHA256
+	chain := make([]*patch.Patch, 0, len(f.PatchRecipes))
+	for _, rec := range f.PatchRecipes {
+		p, err := r.Pack.Find(rec, f.Path, cur)
+		if err != nil {
+			return nil, 0, fmt.Errorf("%s (%s): %w", f.Path, rec, err)
+		}
+		e := p.Entry()
+		for _, s := range e.Sources {
+			if s.Name != patch.InputName {
+				return nil, 0, fmt.Errorf("%s (%s): direct apply cannot read extra source %q", f.Path, rec, s.Name)
+			}
+		}
+		chain = append(chain, p)
+		cur = e.Output.SHA256
+	}
+	if cur != f.SHA256 {
+		return nil, 0, fmt.Errorf("%s: patches.haop chain produces %s, plan expects %s", f.Path, cur, f.SHA256)
+	}
+	return chain, chain[len(chain)-1].Entry().Output.Size, nil
+}
+
+// applyPackTemp applies F's verified patches.haop chain onto the existing base file on V and streams
+// the final result into the new exclusive temp file TMP of DIR, returning its sha256.
+func (r *run) applyPackTemp(v *Volume, dir *os.File, tmp string, f File) (string, error) {
+	chain, _, err := r.resolvePackChain(f)
+	if err != nil {
+		return "", err
+	}
+	baseNode, err := v.node(f.Base.Path)
+	if err != nil {
+		return "", notThrough(err)
+	}
+	baseFile, err := baseNode.OpenFile()
+	baseNode.Close()
+	if err != nil {
+		return "", fmt.Errorf("%s: base file cannot be read: %w", f.Base.Path, err)
+	}
+	defer baseFile.Close()
+	st, err := baseFile.Stat()
+	if err != nil {
+		return "", err
+	}
+
+	fd, err := unix.Openat(int(dir.Fd()), tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
+	if err != nil {
+		return "", err
+	}
+	out := os.NewFile(uintptr(fd), tmp)
+	var w io.Writer = out
+	if r.fault != nil {
+		w = faulty{out, func() error { return r.fault("copy", f.Path) }}
+	}
+
+	var curR io.ReaderAt = baseFile
+	curSize := st.Size()
+	var sum string
+	for i, p := range chain {
+		p.Count = r.add
+		src := singleInputSource{r: curR, size: curSize}
+		if i == len(chain)-1 {
+			res, perr := p.Apply(r.ctx, src, w)
+			if perr != nil {
+				_ = out.Close()
+				return "", perr
+			}
+			sum = res.SHA256
+			break
+		}
+		var buf bytes.Buffer
+		if _, perr := p.Apply(r.ctx, src, &buf); perr != nil {
+			_ = out.Close()
+			return "", perr
+		}
+		next := buf.Bytes()
+		curR, curSize = bytes.NewReader(next), int64(len(next))
+	}
+	return sum, out.Close()
+}
+
 // file installs one file and returns its entry of the record.
 func (r *run) file(f File) (entry FileRecord, err error) {
 	v, err := r.volume(f.Volume, f.Path)
@@ -862,11 +980,14 @@ func (r *run) file(f File) (entry FileRecord, err error) {
 		return entry, err
 	}
 	fail := func(err error) (FileRecord, error) { return FileRecord{}, fmt.Errorf("%s: %w", f.Path, err) }
-	src, err := r.staged(f)
-	if err != nil {
-		return entry, err
+	var src *os.File
+	if !f.FromPack() {
+		src, err = r.staged(f)
+		if err != nil {
+			return entry, err
+		}
+		defer src.Close()
 	}
-	defer src.Close()
 	if f.Base != nil { // again, now that the files before it are in
 		if err := r.base(v, f); err != nil {
 			return entry, err
@@ -905,7 +1026,12 @@ func (r *run) file(f File) (entry FileRecord, err error) {
 			unix.Unlinkat(int(dir.Fd()), name, 0)
 		}
 	}()
-	sum, err := r.copyTemp(dir, tmp, f.Path, src)
+	var sum string
+	if f.FromPack() {
+		sum, err = r.applyPackTemp(v, dir, tmp, f)
+	} else {
+		sum, err = r.copyTemp(dir, tmp, f.Path, src)
+	}
 	if err != nil {
 		return fail(err)
 	}
