@@ -105,11 +105,22 @@ def build(setfile, target, build_name, root=os.path.join(TOP, 'patches'), layer_
                 owner = next((n for p_, tree, n in layered if path == p_ or (tree and under(path, p_))), None)
                 if owner:
                     e['base']['recipe'] = owner
-            if 'edits' in f:
-                spec = spec_mod['load'](os.path.join(root, name, f['edits']))
-                e['writers'].append({'recipe': name, 'action': 'edits', 'spec': f['edits'],
-                                     'edits': [x['id'] for x in spec['edits']], 'sign': bool(spec.get('sign')),
-                                     'origin_kind': spec['origin']['kind'], 'install': f.get('install'), 'source': f.get('source'),
+            if 'edits' in f or 'changes' in f:
+                raw_specs = f['edits'] if 'edits' in f else f['changes']
+                spec_files = [raw_specs] if isinstance(raw_specs, str) else list(raw_specs)
+                ids, signed, origin_kind = [], False, None
+                for rel in spec_files:
+                    spec = spec_mod['load'](os.path.join(root, name, rel))
+                    spec_ids = [x['id'] for x in spec.get('edits', [])]
+                    if not spec_ids and spec.get('kind') == 'late' and isinstance(spec.get('late'), dict):
+                        spec_ids = [spec['late'].get('name', 'late')]
+                    ids.extend(spec_ids)
+                    signed = signed or bool(spec.get('sign'))
+                    if origin_kind is None:
+                        origin_kind = spec['origin']['kind']
+                e['writers'].append({'recipe': name, 'action': 'edits', 'spec': spec_files[0],
+                                     'specs': spec_files, 'edits': ids, 'sign': signed,
+                                     'origin_kind': origin_kind, 'install': f.get('install'), 'source': f.get('source'),
                                      'input': f.get('input'), 'after': f.get('after'),
                                      'content': f.get('content'), 'reason': f.get('reason')})
             else:

@@ -19,7 +19,7 @@ def entries(p):
     moves, rest = [], []
     for f in p.get('files') or []:
         path, origin, inst = f['path'], f.get('origin'), f.get('install') or {}
-        if 'edits' in f:
+        if 'edits' in f or 'changes' in f:
             continue                                   # the kernel collection, rebuilt by recovery.sh
         if f.get('layer') or path.startswith('EFI/'):
             continue                                   # the installer's EFI partition (OpenCore adds the kexts), not the BaseSystem

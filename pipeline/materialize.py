@@ -594,13 +594,16 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
     specs = {}
     for w in entry['writers']:
         if w['action'] == 'edits':
-            spec = specs[id(w)] = SPEC.load(Path(root) / w['recipe'] / w['spec'])
-            try:
-                why = SPEC.target_skip(spec, platform_data)
-            except ValueError as x:
-                raise Unresolved(str(x))
-            if why:
-                facts.setdefault('skipped', []).append({'recipe': w['recipe'], 'spec': w['spec'], 'reason': why})
+            wspecs = [SPEC.load(Path(root) / w['recipe'] / rel) for rel in (w.get('specs') or [w['spec']])]
+            specs[id(w)] = wspecs
+            for spec in wspecs:
+                try:
+                    why = SPEC.target_skip(spec, platform_data)
+                except ValueError as x:
+                    raise Unresolved(str(x))
+                if why:
+                    facts.setdefault('skipped', []).append({'recipe': w['recipe'], 'spec': w['spec'], 'reason': why})
+                    break
     left = [w for w in entry['writers']
             if not any(s['recipe'] == w['recipe'] and s['spec'] == w.get('spec') for s in facts.get('skipped', []))]
     if not left:
@@ -641,14 +644,21 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
             original, signing = None, None     # a whole file replaces what earlier writers made, signature included
             facts.pop('base', None)
             continue
-        spec = specs[id(w)]
+        wspecs = specs[id(w)]
+        spec = wspecs[0]
+        ext_after = [a for sp in wspecs for a in external_after(sp)]
         if w.get('after'):                         # an edit its recipe's step applies on the target, after those paths
             raise Deferred('%s: %s %s is applied on the target' % (entry['path'], w['recipe'], w['spec']),
-                           external_after(spec) + after)
-        external = [e['op'] for e in spec['edits'] if e['kind'] == 'op' and e['op'] in SPEC.EXTERNAL_OPS]
-        if external:
-            raise Deferred('%s is made on the target (%s)' % (entry['path'], ', '.join(sorted(set(external)))),
-                           external_after(spec) + after)
+                           ext_after + after)
+        for sp in wspecs:
+            if sp.get('kind') == 'late':
+                late_name = (sp.get('late') or {}).get('name') or 'late'
+                raise Deferred('%s is made on the target (%s)' % (entry['path'], late_name),
+                               ext_after + after)
+            external = [e['op'] for e in sp['edits'] if e['kind'] == 'op' and e['op'] in SPEC.EXTERNAL_OPS]
+            if external:
+                raise Deferred('%s is made on the target (%s)' % (entry['path'], ', '.join(sorted(set(external)))),
+                               ext_after + after)
         if data is None:
             inp, own = w.get('input'), entry.get('own_tree')
             if own and not inp:                       # the file the recipe's own tree installs

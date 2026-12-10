@@ -691,7 +691,7 @@ class TargetPlatformData(unittest.TestCase):
         # MacBookPro9,2's image must not change: every spec in the repository applies on it, none is skipped
         S = patches.edit_spec()
         data = S['load_platform_data'](target=str(TOP / 'pipeline/targets/mbp92.json'))
-        specs = sorted((TOP / 'patches').glob('*/edits/*.json'))
+        specs = sorted(p for pat in ('*/changes/*.json', '*/edits/*.json') for p in (TOP / 'patches').glob(pat))
         self.assertTrue(specs)
         for f in specs:
             self.assertIsNone(S['target_skip'](S['load'](str(f)), data), f.relative_to(TOP))

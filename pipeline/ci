@@ -92,7 +92,11 @@ def check_sets(tree, ctx):
 
 
 def check_edit_specs(tree, ctx):
-    specs = sorted(str(p.relative_to(tree)) for p in tree.glob('patches/*/edits/*.json'))
+    specs = sorted(
+        str(p.relative_to(tree))
+        for pat in ('patches/*/changes/*.json', 'patches/*/edits/*.json')
+        for p in tree.glob(pat)
+    )
     recipes = sorted({str(Path(s).parents[1]) for s in specs})
     out = '%d specs in %d recipes\n' % (len(specs), len(recipes))
     ok = True

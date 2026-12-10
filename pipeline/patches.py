@@ -1121,7 +1121,7 @@ def incremental():
 DIGEST_FORMAT = 2
 # Left out of the recipe folder's files: documents, the declaration (patch.json and edits/ are hashed as their
 # operative fields below), tests, and build/ (source whose output is an input row, hashed as that row).
-DIGEST_SKIP = {'README.md', 'patch.json', 'edits', 'tests', 'build'}
+DIGEST_SKIP = {'README.md', 'patch.json', 'edits', 'changes', 'tests', 'build'}
 # A folder holding a `make` (a row producer, run by hand into store/artifacts) holds source whose output is an input
 # row: that make and the compiled sources and link stubs under it are left out. make.sh (run at build time, its
 # output staged and installed) and everything else stay in.
@@ -1132,7 +1132,7 @@ DIGEST_FIELDS = ('stage', 'applies', 'inputs', 'pack', 'variant', 'replaces', 'r
                  'make_reads', 'target_step', 'preconditions')
 # Text in edit specs and "files" entries that explains and decides no byte (also any key ending in _note, and an
 # origin's display "name").
-TEXT_KEYS = frozenset({'reason', 'note', 'evidence', 'asm', 'arg_reasons'})
+TEXT_KEYS = frozenset({'reason', 'note', 'evidence', 'asm', 'arg_reasons', 'notes', 'holds_why'})
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)
 
 
@@ -1209,6 +1209,21 @@ def tree_lines(top, recipe=False):
     return out
 
 
+def _spec_files(f):
+    """Return list of relative edit/change spec paths for a patch.json files entry, or []."""
+    if not isinstance(f, dict):
+        return []
+    if 'edits' in f:
+        return [f['edits']] if isinstance(f['edits'], str) else []
+    if 'changes' in f:
+        c = f['changes']
+        if isinstance(c, str):
+            return [c]
+        if isinstance(c, list) and all(isinstance(x, str) for x in c):
+            return list(c)
+    return []
+
+
 def digest_parts(name, root=os.path.join(TOP, 'patches'), inputs=None, top=None):
     """[(kind, text)] that recipe_digest hashes, in order (patches.py digest NAME --parts prints them)."""
     d = directory(name, root)
@@ -1221,13 +1236,18 @@ def digest_parts(name, root=os.path.join(TOP, 'patches'), inputs=None, top=None)
     parts.append(('declaration', json.dumps({k: p[k] for k in DIGEST_FIELDS if k in p}, sort_keys=True)))
     for f in p.get('files') or []:
         entry = operative(f)
-        if isinstance(f, dict) and isinstance(f.get('edits'), str):
-            spec = os.path.join(d, f['edits'])
-            try:
-                with open(spec) as fh:
-                    entry['edits'] = operative(json.load(fh))
-            except (OSError, ValueError):
-                entry['edits'] = 'unreadable ' + f['edits']
+        sfiles = _spec_files(f)
+        if sfiles:
+            key = 'changes' if 'changes' in f else 'edits'
+            loaded = []
+            for rel in sfiles:
+                spec = os.path.join(d, rel)
+                try:
+                    with open(spec) as fh:
+                        loaded.append(operative(json.load(fh)))
+                except (OSError, ValueError):
+                    loaded.append('unreadable ' + rel)
+            entry[key] = loaded[0] if len(loaded) == 1 else loaded
         parts.append(('declared', json.dumps(entry, sort_keys=True)))
     rows = set(p.get('inputs', [])) | layer_rows(p)
     for dirpath, dirs, files in sorted(os.walk(inputs)):
@@ -1591,6 +1611,15 @@ def step_content(d, p, top):
     return hashlib.sha256('\n'.join(sorted(hashes)).encode()).hexdigest()
 
 
+def _canonical_output_spec(spec):
+    """Normalise a Format 2 bytes/doc spec to OUTPUT_FORMAT 1 operative shape (format-only metadata dropped)."""
+    if isinstance(spec, dict) and spec.get('format') == 2 and spec.get('kind') in ('bytes', 'doc') and 'edits' in spec:
+        out = {k: v for k, v in spec.items() if k not in ('kind', 'holds', 'results')}
+        out['format'] = 1
+        return out
+    return spec
+
+
 def output_parts(name, report, manifests, root=os.path.join(TOP, 'patches'), locks=None, top=None, step=None):
     """[(kind, text)] that output_hash hashes: every declared file of NAME as the materialiser made it (path, sha256,
     mode, owner, flags, mtime, content; a tar's folders), each declared file made on the target as its operative
@@ -1620,11 +1649,21 @@ def output_parts(name, report, manifests, root=os.path.join(TOP, 'patches'), loc
                 parts.append(('link', json.dumps(dict(links.get(link, {}), path=link), sort_keys=True)))
             continue
         entry = operative(f)
-        if isinstance(f.get('edits'), str):
-            try:
-                entry['edits'] = operative(read_json(os.path.join(d, f['edits'])))
-            except (OSError, ValueError):
-                entry['edits'] = 'unreadable ' + f['edits']
+        sfiles = _spec_files(f)
+        if sfiles:
+            loaded = []
+            for rel in sfiles:
+                try:
+                    loaded.append(operative(read_json(os.path.join(d, rel))))
+                except (OSError, ValueError):
+                    loaded.append('unreadable ' + rel)
+            if len(loaded) == 1 and isinstance(loaded[0], dict) and loaded[0].get('format') == 2 \
+                    and loaded[0].get('kind') in ('bytes', 'doc') and 'edits' in loaded[0]:
+                entry.pop('changes', None)
+                entry['edits'] = _canonical_output_spec(loaded[0])
+            else:
+                key = 'changes' if 'changes' in f else 'edits'
+                entry[key] = loaded[0] if len(loaded) == 1 else loaded
         parts.append(('target', json.dumps(dict(entry, outcome=r['outcome'] if r else 'not materialised'),
                                            sort_keys=True)))
     for row in sorted(set(p.get('inputs') or []) | layer_rows(p)):
@@ -1829,10 +1868,12 @@ def file_problems(d, p):
             return ['files must be a non-empty list']
         paths = set()
         for f in files:
-            if not isinstance(f, dict) or set(f) - {'path', 'edits', 'origin', 'tree', 'install', 'source', 'input',
+            has_spec = ('edits' in f) or ('changes' in f)
+            if not isinstance(f, dict) or set(f) - {'path', 'edits', 'changes', 'origin', 'tree', 'install', 'source', 'input',
                                                     'after', 'content', 'reason', 'unpack', 'exclude', 'layer'} \
-                    or ('edits' in f) == ('origin' in f):
-                bad.append('files: each entry is {"path", "edits"} or {"path", "origin"} (+ "tree", "install"): %s'
+                    or (('edits' in f) and ('changes' in f)) \
+                    or has_spec == ('origin' in f):
+                bad.append('files: each entry is {"path", "changes"|"edits"} or {"path", "origin"} (+ "tree", "install"): %s'
                            % json.dumps(f))
                 continue
             after = f.get('after')
@@ -1858,14 +1899,14 @@ def file_problems(d, p):
                 bad.append('files: %s: source is a relative path inside the origin row ("ARCHIVE!MEMBER" for a '
                            'file in a tar), and needs an origin with a row' % f.get('path'))
             inp = f.get('input')
-            if inp is not None and ('edits' not in f or not isinstance(inp, dict) or inp.get('kind') not in S['ORIGINS']
+            if inp is not None and (not has_spec or not isinstance(inp, dict) or inp.get('kind') not in S['ORIGINS']
                                     or set(inp) not in ({'kind', 'path'}, {'kind', 'row'})
                                     or str(inp.get('path', '')).startswith('/')
                                     or ('row' in inp and inp['row'] not in p.get('inputs', []))):
-                bad.append('files: %s: input is {"kind": %s, "path": RELATIVE} (the installed file an edits entry starts '
+                bad.append('files: %s: input is {"kind": %s, "path": RELATIVE} (the installed file an edits/changes entry starts '
                            'from) or {"kind", "row": INPUT_ROW} (bytes from one of the patch inputs)'
                            % (f.get('path'), '|'.join(S['ORIGINS'])))
-            if 'tree' in f and (f['tree'] is not True or 'edits' in f):
+            if 'tree' in f and (f['tree'] is not True or has_spec):
                 bad.append('files: %s: "tree": true goes with an origin (every file under the folder)' % f.get('path'))
             unpack = f.get('unpack')
             if unpack is not None and (unpack is not True or '!' not in str(src or '') or 'mode' in (f.get('install') or {})):
@@ -1930,24 +1971,49 @@ def file_problems(d, p):
                     bad.append('files: %s: origin file is a file of the recipe folder (kind hao, no row): %r'
                                % (path, o.get('file')))
                 continue
-            rel = f['edits']
-            if not (isinstance(rel, str) and rel.startswith('edits/') and rel.endswith('.json') and '..' not in rel):
-                bad.append('files: %s: edits must be "edits/NAME.json"' % path)
+            if 'edits' in f:
+                rels = [f['edits']] if isinstance(f['edits'], str) else []
+                prefix = 'edits/'
+            else:
+                raw_c = f['changes']
+                rels = [raw_c] if isinstance(raw_c, str) else (list(raw_c) if isinstance(raw_c, list) else [])
+                prefix = 'changes/'
+            if not rels or not all(isinstance(r, str) and r.startswith(prefix) and r.endswith('.json') and '..' not in r for r in rels):
+                bad.append('files: %s: %s must be "%sNAME.json"' % (path, prefix.rstrip('/'), prefix))
                 continue
-            declared.add(rel)
-            try:
-                spec = S['load'](os.path.join(d, rel))
-            except (OSError, ValueError) as e:
-                bad.append('%s: %s' % (rel, e))
-                continue
-            bad += ['%s: %s' % (rel, problem) for problem in S['validate'](spec)]
-            if spec.get('path') != path:
-                bad.append('%s: names %s, patch.json files says %s' % (rel, spec.get('path'), path))
-    folder = os.path.join(d, 'edits')
-    for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        if n.endswith('.json') and 'edits/' + n not in declared:
-            bad.append('edits/%s is not declared in patch.json files' % n)
+            for rel in rels:
+                declared.add(rel)
+                try:
+                    spec = S['load'](os.path.join(d, rel))
+                except (OSError, ValueError) as e:
+                    bad.append('%s: %s' % (rel, e))
+                    continue
+                bad += ['%s: %s' % (rel, problem) for problem in S['validate'](spec)]
+                if spec.get('path') != path:
+                    bad.append('%s: names %s, patch.json files says %s' % (rel, spec.get('path'), path))
+    for sub in ('edits', 'changes'):
+        folder = os.path.join(d, sub)
+        for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if n.endswith('.json') and sub + '/' + n not in declared:
+                bad.append('%s/%s is not declared in patch.json files' % (sub, n))
     return bad
+
+
+def _merged_spec(d, f, S):
+    rels = _spec_files(f)
+    if not rels:
+        return None
+    specs = [S['load'](os.path.join(d, rel)) for rel in rels]
+    if len(specs) == 1:
+        return specs[0]
+    merged = dict(specs[0])
+    edits = []
+    for sp in specs:
+        edits.extend(sp.get('edits') or [])
+        if sp.get('sign'):
+            merged['sign'] = sp['sign']
+    merged['edits'] = edits
+    return merged
 
 
 def declared_files(root=os.path.join(TOP, 'patches')):
@@ -1962,7 +2028,7 @@ def declared_files(root=os.path.join(TOP, 'patches')):
         p = json.load(open(pj))
         digest = recipe_digest(name, root) if p.get('files') else None
         for f in p.get('files', []):
-            spec = S['load'](os.path.join(directory(name, root), f['edits'])) if 'edits' in f else None
+            spec = _merged_spec(directory(name, root), f, S)
             origin = dict(f['origin'], tree=True) if f.get('tree') else f.get('origin')
             out.append((name, digest, p.get('status'), f['path'], origin, spec, f))
     return out
@@ -2059,8 +2125,8 @@ def catalog(root=os.path.join(TOP, 'patches')):
     declaring = sorted({r[0] for r in rows})
     others = [n for n in patch_names(root) if n not in declaring and os.path.isfile(os.path.join(root, n, 'patch.json'))]
     md = ['# Patch catalog', '',
-          'Generated by `python3.14 -I pipeline/patches.py catalog` from each patch.json `files` and its `edits/*.json`',
-          '(edit specs for src/host-tools/edit-engine, format in its README).',
+          'Generated by `python3.14 -I pipeline/patches.py catalog` from each patch.json `files` and its `changes/*.json`',
+          '(Format 2 patch specs for work/patch and cmd/hao-patch).',
           '`python3.14 -I pipeline/patches.py explain NAME|PATH` prints the same for one patch or file.',
           'A file is installed with the attributes its declaration gives (*installed*: mode, owner, chflags); one',
           'without them gets %s.' % DEFAULT_INSTALL,
@@ -2193,6 +2259,8 @@ if __name__ == '__main__':
         ap.add_argument('--recipe', action='append', default=[], metavar='NAME',
                         help='a recipe of the materialised plan with no file in the folders (no declarations)')
         ap.add_argument('--write', action='store_true', help='write pipeline/proof-outputs.json')
+        ap.add_argument('--merge', action='store_true',
+                        help='with --write: merge into existing pipeline/proof-outputs.json instead of replacing it')
         ap.add_argument('--backfill-from', metavar='COMMIT',
                         help='also compute the outputs of COMMIT\'s recipes (its digests, this tree\'s split into '
                              'target steps) and add each to the proven_on entries proving that digest')
@@ -2234,9 +2302,11 @@ if __name__ == '__main__':
             for n, how in image_carry(outs, image, commit):
                 print('carried %s: %s' % (n, how))
         if a.write:
+            recipes = dict(read_json(OUTPUTS).get('recipes', {})) if a.merge and os.path.isfile(OUTPUTS) else {}
+            recipes.update({n: {k: e[k] for k in ('digest', 'output')} for n, e in outs.items()})
             record = dict(format=OUTPUT_FORMAT, made_from=dict(golden=a.golden, donor=a.donor),
                           note='made by patches.py outputs from materialize.py output; never edited by hand',
-                          recipes={n: {k: e[k] for k in ('digest', 'output')} for n, e in outs.items()})
+                          recipes=recipes)
             open(OUTPUTS, 'w').write(json.dumps(record, indent=1, sort_keys=True) + '\n')
         sys.exit(0)
     if sys.argv[1:2] == ['requires']:

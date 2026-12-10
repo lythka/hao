@@ -7,6 +7,9 @@ import json
 import re
 
 FORMAT = 1
+FORMATS = (1, 2)
+FORMAT2_KINDS = ('bytes', 'doc', 'splice', 'late')
+HOLDS = ('ours', 'derived')
 ORIGINS = ('apple', 'tahoe', 'oclp', 'hao', 'ventura')   # ventura: Apple's macOS 13 files, extracted by the builder
 APPLIED_BY = ('installer', 'opencore', 'kext:IntelCommpage')
 PRESERVE = {'identifier', 'entitlements', 'requirements', 'flags', 'runtime'}
@@ -47,7 +50,8 @@ EXTERNAL_ARGS = {
 EXTERNAL_INPUTS = {'hao.stamp': ('kernel_collection',), 'kc.bind': ('kernel_collection',),
                    'opencore.kernel-patch': ('kernel_collection',)}
 SIGN_KEYS = {'mode', 'identifier', 'preserve', 'entitlements_from', 'slice', 'layout'}
-TOP_KEYS = {'format', 'path', 'arch', 'origin', 'applied_by', 'when_target', 'edits', 'sign', 'expect'}
+TOP_KEYS = {'format', 'path', 'arch', 'origin', 'applied_by', 'when_target', 'edits', 'sign', 'expect',
+            'kind', 'holds', 'holds_why', 'late', 'results', 'notes'}
 COMMON_KEYS = {'id', 'kind', 'reason', 'evidence', 'asm'}
 KIND_KEYS = {
     'literal': {'find', 'replace', 'mask', 'replace_mask', 'count', 'at', 'base', 'limit', 'section'},
@@ -104,8 +108,23 @@ def validate(spec):
     unknown = set(spec) - TOP_KEYS
     if unknown:
         bad.append('unknown keys %s' % ', '.join(sorted(unknown)))
-    if spec.get('format') != FORMAT:
-        bad.append('format must be %d' % FORMAT)
+    if spec.get('format') not in FORMATS:
+        bad.append('format must be 1 or 2')
+    if spec.get('format') == 2:
+        if spec.get('kind') not in FORMAT2_KINDS:
+            bad.append('format 2 kind must be one of %s' % ', '.join(FORMAT2_KINDS))
+        if 'holds' in spec and spec['holds'] not in HOLDS:
+            bad.append('holds must be one of %s' % ', '.join(HOLDS))
+        if 'late' in spec and (not isinstance(spec['late'], dict) or not isinstance(spec['late'].get('name'), str)):
+            bad.append('late must be {"name": ..., "args": {...}}')
+        if 'results' in spec:
+            res = spec['results']
+            if not isinstance(res, dict) or not all(
+                    SHA.match(k) and isinstance(v, dict) and SHA.match(str(v.get('sha256', '')))
+                    for k, v in res.items()):
+                bad.append('results maps input sha256 to {"sha256": ..., "size": ...}')
+        if 'notes' in spec and (not isinstance(spec['notes'], list) or not all(isinstance(n, str) for n in spec['notes'])):
+            bad.append('notes must be a list of strings')
     if not _relative_path(spec.get('path')):
         bad.append('path must be a relative path on the installed system')
     if 'arch' in spec and spec['arch'] != 'x86_64':

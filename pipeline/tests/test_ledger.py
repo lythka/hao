@@ -193,7 +193,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(install('System/Library/Kernels/kernel')['mode'], '0644')     # golden-pristine.sh -m 644
         exe = led['EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec']
         self.assertEqual((exe['writers'][-1]['spec'], exe['own_tree']['tree'], exe['chain']),
-                         ('edits/haoexec-identity.json', 'EFI/OC/Kexts/HaoExec.kext', None))
+                         ('changes/haoexec-identity.json', 'EFI/OC/Kexts/HaoExec.kext', None))
         self.assertEqual(led['usr/lib/hao/native-identities']['writers'][-1]['after'], ['overlays'])
 
     def test_every_profile_has_only_expected_chains(self):

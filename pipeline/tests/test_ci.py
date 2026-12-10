@@ -64,7 +64,7 @@ class Planted(unittest.TestCase):
         self.assertIn('golden-gate-26B131', out)
 
     def test_bad_edit_spec_fails_edit_specs(self):
-        spec = sorted(self.tree.glob('patches/*/edits/*.json'))[0]
+        spec = sorted(p for pat in ('patches/*/changes/*.json', 'patches/*/edits/*.json') for p in self.tree.glob(pat))[0]
         self.planted(str(spec.relative_to(self.tree)), lambda t: json.dumps(dict(json.loads(t), surprise=1)))
         ok, out = CI['check_edit_specs'](self.tree, {})
         self.assertFalse(ok, out)

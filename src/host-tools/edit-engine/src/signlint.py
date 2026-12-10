@@ -53,13 +53,16 @@ def signed_specs(recipe):
         return []
     out = []
     for f in files:
-        if 'edits' in f:
-            try:
-                s = json.loads((d / f['edits']).read_text())
-            except (OSError, ValueError):
-                continue
-            if s.get('sign'):
-                out.append((f['edits'], s['sign']))
+        if 'edits' in f or 'changes' in f:
+            raw = f['edits'] if 'edits' in f else f['changes']
+            rels = [raw] if isinstance(raw, str) else list(raw)
+            for rel in rels:
+                try:
+                    s = json.loads((d / rel).read_text())
+                except (OSError, ValueError):
+                    continue
+                if s.get('sign'):
+                    out.append((rel, s['sign']))
     return out
 
 
