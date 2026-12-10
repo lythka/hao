@@ -3,6 +3,8 @@ package recipe
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -10,8 +12,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
@@ -78,10 +83,11 @@ func lateAfter(spec *pyjson.Object) []any {
 
 // facts are what composing a path found out besides its bytes.
 type facts struct {
-	base    *pyjson.Object // the file on the target the first edit starts from: path, sha256
-	skipped []any          // the writers left out for this target
-	archive *made          // a tree with each member's own attributes
-	links   map[string]map[string]any
+	base      *pyjson.Object // the file on the target the first edit starts from: path, sha256
+	skipped   []any          // the writers left out for this target
+	archive   *made          // a tree with each member's own attributes
+	diskFiles map[string]string
+	links     map[string]map[string]any
 }
 
 // composer makes the bytes of ledger entries.
@@ -184,6 +190,7 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 					return nil, err
 				}
 				f.archive = m
+				f.diskFiles = m.paths
 				return m.files, nil
 			case truthy(get(o, "moved_from")): // the target volume's own file, under its new path
 				if err := whole(c.src.moved(str(get(o, "moved_from")))); err != nil {
@@ -204,14 +211,15 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 				f.archive = m
 				return m.files, nil
 			case w.Tree:
-				links, err := c.src.rowTreeLinks(str(get(o, "row")), e.Path, str(w.Source))
+				diskFiles, links, err := c.src.rowTreePaths(str(get(o, "row")), e.Path, str(w.Source))
 				if err != nil {
 					return nil, err
 				}
 				if len(links) > 0 {
 					f.links = links
 				}
-				return c.src.rowTree(str(get(o, "row")), e.Path, str(w.Source))
+				f.diskFiles = diskFiles
+				return nil, nil
 			default:
 				if err := whole(c.src.rowFile(str(get(o, "row")), e.Path, str(w.Source))); err != nil {
 					return nil, err
@@ -239,19 +247,26 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 			own := e.OwnTree
 			switch {
 			case own != nil && !truthy(w.Input): // the file the recipe's own tree installs
-				tree := map[string][]byte{}
+				var b []byte
+				var ok bool
 				if own.Unpack { // a member of the archive the recipe unpacks
 					m, err := c.src.archiveTree(str(own.Row), own.Tree, str(own.Source), own.Install, own.Exclude)
 					if err != nil {
 						return nil, err
 					}
-					tree = m.files
+					b, ok = m.files[e.Path]
 				} else if truthy(own.Row) {
-					if tree, err = c.src.rowTree(str(own.Row), own.Tree, str(own.Source)); err != nil {
+					diskFiles, _, err := c.src.rowTreePaths(str(own.Row), own.Tree, str(own.Source))
+					if err != nil {
 						return nil, err
 					}
+					if srcPath, found := diskFiles[e.Path]; found {
+						if b, err = os.ReadFile(srcPath); err != nil {
+							return nil, err
+						}
+						ok = true
+					}
 				}
-				b, ok := tree[e.Path]
 				if !ok {
 					return nil, unresolvedf("%s: not in %s tree %s", e.Path, own.Recipe, own.Tree)
 				}
@@ -423,9 +438,15 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 				own = append(own, p)
 			}
 		}
+		for p := range f.diskFiles {
+			if _, declared := l.Entries[p]; p != path && declared {
+				own = append(own, p)
+			}
+		}
 		slices.Sort(own)
 		for _, p := range own {
 			delete(files, p)
+			delete(f.diskFiles, p)
 		}
 		if !packed {
 			unpacked()
@@ -447,48 +468,118 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 		if f.archive != nil { // an archive tree: each member's own attributes
 			dirs = f.archive.dirs
 		}
-		names := slices.Sorted(maps.Keys(files))
-		for _, p := range names {
-			data := files[p]
-			dest := filepath.Join(out, pack, "files", p)
-			// as Python writes them: the umask decides the modes of an overlay's own files
-			if err := os.MkdirAll(filepath.Dir(dest), 0o777); err != nil {
+		var names []string
+		if f.diskFiles != nil {
+			names = slices.Sorted(maps.Keys(f.diskFiles))
+			type written struct {
+				sum   string
+				machO bool
+			}
+			res := make([]written, len(names))
+			madeDirs := make(map[string]bool)
+			for _, p := range names {
+				dir := filepath.Dir(filepath.Join(out, pack, "files", p))
+				if !madeDirs[dir] {
+					if err := os.MkdirAll(dir, 0o777); err != nil {
+						return nil, err
+					}
+					madeDirs[dir] = true
+				}
+			}
+			g, gctx := errgroup.WithContext(c.ctx)
+			g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+			for i, p := range names {
+				srcPath := f.diskFiles[p]
+				dest := filepath.Join(out, pack, "files", p)
+				g.Go(func() error {
+					sum, machO, n, err := copyAndHashOverlay(gctx, srcPath, dest)
+					if err != nil {
+						return err
+					}
+					add(rep, n)
+					res[i] = written{sum: sum, machO: machO}
+					return nil
+				})
+			}
+			if err := g.Wait(); err != nil {
 				return nil, err
 			}
-			if err := os.WriteFile(dest, data, 0o666); err != nil {
-				return nil, err
-			}
-			add(rep, int64(len(data)))
-			if f.archive != nil {
-				entry := maps.Clone(f.archive.meta[p])
-				entry["sha256"] = work.SHA256(data)
+			for i, p := range names {
+				if f.archive != nil {
+					entry := maps.Clone(f.archive.meta[p])
+					entry["sha256"] = res[i].sum
+					sub(m, "files")[p] = entry
+					continue
+				}
+				first := func(key string, otherwise any) any {
+					if v := get(install, key); truthy(v) {
+						return v
+					}
+					if v := attrs[key]; truthy(v) {
+						return v
+					}
+					return otherwise
+				}
+				mode := "0644"
+				if res[i].machO {
+					mode = "0755"
+				}
+				entry := map[string]any{"sha256": res[i].sum, "mode": first("mode", mode), "owner": first("owner", "root:wheel"), "flags": []any{}}
+				if has(install, "flags") {
+					entry["flags"] = get(install, "flags")
+				}
+				if seed {
+					entry["content"], entry["reason"] = "seed", lastWriter.Reason
+				}
+				if mtime, ok := attrs["mtime"]; ok && !truthy(get(install, "mode")) {
+					entry["mtime"] = mtime // as `tar -x` leaves it
+				}
 				sub(m, "files")[p] = entry
-				continue
 			}
-			first := func(key string, otherwise any) any {
-				if v := get(install, key); truthy(v) {
-					return v
+		} else {
+			names = slices.Sorted(maps.Keys(files))
+			for _, p := range names {
+				data := files[p]
+				dest := filepath.Join(out, pack, "files", p)
+				// as Python writes them: the umask decides the modes of an overlay's own files
+				if err := os.MkdirAll(filepath.Dir(dest), 0o777); err != nil {
+					return nil, err
 				}
-				if v := attrs[key]; truthy(v) {
-					return v
+				if err := os.WriteFile(dest, data, 0o666); err != nil {
+					return nil, err
 				}
-				return otherwise
+				add(rep, int64(len(data)))
+				if f.archive != nil {
+					entry := maps.Clone(f.archive.meta[p])
+					entry["sha256"] = work.SHA256(data)
+					sub(m, "files")[p] = entry
+					continue
+				}
+				first := func(key string, otherwise any) any {
+					if v := get(install, key); truthy(v) {
+						return v
+					}
+					if v := attrs[key]; truthy(v) {
+						return v
+					}
+					return otherwise
+				}
+				mode := "0644"
+				if isMachO(data) {
+					mode = "0755"
+				}
+				entry := map[string]any{"sha256": work.SHA256(data), "mode": first("mode", mode), "owner": first("owner", "root:wheel"), "flags": []any{}}
+				if has(install, "flags") {
+					entry["flags"] = get(install, "flags")
+				}
+				if seed {
+					entry["content"], entry["reason"] = "seed", lastWriter.Reason
+				}
+				if mtime, ok := attrs["mtime"]; ok && !truthy(get(install, "mode")) {
+					entry["mtime"] = mtime // as `tar -x` leaves it
+				}
+				sub(m, "files")[p] = entry
 			}
-			mode := "0644"
-			if isMachO(data) {
-				mode = "0755"
-			}
-			entry := map[string]any{"sha256": work.SHA256(data), "mode": first("mode", mode), "owner": first("owner", "root:wheel"), "flags": []any{}}
-			if has(install, "flags") {
-				entry["flags"] = get(install, "flags")
-			}
-			if seed {
-				entry["content"], entry["reason"] = "seed", lastWriter.Reason
-			}
-			if mtime, ok := attrs["mtime"]; ok && !truthy(get(install, "mode")) {
-				entry["mtime"] = mtime // as `tar -x` leaves it
-			}
-			sub(m, "files")[p] = entry
 		}
 		for d, a := range dirs {
 			sub(m, "dirs")[d] = a
@@ -501,11 +592,11 @@ func (c *composer) materialise(l *Ledger, out string, packOf func(string) (strin
 		for p, a := range linked {
 			sub(m, "links")[p] = a
 		}
-		r := pyjson.New().Set("path", path).Set("outcome", "made").Set("files", len(files)).Set("pack", pack).
+		r := pyjson.New().Set("path", path).Set("outcome", "made").Set("files", len(names)).Set("pack", pack).
 			Set("recipe", last).Set("writers", writers).Set("paths", names)
 		if f.base != nil {
 			r.Set("base", with(f.base, "edited", true)) // the bytes the first edit reads must be these
-		} else if _, one := files[path]; one && len(files) == 1 {
+		} else if len(names) == 1 && names[0] == path {
 			// a whole file that replaces one a layer installed: what is expected to be there
 			if data, err := c.src.base(path, e.Base.Kind); err == nil {
 				r.Set("base", pyjson.New().Set("path", path).Set("sha256", work.SHA256(data)).Set("edited", false))
@@ -621,4 +712,53 @@ func add(rep *work.Report, n int64) {
 	if rep != nil {
 		rep.Add(n)
 	}
+}
+
+// copyAndHashOverlay streams SRC to DEST (0666, masked by umask as os.WriteFile does) while computing its SHA-256
+// and checking the first 4 bytes for Mach-O magic, keeping memory bounded to 64 KiB per worker.
+func copyAndHashOverlay(ctx context.Context, src, dest string) (sum string, machO bool, total int64, err error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", false, 0, err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
+	if err != nil {
+		return "", false, 0, err
+	}
+	h := sha256.New()
+	buf := make([]byte, 64*1024)
+	var head [4]byte
+	headLen := 0
+	for {
+		if cerr := context.Cause(ctx); cerr != nil {
+			out.Close()
+			return "", false, total, cerr
+		}
+		n, rerr := in.Read(buf)
+		if n > 0 {
+			chunk := buf[:n]
+			if headLen < 4 {
+				copied := copy(head[headLen:], chunk)
+				headLen += copied
+			}
+			_, _ = h.Write(chunk)
+			if _, werr := out.Write(chunk); werr != nil {
+				out.Close()
+				return "", false, total, werr
+			}
+			total += int64(n)
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			out.Close()
+			return "", false, total, rerr
+		}
+	}
+	if err := out.Close(); err != nil {
+		return "", false, total, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), isMachO(head[:headLen]), total, nil
 }

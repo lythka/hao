@@ -374,45 +374,30 @@ func (s *sources) treeRoot(row, rel, source string) (string, error) {
 	return "", unresolvedf("row %s has no folder for %s", row, rel)
 }
 
-// rowTree is every file (no link) of a row's folder, under the install path REL.
-func (s *sources) rowTree(row, rel, source string) (map[string][]byte, error) {
+// rowTreePaths lists every file (install path -> disk path) and symbolic link of a row's folder under the install path
+// REL in a single directory walk, without reading file contents into memory.
+func (s *sources) rowTreePaths(row, rel, source string) (map[string]string, map[string]map[string]any, error) {
 	cand, err := s.treeRoot(row, rel, source)
-	out := map[string][]byte{}
+	filesOut := map[string]string{}
+	linksOut := map[string]map[string]any{}
 	if err != nil || cand == "" {
-		return out, err
+		return filesOut, linksOut, err
 	}
-	files, _, _, err := below(cand)
+	files, links, _, err := below(cand)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, f := range files {
-		if out[pyPath(rel, f)], err = os.ReadFile(filepath.Join(cand, f)); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
-// rowTreeLinks are the symbolic links in the tree rowTree reads (a framework's Versions/Current), as the overlay installs
-// them.
-func (s *sources) rowTreeLinks(row, rel, source string) (map[string]map[string]any, error) {
-	cand, err := s.treeRoot(row, rel, source)
-	out := map[string]map[string]any{}
-	if err != nil || cand == "" {
-		return out, err
-	}
-	_, links, _, err := below(cand)
-	if err != nil {
-		return nil, err
+		filesOut[pyPath(rel, f)] = filepath.Join(cand, f)
 	}
 	for _, f := range links {
 		target, err := os.Readlink(filepath.Join(cand, f))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out[pyPath(rel, f)] = map[string]any{"target": target, "mode": "0755", "owner": "root:wheel"}
+		linksOut[pyPath(rel, f)] = map[string]any{"target": target, "mode": "0755", "owner": "root:wheel"}
 	}
-	return out, nil
+	return filesOut, linksOut, nil
 }
 
 // archive is the entries of ARCHIVE in ROW (ARCHIVE empty: the row file itself), read once.
@@ -449,6 +434,7 @@ func (s *sources) archive(row, archive string) (map[string]*member, error) {
 // made is the files of one declaration with what each is installed with.
 type made struct {
 	files map[string][]byte
+	paths map[string]string // disk source paths for streaming copy without buffering whole trees in memory
 	meta  map[string]map[string]any // each file's attributes
 	dirs  map[string]map[string]any
 	links map[string]map[string]any
@@ -512,7 +498,7 @@ func (s *sources) buildTree(recipe, build, rel string, install any) (*made, erro
 	if o, ok := get(install, "owner").(string); ok {
 		owner = o
 	}
-	out := &made{files: map[string][]byte{}, meta: map[string]map[string]any{}, dirs: map[string]map[string]any{}, links: map[string]map[string]any{}}
+	out := &made{paths: map[string]string{}, meta: map[string]map[string]any{}, dirs: map[string]map[string]any{}, links: map[string]map[string]any{}}
 	for _, f := range all {
 		if !plainFile(f.file) {
 			in, _ := filepath.Rel(folder, f.file)
@@ -522,9 +508,7 @@ func (s *sources) buildTree(recipe, build, rel string, install any) (*made, erro
 		if err != nil {
 			return nil, err
 		}
-		if out.files[f.dest], err = os.ReadFile(f.file); err != nil {
-			return nil, err
-		}
+		out.paths[f.dest] = f.file
 		out.meta[f.dest] = map[string]any{"mode": fmt.Sprintf("%04o", int64(modeBits(st.Mode()))&^clear), "owner": owner,
 			"flags": append([]any{}, list(get(install, "flags"))...)}
 	}
