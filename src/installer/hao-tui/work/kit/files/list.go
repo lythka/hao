@@ -1,6 +1,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -61,11 +64,26 @@ func Digest(ctx context.Context, root *os.Root, name string, rep *work.Report) (
 	return sum, err
 }
 
-func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string) error, inPlace string) error {
+func cloneSource(name string, clones map[string]string) string {
+	for dst, src := range clones {
+		if name == dst {
+			return src
+		}
+		if rest, ok := strings.CutPrefix(name, dst+"/"); ok {
+			return src + "/" + rest
+		}
+	}
+	return ""
+}
+
+func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string) error, inPlace string, clones map[string]string) error {
 	type item struct {
-		file     File
-		hashRoot *os.Root
-		hashName string
+		file      File
+		hashRoot  *os.Root
+		hashName  string
+		size      int64
+		mtime     int64
+		cloneFrom int // index of canonical item in items, or -1
 	}
 	var items []item
 	var extraRoots []*os.Root
@@ -108,13 +126,13 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 			if inPlace != "" {
 				e.Mode = 0755
 			}
-			items = append(items, item{file: e})
+			items = append(items, item{file: e, cloneFrom: -1})
 		case st.Mode().IsRegular():
 			e.Kind = "file"
 			if inPlace != "" {
 				e.Mode &^= kitlayout.OtherWrite
 			}
-			items = append(items, item{file: e, hashRoot: root, hashName: name})
+			items = append(items, item{file: e, hashRoot: root, hashName: name, size: st.Size(), mtime: st.ModTime().UnixNano(), cloneFrom: -1})
 		case st.Mode()&fs.ModeSymlink != 0:
 			e.Kind = "link"
 			e.Link, err = root.Readlink(name)
@@ -149,14 +167,14 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 						}
 						f.Kind = "file"
 						f.Mode = uint32(st.Sys().(*syscall.Stat_t).Mode&07777) &^ kitlayout.OtherWrite
-						items = append(items, item{file: f, hashRoot: input, hashName: rel})
+						items = append(items, item{file: f, hashRoot: input, hashName: rel, size: st.Size(), mtime: st.ModTime().UnixNano(), cloneFrom: -1})
 						return nil
 					}
-					items = append(items, item{file: f})
+					items = append(items, item{file: f, cloneFrom: -1})
 					return nil
 				})
 			}
-			items = append(items, item{file: e})
+			items = append(items, item{file: e, cloneFrom: -1})
 		default:
 			return fmt.Errorf("%s is neither a directory, a file nor a link", name)
 		}
@@ -165,13 +183,40 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 	if err != nil {
 		return err
 	}
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
-	for i := range items {
-		if items[i].hashRoot == nil {
-			continue
+	if len(clones) > 0 {
+		byPath := make(map[string]int, len(items))
+		for i := range items {
+			if items[i].hashRoot == root {
+				byPath[items[i].hashName] = i
+			}
 		}
-		idx := i
+		for i := range items {
+			if items[i].hashRoot != root {
+				continue
+			}
+			srcPath := cloneSource(items[i].hashName, clones)
+			if srcPath == "" {
+				continue
+			}
+			if j, ok := byPath[srcPath]; ok && j != i && cloneSource(items[j].hashName, clones) == "" &&
+				items[j].size == items[i].size && items[j].mtime == items[i].mtime {
+				items[i].cloneFrom = j
+			}
+		}
+	}
+	var toHash []int
+	for i := range items {
+		if items[i].hashRoot != nil && items[i].cloneFrom < 0 {
+			toHash = append(toHash, i)
+		}
+	}
+	// Longest-processing-time order: start multi-GB DMGs at t=0 so no single large file stalls the tail.
+	slices.SortStableFunc(toHash, func(a, b int) int {
+		return cmp.Compare(items[b].size, items[a].size)
+	})
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 12))
+	for _, idx := range toHash {
 		g.Go(func() error {
 			sum, err := Digest(gctx, items[idx].hashRoot, items[idx].hashName, rep)
 			if err != nil {
@@ -183,6 +228,14 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 	}
 	if err := g.Wait(); err != nil {
 		return err
+	}
+	for i := range items {
+		if j := items[i].cloneFrom; j >= 0 {
+			items[i].file.SHA256 = items[j].file.SHA256
+			if rep != nil {
+				rep.Add(items[i].size)
+			}
+		}
 	}
 	enc := json.NewEncoder(out)
 	for i := range items {
@@ -196,7 +249,13 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 // Record writes a private kit's list last. The temporary list stays outside
 // the kit, so neither it nor a partial copy can become part of the record.
 func Record(ctx context.Context, rep *work.Report, dir string) error {
-	return record(ctx, rep, dir, "")
+	return record(ctx, rep, dir, "", nil)
+}
+
+// RecordWithClones is Record with a map of same-run APFS-cloned paths (relDst -> relSrc) inside DIR,
+// hashing each canonical copy once and reusing its digest for clones with identical (size, mtime).
+func RecordWithClones(ctx context.Context, rep *work.Report, dir string, clones map[string]string) error {
+	return record(ctx, rep, dir, "", clones)
 }
 
 // RecordInstalled lists the final contents after the writer adopts the given userspace row.
@@ -204,10 +263,18 @@ func RecordInstalled(ctx context.Context, rep *work.Report, dir, inPlace string)
 	if inPlace == "" {
 		return errors.New("missing installer userspace row")
 	}
-	return record(ctx, rep, dir, inPlace)
+	return record(ctx, rep, dir, inPlace, nil)
 }
 
-func record(ctx context.Context, rep *work.Report, dir, inPlace string) error {
+// RecordInstalledWithClones is RecordInstalled with same-run APFS-cloned paths inside DIR.
+func RecordInstalledWithClones(ctx context.Context, rep *work.Report, dir, inPlace string, clones map[string]string) error {
+	if inPlace == "" {
+		return errors.New("missing installer userspace row")
+	}
+	return record(ctx, rep, dir, inPlace, clones)
+}
+
+func record(ctx context.Context, rep *work.Report, dir, inPlace string, clones map[string]string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -223,7 +290,7 @@ func record(ctx context.Context, rep *work.Report, dir, inPlace string) error {
 		return err
 	}
 	s := safety{owners: true, batch: true, checked: map[string]bool{}}
-	err = list(ctx, root, f, rep, s.inspect(ctx, root, dir, inPlace), inPlace)
+	err = list(ctx, root, f, rep, s.inspect(ctx, root, dir, inPlace), inPlace, clones)
 	if err == nil {
 		err = s.flush(ctx)
 	}
@@ -291,7 +358,7 @@ func check(ctx context.Context, rep *work.Report, dir string, owners bool) error
 		return err
 	}
 	got := sha256.New()
-	err = list(ctx, root, got, rep, s.inspect(ctx, root, dir, ""), "")
+	err = list(ctx, root, got, rep, s.inspect(ctx, root, dir, ""), "", nil)
 	if err != nil {
 		return err
 	}

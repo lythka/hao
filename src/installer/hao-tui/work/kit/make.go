@@ -22,6 +22,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/efi"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kdk"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
 )
@@ -70,6 +71,7 @@ type maker struct {
 	builds                           map[string]string
 	checkedMu                        sync.Mutex
 	checked                          map[string]string
+	clones                           map[string]string
 	flights                          map[string]*rowFlight
 	kdk, revision, psp               string
 }
@@ -103,7 +105,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if rep == nil {
 		return errors.New("kit staging requires a running installer step")
 	}
-	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}}
+	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, clones: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}}
 	runSpan := func(name string, fn func() error) func(context.Context, work.Budget) error {
 		return func(ctx context.Context, _ work.Budget) error {
 			if err := context.Cause(ctx); err != nil {
@@ -152,9 +154,9 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 			ID: "kit:record", Inputs: []string{"kit:config"}, Outputs: []string{"kit:recorded"}, CPU: 8, Disk: work.DiskHigh, Weight: 22.0,
 			Run: runSpan("Recording checksums", func() error {
 				if m.InPlace != "" {
-					return RecordInstalled(m.ctx, m.rep, m.share, m.InPlace)
+					return files.RecordInstalledWithClones(m.ctx, m.rep, m.share, m.InPlace, m.clones)
 				}
-				return Record(m.ctx, m.rep, m.share)
+				return files.RecordWithClones(m.ctx, m.rep, m.share, m.clones)
 			}),
 		},
 	}
@@ -439,7 +441,17 @@ func (m *maker) stage(n, dst string) error {
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 				return err
 			}
-			return m.command("/bin/cp", flag, src, dst)
+			if err := m.command("/bin/cp", flag, src, dst); err != nil {
+				return err
+			}
+			if relSrc, err1 := filepath.Rel(m.share, src); err1 == nil {
+				if relDst, err2 := filepath.Rel(m.share, dst); err2 == nil {
+					m.checkedMu.Lock()
+					m.clones[filepath.ToSlash(relDst)] = filepath.ToSlash(relSrc)
+					m.checkedMu.Unlock()
+				}
+			}
+			return nil
 		}
 		if r.SHA256 != "-" {
 			r = r.At(src)

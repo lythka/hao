@@ -196,3 +196,59 @@ func TestInstalledInPlaceRecord(t *testing.T) {
 		t.Fatal("accepted changed image")
 	}
 }
+
+func TestRecordWithClonesMatchesFullRecord(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "share")
+	srcDir := filepath.Join(dir, "hooks/01-first/inputs/row")
+	dstDir := filepath.Join(dir, "hooks/02-second/inputs/row")
+	if err := os.MkdirAll(srcDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "big.dmg"), []byte("identical payload bytes"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dstDir), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("/bin/cp", "-Rpc", srcDir, dstDir).CombinedOutput(); err != nil {
+		t.Fatalf("cp -Rpc: %v: %s", err, out)
+	}
+	clones := map[string]string{"hooks/02-second/inputs/row": "hooks/01-first/inputs/row"}
+	if err := files.RecordWithClones(t.Context(), nil, dir, clones); err != nil {
+		t.Fatal(err)
+	}
+	withClones, err := os.ReadFile(filepath.Join(dir, files.ListName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckKit(dir, true)(t.Context(), nil); err != nil {
+		t.Fatalf("CheckKit rejected clone-recorded list: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, files.ListName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(t.Context(), nil, dir); err != nil {
+		t.Fatal(err)
+	}
+	full, err := os.ReadFile(filepath.Join(dir, files.ListName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(withClones) != string(full) {
+		t.Fatalf("RecordWithClones output differs from Record:\n%s\nvs\n%s", withClones, full)
+	}
+	// If a cloned file's size changes, RecordWithClones must re-hash it rather than reusing the source digest.
+	if err := os.Remove(filepath.Join(dir, files.ListName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dstDir, "big.dmg"), []byte("modified payload bytes!+"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.RecordWithClones(t.Context(), nil, dir, clones); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckKit(dir, true)(t.Context(), nil); err != nil {
+		t.Fatalf("CheckKit rejected modified clone re-hash: %v", err)
+	}
+}
