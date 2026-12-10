@@ -26,7 +26,7 @@ const Row = "metal27_installed"
 const (
 	metal  = "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal"
 	report = "work/Metal27.report.json"
-	pins   = "src/metal/adapter/inputs.json"
+	pins   = "metal/adapter/inputs.json"
 	// shim is where hao's Metal shim is installed; the cut's header padding has room for a command naming this path.
 	shim = "/usr/lib/libHaoMetalShim.dylib"
 	what = "macOS 27's Metal for the HD 4000"

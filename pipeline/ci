@@ -145,7 +145,10 @@ def check_outputs(tree, ctx):
 
 def suites(tree):
     pats = ['pipeline/tests', 'tools/*/tests', 'tools/*/*/tests', 'patches/*/tests', 'patches/*/build/tests',
-            'src/tests', 'src/*/*/tests', 'src/*/*/*/tests', 'cache/*/tests', 'src/cache/metallib/lib']
+            'src/tests', 'src/*/*/tests', 'src/*/*/*/tests', 'cache/*/tests',
+            'cryptex/*/tests', 'cryptex/*/*/*/tests', 'metal/*/tests', 'metal/*/*/tests',
+            'intel/*/*/tests', 'gen/*/tests', 'gen/shaders/metallib/lib',
+            'installer/*/*/tests', 'netboot/*/tests', 'ci/*/tests']
     found = []
     for p in pats:
         found += sorted(d for d in tree.glob(p) if d.is_dir() and any(d.glob('test*.py')))
@@ -185,7 +188,7 @@ def check_doctor(tree):
 
 
 def check_provider_abi(tree, ctx):
-    tool = 'src/cache/shared-cache/make'
+    tool = 'cryptex/rebuild/make'
     rc, out = run(tree, PY, '-I', '-B', tool, 'provider-abi')
     ok = rc == 0
     checkout = os.environ.get('HAO_RUNTIME_CHECKOUT')

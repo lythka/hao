@@ -24,7 +24,7 @@ PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
 
 
-sys.path.insert(0, str(TOP/'src/cache/metallib/lib'))
+sys.path.insert(0, str(TOP/'gen/shaders/metallib/lib'))
 import compiler_mask   # noqa: E402
 
 PATCH_JSON = json.loads((PATCH/'patch.json').read_text())

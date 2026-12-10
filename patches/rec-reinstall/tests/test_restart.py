@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 TOP = Path(__file__).resolve().parents[3]
-SRC = TOP / 'src/recovery/install-assistant/Reinstall.m'
+SRC = TOP / 'installer/recovery/install-assistant/Reinstall.m'
 
 
 @unittest.skipUnless(shutil.which('clang') and shutil.which('codesign'), 'needs clang and codesign')

@@ -113,7 +113,7 @@ func (c realCase) python(t *testing.T, dir string) string {
 	if python == "" {
 		python = "python3.14"
 	}
-	if out, err := exec.Command(python, "-I", filepath.Join(c.Top, "src/installer/hao-tui/work/recipe/proof/reference.py"), file).CombinedOutput(); err != nil {
+	if out, err := exec.Command(python, "-I", filepath.Join(c.Top, "patcher/recipe/proof/reference.py"), file).CombinedOutput(); err != nil {
 		t.Fatalf("the Python engine: %v\n%s", err, out)
 	}
 	return c.Out

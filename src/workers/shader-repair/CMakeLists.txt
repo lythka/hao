@@ -3,7 +3,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "worker architectures")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "oldest supported macOS")
 project(shader-repair LANGUAGES C CXX)
 find_package(LLVM 15.0.7 EXACT REQUIRED CONFIG)
-set(HAO_WORKER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../worker/lib" CACHE PATH "worker protocol library")
+set(HAO_WORKER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../cryptex/rebuild/worker/lib" CACHE PATH "worker protocol library")
 add_executable(shader-repair main.cpp container.cpp repair.cpp
     half-vector.cpp matrix.cpp metadata.cpp names.cpp nulls.cpp offsets.cpp optimize.cpp storage.cpp textures.cpp "${HAO_WORKER_DIR}/hao_worker.c")
 target_compile_features(shader-repair PRIVATE cxx_std_17)

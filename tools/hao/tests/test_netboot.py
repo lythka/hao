@@ -101,7 +101,7 @@ class NetbootTest(unittest.TestCase):
     def test_server_command_line(self):
         argv = NB.server_argv('/py', '/w/srv', '/w/srv/images', '/w/server.log', lan=True, allow_mac=['aa:bb'])
         self.assertEqual(argv[:4], ['sudo', '-n', '/py', '-I'])
-        self.assertEqual(argv[4], str(TOP / 'src/installer/netboot/netboot-server.py'))
+        self.assertEqual(argv[4], str(TOP / 'netboot/booter/netboot-server.py'))
         for flag in ('--once', '--plain', '--lan'):
             self.assertIn(flag, argv)
         self.assertEqual(argv[argv.index('--allow-mac') + 1], 'aa:bb')

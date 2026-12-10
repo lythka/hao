@@ -31,7 +31,7 @@ import (
 var Rows = []string{"hello_metallib_golden_gate", "metallib_repairs_golden_gate"}
 
 const (
-	profiles = "src/cache/metallib/profiles"
+	profiles = "gen/shaders/metallib/profiles"
 	what     = "the repaired Metal libraries"
 	again    = "Start again. If it happens again, send a report: it is a fault in hao."
 )

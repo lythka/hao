@@ -32,7 +32,7 @@ import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
-BINDER = TOP/'src/kernel/kc-binder'
+BINDER = TOP/'intel/kernel/kc-binder'
 sys.path.insert(0, str(BINDER/'src'))
 import compare   # noqa: E402
 import kcbind   # noqa: E402
@@ -44,7 +44,7 @@ _spec.loader.exec_module(fixture)
 _spec = importlib.util.spec_from_file_location('hao_opencore_repairs', PATCH/'src/repairs.py')
 repairs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(repairs)
-FOUNDATION = runpy.run_path(str(TOP/'src/kernel/foundation/commpage_build.py'))
+FOUNDATION = runpy.run_path(str(TOP/'intel/kernel/foundation/commpage_build.py'))
 KEXT = 'EFI/OC/Kexts/IntelCommpage.kext'
 BINARY = KEXT+'/Contents/MacOS/IntelCommpage'
 PYTHON = os.environ.get('HAO_OPENCORE_GUEST_PYTHON') or sys.executable
@@ -312,8 +312,9 @@ class Staging(Case):
         self.assertEqual(set(record['files']), set(STAGE['closure']()))
         for path in ('src/kernel/kc-binder/src/kcbind.py', 'src/kernel/kc-binder/src/compare.py',
                      'src/kernel/foundation/commpage_build.py', 'src/kernel/kc-binder/recipes/26B131.json'):
-            self.assertEqual(record['files'][path], sha((TOP/path).read_bytes()))
-        for recipe in (TOP/'src/kernel/kc-binder/recipes').glob('*.json'):
+            src_path = TOP / ('intel/kernel/' + path[len('src/kernel/'):]) if path.startswith('src/kernel/') else TOP / path
+            self.assertEqual(record['files'][path], sha(src_path.read_bytes()))
+        for recipe in (TOP/'intel/kernel/kc-binder/recipes').glob('*.json'):
             pins = json.loads(recipe.read_text())
             self.assertIn(pins['kc_recipe']['path'], record['files'])
             self.assertIn(pins['pv_blob']['path'], record['files'])

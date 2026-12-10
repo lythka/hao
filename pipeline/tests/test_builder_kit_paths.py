@@ -25,35 +25,35 @@ DEVELOPER = {
     ('pipeline/ci', 'src/tests'): 'the commit gate runs the test suites',
     ('pipeline/ci', 'app/cmd'): 'the commit gate builds and tests the Go app',
     ('pipeline/ci', 'app/cmd/hao-patch'): 'the commit gate checks patch specs with Go hao-patch',
-    ('pipeline/qemu-first-boot', 'src/vm/qemu-vm/qemu-vm'): 'a developer QEMU first boot',
+    ('pipeline/qemu-first-boot', 'ci/vm/qemu-vm'): 'a developer QEMU first boot',
     ('pipeline/qemu-first-boot', 'tools/bin/ssdimg'): 'a developer QEMU first boot',
     ('pipeline/golden-run', 'tools/bin/ssdimg'): 'commit_image: the builder VM commits to an image repository; '
                                                  'build-image --here makes a bundle with src/installer/ssdimg',
     ('tools/hao/src/builder.py', 'tools/bin'): 'build-image REPO --export: a developer image repository',
     ('tools/hao/src/builder.py', 'tools/bin/ssdimg'): 'build-image REPO --export: a developer image repository',
-    ('src/installer/installer-boot/installer-boot', 'third_party/fetch'): 'the producer of row installer_boot '
+    ('installer/recovery/installer-boot/installer-boot', 'third_party/fetch'): 'the producer of row installer_boot '
                                                                          '(the user\'s Mac runs prepare)',
-    ('src/kernel/fixes/kernel-fixes', 'third_party/fetch'): 'its build commands (kernel-foundation\'s package '
+    ('intel/kernel/fixes/kernel-fixes', 'third_party/fetch'): 'its build commands (kernel-foundation\'s package '
                                                            'commands); the user\'s Mac runs kernel-foundation kernel',
     ('src/host-tools/oclp-integration/oclp-integration', 'third_party/fetch'): 'reconstructs the OCLP source',
     # the user's cache rebuild runs the pinned builder archive (row shared_cache_builder, tools/hao/src/cachebuild.py),
     # not the kit's src/cache/shared-cache: these are its producers and developer commands
-    ('src/cache/shared-cache/make', 'tools/bin/ssdimg'): 'make --run: a developer image repository',
-    ('src/cache/shared-cache/package-user-inputs', 'third_party/fetch'): 'the producer of row shared_cache_builder',
-    ('src/cache/shared-cache/toolchain/toolchain', 'third_party/fetch'): 'the builder\'s toolchain, built by developers',
-    ('src/cache/shared-cache/src/dyld_rebuild/third_party.py', 'third_party/fetch'): 'the builder\'s toolchain',
+    ('cryptex/rebuild/make', 'tools/bin/ssdimg'): 'make --run: a developer image repository',
+    ('cryptex/rebuild/package-user-inputs', 'third_party/fetch'): 'the producer of row shared_cache_builder',
+    ('cryptex/rebuild/toolchain/toolchain', 'third_party/fetch'): 'the builder\'s toolchain, built by developers',
+    ('cryptex/rebuild/src/dyld_rebuild/third_party.py', 'third_party/fetch'): 'the builder\'s toolchain',
     ('src/build', 'third_party'): 'only a target with {third_party:NAME}; make-on-mac builds none',
     ('src/build', 'third_party/fetch'): 'only a target with {third_party:NAME}; make-on-mac builds none',
     ('src/host-tools/edit-engine/verify-declaration', 'pipeline/tests'): 'a developer lint',
     ('src/host-tools/edit-engine/verify-declaration', 'pipeline/tests/test_private_references.py'): 'a developer lint',
     ('src/host-tools/edit-engine/verify-declaration', 'src/host-tools/edit-engine/tests'): 'a developer lint',
-    ('src/cache/shared-cache/llvm-disasm/llvm-disasm', 'third_party'): 'the producer of row llvm_disasm',
-    ('src/cache/shared-cache/llvm-disasm/llvm-disasm', 'third_party/fetch'): 'the producer of row llvm_disasm',
+    ('cryptex/rebuild/llvm-disasm/llvm-disasm', 'third_party'): 'the producer of row llvm_disasm',
+    ('cryptex/rebuild/llvm-disasm/llvm-disasm', 'third_party/fetch'): 'the producer of row llvm_disasm',
     ('src/host-tools/oclp-integration/oclp-integration',
      'third_party/patches/OpenCore-Legacy-Patcher/target.patch'): 'reconstructs the OCLP source (row oclp_source)',
-    ('tools/metal-fixes/metal-fixes', 'src/shims/metal-framebuffer/metal-framebuffer'): 'its framebuffer command '
+    ('tools/metal-fixes/metal-fixes', 'metal/shims/metal-framebuffer/metal-framebuffer'): 'its framebuffer command '
                                                                                         'builds row metal_framebuffer',
-    ('tools/metal-fixes/metal-fixes', 'src/shims/metal-framebuffer/tests'): 'its test command',
+    ('tools/metal-fixes/metal-fixes', 'metal/shims/metal-framebuffer/tests'): 'its test command',
     ('tools/metal-fixes/metal-fixes', 'tools/metal-fixes/tests'): 'its test command',
 }
 
@@ -170,10 +170,10 @@ class KitPathsTests(unittest.TestCase):
         without them stopped create-installer at its first made-on-Mac row)."""
         kit = {t for t in tracked() if KIT['selected'](t)}
         for need in ('src/host-tools/userspace-payload/userspace-payload',   # make-on-mac, unpack/ipsw-stream
-                     'src/installer/ssdimg/cli.py',                          # build-image: ssdimg bundle
-                     'src/installer/netboot/netboot-server.py',              # create-installer --netboot
+                     'installer/ssd/ssdimg/cli.py',                          # build-image: ssdimg bundle
+                     'netboot/booter/netboot-server.py',              # create-installer --netboot
                      'src/build', 'src/targets.json', 'src/outputs.lock',     # make-on-mac: src/build NAME
-                     'src/host-tools/llvm-toolchain/compilers.py'):          # src/build's toolchain record
+                     'third_party/llvm-toolchain/compilers.py'):          # src/build's toolchain record
             self.assertIn(need, kit)
 
     def test_a_readme_the_kit_reads_is_in_the_kit(self):

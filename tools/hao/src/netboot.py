@@ -43,7 +43,7 @@ import installer as INST
 import stick as STICK
 
 TOP = Path(__file__).resolve().parents[3]
-SERVER = TOP / 'src' / 'installer' / 'netboot' / 'netboot-server.py'
+SERVER = TOP / 'netboot' / 'booter' / 'netboot-server.py'
 BOOTER_ROW = 'netboot_booter'
 # firmware behaviour (NetBoot, the booter, sanboot of the Recovery) is proven on this model only (netboot README)
 MODELS = ('MacBookPro9,2',)

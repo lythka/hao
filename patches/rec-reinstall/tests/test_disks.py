@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 TOP = Path(__file__).resolve().parents[3]
-SRC = TOP / 'src/recovery/install-assistant/Reinstall.m'
+SRC = TOP / 'installer/recovery/install-assistant/Reinstall.m'
 GB = 10 ** 9
 # ssdinstall list-disks (internal disks it accepts): PATH SIZE MODEL NAMES; QEMU's 528 MB boot disk and its 128 GB disk
 LISTED = [{'path': '/dev/disk0', 'f1': str(528 * 10 ** 6), 'f2': 'QEMU HARDDISK', 'f3': '-'},

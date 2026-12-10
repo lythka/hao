@@ -17,10 +17,11 @@ PATTERNS = [
 
 # path -> (pattern names allowed there, why). Add a file only with the reason it is not private.
 ALLOWED = {
-    'src/vm/qemu-vm/qemu-vm': ({'private evidence folder'},
+    'ci/vm/qemu-vm': ({'private evidence folder'},
                               "the repository's own git-ignored store/ folder, where QEMU runs keep their evidence"),
-    'src/cache/seeds/tests/test_seeds.py': ({'home folder'}, 'fixture paths of the harvest account'),
-    'src/cache/seeds/tests/test_template.py': ({'home folder'}, 'fixture paths of the harvest account, which the template rule must strip'),
+    'gen/seeds/tests/test_seeds.py': ({'home folder'}, 'fixture paths of the harvest account'),
+    'gen/seeds/tests/test_template.py': ({'home folder'}, 'fixture paths of the harvest account, which the template rule must strip'),
+    'runtime/tests/aot/policy.c': ({'home folder'}, 'policy path fixture'),
     'patches/golden-gate-font-registry/README.md': ({'home folder'}, 'a /Users/ path of the harvest account'),
     'tools/first-boot-seeds/rootls': ({'home folder'}, 'the /Users/ pattern rootls refuses in a root store'),
     'tools/first-boot-seeds/tests/test_rootls.py': ({'home folder'}, 'fixture strings rootls must refuse'),

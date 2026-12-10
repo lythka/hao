@@ -1,0 +1,49 @@
+#!/usr/bin/env python3.14
+"""Build the Swift static toolchain: swift-toolchain OUTPUT --llvm-disasm FOLDER (or src/build swift-static-toolchain).
+
+Upstream Swift Static Mirror, Remote Inspection and the demangler (third_party/swift at caab90f7, the parts
+lib/static_mirror.py names, with third_party/patches/swift), universal (arm64 and x86_64), linked against the static
+LLVM 21.1.8 libraries of a src/build llvm-disasm folder (third_party/llvm-project-21; its work/ holds the LLVM
+build), so the tools load no LLVM when they run and run on any Mac.
+
+OUTPUT holds swift-caab90f7.../ (the patched source), build/ (the tools and the generated Config headers) and llvm/
+(the LLVM headers the tools compiled against): swift-demangle (and the recorder's workers) compile against them. The
+compiler and SDK are src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else
+Xcode); CMake and make. OUTPUT must be new or empty.
+"""
+import argparse
+import os
+from pathlib import Path
+import runpy
+import sys
+
+HERE = Path(__file__).resolve().parent
+TOP = HERE.parents[1]
+
+
+def build(out, llvm_disasm, jobs=8):
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    if any(out.iterdir()):
+        raise SystemExit('%s is not empty' % out)
+    checkout = runpy.run_path(str(TOP / 'third_party/fetch'))['checkout']('swift')
+    sys.path.insert(0, str(HERE / 'lib'))
+    from static_mirror import toolchain
+    toolchain(out, checkout, llvm_disasm, TOP / 'third_party/patches/swift', jobs)
+
+
+def target(out, llvm_disasm):
+    """src/build swift-static-toolchain --with llvm-disasm=OUT/llvm-disasm: refused unless that folder's outputs
+    are their lock lines."""
+    sys.path.insert(0, str(TOP / 'src/cache/shared-cache/src'))
+    from dyld_rebuild.built import checked
+    build(out, checked('llvm-disasm', llvm_disasm), min(8, os.cpu_count() or 1))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--llvm-disasm', type=Path, required=True, help='a src/build llvm-disasm folder')
+    parser.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 1))
+    args = parser.parse_args()
+    build(args.output, args.llvm_disasm.resolve(), args.jobs)

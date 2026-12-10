@@ -555,7 +555,7 @@ def steps(r, fs, a):
 
     def kernel():
         out = P('darwin27_kernel').parents[1]
-        r.sh(*PY, 'src/kernel/foundation/kernel-foundation', 'kernel', '--kernel', root() / 'System/Library/Kernels/kernel',
+        r.sh(*PY, 'intel/kernel/foundation/kernel-foundation', 'kernel', '--kernel', root() / 'System/Library/Kernels/kernel',
              '--out', out)
 
     def python_site():
@@ -657,10 +657,10 @@ def steps(r, fs, a):
     def live_text():
         """A shipped asset's Apple-derived files, made here (metal's src/metal/live-text/on-mac; each file is checked
         against the row's own build.json, nothing is written on a mismatch)."""
-        r.sh(*PY, 'src/metal/live-text/on-mac', 'runtime', P('live_text_framework'), '--system', root())
+        r.sh(*PY, 'metal/live-text/on-mac', 'runtime', P('live_text_framework'), '--system', root())
 
     def compiler_service():
-        r.sh(*PY, 'src/metal/live-text/on-mac', 'compiler-service', P('metal_compiler_compat'),
+        r.sh(*PY, 'metal/live-text/on-mac', 'compiler-service', P('metal_compiler_compat'),
              '--oclp-hardware', I('oclp_hardware'))
 
     def metal27():
@@ -668,7 +668,7 @@ def steps(r, fs, a):
         cut report, made into the placed asset (src/metal/adapter/on-mac: Python and codesign; each file checked
         against its pin before it is written)."""
         rosetta = r.mount(userspace() / 'rosetta.dmg', 'rosetta')
-        r.sh(*PY, 'src/metal/adapter/on-mac', 'metal', P('metal27_installed'), '--cache',
+        r.sh(*PY, 'metal/adapter/on-mac', 'metal', P('metal27_installed'), '--cache',
              rosetta / 'System/Library/dyld')
 
     def runtime(row):
@@ -721,9 +721,9 @@ def steps(r, fs, a):
 
     completions = [([row], lambda row=row: runtime(row))
                    for row in ('hao_runtime', 'hao_runtime_fold', 'hao_runtime_fold_catalog')]
-    if (TOP / 'src/metal/live-text/on-mac').is_file():      # a checkout before metal's producers lists those rows as waiting
+    if (TOP / 'metal/live-text/on-mac').is_file():      # a checkout before metal's producers lists those rows as waiting
         completions += [(['live_text_framework'], live_text), (['metal_compiler_compat'], compiler_service)]
-    if (TOP / 'src/metal/adapter/on-mac').is_file():
+    if (TOP / 'metal/adapter/on-mac').is_file():
         completions += [(['metal27_installed'], metal27)]
     return [(['golden_gate_userspace'], gg_userspace), (['golden_gate_basesystem'], gg_basesystem),
             (['golden_gate_installer_art'], installer_art), (['darwin27_kernel'], kernel), (['python_site'], python_site),

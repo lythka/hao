@@ -181,7 +181,7 @@ var Stops = map[string]func(facts map[string]string) *work.Stop{
 // Layer is the rebuild as it is today: PYTHON, with the checksum the release names for it, runs the layer of the
 // checkout or release tree TOP. WANT is the release's sha256 of each file of the family, by its name.
 func Layer(python, sha256, top string, want map[string]string) worker.Worker {
-	w := worker.Worker{Path: python, SHA256: sha256, Args: []string{"-I", "-B", filepath.Join(top, "src", "worker", "cache-rebuild", "cache-rebuild")},
+	w := worker.Worker{Path: python, SHA256: sha256, Args: []string{"-I", "-B", filepath.Join(top, "cryptex", "rebuild", "worker", "cache-rebuild", "cache-rebuild")},
 		Phases: Phases, Stops: Stops, CheckShare: 0.014, Want: map[string]string{}}
 	for name, sum := range want {
 		w.Want["family/"+name] = sum

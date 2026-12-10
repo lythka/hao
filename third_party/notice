@@ -59,7 +59,7 @@ def problems(table, modules):
             bad.append('submodule %s has no third_party/%s.sparse' % (name, name))
         if not url.startswith('https://github.com/') or not url.endswith('.git'):
             bad.append('submodule %s: %s is not a https://github.com/OWNER/REPO.git URL' % (name, url))
-    allowed = {'fetch', 'notice', 'components.tsv', 'patches', *modules, *(n + '.sparse' for n in modules)}
+    allowed = {'fetch', 'notice', 'components.tsv', 'patches', 'llvm-toolchain', *modules, *(n + '.sparse' for n in modules)}
     for entry in sorted((TOP / 'third_party').iterdir()):
         if entry.name not in allowed and entry.name != '__pycache__':
             bad.append('third_party/%s is not a submodule, its .sparse, the table or a tool' % entry.name)

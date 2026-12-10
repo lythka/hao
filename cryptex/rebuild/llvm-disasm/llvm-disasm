@@ -1,0 +1,119 @@
+#!/usr/bin/env python3.14
+"""Build the pinned LLVM X86 MC decoder and the static LLVM libraries: llvm-disasm OUTPUT.
+
+The source is third_party/llvm-project-21 (third_party/fetch llvm-project-21), copied to
+OUTPUT/work/llvm-project-21.1.8.src, where the release archive used to be unpacked. The one universal LLVM build in
+OUTPUT/work/build also makes the static libraries (LIBRARIES) that the Swift static toolchain, swift-demangle and the
+consumer helpers compile and link against (they read OUTPUT/work), so LLVM is built once. The compiler, binary tools
+and SDK are src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else Xcode);
+CMake and make. The resulting library needs none of those tools. OUTPUT must be new.
+Reproducibility requires the same compiler, SDK and producer (recorded in build.json).
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+TAG = 'llvmorg-21.1.8'
+SUBMODULE = 'llvm-project-21'
+THIRD_PARTY = runpy.run_path(str(REPO / 'third_party/fetch'))
+sys.path.insert(0, str(REPO / 'third_party/llvm-toolchain'))
+import compilers
+# the static libraries the Swift static toolchain (static-mirror/, LLVM_COMPONENTS) and swift-demangle link
+LIBRARIES = ('LLVMObject', 'LLVMSupport', 'LLVMDemangle')
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def capture(*args):
+    return subprocess.check_output(args, text=True, cwd=REPO).strip()
+
+
+KEPT = ('-DCMAKE_BUILD_TYPE', '-DCMAKE_OSX_ARCHITECTURES', '-DCMAKE_OSX_DEPLOYMENT_TARGET', '-DCMAKE_C_FLAGS',
+        '-DCMAKE_CXX_FLAGS')     # the record's CMake options; the tool paths are the compiler's record
+
+
+def build(output, jobs=8):
+    started = time.monotonic()
+    revision = capture('git', 'rev-parse', 'HEAD')
+    clean = not bool(capture('git', 'status', '--porcelain'))
+    producer = {p.name: digest(p) for p in sorted(HERE.iterdir()) if p.is_file()}
+    checkout = THIRD_PARTY['checkout'](SUBMODULE)
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    if any(output.iterdir()):
+        raise SystemExit('%s is not empty' % output)
+    work = output / 'work'
+    work.mkdir()
+    source = work / 'llvm-project-21.1.8.src'
+    for part in ('cmake', 'third-party', 'llvm'):     # the parts this build reads (the checkout also has clang, lld)
+        shutil.copytree(checkout / part, source / part, symlinks=True)
+    flags = ' '.join([f'-Os -g0 -ffile-prefix-map={work}=/llvm-build -ffile-prefix-map={HERE}=/producer',
+                      *compilers.portable_flags()])
+    options = [
+        '-DCMAKE_BUILD_TYPE=MinSizeRel', '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64',
+        '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0', *compilers.cmake_options(),
+        f'-DCMAKE_C_FLAGS={flags}', f'-DCMAKE_CXX_FLAGS={flags}',
+        '-DLLVM_TARGETS_TO_BUILD=X86', '-DLLVM_ENABLE_PROJECTS=',
+        '-DLLVM_INCLUDE_TESTS=OFF', '-DLLVM_INCLUDE_EXAMPLES=OFF',
+        '-DLLVM_INCLUDE_BENCHMARKS=OFF', '-DLLVM_INCLUDE_TOOLS=OFF',
+        '-DLLVM_ENABLE_BINDINGS=OFF', '-DLLVM_ENABLE_ASSERTIONS=OFF',
+        '-DLLVM_ENABLE_RTTI=OFF', '-DLLVM_ENABLE_EH=OFF',
+        '-DLLVM_ENABLE_ZLIB=OFF', '-DLLVM_ENABLE_ZSTD=OFF',
+        '-DLLVM_ENABLE_LIBXML2=OFF', '-DLLVM_ENABLE_TERMINFO=OFF',
+        '-DLLVM_ENABLE_LIBEDIT=OFF', '-DLLVM_BUILD_LLVM_DYLIB=OFF',
+        '-DLLVM_LINK_LLVM_DYLIB=OFF', '-DBUILD_SHARED_LIBS=OFF',
+    ]
+    env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='13.0', ZERO_AR_DATE='1', SOURCE_DATE_EPOCH='0')
+    build_dir = work / 'build'
+    subprocess.run(['cmake', '-G', 'Unix Makefiles', '-S', str(HERE), '-B', str(build_dir),
+                    f'-DLLVM_SOURCE={source}', *options], env=env, check=True)
+    subprocess.run(['cmake', '--build', str(build_dir), '--target', 'hao_x86_disasm', *LIBRARIES,
+                    '--parallel', str(jobs)], env=env, check=True)
+    library = output / 'libhao-x86-disasm.dylib'
+    shutil.copyfile(build_dir / library.name, library)
+    subprocess.run([compilers.tool('strip'), '-x', str(library)], check=True)
+    # strip leaves the linker's signature space; codesign --force writes a shorter signature over it and keeps the
+    # old tail, whose bytes depend on the build folder. Removing it first leaves zeros there.
+    subprocess.run(['codesign', '--remove-signature', str(library)], check=True)
+    subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none',
+                    '--identifier', 'org.hao.x86-disasm', str(library)], check=True)
+    subprocess.run(['codesign', '--verify', '--strict', str(library)], check=True)
+    if set(capture(compilers.tool('lipo'), '-archs', str(library)).split()) != {'arm64', 'x86_64'}:
+        raise SystemExit('unexpected library architecture')
+    exports = set(capture(compilers.tool('nm'), '--arch=arm64', '-gjU', str(library)).splitlines())
+    if exports != set((HERE / 'exports.txt').read_text().splitlines()):
+        raise SystemExit(f'unexpected exports: {exports}')
+    shutil.copyfile(source / 'llvm/LICENSE.TXT', output / 'LICENSE.TXT')
+    record = dict(llvm_tag=TAG, source='third_party/' + SUBMODULE, source_commit=THIRD_PARTY['pin'](SUBMODULE),
+                  repo_commit=revision, clean_tree=clean, producer_sha256=producer,
+                  environment={k: env[k] for k in ('MACOSX_DEPLOYMENT_TARGET', 'ZERO_AR_DATE', 'SOURCE_DATE_EPOCH')},
+                  flags=[s.replace(str(work), '/llvm-build').replace(str(HERE), '/producer') for s in options
+                         if not s.startswith('-DCMAKE_') or s.split('=')[0] in KEPT],
+                  compiler=compilers.describe(),
+                  cmake=capture('cmake', '--version').splitlines()[0],
+                  output_sha256=digest(library), output_size=library.stat().st_size,
+                  seconds=round(time.monotonic() - started, 3))
+    (output / 'build.json').write_text(json.dumps(record, indent=2) + '\n')
+    print(json.dumps(record, indent=2))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 1))
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error('--jobs must be positive')
+    build(args.output, args.jobs)

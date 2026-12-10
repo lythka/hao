@@ -13,21 +13,21 @@ import subprocess
 import tarfile
 
 ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
-         'tools/hao-contract/', 'src/host-tools/edit-engine/', 'src/kernel/foundation/',
+         'tools/hao-contract/', 'src/host-tools/edit-engine/', 'intel/kernel/foundation/',
          'src/host-tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
-         'src/kernel/kc-binder/', 'src/metal/live-text/', 'src/cache/shared-cache/',
-         'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'src/cache/metallib/',
-         'src/installer/installer-boot/')
-ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/', 'src/metal/adapter/')
+         'intel/kernel/kc-binder/', 'metal/live-text/', 'cryptex/rebuild/',
+         'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'gen/shaders/metallib/',
+         'installer/recovery/installer-boot/')
+ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/', 'metal/adapter/')
 # what the user's Mac runs from src/: the userspace producer (make-on-mac, unpack/ipsw-stream), the bundle format
 # (build-image's ssdimg bundle), the kernel fixes kernel-foundation and kc-binder load, src/build for the rows
 # make-on-mac builds (its table, lock and compiler record), and the NetBoot server (create-installer --netboot)
-ROOTS += ('src/host-tools/userspace-payload/', 'src/installer/ssdimg/', 'src/kernel/fixes/')
+ROOTS += ('src/host-tools/userspace-payload/', 'installer/ssd/ssdimg/', 'intel/kernel/fixes/')
 FILES = ('LICENSE', 'NOTICE.md', 'src/build', 'src/targets.json', 'src/outputs.lock',
-         'src/host-tools/llvm-toolchain/compilers.py', 'src/installer/netboot/netboot-server.py')
+         'third_party/llvm-toolchain/compilers.py', 'netboot/booter/netboot-server.py')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
 # documents the build reads: metallib's and the shared cache's revision (their Revisions list), the adapter's copy
-READ_DOCS = ('src/cache/metallib/README.md', 'src/cache/shared-cache/README.md', 'src/metal/adapter/README.md')
+READ_DOCS = ('gen/shaders/metallib/README.md', 'cryptex/rebuild/README.md', 'metal/adapter/README.md')
 
 
 def selected(name):
@@ -40,9 +40,11 @@ def selected(name):
         return True
     if name.endswith('.md') and not LICENCE.match(parts[-1]):
         return False   # a document: nothing the build runs reads one (but READ_DOCS)
-    if name == 'src/cache/metallib/shader-runtime-helpers/assemble.c':
+    if name == 'gen/shaders/metallib/shader-runtime-helpers/assemble.c':
         return True  # runtime-build records its prebuilt assembler's source hash
-    if name.endswith(('.c', '.h', '.cpp', '.m', '.mm', '.swift', '.o', '.S')):
+    if name.startswith(('cryptex/rebuild/client/', 'cryptex/rebuild/native/', 'cryptex/rebuild/worker/')):
+        return False
+    if name.endswith(('.c', '.h', '.cpp', '.m', '.mm', '.swift', '.o', '.S', '.go')):
         return False
     return True
 

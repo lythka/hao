@@ -1,0 +1,149 @@
+#!/usr/bin/env python3.14
+"""Build the pinned compiler: llvm-toolchain OUTPUT (or src/build llvm-toolchain).
+
+clang, lld and the binary tools (ar, libtool, lipo, nm, objcopy/strip/install_name_tool, objdump/otool, readobj,
+size) of LLVM 21.1.8 from third_party/llvm-project-21, as one universal (arm64 and x86_64) multicall binary
+OUTPUT/bin/llvm, which answers to each tool's name (compilers.py makes the names). OUTPUT/clang-resource-headers.tar
+holds clang's own headers (lib/clang/21/include). Every producer that compiles takes this folder as
+HAO_LLVM_TOOLCHAIN instead of Xcode.
+
+The compiler that builds it is compilers.py's (CC, CXX, LD, SDKROOT, HAO_LLVM_TOOLCHAIN, else Xcode): the row was
+built by an earlier build of itself, so the same command on any Mac, Intel or Apple silicon, gives the same bytes.
+The source is copied to OUTPUT/work/llvm-project-21.1.8.src and every path under OUTPUT is mapped to /llvm-build,
+so the bytes do not depend on where OUTPUT is. Needs CMake and make; no Xcode when the compiler and SDK are given.
+"""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+
+HERE = Path(__file__).resolve().parent
+TOP = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+import compilers
+
+SUBMODULE = 'llvm-project-21'
+PARTS = ('cmake', 'third-party', 'llvm', 'clang', 'lld', 'libunwind', 'compiler-rt')
+# third_party/patches/llvm-project-21: clang's float.h answers the macOS 27 SDK's __need_infinity_nan; strip
+# (llvm-objcopy) keeps the string pool pointer-aligned, which macOS 27's dyld requires of a library
+PATCHES = ('float-infinity-nan.patch', 'objcopy-string-pool-align.patch')
+# tools that would join the multicall binary but no producer runs
+OFF = ('dsymutil', 'llvm-cgdata', 'llvm-cxxfilt', 'llvm-debuginfod', 'llvm-debuginfod-find', 'llvm-dwp',
+       'llvm-gsymutil', 'llvm-ifs', 'llvm-ml', 'llvm-mt', 'llvm-profdata', 'llvm-rc', 'llvm-symbolizer', 'sancov')
+
+
+def digest(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def headers_tar(folder, destination):
+    """A tar of the folder FOLDER as include/ (lib/clang/21/include in the prefix), with no dates, owners or modes but
+    0644 files and 0755 folders, sorted: the same bytes for the same files."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode='w', format=tarfile.USTAR_FORMAT) as archive:
+        for p in [folder, *sorted(folder.rglob('*'))]:
+            info = tarfile.TarInfo(str(Path('include') / p.relative_to(folder)))
+            info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, '', ''
+            if p.is_dir():
+                info.type, info.mode = tarfile.DIRTYPE, 0o755
+                archive.addfile(info)
+            else:
+                data = p.read_bytes()
+                info.size, info.mode = len(data), 0o644
+                archive.addfile(info, io.BytesIO(data))
+    destination.write_bytes(buffer.getvalue())
+
+
+def build(out, jobs):
+    started = time.monotonic()
+    checkout = runpy.run_path(str(TOP / 'third_party/fetch'))['checkout'](SUBMODULE)
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    if any(out.iterdir()):
+        raise SystemExit('%s is not empty' % out)
+    work = out / 'work'
+    source = work / 'llvm-project-21.1.8.src'
+    for part in PARTS:
+        shutil.copytree(checkout / part, source / part, symlinks=True)
+    for patch in PATCHES:
+        subprocess.run(['patch', '-p1', '--forward', '--batch', '-i', str(TOP / 'third_party/patches' / SUBMODULE / patch)],
+                       cwd=source, check=True, stdout=subprocess.DEVNULL)
+    flags = ' '.join(['-g0 -ffile-prefix-map=%s=/llvm-build' % work, *compilers.portable_flags()])
+    options = [
+        '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64', '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0',
+        *compilers.cmake_options(), '-DCMAKE_C_FLAGS=' + flags, '-DCMAKE_CXX_FLAGS=' + flags,
+        '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-reproducible', '-DLLVM_ENABLE_PROJECTS=clang;lld',
+        '-DLLVM_TARGETS_TO_BUILD=X86;AArch64', '-DLLVM_TOOL_LLVM_DRIVER_BUILD=ON',
+        *['-DLLVM_TOOL_%s_BUILD=OFF' % t.upper().replace('-', '_') for t in OFF],
+        '-DLLVM_INCLUDE_TESTS=OFF', '-DLLVM_INCLUDE_EXAMPLES=OFF', '-DLLVM_INCLUDE_BENCHMARKS=OFF',
+        '-DLLVM_INCLUDE_DOCS=OFF', '-DLLVM_ENABLE_BINDINGS=OFF', '-DLLVM_ENABLE_ASSERTIONS=OFF',
+        '-DLLVM_ENABLE_ZLIB=OFF', '-DLLVM_ENABLE_ZSTD=OFF', '-DLLVM_ENABLE_LIBXML2=OFF',
+        '-DLLVM_ENABLE_TERMINFO=OFF', '-DLLVM_ENABLE_LIBEDIT=OFF', '-DLLVM_ENABLE_LIBPFM=OFF',
+        '-DLLVM_ENABLE_HTTPLIB=OFF', '-DLLVM_ENABLE_CURL=OFF', '-DLLVM_BUILD_LLVM_DYLIB=OFF',
+        '-DLLVM_LINK_LLVM_DYLIB=OFF', '-DBUILD_SHARED_LIBS=OFF', '-DLLVM_APPEND_VC_REV=OFF',
+        '-DCLANG_ENABLE_ARCMT=OFF', '-DCLANG_ENABLE_STATIC_ANALYZER=OFF', '-DCLANG_ENABLE_OBJC_REWRITER=OFF',
+        '-DCLANG_PLUGIN_SUPPORT=OFF', '-DLLVM_ENABLE_PLUGINS=OFF', '-DCLANG_INCLUDE_DOCS=OFF']
+    env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='13.0', ZERO_AR_DATE='1', SOURCE_DATE_EPOCH='0')
+    build_dir = work / 'build'
+    subprocess.run(['cmake', '-G', 'Unix Makefiles', '-S', str(source / 'llvm'), '-B', str(build_dir), *options],
+                   env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(['cmake', '--build', str(build_dir), '--target', 'llvm-driver', 'clang-resource-headers',
+                    '--parallel', str(jobs)], env=env, check=True, stdout=subprocess.DEVNULL)
+    (out / 'bin').mkdir()
+    binary = out / 'bin/llvm'
+    shutil.copyfile(build_dir / 'bin/llvm', binary)
+    binary.chmod(0o755)
+    # the binary just built strips itself and reports its slices, so no Xcode tool is needed
+    strip = build_dir / 'bin/llvm-strip'
+    if not strip.exists():
+        strip.symlink_to('llvm')
+    subprocess.run([str(strip), '-x', str(binary)], check=True)
+    subprocess.run(['codesign', '--remove-signature', str(binary)], check=True)
+    subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', '--identifier', 'org.hao.llvm',
+                    str(binary)], check=True)
+    subprocess.run(['codesign', '--verify', '--strict', str(binary)], check=True)
+    lipo = build_dir / 'bin/llvm-lipo'
+    if not lipo.exists():
+        lipo.symlink_to('llvm')
+    archs = subprocess.check_output([str(lipo), '-archs', str(binary)], text=True).split()
+    if set(archs) != {'arm64', 'x86_64'}:
+        raise SystemExit('bin/llvm is %s, not arm64 and x86_64' % ' '.join(archs))
+    # compiler-rt's interface headers (include/sanitizer), which its install adds and Xcode's clang has (dyld's
+    # allocator includes asan_interface.h); compiler-rt itself is not built
+    shutil.copytree(source / 'compiler-rt/include/sanitizer', build_dir / 'lib/clang/21/include/sanitizer',
+                    dirs_exist_ok=True)
+    headers_tar(build_dir / 'lib/clang/21/include', out / 'clang-resource-headers.tar')
+    shutil.copyfile(source / 'llvm/LICENSE.TXT', out / 'LICENSE.TXT')
+    third_party = runpy.run_path(str(TOP / 'third_party/fetch'))
+    record = dict(llvm=compilers.LLVM_VERSION, source='third_party/' + SUBMODULE,
+                  source_commit=third_party['pin'](SUBMODULE), parts=list(PARTS), patches=list(PATCHES),
+                  built_by=compilers.describe(),
+                  cmake=subprocess.check_output(['cmake', '--version'], text=True).splitlines()[0],
+                  options=[o.replace(str(work), '/llvm-build') for o in options if 'COMPILER=' not in o
+                           and 'SYSROOT=' not in o and '_LINKER' not in o and '=/' not in o],
+                  outputs={p: digest(out / p) for p in ('bin/llvm', 'clang-resource-headers.tar', 'LICENSE.TXT')},
+                  seconds=round(time.monotonic() - started))
+    (out / 'llvm-toolchain.json').write_text(json.dumps(record, indent=2) + '\n')
+    print(json.dumps(record['outputs'], indent=2))
+
+
+def target(out):
+    """src/build llvm-toolchain [with HAO_LLVM_TOOLCHAIN=ROW_FOLDER, the row building itself]"""
+    build(out, os.cpu_count() or 8)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--jobs', type=int, default=os.cpu_count() or 8)
+    a = parser.parse_args()
+    build(a.output, a.jobs)

@@ -327,7 +327,7 @@ class Declaration(unittest.TestCase):
 
     def test_the_readme_names_every_redirect(self):
         readme = (Path(__file__).parents[1]/'README.md').read_text()
-        source = (TOP/'src/cache/shared-cache/src/dyld_rebuild/witness_runtime.py').read_text()
+        source = (TOP/'cryptex/rebuild/src/dyld_rebuild/witness_runtime.py').read_text()
         for entry in ('swift_getMetatypeMetadata', 'swift_getObjCClassMetadata', 'swift_getExistentialTypeMetadata',
                       'swift_getTupleTypeMetadata', '_getWitnessTable', 'getLibPrespecializedMetadata'):
             self.assertIn(entry, readme)

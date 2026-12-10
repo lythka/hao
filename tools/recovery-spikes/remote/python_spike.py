@@ -28,7 +28,7 @@ MODULES = ['argparse', 'bz2', 'concurrent.futures', 'contextlib', 'ctypes', 'dat
 # hash with Python, so they are reported (tools-other), not required.
 TOOLS_REQUIRED = ['codesign', 'ditto', 'hdiutil', 'diskutil', 'bless', 'tar', 'chflags', 'plutil']
 TOOLS_INFO = ['kmutil', 'rsync', 'perl', 'mkfile', 'nvram', 'csrutil']
-SUITES = ['src/host-tools/edit-engine/tests', 'src/kernel/kc-binder/tests', 'tools/hao/tests', 'patches/darwin27-kernel/tests']
+SUITES = ['src/host-tools/edit-engine/tests', 'intel/kernel/kc-binder/tests', 'tools/hao/tests', 'patches/darwin27-kernel/tests']
 
 
 def body(s):

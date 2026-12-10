@@ -17,7 +17,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent/'src'
-SHIMS = HERE.parents[2]/'src'/'shims'
+SHIMS = HERE.parents[2]/'intel'/'wifi'
 MAKE = runpy.run_path(str(SHIMS/'io80211/io80211'))
 spec = importlib.util.spec_from_file_location('macho_io80211', SRC/'macho.py')
 macho = importlib.util.module_from_spec(spec)

@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 TOP = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(TOP / 'src/cache/seeds/tests'))
+sys.path.insert(0, str(TOP / 'gen/seeds/tests'))
 import test_seeds  # noqa: E402  (the harvest fixture)
 import test_template  # noqa: E402  (the first-login home fixture)
 import runpy  # noqa: E402

@@ -38,7 +38,7 @@ func python(t *testing.T) (path, top string) {
 func fixture(t *testing.T, py, top string) (Request, string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "fixture")
-	out, err := exec.Command(py, "-I", "-B", filepath.Join(top, "src/worker/cache-rebuild/tests/fixture.py"), dir).Output()
+	out, err := exec.Command(py, "-I", "-B", filepath.Join(top, "cryptex/rebuild/worker/cache-rebuild/tests/fixture.py"), dir).Output()
 	var r Request
 	if err == nil {
 		err = json.Unmarshal(out, &r)
@@ -52,7 +52,7 @@ func fixture(t *testing.T, py, top string) (Request, string) {
 func TestEveryPhaseOfTheRebuildHasItsWords(t *testing.T) {
 	py, top := python(t)
 	out, err := exec.Command(py, "-I", "-B", "-c", `import json, runpy, sys
-print(json.dumps(runpy.run_path(sys.argv[1], run_name="layer")["plan"](True)))`, filepath.Join(top, "src/worker/cache-rebuild/cache-rebuild")).Output()
+print(json.dumps(runpy.run_path(sys.argv[1], run_name="layer")["plan"](True)))`, filepath.Join(top, "cryptex/rebuild/worker/cache-rebuild/cache-rebuild")).Output()
 	var plan []struct{ ID, Unit string }
 	if err == nil {
 		err = json.Unmarshal(out, &plan)
@@ -90,7 +90,7 @@ func TestTheLayerKeepsTheContract(t *testing.T) {
 	text, _ := json.Marshal(r)
 	var request map[string]any
 	json.Unmarshal(text, &request)
-	s := conformance.Subject{Path: py, Args: []string{"-I", "-B", filepath.Join(top, "src/worker/cache-rebuild/cache-rebuild")}, Request: request}
+	s := conformance.Subject{Path: py, Args: []string{"-I", "-B", filepath.Join(top, "cryptex/rebuild/worker/cache-rebuild/cache-rebuild")}, Request: request}
 	for _, f := range conformance.Check(context.Background(), s, t.TempDir()) {
 		t.Error(f)
 	}
@@ -187,7 +187,7 @@ func TestNativePhasesAndStops(t *testing.T) {
 	}
 	// Verify NativePhases matches the phase table declared in src/workers/cache-rebuild/rebuild/rebuild.cpp.
 	if top, err := workertest.Top(); err == nil {
-		src, err := os.ReadFile(filepath.Join(top, "src/workers/cache-rebuild/rebuild/rebuild.cpp"))
+		src, err := os.ReadFile(filepath.Join(top, "cryptex/rebuild/native/rebuild/rebuild.cpp"))
 		if err != nil {
 			t.Fatal(err)
 		}

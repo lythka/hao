@@ -1547,7 +1547,7 @@ def install(a, c, host, run=subprocess.call):
 
 DRIVE_STEPS = ('Build macOS 27 on this drive', 'Package it for installing', 'Install it on a disk')
 SSDIMG = ('import sys; sys.path.insert(0, sys.argv[1]); from ssdimg.cli import main; main(sys.argv[2:])',
-          str(TOP / 'src' / 'installer'))      # ssdimg in this Python (the kit's 3.12 in the Recovery: no tools/bin/ssdimg)
+          str(TOP / 'installer' / 'ssd'))      # ssdimg in this Python (the kit's 3.12 in the Recovery: no tools/bin/ssdimg)
 
 
 def build_on_drive(a, c, host, profile, path, asm, groups, run=subprocess.call):

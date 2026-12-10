@@ -103,7 +103,7 @@ def preflight(spec, system, os_root, work_parent, *, machine=None, euid=None, fr
 def builder_entry(source):
     """The cache builder's command in an extracted bundle: src/cache/shared-cache/make, or tools/shared-cache/make in a
     bundle made before the source tree moved (the row's builder is the one the release pins)."""
-    for rel in ('src/cache/shared-cache/make', 'tools/shared-cache/make'):
+    for rel in ('cryptex/rebuild/make', 'src/cache/shared-cache/make', 'tools/shared-cache/make'):
         if (Path(source) / rel).is_file():
             return Path(source) / rel
     raise Stopped('the cache builder archive holds no shared-cache/make', code=4)

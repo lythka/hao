@@ -25,7 +25,7 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual(sum(a != b for a, b in zip(result.data, mps.ORIGINAL)), 2)
 
     def test_framebuffer_optional_runtime_test_imports_without_parent_source(self):
-        file = REPO / 'src/shims/metal-framebuffer/tests/test_frontend.py'
+        file = REPO / 'metal/shims/metal-framebuffer/tests/test_frontend.py'
         spec = importlib.util.spec_from_file_location('framebuffer_frontend_test', file)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

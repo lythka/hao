@@ -559,12 +559,12 @@ class StickTest(unittest.TestCase):
         out = subprocess.run([sys.executable, '-I', '-c', code], env=env, capture_output=True, text=True, check=True)
         self.assertIn('/Volumes/HAO/report', out.stdout)
 
-    @unittest.skipUnless((REPO / 'src/installer/ssdimg').is_dir() and sys.version_info >= (3, 14),
+    @unittest.skipUnless((REPO / 'installer/ssd/ssdimg').is_dir() and sys.version_info >= (3, 14),
                          'ssdimg (Python 3.14, src/installer) is not here')
     def test_a_finished_image_goes_on_the_drive_as_its_bundle(self):
         # the build Mac's delivery on a drive: the Recovery on HAOBOOT, the bundle (with its finish) on HAO, no kit
-        sys.path.insert(0, str(REPO / 'src/installer'))
-        sys.path.insert(0, str(REPO / 'src/installer/ssdimg/tests'))
+        sys.path.insert(0, str(REPO / 'installer/ssd'))
+        sys.path.insert(0, str(REPO / 'installer/ssd/ssdimg/tests'))
         from ssdimg import streamfile
         import waydown as WD
         from test_push_s25 import CS, IMAGE, gpt_image

@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 TOP = Path(__file__).resolve().parents[3]
-SRC = (TOP / 'src/recovery/install-assistant/Reinstall.m').read_text()
+SRC = (TOP / 'installer/recovery/install-assistant/Reinstall.m').read_text()
 
 
 def body(start, end):

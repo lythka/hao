@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 TOP = Path(__file__).resolve().parents[3]
-SRC = TOP / 'src/recovery/install-assistant/Reinstall.m'
+SRC = TOP / 'installer/recovery/install-assistant/Reinstall.m'
 
 
 def touch(path, executable=False):

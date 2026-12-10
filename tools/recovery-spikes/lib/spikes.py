@@ -48,8 +48,8 @@ MIRRORS = {
 # Repository paths every Python spike gets in code.tar (plus kc-binder's own stage at kcstage/).
 # The suites the python spike runs read src/kernel/foundation, the 26B131 kernel-fixes profile, and (tools/hao) the
 # pipeline, the packs and recipes, acquire and the OCLP profiles: about 4 MB more than the code alone.
-CODE = ['tools/recovery-spikes/remote', 'src/host-tools/edit-engine', 'src/kernel/kc-binder', 'tools/hao', 'src/kernel/foundation',
-        'src/kernel/fixes/profiles/26B131', 'tools/acquire', 'src/host-tools/oclp-hardware/profiles',
+CODE = ['tools/recovery-spikes/remote', 'src/host-tools/edit-engine', 'intel/kernel/kc-binder', 'tools/hao', 'intel/kernel/foundation',
+        'intel/kernel/fixes/profiles/26B131', 'tools/acquire', 'src/host-tools/oclp-hardware/profiles',
         'src/host-tools/oclp-hardware/models.json', 'core/priv/recovery.go', 'pipeline', 'packs',
         'patches']
 
@@ -135,7 +135,7 @@ def code_tar(out, stage_kc_binder=True):
             walk(tar, TOP, rel, '')
         if stage_kc_binder:
             with tempfile.TemporaryDirectory() as tmp:
-                subprocess.run([sys.executable, '-I', str(TOP/'src/kernel/kc-binder/kc-binder'), 'stage', tmp+'/kcstage'],
+                subprocess.run([sys.executable, '-I', str(TOP/'intel/kernel/kc-binder/kc-binder'), 'stage', tmp+'/kcstage'],
                                check=True, capture_output=True)
                 walk(tar, Path(tmp), 'kcstage', '')
         meta = json.dumps(dict(head=head, dirty=dirty), indent=1).encode()
@@ -320,7 +320,7 @@ def host_rebind(results):
     if not kc.is_file() or not laptop.is_file():
         return {}
     with tempfile.TemporaryDirectory() as tmp:
-        p = subprocess.run([sys.executable, '-I', str(TOP/'src/kernel/kc-binder/kc-binder'), 'bind', '--boot-kc', str(kc),
+        p = subprocess.run([sys.executable, '-I', str(TOP/'intel/kernel/kc-binder/kc-binder'), 'bind', '--boot-kc', str(kc),
                             '--out', tmp+'/out'], capture_output=True, text=True)
         if p.returncode:
             return {'host-bind-equal': ('FAIL', 'host bind rc=%d: %s' % (p.returncode, p.stderr.strip()[-200:]))}

@@ -10,4 +10,4 @@ if [ -z "$PY" ]; then
     done
 fi
 [ -n "$PY" ] || { echo 'ssdimg: needs Python 3.14 (python.org or Homebrew), or SSDIMG_PYTHON' >&2; exit 2; }
-PYTHONPATH="$HERE/../src/installer${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m ssdimg "$@"
+PYTHONPATH="$HERE/../installer/ssd${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m ssdimg "$@"

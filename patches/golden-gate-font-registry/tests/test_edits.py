@@ -23,7 +23,7 @@ TOP = PATCH.parents[1]
 NAME = PATCH.name
 ROW, KIND, TARNAME, USERDIR = 'font_registry_golden_gate', 'font-registry', 'setup.tar', 'fonts'
 SEED = 'Library/Application Support/PerUserSeed'
-sys.path.insert(0, str(TOP / 'src/cache/seeds/tests'))
+sys.path.insert(0, str(TOP / 'gen/seeds/tests'))
 import test_seeds  # noqa: E402  (the harvest fixture)
 
 PATCH_JSON = json.loads((PATCH / 'patch.json').read_text())

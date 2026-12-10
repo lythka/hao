@@ -121,7 +121,7 @@ class PinCatalog(unittest.TestCase):
         before = {p: p.read_text() for p in (top / 'pipeline/inputs/common').iterdir()}
         before[self.guests] = self.guests.read_text()
         before[self.classes] = self.classes.read_text()
-        make = top / 'src/cache/shared-cache/make'
+        make = top / 'cryptex/rebuild/make'
         make.parent.mkdir(parents=True)
         make.write_text('import json, sys\nopen(sys.argv[4], "wb").write(b"region")\n'
                         'print(json.dumps(dict(catalogs=[], bytes=6)))\n')

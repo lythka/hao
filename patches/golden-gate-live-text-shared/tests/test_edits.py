@@ -24,7 +24,7 @@ PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
 sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/tests'))
-sys.path.insert(0, str(TOP / 'src/metal/live-text/lib'))
+sys.path.insert(0, str(TOP / 'metal/live-text/lib'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 import fixture   # noqa: E402

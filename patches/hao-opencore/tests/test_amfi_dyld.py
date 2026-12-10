@@ -92,7 +92,7 @@ class Wiring(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('HAO_OPENCORE_BOOT_KC'), 'set HAO_OPENCORE_BOOT_KC=KC[:KC...] (real Boot KCs)')
 class RealCollections(unittest.TestCase):
     def test_binds_once_in_amfi(self):
-        stage_py = runpy.run_path(str(TOP/'src/kernel/kc-binder/src/stage.py'))
+        stage_py = runpy.run_path(str(TOP/'intel/kernel/kc-binder/src/stage.py'))
         with tempfile.TemporaryDirectory() as d:
             stage = Path(d)/'stage'
             stage_py['stage'](stage)

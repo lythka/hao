@@ -182,10 +182,10 @@ class Host:
         return p.stdout.strip() if p.returncode == 0 else None
 
     def vm_esp(self, args, log):
-        return self.call([PY, '-I', 'src/kernel/foundation/kernel-foundation', 'vm-esp'] + args, log)
+        return self.call([PY, '-I', 'intel/kernel/foundation/kernel-foundation', 'vm-esp'] + args, log)
 
     def start(self, image, esp, run, name, port, memory, log):
-        return self.call([PY, '-I', 'src/vm/qemu-vm/qemu-vm', 'start', '--image', image, '--esp', esp, '--out', run,
+        return self.call([PY, '-I', 'ci/vm/qemu-vm', 'start', '--image', image, '--esp', esp, '--out', run,
                           '--name', name, '--ssh-port', port, '--memory', memory], log)
 
     def alive(self, run):
@@ -207,7 +207,7 @@ class Host:
             return 124, ''
 
     def stop(self, run, log):
-        return self.call([PY, '-I', 'src/vm/qemu-vm/qemu-vm', 'stop', run], log)
+        return self.call([PY, '-I', 'ci/vm/qemu-vm', 'stop', run], log)
 
 
 def make_esp(host, cfg, repo, out, donor_build):

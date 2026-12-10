@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
-SHIM = PATCH.parents[1]/'src/shims/windowserver-filter'
+SHIM = PATCH.parents[1]/'intel/display/windowserver-filter'
 spec = importlib.util.spec_from_file_location('load_shim', PATCH/'src/load_shim.py')
 loader = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loader)

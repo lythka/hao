@@ -102,7 +102,7 @@ def live_text(sub):
         if not args.live_text_inputs:
             sys.exit('asset-build: %s needs --live-text-inputs DIR (src/metal/live-text/live-text inputs)' % sub)
         blur = runpy.run_path(str(TOP/'src'/'build'))['make']('helloblur', Path(tmp)/'blur')
-        run(*PY, 'src/metal/live-text/live-text', 'build', '--inputs', args.live_text_inputs, '--startup-library',
+        run(*PY, 'metal/live-text/live-text', 'build', '--inputs', args.live_text_inputs, '--startup-library',
             blur/'libhelloblur.dylib', '--output', Path(tmp)/'lt')
         shutil.copytree(Path(tmp)/'lt'/sub, out, symlinks=True)
         return out

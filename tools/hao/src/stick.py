@@ -892,7 +892,7 @@ def bundle_check(folder):
     import contextlib
     import io
     import sys
-    installer = str(Path(__file__).resolve().parents[3] / 'src' / 'installer')
+    installer = str(Path(__file__).resolve().parents[3] / 'installer' / 'ssd')
     if installer not in sys.path:
         sys.path.insert(0, installer)
     try:

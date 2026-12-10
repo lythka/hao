@@ -3,4 +3,4 @@
 # BootKC this image just linked (src/kc_bind.py). Repository source, not a per-OS binary input.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-python3 -I "$HERE/../../src/kernel/kc-binder/src/stage.py" "${1:?output}"
+python3 -I "$HERE/../../intel/kernel/kc-binder/src/stage.py" "${1:?output}"

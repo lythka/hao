@@ -44,8 +44,8 @@ func fixture(t *testing.T) (Config, string) {
 		"pipeline/release-classes.json":                     `{"rows": {}}`,
 		"pipeline/inputs/25G342/.keep":                      "",
 		"pipeline/inputs/common/" + shaderrepair.Row:        strings.Repeat("a", 64) + " store/artifacts/worker/shader-repair\n",
-		"src/cache/metallib/profiles/hello-golden-gate.txt": "# the hello\nrewrite " + libs["hello_metallib_golden_gate"][0] + "\n",
-		"src/cache/metallib/profiles/metallib-repairs-golden-gate.txt": "golden-gate " + libs["metallib_repairs_golden_gate"][0] +
+		"gen/shaders/metallib/profiles/hello-golden-gate.txt": "# the hello\nrewrite " + libs["hello_metallib_golden_gate"][0] + "\n",
+		"gen/shaders/metallib/profiles/metallib-repairs-golden-gate.txt": "golden-gate " + libs["metallib_repairs_golden_gate"][0] +
 			"\ngolden-gate " + libs["metallib_repairs_golden_gate"][1] + "\n",
 	}
 	for name, text := range files {

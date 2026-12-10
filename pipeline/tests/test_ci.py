@@ -90,7 +90,7 @@ class Planted(unittest.TestCase):
 
     def test_suites_cover_every_test_folder_and_no_store(self):
         found = CI['suites'](self.tree)
-        for d in ('pipeline/tests', 'tools/hao/tests', 'src/host-tools/edit-engine/tests', 'src/cache/metallib/lib'):
+        for d in ('pipeline/tests', 'tools/hao/tests', 'src/host-tools/edit-engine/tests', 'gen/shaders/metallib/lib'):
             self.assertIn(d, found)
         self.assertFalse([d for d in found if d.startswith('store')])
 
@@ -102,7 +102,7 @@ class Planted(unittest.TestCase):
                    if Path(f).name.startswith('test') and f.endswith('.py') and not f.startswith('runtime/')}
         missed = sorted(d for d in folders if not any(d == s or d.startswith(s + '/') for s in found))
         self.assertEqual(missed, [])
-        for d in ('src/metal/wrapper/spec/tests', 'src/host-tools/tahoe-donors/cache-dylib/tests'):
+        for d in ('metal/wrapper/spec/tests', 'src/host-tools/tahoe-donors/cache-dylib/tests'):
             self.assertIn(d, found)
 
     def test_network_is_closed_but_local_servers_are_not(self):

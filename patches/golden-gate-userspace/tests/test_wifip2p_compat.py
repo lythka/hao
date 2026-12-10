@@ -19,7 +19,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent/'src'
-SHIMS = HERE.parents[2]/'src'/'shims'
+SHIMS = HERE.parents[2]/'intel'/'wifi'
 MAKE = runpy.run_path(str(SHIMS/'wifip2p/wifip2p'))
 spec = importlib.util.spec_from_file_location('macho_wifip2p', SRC/'macho.py')
 macho = importlib.util.module_from_spec(spec)

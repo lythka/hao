@@ -27,7 +27,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent/'src'
-SHIMS = HERE.parents[2]/'src'/'shims'
+SHIMS = HERE.parents[2]/'intel'/'wifi'
 MAKE = runpy.run_path(str(SHIMS/'corewifi/corewifi'), run_name='corewifi_make')
 FRAMEWORK = '/System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A'
 DONOR = 'System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A'

@@ -159,7 +159,7 @@ def make_region(family, build, tmp):
     out = Path(tmp)/f'{uuid}.region'
     # Parameter-pack records only when the spec says the runtime it ships reads version 3 regions; class records
     # only when it says that runtime admits them.
-    r = subprocess.run([sys.executable, '-I', str(TOP/'src/cache/shared-cache/make'), 'guest-region',
+    r = subprocess.run([sys.executable, '-I', str(TOP/'cryptex/rebuild/make'), 'guest-region',
                         *(['--pack-records'] if spec.get('guest_pack_records') else []),
                         *(['--class-records'] if spec.get('guest_class_records') else []),
                         *(['--witness-pack-records'] if spec.get('guest_witness_pack_records') else []),

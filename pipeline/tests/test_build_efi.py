@@ -74,7 +74,7 @@ class QemuReference(unittest.TestCase):
             self.assertEqual(record['reference_sha256'], before)
             self.assertEqual(record['target_sha256'], hashlib.sha256(target.read_bytes()).hexdigest())
             self.assertEqual(record['builder_sha256'], hashlib.sha256(SCRIPT.read_bytes()).hexdigest())
-            self.assertEqual(list(record['shared_sha256']), ['src/kernel/foundation/vm_esp.py'])
+            self.assertEqual(list(record['shared_sha256']), ['intel/kernel/foundation/vm_esp.py'])
             self.assertEqual(record['opencore_replaced'], ['EFI/BOOT/BOOTx64.efi', 'EFI/OC/Drivers/OpenRuntime.efi',
                                                            'EFI/OC/OpenCore.efi'])
             self.assertEqual(record['files']['EFI/OC/OpenCore.efi'], hashlib.sha256(b'release core').hexdigest())

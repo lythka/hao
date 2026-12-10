@@ -178,7 +178,7 @@ def run(cmd, cwd):
 
 def compilers():
     """src/host-tools/llvm-toolchain/compilers.py: the compiler, linker and SDK the producers are given."""
-    folder = str(TOP / 'src/host-tools/llvm-toolchain')
+    folder = str(TOP / 'third_party/llvm-toolchain')
     if folder not in sys.path:
         sys.path.insert(0, folder)
     import compilers

@@ -64,7 +64,7 @@ func (m *maker) buildInputs(name, script, out string) error {
 		if !plain(conf.Features) {
 			return fmt.Errorf("invalid cache feature name %q", conf.Features)
 		}
-		if err := m.copy(filepath.Join(m.Top, "src/cache/shared-cache/features", conf.Features+".json"), filepath.Join(dst, "selection.json")); err != nil {
+		if err := m.copy(filepath.Join(m.Top, "cryptex/rebuild/features", conf.Features+".json"), filepath.Join(dst, "selection.json")); err != nil {
 			return err
 		}
 		for _, n := range conf.Rows {
@@ -130,8 +130,8 @@ func copyTools(ctx context.Context, root *os.Root, name, out string, parents []f
 }
 
 func stageBinder(top, out string) error {
-	const unit = "src/kernel/kc-binder"
-	const exe = unit + "/kc-binder"
+	const stageUnit = "src/kernel/kc-binder"
+	const exe = stageUnit + "/kc-binder"
 	r, err := os.OpenRoot(top)
 	if err != nil {
 		return err
@@ -140,12 +140,24 @@ func stageBinder(top, out string) error {
 	if err := os.Mkdir(out, 0755); err != nil {
 		return err
 	}
+	readSource := func(name string) ([]byte, error) {
+		b, err := r.ReadFile(name)
+		if err == nil {
+			return b, nil
+		}
+		if rest, ok := strings.CutPrefix(name, "src/kernel/"); ok {
+			if alt, err2 := r.ReadFile("intel/kernel/" + rest); err2 == nil {
+				return alt, nil
+			}
+		}
+		return nil, err
+	}
 	members := map[string]string{}
 	copyFile := func(name, pin string) error {
 		if !fs.ValidPath(name) {
 			return fmt.Errorf("invalid binder path %q", name)
 		}
-		b, err := r.ReadFile(name)
+		b, err := readSource(name)
 		if err != nil {
 			return err
 		}
@@ -170,17 +182,24 @@ func stageBinder(top, out string) error {
 		members[name] = sum
 		return nil
 	}
-	for _, name := range []string{exe, unit + "/src/kcbind.py", unit + "/src/compare.py", "src/kernel/foundation/commpage_build.py"} {
+	for _, name := range []string{exe, stageUnit + "/src/kcbind.py", stageUnit + "/src/compare.py", "src/kernel/foundation/commpage_build.py"} {
 		if err := copyFile(name, ""); err != nil {
 			return err
 		}
 	}
-	recipes, err := fs.Glob(r.FS(), unit+"/recipes/*.json")
+	recipes, err := fs.Glob(r.FS(), "intel/kernel/kc-binder/recipes/*.json")
 	if err != nil {
 		return err
 	}
+	if len(recipes) == 0 {
+		recipes, err = fs.Glob(r.FS(), stageUnit+"/recipes/*.json")
+		if err != nil {
+			return err
+		}
+	}
 	type pin struct{ Path, SHA256 string }
-	for _, name := range recipes {
+	for _, srcName := range recipes {
+		name := stageUnit + "/recipes/" + filepath.Base(srcName)
 		if err := copyFile(name, ""); err != nil {
 			return err
 		}
@@ -200,7 +219,7 @@ func stageBinder(top, out string) error {
 			}
 		}
 	}
-	record := map[string]any{"unit": unit, "operation": "stage", "files": members}
+	record := map[string]any{"unit": stageUnit, "operation": "stage", "files": members}
 	b, err := json.MarshalIndent(record, "", " ")
 	if err != nil {
 		return err

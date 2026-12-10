@@ -15,7 +15,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 RECIPE = HERE.parent
 TOP = RECIPE.parents[1]
-MAKE = runpy.run_path(str(TOP / 'src' / 'metal' / 'adapter' / 'make.py'))
+MAKE = runpy.run_path(str(TOP / 'metal' / 'adapter' / 'make.py'))
 PATCH = json.loads((RECIPE / 'patch.json').read_text())
 # the stand-ins, the shim, then Metal: the order the hook wrote them in, so that a write stopping part way left OCLP's
 # wrapper in charge (the overlays install the four at the recipe's turn)

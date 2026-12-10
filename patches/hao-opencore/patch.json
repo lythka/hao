@@ -66,8 +66,8 @@
   "firmware": "any"
  },
  "make_reads": [
-  "src/kernel/kc-binder",
-  "src/kernel/foundation/commpage_build.py"
+  "intel/kernel/kc-binder",
+  "intel/kernel/foundation/commpage_build.py"
  ],
  "proven_on": [
   {
