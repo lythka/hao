@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -228,7 +229,7 @@ func legacyStubs(ctx context.Context, rep *work.Report, system string, cliOK fun
 	}
 	work := make(chan string, 64)
 	var wg sync.WaitGroup
-	for range min(4, max(2, goruntime.NumCPU())) { // each reads a whole file: few at once
+	for range min(8, max(2, goruntime.NumCPU())) { // each reads a whole file: bounded pool
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -726,6 +727,9 @@ func text(e *pyjson.Object, key string) (string, error) {
 // slice, in place. A file that already has the recorded result hash counts as embedded; one whose x86_64 slice is a
 // hao stub of another build gets this payload's stub when that gives the recorded result; other files that already
 // carry an x86_64 slice are left alone. What is refused goes to ERRS.
+// Unique single-link entries run in parallel across up to 8 workers and are assembled in exact manifest order;
+// duplicate paths and multi-link inodes fall back to a sequential pass in manifest order so hard-link and repeat
+// behavior is identical.
 func embedPrograms(ctx context.Context, rep *work.Report, system string, manifest *pyjson.Object, staged *staging, errs *[]string) (*embedded, error) {
 	list, err := entries(manifest)
 	if err != nil {
@@ -734,118 +738,213 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 	if rep != nil {
 		rep.PhaseOf("launchers", "programs", int64(len(list)))
 	}
+	paths := make([]string, len(list))
+	dup := make([]bool, len(list))
+	seenPath := make(map[string]bool, len(list))
+	for i, e := range list {
+		p, err := text(e, "path")
+		if err != nil {
+			return nil, err
+		}
+		paths[i] = p
+		if seenPath[p] {
+			dup[i] = true
+		} else {
+			seenPath[p] = true
+		}
+	}
+
+	type outcome struct {
+		deferred  bool // duplicate path or multi-link inode: handled sequentially in manifest order
+		done      bool
+		already   bool
+		native    bool
+		missing   bool
+		bound     bool
+		restubbed bool
+		keptStubs bool
+		errMsg    string
+	}
+	processOne := func(e *pyjson.Object, p string, deferMultiLink bool) (outcome, error) {
+		var o outcome
+		if _, err := inside(system, p, true); err != nil {
+			o.errMsg = fmt.Sprintf("%s (%s; not embedded)", p, err)
+			return o, nil
+		}
+		f := openTarget(system, p, true)
+		if f == nil {
+			o.missing = true
+			return o, nil
+		}
+		defer f.Close()
+		if deferMultiLink {
+			var st unix.Stat_t
+			if err := unix.Fstat(int(f.Fd()), &st); err == nil && st.Nlink > 1 {
+				o.deferred = true
+				return o, nil
+			}
+		}
+		data, err := io.ReadAll(f)
+		if err != nil {
+			return o, err
+		}
+		translate := get(e, "mode") == "translate"
+		stubName, err := text(e, "stub")
+		if err != nil {
+			return o, err
+		}
+		stub, err := staged.read(path.Join("embed", stubName))
+		if err != nil {
+			return o, err
+		}
+		if why := checkBound(system, e, stub); why != "" {
+			o.errMsg = fmt.Sprintf("%s (%s; not embedded)", p, why)
+			return o, nil
+		}
+		if b, ok := get(e, "bound").([]any); ok {
+			for _, x := range b {
+				if bo, ok := x.(*pyjson.Object); ok && bo.Has("file") {
+					o.bound = true // a bundle's main executable: Info.plist and seal bound
+					break
+				}
+			}
+		}
+		result, err := text(e, "result_sha256")
+		if err != nil {
+			return o, err
+		}
+		source, err := text(e, "source_sha256")
+		if err != nil {
+			return o, err
+		}
+		digest := work.SHA256(data)
+		if digest == result {
+			o.done, o.already = true, true
+			return o, nil
+		}
+		var merged []byte
+		if digest == source {
+			if merged, err = codesig.Combine(data, stub, translate); err != nil {
+				return o, fmt.Errorf("%s: %w", p, err)
+			}
+		} else {
+			old, found := stubBinding(data, nil)
+			switch {
+			case found: // a hao stub of another build: this payload's, if that gives the recorded result
+				merged, _ = codesig.Combine(data, stub, true)
+				if work.SHA256(merged) != result {
+					if old != "" {
+						o.errMsg = fmt.Sprintf("%s (%s; not replaced: the payload's stub is for another file)", p, old)
+					} else {
+						o.keptStubs = true
+					}
+					return o, nil
+				}
+				o.restubbed = true
+			case translate:
+				o.errMsg = fmt.Sprintf("%s (source hash differs; not translated)", p)
+				return o, nil
+			case codesig.HasCPU(data, codesig.CPUX8664):
+				o.native = true
+				return o, nil
+			default:
+				o.errMsg = p
+				return o, nil
+			}
+		}
+		if work.SHA256(merged) != result {
+			o.errMsg = fmt.Sprintf("%s (merge result differs)", p)
+			return o, nil
+		}
+		if why, _ := stubBinding(merged, nil); why != "" {
+			o.errMsg = fmt.Sprintf("%s (the payload's stub is %s; not embedded)", p, why)
+			return o, nil
+		}
+		if err := rewrite(f, merged); err != nil {
+			return o, err
+		}
+		o.done = true
+		return o, nil
+	}
+
+	outcomes := make([]outcome, len(list))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(goruntime.GOMAXPROCS(0), 8))
+	for i, e := range list {
+		if dup[i] {
+			outcomes[i].deferred = true
+			continue
+		}
+		g.Go(func() error {
+			if err := context.Cause(gctx); err != nil {
+				return err
+			}
+			o, err := processOne(e, paths[i], true)
+			if err != nil {
+				return err
+			}
+			outcomes[i] = o
+			if !o.deferred && rep != nil {
+				rep.Add(1)
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
 	out := &embedded{}
-	fail := func(format string, a ...any) { *errs = append(*errs, fmt.Sprintf(format, a...)) }
-	for _, e := range list {
+	doneSet := make(map[string]bool, len(list))
+	missingSet := make(map[string]bool)
+	record := func(p string, o outcome) {
+		if o.bound {
+			out.bound = append(out.bound, p)
+		}
+		if o.missing {
+			out.missing = append(out.missing, p)
+			missingSet[p] = true
+		}
+		if o.already {
+			out.already = append(out.already, p)
+		}
+		if o.restubbed {
+			out.restubbed = append(out.restubbed, p)
+		}
+		if o.keptStubs {
+			out.keptStubs = append(out.keptStubs, p)
+		}
+		if o.native {
+			out.native = append(out.native, p)
+		}
+		if o.done {
+			out.done = append(out.done, p)
+			doneSet[p] = true
+		}
+		if o.errMsg != "" {
+			*errs = append(*errs, o.errMsg)
+		}
+	}
+	for i, e := range list {
+		p := paths[i]
+		if !outcomes[i].deferred {
+			record(p, outcomes[i])
+			continue
+		}
 		if err := context.Cause(ctx); err != nil {
 			return nil, err
 		}
 		if rep != nil {
 			rep.Add(1)
 		}
-		p, err := text(e, "path")
-		if err != nil {
-			return nil, err
-		}
-		if slices.Contains(out.done, p) || slices.Contains(out.missing, p) {
+		if doneSet[p] || missingSet[p] {
 			continue // listed twice (payloads built before hao-embed skipped repeats)
 		}
-		if _, err := inside(system, p, true); err != nil {
-			fail("%s (%s; not embedded)", p, err)
-			continue
-		}
-		f := openTarget(system, p, true)
-		if f == nil {
-			out.missing = append(out.missing, p)
-			continue
-		}
-		err = func() error {
-			defer f.Close()
-			data, err := io.ReadAll(f)
-			if err != nil {
-				return err
-			}
-			translate := get(e, "mode") == "translate"
-			stubName, err := text(e, "stub")
-			if err != nil {
-				return err
-			}
-			stub, err := staged.read(path.Join("embed", stubName))
-			if err != nil {
-				return err
-			}
-			if why := checkBound(system, e, stub); why != "" {
-				fail("%s (%s; not embedded)", p, why)
-				return nil
-			}
-			if b, ok := get(e, "bound").([]any); ok {
-				for _, x := range b {
-					if bo, ok := x.(*pyjson.Object); ok && bo.Has("file") {
-						out.bound = append(out.bound, p) // a bundle's main executable: Info.plist and seal bound
-						break
-					}
-				}
-			}
-			result, err := text(e, "result_sha256")
-			if err != nil {
-				return err
-			}
-			source, err := text(e, "source_sha256")
-			if err != nil {
-				return err
-			}
-			digest := work.SHA256(data)
-			if digest == result {
-				out.done, out.already = append(out.done, p), append(out.already, p)
-				return nil
-			}
-			var merged []byte
-			if digest == source {
-				if merged, err = codesig.Combine(data, stub, translate); err != nil {
-					return fmt.Errorf("%s: %w", p, err)
-				}
-			} else {
-				old, found := stubBinding(data, nil)
-				switch {
-				case found: // a hao stub of another build: this payload's, if that gives the recorded result
-					merged, _ = codesig.Combine(data, stub, true)
-					if work.SHA256(merged) != result {
-						if old != "" {
-							fail("%s (%s; not replaced: the payload's stub is for another file)", p, old)
-						} else {
-							out.keptStubs = append(out.keptStubs, p)
-						}
-						return nil
-					}
-					out.restubbed = append(out.restubbed, p)
-				case translate:
-					fail("%s (source hash differs; not translated)", p)
-					return nil
-				case codesig.HasCPU(data, codesig.CPUX8664):
-					out.native = append(out.native, p)
-					return nil
-				default:
-					*errs = append(*errs, p)
-					return nil
-				}
-			}
-			if work.SHA256(merged) != result {
-				fail("%s (merge result differs)", p)
-				return nil
-			}
-			if why, _ := stubBinding(merged, nil); why != "" {
-				fail("%s (the payload's stub is %s; not embedded)", p, why)
-				return nil
-			}
-			if err := rewrite(f, merged); err != nil {
-				return err
-			}
-			out.done = append(out.done, p)
-			return nil
-		}()
+		o, err := processOne(e, p, false)
 		if err != nil {
 			return nil, err
 		}
+		record(p, o)
 	}
 	return out, nil
 }

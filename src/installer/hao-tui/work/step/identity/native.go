@@ -10,9 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
@@ -187,69 +191,179 @@ type walked struct{ entries, executables int }
 
 // candidates calls FN for the executables of the System whose x86_64 slice is an ad hoc signed MH_EXECUTE, in the
 // order Python's os.walk gives them: a folder's files by name, then its folders by name. The originals this step
-// installs are not looked at, and no link is followed.
+// installs are not looked at, and no link is followed. Directories are walked and Mach-O headers scanned in parallel
+// via openat across up to 8 workers, then emitted in exact os.walk order.
 func candidates(ctx context.Context, rep *work.Report, sys *os.Root, fn func(rel string, sig *signature, at found) error) (walked, error) {
-	var count walked
-	var walk func(dir string) error
-	walk = func(dir string) error {
-		if err := context.Cause(ctx); err != nil {
-			return err
+	if rep != nil {
+		rep.PhaseOf("Reading the programs' signatures", "programs", 0)
+	}
+	top, err := sys.Open(".")
+	if err != nil {
+		return walked{}, nil
+	}
+	type hit struct {
+		rel string
+		at  found
+	}
+	type dirNode struct {
+		entries     int
+		executables int
+		hits        []hit
+		children    []*dirNode
+	}
+	walkCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var firstErr error
+	var errOnce sync.Once
+	fail := func(err error) {
+		if err == nil {
+			return
 		}
-		f, err := sys.Open(dir)
+		errOnce.Do(func() {
+			firstErr = err
+			cancel(err)
+		})
+	}
+	workers := min(runtime.GOMAXPROCS(0), 8)
+	sem := make(chan struct{}, max(workers-1, 0))
+	var wg sync.WaitGroup
+
+	var walk func(dir *os.File, relDir string) (*dirNode, error)
+	walk = func(dir *os.File, relDir string) (*dirNode, error) {
+		defer dir.Close()
+		if err := context.Cause(walkCtx); err != nil {
+			return nil, err
+		}
+		names, err := dir.Readdirnames(-1)
 		if err != nil {
-			return nil
+			return &dirNode{}, nil
 		}
-		entries, _ := f.ReadDir(-1)
-		f.Close()
+		dirFd := int(dir.Fd())
 		var dirs []string
-		var names []fs.DirEntry
-		for _, e := range entries {
-			rel := path.Join(dir, e.Name())
-			switch {
-			case e.IsDir():
+		var files int
+		var execs []string
+		for _, name := range names {
+			if err := context.Cause(walkCtx); err != nil {
+				return nil, err
+			}
+			rel := name
+			if relDir != "." {
+				rel = relDir + "/" + name
+			}
+			var st unix.Stat_t
+			if err := unix.Fstatat(dirFd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				files++
+				continue
+			}
+			switch st.Mode & unix.S_IFMT {
+			case unix.S_IFDIR:
 				if rel != Originals {
-					dirs = append(dirs, e.Name())
+					dirs = append(dirs, name)
 				}
-			case e.Type()&fs.ModeSymlink != 0:
-				if st, err := sys.Stat(rel); err != nil || !st.IsDir() {
-					names = append(names, e)
+			case unix.S_IFLNK:
+				if target, err := sys.Stat(rel); err != nil || !target.IsDir() {
+					files++
 				}
 			default:
-				names = append(names, e)
+				files++
+				if st.Mode&unix.S_IFMT == unix.S_IFREG && st.Mode&0o111 != 0 && st.Size >= 4096 {
+					execs = append(execs, name)
+				}
 			}
 		}
 		slices.Sort(dirs)
-		slices.SortFunc(names, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-		count.entries += len(dirs) + len(names)
-		for _, e := range names {
-			info, err := e.Info()
-			// a regular file by lstat, executable by someone, of at least 4 KiB
-			if err != nil || info.Mode().Perm()&0o111 == 0 || !info.Mode().IsRegular() || info.Size() < 4096 {
-				continue
+		slices.Sort(execs)
+		node := &dirNode{
+			entries:     len(dirs) + files,
+			executables: len(execs),
+			children:    make([]*dirNode, len(dirs)),
+		}
+		for _, name := range execs {
+			if err := context.Cause(walkCtx); err != nil {
+				return nil, err
 			}
-			count.executables++
 			if rep != nil {
 				rep.Add(1)
 			}
-			rel := path.Join(dir, e.Name())
+			rel := name
+			if relDir != "." {
+				rel = relDir + "/" + name
+			}
 			at := x8664Signature(sys, rel)
 			if at.sig != nil && at.sig.filetype == 2 && at.sig.adhoc {
-				if err = fn(rel, at.sig, at); err != nil {
-					return err
-				}
+				node.hits = append(node.hits, hit{rel: rel, at: at})
 			}
 		}
-		for _, d := range dirs {
-			if err := walk(path.Join(dir, d)); err != nil {
+		for i, sub := range dirs {
+			if err := context.Cause(walkCtx); err != nil {
+				return nil, err
+			}
+			subRel := sub
+			if relDir != "." {
+				subRel = relDir + "/" + sub
+			}
+			fd, err := unix.Openat(dirFd, sub, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			if err != nil {
+				continue
+			}
+			child := os.NewFile(uintptr(fd), sub)
+			select {
+			case sem <- struct{}{}:
+				wg.Add(1)
+				go func(idx int, f *os.File, r string) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					cn, err := walk(f, r)
+					if err != nil {
+						fail(err)
+						return
+					}
+					node.children[idx] = cn
+				}(i, child, subRel)
+			default:
+				cn, err := walk(child, subRel)
+				if err != nil {
+					return nil, err
+				}
+				node.children[i] = cn
+			}
+		}
+		return node, nil
+	}
+
+	rootNode, err := walk(top, ".")
+	if err != nil {
+		fail(err)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return walked{}, firstErr
+	}
+	if err := context.Cause(ctx); err != nil {
+		return walked{}, err
+	}
+	var count walked
+	var emit func(n *dirNode) error
+	emit = func(n *dirNode) error {
+		if n == nil {
+			return nil
+		}
+		count.entries += n.entries
+		count.executables += n.executables
+		for _, h := range n.hits {
+			if err := fn(h.rel, h.at.sig, h.at); err != nil {
+				return err
+			}
+		}
+		for _, ch := range n.children {
+			if err := emit(ch); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	if rep != nil {
-		rep.PhaseOf("Reading the programs' signatures", "programs", 0)
-	}
-	return count, walk(".")
+	err = emit(rootNode)
+	return count, err
 }
 
 func pyRepr(s string) string {
