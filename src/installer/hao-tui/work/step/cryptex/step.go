@@ -607,9 +607,18 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 	if err := copyTree(ctx, goldenOS, mount, run); err != nil {
 		return nil, err
 	}
-	// hao's launchers for the arm64-only programs of SystemOS (Safari's and WebKit's XPC services), before sealing
-	stubs, err := s.embed("OS", mount)
-	if err != nil {
+	// hao's launchers (SystemOS Safari/WebKit XPC services) and Tahoe DriverKit cache write disjoint subtrees.
+	var stubs *pyjson.Object
+	pg, pgctx := errgroup.WithContext(ctx)
+	pg.Go(func() error {
+		var err error
+		stubs, err = s.embed("OS", mount)
+		return err
+	})
+	pg.Go(func() error {
+		return installDriverKit(pgctx, rep, s.DriverKit, mount)
+	})
+	if err := pg.Wait(); err != nil {
 		return nil, err
 	}
 	m, err := s.mergeRosetta(ctx, rosetta, mount, f.names)
@@ -617,10 +626,6 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 		return nil, err
 	}
 	counts.Set("hao_stubs", stubs).Set("added_subtrees", m.added).Set("universal_files", m.universal)
-	// 27.x ships DriverKit only for arm64e: the Tahoe x86_64 DriverKit cache family is added from its donor folder
-	if err := installDriverKit(ctx, rep, s.DriverKit, mount); err != nil {
-		return nil, err
-	}
 	driverkit := []any{}
 	if entries, err := os.ReadDir(filepath.Join(mount, driverKitDir)); err == nil {
 		for _, e := range entries {
@@ -650,7 +655,8 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 	}
 	gotSums := make([]string, len(items))
 	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(min(runtime.GOMAXPROCS(0), 6))
+	// Cap raw-image writers to 2 to avoid APFS extent fragmentation that slows apfs_prepare_cryptex sealing.
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 2))
 	for i, it := range items {
 		g.Go(func() error {
 			target := filepath.Join(dyld, it.name)

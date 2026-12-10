@@ -389,23 +389,25 @@ func firmlinkPaths(root *os.Root) ([]string, error) {
 	return anchors, nil
 }
 
-// copySystemTree copies SRC to DST: ordinary subtrees whole, with ditto across up to 6 workers, and only the declared,
-// empty firmlink anchors and the folders above them one by one, with their metadata but not what makes an anchor a
-// firmlink. Large framework-style directories (>=64 direct subdirs) are split one level so no single ditto pins the
-// System copy to one core. Set-ID modes are put back after each ditto. It returns the source's set-ID files, sorted.
+// copySystemTree copies SRC to DST: ordinary subtrees whole, with ditto across up to 4 workers in largest-first order,
+// and only the declared, empty firmlink anchors and the folders above them one by one, with their metadata but not what
+// makes an anchor a firmlink. Keeping the natural firmlink subtrees avoids thousands of extra ditto spawns and APFS
+// directory-lock contention while saturating CPU + NVMe cleanly. Set-ID modes are put back after each ditto. It returns
+// the source's set-ID files, sorted.
 func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTop, dstTop string) ([]setID, error) {
 	anchors, err := firmlinkPaths(src)
 	if err != nil {
 		return nil, err
 	}
 	type copyTask struct {
-		rel  string
-		rank int // 0: unsplit directory, 1: split child, 2: standalone file
+		rel     string
+		isDir   bool
+		entries int
 	}
 	var tasks []copyTask
 	var metaAfter []string // post-order: deepest folders first, "" last
-	var visit func(rel string, allowSplit bool) error
-	visit = func(rel string, allowSplit bool) error {
+	var visit func(rel string) error
+	visit = func(rel string) error {
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
@@ -451,45 +453,38 @@ func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTo
 				return err
 			}
 			for _, child := range names {
-				if err := visit(path.Join(rel, child), true); err != nil {
+				if err := visit(path.Join(rel, child)); err != nil {
 					return err
 				}
 			}
 			metaAfter = append(metaAfter, rel)
 			return nil
 		}
-		if allowSplit && info.IsDir() {
-			if children, subdirs, err := splitSubdirCandidates(src, name); err == nil && subdirs >= 64 {
-				if err := dst.MkdirAll(name, 0o755); err != nil {
-					return err
-				}
-				for _, child := range children {
-					if err := visit(path.Join(rel, child), false); err != nil {
-						return err
-					}
-				}
-				metaAfter = append(metaAfter, rel)
-				return nil
-			}
+		n := 0
+		if info.IsDir() {
+			n = dirEntryCount(src, name)
 		}
-		rank := 2
-		if !allowSplit {
-			rank = 1
-		} else if info.IsDir() {
-			rank = 0
-		}
-		tasks = append(tasks, copyTask{rel: rel, rank: rank})
+		tasks = append(tasks, copyTask{rel: rel, isDir: info.IsDir(), entries: n})
 		return nil
 	}
-	if err := visit("", true); err != nil {
+	if err := visit(""); err != nil {
 		return nil, err
 	}
-	// Run unsplit dirs first so longer subtrees (e.g. Assistant) overlap with split children.
-	slices.SortStableFunc(tasks, func(a, b copyTask) int { return cmp.Compare(a.rank, b.rank) })
+	// Longest-processing-time heuristic: largest directories first (PrivateFrameworks, Extensions,
+	// Frameworks, Assistant, Templates) so they overlap across workers from t=0 without tail stragglers.
+	slices.SortStableFunc(tasks, func(a, b copyTask) int {
+		if a.isDir != b.isDir {
+			if a.isDir {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(b.entries, a.entries)
+	})
 
 	results := make([][]setID, len(tasks))
 	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(min(runtime.GOMAXPROCS(0), 6))
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 4))
 	for i, task := range tasks {
 		g.Go(func() error {
 			if err := a.cmd.run(gctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, task.rel), filepath.Join(dstTop, task.rel)); err != nil {
@@ -520,26 +515,17 @@ func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTo
 	return found, nil
 }
 
-func splitSubdirCandidates(root *os.Root, name string) ([]string, int, error) {
+func dirEntryCount(root *os.Root, name string) int {
 	f, err := root.Open(name)
 	if err != nil {
-		return nil, 0, err
+		return 0
 	}
 	defer f.Close()
-	entries, err := f.ReadDir(-1)
+	names, err := f.Readdirnames(-1)
 	if err != nil {
-		return nil, 0, err
+		return 0
 	}
-	names := make([]string, 0, len(entries))
-	subdirs := 0
-	for _, e := range entries {
-		names = append(names, e.Name())
-		if e.IsDir() {
-			subdirs++
-		}
-	}
-	slices.Sort(names)
-	return names, subdirs, nil
+	return len(names)
 }
 
 func dirNames(root *os.Root, name string) ([]string, error) {
