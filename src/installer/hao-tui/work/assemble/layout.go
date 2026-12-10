@@ -1,6 +1,7 @@
 package assemble
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -12,10 +13,12 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
@@ -386,17 +389,23 @@ func firmlinkPaths(root *os.Root) ([]string, error) {
 	return anchors, nil
 }
 
-// copySystemTree copies SRC to DST: ordinary subtrees whole, with ditto, and only the declared, empty firmlink anchors
-// and the folders above them one by one, with their metadata but not what makes an anchor a firmlink. Set-ID modes are
-// put back after each ditto. It returns the source's set-ID files.
+// copySystemTree copies SRC to DST: ordinary subtrees whole, with ditto across up to 6 workers, and only the declared,
+// empty firmlink anchors and the folders above them one by one, with their metadata but not what makes an anchor a
+// firmlink. Large framework-style directories (>=64 direct subdirs) are split one level so no single ditto pins the
+// System copy to one core. Set-ID modes are put back after each ditto. It returns the source's set-ID files, sorted.
 func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTop, dstTop string) ([]setID, error) {
 	anchors, err := firmlinkPaths(src)
 	if err != nil {
 		return nil, err
 	}
-	var found []setID
-	var visit func(rel string) error
-	visit = func(rel string) error {
+	type copyTask struct {
+		rel  string
+		rank int // 0: unsplit directory, 1: split child, 2: standalone file
+	}
+	var tasks []copyTask
+	var metaAfter []string // post-order: deepest folders first, "" last
+	var visit func(rel string, allowSplit bool) error
+	visit = func(rel string, allowSplit bool) error {
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
@@ -442,24 +451,95 @@ func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTo
 				return err
 			}
 			for _, child := range names {
-				if err := visit(path.Join(rel, child)); err != nil {
+				if err := visit(path.Join(rel, child), true); err != nil {
 					return err
 				}
 			}
-			// a folder's protections and times after everything in it
-			return a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false)
+			metaAfter = append(metaAfter, rel)
+			return nil
 		}
-		if err := a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, rel), filepath.Join(dstTop, rel)); err != nil {
-			return err
+		if allowSplit && info.IsDir() {
+			if children, subdirs, err := splitSubdirCandidates(src, name); err == nil && subdirs >= 64 {
+				if err := dst.MkdirAll(name, 0o755); err != nil {
+					return err
+				}
+				for _, child := range children {
+					if err := visit(path.Join(rel, child), false); err != nil {
+						return err
+					}
+				}
+				metaAfter = append(metaAfter, rel)
+				return nil
+			}
 		}
-		ids, err := restoreSetID(ctx, src, dst, rel)
-		found = append(found, ids...)
-		return err
+		rank := 2
+		if !allowSplit {
+			rank = 1
+		} else if info.IsDir() {
+			rank = 0
+		}
+		tasks = append(tasks, copyTask{rel: rel, rank: rank})
+		return nil
 	}
-	if err := visit(""); err != nil {
+	if err := visit("", true); err != nil {
 		return nil, err
 	}
+	// Run unsplit dirs first so longer subtrees (e.g. Assistant) overlap with split children.
+	slices.SortStableFunc(tasks, func(a, b copyTask) int { return cmp.Compare(a.rank, b.rank) })
+
+	results := make([][]setID, len(tasks))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 6))
+	for i, task := range tasks {
+		g.Go(func() error {
+			if err := a.cmd.run(gctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, task.rel), filepath.Join(dstTop, task.rel)); err != nil {
+				return err
+			}
+			ids, err := restoreSetID(gctx, src, dst, task.rel)
+			if err != nil {
+				return err
+			}
+			results[i] = ids
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	// a folder's protections and times after everything in it
+	for _, rel := range metaAfter {
+		if err := a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false); err != nil {
+			return nil, err
+		}
+	}
+	var found []setID
+	for _, ids := range results {
+		found = append(found, ids...)
+	}
+	slices.SortFunc(found, func(a, b setID) int { return strings.Compare(a.path, b.path) })
 	return found, nil
+}
+
+func splitSubdirCandidates(root *os.Root, name string) ([]string, int, error) {
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	entries, err := f.ReadDir(-1)
+	if err != nil {
+		return nil, 0, err
+	}
+	names := make([]string, 0, len(entries))
+	subdirs := 0
+	for _, e := range entries {
+		names = append(names, e.Name())
+		if e.IsDir() {
+			subdirs++
+		}
+	}
+	slices.Sort(names)
+	return names, subdirs, nil
 }
 
 func dirNames(root *os.Root, name string) ([]string, error) {

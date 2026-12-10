@@ -216,10 +216,10 @@ type commands struct {
 }
 
 func (c *commands) call(ctx context.Context, call Call) ([]byte, error) {
-	start := c.now()
-	row := &commandRow{Command: call.Argv, Started: start.UTC().Format("2006-01-02T15:04:05.000000+00:00")}
 	var log io.WriteCloser
 	c.mu.Lock()
+	start := c.now()
+	row := &commandRow{Command: call.Argv, Started: start.UTC().Format("2006-01-02T15:04:05.000000+00:00")}
 	if c.work != "" {
 		row.Log = filepath.Join(c.work, fmt.Sprintf("command-%03d.log", len(c.entries)))
 		if f, err := openNew(row.Log); err == nil {
@@ -249,8 +249,10 @@ func (c *commands) call(ctx context.Context, call Call) ([]byte, error) {
 		code = exitCode(err)
 	}
 	if !call.Background {
+		c.mu.Lock()
 		row.Code = &code
 		row.Seconds = c.now().Sub(start).Seconds()
+		c.mu.Unlock()
 	}
 	return out, err
 }
