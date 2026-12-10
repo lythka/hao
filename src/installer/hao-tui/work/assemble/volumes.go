@@ -226,9 +226,18 @@ func (a *assembler) adoptFromDir(ctx context.Context, dir string, readonly bool)
 	if err := a.target.adopt(ctx, a.cmd); err != nil {
 		return err
 	}
-	info, err := a.containerInfo(ctx)
-	if err != nil {
-		return err
+	var info engine.Dict
+	for try, wait := range []time.Duration{200 * time.Millisecond, 500 * time.Millisecond, 1 * time.Second, 0} {
+		info, err = a.containerInfo(ctx)
+		if err == nil {
+			break
+		}
+		if wait == 0 || try == 3 {
+			return err
+		}
+		if perr := a.build.pause(ctx, wait); perr != nil {
+			return perr
+		}
 	}
 	clear(a.devices)
 	a.deviceOrder = nil

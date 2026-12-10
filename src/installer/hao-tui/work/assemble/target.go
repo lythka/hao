@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -89,6 +90,14 @@ type imageTarget struct {
 
 var wholeDevice = regexp.MustCompile(`^/dev/disk[0-9]+$`)
 
+func diskNumber(dev string) int {
+	n, err := strconv.Atoi(strings.TrimPrefix(dev, "/dev/disk"))
+	if err != nil {
+		return int(^uint(0) >> 1)
+	}
+	return n
+}
+
 func (i *imageTarget) Kind() string           { return "image" }
 func (i *imageTarget) whole() string          { return i.dev }
 func (i *imageTarget) binding() string        { return i.image }
@@ -118,12 +127,28 @@ func (i *imageTarget) adopt(ctx context.Context, t tools) error {
 	if err != nil {
 		return err
 	}
+	// When attaching an already-partitioned GPT+APFS raw image, hdiutil's system-entities can list
+	// the synthesized APFS container whole disk (/dev/disk35) before the physical GPT whole disk
+	// (/dev/disk33). Prefer the GUID_partition_scheme entry, falling back to the lowest-numbered
+	// whole disk only for unpartitioned (newly created) images.
 	dev := ""
+	fallback := ""
 	for _, e := range said.List("system-entities") {
-		if d := engine.AsDict(e).Str("dev-entry"); wholeDevice.MatchString(d) {
+		row := engine.AsDict(e)
+		d := row.Str("dev-entry")
+		if !wholeDevice.MatchString(d) {
+			continue
+		}
+		if row.Str("content-hint") == "GUID_partition_scheme" {
 			dev = d
 			break
 		}
+		if fallback == "" || diskNumber(d) < diskNumber(fallback) {
+			fallback = d
+		}
+	}
+	if dev == "" {
+		dev = fallback
 	}
 	if dev == "" {
 		return errors.New("hdiutil attached the image as no whole disk")

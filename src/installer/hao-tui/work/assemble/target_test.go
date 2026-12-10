@@ -344,3 +344,55 @@ func TestTheIdentityIsEnginesOwn(t *testing.T) {
 		t.Fatalf("it does not read back: %+v", back)
 	}
 }
+
+type runnerFunc func(context.Context, Call) ([]byte, error)
+
+func (fn runnerFunc) Run(ctx context.Context, c Call) ([]byte, error) { return fn(ctx, c) }
+
+func TestImageAdoptPrefersPhysicalGPTDiskOverSynthesizedAPFS(t *testing.T) {
+	dir := t.TempDir()
+	image := filepath.Join(dir, "target.img")
+	must(t, os.WriteFile(image, make([]byte, 4096), 0o644))
+
+	// Simulate macOS 27 hdiutil attach listing the synthesized APFS container (/dev/disk35)
+	// before the physical GPT whole disk (/dev/disk33).
+	r := runnerFunc(func(_ context.Context, c Call) ([]byte, error) {
+		switch {
+		case has(c.Argv, "hdiutil", "attach"):
+			return plistBytes(map[string]any{
+				"system-entities": []any{
+					map[string]any{"dev-entry": "/dev/disk35", "content-hint": "EF57347C-0000-11AA-AA11-00306543ECAC"},
+					map[string]any{"dev-entry": "/dev/disk35s1", "content-hint": "41504653-0000-11AA-AA11-00306543ECAC"},
+					map[string]any{"dev-entry": "/dev/disk33", "content-hint": "GUID_partition_scheme"},
+					map[string]any{"dev-entry": "/dev/disk33s1", "content-hint": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"},
+					map[string]any{"dev-entry": "/dev/disk33s2", "content-hint": "7C3457EF-0000-11AA-AA11-00306543ECAC"},
+				},
+			}), nil
+		case has(c.Argv, "hdiutil", "info"):
+			return plistBytes(map[string]any{
+				"images": []any{
+					map[string]any{
+						"image-path": image,
+						"writeable":  true,
+						"system-entities": []any{
+							map[string]any{"dev-entry": "/dev/disk35"},
+							map[string]any{"dev-entry": "/dev/disk33"},
+							map[string]any{"dev-entry": "/dev/disk33s1"},
+							map[string]any{"dev-entry": "/dev/disk33s2"},
+						},
+					},
+				},
+			}), nil
+		default:
+			return nil, nil
+		}
+	})
+	target := &imageTarget{image: image, size: 4096, darwin: 27}
+	must(t, target.adopt(context.Background(), toolsFor(r)))
+	if target.whole() != "/dev/disk33" {
+		t.Fatalf("adopted %q, want /dev/disk33 (physical GPT disk, not synthesized APFS /dev/disk35)", target.whole())
+	}
+	if storeOf(target) != "disk33s2" || espDevice(target) != "/dev/disk33s1" {
+		t.Fatalf("store=%q esp=%q", storeOf(target), espDevice(target))
+	}
+}
