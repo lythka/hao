@@ -282,7 +282,7 @@ func checkCIXcode(ctx context.Context, h Host, purpose string, pins HostPins) []
 	} else {
 		res = append(res, Check{Name: "xcode", State: OK, Detail: "Xcode " + have})
 	}
-	if _, err := h.Run(ctx, "/usr/bin/xcrun", "--find", "metal"); err != nil {
+	if _, err := h.Run(ctx, "/usr/bin/xcrun", "--no-cache", "--find", "metal"); err != nil {
 		res = append(res, Check{
 			Name:   "xcode",
 			State:  failOrWarn,

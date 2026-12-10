@@ -35,7 +35,7 @@ func TestCIDoctorReady(t *testing.T) {
 		"/usr/bin/git -C " + dir + " ls-files": {out: "good.py\n"},
 		"go version":                           {out: "go version go1.27.4 darwin/arm64\n"},
 		"/usr/bin/xcodebuild -version":         {out: "Xcode 27.2\nBuild version 27B52\n"},
-		"/usr/bin/xcrun --find metal":          {out: "/usr/bin/metal\n"},
+		"/usr/bin/xcrun --no-cache --find metal": {out: "/usr/bin/metal\n"},
 		"sw_vers -productVersion":              {out: "27.2.1\n"},
 	}}
 	checks := ciDoctor(context.Background(), h, dir, "ci", func(name string) (string, error) {
