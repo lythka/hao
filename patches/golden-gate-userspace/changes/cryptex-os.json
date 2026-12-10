@@ -1,0 +1,84 @@
+{
+ "format": 2,
+ "path": "System/Volumes/Preboot/Cryptexes/OS",
+ "kind": "late",
+ "origin": {
+  "kind": "apple",
+  "name": "SystemOS image (os.dmg) of the 26B131 IPSW",
+  "row": "golden_gate_userspace"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "fresh-container",
+   "kind": "op",
+   "reason": "A fresh raw APFS container (sized for SystemOS and RosettaOS) holds the combined image; an existing container is never resized",
+   "op": "cryptex.build",
+   "args": {
+    "step": "new-raw-image",
+    "source": "patches/golden-gate-userspace/src/install.py:install_cryptex"
+   }
+  },
+  {
+   "id": "golden-os-files",
+   "kind": "op",
+   "reason": "Golden Gate's SystemOS files, copied whole with owners and flags",
+   "op": "cryptex.build",
+   "args": {
+    "step": "copy-tree",
+    "from": "golden_gate_userspace: os.dmg"
+   }
+  },
+  {
+   "id": "hao-stubs-os",
+   "kind": "op",
+   "reason": "The arm64-only programs in SystemOS (Safari's and WebKit's XPC services) get hao's stubs before sealing; the per-file declarations are edits/embed-os-*.json",
+   "op": "cryptex.build",
+   "args": {
+    "step": "embed-stubs",
+    "row": "hao_runtime",
+    "cryptex": "OS",
+    "source": "patches/golden-gate-userspace/src/cryptex_stubs.py",
+    "files": 24
+   }
+  },
+  {
+   "id": "rosetta-x86-64-cache",
+   "kind": "op",
+   "reason": "RosettaOS's native Intel dyld cache and its x86_64 slices are merged in, so 27.x runs natively on Intel; the cache files are repaired in cache-*.json",
+   "op": "cryptex.build",
+   "args": {
+    "step": "merge-rosetta",
+    "from": "golden_gate_userspace: rosetta.dmg"
+   }
+  },
+  {
+   "id": "tahoe-driverkit-cache",
+   "kind": "op",
+   "reason": "Tahoe's generic x86_64 DriverKit cache is added: 27.x ships DriverKit only for arm64e",
+   "op": "cryptex.build",
+   "args": {
+    "step": "install-driverkit",
+    "row": "tahoe_driverkit_donors",
+    "tool": "src/host-tools/tahoe-donors/make"
+   }
+  },
+  {
+   "id": "seal",
+   "kind": "op",
+   "reason": "The image is sealed, because 27.0's launchd refuses to graft an unsealed one",
+   "op": "cryptex.build",
+   "args": {
+    "step": "apfs_prepare_cryptex"
+   }
+  }
+ ],
+ "sign": null,
+ "late": {
+  "name": "cryptex.build",
+  "args": {
+   "cryptex": "os",
+   "step": "new-raw-image,copy-tree,embed-stubs,merge-rosetta,install-driverkit,apfs_prepare_cryptex"
+  }
+ }
+}

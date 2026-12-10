@@ -1,0 +1,50 @@
+{
+ "format": 2,
+ "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.CaptivePortal.xpc/Contents/MacOS/com.apple.WebKit.WebContent.CaptivePortal",
+ "kind": "late",
+ "origin": {
+  "kind": "apple",
+  "name": "SystemOS program, arm64 only",
+  "row": "golden_gate_userspace"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "hao-stub",
+   "kind": "op",
+   "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)",
+   "op": "hao.embed-stub",
+   "args": {
+    "row": "hao_runtime",
+    "identifier": "com.apple.WebKit.WebContent.CaptivePortal",
+    "stub": "stubs/7aa5c23c3e694f5172d3f927.stub",
+    "stub_sha256": "e072d96e46d1c840e5f46716e4f3cdab71c638d38dbaf4cc45fc845bcdcfff9e",
+    "source_sha256": "e4a443e35e3a275779fb254627330abcb7a02a58c6b2ccefeed9761125677ba3",
+    "result_sha256": "9f5deb1634a04177cfde704e1eaf255a56b4893af48b87b2aab1b4613fefefe5",
+    "bound": [
+     {
+      "slot": -1,
+      "sha256": "41ef1376537de7bd6751fcb1b4648a2fe3bdb2940382a0a8d4567c362fc86d71",
+      "file": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.CaptivePortal.xpc/Contents/Info.plist"
+     },
+     {
+      "slot": -3,
+      "sha256": "54c07b4c0c0587dc53fa4b37dec98526993eb4eae392938164f42157b4e90378",
+      "file": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.CaptivePortal.xpc/Contents/_CodeSignature/CodeResources"
+     }
+    ]
+   }
+  }
+ ],
+ "sign": null,
+ "late": {
+  "name": "cryptex.stub",
+  "args": {
+   "identifier": "com.apple.WebKit.WebContent.CaptivePortal",
+   "result_sha256": "9f5deb1634a04177cfde704e1eaf255a56b4893af48b87b2aab1b4613fefefe5",
+   "source_sha256": "e4a443e35e3a275779fb254627330abcb7a02a58c6b2ccefeed9761125677ba3",
+   "stub": "stubs/7aa5c23c3e694f5172d3f927.stub",
+   "stub_sha256": "e072d96e46d1c840e5f46716e4f3cdab71c638d38dbaf4cc45fc845bcdcfff9e"
+  }
+ }
+}

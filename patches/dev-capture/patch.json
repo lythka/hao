@@ -78,7 +78,7 @@
   },
   {
    "path": "EFI/OC/config.plist",
-   "edits": "edits/config.json"
+   "changes": "changes/config.json"
   }
  ],
  "requires": {

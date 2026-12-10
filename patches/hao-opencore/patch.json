@@ -28,7 +28,7 @@
  "files": [
   {
    "path": "EFI/OC/config.plist",
-   "edits": "edits/config.json"
+   "changes": "changes/config.json"
   },
   {
    "path": "EFI/OC/Kexts/IntelCommpage.kext",
@@ -51,7 +51,7 @@
   },
   {
    "path": "EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec",
-   "edits": "edits/haoexec-identity.json"
+   "changes": "changes/haoexec-identity.json"
   }
  ],
  "requires": {

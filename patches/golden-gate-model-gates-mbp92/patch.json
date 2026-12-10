@@ -5,7 +5,7 @@
  "files": [
   {
    "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
-   "edits": "edits/cache-01.json"
+   "changes": "changes/cache-01.json"
   }
  ],
  "requires": {

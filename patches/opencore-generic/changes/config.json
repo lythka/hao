@@ -1,0 +1,144 @@
+{
+ "format": 2,
+ "path": "EFI/OC/config.plist",
+ "kind": "late",
+ "origin": {
+  "kind": "oclp",
+  "name": "the OpenCore config.plist tested on OVMF",
+  "note": "the config of row qemu_reference_efi as pipeline/stages/build-efi.py (base qemu_reference) writes it; hao-opencore's src/config-reasons.json gives the reason of every setting that is on"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "apfs-driver",
+   "kind": "op",
+   "reason": "OpenCore finds the macOS volumes although a container made on another Mac may have no usable APFS driver of its own",
+   "op": "opencore.set",
+   "args": {
+    "tool": "pipeline/stages/build-efi.py",
+    "keys": [
+     "UEFI.Drivers",
+     "UEFI.APFS.GlobalConnect"
+    ],
+    "value_from": "src/kernel/foundation/vm_esp.py add_apfs_driver: apfs_aligned.efi in the driver list, connected to every APFS container (true)"
+   }
+  },
+  {
+   "id": "firmware-quirks",
+   "kind": "op",
+   "reason": "the boot loader's and kernel's workarounds that non-Apple firmware needs, as tested on OVMF",
+   "op": "opencore.set",
+   "args": {
+    "tool": "patches/opencore-generic/src/generic.py",
+    "keys": [
+     "Booter.Quirks",
+     "Kernel.Quirks",
+     "UEFI.Quirks"
+    ],
+    "value_from": "each quirk the tested reference (row qemu_reference_efi) turns on, at its value, where this OpenCore has it"
+   }
+  },
+  {
+   "id": "virtualsmc",
+   "kind": "op",
+   "reason": "macOS finds the SMC that non-Apple firmware does not have; the entry is the reference's",
+   "op": "opencore.kernel-add",
+   "args": {
+    "tool": "patches/opencore-generic/src/generic.py",
+    "bundles": [
+     "VirtualSMC.kext"
+    ],
+    "entry": {
+     "Enabled": true
+    },
+    "after": "Lilu.kext"
+   }
+  },
+  {
+   "id": "cryptexfixup",
+   "kind": "op",
+   "reason": "the image's modified OS cryptex grafts at boot; OCLP's own entry",
+   "op": "opencore.kernel-add",
+   "args": {
+    "tool": "patches/opencore-generic/src/generic.py",
+    "bundles": [
+     "CryptexFixup.kext"
+    ],
+    "entry": {
+     "Arch": "x86_64",
+     "BundlePath": "CryptexFixup.kext",
+     "Comment": "CryptexFixup",
+     "Enabled": true,
+     "ExecutablePath": "Contents/MacOS/CryptexFixup",
+     "MaxKernel": "",
+     "MinKernel": "20.0.0",
+     "PlistPath": "Contents/Info.plist"
+    },
+    "after": "Lilu.kext"
+   }
+  },
+  {
+   "id": "cryptexfixup-on-avx2",
+   "kind": "op",
+   "reason": "CryptexFixup does nothing on a CPU with AVX2 unless -crypt_force_avx is set, and most machines this image is for have AVX2",
+   "op": "opencore.set",
+   "args": {
+    "tool": "patches/opencore-generic/src/generic.py",
+    "keys": [
+     "NVRAM.Add.7C436110-AB2A-4BBB-A880-FE41995C9F82.boot-args"
+    ],
+    "value_from": "the base's arguments and -crypt_force_avx; hao-opencore then sets the whole value"
+   }
+  },
+  {
+   "id": "smbios",
+   "kind": "op",
+   "reason": "macOS sees a Mac model it supports on a machine whose firmware names none",
+   "op": "opencore.set",
+   "args": {
+    "tool": "patches/opencore-generic/src/generic.py",
+    "keys": [
+     "PlatformInfo.Automatic",
+     "PlatformInfo.UpdateDataHub",
+     "PlatformInfo.UpdateNVRAM",
+     "PlatformInfo.UpdateSMBIOS",
+     "PlatformInfo.UpdateSMBIOSMode",
+     "PlatformInfo.Generic.SystemProductName",
+     "PlatformInfo.Generic.SpoofVendor"
+    ],
+    "value_from": "iMac20,1, created on firmware that has none (UpdateSMBIOSMode Create)"
+   }
+  },
+  {
+   "id": "identity",
+   "kind": "op",
+   "reason": "each image has its own identity; Apple services that check it need the user's own values",
+   "op": "opencore.set",
+   "args": {
+    "tool": "patches/opencore-generic/src/generic.py",
+    "keys": [
+     "PlatformInfo.Generic.SystemSerialNumber",
+     "PlatformInfo.Generic.MLB",
+     "PlatformInfo.Generic.SystemUUID",
+     "PlatformInfo.Generic.ROM"
+    ],
+    "value_from": "random values made for this image the first time and kept after; not issued by Apple",
+    "when": "the config has none yet"
+   }
+  }
+ ],
+ "sign": null,
+ "late": {
+  "name": "opencore.config",
+  "args": {
+   "changes": "[{\"do\":\"opencore.kernel-add\",\"group\":0,\"after\":\"Lilu.kext\",\"bundles\":[\"VirtualSMC.kext\"],\"entry\":{\"Enabled\":true}},{\"do\":\"opencore.kernel-add\",\"group\":0,\"after\":\"Lilu.kext\",\"bundles\":[\"CryptexFixup.kext\"],\"entry\":{\"Arch\":\"x86_64\",\"Comment\":\"CryptexFixup\",\"Enabled\":true,\"ExecutablePath\":\"Contents/MacOS/CryptexFixup\",\"MaxKernel\":\"\",\"MinKernel\":\"20.0.0\",\"PlistPath\":\"Contents/Info.plist\"}}]"
+  }
+ },
+ "notes": [
+  "apfs-driver (opencore.set) is worked out by pipeline/stages/build-efi.py: it becomes part of opencore.config, or data once its value is known when hao is made",
+  "firmware-quirks (opencore.set) is worked out by patches/opencore-generic/src/generic.py: it becomes part of opencore.config, or data once its value is known when hao is made",
+  "cryptexfixup-on-avx2 (opencore.set) is worked out by patches/opencore-generic/src/generic.py: it becomes part of opencore.config, or data once its value is known when hao is made",
+  "smbios (opencore.set) is worked out by patches/opencore-generic/src/generic.py: it becomes part of opencore.config, or data once its value is known when hao is made",
+  "identity (opencore.set) is worked out by patches/opencore-generic/src/generic.py: it becomes part of opencore.config, or data once its value is known when hao is made"
+ ]
+}

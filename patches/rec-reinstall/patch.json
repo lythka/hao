@@ -16,171 +16,171 @@
   },
   {
    "path": "System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist",
-   "edits": "edits/Utilities.plist.json"
+   "changes": "changes/Utilities.plist.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Info.plist",
-   "edits": "edits/Info.plist.json"
+   "changes": "changes/Info.plist.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/ar.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/ar.json"
+   "changes": "changes/ar.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/ca.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/ca.json"
+   "changes": "changes/ca.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/cs.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/cs.json"
+   "changes": "changes/cs.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/da.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/da.json"
+   "changes": "changes/da.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/de.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/de.json"
+   "changes": "changes/de.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/el.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/el.json"
+   "changes": "changes/el.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/en.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/en.json"
+   "changes": "changes/en.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/en_AU.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/en_AU.json"
+   "changes": "changes/en_AU.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/en_GB.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/en_GB.json"
+   "changes": "changes/en_GB.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/es.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/es.json"
+   "changes": "changes/es.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/es_419.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/es_419.json"
+   "changes": "changes/es_419.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/fi.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/fi.json"
+   "changes": "changes/fi.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/fr.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/fr.json"
+   "changes": "changes/fr.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/fr_CA.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/fr_CA.json"
+   "changes": "changes/fr_CA.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/he.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/he.json"
+   "changes": "changes/he.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/hi.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/hi.json"
+   "changes": "changes/hi.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/hr.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/hr.json"
+   "changes": "changes/hr.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/hu.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/hu.json"
+   "changes": "changes/hu.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/id.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/id.json"
+   "changes": "changes/id.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/it.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/it.json"
+   "changes": "changes/it.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/ja.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/ja.json"
+   "changes": "changes/ja.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/ko.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/ko.json"
+   "changes": "changes/ko.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/ms.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/ms.json"
+   "changes": "changes/ms.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/nl.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/nl.json"
+   "changes": "changes/nl.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/no.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/no.json"
+   "changes": "changes/no.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/pl.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/pl.json"
+   "changes": "changes/pl.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/pt.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/pt.json"
+   "changes": "changes/pt.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/pt_PT.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/pt_PT.json"
+   "changes": "changes/pt_PT.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/ro.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/ro.json"
+   "changes": "changes/ro.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/ru.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/ru.json"
+   "changes": "changes/ru.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/sk.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/sk.json"
+   "changes": "changes/sk.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/sl.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/sl.json"
+   "changes": "changes/sl.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/sv.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/sv.json"
+   "changes": "changes/sv.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/th.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/th.json"
+   "changes": "changes/th.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/tr.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/tr.json"
+   "changes": "changes/tr.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/uk.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/uk.json"
+   "changes": "changes/uk.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/vi.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/vi.json"
+   "changes": "changes/vi.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/zh_CN.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/zh_CN.json"
+   "changes": "changes/zh_CN.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/zh_HK.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/zh_HK.json"
+   "changes": "changes/zh_HK.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/zh_TW.lproj/InfoPlist.strings",
-   "edits": "edits/InfoPlist.strings/zh_TW.json"
+   "changes": "changes/zh_TW.json"
   },
   {
    "path": "Install macOS Tahoe.app/Contents/Resources/Assets.car",

@@ -1,0 +1,37 @@
+{
+ "format": 2,
+ "path": "usr/lib/dss_shim.dylib",
+ "kind": "bytes",
+ "arch": "x86_64",
+ "origin": {
+  "kind": "hao",
+  "note": "the display-state shim golden-gate-userspace installs (input row of that recipe; tools/display-fixes builds it)",
+  "row": "display_state_shim"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "load-windowserver-filter",
+   "kind": "op",
+   "reason": "WindowServer's launcher has no free load-command room, so the display-state shim it already loads depends on the filter adapter library; a required load, so the adapters (Siri filter inversion, backdrop clipping) come up with the display-state shim",
+   "op": "macho.add-dylib",
+   "args": {
+    "path": "/usr/lib/windowserver_filter.dylib",
+    "weak": false,
+    "timestamp": 2,
+    "current_version": 65536,
+    "compat_version": 65536
+   }
+  }
+ ],
+ "sign": {
+  "mode": "adhoc",
+  "preserve": [
+   "identifier",
+   "entitlements",
+   "flags",
+   "runtime"
+  ]
+ },
+ "holds": "ours"
+}

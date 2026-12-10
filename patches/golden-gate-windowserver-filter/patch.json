@@ -1,19 +1,79 @@
 {
-  "pack": "base",
-  "stage": "oclp-hook",
-  "inputs": ["windowserver_filter_shim"],
-  "status": "product",
-  "files": [
-    {"path": "usr/lib/dss_shim.dylib", "edits": "edits/dss-shim.json",
-     "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
-    {"path": "usr/lib/windowserver_filter.dylib",
-     "origin": {"kind": "hao", "row": "windowserver_filter_shim",
-                "note": "new file: the Siri-filter inversion and backdrop-clip adapters (src/shims/windowserver-filter/filter_shim.c, built by src/build windowserver-filter)"},
-     "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
+ "pack": "base",
+ "stage": "oclp-hook",
+ "inputs": [
+  "windowserver_filter_shim"
+ ],
+ "status": "product",
+ "files": [
+  {
+   "path": "usr/lib/dss_shim.dylib",
+   "changes": "changes/dss-shim.json",
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel",
+    "flags": [
+     "restricted"
+    ]
+   }
+  },
+  {
+   "path": "usr/lib/windowserver_filter.dylib",
+   "origin": {
+    "kind": "hao",
+    "row": "windowserver_filter_shim",
+    "note": "new file: the Siri-filter inversion and backdrop-clip adapters (src/shims/windowserver-filter/filter_shim.c, built by src/build windowserver-filter)"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel",
+    "flags": [
+     "restricted"
+    ]
+   }
+  }
+ ],
+ "requires": {
+  "os": [
+   "26A428",
+   "26B131"
   ],
-  "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
-  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "659e67dc57613b327582505f6f20d58012d4906cae4eed8b8ef5d744873b0576", "evidence": "laptop boot 2026-11-11, image 4d1c48c: desktop, menus, Dock and login window draw correctly"},
-               {"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "803bab67c980793ac0ebbee6ef24e3f382313e4e1af46994163ef0ba5cf2bdf3", "evidence": "laptop boot 2026-12-05 with library a30f8e06 in the system snapshot: vibrant route adapted at launch; Control Center Sound slider held press shows no halo; Siri bubble, menus, Spotlight and Control Center draw; WindowServer kept its PID, no crash reports"},
-               {"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "7b45509ed028b90d33d36ec38a0af07d57d4744b535d497d08c4d070a57d8a59", "evidence": "laptop boot 2026-12-07 with library 473df04d in the system snapshot: shadow-only route adapted at launch; Activity Monitor and Calendar toolbars draw every segment label (blank before); Finder, System Settings, Font Book, Weather, Spotlight and menus draw; held Control Center Sound and Display sliders show no halo; WindowServer kept its PID, no crash reports"},
-               {"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "ff9265854cca2073d5dc0b6ffd968b9bca9d0fc5f8730ff2ea714f240c88e3e1", "evidence": "laptop boot 2026-12-07 with library 7c43ca4e in the system snapshot: render pass wait dropped at launch, updates 46 to 24 ms with Weather open; Control Center, Activity Monitor tabs, Finder, menus, Spotlight and Weather draw; WindowServer kept its PID, no crash reports"}]
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "proven_on": [
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "659e67dc57613b327582505f6f20d58012d4906cae4eed8b8ef5d744873b0576",
+   "evidence": "laptop boot 2026-11-11, image 4d1c48c: desktop, menus, Dock and login window draw correctly"
+  },
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "803bab67c980793ac0ebbee6ef24e3f382313e4e1af46994163ef0ba5cf2bdf3",
+   "evidence": "laptop boot 2026-12-05 with library a30f8e06 in the system snapshot: vibrant route adapted at launch; Control Center Sound slider held press shows no halo; Siri bubble, menus, Spotlight and Control Center draw; WindowServer kept its PID, no crash reports"
+  },
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "7b45509ed028b90d33d36ec38a0af07d57d4744b535d497d08c4d070a57d8a59",
+   "evidence": "laptop boot 2026-12-07 with library 473df04d in the system snapshot: shadow-only route adapted at launch; Activity Monitor and Calendar toolbars draw every segment label (blank before); Finder, System Settings, Font Book, Weather, Spotlight and menus draw; held Control Center Sound and Display sliders show no halo; WindowServer kept its PID, no crash reports"
+  },
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "ff9265854cca2073d5dc0b6ffd968b9bca9d0fc5f8730ff2ea714f240c88e3e1",
+   "evidence": "laptop boot 2026-12-07 with library 7c43ca4e in the system snapshot: render pass wait dropped at launch, updates 46 to 24 ms with Weather open; Control Center, Activity Monitor tabs, Finder, menus, Spotlight and Weather draw; WindowServer kept its PID, no crash reports"
+  }
+ ]
 }

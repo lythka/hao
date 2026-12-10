@@ -1,0 +1,30 @@
+{
+ "format": 2,
+ "path": "EFI/OC/config.plist",
+ "kind": "doc",
+ "origin": {
+  "kind": "oclp",
+  "name": "OCLP's OpenCore config.plist for MacBookPro9,2, after hao-opencore",
+  "note": "in the image's EFI partition, not in the System volume; OCLP 3.0.0 writes NVRAM revblock=media (disable_mediaanalysisd), its NVRAM/Delete already lists revblock, and hao-opencore never sets a revblock boot argument"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "revblock-without-media",
+   "kind": "op",
+   "reason": "RestrictEvents stops refusing to start mediaanalysisd, so Photos' Live Text gets an answer; media was the only token, so none says nothing is blocked",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "NVRAM",
+     "Add",
+     "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102",
+     "revblock"
+    ],
+    "value": "none"
+   }
+  }
+ ],
+ "sign": null,
+ "holds": "ours"
+}

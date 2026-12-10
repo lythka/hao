@@ -11,33 +11,33 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 
 | Patch | Digest | Status | Stage | Installable | Sets | Rows (sha256, artifact, source commit) |
 |---|---|---|---|---|---|---|
-| darwin27-kernel | b7d4faf42d49 | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | darwin27_kernel 3c931751 kernel; tahoe_kmutil 8117f099 kmutil; tahoe_kc_builder a8653d9b libKernelCollectionBuilder.dylib |
+| darwin27-kernel | 127b50404d21 | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | darwin27_kernel 3c931751 kernel; tahoe_kmutil 8117f099 kmutil; tahoe_kc_builder a8653d9b libKernelCollectionBuilder.dylib |
 | dev-access | b26f1f155880 | dev | post | yes | dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0 | test_host_key 474bf917 ssh_host_ed25519_key; test_authorized_key 8522212b mbp92_test.pub; screensharing_users 285943c0 screensharing-users |
-| dev-capture | 82adc3974c3e | dev | post | yes | - | hao_capture_job 514c46e1 hao-capture; hao_capture_inventory 786b5c50 inventory.sh; hao_capture_plist 1fa1d9e3 local.hao.capture.plist |
-| dev-diagnostics | dda2d357766e | dev | post | yes | - | - |
+| dev-capture | 1b51aca1e3e5 | dev | post | yes | - | hao_capture_job 514c46e1 hao-capture; hao_capture_inventory 786b5c50 inventory.sh; hao_capture_plist 1fa1d9e3 local.hao.capture.plist |
+| dev-diagnostics | 06d2d24a4acd | dev | post | yes | - | - |
 | dev-keepawake | da7d3d0fc091 | dev | post | yes | - | - |
 | dev-session | 0fa3ad18b639 | dev | post | yes | - | dev_session_config 8786bcbc session.conf |
 | generic-skip-hello | 784b0973aad8 | experiment | post | yes | dev-generic, generic | - |
 | golden-gate-appstore-slices | 2f652857d823 | diagnostic | post | yes | - | appstore_slice_guard f61a65ee appstore-slices-20261114-5b3f353e7405 (hao-patcher 1ee6d4a8) |
-| golden-gate-av1-encoder-x86 | 16532c3f033f | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
+| golden-gate-av1-encoder-x86 | 5b8b15846c3d | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | golden-gate-control-center-guards | c175c1b9a263 | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | golden_gate_userspace 060bd378 payload |
-| golden-gate-corespotlight-compat | af229297f5ba | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | corespotlight_compat_shim 7f7f5fcc corespotlight_compat.dylib (hao-patcher 177dc8a1) |
+| golden-gate-corespotlight-compat | bedc1f4ffb4f | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | corespotlight_compat_shim 7f7f5fcc corespotlight_compat.dylib (hao-patcher 177dc8a1) |
 | golden-gate-deep-sleep-off | b03218362164 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
-| golden-gate-dyld-internal | f7b2430fc1bb | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
+| golden-gate-dyld-internal | 74a131895c54 | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-fat-kext-mount | 9f71d9df25e8 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-font-registry | 17897c70308c | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | font_registry_golden_gate 5bf6a3d3 font-registry-26B131-20261115-e09b952363a1 |
 | golden-gate-guest-region | a531c008e801 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | swift_guest_region_26B131 fd3ddf71 e3e1e2c9baab33fcb38edf50d11a34a2.region |
-| golden-gate-hd4000-planes | 77e8242f858b | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hd4000_planes bae5502e hd4000-planes-20261114-3030c66cd852 (hao-patcher 789a8c7d) |
-| golden-gate-hello | 145a41665aed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hello_metallib_golden_gate df65c1dd hello-metallib-llvm15-20261122; libhelloblur 9c273f39 libhelloblur.dylib (hao-patcher f479d6c7) |
+| golden-gate-hd4000-planes | e9465c039615 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hd4000_planes bae5502e hd4000-planes-20261114-3030c66cd852 (hao-patcher 789a8c7d) |
+| golden-gate-hello | 95a28bf47d32 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hello_metallib_golden_gate df65c1dd hello-metallib-llvm15-20261122; libhelloblur 9c273f39 libhelloblur.dylib (hao-patcher f479d6c7) |
 | golden-gate-icon-caches | 063de246f1a1 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | icon_caches_golden_gate 788ba7d6 icon-caches-26B131-20261111-de36690716f3 |
-| golden-gate-launchd-warm | d53c04265bff | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
-| golden-gate-live-text-service | b7c9698ed626 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
-| golden-gate-live-text-shared | 8150f4a0b627 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | live_text_framework ad6b038f framework (hao-patcher 97ffe711) |
-| golden-gate-metal-argbuf | 2cb866a634a7 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_argbuf 3b7d4032 metal-argbuf-26B131-20261120-f60029d7 (hao-patcher 29c79006) |
-| golden-gate-metal-framebuffer | d7080894a411 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_framebuffer 4c99539d metal-framebuffer-20261208-53f1c0cf6529 (hao-patcher 931892ec) |
+| golden-gate-launchd-warm | d6d20fbf8b4f | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
+| golden-gate-live-text-service | 8f9f1aa86d12 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
+| golden-gate-live-text-shared | 8d3857d0421f | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | live_text_framework ad6b038f framework (hao-patcher 97ffe711) |
+| golden-gate-metal-argbuf | 66d9db2f8397 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_argbuf 3b7d4032 metal-argbuf-26B131-20261120-f60029d7 (hao-patcher 29c79006) |
+| golden-gate-metal-framebuffer | 385a53c896ef | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_framebuffer 4c99539d metal-framebuffer-20261208-53f1c0cf6529 (hao-patcher 931892ec) |
 | golden-gate-metal-libraries | de245b2417df | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metallib_repairs_golden_gate f69528ea payload; metal_quad_runtime_golden_gate d0f0f4e3 metal-ballot-runtime-26A428-20261106-e22a06e77430 (hao-patcher 177dc8a1) |
 | golden-gate-metal27 | 500e94f28303 | dev | oclp-hook | yes | - | metal27_installed 83a18c54 metal27-installed-20261201-0c000aac7677 (hao-patcher b98a0d65) |
-| golden-gate-model-gates-mbp92 | f2303334641c | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
+| golden-gate-model-gates-mbp92 | 47660dfcee33 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | golden-gate-native-identities | 6c168e9d740c | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | golden_gate_userspace 060bd378 payload |
 | golden-gate-shader-caches | d66c0b9a42ff | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | shader_caches_golden_gate 44d28f4f shader-caches-26B131-20261208-d86022099da9 |
 | golden-gate-shared-cache | b8367f34a0ba | product | oclp-hook | yes | - | rebuilt_cache 22489f4a rebuilt-cache-fold-in-26B131-20261118-5aacad92 |
@@ -47,23 +47,23 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 | golden-gate-update-policy | a7b9fb5121b0 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-user-seed | 0f5aee8f0b02 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-user-template | 172ee25eb4c5 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | user_template_golden_gate 7db2a762 payload |
-| golden-gate-userspace | bb2669cc01cb | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | golden_gate_userspace 060bd378 payload; display_state_shim 187c53cd dss_shim.dylib; corewifi_compat ce944f71 corewifi_compat.dylib; display_install_helper - install_dss.py; codeid_carrier 16120d97 codeid-carrier-20261117-002baf5f2e03-ae09c83d (hao-patcher 0ff4a9ae); hao_runtime 2c44ef8d payload |
-| golden-gate-wifi-compat | 4af8cf5259ce | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | io80211_compat c0558983 io80211_compat.dylib (hao-patcher e20a3c31); wifip2p_compat 20822cf1 wifip2p_compat.dylib (hao-patcher 9e30dace) |
-| golden-gate-windowserver-filter | ff9265854cca | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | windowserver_filter_shim 7c43ca4e windowserver_filter.dylib |
+| golden-gate-userspace | c1c765510119 | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | golden_gate_userspace 060bd378 payload; display_state_shim 187c53cd dss_shim.dylib; corewifi_compat ce944f71 corewifi_compat.dylib; display_install_helper - install_dss.py; codeid_carrier 16120d97 codeid-carrier-20261117-002baf5f2e03-ae09c83d (hao-patcher 0ff4a9ae); hao_runtime 2c44ef8d payload |
+| golden-gate-wifi-compat | 7944327aa772 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | io80211_compat c0558983 io80211_compat.dylib (hao-patcher e20a3c31); wifip2p_compat 20822cf1 wifip2p_compat.dylib (hao-patcher 9e30dace) |
+| golden-gate-windowserver-filter | b55d78fdf0a6 | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | windowserver_filter_shim 7c43ca4e windowserver_filter.dylib |
 | hao-command | a1fff6d46c7b | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
-| hao-opencore | e06c18d2cf82 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime 2c44ef8d payload; kernel_repair_efi 6536d493 kernel-repairs-26B131-r45; kernel_repair_binding dbee7b9b binding (hao-patcher 4889d829); intel_commpage_abi 9e389c17 commpage_abi.hpp |
+| hao-opencore | 682baa072c7e | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime 2c44ef8d payload; kernel_repair_efi 6536d493 kernel-repairs-26B131-r45; kernel_repair_binding dbee7b9b binding (hao-patcher 4889d829); intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | bba8f74531ac | product | oclp-hook | yes | blank, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime 2c44ef8d payload |
 | hao-runtime-fold | e6ad51c66028 | product | oclp-hook | yes | - | hao_runtime_fold ecb04933 payload |
 | hao-runtime-fold-catalog | afb1b6041681 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | hao_runtime_fold_catalog afca0220 payload |
-| metal-compiler-compat | 3ad289f593ed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
-| metalold-selectors | 45852a7d18ea | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
+| metal-compiler-compat | 657e184c37d2 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
+| metalold-selectors | 07a349c7e66c | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
 | oclp-audio-modern | 84d4ad6f646c | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | oclp-intel-hd4000 | a0e03b99d9ce | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | oclp-metal-3802 | e3a8870d6d2f | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | oclp-wireless-modern | e195fd41150f | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
-| opencore-generic | b32d8f3eead0 | experiment | post | yes | dev-generic, generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
-| opencore-mbp92 | 90c62f9101f3 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
-| opencore-user | c57a4679473d | experiment | post | yes | - | - |
+| opencore-generic | 93abf3fe9a2e | experiment | post | yes | dev-generic, generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
+| opencore-mbp92 | fe490a759367 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
+| opencore-user | 8e3b8a875c78 | experiment | post | yes | - | - |
 | rec-audio | d418603817c4 | product | recovery | yes | dev-recovery, recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-bluetooth-input | 9ef7959fabad | product | recovery | yes | dev-recovery, recovery | rec_btpower 461e3044 btpower (hao-patcher e593a6a9); kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-brightness-keys | e14472267c9b | product | recovery | yes | dev-recovery, recovery | rec_brightkeys d87ba003 brightkeys (hao-patcher e593a6a9) |
@@ -71,18 +71,18 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 | rec-display-ethernet | f4a5ded4f4c7 | product | recovery | yes | dev-recovery, recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-installer-startup | 3a208f0da080 | product | recovery | yes | dev-recovery, recovery | installer_boot 132f49bd installer-boot.tar (hao-patcher 8aeb7a95) |
 | rec-language-list | e2fe7a06d6b8 | product | recovery | yes | dev-recovery, recovery | rec_lcwrap f3122d83 lcwrap (hao-patcher e593a6a9); rec_lcfast 28dae2ac lcfast.dylib (hao-patcher e593a6a9) |
-| rec-opencore | 326022ff4c19 | product | recovery | yes | dev-recovery, recovery | - |
+| rec-opencore | 48f0057b47bd | product | recovery | yes | dev-recovery, recovery | - |
 | rec-power | 8c2404bf5d6f | product | recovery | yes | dev-recovery, recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | dev-recovery, recovery | - |
-| rec-python | 230342a9708d | product | recovery | yes | dev-recovery, recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
-| rec-reinstall | c4738143bea1 | product | recovery | yes | dev-recovery, recovery | rec_install_assistant 63298204 InstallAssistant (hao-patcher 8aeb7a95); ssdinstall dfc191bc ssdinstall (hao-patcher e593a6a9); ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64 (hao-patcher e593a6a9); golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
+| rec-python | b9d22489fe9f | product | recovery | yes | dev-recovery, recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
+| rec-reinstall | 42243d7a38db | product | recovery | yes | dev-recovery, recovery | rec_install_assistant 63298204 InstallAssistant (hao-patcher 8aeb7a95); ssdinstall dfc191bc ssdinstall (hao-patcher e593a6a9); ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64 (hao-patcher e593a6a9); golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
 | rec-startup-guard | aec205205dfd | product | recovery | yes | dev-recovery, recovery | rec_bootguard 46830625 bootguard (hao-patcher e593a6a9) |
 | rec-wifi | 40b29572d306 | product | recovery | yes | dev-recovery, recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201 |
 | rec-wifi-autojoin | 481192959c65 | product | recovery | yes | dev-recovery, recovery | rec_wifijoin f610d58f wifijoin.dylib (hao-patcher e593a6a9) |
 
 ### Files each patch installs
 
-- **darwin27-kernel** b7d4faf42d49
+- **darwin27-kernel** 127b50404d21
   - `System/Library/Kernels/kernel`: from Apple (row darwin27_kernel)
   - `System/Library/KernelCollections/BootKernelExtensions.kc`: edited (1 edit) from hao · no earlier file
   - `System/Library/KernelCollections/BootKernelExtensions.kc.elides`: from hao · Boot collection member list
@@ -97,14 +97,14 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `Library/LaunchDaemons/local.testssh.plist`: from hao
   - `private/var/root/.testssh/screensharing-users`: from hao (row screensharing_users)
   - `Library/LaunchDaemons/dev.hao.screensharing.plist`: from hao
-- **dev-capture** 82adc3974c3e
+- **dev-capture** 1b51aca1e3e5
   - `Library/Preferences/Logging/Subsystems/com.hao.plist`: from hao
   - `private/var/db/hao-capture`: from hao
   - `usr/local/libexec/hao-capture/hao-capture`: from hao (row hao_capture_job)
   - `usr/local/libexec/hao-capture/inventory.sh`: from hao (row hao_capture_inventory)
   - `Library/LaunchDaemons/local.hao.capture.plist`: from hao (row hao_capture_plist)
   - `EFI/OC/config.plist`: edited (1 edit) from OCLP · OCLP's OpenCore config.plist, after hao-opencore (and golden-gate-live-text-service)
-- **dev-diagnostics** dda2d357766e
+- **dev-diagnostics** 06d2d24a4acd
   - `EFI/OC/config.plist`: edited (3 edits) from OCLP · OCLP's OpenCore config.plist for MacBookPro9,2, after hao-opencore (and golden-gate-live-text-service)
 - **dev-keepawake** da7d3d0fc091
   - `Library/LaunchDaemons/dev.hao.keepawake.plist`: from hao
@@ -120,18 +120,18 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 - **golden-gate-appstore-slices** 2f652857d823
   - `usr/local/libexec/hao-slice-guard`: from hao (row appstore_slice_guard)
   - `Library/LaunchDaemons/org.hao.slice-guard.plist`: from hao
-- **golden-gate-av1-encoder-x86** 16532c3f033f
+- **golden-gate-av1-encoder-x86** 5b8b15846c3d
   - `System/Library/Video/Plug-Ins/AV1EncoderSW.bundle/Contents/Info.plist`: edited (1 edit) from Apple · Golden Gate System volume
 - **golden-gate-control-center-guards** c175c1b9a263
   - `System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter`: from Apple
   - `System/Library/CoreServices/golden-gate-control-center-guards.json`: from hao
-- **golden-gate-corespotlight-compat** af229297f5ba
+- **golden-gate-corespotlight-compat** bedc1f4ffb4f
   - `System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd`: edited (1 edit) from Apple
   - `System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd`: edited (1 edit) from Apple
   - `usr/lib/corespotlight_compat.dylib`: from hao (row corespotlight_compat_shim)
 - **golden-gate-deep-sleep-off** b03218362164
   - `Library/LaunchDaemons/local.hao.deep-sleep-off.plist`: from hao
-- **golden-gate-dyld-internal** f7b2430fc1bb
+- **golden-gate-dyld-internal** 74a131895c54
   - `usr/lib/dyld`: edited (1 edit) from hao · hao-runtime's x86_64 dyld (payload replace/dyld: 26B131's dyld with the libignition stage count fixed) (row hao_runtime)
 - **golden-gate-fat-kext-mount** 9f71d9df25e8
   - `Library/Preferences/FeatureFlags/Domain/FSKit.plist`: from hao
@@ -142,10 +142,10 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `Library/Application Support/PerUserSeed/fonts/fontregistry.user`: from hao (row font_registry_golden_gate)
 - **golden-gate-guest-region** a531c008e801
   - `usr/lib/hao/aot/e3e1e2c9baab33fcb38edf50d11a34a2.region`: from hao (row swift_guest_region_26B131)
-- **golden-gate-hd4000-planes** 77e8242f858b
+- **golden-gate-hd4000-planes** e9465c039615
   - `usr/lib/libhd4000-planes.dylib`: from hao (row hd4000_planes)
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
-- **golden-gate-hello** 145a41665aed
+- **golden-gate-hello** 95a28bf47d32
   - `System/Library/Frameworks/Metal.framework/Versions/A/Metal`: edited (3 edits) from OCLP · Metal 3802 Common
   - `System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib`: from hao (row hello_metallib_golden_gate)
   - `usr/lib/libhelloblur.dylib`: from hao (row libhelloblur)
@@ -153,14 +153,14 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - 673 files under `/`, from hao (row icon_caches_golden_gate)
   - `Library/Application Support/PerUserSeed/is/__cache_info__`: from hao (row icon_caches_golden_gate)
   - `Library/Application Support/PerUserSeed/is/store.index`: from hao (row icon_caches_golden_gate)
-- **golden-gate-launchd-warm** d53c04265bff
+- **golden-gate-launchd-warm** d6d20fbf8b4f
   - `System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist`: edited (2 edits) from Apple · Golden Gate System volume
   - `System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist`: edited (2 edits) from Apple · Golden Gate System volume
   - `System/Library/LaunchDaemons/com.apple.familycontrols.plist`: edited (1 edit) from Apple · Golden Gate System volume
   - `System/Library/xpc/launchd.plist`: edited (5 edits) from Apple · Golden Gate System volume, after golden-gate-userspace (hybridsearchd disabled)
-- **golden-gate-live-text-service** b7c9698ed626
+- **golden-gate-live-text-service** 8f9f1aa86d12
   - `EFI/OC/config.plist`: edited (1 edit) from OCLP · OCLP's OpenCore config.plist for MacBookPro9,2, after hao-opencore
-- **golden-gate-live-text-shared** 8150f4a0b627
+- **golden-gate-live-text-shared** 8d3857d0421f
   - `usr/lib/libhelloblur.dylib`: edited (1 edit) from hao · libhelloblur
   - `usr/lib/hao-live-text/LiveText.dylib`: from hao (row live_text_framework)
   - `usr/lib/hao-live-text/MPSNDArray.metallib`: from hao (row live_text_framework)
@@ -175,12 +175,12 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `usr/lib/hao-live-text/libLiveTextPolicy.dylib`: from hao (row live_text_framework)
   - `usr/lib/hao-live-text/libhao_input_coherence.dylib`: from hao (row live_text_framework)
   - `usr/lib/hao-live-text/build.json`: from hao (row live_text_framework)
-- **golden-gate-metal-argbuf** 2cb866a634a7
+- **golden-gate-metal-argbuf** 66d9db2f8397
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib`: from hao (row metal_argbuf)
   - `System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib`: from hao (row metal_argbuf)
   - `System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib`: from hao (row metal_argbuf)
-- **golden-gate-metal-framebuffer** d7080894a411
+- **golden-gate-metal-framebuffer** 385a53c896ef
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `usr/lib/libmetal-framebuffer.dylib`: from hao (row metal_framebuffer)
 - **golden-gate-metal-libraries** de245b2417df
@@ -192,7 +192,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler`: from hao (row metal27_installed)
   - `usr/lib/libHaoMetalShim.dylib`: from hao (row metal27_installed)
   - `System/Library/Frameworks/Metal.framework/Versions/A/Metal`: from hao (row metal27_installed)
-- **golden-gate-model-gates-mbp92** f2303334641c
+- **golden-gate-model-gates-mbp92** 47660dfcee33
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01`: edited (1 edit) from Apple · RosettaOS x86_64 shared cache (26B131) (row golden_gate_userspace)
 - **golden-gate-native-identities** 6c168e9d740c
   - `usr/lib/hao/native-identities`: from hao
@@ -297,7 +297,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `Library/User Template/Non_localized/Library/Containers`/ (folder): from every file under it from hao (row user_template_golden_gate)
   - `Library/User Template/Non_localized/Library/Group Containers`/ (folder): from every file under it from hao (row user_template_golden_gate)
   - `Library/User Template/Non_localized/Library/Preferences/com.apple.chronod.plist`: from hao (row user_template_golden_gate)
-- **golden-gate-userspace** bb2669cc01cb
+- **golden-gate-userspace** c1c765510119
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02`: from Apple
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05`: from Apple
   - `System/Volumes/Preboot/<volume group UUID>/System/Library/CoreServices/SystemVersion.plist`: from Apple
@@ -344,12 +344,12 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.Development.xpc/Contents/MacOS/com.apple.WebKit.WebContent.Development`: edited (1 edit) from Apple · SystemOS program, arm64 only (row golden_gate_userspace)
   - `System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.EnhancedSecurity.xpc/Contents/MacOS/com.apple.WebKit.WebContent.EnhancedSecurity`: edited (1 edit) from Apple · SystemOS program, arm64 only (row golden_gate_userspace)
   - `System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent`: edited (1 edit) from Apple · SystemOS program, arm64 only (row golden_gate_userspace)
-- **golden-gate-wifi-compat** 4af8cf5259ce
+- **golden-gate-wifi-compat** 7944327aa772
   - `System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211`: from hao (row io80211_compat)
   - `System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer`: from hao (row wifip2p_compat)
   - `System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib`: edited (1 edit) from OCLP · OCLP Modern Wireless IO80211 wrapper (13.7.2-25)
   - `System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib`: edited (1 edit) from OCLP · OCLP Modern Wireless WiFiPeerToPeer wrapper (13.7.2-25)
-- **golden-gate-windowserver-filter** ff9265854cca
+- **golden-gate-windowserver-filter** b55d78fdf0a6
   - `usr/lib/dss_shim.dylib`: edited (1 edit) from hao (row display_state_shim)
   - `usr/lib/windowserver_filter.dylib`: from hao (row windowserver_filter_shim)
 - **hao-command** a1fff6d46c7b
@@ -362,7 +362,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `private/var/db/hao/manifests`/ (folder): from every file under it from hao
   - `private/var/db/hao/install-record.json`: from hao
   - `private/var/log/hao`: from hao
-- **hao-opencore** e06c18d2cf82
+- **hao-opencore** 682baa072c7e
   - `EFI/OC/config.plist`: edited (8 edits) from OCLP · OCLP's OpenCore config.plist for the target's model, as pipeline/stages/build-efi.py generates it
   - `EFI/OC/Kexts/IntelCommpage.kext`/ (folder): from every file under it from hao · IntelCommpage.kext
   - `EFI/OC/Kexts/HaoExec.kext`/ (folder): from every file under it from hao · HaoExec.kext (row hao_runtime)
@@ -411,11 +411,11 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `usr/lib/hao/aot`/ (folder): from every file under it from hao (row hao_runtime_fold_catalog)
   - `usr/lib/dyld`: from hao (row hao_runtime_fold_catalog)
   - `usr/lib/hao/install.json`: from hao
-- **metal-compiler-compat** 3ad289f593ed
+- **metal-compiler-compat** 657e184c37d2
   - `System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService`: from hao (row metal_compiler_compat)
   - `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib`: from hao (row metal_compiler_compat)
   - `System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib`: edited (1 edit) from OCLP · GPUCompiler 31001
-- **metalold-selectors** 45852a7d18ea
+- **metalold-selectors** 07a349c7e66c
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `usr/lib/libmetalold-selectors.dylib`: from hao (row metalold_selectors)
 - **oclp-audio-modern** 84d4ad6f646c
@@ -476,7 +476,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib`: from OCLP (row oclp_hardware)
   - `System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer`: from OCLP (row oclp_hardware)
   - `System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib`: from OCLP (row oclp_hardware)
-- **opencore-generic** b32d8f3eead0
+- **opencore-generic** 93abf3fe9a2e
   - `EFI/OC/config.plist`: edited (7 edits) from OCLP · the OpenCore config.plist tested on OVMF
   - `EFI/OC/Kexts/VirtualSMC.kext`/ (folder): from every file under it from hao · Acidanthera VirtualSMC 1.3.8
   - `EFI/OC/Kexts/Lilu.kext`/ (folder): from every file under it from OCLP · Acidanthera Lilu 1.7.2
@@ -486,7 +486,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `EFI/OC/Drivers`/ (folder): from every file under it from OCLP (row qemu_reference_efi)
   - `EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext`/ (folder): from every file under it from OCLP (row qemu_reference_efi)
   - `EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext`/ (folder): from every file under it from OCLP (row qemu_reference_efi)
-- **opencore-mbp92** 90c62f9101f3
+- **opencore-mbp92** fe490a759367
   - `EFI/OC/config.plist`: edited (3 edits) from OCLP · OCLP's OpenCore config.plist for MacBookPro9,2
   - `EFI/OC/OpenCore.efi`: from OCLP (row opencore_release)
   - `EFI/OC/Drivers`/ (folder): from every file under it from OCLP (row oclp_source)
@@ -516,7 +516,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `EFI/OC/Kexts/RestrictEvents.kext.dSYM`/ (folder): from every file under it from OCLP (row oclp_source)
   - `EFI/OC/Kexts/USB-Map-Tahoe.kext`/ (folder): from every file under it from OCLP (row oclp_source)
   - `EFI/OC/Kexts/USB-Map.kext`/ (folder): from every file under it from OCLP (row oclp_source)
-- **opencore-user** c57a4679473d
+- **opencore-user** 8e3b8a875c78
   - `EFI/OC/config.plist`: edited (2 edits) from OCLP · the machine's own OpenCore config.plist
   - `EFI/OC/config-yours.plist`: from hao
   - `EFI/OC/Kexts/Lilu.kext`/ (folder): from every file under it from OCLP (row oclp_source)
@@ -556,7 +556,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser`: from hao (row rec_lcwrap)
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser.real`: from Tahoe donor · Language Chooser
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib`: from hao (row rec_lcfast)
-- **rec-opencore** 326022ff4c19
+- **rec-opencore** 48f0057b47bd
   - `EFI/OC/config.plist`: edited (17 edits) from OCLP · the target's OpenCore config.plist, as its image has it before hao-opencore
   - `EFI/BOOT/BOOTX64.EFI`: from OCLP
 - **rec-power** 8c2404bf5d6f
@@ -565,11 +565,11 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 - **rec-progress-phase** 959194e2fec9
   - `usr/local/ssdtools/iasphase.sh`: from hao
   - `System/Library/LaunchDaemons/local.iasphase.plist`: from hao
-- **rec-python** 230342a9708d
+- **rec-python** b9d22489fe9f
   - `usr/local/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
   - `usr/local/hao/python/bin/python3.12`: edited (3 edits) from hao · python-build-standalone CPython 3.12.14 x86_64 (install_only): bin/python3.12, unsigned as published (row python_x86_64)
   - `usr/local/hao/bin/fl`: from hao (row fl)
-- **rec-reinstall** c4738143bea1
+- **rec-reinstall** 42243d7a38db
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao (row rec_install_assistant)
   - `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (Recovery Springboard's button list)
   - `Install macOS Tahoe.app/Contents/Info.plist`: edited (1 edit) from Tahoe donor · 25G342 BaseSystem (the Recovery's installer bundle)

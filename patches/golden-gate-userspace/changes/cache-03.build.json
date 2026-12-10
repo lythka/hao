@@ -1,0 +1,31 @@
+{
+ "format": 2,
+ "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+ "kind": "late",
+ "origin": {
+  "kind": "apple",
+  "name": "RosettaOS x86_64 shared cache (26B131)",
+  "row": "golden_gate_userspace"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "resign-4k-pages",
+   "kind": "op",
+   "reason": "The x86_64 kernel registers only 4 KiB code-signature pages for the cache; RosettaOS signs it with 16 KiB pages for Apple silicon, so the signature is made again with 4 KiB pages after the edits",
+   "op": "cryptex.build",
+   "args": {
+    "step": "resign-cache-4k-pages",
+    "source": "patches/golden-gate-userspace/src/cache_pages.py"
+   }
+  }
+ ],
+ "sign": null,
+ "late": {
+  "name": "cryptex.build",
+  "args": {
+   "cryptex": "os",
+   "step": "resign-cache-4k-pages"
+  }
+ }
+}

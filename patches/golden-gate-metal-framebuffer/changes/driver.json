@@ -1,0 +1,32 @@
+{
+ "format": 2,
+ "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+ "kind": "bytes",
+ "arch": "x86_64",
+ "origin": {
+  "kind": "oclp",
+  "name": "AppleIntelHD4000GraphicsMTLDriver",
+  "note": "after metalold-selectors: OCLP's HD 4000 Metal driver with that recipe's weak load command already added"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "weak-load-metal-framebuffer",
+   "kind": "op",
+   "reason": "the driver loads the framebuffer-read adapter, so RenderBox symbols (Wi-Fi, Control Center) draw on the HD 4000; weak, so the driver still loads without the library",
+   "op": "macho.add-dylib",
+   "args": {
+    "path": "/usr/lib/libmetal-framebuffer.dylib",
+    "weak": true,
+    "timestamp": 2,
+    "current_version": 0,
+    "compat_version": 0
+   }
+  }
+ ],
+ "sign": {
+  "mode": "adhoc",
+  "identifier": "AppleIntelHD4000GraphicsMTLDriver"
+ },
+ "holds": "ours"
+}

@@ -39,7 +39,7 @@
   },
   {
    "path": "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
-   "edits": "edits/io80211-oclp.json",
+   "changes": "changes/io80211-oclp.json",
    "input": {
     "kind": "oclp",
     "path": "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211"
@@ -54,7 +54,7 @@
   },
   {
    "path": "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
-   "edits": "edits/wifip2p-oclp.json",
+   "changes": "changes/wifip2p-oclp.json",
    "input": {
     "kind": "oclp",
     "path": "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer"
@@ -68,6 +68,27 @@
    }
   }
  ],
- "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "89d204a3c6d4fcfc6e6feaff3fb1ad3f2e0b7c217ea1322d35a515d7b5c7619b", "output": "3d5ce9091727685e06d72550625dddc7ceab9be9b272ce4bc133f528bd0ef894", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"}]
+ "requires": {
+  "os": [
+   "26A428",
+   "26B131"
+  ],
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "proven_on": [
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "89d204a3c6d4fcfc6e6feaff3fb1ad3f2e0b7c217ea1322d35a515d7b5c7619b",
+   "output": "3d5ce9091727685e06d72550625dddc7ceab9be9b272ce4bc133f528bd0ef894",
+   "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"
+  }
+ ]
 }

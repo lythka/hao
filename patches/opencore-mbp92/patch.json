@@ -18,7 +18,7 @@
  "files": [
   {
    "path": "EFI/OC/config.plist",
-   "edits": "edits/config.json"
+   "changes": "changes/config.json"
   },
   {
    "path": "EFI/OC/OpenCore.efi",

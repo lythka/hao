@@ -5,7 +5,7 @@
  "files": [
   {
    "path": "EFI/OC/config.plist",
-   "edits": "edits/config.json"
+   "changes": "changes/config.json"
   },
   {
    "path": "EFI/BOOT/BOOTX64.EFI",

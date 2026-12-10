@@ -1,0 +1,88 @@
+{
+ "format": 2,
+ "path": "System/Library/xpc/launchd.plist",
+ "kind": "doc",
+ "origin": {
+  "kind": "apple",
+  "name": "Golden Gate System volume, after golden-gate-userspace (hybridsearchd disabled)"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "helper-run-at-load",
+   "kind": "op",
+   "reason": "kernelmanager_helper starts with launchd, so it has finished its start-up when kernelmanagerd asks it about the kexts OpenCore injects, instead of starting then (10 s under hao) while the kernel's driver requests wait; launchd's job cache carries the same entry as the job plist",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "LaunchDaemons",
+     "/System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+     "RunAtLoad"
+    ],
+    "value": true
+   }
+  },
+  {
+   "id": "helper-interactive",
+   "kind": "op",
+   "reason": "the helper runs at the priority of kernelmanagerd itself, not at background priority, while it serves the boot's kext requests; launchd's job cache carries the same entry as the job plist",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "LaunchDaemons",
+     "/System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+     "POSIXSpawnType"
+    ],
+    "value": "Interactive"
+   }
+  },
+  {
+   "id": "setup-service-until-setup-done",
+   "kind": "op",
+   "reason": "while Setup has not been done (/private/var/db/.AppleSetupDone missing), Setup Assistant's system service starts with launchd, so it is listening when loginwindow asks for it before the first Setup pane, instead of starting then (4.2 s under hao) while the screen waits; once Setup is done it starts on demand, as Apple's; launchd's job cache carries the same entry as the job plist",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "LaunchDaemons",
+     "/System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+     "KeepAlive"
+    ],
+    "value": {
+     "PathState": {
+      "/private/var/db/.AppleSetupDone": false
+     }
+    }
+   }
+  },
+  {
+   "id": "setup-service-interactive",
+   "kind": "op",
+   "reason": "the service starts at the priority of the loginwindow that waits for it, not at background priority; launchd's job cache carries the same entry as the job plist",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "LaunchDaemons",
+     "/System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+     "POSIXSpawnType"
+    ],
+    "value": "Interactive"
+   }
+  },
+  {
+   "id": "parental-controls-run-at-load",
+   "kind": "op",
+   "reason": "parentalcontrolsd starts with launchd, so it is running when the first login turns on Screen Time's app launch checks (mcxalr) and answers the first check, instead of starting then (on demand, under the first login's load) and missing mcxalr's deadline, which denies the program (the Home widget) and shows 'You don't have permission to use the application'; it keeps Apple's ProcessType (Adaptive), so its start does not compete with the boot; launchd's job cache carries the same entry as the job plist",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "LaunchDaemons",
+     "/System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+     "RunAtLoad"
+    ],
+    "value": true
+   }
+  }
+ ],
+ "sign": null,
+ "holds": "ours"
+}

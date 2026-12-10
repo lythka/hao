@@ -1,0 +1,50 @@
+{
+ "format": 2,
+ "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU",
+ "kind": "late",
+ "origin": {
+  "kind": "apple",
+  "name": "SystemOS program, arm64 only",
+  "row": "golden_gate_userspace"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "hao-stub",
+   "kind": "op",
+   "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)",
+   "op": "hao.embed-stub",
+   "args": {
+    "row": "hao_runtime",
+    "identifier": "com.apple.WebKit.GPU",
+    "stub": "stubs/5615439ad8efc52f4d7d9c74.stub",
+    "stub_sha256": "d04def7635a9032fae531d15f9c9030ddb1e28fc2380f497faeb4291759c256c",
+    "source_sha256": "4100fd74d4483709ceb6abae03a80b8d638c99c866ecf519b58f776d112d7a47",
+    "result_sha256": "fac15e94e91e017ebd10c923134120f0b1a1107cd89287a5985038e7e8aaa79a",
+    "bound": [
+     {
+      "slot": -1,
+      "sha256": "b9baa8a0881c53fac0137b63119ced26e1c9a7e659a9b26d783cebaf46fa45f7",
+      "file": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/Info.plist"
+     },
+     {
+      "slot": -3,
+      "sha256": "54c07b4c0c0587dc53fa4b37dec98526993eb4eae392938164f42157b4e90378",
+      "file": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/_CodeSignature/CodeResources"
+     }
+    ]
+   }
+  }
+ ],
+ "sign": null,
+ "late": {
+  "name": "cryptex.stub",
+  "args": {
+   "identifier": "com.apple.WebKit.GPU",
+   "result_sha256": "fac15e94e91e017ebd10c923134120f0b1a1107cd89287a5985038e7e8aaa79a",
+   "source_sha256": "4100fd74d4483709ceb6abae03a80b8d638c99c866ecf519b58f776d112d7a47",
+   "stub": "stubs/5615439ad8efc52f4d7d9c74.stub",
+   "stub_sha256": "d04def7635a9032fae531d15f9c9030ddb1e28fc2380f497faeb4291759c256c"
+  }
+ }
+}

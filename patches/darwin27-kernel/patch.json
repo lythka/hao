@@ -1,79 +1,115 @@
 {
-  "pack": "base",
-  "stage": "oclp-hook",
-  "target_step": {"script": "src/kc-hook.sh", "reads": ["row:darwin27_kernel", "row:tahoe_kmutil", "row:tahoe_kc_builder"], "writes": ["System/Library/KernelCollections/BootKernelExtensions.kc", "System/Library/KernelCollections/BootKernelExtensions.kc.elides", "System/Library/KernelCollections/SystemKernelExtensions.kc", "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc", "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides"], "why": "Links the Boot and System kernel collections around the Darwin 27 kernel with Tahoe's kmutil on the target's own driver tree (kc.link) and copies the BootKC and its member list to the volume group's Preboot folder."},
-  "inputs": [
-    "darwin27_kernel",
-    "tahoe_kmutil",
-    "tahoe_kc_builder"
+ "pack": "base",
+ "stage": "oclp-hook",
+ "target_step": {
+  "script": "src/kc-hook.sh",
+  "reads": [
+   "row:darwin27_kernel",
+   "row:tahoe_kmutil",
+   "row:tahoe_kc_builder"
   ],
-  "status": "product",
-  "files": [
-    {
-      "path": "System/Library/Kernels/kernel",
-      "origin": {
-        "kind": "apple",
-        "row": "darwin27_kernel",
-        "note": "Golden Gate's own x86_64 kernel from the IPSW, unchanged; installed once by the base layer (golden-pristine.sh finalize) and only checked by the kc-hook"
-      },
-      "install": {
-        "mode": "0644",
-        "owner": "root:wheel"
-      }
-    },
-    {
-      "path": "System/Library/KernelCollections/BootKernelExtensions.kc",
-      "edits": "edits/boot-kc.json",
-      "install": {
-        "mode": "0644",
-        "owner": "root:wheel"
-      }
-    },
-    {
-      "path": "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
-      "origin": {
-        "kind": "hao",
-        "name": "Boot collection member list",
-        "note": "the bundle identifiers of the BootKC's fileset members except com.apple.kernel, one per line, written by src/members.py; the System collection elides them"
-      },
-      "install": {
-        "mode": "0644",
-        "owner": "root:wheel"
-      }
-    },
-    {
-      "path": "System/Library/KernelCollections/SystemKernelExtensions.kc",
-      "edits": "edits/system-kc.json",
-      "install": {
-        "mode": "0644",
-        "owner": "root:wheel"
-      }
-    },
-    {
-      "path": "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
-      "origin": {
-        "kind": "hao",
-        "name": "Preboot copy of the BootKC",
-        "note": "on the Preboot volume, in the volume group's boot folder (GROUP is the group UUID); byte-identical to the BootKC in the System volume"
-      },
-      "install": {
-        "mode": "0644",
-        "owner": "root:wheel"
-      }
-    },
-    {
-      "path": "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
-      "origin": {
-        "kind": "hao",
-        "name": "Preboot copy of the member list",
-        "note": "on the Preboot volume next to the BootKC; byte-identical to the System volume's"
-      },
-      "install": {
-        "mode": "0644",
-        "owner": "root:wheel"
-      }
-    }
+  "writes": [
+   "System/Library/KernelCollections/BootKernelExtensions.kc",
+   "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+   "System/Library/KernelCollections/SystemKernelExtensions.kc",
+   "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+   "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides"
   ],
-  "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
-  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "735a7b94631ca836d38cdceb1d0eb6b873bdcacfff06cd3e8849b0cf2453aaa5", "output": "786941bb14daf2437fe0b453fb0cfb8c2b9500550e89e6a5fda07ef72c900b3e", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15)"}]
+  "why": "Links the Boot and System kernel collections around the Darwin 27 kernel with Tahoe's kmutil on the target's own driver tree (kc.link) and copies the BootKC and its member list to the volume group's Preboot folder."
+ },
+ "inputs": [
+  "darwin27_kernel",
+  "tahoe_kmutil",
+  "tahoe_kc_builder"
+ ],
+ "status": "product",
+ "files": [
+  {
+   "path": "System/Library/Kernels/kernel",
+   "origin": {
+    "kind": "apple",
+    "row": "darwin27_kernel",
+    "note": "Golden Gate's own x86_64 kernel from the IPSW, unchanged; installed once by the base layer (golden-pristine.sh finalize) and only checked by the kc-hook"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/KernelCollections/BootKernelExtensions.kc",
+   "changes": "changes/boot-kc.json",
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+   "origin": {
+    "kind": "hao",
+    "name": "Boot collection member list",
+    "note": "the bundle identifiers of the BootKC's fileset members except com.apple.kernel, one per line, written by src/members.py; the System collection elides them"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/KernelCollections/SystemKernelExtensions.kc",
+   "changes": "changes/system-kc.json",
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+   "origin": {
+    "kind": "hao",
+    "name": "Preboot copy of the BootKC",
+    "note": "on the Preboot volume, in the volume group's boot folder (GROUP is the group UUID); byte-identical to the BootKC in the System volume"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+   "origin": {
+    "kind": "hao",
+    "name": "Preboot copy of the member list",
+    "note": "on the Preboot volume next to the BootKC; byte-identical to the System volume's"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  }
+ ],
+ "requires": {
+  "os": [
+   "26A428",
+   "26B131"
+  ],
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "proven_on": [
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "735a7b94631ca836d38cdceb1d0eb6b873bdcacfff06cd3e8849b0cf2453aaa5",
+   "output": "786941bb14daf2437fe0b453fb0cfb8c2b9500550e89e6a5fda07ef72c900b3e",
+   "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15)"
+  }
+ ]
 }

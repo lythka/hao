@@ -8,7 +8,7 @@
  "files": [
   {
    "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
-   "edits": "edits/driver.json",
+   "changes": "changes/driver.json",
    "install": {
     "mode": "0755",
     "owner": "root:wheel",
@@ -66,6 +66,27 @@
    }
   }
  ],
- "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "a535c1ebc212e296c161499a2b4ee354b0bfcfceef2620a32038c8a2402bec81", "output": "1800d1c3c9183798e48a74ad7de81f095382a6e7d4b7ec8189871da4950154dc", "evidence": "laptop 2026-11-20, image 5e30343 (26B131) with r12's iCBE.dylib (f18394a2) in place, RealityKit probe"}]
+ "requires": {
+  "os": [
+   "26B131"
+  ],
+  "donor": [
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": [
+   "intel-ivb"
+  ],
+  "firmware": "any"
+ },
+ "proven_on": [
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "a535c1ebc212e296c161499a2b4ee354b0bfcfceef2620a32038c8a2402bec81",
+   "output": "1800d1c3c9183798e48a74ad7de81f095382a6e7d4b7ec8189871da4950154dc",
+   "evidence": "laptop 2026-11-20, image 5e30343 (26B131) with r12's iCBE.dylib (f18394a2) in place, RealityKit probe"
+  }
+ ]
 }

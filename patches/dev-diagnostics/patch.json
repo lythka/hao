@@ -1,14 +1,27 @@
 {
  "pack": "dev",
  "stage": "post",
- "target_step": {"script": "apply.sh", "reads": [], "writes": ["EFI/OC/config.plist"], "why": "Edits the EFI partition's OpenCore config.plist (boot-args, OpenCore's file log, SIP 0x24), which is made on the target (build-efi, then hao-opencore's kc.bind); dev-diagnostics is its last writer in every set that has it."},
+ "target_step": {
+  "script": "apply.sh",
+  "reads": [],
+  "writes": [
+   "EFI/OC/config.plist"
+  ],
+  "why": "Edits the EFI partition's OpenCore config.plist (boot-args, OpenCore's file log, SIP 0x24), which is made on the target (build-efi, then hao-opencore's kc.bind); dev-diagnostics is its last writer in every set that has it."
+ },
  "inputs": [],
  "status": "dev",
  "files": [
   {
    "path": "EFI/OC/config.plist",
-   "edits": "edits/config.json"
+   "changes": "changes/config.json"
   }
  ],
- "requires": {"os": "any", "donor": "any", "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": "any",
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
 }

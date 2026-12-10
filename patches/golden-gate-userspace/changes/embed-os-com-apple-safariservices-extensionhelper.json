@@ -1,0 +1,50 @@
+{
+ "format": 2,
+ "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/SafariServices.framework/Versions/A/XPCServices/com.apple.SafariServices.ExtensionHelper.xpc/Contents/MacOS/com.apple.SafariServices.ExtensionHelper",
+ "kind": "late",
+ "origin": {
+  "kind": "apple",
+  "name": "SystemOS program, arm64 only",
+  "row": "golden_gate_userspace"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "hao-stub",
+   "kind": "op",
+   "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)",
+   "op": "hao.embed-stub",
+   "args": {
+    "row": "hao_runtime",
+    "identifier": "com.apple.SafariServices.ExtensionHelper",
+    "stub": "stubs/c4a41dfa8c31b0728aaadd09.stub",
+    "stub_sha256": "9b178238f631043969a4188535137d1326dfb2edaad10f2e8fc8a087ac905fc7",
+    "source_sha256": "6cda19e658b1cdad32340d228a566b846338096e0b0da1ae29339465f7c85f2e",
+    "result_sha256": "01d0a1e0636b18aa3d317d9c5235c70a95967d53899a4bdb0debdccfbe7927e7",
+    "bound": [
+     {
+      "slot": -1,
+      "sha256": "081fd6a373a29ec5434f36b908b3b5220675451085f30cdc0eda9f7835b21730",
+      "file": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/SafariServices.framework/Versions/A/XPCServices/com.apple.SafariServices.ExtensionHelper.xpc/Contents/Info.plist"
+     },
+     {
+      "slot": -3,
+      "sha256": "54c07b4c0c0587dc53fa4b37dec98526993eb4eae392938164f42157b4e90378",
+      "file": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/SafariServices.framework/Versions/A/XPCServices/com.apple.SafariServices.ExtensionHelper.xpc/Contents/_CodeSignature/CodeResources"
+     }
+    ]
+   }
+  }
+ ],
+ "sign": null,
+ "late": {
+  "name": "cryptex.stub",
+  "args": {
+   "identifier": "com.apple.SafariServices.ExtensionHelper",
+   "result_sha256": "01d0a1e0636b18aa3d317d9c5235c70a95967d53899a4bdb0debdccfbe7927e7",
+   "source_sha256": "6cda19e658b1cdad32340d228a566b846338096e0b0da1ae29339465f7c85f2e",
+   "stub": "stubs/c4a41dfa8c31b0728aaadd09.stub",
+   "stub_sha256": "9b178238f631043969a4188535137d1326dfb2edaad10f2e8fc8a087ac905fc7"
+  }
+ }
+}

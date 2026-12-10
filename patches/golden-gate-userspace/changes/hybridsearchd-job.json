@@ -1,0 +1,26 @@
+{
+ "format": 2,
+ "path": "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+ "kind": "doc",
+ "origin": {
+  "kind": "apple",
+  "name": "Golden Gate System volume"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "hybridsearchd-disabled",
+   "kind": "op",
+   "reason": "hybridsearchd stops itself on any Mac without Apple silicon and launchd restarts it in a loop, so the job ships disabled (Disabled is Apple's own key for a job it does not start; Apple's feature-flag condition becomes the plain boolean)",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "Disabled"
+    ],
+    "value": true
+   }
+  }
+ ],
+ "sign": null,
+ "holds": "ours"
+}

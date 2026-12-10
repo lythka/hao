@@ -1,0 +1,56 @@
+{
+ "format": 2,
+ "path": "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+ "kind": "bytes",
+ "arch": "x86_64",
+ "origin": {
+  "kind": "oclp",
+  "name": "Metal 3802 Common",
+  "note": "OCLP's legacy Metal wrapper (PatcherSupportPkg 2.0.5)"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "hello-not-skipped",
+   "kind": "literal",
+   "reason": "Language Chooser plays the hello animation: the wrapper's +[LCAUtilities shouldSkipHello] stub answers NO",
+   "asm": {
+    "before": "mov al,1",
+    "after": "mov al,0"
+   },
+   "find": "B0 01 0F BE C0 48 83 C4 10 5D C3",
+   "replace": "B0 00 0F BE C0 48 83 C4 10 5D C3",
+   "base": "_fake_LCAUtilities_shouldSkipHello",
+   "limit": 64
+  },
+  {
+   "id": "setup-not-swizzled",
+   "kind": "literal",
+   "reason": "Setup Assistant is not swizzled, so Apple's own hello and Welcome to Mac logic runs",
+   "asm": {
+    "before": "cmp al,0; je +0x48",
+    "after": "cmp al,0; jmp +0x48"
+   },
+   "find": "3C 00 74 48 48 8D 3D",
+   "replace": "3C 00 EB 48 48 8D 3D",
+   "base": "_helloSetup",
+   "limit": 64
+  },
+  {
+   "id": "weak-load-libhelloblur",
+   "kind": "op",
+   "reason": "loads the blur cache and Continue-button warm-up; weak, so Metal still loads without the library",
+   "op": "macho.add-dylib",
+   "args": {
+    "path": "/usr/lib/libhelloblur.dylib",
+    "weak": true,
+    "timestamp": 2
+   }
+  }
+ ],
+ "sign": {
+  "mode": "adhoc",
+  "identifier": "Metal"
+ },
+ "holds": "ours"
+}

@@ -1,0 +1,58 @@
+{
+ "format": 2,
+ "path": "EFI/OC/config.plist",
+ "kind": "late",
+ "origin": {
+  "kind": "oclp",
+  "name": "the machine's own OpenCore config.plist",
+  "note": "the user's EFI folder (efi_build base user), not OCLP's build: every file of it stays as it is except the OpenCore binaries, which are the pinned release's, and this configuration. Its ACPI, Booter, DeviceProperties, PlatformInfo and UEFI sections and Kernel Block, Emulate and Force are never changed"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "what-macos-27-needs",
+   "kind": "op",
+   "reason": "only what macOS 27 needs is merged into their OpenCore",
+   "op": "opencore.set",
+   "args": {
+    "tool": "pipeline/stages/build-efi.py",
+    "keys": [
+     "Kernel.Add",
+     "NVRAM.Add.7C436110-AB2A-4BBB-A880-FE41995C9F82.boot-args",
+     "NVRAM.Add.7C436110-AB2A-4BBB-A880-FE41995C9F82.csr-active-config",
+     "NVRAM.Delete.7C436110-AB2A-4BBB-A880-FE41995C9F82",
+     "Kernel.Quirks.DisableLinkeditJettison",
+     "Misc.Security.SecureBootModel"
+    ],
+    "value_from": "tools/hao/src/byo_opencore.py merge with the rules of tools/hao/data/opencore-merge.json, which gives each change its reason",
+    "when": "their configuration does not have it already"
+   }
+  },
+  {
+   "id": "their-arguments-back",
+   "kind": "op",
+   "reason": "hao-opencore sets both values whole; the user's own choices win",
+   "op": "opencore.set",
+   "args": {
+    "tool": "patches/opencore-user/src/merge_back.py",
+    "keys": [
+     "NVRAM.Add.7C436110-AB2A-4BBB-A880-FE41995C9F82.boot-args",
+     "NVRAM.Delete.7C436110-AB2A-4BBB-A880-FE41995C9F82"
+    ],
+    "value_from": "their arguments and keys first, then hao-opencore's that they do not set, and -crypt_force_avx"
+   }
+  }
+ ],
+ "sign": null,
+ "late": {
+  "name": "opencore.config",
+  "args": {
+   "changes": "[{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"#hao\"],\"value\":\"placeholder until the function is written\"}]"
+  }
+ },
+ "notes": [
+  "no change of this file is data yet: the function gets its changes when it is written",
+  "what-macos-27-needs (opencore.set) is worked out by pipeline/stages/build-efi.py: it becomes part of opencore.config, or data once its value is known when hao is made",
+  "their-arguments-back (opencore.set) is worked out by patches/opencore-user/src/merge_back.py: it becomes part of opencore.config, or data once its value is known when hao is made"
+ ]
+}

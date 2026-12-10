@@ -7,8 +7,8 @@
  "note": "made by patches.py outputs from materialize.py output; never edited by hand",
  "recipes": {
   "darwin27-kernel": {
-   "digest": "b7d4faf42d49f67fc39f6780bb5aed88af28d6065374fbd7202146e04b0366b5",
-   "output": "786941bb14daf2437fe0b453fb0cfb8c2b9500550e89e6a5fda07ef72c900b3e"
+   "digest": "127b50404d2154bae524ce7a6487e6d1f55ed3324e6cc4d56cffb1ab688e8928",
+   "output": "a35b150562af89eafae799e0ab58c3c585edce4bb76785742064c56eafcff712"
   },
   "dev-access": {
    "digest": "b26f1f155880613267c5c68958f952364a85fd2fa13874c8811b7c632a4f4907",
@@ -35,11 +35,15 @@
    "output": "51a27789756180315e16b4cfd263b867e9527b2bdf6e0138b8606ecc13052e20"
   },
   "golden-gate-av1-encoder-x86": {
-   "digest": "16532c3f033fab2bbcc4c7c8b0c12116901e1a41ca6fba3a8a6fd15a7bebb5aa",
+   "digest": "5b8b15846c3d75cf2c5c95e9c1488a54d6bf8f82667c4d4d8a96fa1cc3accd76",
    "output": "3335b8afc790b205066ddc7523877befbf441e903b7f0a5ea2474bcce91f505b"
   },
+  "golden-gate-control-center-guards": {
+   "digest": "c175c1b9a26374e5bb250ab5f35e919b917f3c017ae73f6c30ebb26722941a21",
+   "output": "684e996ee06dc22e9d53d97a1dd9d52f68b39d29cfb7063816bce18e4ce03311"
+  },
   "golden-gate-corespotlight-compat": {
-   "digest": "af229297f5ba7c6772b6c54669b458550bf3acb873a888807cfcda8bb7ba42ec",
+   "digest": "bedc1f4ffb4f5be43b6ac75cc6b15f05b058e8799d16775109684f1d39eb76dc",
    "output": "d25b3c9662071c9fcde779273d3a3caceeb79baa0e1eb6597e546964ea38358a"
   },
   "golden-gate-deep-sleep-off": {
@@ -47,7 +51,7 @@
    "output": "39e2380f0b35a3419076cfb3a310dbb523dfd9a201020488a4daa0c64b68761b"
   },
   "golden-gate-dyld-internal": {
-   "digest": "f7b2430fc1bbf8979568acdc5ddf9fc980644410d2eec493bffc7c27f1be3411",
+   "digest": "74a131895c548f9122bc2166707b4d24fdfbc64b157d6acfab63f9aaacbe1ce4",
    "output": "f09985d503a4e60a373604a8aa710bcb16bc7e1065ccde2ed01f84b1bf24fd5a"
   },
   "golden-gate-fat-kext-mount": {
@@ -56,59 +60,63 @@
   },
   "golden-gate-font-registry": {
    "digest": "17897c70308c4541a8e4566252bff8325c6f9c4ec7d370d3d105f9033160b837",
-   "output": "366fc6421c2d763d32f24309e37f3a99fcfd092f3c67ede5ca39e073ccc3d77a"
+   "output": "568661726bc5e5fb536a8798d0add7af8eadac7dc19d4f0196f73e0bfc06bce5"
+  },
+  "golden-gate-guest-region": {
+   "digest": "a531c008e801554750d9c4a5c925d8896b69c70b10fdf904e6357bb4021a2034",
+   "output": "6c9383eeb4a029a075bcc526a0572acee11902aa06eba91e55b8690a2da83b15"
   },
   "golden-gate-hd4000-planes": {
-   "digest": "77e8242f858ba0c01f50f9ed5f4acfd5a9d7db731aa5c147fb5dc9f5e616d40a",
+   "digest": "e9465c0396159cfcd700f2dcad2435c52379632e804545221a868f90b818ae93",
    "output": "49104050521f8b98d9eb56d1880acc342bd6f10009e842050698eca4b43adb65"
   },
   "golden-gate-hello": {
-   "digest": "145a41665aed6d9e65c5de6da5f6da81e2e9dbd5951de806a5c71ff64feaa7f1",
+   "digest": "95a28bf47d324198d3319735e0043bc8f47dd0644b2256d1b118176e56e9a358",
    "output": "f762fab900504b414e187e9e2fb480b8102e2c723dbb253e0101a115d496d7eb"
   },
   "golden-gate-icon-caches": {
    "digest": "063de246f1a163feba8b423e6e686c2757c15ef921911fe3d6da99fc77b0a029",
-   "output": "30a187a3ca72ad85096b78d9c372572399aa78b2b10b1c32da4e4b4e79451d82"
+   "output": "825ee699f1d0ee2c56b367b8dba90717e10f619226ca982ce4af3ecfb33c830c"
   },
   "golden-gate-launchd-warm": {
-   "digest": "d53c04265bff56edbc6549b902e6aab8b500699c3db6cef1a0db39483568f320",
+   "digest": "d6d20fbf8b4fce14ab40809ef09fd58d0cb68b1fb6ddbdfa1c1527a7910951e7",
    "output": "b3db61ed0d08d8337102f3dda9726cd8149aa75290b3ba4e59544a7fdccfe578"
   },
   "golden-gate-live-text-service": {
-   "digest": "b7c9698ed62621c1fe48b7354a3c9fab7e0c386b5adb36130b82c3007bf545ce",
-   "output": "a907a241de35f8f39ce6bd4c771e558c0fea94bc90cecd540f694b4a995edb63"
+   "digest": "8f9f1aa86d124810503f6f9bd17139fa0d1ade026b046b0dad8b6ec41ea3af46",
+   "output": "6b95817ed75f4b87de1f85fe5a1c90953fb579977a5379c85359416c12b81687"
   },
   "golden-gate-live-text-shared": {
-   "digest": "8150f4a0b627d1544959dc19c83015242533b77580580e32f11ccd2183df32e3",
+   "digest": "8d3857d0421fdaaf8a432282a637b09a483f8756e068b22857e337c2fb99a03b",
    "output": "5737cf22b932ed5d44a546c1362a1806d4ebae5b032986b45ca78e5a4451be9f"
   },
   "golden-gate-metal-argbuf": {
-   "digest": "2cb866a634a7a00d481907deba0a75af246e2bc870fe6f9779d78badeb3616bc",
+   "digest": "66d9db2f8397472bfe6cf660b57526f44b9c67bc68a049086488c30d79f07051",
    "output": "a455f5b4b7cf029835e0f236b0f5776597cf2e6a88365156ce9fa71f33ffcec0"
   },
   "golden-gate-metal-framebuffer": {
-   "digest": "16430181f05489fb2c61b7967ca99bb3a1b0b6384bbbb65e7e55e38fc06ecf0f",
-   "output": "8a82edff164b7bf36c566068263a9c74a9f4863b8e92eab8249d254a01ab50c2"
+   "digest": "385a53c896eff719f433d264a669781eac61a0929cebf39c209c6e3d80ade1db",
+   "output": "adbcc98c59cb7e81e67cab8c6f4d1d9c8a8aecfb2f1360c82c59112be1698f93"
   },
   "golden-gate-metal-libraries": {
-   "digest": "605dc6104d47bc79f5e271152c9b0a4b22c158578ada09f77fc6a7dc1cf9d825",
-   "output": "351bc0802943af2496615e1ee6a2e533ed80f83fae8eb5d8c23d9a7803a33ed2"
+   "digest": "de245b2417df8f2045f6cf8c15b1ffd9f6214066a7b507366cf9b1c7fe7ba586",
+   "output": "a8032e3f3c31426ed617953649338a9f73e4dcd071e4d276aa8c75ffa5f58760"
   },
   "golden-gate-metal27": {
    "digest": "e89e19d367e83672ed4f10dfcad90c7f77f72279dd5339b739b1844435c1e822",
    "output": "ade6271c6ca86689f6193b168e929e08b759e72c429a03c63cb6b80bb6244067"
   },
   "golden-gate-model-gates-mbp92": {
-   "digest": "f2303334641c18c6e75c3b9c3c5ebd19987413302aab58e0bb427992b9c015b0",
+   "digest": "47660dfcee3303f5c715678c686eb975aec36bc86c8f5894b5a675e9b719c9cf",
    "output": "4ae8d8080cc80423190dbb25c03bc10feb91308715106b807a91a22c3f341813"
   },
   "golden-gate-native-identities": {
-   "digest": "c5ec9ce20eb66a64bb33e3b73126cfcfac87c324054ae147d25145d3c8cd3329",
-   "output": "34e5fe6fb7d0d9fa6957dbc2ed8990f139d4f6a0cb3b40581b7a856c1bfafaff"
+   "digest": "6c168e9d740c3839927c0e042234f72cc9ef6d06046fffd9bf8e91154ef8abd2",
+   "output": "e20f2aca087b0d831fe11653c62aa0901a1588a7ddadb752fde193bf42dc551a"
   },
   "golden-gate-shader-caches": {
-   "digest": "83e6f94a557f354b53d1fa68cd3d07d2f62f906f292165ebd95063e85d0c32b9",
-   "output": "e6216870f5500e158af23c6f0aec571cfdffa7195f6fd31eb07634e721fbee1e"
+   "digest": "d66c0b9a42fff3903ae0a5d5ea234ede9227471402b2807b8680181830fdf223",
+   "output": "87b05ab5fe401c79ea7451193097d6c244148c31c5e9bca819d35717f9e1ddba"
   },
   "golden-gate-shared-cache": {
    "digest": "e709e31072ad8696b757b0357a9f5b09e54413785954ebd778929fbba73d3c5b",
@@ -119,8 +127,8 @@
    "output": "24582de6219bc6ee3f3a3efb0e7335cd4a23bed0ac9a47844851ea2195b3816a"
   },
   "golden-gate-shared-cache-install": {
-   "digest": "905f2b2503f8e9cd81808f3ac2ef1bfb680fb3d37b24f2f3d2bd8de211d40921",
-   "output": "cdf3a13327cbbc0d613c202a6739f5cb87d520ff574151a3634a5f8c5a789316"
+   "digest": "1b5f1b5df16bfbc58734b17d7c05c0a9fe541638c0e044d1e2c4dbbf25048b7e",
+   "output": "9f9a61a00bc479fdc600ff502ff6e65e80c0778c13f6264562bcc157ad10d533"
   },
   "golden-gate-unsupported-daemons": {
    "digest": "15a125455778f6088f3dd76559899b58f1cfa655736c72770409b7dc40001479",
@@ -139,24 +147,24 @@
    "output": "6b891b0522c1e76c4fde35ab31acda8272103f60000a08ef4c0ce1d4e0294db9"
   },
   "golden-gate-userspace": {
-   "digest": "3963a80a9e4b68024a5adc53455c4ecb4d612c69de5962fd4608f6a666554c4f",
-   "output": "837950d045544d5deecaec74ff8b0b81f7703960c5554099726cf0404c3e23ac"
+   "digest": "c1c765510119a69732efd8b41819bf321a2c8eb0b44bd1da34219bd5aca5db4a",
+   "output": "ebd3f9efedcd9535819cc2fb2b6ac046ee517c0d190cad2b300793872d15d39d"
   },
   "golden-gate-wifi-compat": {
-   "digest": "4af8cf5259cef4d8712f741dfa3a2bdd657b4689973acaa5a263124ff7f5ee16",
+   "digest": "7944327aa772d7981cf728823954b73633e0cb7c6c9e4f8926ec621777efc67d",
    "output": "f9a5bd8ebb196d870f88aebf251f2a39c9de58238f6d95b6154b62f1d30f7411"
   },
   "golden-gate-windowserver-filter": {
-   "digest": "db01b382d5f356b251cf52caf93e1400180996db4ac2d0d8b545f30073506788",
-   "output": "874a9820ee7fca7b39756299afe596817cfad390bbe7b173b043f419c312a325"
+   "digest": "b55d78fdf0a65d64e99f4d2fdb09ab59bd381148b41ec5c40d7e4cc5b819c92d",
+   "output": "558d02513cf16cc932f1a1e1895f9d22cf0c128952058e906df204e73c4406f9"
   },
   "hao-command": {
-   "digest": "b09c485a71b0b26b4a4261a44b4db135d1badf29c73a75a6b20f28892bd9ed7a",
-   "output": "53420b8d5df1dccb885dabc3a2c311cd3a9985d44686dfdd6d35974814809016"
+   "digest": "a1fff6d46c7b9b4dfdb1c5838fef461082d6dd4ba713e8e4c34c59a4f76b8dc6",
+   "output": "2d738540c3686038fcf43013cfae4914e011bd09e0458b3fb40e215170ddac12"
   },
   "hao-opencore": {
-   "digest": "eab3d23b559e39e00e11513a238278899c8691100d8adbeb109bb845f49a2424",
-   "output": "b6ec617231fde206dab3345cc2f239fee14848a003f30fa1b322e91538de924e"
+   "digest": "682baa072c7e7de93551f7b7f718f7e43b4c7b63c6584772d15c8fa78668bc7c",
+   "output": "5dbcc400f95b2f3c9cd7bc53c24c22a23cdfd01fdc3b8c4a16b205d8e698ed42"
   },
   "hao-runtime": {
    "digest": "7e08957bf0e753cc5b999220cba6c51cb8c24611d99c31f4f6933c9f8ae972bf",
@@ -167,15 +175,15 @@
    "output": "6bbea6f7dc15fadd400ffc93cc5b4f0a5925af79fc5376c71acbba6dd67ade31"
   },
   "hao-runtime-fold-catalog": {
-   "digest": "e335d0e2a65477d76647cfb4e2f377569454cf9b38a1c4f58534d745984c8d66",
-   "output": "6efc3a61066e2a9c64fe4fea99f99cd6d06c4afe76d9e030c4589977d025f835"
+   "digest": "afb1b604168150f3457322d5795c2b9d01c8a059ea9ad0d63211590c6ed0c8c6",
+   "output": "10c001c05b29d8cd6698623523ee163c8dd11e4eb610239541c1bce81eefc10e"
   },
   "metal-compiler-compat": {
-   "digest": "3ad289f593edcca4e9d85d1dbaac0149c03ec36335e62e8d3dbdaecf627638da",
+   "digest": "657e184c37d2e1135a34b8e750ecbce7535da910634a06b047c7cf55df6be2ec",
    "output": "ba3a5412a583bce6b06d6c33e080d6900d381d000500f967ed40ad29caf230e8"
   },
   "metalold-selectors": {
-   "digest": "45852a7d18ea87abc088ae7a2431607cda1cdef2cb70a70ff70d046a4d03ab96",
+   "digest": "07a349c7e66cb771b1fd3da8b107bcea38eb8c924893823f74bd060426b9d8fd",
    "output": "b3857e1e9d0c3cd3701cbbba11269cfc662574f773743ee081be5bd43d54a9be"
   },
   "opencore-generic": {

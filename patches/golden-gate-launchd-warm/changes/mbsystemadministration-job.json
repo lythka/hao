@@ -1,0 +1,42 @@
+{
+ "format": 2,
+ "path": "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+ "kind": "doc",
+ "origin": {
+  "kind": "apple",
+  "name": "Golden Gate System volume"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "setup-service-until-setup-done",
+   "kind": "op",
+   "reason": "while Setup has not been done (/private/var/db/.AppleSetupDone missing), Setup Assistant's system service starts with launchd, so it is listening when loginwindow asks for it before the first Setup pane, instead of starting then (4.2 s under hao) while the screen waits; once Setup is done it starts on demand, as Apple's",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "KeepAlive"
+    ],
+    "value": {
+     "PathState": {
+      "/private/var/db/.AppleSetupDone": false
+     }
+    }
+   }
+  },
+  {
+   "id": "setup-service-interactive",
+   "kind": "op",
+   "reason": "the service starts at the priority of the loginwindow that waits for it, not at background priority",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "POSIXSpawnType"
+    ],
+    "value": "Interactive"
+   }
+  }
+ ],
+ "sign": null,
+ "holds": "ours"
+}
