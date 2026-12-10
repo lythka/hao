@@ -259,19 +259,27 @@ func (s Staging) copyTree(ctx context.Context, rep *work.Report, kit, local *os.
 				return err
 			}
 		case info.Mode().IsRegular():
-			src, err := vol.OpenPlain(kit, name)
-			if err != nil {
-				return err
+			cloned, cerr := clonePlain(kit, name, local, target, info.Mode().Perm())
+			if cerr != nil {
+				return cerr
 			}
-			dst, err := local.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-			if err != nil {
+			if cloned {
+				rep.Add(info.Size())
+			} else {
+				src, err := vol.OpenPlain(kit, name)
+				if err != nil {
+					return err
+				}
+				dst, err := local.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+				if err != nil {
+					src.Close()
+					return err
+				}
+				_, err = work.Copy(ctx, dst, src, rep.Add)
 				src.Close()
-				return err
-			}
-			_, err = work.Copy(ctx, dst, src, rep.Add)
-			src.Close()
-			if err = errors.Join(err, dst.Chmod(info.Mode().Perm()), dst.Close()); err != nil {
-				return err
+				if err = errors.Join(err, dst.Chmod(info.Mode().Perm()), dst.Close()); err != nil {
+					return err
+				}
 			}
 		default:
 			return fmt.Errorf("%s is no file, folder or link", name)
@@ -285,6 +293,32 @@ func (s Staging) copyTree(ctx context.Context, rep *work.Report, kit, local *os.
 			return unix.Fchownat(n.Fd(), n.Leaf, s.UID, s.GID, unix.AT_SYMLINK_NOFOLLOW)
 		})
 	})
+}
+
+// clonePlain APFS-clones regular file SRC under KIT to DST under LOCAL without following symlinks.
+// Returns (false, nil) when copy-on-write cloning is unsupported across filesystems so the caller falls back to copy.
+func clonePlain(kit *os.Root, src string, local *os.Root, dst string, perm fs.FileMode) (bool, error) {
+	sn, err := vol.At(kit, src)
+	if err != nil {
+		return false, err
+	}
+	defer sn.Close()
+	dn, err := vol.At(local, dst)
+	if err != nil {
+		return false, err
+	}
+	defer dn.Close()
+	if err := unix.Clonefileat(sn.Fd(), sn.Leaf, dn.Fd(), dn.Leaf, unix.CLONE_NOFOLLOW); err != nil {
+		if errors.Is(err, unix.EXDEV) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) ||
+			errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := local.Chmod(dst, perm); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // resolveWorkDir resolves existing ancestors of a possibly new work directory.

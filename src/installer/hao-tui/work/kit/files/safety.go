@@ -3,6 +3,7 @@ package files
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unsafe"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"golang.org/x/sys/unix"
@@ -94,17 +96,63 @@ func (s *safety) path(ctx context.Context, path string, ancestor bool) error {
 		return fmt.Errorf("%s can be written by others", path)
 	}
 	if s.batch {
-		s.pending = append(s.pending, path)
-		if len(s.pending) >= 512 {
-			if err := s.flush(ctx); err != nil {
-				return err
+		if hasACL(path) {
+			s.pending = append(s.pending, path)
+			if len(s.pending) >= 512 {
+				if err := s.flush(ctx); err != nil {
+					return err
+				}
 			}
 		}
-	} else if err := acl(ctx, []string{path}); err != nil {
-		return err
+	} else if hasACL(path) {
+		if err := acl(ctx, []string{path}); err != nil {
+			return err
+		}
 	}
 	s.checked[path] = true
 	return nil
+}
+
+// hasACL reports whether PATH carries a macOS extended security ACL (ATTR_CMN_EXTENDED_SECURITY)
+// without following symlinks. Fail-closed: any unexpected error returns true so /bin/ls inspects it.
+func hasACL(path string) bool {
+	const (
+		attrBitMapCount         = 5
+		attrCmnExtendedSecurity = 0x00400000
+		fsoptNofollow           = 0x00000001
+	)
+	type attrList struct {
+		bitmapcount uint16
+		reserved    uint16
+		commonattr  uint32
+		volattr     uint32
+		dirattr     uint32
+		fileattr    uint32
+		forkattr    uint32
+	}
+	pbytes, err := unix.BytePtrFromString(path)
+	if err != nil {
+		return true
+	}
+	al := attrList{bitmapcount: attrBitMapCount, commonattr: attrCmnExtendedSecurity}
+	var buf [64]byte
+	_, _, errno := unix.Syscall6(
+		unix.SYS_GETATTRLIST,
+		uintptr(unsafe.Pointer(pbytes)),
+		uintptr(unsafe.Pointer(&al)),
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)),
+		uintptr(fsoptNofollow),
+		0,
+	)
+	if errno != 0 {
+		return true
+	}
+	// Layout: uint32 length, int32 attrreference.dataoffset, uint32 attrreference.attrlength.
+	if binary.LittleEndian.Uint32(buf[0:4]) < 12 {
+		return true
+	}
+	return binary.LittleEndian.Uint32(buf[8:12]) != 0
 }
 
 func (s *safety) flush(ctx context.Context) error {
