@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
 )
@@ -20,41 +23,52 @@ func stepDir(stage, name string, i int) string {
 	return filepath.Join(parent, fmt.Sprintf("%02d-%s", i+1, name))
 }
 
-func (m *maker) steps() error {
+func (m *maker) stageRecipes() error {
+	g, _ := errgroup.WithContext(m.ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 4))
 	for i, s := range m.plan.Steps {
-		base := filepath.Join(m.tree.Patches, s.Name)
-		dst := m.at(stepDir(s.Stage, s.Name, i))
-		src := base
-		if s.Stage == "oclp-hook" {
-			src = filepath.Join(base, "src")
-		}
-		if exists(src) {
-			if err := m.copy(src, dst); err != nil {
+		g.Go(func() error {
+			base := filepath.Join(m.tree.Patches, s.Name)
+			dst := m.at(stepDir(s.Stage, s.Name, i))
+			src := base
+			if s.Stage == "oclp-hook" {
+				src = filepath.Join(base, "src")
+			}
+			if exists(src) {
+				if err := m.copy(src, dst); err != nil {
+					return err
+				}
+			}
+			if err := os.MkdirAll(filepath.Join(dst, "inputs"), 0755); err != nil {
 				return err
 			}
-		}
-		if err := os.MkdirAll(filepath.Join(dst, "inputs"), 0755); err != nil {
-			return err
-		}
-		if s.Stage == "oclp-hook" && exists(filepath.Join(dst, "hook.sh")) {
-			return fmt.Errorf("%s has a Tahoe-first hook", s.Name)
-		}
-		// Go-native assembly executes every release hook and post directly; stop staging shell/Python stage scripts.
-		_ = os.Remove(filepath.Join(dst, "kc-hook.sh"))
-		_ = os.Remove(filepath.Join(dst, "apply.sh"))
-		if script := filepath.Join(base, "make.sh"); exists(script) {
-			out := filepath.Join(dst, "build")
-			if err := m.buildInputs(s.Name, script, out); err != nil {
-				return err
+			if s.Stage == "oclp-hook" && exists(filepath.Join(dst, "hook.sh")) {
+				return fmt.Errorf("%s has a Tahoe-first hook", s.Name)
 			}
-			m.builds[s.Name] = out
-		}
-		for _, row := range s.Inputs {
-			if err := m.stage(row, filepath.Join(dst, "inputs", row)); err != nil {
-				return err
+			// Go-native assembly executes every release hook and post directly; stop staging shell/Python stage scripts.
+			_ = os.Remove(filepath.Join(dst, "kc-hook.sh"))
+			_ = os.Remove(filepath.Join(dst, "apply.sh"))
+			if script := filepath.Join(base, "make.sh"); exists(script) {
+				out := filepath.Join(dst, "build")
+				if err := m.buildInputs(s.Name, script, out); err != nil {
+					return err
+				}
+				m.buildsMu.Lock()
+				m.builds[s.Name] = out
+				m.buildsMu.Unlock()
 			}
-		}
+			for _, row := range s.Inputs {
+				if err := m.stage(row, filepath.Join(dst, "inputs", row)); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 	}
+	return g.Wait()
+}
+
+func (m *maker) writeManifest() error {
 	if err := m.copy(m.at("pristine", "fl"), m.at("assembly-source", "fl")); err != nil {
 		return err
 	}

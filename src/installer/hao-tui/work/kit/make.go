@@ -10,8 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
@@ -19,7 +24,6 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kdk"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/recipe"
-	"golang.org/x/sys/unix"
 )
 
 // Config describes a signed assembly and the local tree of checked input rows.
@@ -47,6 +51,12 @@ type target struct {
 	Composed bool
 	EFI      map[string]any `json:"efi_build"`
 }
+type rowFlight struct {
+	done chan struct{}
+	path string
+	err  error
+}
+
 type maker struct {
 	Config
 	ctx                              context.Context
@@ -56,8 +66,11 @@ type maker struct {
 	target                           target
 	tree                             *recipe.Tree
 	plan                             *recipe.Plan
+	buildsMu                         sync.Mutex
 	builds                           map[string]string
+	checkedMu                        sync.Mutex
 	checked                          map[string]string
+	flights                          map[string]*rowFlight
 	kdk, revision, psp               string
 }
 
@@ -90,21 +103,62 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if rep == nil {
 		return errors.New("kit staging requires a running installer step")
 	}
-	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, builds: map[string]string{}}
-	return m.publish([]phase{
-		{"Planning", m.prepare},
-		{"Preparing inputs", m.inputs},
-		{"Staging recipes", m.steps},
-		{"Making startup files", m.openCore},
-		{"Making overlays", m.overlays},
-		{"Writing the configuration", m.configuration},
-		{"Recording checksums", func() error {
-			if m.InPlace != "" {
-				return RecordInstalled(ctx, rep, m.share, m.InPlace)
+	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}}
+	runSpan := func(name string, fn func() error) func(context.Context, work.Budget) error {
+		return func(ctx context.Context, _ work.Budget) error {
+			if err := context.Cause(ctx); err != nil {
+				return err
 			}
-			return Record(ctx, rep, m.share)
-		}},
-	})
+			if m.rep != nil {
+				return m.rep.Span("kit:"+name, fn)
+			}
+			return fn()
+		}
+	}
+	tasks := []work.Task{
+		{
+			ID: "kit:plan", Outputs: []string{"kit:plan"}, CPU: 1, Weight: 0.5,
+			Run: runSpan("Planning", m.prepare),
+		},
+		{
+			ID: "kit:donors", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:donors"}, CPU: 2, Disk: work.DiskMed, Weight: 3.0,
+			Run: runSpan("Preparing inputs", m.donorInputs),
+		},
+		{
+			ID: "kit:kdk", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:kdk"}, CPU: 4, Disk: work.DiskMed, Weight: 8.5,
+			Run: runSpan("Expanding KDK", m.expandKDK),
+		},
+		{
+			ID: "kit:recipes", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:recipes"}, CPU: 4, Disk: work.DiskHigh, Weight: 12.0,
+			Run: runSpan("Staging recipes", m.stageRecipes),
+		},
+		{
+			ID: "kit:opencore", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:esp"}, CPU: 1, Disk: work.DiskLow, Weight: 0.5,
+			Run: runSpan("Making startup files", m.openCore),
+		},
+		{
+			ID: "kit:manifest", Inputs: []string{"kit:donors", "kit:kdk", "kit:recipes"}, Outputs: []string{"kit:manifest"}, CPU: 1, Weight: 0.2,
+			Run: runSpan("Writing recipe manifest", m.writeManifest),
+		},
+		{
+			ID: "kit:overlays", Inputs: []string{"kit:donors", "kit:kdk", "kit:recipes"}, Outputs: []string{"kit:overlays"}, CPU: 4, Disk: work.DiskHigh, Weight: 8.0,
+			Run: runSpan("Making overlays", m.overlays),
+		},
+		{
+			ID: "kit:config", Inputs: []string{"kit:manifest", "kit:esp", "kit:overlays"}, Outputs: []string{"kit:config"}, CPU: 1, Weight: 0.1,
+			Run: runSpan("Writing the configuration", m.configuration),
+		},
+		{
+			ID: "kit:record", Inputs: []string{"kit:config"}, Outputs: []string{"kit:recorded"}, CPU: 8, Disk: work.DiskHigh, Weight: 22.0,
+			Run: runSpan("Recording checksums", func() error {
+				if m.InPlace != "" {
+					return RecordInstalled(m.ctx, m.rep, m.share, m.InPlace)
+				}
+				return Record(m.ctx, m.rep, m.share)
+			}),
+		},
+	}
+	return m.publishSchedule(tasks)
 }
 
 type phase struct {
@@ -112,8 +166,34 @@ type phase struct {
 	run  func() error
 }
 
-// Publish only after every phase and the removal of all intermediate files.
-func (m *maker) publish(stages []phase) (err error) {
+func (m *maker) publish(stages []phase) error {
+	tasks := make([]work.Task, len(stages))
+	for i, s := range stages {
+		st := s
+		t := work.Task{
+			ID:  work.StepID(fmt.Sprintf("phase-%d-%s", i, st.name)),
+			CPU: 1,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				if err := context.Cause(ctx); err != nil {
+					return err
+				}
+				if m.rep != nil {
+					m.rep.Phase(st.name, 0)
+					return m.rep.Span("kit:"+st.name, st.run)
+				}
+				return st.run()
+			},
+		}
+		if i > 0 {
+			t.After = []work.PolicyEdge{{After: tasks[i-1].ID, Reason: "sequential phase order"}}
+		}
+		tasks[i] = t
+	}
+	return m.publishSchedule(tasks)
+}
+
+// Publish only after every scheduled task and the removal of all intermediate files.
+func (m *maker) publishSchedule(tasks []work.Task) (err error) {
 	if _, err := os.Lstat(m.Out); !os.IsNotExist(err) {
 		if err != nil {
 			return err
@@ -129,7 +209,7 @@ func (m *maker) publish(stages []phase) (err error) {
 		return err
 	}
 	if m.rep != nil {
-		m.rep.Run().Undo("removing kit staging files", func(context.Context) error { return place.RemovePrivate(dir) })
+		m.rep.Run().UndoAt(work.UndoTemp, "removing kit staging files", func(context.Context) error { return place.RemovePrivate(dir) })
 	}
 	defer func() { err = errors.Join(err, place.RemovePrivate(dir)) }()
 	m.share = filepath.Join(dir, "share")
@@ -138,22 +218,10 @@ func (m *maker) publish(stages []phase) (err error) {
 		return err
 	}
 	if m.rep != nil {
-		m.rep.Phases(len(stages))
+		m.rep.Phases(len(tasks))
 	}
-	for _, stage := range stages {
-		if err := context.Cause(m.ctx); err != nil {
-			return err
-		}
-		if m.rep != nil {
-			m.rep.Phase(stage.name, 0)
-			if err := m.rep.Span("kit:"+stage.name, stage.run); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := stage.run(); err != nil {
-			return err
-		}
+	if err := work.Schedule(m.ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
+		return err
 	}
 	if err := place.RemovePrivate(m.temp); err != nil {
 		return err
@@ -264,56 +332,102 @@ func (m *maker) row(n string) (place.Row, error) {
 	return r, nil
 }
 func (m *maker) take(n string) (string, error) {
-	if path, ok := m.checked[n]; ok {
-		return path, nil
-	}
-	r, err := m.row(n)
-	if err != nil {
-		return "", err
-	}
 	if !plain(n) {
 		return "", fmt.Errorf("invalid input row %q", n)
 	}
-	parent := filepath.Join(m.temp, "rows", n)
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return "", err
+	m.checkedMu.Lock()
+	if p, ok := m.checked[n]; ok {
+		m.checkedMu.Unlock()
+		return p, nil
 	}
-	path := filepath.Join(parent, filepath.Base(r.Path))
-	if err := recipe.StageRow(m.ctx, m.Top, r, path, m.count); err != nil {
-		return "", err
+	if f, ok := m.flights[n]; ok {
+		m.checkedMu.Unlock()
+		<-f.done
+		return f.path, f.err
 	}
-	m.checked[n] = path
-	return path, nil
+	f := &rowFlight{done: make(chan struct{})}
+	m.flights[n] = f
+	m.checkedMu.Unlock()
+
+	r, err := m.row(n)
+	var p string
+	if err == nil {
+		parent := filepath.Join(m.temp, "rows", n)
+		if err = os.MkdirAll(parent, 0700); err == nil {
+			p = filepath.Join(parent, filepath.Base(r.Path))
+			err = recipe.StageRow(m.ctx, m.Top, r, p, m.count)
+		}
+	}
+	m.checkedMu.Lock()
+	delete(m.flights, n)
+	if err == nil {
+		m.checked[n] = p
+	}
+	f.path, f.err = p, err
+	close(f.done)
+	m.checkedMu.Unlock()
+	return p, err
 }
+
 func (m *maker) stage(n, dst string) error {
 	r, err := m.row(n)
 	if err != nil {
 		return err
 	}
-	if n == "golden_gate_userspace" && m.InPlace != "" {
-		if _, ok := m.checked[n]; !ok {
-			real, err := filepath.EvalSymlinks(r.Path)
-			if err != nil {
-				return err
+	for {
+		m.checkedMu.Lock()
+		src, have := m.checked[n]
+		flight := m.flights[n]
+		if !have && flight == nil {
+			f := &rowFlight{done: make(chan struct{})}
+			m.flights[n] = f
+			m.checkedMu.Unlock()
+
+			var stagedPath string
+			var serr error
+			if n == "golden_gate_userspace" && m.InPlace != "" {
+				real, rerr := filepath.EvalSymlinks(r.Path)
+				at, aerr := filepath.EvalSymlinks(m.InPlace)
+				if rerr != nil {
+					serr = rerr
+				} else if aerr != nil {
+					serr = aerr
+				} else if real != at {
+					serr = errors.New("the userspace input is not the row written on the drive")
+				} else if serr = r.At(at).Check(m.ctx, m.count); serr == nil {
+					stagedPath = at
+					serr = os.Symlink(at, dst)
+				}
+			} else {
+				serr = recipe.StageRow(m.ctx, m.Top, r, dst, m.count)
+				if serr == nil {
+					stagedPath = dst
+				}
 			}
-			at, err := filepath.EvalSymlinks(m.InPlace)
-			if err != nil {
-				return err
+			m.checkedMu.Lock()
+			delete(m.flights, n)
+			if serr == nil {
+				m.checked[n] = stagedPath
 			}
-			if real != at {
-				return errors.New("the userspace input is not the row written on the drive")
-			}
-			if err := r.At(at).Check(m.ctx, m.count); err != nil {
-				return err
-			}
-			m.checked[n] = at
+			f.path, f.err = stagedPath, serr
+			close(f.done)
+			m.checkedMu.Unlock()
+			return serr
 		}
-		return os.Symlink(m.checked[n], dst)
-	}
-	if src, ok := m.checked[n]; ok && r.SHA256 != "-" {
-		// Already staged and verified inside this run's private 0700 share folder: clone directly rather than
-		// re-hashing multi-GB inputs per recipe. Record() still hashes every file in m.share before publish.
-		if strings.HasPrefix(src, m.share+string(filepath.Separator)) {
+		m.checkedMu.Unlock()
+		if !have {
+			<-flight.done
+			if flight.err != nil {
+				return flight.err
+			}
+			continue
+		}
+		if n == "golden_gate_userspace" && m.InPlace != "" {
+			return os.Symlink(src, dst)
+		}
+		if r.SHA256 != "-" && strings.HasPrefix(src, m.share+string(filepath.Separator)) {
+			// Already staged and verified inside this run's private 0700 share folder: clone directly rather than
+			// re-hashing multi-GB inputs per recipe. Record() still hashes every file in m.share before publish.
 			st, err := os.Lstat(src)
 			if err != nil {
 				return err
@@ -327,46 +441,54 @@ func (m *maker) stage(n, dst string) error {
 			}
 			return m.command("/bin/cp", flag, src, dst)
 		}
-		r = r.At(src)
+		if r.SHA256 != "-" {
+			r = r.At(src)
+		}
+		return recipe.StageRow(m.ctx, m.Top, r, dst, m.count)
 	}
-	if err := recipe.StageRow(m.ctx, m.Top, r, dst, m.count); err != nil {
-		return err
-	}
-	if _, ok := m.checked[n]; !ok {
-		m.checked[n] = dst
-	}
-	return nil
 }
-func (m *maker) inputs() error {
+
+func (m *maker) donorInputs() error {
+	type donorJob struct{ role, row string }
+	var jobs []donorJob
 	for role, n := range m.a.Inputs {
 		if !slices.Contains([]string{"native", "extensions", "boot", "driverkit", "recovery", "hardware"}, role) {
 			return fmt.Errorf("unknown donor %q", role)
 		}
-		if err := m.stage(n, m.at("assembly-inputs", role)); err != nil {
+		jobs = append(jobs, donorJob{role, n})
+	}
+	g, _ := errgroup.WithContext(m.ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 4))
+	for _, j := range jobs {
+		g.Go(func() error {
+			return m.stage(j.row, m.at("assembly-inputs", j.role))
+		})
+	}
+	g.Go(func() error {
+		if err := m.stage("fl", m.at("pristine", "fl")); err != nil {
 			return err
 		}
-	}
-	if err := m.stage("fl", m.at("pristine", "fl")); err != nil {
-		return err
-	}
-	if err := os.Chmod(m.at("pristine", "fl"), 0755); err != nil {
-		return err
-	}
-	if _, err := m.row("volgroup"); err == nil {
-		if err := m.stage("volgroup", m.at("pristine", "volgroup")); err != nil {
+		if err := os.Chmod(m.at("pristine", "fl"), 0755); err != nil {
 			return err
 		}
-		if err := os.Chmod(m.at("pristine", "volgroup"), 0755); err != nil {
+		if _, err := m.row("volgroup"); err == nil {
+			if err := m.stage("volgroup", m.at("pristine", "volgroup")); err != nil {
+				return err
+			}
+			if err := os.Chmod(m.at("pristine", "volgroup"), 0755); err != nil {
+				return err
+			}
+		}
+		oclp, err := m.take("oclp_source")
+		if err != nil {
 			return err
 		}
-	}
-	oclp, err := m.take("oclp_source")
-	if err != nil {
-		return err
-	}
-	if err := m.readOCLPMeta(oclp); err != nil {
-		return err
-	}
+		return m.readOCLPMeta(oclp)
+	})
+	return g.Wait()
+}
+
+func (m *maker) expandKDK() error {
 	r, err := m.row("kdk")
 	if err != nil {
 		return err
