@@ -45,10 +45,12 @@ type Step struct {
 	Recipe        string // golden-gate-userspace's staged folder
 	Cache         string // golden-gate-shared-cache-install's staged folder; empty for RosettaOS's repaired cache
 	Families      string // a developer build's store of built families; empty for none
-	DriverKit     string // the Tahoe DriverKit donor folder
-	Target        cachefix.Target
-	Temp          string // where the mount points are made; empty for the system's
-	Threads       int    // worker threads for native cache rebuild; 0 chooses automatically
+	DriverKit       string // the Tahoe DriverKit donor folder
+	Target          cachefix.Target
+	Temp            string // where the mount points are made; empty for the system's
+	Threads         int    // worker threads for native cache rebuild; 0 chooses automatically
+	SealedCacheDir  string // optional content-addressed cache of verified, sealed OS + App cryptex images
+	KitInputsDigest string // optional digest of kit-files.jsonl cryptex/cache/driverkit entries
 
 	now     func() time.Time
 	euid    func() int
@@ -345,73 +347,98 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 	if err != nil {
 		return err
 	}
-	payload := filepath.Join(s.Recipe, "inputs/golden_gate_userspace")
-	var golden [3]string
-	for i, name := range []string{"os", "rosetta", "app"} {
-		if golden[i], err = s.view(ctx, &v, filepath.Join(payload, name+".dmg"), mounts, "golden-"+name, false); err != nil {
-			return err
-		}
-	}
-	goldenOS, rosetta, goldenApp := golden[0], golden[1], golden[2]
 
-	// 2. the repaired x86_64 family and, for the rebuild, the OS programs with their launchers
-	counts := pyjson.New()
-	source := filepath.Join(workspace, "os")
-	if err := s.source(ctx, rep, goldenOS, rosetta, source, cache != nil, counts); err != nil {
-		return err
+	var (
+		counts    *pyjson.Object
+		app       any
+		f         *family
+		manifest  []byte
+		sums      map[string]string
+		sealedKey string
+		cacheHit  bool
+	)
+	if s.SealedCacheDir != "" && s.KitInputsDigest != "" && cache != nil && s.rebuilds == nil {
+		if sysAudited, aerr := auditSystemView(ctx, cache.inventory, s.System); aerr == nil {
+			sealedKey = s.sealedCacheKey(cache, sysAudited)
+			if restored, hit, _ := s.tryRestoreSealedCache(ctx, rep, cache, sealedKey, sysAudited, osWork, appWork, mounts); hit {
+				counts, app, f, manifest = restored.counts, restored.app, restored.f, restored.manifest
+				cacheHit = true
+			} else {
+				s.say("sealed-cryptex cache MISS (%s): building and sealing OS + App cryptexes", sealedKey[:12])
+			}
+		}
 	}
-	// without a rebuild the repaired files go into the image; the two lists beside them stay RosettaOS's own
-	f := &family{dir: filepath.Join(source, dyldDir)}
-	if f.names, err = cacheFiles(f.dir); err != nil {
-		return err
-	}
-	f.names = slices.DeleteFunc(f.names, func(name string) bool { return !repaired(name) })
 
-	// 3 & 4a. Rebuild the x86_64 cache family and build the App cryptex concurrently on real hosts
-	// (disjoint outputs: workspace/family vs .golden-gate-app.dmg; both read goldenApp read-only).
-	var app any
-	if cache != nil && s.rebuilds == nil {
-		tasks := []work.Task{
-			{
-				ID: "cryptex:rebuild", Outputs: []string{"artifact:cache-family"}, CPU: max(2, runtime.GOMAXPROCS(0)-2), Disk: work.DiskHigh, Weight: 47.0,
-				Run: func(ctx context.Context, _ work.Budget) error {
-					var rerr error
-					f, rerr = s.rebuild(ctx, rep, cache, source, goldenApp, workspace)
-					return rerr
-				},
-			},
-			{
-				ID: "cryptex:build-app", Outputs: []string{"artifact:app-dmg"}, CPU: 2, Disk: work.DiskMed, Weight: 4.0,
-				Run: func(ctx context.Context, _ work.Budget) error {
-					var aerr error
-					app, aerr = s.buildApp(ctx, rep, payload, goldenApp, appWork, mounts)
-					return aerr
-				},
-			},
-		}
-		if err := work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
-			return err
-		}
-	} else {
-		if cache != nil {
-			if f, err = s.rebuild(ctx, rep, cache, source, goldenApp, workspace); err != nil {
+	if !cacheHit {
+		payload := filepath.Join(s.Recipe, "inputs/golden_gate_userspace")
+		var golden [3]string
+		for i, name := range []string{"os", "rosetta", "app"} {
+			if golden[i], err = s.view(ctx, &v, filepath.Join(payload, name+".dmg"), mounts, "golden-"+name, false); err != nil {
 				return err
 			}
 		}
-		app, err = s.buildApp(ctx, rep, payload, goldenApp, appWork, mounts)
+		goldenOS, rosetta, goldenApp := golden[0], golden[1], golden[2]
+
+		// 2. the repaired x86_64 family and, for the rebuild, the OS programs with their launchers
+		counts = pyjson.New()
+		source := filepath.Join(workspace, "os")
+		if err := s.source(ctx, rep, goldenOS, rosetta, source, cache != nil, counts); err != nil {
+			return err
+		}
+		// without a rebuild the repaired files go into the image; the two lists beside them stay RosettaOS's own
+		f = &family{dir: filepath.Join(source, dyldDir)}
+		if f.names, err = cacheFiles(f.dir); err != nil {
+			return err
+		}
+		f.names = slices.DeleteFunc(f.names, func(name string) bool { return !repaired(name) })
+
+		// 3 & 4a. Rebuild the x86_64 cache family and build the App cryptex concurrently on real hosts
+		// (disjoint outputs: workspace/family vs .golden-gate-app.dmg; both read goldenApp read-only).
+		if cache != nil && s.rebuilds == nil {
+			tasks := []work.Task{
+				{
+					ID: "cryptex:rebuild", Outputs: []string{"artifact:cache-family"}, CPU: max(2, runtime.GOMAXPROCS(0)-2), Disk: work.DiskHigh, Weight: 47.0,
+					Run: func(ctx context.Context, _ work.Budget) error {
+						var rerr error
+						f, rerr = s.rebuild(ctx, rep, cache, source, goldenApp, workspace)
+						return rerr
+					},
+				},
+				{
+					ID: "cryptex:build-app", Outputs: []string{"artifact:app-dmg"}, CPU: 2, Disk: work.DiskMed, Weight: 4.0,
+					Run: func(ctx context.Context, _ work.Budget) error {
+						var aerr error
+						app, aerr = s.buildApp(ctx, rep, payload, goldenApp, appWork, mounts)
+						return aerr
+					},
+				},
+			}
+			if err := work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
+				return err
+			}
+		} else {
+			if cache != nil {
+				if f, err = s.rebuild(ctx, rep, cache, source, goldenApp, workspace); err != nil {
+					return err
+				}
+			}
+			app, err = s.buildApp(ctx, rep, payload, goldenApp, appWork, mounts)
+			if err != nil {
+				return err
+			}
+		}
+		sums, err = s.buildOS(ctx, rep, osWork, goldenOS, rosetta, mounts, f, counts)
 		if err != nil {
 			return err
 		}
-	}
-	sums, err := s.buildOS(ctx, rep, osWork, goldenOS, rosetta, mounts, f, counts)
-	if err != nil {
-		return err
-	}
-	var manifest []byte
-	if cache != nil {
-		// the one check of the sealed image: the family is the release's, file by file, with its installed metadata
-		if manifest, err = s.sealedFamily(ctx, osWork, mounts, cache.text); err != nil {
-			return err
+		if cache != nil {
+			// the one check of the sealed image: the family is the release's, file by file, with its installed metadata
+			if manifest, err = s.sealedFamily(ctx, osWork, mounts, cache.text); err != nil {
+				return err
+			}
+		}
+		if sealedKey != "" {
+			s.saveSealedCache(ctx, sealedKey, osWork, appWork, counts, app, f)
 		}
 	}
 	s.say("Combined cryptex: %s", pyjson.Dumps(counts, -1, false))

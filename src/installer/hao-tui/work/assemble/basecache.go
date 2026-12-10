@@ -435,3 +435,66 @@ func pruneBaseCache(cacheDir, keepName string, keep int) {
 		_ = os.RemoveAll(filepath.Join(cacheDir, d.name))
 	}
 }
+
+// cryptexKitInputsDigest hashes every verified kit-files.jsonl entry belonging to the cryptex inputs
+// (golden-gate-userspace, golden-gate-shared-cache-install, and DriverKit donor) so the sealed cryptex
+// cache key cryptographically covers all DMGs, stubs, locators, and builder assets in ~2 ms.
+func (a *assembler) cryptexKitInputsDigest(recipePath, cachePath, driverKitPath string) (string, error) {
+	c := a.config
+	if c.kitDir == "" || recipePath == "" || cachePath == "" || driverKitPath == "" {
+		return "", nil
+	}
+	listPath := filepath.Join(c.kitDir, files.ListName)
+	f, err := os.Open(listPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	localDir := ""
+	if c.Work != "" {
+		localDir = filepath.Dir(filepath.Clean(c.Work))
+	}
+	rawPaths := []string{recipePath, cachePath, driverKitPath}
+	prefixes := make([]string, 0, len(rawPaths))
+	for _, p := range rawPaths {
+		rel, ok := kitRelPrefix(p, c.kitDir, localDir)
+		if !ok {
+			return "", nil
+		}
+		prefixes = append(prefixes, rel)
+	}
+	matched := make([]bool, len(prefixes))
+	h := sha256.New()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var ent files.File
+		if err := json.Unmarshal([]byte(line), &ent); err != nil {
+			return "", fmt.Errorf("parse %s: %w", files.ListName, err)
+		}
+		hit := false
+		for i, pref := range prefixes {
+			if ent.Path == pref || strings.HasPrefix(ent.Path, pref+"/") {
+				matched[i] = true
+				hit = true
+			}
+		}
+		if hit {
+			_, _ = io.WriteString(h, line)
+			_, _ = io.WriteString(h, "\n")
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return "", err
+	}
+	for _, ok := range matched {
+		if !ok {
+			return "", nil
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}

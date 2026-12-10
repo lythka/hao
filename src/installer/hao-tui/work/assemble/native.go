@@ -289,6 +289,12 @@ func (a *assembler) cryptexStep(ctx context.Context, it item) (*cryptex.Step, er
 			step.Cache = hookPath(h)
 		}
 	}
+	if a.build != nil && a.build.BaseCacheDir != "" && a.target != nil && a.target.Kind() == "image" && step.Cache != "" {
+		if dig, derr := a.cryptexKitInputsDigest(step.Recipe, step.Cache, step.DriverKit); derr == nil && dig != "" {
+			step.SealedCacheDir = filepath.Join(a.build.BaseCacheDir, "cryptex-v1")
+			step.KitInputsDigest = dig
+		}
+	}
 	return step, nil
 }
 
