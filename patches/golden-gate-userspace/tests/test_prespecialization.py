@@ -67,7 +67,7 @@ class Data(unittest.TestCase):
         self.assertNotIn('/usr/lib/dyld', DATA['overridden'])
 
     def test_the_declared_cache_edits_are_the_data(self):
-        edits = Path(__file__).resolve().parents[1]/'edits'
+        edits = Path(__file__).resolve().parents[1]/'changes'
         for name, spec_name in ((MAIN, 'cache-main.json'), (SIX, 'cache-06.json')):
             spec = json.loads((edits/spec_name).read_text())
             entry = DATA['files'][name]

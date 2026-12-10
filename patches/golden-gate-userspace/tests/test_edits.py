@@ -67,8 +67,11 @@ sys.modules['macho'] = RECIPE_MACHO
 display = runpy.run_path(str(TOP/'patches/golden-gate-windowserver-filter/src/install_dss.py'))
 PATCH_JSON = json.loads((PATCH/'patch.json').read_text())
 FILES = {f['path']: f for f in PATCH_JSON['files']}
-SPECS = {n.name: S.load(n) for n in sorted((PATCH/'edits').glob('*.json'))}
-BY_PATH = {s['path']: (n, s) for n, s in SPECS.items()}
+SPECS = {n.name: S.load(n) for n in sorted((PATCH/'changes').glob('*.json'))}
+BY_PATH = {}
+for _n, _s in SPECS.items():
+    if _s['path'] not in BY_PATH or not _n.endswith('.build.json'):
+        BY_PATH[_s['path']] = (_n, _s)
 CACHE = 'System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/'
 CRYPTEX = 'System/Volumes/Preboot/Cryptexes/'
 EXTERNAL = {'cryptex.build', 'hao.embed-stub'}
@@ -99,12 +102,16 @@ def at_path(value):
 
 class Declaration(unittest.TestCase):
     def test_specs_follow_the_format_and_are_all_listed(self):
-        self.assertEqual(len(SPECS), len(BY_PATH))
+        declared = {}
+        for f in PATCH_JSON['files']:
+            if 'changes' in f:
+                rels = f['changes'] if isinstance(f['changes'], list) else [f['changes']]
+                for rel in rels:
+                    declared[rel[8:]] = f['path']
+        self.assertEqual(set(declared), set(SPECS))
         for name, spec in SPECS.items():
             self.assertEqual(S.validate(spec), [], name)
-            self.assertTrue(any(f['path'] == spec['path'] and f.get('edits') == 'edits/' + name for f in PATCH_JSON['files']),
-                        name)
-        self.assertEqual({f['edits'][6:] for f in PATCH_JSON['files'] if 'edits' in f}, set(SPECS))
+            self.assertEqual(declared[name], spec['path'], name)
 
     def test_origin_entries_are_whole_files_from_this_patchs_rows(self):
         for path, entry in FILES.items():
@@ -218,10 +225,12 @@ class Declaration(unittest.TestCase):
                 continue
             names.add(path[len(CACHE):])
             ids = [e['id'] for e in spec['edits']]
-            self.assertEqual(ids[-1], 'resign-4k-pages')
-            self.assertEqual(ids[:-1], sorted(ids[:-1], key=planners.index), name)
+            build_name = name[:-5] + '.build.json'
+            self.assertIn(build_name, SPECS, name)
+            self.assertEqual([e['id'] for e in SPECS[build_name]['edits']], ['resign-4k-pages'], build_name)
+            self.assertEqual(ids, sorted(ids, key=planners.index), name)
             claimed = []
-            for e in spec['edits'][:-1]:
+            for e in spec['edits']:
                 self.assertEqual(len(e['resolved']), 1)
                 for sites in e['resolved'].values():
                     claimed += [(s['at'], s['at'] + len(S.hexbytes(s['before']))) for s in sites]
@@ -249,7 +258,11 @@ class Declaration(unittest.TestCase):
                 continue
             args = edit['args']
             self.assertTrue(name.startswith('embed-'), name)
-            self.assertEqual(spec['expect'], {args['source_sha256']: args['result_sha256']})
+            if 'expect' in spec:
+                self.assertEqual(spec['expect'], {args['source_sha256']: args['result_sha256']})
+            elif 'late' in spec:
+                self.assertEqual((spec['late']['args']['source_sha256'], spec['late']['args']['result_sha256']),
+                                 (args['source_sha256'], args['result_sha256']))
             self.assertEqual(args['row'], 'hao_runtime')
             self.assertNotIn(args['stub'], seen)
             seen.add(args['stub'])
@@ -302,7 +315,7 @@ class RealCaches(unittest.TestCase):
         for fname, spec in specs.items():
             key = sha_file(self.cache/fname)
             declared = {}
-            for e in spec['edits'][:-1]:
+            for e in spec['edits']:
                 self.assertEqual(list(e['resolved']), [key], '%s: the sites are for another input' % fname)
                 declared[e['id']] = [(s['at'], s['before'], s['after'], s['reason']) for s in e['resolved'][key]]
             self.assertEqual(declared, {k: [tuple(c) for c in v] for k, v in self.planned[fname].items()}, fname)
@@ -315,8 +328,8 @@ class RealCaches(unittest.TestCase):
             out, record = engine.apply(without_external(spec), data, repo=str(TOP))
             self.assertEqual(len(out), len(data))
             self.assertEqual(sum(e['found'] for e in record['edits']),
-                             sum(len(e['resolved'][sha(data)]) for e in spec['edits'][:-1]), name)
-            for e in spec['edits'][:-1]:
+                             sum(len(e['resolved'][sha(data)]) for e in spec['edits']), name)
+            for e in spec['edits']:
                 for s in e['resolved'][sha(data)]:
                     self.assertEqual(out[s['at']:s['at'] + len(S.hexbytes(s['after']))], S.hexbytes(s['after']))
 

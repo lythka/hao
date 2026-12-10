@@ -22,7 +22,7 @@ sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/driver.json')
+SPEC = S.load(PATCH / 'changes/driver.json')
 LIB = '/usr/lib/libhd4000-planes.dylib'
 EARLIER = ['/usr/lib/libmetalold-selectors.dylib', '/usr/lib/libmetal-framebuffer.dylib',
            '/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib']
@@ -44,7 +44,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual((edit['op'], edit['args']['path'], edit['args']['weak']), ('macho.add-dylib', LIB, True))
         self.assertEqual(SPEC['sign'], {'mode': 'adhoc', 'identifier': 'AppleIntelHD4000GraphicsMTLDriver'})
         files = {f['path']: f for f in json.loads((PATCH / 'patch.json').read_text())['files']}
-        self.assertEqual(files[SPEC['path']]['edits'], 'edits/driver.json')
+        self.assertEqual(files[SPEC['path']]['changes'], 'changes/driver.json')
         self.assertEqual(files[LIB[1:]]['origin']['row'], 'hd4000_planes')
 
     @unittest.skipUnless(os.environ.get('HD4000_PLANES_DRIVER_INPUT'), 'set HD4000_PLANES_DRIVER_INPUT to the driver after metal-argbuf')

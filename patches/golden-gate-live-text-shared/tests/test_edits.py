@@ -30,7 +30,7 @@ import spec as S   # noqa: E402
 import fixture   # noqa: E402
 import macho_edit   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/libhelloblur.json')
+SPEC = S.load(PATCH / 'changes/libhelloblur.json')
 UMBRELLA = '/usr/lib/hao-live-text/LiveText.dylib'
 FILES = json.loads((PATCH / 'patch.json').read_text())['files']
 
@@ -45,7 +45,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual(S.validate(SPEC), [])
         self.assertEqual(SPEC['path'], 'usr/lib/libhelloblur.dylib')
         entry = next(f for f in FILES if f['path'] == SPEC['path'])
-        self.assertEqual(entry['edits'], 'edits/libhelloblur.json')
+        self.assertEqual(entry['changes'], 'changes/libhelloblur.json')
         self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         for f in FILES:
             if 'origin' in f:

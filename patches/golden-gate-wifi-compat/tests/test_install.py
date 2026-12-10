@@ -43,7 +43,7 @@ sys.path.remove(str(TOP/'patches/golden-gate-userspace/src'))
 
 PATCH_JSON = json.loads((PATCH/'patch.json').read_text())
 FILES = {f['path']: f for f in PATCH_JSON['files']}
-SPECS = {n.name: S.load(n) for n in sorted((PATCH/'edits').glob('*.json'))}
+SPECS = {n.name: S.load(n) for n in sorted((PATCH/'changes').glob('*.json'))}
 BY_PATH = {s['path']: (n, s) for n, s in SPECS.items()}
 WRAPPERS = (('System/Library/PrivateFrameworks/IO80211.framework/Versions/A/', 'IO80211', 'io80211_compat',
              'WIFI_COMPAT_OCLP_IO80211'),
@@ -64,7 +64,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual(len(SPECS), len(BY_PATH))
         for name, spec in SPECS.items():
             self.assertEqual(S.validate(spec), [], name)
-        self.assertEqual({f['edits'][6:] for f in PATCH_JSON['files'] if 'edits' in f}, set(SPECS))
+        self.assertEqual({f['changes'][8:] for f in PATCH_JSON['files'] if 'changes' in f}, set(SPECS))
         self.assertEqual(sorted(PATCH_JSON['inputs']), sorted(row for _, _, row, _ in WRAPPERS))
 
     def test_declared_paths_rows_and_flags(self):
@@ -126,7 +126,8 @@ class RealRenames(unittest.TestCase):
                 mine.write_bytes(out)
                 subprocess.run(S.codesign_args(spec['sign'], identifier) + [str(mine)], check=True, capture_output=True)
                 self.assertEqual(mine.read_bytes(), reference.read_bytes(), leaf)
-                self.assertEqual(sha(mine.read_bytes()), spec['expect'][sha(source.read_bytes())])
+                exp = spec.get('expect') or {k: v['sha256'] for k, v in spec.get('results', {}).items()}
+                self.assertEqual(sha(mine.read_bytes()), exp[sha(source.read_bytes())])
 
 
 if __name__ == '__main__':

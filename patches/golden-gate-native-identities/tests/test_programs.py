@@ -12,8 +12,9 @@ import native_identities as ni
 
 
 def specs():
-    for spec in sorted((TOP/'patches').glob('*/edits/*.json')):
-        yield spec.parts[-3], json.loads(spec.read_text())
+    for pat in ('*/changes/*.json', '*/edits/*.json'):
+        for spec in sorted((TOP/'patches').glob(pat)):
+            yield spec.parts[-3], json.loads(spec.read_text())
 
 
 def current_programs():

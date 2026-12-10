@@ -22,7 +22,7 @@ import engine   # noqa: E402
 import spec as S   # noqa: E402
 import fixture   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/metal.json')
+SPEC = S.load(PATCH / 'changes/metal.json')
 
 
 def reference(data, flips=(0xb856, 0xb881)):
@@ -47,7 +47,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual(SPEC['path'], 'System/Library/Frameworks/Metal.framework/Versions/A/Metal')
         files = json.loads((PATCH / 'patch.json').read_text())['files']
         entry = next(f for f in files if f['path'] == SPEC['path'])
-        self.assertEqual(entry['edits'], 'edits/metal.json')
+        self.assertEqual(entry['changes'], 'changes/metal.json')
         self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
 
     def test_same_bytes_as_the_reference_on_a_synthetic_wrapper(self):

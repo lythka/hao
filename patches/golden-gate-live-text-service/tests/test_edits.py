@@ -23,7 +23,7 @@ sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/config.json')
+SPEC = S.load(PATCH / 'changes/config.json')
 _s = importlib.util.spec_from_file_location('live_text_service_config', PATCH / 'src/config.py')
 config = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(config)
@@ -48,7 +48,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual(S.validate(SPEC), [])
         self.assertEqual(SPEC['path'], 'EFI/OC/config.plist')
         files = json.loads((PATCH / 'patch.json').read_text())['files']
-        self.assertIn({'path': SPEC['path'], 'edits': 'edits/config.json'}, files)
+        self.assertIn({'path': SPEC['path'], 'changes': 'changes/config.json'}, files)
 
     def test_same_bytes_as_config_py_on_a_synthetic_oclp_config(self):
         data = oclp_config()

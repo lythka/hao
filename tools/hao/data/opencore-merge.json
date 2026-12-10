@@ -25,7 +25,7 @@
  "kernel_quirks": {"DisableLinkeditJettison": {"value": true, "reason": "the kernel keeps __LINKEDIT so Lilu and its plug-ins can resolve symbols"}},
  "security": {"SecureBootModel": {"value": "Disabled", "reason": "Apple Secure Boot off: required for the modified kernel collection and System"}},
  "csr_active_config": {"value": "03080000", "reason": "SIP 0x803 (untrusted kexts, unrestricted filesystem, unauthenticated root): the image installs modified System files and third-party kexts. A value that already allows these bits is kept"},
- "boot_args_from": "patches/hao-opencore/edits/config.json",
+ "boot_args_from": "patches/hao-opencore/changes/config.json",
  "boot_args_avx2": {"arg": "-crypt_force_avx", "reason": "CryptexFixup does nothing on a CPU with AVX2 (Haswell and newer, AMD Ryzen) unless it is set"},
  "nvram_delete": ["boot-args", "csr-active-config"]
 }

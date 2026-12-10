@@ -21,8 +21,8 @@ import engine   # noqa: E402
 import spec as S   # noqa: E402
 
 FILES = {f['path']: f for f in json.loads((PATCH / 'patch.json').read_text())['files']}
-SPECS = {p: S.load(PATCH / f['edits']) for p, f in FILES.items()}
-USERSPACE_CACHE_SPEC = S.load(TOP / 'patches/golden-gate-userspace/edits/launchd-job-cache.json')
+SPECS = {p: S.load(PATCH / f['changes']) for p, f in FILES.items()}
+USERSPACE_CACHE_SPEC = S.load(TOP / 'patches/golden-gate-userspace/changes/launchd-job-cache.json')
 CACHE = 'System/Library/xpc/launchd.plist'
 KM = 'System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist'
 MB = 'System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist'

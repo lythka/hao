@@ -43,7 +43,7 @@ OLD = b'System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Li
 sys.path.insert(0, str(TOP/'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
-LLVM_SPEC = S.load(PATCH/'edits/libllvm-31001.json')
+LLVM_SPEC = S.load(PATCH/'changes/libllvm-31001.json')
 PATCH_JSON = json.loads((PATCH/'patch.json').read_text())
 FILES = {f['path']: f for f in PATCH_JSON['files']}
 
@@ -55,7 +55,7 @@ def sha(data):
 class Declaration(unittest.TestCase):
     def test_files_are_the_rows_two_and_the_edited_libllvm(self):
         self.assertEqual(set(FILES), {SERVICE, LIBRARY, LLVM_SPEC['path']})
-        self.assertEqual(FILES[LLVM_SPEC['path']], {'path': LLVM_SPEC['path'], 'edits': 'edits/libllvm-31001.json',
+        self.assertEqual(FILES[LLVM_SPEC['path']], {'path': LLVM_SPEC['path'], 'changes': 'changes/libllvm-31001.json',
                                                      'install': {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']}})
 
     def test_every_installed_file_is_a_whole_file_from_the_patch_row(self):
@@ -92,7 +92,8 @@ class LibLLVM(unittest.TestCase):
     @unittest.skipUnless(os.environ.get('METAL_COMPILER_COMPAT_LIBLLVM'), 'set METAL_COMPILER_COMPAT_LIBLLVM')
     def test_real_and_signed_as_expected(self):
         data = Path(os.environ['METAL_COMPILER_COMPAT_LIBLLVM']).read_bytes()
-        self.assertIn(sha(data), LLVM_SPEC['expect'])
+        exp = LLVM_SPEC.get('expect') or {k: v['sha256'] for k, v in LLVM_SPEC.get('results', {}).items()}
+        self.assertIn(sha(data), exp)
         out, _ = engine.apply(LLVM_SPEC, data, repo=str(TOP))
         self.assertIn(b'\0/' + OLD + b'\0', out)
         if shutil.which('codesign'):
@@ -101,7 +102,7 @@ class LibLLVM(unittest.TestCase):
                 f.write_bytes(out)
                 subprocess.run(['codesign', '-f', '-s', '-', '-i', LLVM_SPEC['sign']['identifier'], f], check=True,
                                capture_output=True)
-                self.assertEqual(sha(f.read_bytes()), LLVM_SPEC['expect'][sha(data)])
+                self.assertEqual(sha(f.read_bytes()), exp[sha(data)])
 
 
 @unittest.skipUnless(os.environ.get('METAL_COMPILER_COMPAT_ROW'), 'set METAL_COMPILER_COMPAT_ROW')

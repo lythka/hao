@@ -9,7 +9,7 @@ import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
-SPEC = json.loads((PATCH / 'edits' / 'Utilities.plist.json').read_text())
+SPEC = json.loads((PATCH / 'changes' / 'Utilities.plist.json').read_text())
 S = runpy.run_path(str(TOP / 'src/host-tools/edit-engine/src/spec.py'))
 BUTTONS = [{'TitleKey': 'Restore from Time Machine', 'Path': '/tm'},
            {'Arguments': ['-RunInOSIEnv'], 'BundlePath': '/Install macOS Tahoe.app', 'IsInstallAssistant': True,
@@ -26,7 +26,7 @@ def set_key(data, key, value):
 class Edit(unittest.TestCase):
     def test_spec_is_valid(self):
         self.assertEqual(S['validate'](SPEC), [])
-        self.assertEqual(len(SPEC['expect']), 1)
+        self.assertEqual((SPEC['format'], SPEC['kind']), (2, 'doc'))
 
     def test_only_the_installer_button_changes(self):
         data = {'Buttons': json.loads(json.dumps(BUTTONS)), 'Menu': []}
@@ -48,22 +48,23 @@ class Names(unittest.TestCase):
 
     def test_every_name_says_golden_gate(self):
         P = json.loads((PATCH / 'patch.json').read_text())
-        declared = {f['path']: f['edits'] for f in P['files'] if 'edits' in f}
-        specs = sorted((PATCH / 'edits' / 'InfoPlist.strings').glob('*.json'))
+        declared = {f['path']: f['changes'] for f in P['files'] if 'changes' in f}
+        specs = sorted(p for p in (PATCH / 'changes').glob('*.json')
+                       if p.name not in ('Info.plist.json', 'Utilities.plist.json'))
         self.assertEqual(len(specs), 40)
-        for f in [PATCH / 'edits' / 'Info.plist.json'] + specs:
+        for f in [PATCH / 'changes' / 'Info.plist.json'] + specs:
             spec = json.loads(f.read_text())
             self.assertEqual(S['validate'](spec), [], f.name)
             self.assertEqual(declared[spec['path']], str(f.relative_to(PATCH)))
-            self.assertEqual(len(spec['expect']), 1)
+            self.assertEqual((spec['format'], spec['kind']), (2, 'doc'))
             for e in spec['edits']:
                 self.assertEqual(e['op'], 'plist.set')
                 self.assertIn('Golden Gate', e['args']['value'])
                 self.assertNotIn('Tahoe', e['args']['value'])
-        en = json.loads((PATCH / 'edits' / 'InfoPlist.strings' / 'en.json').read_text())
+        en = json.loads((PATCH / 'changes' / 'en.json').read_text())
         self.assertEqual({e['args']['key'][0]: e['args']['value'] for e in en['edits']}['CFBundleName'],
                          'Install macOS Golden Gate')          # the menu bar's name
-        info = json.loads((PATCH / 'edits' / 'Info.plist.json').read_text())
+        info = json.loads((PATCH / 'changes' / 'Info.plist.json').read_text())
         self.assertEqual(info['edits'][0]['args'], {'key': ['CFBundleDisplayName'], 'value': 'Install macOS Golden Gate'})
 
 

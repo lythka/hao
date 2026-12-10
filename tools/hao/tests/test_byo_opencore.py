@@ -98,7 +98,7 @@ class Merge(unittest.TestCase):
         self.assertIn('-lilubetaall', args)
 
     def test_hao_boot_args_are_hao_opencores(self):
-        spec = json.loads((TOP / 'patches/hao-opencore/edits/config.json').read_text())
+        spec = json.loads((TOP / 'patches/hao-opencore/changes/config.json').read_text())
         value = next(e['args']['value'] for e in spec['edits'] if e['id'] == 'boot-args')
         self.assertEqual(BYO.hao_boot_args()[0], value.split())
 

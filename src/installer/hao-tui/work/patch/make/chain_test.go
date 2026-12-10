@@ -73,8 +73,10 @@ func TestConvert(t *testing.T) {
 	if err != nil || again.Results[proof.Input].Size != int64(len(in)) {
 		t.Fatalf("the written file does not read back: %v", err)
 	}
-	// The files of the repository: every spec converts, and what it becomes is format 2.
-	specs, _ := filepath.Glob("../../../../../../patches/*/edits/*.json")
+	// The files of the repository: every spec reads and converts as format 2.
+	specs, _ := filepath.Glob("../../../../../../patches/*/changes/*.json")
+	legacy, _ := filepath.Glob("../../../../../../patches/*/edits/*.json")
+	specs = append(specs, legacy...)
 	if len(specs) == 0 {
 		t.Skip("the recipes are not beside this module")
 	}
@@ -84,6 +86,10 @@ func TestConvert(t *testing.T) {
 		s, err := ReadSpec(raw)
 		if err != nil {
 			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		if s.Format == 2 {
+			kinds[s.Kind]++
 			continue
 		}
 		files, err := Convert(strings.TrimSuffix(filepath.Base(path), ".json"), s)

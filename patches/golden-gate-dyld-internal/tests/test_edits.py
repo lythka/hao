@@ -13,7 +13,7 @@ sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/dyld.json')
+SPEC = S.load(PATCH / 'changes/dyld.json')
 LP = runpy.run_path(str(TOP / 'tools/hao/src/livepatch.py'))
 NEW = bytes.fromhex('31c00f1f00')   # xor eax,eax; nop dword [rax], over `call _csr_check`
 

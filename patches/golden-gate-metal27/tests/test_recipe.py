@@ -86,8 +86,9 @@ class Artifact(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('GOLDEN_GATE_METAL27_OCLP_METAL'), 'set GOLDEN_GATE_METAL27_OCLP_METAL')
     def test_oclp_wrapper_is_the_base_hello_edits(self):
-        spec = json.loads((TOP / 'patches/golden-gate-hello/edits/metal.json').read_text())
-        self.assertIn(sha(Path(os.environ['GOLDEN_GATE_METAL27_OCLP_METAL']).read_bytes()), spec['expect'])
+        spec = json.loads((TOP / 'patches/golden-gate-hello/changes/metal.json').read_text())
+        self.assertIn(sha(Path(os.environ['GOLDEN_GATE_METAL27_OCLP_METAL']).read_bytes()),
+                      spec.get('results') or spec.get('expect', {}))
 
 
 if __name__ == '__main__':

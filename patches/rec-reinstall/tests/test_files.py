@@ -36,7 +36,7 @@ EXPECTED = [
 class Declaration(unittest.TestCase):
     def test_declaration_has_no_problems(self):
         self.assertEqual(patches.file_problems(str(PATCH), P), [])
-        self.assertTrue(all('origin' in f or 'edits' in f for f in FILES))
+        self.assertTrue(all('origin' in f or 'changes' in f or 'edits' in f for f in FILES))
 
     def test_declaration_gives_the_installed_files(self):
         self.assertEqual(ENTRIES(P), EXPECTED)

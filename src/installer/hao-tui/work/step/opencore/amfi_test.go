@@ -155,13 +155,13 @@ func TestAMFIPatchHasAReason(t *testing.T) {
 		t.Fatalf("%q", why)
 	}
 	// The declaration names the same member and comment.
-	b, err = os.ReadFile("../../../../../../patches/hao-opencore/edits/config.json")
+	b, err = os.ReadFile("../../../../../../patches/hao-opencore/changes/config.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(b, []byte(`"identifier": "`+amfiMember+`"`)) || !bytes.Contains(b, []byte(`"comment": "`+amfiComment+`"`)) ||
 		!bytes.Contains(b, []byte(`"kernel_collection": "`+bootCollection+`"`)) {
-		t.Fatal("edits/config.json declares another patch")
+		t.Fatal("changes/config.json declares another patch")
 	}
 }
 
@@ -332,13 +332,13 @@ func bootArgsOf(t *testing.T, old any) (string, error) {
 // The cases of tests/test_edits.py and tests/test_boot_logging.py that are about boot arguments.
 func TestBootArgs(t *testing.T) {
 	const release = "-lilubetaall amfi_get_out_of_my_way=1 amfi_force_policy=8 auxKCAtBoot=false"
-	b, err := os.ReadFile("../../../../../../patches/hao-opencore/edits/config.json")
+	b, err := os.ReadFile("../../../../../../patches/hao-opencore/changes/config.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const declared = "keepsyms=1 -lilubetaall ipc_control_port_options=0 amfi_get_out_of_my_way=1 amfi_force_policy=8 auxKCAtBoot=false"
 	if !bytes.Contains(b, []byte(`"value": "`+declared+`"`)) {
-		t.Fatal("edits/config.json declares other boot arguments")
+		t.Fatal("changes/config.json declares other boot arguments")
 	}
 	for _, c := range []struct {
 		old  any

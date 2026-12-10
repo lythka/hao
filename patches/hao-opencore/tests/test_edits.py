@@ -32,7 +32,7 @@ sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/config.json')
+SPEC = S.load(PATCH / 'changes/config.json')
 # The edits the engine applies: kc.bind is carried out by src/kc_bind.py on the target, before the script's keys.
 PLIST = dict(SPEC, edits=[e for e in SPEC['edits'] if e['op'] == 'plist.set'])
 FILES = {f['path']: f for f in json.loads((PATCH / 'patch.json').read_text())['files']}
@@ -73,7 +73,7 @@ class Config(unittest.TestCase):
     def test_spec_follows_the_format(self):
         self.assertEqual(S.validate(SPEC), [])
         self.assertEqual(SPEC['path'], 'EFI/OC/config.plist')
-        self.assertEqual(FILES['EFI/OC/config.plist'], {'path': SPEC['path'], 'edits': 'edits/config.json'})
+        self.assertEqual(FILES['EFI/OC/config.plist'], {'path': SPEC['path'], 'changes': 'changes/config.json'})
         self.assertEqual(SPEC['edits'][0]['op'], 'kc.bind')
         self.assertEqual([e['op'] for e in SPEC['edits'][1:4]],
                          ['opencore.kernel-patch', 'opencore.kernel-add', 'opencore.kernel-add'])
@@ -157,7 +157,7 @@ class Config(unittest.TestCase):
         if DEV_ARGS in image['NVRAM']['Add'][APPLE]['boot-args']:
             later.append('dev-diagnostics')
         for name in later:
-            out, _ = engine.apply(S.load(TOP / 'patches' / name / 'edits/config.json'), out, repo=str(TOP))
+            out, _ = engine.apply(S.load(TOP / 'patches' / name / 'changes/config.json'), out, repo=str(TOP))
         declared = plistlib.loads(out)
         # Declared by kc.bind (tests/test_kc_bind.py): the four kernel repairs and IntelCommpage; not declared: HaoExec.
         patches = image['Kernel']['Patch']
@@ -218,8 +218,8 @@ class Kexts(unittest.TestCase):
         entry whose spec is the external op hao.stamp, so the materialiser defers it (after the BootKC) and never
         ships the row's unstamped copy as the final file. The stamp is not re-signed (sign null)."""
         exe = 'EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec'
-        self.assertEqual(FILES[exe], {'path': exe, 'edits': 'edits/haoexec-identity.json'})
-        spec = S.load(PATCH / 'edits/haoexec-identity.json')
+        self.assertEqual(FILES[exe], {'path': exe, 'changes': 'changes/haoexec-identity.json'})
+        spec = S.load(PATCH / 'changes/haoexec-identity.json')
         self.assertEqual(S.validate(spec), [])
         (edit,) = spec['edits']
         self.assertEqual(edit['op'], 'hao.stamp')

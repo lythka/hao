@@ -21,7 +21,7 @@ import engine   # noqa: E402
 import spec as S   # noqa: E402
 import fixture   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/driver.json')
+SPEC = S.load(PATCH / 'changes/driver.json')
 DYLIB = '/usr/lib/libmetal-framebuffer.dylib'
 DRIVER = 'System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver'
 
@@ -42,7 +42,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual(SPEC['path'], DRIVER)
         files = json.loads((PATCH / 'patch.json').read_text())['files']
         entry = next(f for f in files if f['path'] == DRIVER)
-        self.assertEqual(entry['edits'], 'edits/driver.json')
+        self.assertEqual(entry['changes'], 'changes/driver.json')
         self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         op = SPEC['edits'][0]['args']
         self.assertEqual((op['path'], op['weak'], op['timestamp'], op.get('current_version', 0), op.get('compat_version', 0)),

@@ -20,7 +20,7 @@ import engine   # noqa: E402
 import spec as S   # noqa: E402
 
 P = json.loads((PATCH / 'patch.json').read_text())
-SPEC = S.load(PATCH / 'edits/python3.12.json')
+SPEC = S.load(PATCH / 'changes/python3.12.json')
 WEAK = ('/usr/lib/libedit.3.dylib', '/usr/lib/libncurses.5.4.dylib', '/usr/lib/libpanel.5.4.dylib')
 LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB = 0xc, 0x80000018
 
@@ -55,8 +55,8 @@ class Declaration(unittest.TestCase):
         self.assertEqual((fl['path'], fl['origin']['row'], fl['install']['mode']), ('usr/local/hao/bin/fl', 'fl', '0755'))
         self.assertEqual((f['path'], f['origin']['row'], f['source'], f['install']['owner']),
                          ('usr/local/hao/python', 'python_x86_64', '!python', '0:0'))
-        self.assertEqual((exe['path'], exe['edits'], exe['install']),
-                         ('usr/local/hao/python/bin/python3.12', 'edits/python3.12.json', {'mode': '0755', 'owner': '0:0'}))
+        self.assertEqual((exe['path'], exe['changes'], exe['install']),
+                         ('usr/local/hao/python/bin/python3.12', 'changes/python3.12.json', {'mode': '0755', 'owner': '0:0'}))
         self.assertEqual(P['inputs'], ['python_x86_64', 'fl'])
 
     def test_spec(self):

@@ -6,7 +6,7 @@ from pathlib import Path
 
 RECIPE = Path(__file__).resolve().parents[1]
 TOP = RECIPE.parents[1]
-SPEC = RECIPE / 'edits/av1-encoder-info.json'
+SPEC = RECIPE / 'changes/av1-encoder-info.json'
 
 FIXTURE = {'CFBundleIdentifier': 'com.apple.AV1EncoderSW', 'CMClassImplementations': [{
     'CMClassID': 'com.apple.videotoolbox.videoencoder',
@@ -28,7 +28,8 @@ def engine(spec, data):
 class Edit(unittest.TestCase):
     def test_the_spec_lists_arm64_only(self):
         spec = json.loads(SPEC.read_text())
-        spec.pop('expect')
+        spec.pop('expect', None)
+        spec.pop('results', None)
         for fmt in (plistlib.FMT_XML, plistlib.FMT_BINARY):
             data = plistlib.dumps(FIXTURE, fmt=fmt, sort_keys=False)
             out = engine(spec, data)
@@ -40,7 +41,7 @@ class Edit(unittest.TestCase):
     def test_the_26B131_file(self):
         data = Path(os.environ['AV1_INFO_PLIST']).read_bytes()
         spec = json.loads(SPEC.read_text())
-        (before, after), = spec['expect'].items()
+        (before, after), = (spec.get('expect') or {k: v['sha256'] for k, v in spec.get('results', {}).items()}).items()
         self.assertEqual(hashlib.sha256(data).hexdigest(), before)
         self.assertEqual(hashlib.sha256(engine(spec, data)).hexdigest(), after)
 

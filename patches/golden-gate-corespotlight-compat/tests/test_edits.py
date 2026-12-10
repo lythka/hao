@@ -28,7 +28,7 @@ NAMES = {'corespotlightd': 'CORESPOTLIGHT_CORESPOTLIGHTD', 'managedcorespotlight
 
 
 def load(name):
-    return S.load(PATCH / 'edits' / (name + '.json'))
+    return S.load(PATCH / 'changes' / (name + '.json'))
 
 
 class Declaration(unittest.TestCase):
@@ -39,7 +39,7 @@ class Declaration(unittest.TestCase):
             self.assertEqual(S.validate(spec), [])
             self.assertEqual(spec['path'], SUPPORT + name)
             entry = next(f for f in files if f['path'] == spec['path'])
-            self.assertEqual(entry['edits'], 'edits/%s.json' % name)
+            self.assertEqual(entry['changes'], 'changes/%s.json' % name)
             self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
             edit, = spec['edits']
             self.assertEqual((edit['op'], edit['args']), ('macho.add-dylib', {
@@ -73,7 +73,7 @@ class Real(unittest.TestCase):
         out, record = engine.apply(spec, data, repo=str(TOP))
         self.assertEqual(out, SCRIPT['add'](data, DYLIB))
         import hashlib
-        if hashlib.sha256(data).hexdigest() in spec['expect']:
+        if hashlib.sha256(data).hexdigest() in spec.get('expect', {}):
             self.assertEqual(record['expected'], 'match')
         ident = subprocess.run(['codesign', '-dv', str(path)], capture_output=True, text=True).stderr
         self.assertIn('Identifier=com.apple.%s\n' % name, ident)        # the identifier the spec keeps

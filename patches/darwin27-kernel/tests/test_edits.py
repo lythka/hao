@@ -24,8 +24,8 @@ import spec as S   # noqa: E402
 
 HOOK = (PATCH / 'src/kc-hook.sh').read_text()
 FILES = {f['path']: f for f in json.loads((PATCH / 'patch.json').read_text())['files']}
-BOOT = S.load(PATCH / 'edits/boot-kc.json')
-SYSTEM = S.load(PATCH / 'edits/system-kc.json')
+BOOT = S.load(PATCH / 'changes/boot-kc.json')
+SYSTEM = S.load(PATCH / 'changes/system-kc.json')
 KC = 'System/Library/KernelCollections/'
 
 
@@ -55,7 +55,7 @@ class Declaration(unittest.TestCase):
         for spec, name in ((BOOT, 'boot-kc'), (SYSTEM, 'system-kc')):
             self.assertEqual(S.validate(spec), [])
             self.assertEqual([e['op'] for e in spec['edits']], ['kc.link'])
-            self.assertIn({'path': spec['path'], 'edits': 'edits/%s.json' % name, 'install':
+            self.assertIn({'path': spec['path'], 'changes': 'changes/%s.json' % name, 'install':
                            {'mode': '0644', 'owner': 'root:wheel'}}, FILES.values())
 
     def test_the_kernel_is_an_origin_row_the_recipe_has(self):

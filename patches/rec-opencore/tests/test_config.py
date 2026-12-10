@@ -17,7 +17,7 @@ import stick   # noqa: E402
 
 NV, REV, IAS = ('7C436110-AB2A-4BBB-A880-FE41995C9F82', '4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102',
                 '4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14')
-EDITS = json.loads((PATCH / 'edits/config.json').read_text())['edits']
+EDITS = json.loads((PATCH / 'changes/config.json').read_text())['edits']
 KERNEL = {'opencore.kernel-add': 'Kernel.Add', 'opencore.kernel-patch': 'Kernel.Patch'}
 
 

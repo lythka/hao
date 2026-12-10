@@ -10,7 +10,7 @@ TOP = PATCH.parents[1]
 sys.path.insert(0, str(TOP/'patches/golden-gate-userspace/src'))
 import model_gates  # noqa: E402
 
-SPEC = json.loads((PATCH/'edits/cache-01.json').read_text())
+SPEC = json.loads((PATCH/'changes/cache-01.json').read_text())
 TARGET = json.loads((TOP/'pipeline/targets/mbp92.json').read_text())
 
 
@@ -21,7 +21,7 @@ class Spec(unittest.TestCase):
         self.assertEqual([e['id'] for e in SPEC['edits']], ['model-gates'])
 
     def test_userspace_no_longer_declares_it(self):
-        userspace = json.loads((TOP/'patches/golden-gate-userspace/edits/cache-01.json').read_text())
+        userspace = json.loads((TOP/'patches/golden-gate-userspace/changes/cache-01.json').read_text())
         self.assertNotIn('model-gates', [e['id'] for e in userspace['edits']])
 
     def test_no_target_step(self):

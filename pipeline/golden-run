@@ -1275,7 +1275,7 @@ def post_change_problems(name, commit, step):
             a,b=old.get('target_step') or {},new.get('target_step') or {}
             if (a.get('script'),a.get('whole'))!=(b.get('script'),b.get('whole')):
                 problems.append('its target step\'s script or "whole" changed (the overlay plan was made from them)')
-        elif overlay and rel.startswith('edits/'):
+        elif overlay and rel.startswith(('edits/', 'changes/')):
             problems.append('%s changed: its overlay files were made from the old spec'%rel)
         elif overlay and rel=='make.sh':
             problems.append('make.sh changed: overlay files built by it were made by the old one')

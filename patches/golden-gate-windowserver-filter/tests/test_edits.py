@@ -21,7 +21,7 @@ import engine   # noqa: E402
 import spec as S   # noqa: E402
 import fixture   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/dss-shim.json')
+SPEC = S.load(PATCH / 'changes/dss-shim.json')
 SCRIPT = runpy.run_path(str(PATCH / 'src/load_shim.py'))
 
 
@@ -37,7 +37,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual(SPEC['path'], 'usr/lib/dss_shim.dylib')
         files = json.loads((PATCH / 'patch.json').read_text())['files']
         entry = next(f for f in files if f['path'] == SPEC['path'])
-        self.assertEqual(entry['edits'], 'edits/dss-shim.json')
+        self.assertEqual(entry['changes'], 'changes/dss-shim.json')
         self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         edit, = SPEC['edits']
         self.assertEqual(edit['args']['path'].encode(), SCRIPT['DYLIB'])
@@ -59,7 +59,7 @@ class Declaration(unittest.TestCase):
         data = path.read_bytes()
         out, record = engine.apply(SPEC, data, repo=str(TOP))
         self.assertEqual(out, script_output(data))
-        if hashlib.sha256(data).hexdigest() in SPEC['expect']:
+        if hashlib.sha256(data).hexdigest() in SPEC.get('expect', {}):
             self.assertEqual(record['expected'], 'match')
         ident = subprocess.run(['codesign', '-dv', str(path)], capture_output=True, text=True).stderr
         self.assertIn('identifier', SPEC['sign']['preserve'])          # kept from the shim

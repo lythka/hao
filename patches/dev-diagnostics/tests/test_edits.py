@@ -14,8 +14,8 @@ sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 
-SPEC = S.load(PATCH / 'edits/config.json')
-OPENCORE = S.load(TOP / 'patches/hao-opencore/edits/config.json')
+SPEC = S.load(PATCH / 'changes/config.json')
+OPENCORE = S.load(TOP / 'patches/hao-opencore/changes/config.json')
 APPLE = '7C436110-AB2A-4BBB-A880-FE41995C9F82'
 DEV_ARGS = ['hao_nx_stats=1', 'hao_bridge_stats=1', 'hao_diag_time=1']   # dev images only
 
@@ -52,7 +52,7 @@ class Edits(unittest.TestCase):
         self.assertEqual(S.validate(SPEC), [])
         self.assertEqual({e['op'] for e in SPEC['edits']}, {'plist.set'})
         files = json.loads((PATCH / 'patch.json').read_text())['files']
-        self.assertEqual(files, [{'path': SPEC['path'], 'edits': 'edits/config.json'}])
+        self.assertEqual(files, [{'path': SPEC['path'], 'changes': 'changes/config.json'}])
 
     def test_script_and_spec_agree(self):
         data = end_user_config()

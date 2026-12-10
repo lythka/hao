@@ -18,7 +18,7 @@ PJ = json.loads((PATCH / 'patch.json').read_text())
 
 
 APPLE = '7C436110-AB2A-4BBB-A880-FE41995C9F82'
-SPEC = json.loads((PATCH / 'edits/config.json').read_text())
+SPEC = json.loads((PATCH / 'changes/config.json').read_text())
 OPENCORE_ARGS = 'keepsyms=1 -lilubetaall ipc_control_port_options=0 amfi_get_out_of_my_way=1 amfi_force_policy=8 auxKCAtBoot=false'
 
 
@@ -29,7 +29,7 @@ def opencore_config():
 
 class Recipe(unittest.TestCase):
     def test_declared_boot_args_are_hao_opencores(self):
-        opencore = json.loads((PATCH.parent / 'hao-opencore/edits/config.json').read_text())
+        opencore = json.loads((PATCH.parent / 'hao-opencore/changes/config.json').read_text())
         declared = [e['args']['value'] for e in opencore['edits'] if e.get('args', {}).get('key', [None])[-1:] == ['boot-args']]
         self.assertEqual(declared, [OPENCORE_ARGS])
         self.assertEqual(SPEC['edits'][0]['args']['value'], OPENCORE_ARGS)   # r5: no hao_crash=1
@@ -67,7 +67,7 @@ class Recipe(unittest.TestCase):
                 'usr/local/libexec/hao-capture/hao-capture': ('row:hao_capture_job', '0755'),
                 'usr/local/libexec/hao-capture/inventory.sh': ('row:hao_capture_inventory', '0755'),
                 'Library/LaunchDaemons/local.hao.capture.plist': ('row:hao_capture_plist', '0644')}
-        declared = {f['path']: f for f in PJ['files'] if 'edits' not in f}
+        declared = {f['path']: f for f in PJ['files'] if 'changes' not in f and 'edits' not in f}
         self.assertEqual(set(declared), set(want))
         for path, (source, mode) in want.items():
             o = declared[path]['origin']
@@ -81,7 +81,7 @@ class Recipe(unittest.TestCase):
                 self.assertEqual(o['file'], source, path)
                 self.assertTrue((PATCH / source).is_file(), source)
         self.assertEqual({o['origin']['row'] for o in declared.values() if 'row' in o['origin']}, set(PJ['inputs']))
-        self.assertEqual([f['edits'] for f in PJ['files'] if 'edits' in f], ['edits/config.json'])
+        self.assertEqual([f['changes'] for f in PJ['files'] if 'changes' in f], ['changes/config.json'])
 
 if __name__ == '__main__':
     unittest.main()
