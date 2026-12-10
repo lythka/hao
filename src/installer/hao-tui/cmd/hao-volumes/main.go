@@ -29,7 +29,7 @@ func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
 	usage := func() int {
-		fmt.Fprintln(os.Stderr, "usage: hao-volumes list DIR | hao-volumes compare [-times] [-skip PATH]... [-skip-xattr NAME]... A B")
+		fmt.Fprintln(os.Stderr, "usage: hao-volumes list DIR | hao-volumes compare [-times] [-skip PATH]... [-skip-xattr NAME]... A B | hao-volumes pristine -payload DIR -volgroup BIN -out IMG -work DIR [-name NAME] [-size BYTES]")
 		return 2
 	}
 	if len(args) < 1 {
@@ -78,6 +78,25 @@ func run(args []string) int {
 		if len(differences) > 0 {
 			return 1
 		}
+		return 0
+	case "pristine":
+		var cfg assemble.PristineConfig
+		flags := flag.NewFlagSet("pristine", flag.ContinueOnError)
+		flags.StringVar(&cfg.Payload, "payload", "", "folder holding macOS 27 filesystem.dmg")
+		flags.StringVar(&cfg.VolGroup, "volgroup", "", "path to volgroup helper")
+		flags.StringVar(&cfg.Image, "out", "", "destination raw .img path")
+		flags.StringVar(&cfg.Work, "work", "", "new work directory for mount points and logs")
+		flags.StringVar(&cfg.Name, "name", "macOS", "APFS System volume name")
+		flags.Int64Var(&cfg.Size, "size", 80<<30, "raw image size in bytes")
+		if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
+			return usage()
+		}
+		cfg.Say = func(s string) { fmt.Fprintln(os.Stderr, s) }
+		if err := assemble.AssemblePristine(ctx, cfg); err != nil {
+			fmt.Fprintln(os.Stderr, "hao-volumes pristine:", err)
+			return 1
+		}
+		fmt.Fprintln(os.Stderr, "pristine image complete:", cfg.Image)
 		return 0
 	}
 	return usage()

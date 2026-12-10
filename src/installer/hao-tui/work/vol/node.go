@@ -15,9 +15,10 @@ import (
 // The flags that are no content: compression is how the bytes are stored, and a firmlink is made by APFS itself.
 const (
 	UFCompressed = 0x20
+	SFRestricted = 0x00080000
 	SFFirmlink   = 0x00800000
 	// what stops a file from being replaced: system and user immutable, and restricted
-	FlagsLocked = 0x00020000 | 0x00000002 | 0x00080000
+	FlagsLocked = 0x00020000 | 0x00000002 | SFRestricted
 )
 
 // Node is one name in a volume: the folder that holds it, opened, and its last name.

@@ -225,9 +225,108 @@ var splitDataTemplateDirs = map[string]bool{
 	"Library":        true,
 }
 
-// copyDataTemplate copies System/Library/Templates/Data into Data in parallel across 4 workers,
-// restoring expanded folder metadata in post-order. Falls back to a single ditto if the template
-// directory is absent (synthetic mock-runner tests).
+// symlinkPattern is one entry from System/Library/Templates/Data.symlink-patterns.
+type symlinkPattern struct {
+	parts     []string // slash-split pattern segments (for dirGlob / fileGlob)
+	prefix    string   // directory prefix (for treeFiles: "<prefix>/**")
+	dirGlob   bool     // trailing "/": match directory and emit symlink with trailing "/"
+	treeFiles bool     // trailing "/**": match every regular file strictly below prefix
+}
+
+func parseSymlinkPatterns(data []byte) []symlinkPattern {
+	var out []symlinkPattern
+	for raw := range strings.SplitSeq(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		switch {
+		case strings.HasSuffix(line, "/**"):
+			out = append(out, symlinkPattern{prefix: strings.TrimSuffix(line, "/**"), treeFiles: true})
+		case strings.HasSuffix(line, "/"):
+			trimmed := strings.TrimSuffix(line, "/")
+			out = append(out, symlinkPattern{parts: strings.Split(trimmed, "/"), dirGlob: true})
+		default:
+			out = append(out, symlinkPattern{parts: strings.Split(line, "/")})
+		}
+	}
+	return out
+}
+
+func matchSegGlob(rel string, pat []string) bool {
+	parts := strings.Split(rel, "/")
+	if len(parts) != len(pat) {
+		return false
+	}
+	for i := range parts {
+		ok, err := path.Match(pat[i], parts[i])
+		if err != nil || !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// matchSymlinkPattern reports whether REL (with ISDIR) matches one of Apple's Data.symlink-patterns,
+// returning (matched, trailingSlash).
+func matchSymlinkPattern(patterns []symlinkPattern, rel string, isDir bool) (bool, bool) {
+	if rel == "" {
+		return false, false
+	}
+	for _, p := range patterns {
+		switch {
+		case p.treeFiles:
+			if !isDir && strings.HasPrefix(rel, p.prefix+"/") {
+				return true, false
+			}
+		case p.dirGlob:
+			if isDir && matchSegGlob(rel, p.parts) {
+				return true, true
+			}
+		default:
+			if !isDir && matchSegGlob(rel, p.parts) {
+				return true, false
+			}
+		}
+	}
+	return false, false
+}
+
+// isSymlinkPatternAncestor reports whether directory REL could contain any match of PATTERNS
+// and therefore must be traversed rather than handed whole to ditto.
+func isSymlinkPatternAncestor(patterns []symlinkPattern, rel string) bool {
+	if rel == "" {
+		return len(patterns) > 0
+	}
+	parts := strings.Split(rel, "/")
+	for _, p := range patterns {
+		if p.treeFiles {
+			if rel == p.prefix || strings.HasPrefix(p.prefix, rel+"/") || strings.HasPrefix(rel, p.prefix+"/") {
+				return true
+			}
+			continue
+		}
+		if len(parts) < len(p.parts) {
+			matched := true
+			for i := range parts {
+				if ok, err := path.Match(p.parts[i], parts[i]); err != nil || !ok {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// copyDataTemplate instantiates System/Library/Templates/Data into Data in parallel across 4 workers:
+// honoring Apple's System/Library/Templates/Data.symlink-patterns (emitting relative symlinks into
+// System/Library/Templates/Data instead of duplicating ~500 MB of read-only assets), restoring BSD
+// flags and com.apple.rootless xattrs that ditto drops, and restoring expanded folder metadata in
+// post-order. Falls back to a single ditto if the template directory is absent (synthetic tests).
 func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string, dst *os.Root) error {
 	src, err := os.OpenRoot(srcTop)
 	if err != nil {
@@ -237,6 +336,10 @@ func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string,
 		return err
 	}
 	defer src.Close()
+	var patterns []symlinkPattern
+	if raw, perr := os.ReadFile(filepath.Join(filepath.Dir(srcTop), "Data.symlink-patterns")); perr == nil {
+		patterns = parseSymlinkPatterns(raw)
+	}
 	type copyItem struct {
 		rel     string
 		isDir   bool
@@ -257,8 +360,22 @@ func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string,
 		if err != nil {
 			return err
 		}
+		isLink := info.Mode()&fs.ModeSymlink != 0
+		if !isLink {
+			if matched, trail := matchSymlinkPattern(patterns, rel, info.IsDir()); matched {
+				depth := strings.Count(rel, "/")
+				target := strings.Repeat("../", depth) + "System/Library/Templates/Data/" + rel
+				if trail {
+					target += "/"
+				}
+				if err := dst.Symlink(target, name); err != nil {
+					return err
+				}
+				return copyLinkMeta(src, dst, dstTop, rel)
+			}
+		}
 		switch {
-		case info.Mode()&fs.ModeSymlink != 0:
+		case isLink:
 			target, err := src.Readlink(name)
 			if err != nil {
 				return err
@@ -266,8 +383,8 @@ func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string,
 			if err := dst.Symlink(target, name); err != nil {
 				return err
 			}
-			return a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false)
-		case info.IsDir() && splitDataTemplateDirs[rel]:
+			return copyLinkMeta(src, dst, dstTop, rel)
+		case info.IsDir() && (splitDataTemplateDirs[rel] || isSymlinkPatternAncestor(patterns, rel)):
 			if rel != "" {
 				if err := dst.MkdirAll(name, 0o755); err != nil {
 					return err
@@ -314,7 +431,11 @@ func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string,
 	g.SetLimit(min(runtime.GOMAXPROCS(0), 4))
 	for _, it := range items {
 		g.Go(func() error {
-			return a.cmd.run(gctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, it.rel), filepath.Join(dstTop, it.rel))
+			if err := a.cmd.run(gctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, it.rel), filepath.Join(dstTop, it.rel)); err != nil {
+				return err
+			}
+			_, err := restoreSetID(gctx, src, dst, it.rel)
+			return err
 		})
 	}
 	if err := g.Wait(); err != nil {

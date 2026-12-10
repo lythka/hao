@@ -742,6 +742,9 @@ func (a *assembler) copyAltlink(ctx context.Context, src, dst *os.Root) error {
 	case string(current) != string(value):
 		return errors.New("existing OS altlink differs")
 	}
+	if err := copyLinkMeta(src, dst, dst.Name(), altPath); err != nil {
+		return err
+	}
 	now, err := altlink(dst)
 	if err != nil {
 		return err

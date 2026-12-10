@@ -137,66 +137,176 @@ type setID struct {
 
 const setIDBits = unix.S_ISUID | unix.S_ISGID
 
-// setIDFiles are the set-ID files and folders at or below REL of ROOT, as lstat reads them; a link is never one.
-func setIDFiles(ctx context.Context, root *os.Root, rel string) ([]setID, error) {
-	var found []setID
-	add := func(name string, info fs.FileInfo) {
-		st := info.Sys().(*syscall.Stat_t)
-		if st.Mode&setIDBits != 0 && info.Mode()&fs.ModeSymlink == 0 {
-			found = append(found, setID{name, uint32(st.Mode) & 0o7777, st.Uid, st.Gid})
-		}
-	}
-	top, err := root.Lstat(rel)
+const rootlessXattr = "com.apple.rootless"
+
+// copyLinkMeta copies owner, mode, com.apple.rootless xattr, times, and non-compression BSD flags
+// from REL of SRC to the newly created symlink REL of DST, purely in-process (no subprocesses).
+func copyLinkMeta(src, dst *os.Root, dstTop, rel string) error {
+	from, err := vol.At(src, rel)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !top.IsDir() {
-		add(rel, top)
-		return found, nil
+	defer from.Close()
+	to, err := vol.At(dst, rel)
+	if err != nil {
+		return err
 	}
-	err = fs.WalkDir(root.FS(), rel, func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	defer to.Close()
+	st, err := from.Lstat()
+	if err != nil {
+		return err
+	}
+	if err := to.Chown(int(st.Uid), int(st.Gid)); err != nil {
+		return fmt.Errorf("/%s: its owner could not be set: %w", rel, err)
+	}
+	if err := to.Chmod(uint32(st.Mode)); err != nil {
+		return fmt.Errorf("/%s: its mode could not be set: %w", rel, err)
+	}
+	if st.Flags&vol.SFRestricted != 0 {
+		if val, xerr := from.Xattr(rootlessXattr); xerr == nil {
+			if err := to.Setxattr(rootlessXattr, val, false); err != nil {
+				return fmt.Errorf("/%s: its %s attribute could not be set: %w", rel, rootlessXattr, err)
+			}
+		} else if !errors.Is(xerr, unix.ENOATTR) {
+			return fmt.Errorf("/%s: reading %s: %w", rel, rootlessXattr, xerr)
 		}
-		if cause := context.Cause(ctx); cause != nil {
-			return cause
+	}
+	if err := to.SetTimes(st, path.Join(dstTop, rel)); err != nil {
+		return fmt.Errorf("/%s: its times could not be set: %w", rel, err)
+	}
+	now, err := to.Lstat()
+	if err != nil {
+		return err
+	}
+	wantFlags := metadataFlags(st.Flags, now.Flags, false)
+	if now.Flags != wantFlags {
+		if err := to.Chflags(wantFlags); err != nil {
+			return fmt.Errorf("/%s: its flags could not be set: %w", rel, err)
 		}
-		if name == rel {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		add(name, info)
-		return nil
-	})
-	return found, err
+	}
+	return nil
 }
 
-// restoreSetID puts back the set-ID modes of SRC's REL on DST. ditto drops them when the source volume is mounted nosuid:
-// a disk image attached from the USB installer inherits the drive's nosuid, and login, sudo, su and newgrp lost theirs. It
-// returns what SRC has, for the check before the seal.
+// restoreSetID puts back the set-ID modes, BSD flags (SF_RESTRICTED, SF_NOUNLINK, UF_HIDDEN, etc.),
+// and com.apple.rootless xattrs of SRC's REL on DST that ditto drops (nosuid mounts drop set-ID bits,
+// and BOMCopier/ditto drops SF_RESTRICTED, SF_NOUNLINK, UF_HIDDEN, and com.apple.rootless on symlinks
+// and copied directory roots). It returns the source's set-ID entries for the check before the seal.
 func restoreSetID(ctx context.Context, src, dst *os.Root, rel string) ([]setID, error) {
-	found, err := setIDFiles(ctx, src, rel)
+	var found []setID
+	type pendingDirFlag struct {
+		path  string
+		flags uint32
+	}
+	var dirFlags []pendingDirFlag
+
+	checkNode := func(name string, info fs.FileInfo) error {
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return nil
+		}
+		isLink := info.Mode()&fs.ModeSymlink != 0
+		needSetID := !isLink && st.Mode&setIDBits != 0
+		if needSetID {
+			found = append(found, setID{name, uint32(st.Mode) & 0o7777, st.Uid, st.Gid})
+		}
+		wantSrcFlags := st.Flags &^ vol.UFCompressed
+		needRootless := st.Flags&vol.SFRestricted != 0
+		if !needSetID && wantSrcFlags == 0 {
+			return nil
+		}
+
+		to, err := vol.At(dst, name)
+		if err != nil {
+			return err
+		}
+		defer to.Close()
+		dstSt, err := to.Lstat()
+		if err != nil {
+			return err
+		}
+		if needSetID {
+			if dstSt.Mode&unix.S_IFMT == unix.S_IFLNK {
+				return errors.New("set-ID target became a symlink: " + name)
+			}
+			if uint32(dstSt.Mode)&0o7777 != uint32(st.Mode)&0o7777 {
+				if err := to.Chmod(uint32(st.Mode) & 0o7777); err != nil {
+					return err
+				}
+			}
+		}
+		if needRootless {
+			from, ferr := vol.At(src, name)
+			if ferr != nil {
+				return ferr
+			}
+			val, xerr := from.Xattr(rootlessXattr)
+			from.Close()
+			if xerr == nil {
+				cur, cerr := to.Xattr(rootlessXattr)
+				if errors.Is(cerr, unix.ENOATTR) || (cerr == nil && string(cur) != string(val)) {
+					if err := to.Setxattr(rootlessXattr, val, false); err != nil {
+						return fmt.Errorf("/%s: its %s attribute could not be set: %w", name, rootlessXattr, err)
+					}
+				} else if cerr != nil {
+					return cerr
+				}
+			} else if !errors.Is(xerr, unix.ENOATTR) {
+				return xerr
+			}
+		}
+		if wantSrcFlags != 0 {
+			targetFlags := metadataFlags(st.Flags, dstSt.Flags, false)
+			if dstSt.Flags != targetFlags {
+				if info.IsDir() {
+					// Apply directory flags deepest-first after all children are updated.
+					dirFlags = append(dirFlags, pendingDirFlag{path: name, flags: targetFlags})
+				} else if err := to.Chflags(targetFlags); err != nil {
+					return fmt.Errorf("/%s: its flags could not be set: %w", name, err)
+				}
+			}
+		}
+		return nil
+	}
+
+	top, err := src.Lstat(rel)
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range found {
-		n, err := vol.At(dst, f.path)
+	if err := checkNode(rel, top); err != nil {
+		return nil, err
+	}
+	if top.IsDir() {
+		err = fs.WalkDir(src.FS(), rel, func(name string, d fs.DirEntry, werr error) error {
+			if werr != nil {
+				return werr
+			}
+			if cause := context.Cause(ctx); cause != nil {
+				return cause
+			}
+			if name == rel {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			return checkNode(name, info)
+		})
 		if err != nil {
 			return nil, err
 		}
-		st, err := n.Lstat()
-		if err == nil && st.Mode&unix.S_IFMT == unix.S_IFLNK {
-			err = errors.New("set-ID target became a symlink: " + f.path)
-		}
-		if err == nil && uint32(st.Mode)&0o7777 != f.mode {
-			err = n.Chmod(f.mode)
-		}
-		n.Close()
+	}
+	// Apply directory flags deepest-first (reverse walk order) so locked/restricted parents never block children.
+	for i := len(dirFlags) - 1; i >= 0; i-- {
+		df := dirFlags[i]
+		to, err := vol.At(dst, df.path)
 		if err != nil {
 			return nil, err
+		}
+		err = to.Chflags(df.flags)
+		to.Close()
+		if err != nil {
+			return nil, fmt.Errorf("/%s: its flags could not be set: %w", df.path, err)
 		}
 	}
 	return found, nil
