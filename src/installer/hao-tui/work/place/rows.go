@@ -359,7 +359,11 @@ func (r Row) hashWith(ctx context.Context, path string, known, collect map[strin
 	if st, err := os.Stat(path); err != nil {
 		return "", err
 	} else if !st.IsDir() {
-		return work.HashFile(ctx, nil, path, count)
+		sum, err := work.HashFile(ctx, nil, path, count)
+		if err == nil && collect != nil {
+			collect[""] = sum
+		}
+		return sum, err
 	}
 	es, err := r.entries(path)
 	if err != nil {
@@ -420,23 +424,34 @@ func (r Row) hashWith(ctx context.Context, path string, known, collect map[strin
 
 // Check refuses R unless its path holds what its sha256 and its check lines say.
 func (r Row) Check(ctx context.Context, count func(int64)) error {
+	_, err := r.check(ctx, false, count)
+	return err
+}
+
+// CheckWithSums verifies R like Check and also returns the SHA-256 of every regular file hashed during verification
+// (keyed by slash-separated path relative to R.Path, or "" for a single-file row).
+func (r Row) CheckWithSums(ctx context.Context, count func(int64)) (map[string]string, error) {
+	return r.check(ctx, true, count)
+}
+
+func (r Row) check(ctx context.Context, collectAll bool, count func(int64)) (map[string]string, error) {
 	if r.err != nil {
-		return r.err
+		return nil, r.err
 	}
 	var sums map[string]string
 	if r.SHA256 != "-" {
 		if _, err := os.Stat(r.Path); err != nil {
-			return fmt.Errorf("%s: %s is not there (%s)", r.source, r.Path, r.Name)
+			return nil, fmt.Errorf("%s: %s is not there (%s)", r.source, r.Path, r.Name)
 		}
-		if len(r.checks) > 0 {
+		if collectAll || len(r.checks) > 0 {
 			sums = map[string]string{}
 		}
 		got, err := r.hashWith(ctx, r.Path, nil, sums, count)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if got != r.SHA256 {
-			return fmt.Errorf("%s: %s is not %s (%s)", r.source, r.Path, r.SHA256, r.Name)
+			return nil, fmt.Errorf("%s: %s is not %s (%s)", r.source, r.Path, r.SHA256, r.Name)
 		}
 	}
 	var errs []error
@@ -446,9 +461,12 @@ func (r Row) Check(ctx context.Context, count func(int64)) error {
 		}
 	}
 	if ctx.Err() != nil {
-		return context.Cause(ctx)
+		return nil, context.Cause(ctx)
 	}
-	return errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return sums, nil
 }
 
 // payload is what is wrong with a hao-runtime payload by its own manifest (tools/hao-contract, check_payload): built from

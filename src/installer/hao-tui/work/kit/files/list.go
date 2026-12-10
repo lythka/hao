@@ -76,7 +76,22 @@ func cloneSource(name string, clones map[string]string) string {
 	return ""
 }
 
-func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string, fs.DirEntry) error, inPlace string, clones map[string]string) error {
+// InodeKey identifies a specific immutable regular-file inode in a private staging directory.
+type InodeKey struct {
+	Dev   int32
+	Ino   uint64
+	Size  int64
+	Mtime int64
+}
+
+// RecordOptions configures RecordWithOptions.
+type RecordOptions struct {
+	InPlace string              // optional checked userspace row already on the installer drive
+	Clones  map[string]string   // optional same-run APFS-cloned paths (relDst -> relSrc) inside dir
+	Known   map[InodeKey]string // optional same-process verified SHA-256 digests keyed by kernel inode
+}
+
+func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string, fs.DirEntry) error, inPlace string, clones map[string]string, known map[InodeKey]string) error {
 	type item struct {
 		file      File
 		hashRoot  *os.Root
@@ -169,8 +184,9 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 							return fmt.Errorf("unexpected userspace entry %s", rel)
 						}
 						f.Kind = "file"
-						f.Mode = uint32(st.Sys().(*syscall.Stat_t).Mode&07777) &^ kitlayout.OtherWrite
-						items = append(items, item{file: f, hashRoot: input, hashName: rel, size: st.Size(), mtime: st.ModTime().UnixNano(), cloneFrom: -1})
+						rawSt := st.Sys().(*syscall.Stat_t)
+						f.Mode = uint32(rawSt.Mode&07777) &^ kitlayout.OtherWrite
+						items = append(items, item{file: f, hashRoot: input, hashName: rel, dev: rawSt.Dev, ino: rawSt.Ino, size: st.Size(), mtime: st.ModTime().UnixNano(), cloneFrom: -1})
 						return nil
 					}
 					items = append(items, item{file: f, cloneFrom: -1})
@@ -230,9 +246,19 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 	}
 	var toHash []int
 	for i := range items {
-		if items[i].hashRoot != nil && items[i].cloneFrom < 0 {
-			toHash = append(toHash, i)
+		if items[i].hashRoot == nil || items[i].cloneFrom >= 0 {
+			continue
 		}
+		if len(known) > 0 && items[i].ino != 0 {
+			if sum, ok := known[InodeKey{Dev: items[i].dev, Ino: items[i].ino, Size: items[i].size, Mtime: items[i].mtime}]; ok && sum != "" {
+				items[i].file.SHA256 = sum
+				if rep != nil {
+					rep.Add(items[i].size)
+				}
+				continue
+			}
+		}
+		toHash = append(toHash, i)
 	}
 	// Longest-processing-time order: start multi-GB DMGs at t=0 so no single large file stalls the tail.
 	slices.SortStableFunc(toHash, func(a, b int) int {
@@ -273,13 +299,13 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 // Record writes a private kit's list last. The temporary list stays outside
 // the kit, so neither it nor a partial copy can become part of the record.
 func Record(ctx context.Context, rep *work.Report, dir string) error {
-	return record(ctx, rep, dir, "", nil)
+	return RecordWithOptions(ctx, rep, dir, RecordOptions{})
 }
 
 // RecordWithClones is Record with a map of same-run APFS-cloned paths (relDst -> relSrc) inside DIR,
 // hashing each canonical copy once and reusing its digest for clones with identical (size, mtime).
 func RecordWithClones(ctx context.Context, rep *work.Report, dir string, clones map[string]string) error {
-	return record(ctx, rep, dir, "", clones)
+	return RecordWithOptions(ctx, rep, dir, RecordOptions{Clones: clones})
 }
 
 // RecordInstalled lists the final contents after the writer adopts the given userspace row.
@@ -287,7 +313,7 @@ func RecordInstalled(ctx context.Context, rep *work.Report, dir, inPlace string)
 	if inPlace == "" {
 		return errors.New("missing installer userspace row")
 	}
-	return record(ctx, rep, dir, inPlace, nil)
+	return RecordWithOptions(ctx, rep, dir, RecordOptions{InPlace: inPlace})
 }
 
 // RecordInstalledWithClones is RecordInstalled with same-run APFS-cloned paths inside DIR.
@@ -295,10 +321,12 @@ func RecordInstalledWithClones(ctx context.Context, rep *work.Report, dir, inPla
 	if inPlace == "" {
 		return errors.New("missing installer userspace row")
 	}
-	return record(ctx, rep, dir, inPlace, clones)
+	return RecordWithOptions(ctx, rep, dir, RecordOptions{InPlace: inPlace, Clones: clones})
 }
 
-func record(ctx context.Context, rep *work.Report, dir, inPlace string, clones map[string]string) error {
+// RecordWithOptions writes kit-files.jsonl using optional in-place userspace adoption, clone hints,
+// and same-process verified inode digests.
+func RecordWithOptions(ctx context.Context, rep *work.Report, dir string, opts RecordOptions) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -314,7 +342,7 @@ func record(ctx context.Context, rep *work.Report, dir, inPlace string, clones m
 		return err
 	}
 	s := safety{owners: true, batch: true, checked: map[string]bool{}}
-	err = list(ctx, root, f, rep, s.inspect(ctx, root, dir, inPlace), inPlace, clones)
+	err = list(ctx, root, f, rep, s.inspect(ctx, root, dir, opts.InPlace), opts.InPlace, opts.Clones, opts.Known)
 	if err == nil {
 		err = s.flush(ctx)
 	}
@@ -377,7 +405,7 @@ func check(ctx context.Context, rep *work.Report, dir string, owners bool) error
 		return err
 	}
 	got := sha256.New()
-	err = list(ctx, root, got, rep, s.inspect(ctx, root, dir, ""), "", nil)
+	err = list(ctx, root, got, rep, s.inspect(ctx, root, dir, ""), "", nil, nil)
 	if err != nil {
 		return err
 	}

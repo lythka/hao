@@ -114,18 +114,23 @@ func (c *checkedRows) Path(row string) (string, bool, error) {
 // without access entries, and checks it: its sha256 and its check lines. A row without a sha256 is copied only when it is
 // part of this tree, which the commit pins.
 func (c *checkedRows) stage(r place.Row, dest string) error {
+	_, err := c.stageWithSums(r, dest, false)
+	return err
+}
+
+func (c *checkedRows) stageWithSums(r place.Row, dest string, collect bool) (map[string]string, error) {
 	bad := func(format string, a ...any) error {
 		return fmt.Errorf("row %s: "+format, append([]any{r.Name}, a...)...)
 	}
 	if r.SHA256 == "-" && !c.inCheckout(r.Path) {
-		return bad("it has no sha256")
+		return nil, bad("it has no sha256")
 	}
 	st, err := os.Stat(r.Path)
 	if err != nil {
-		return bad("%s is not there", r.Path)
+		return nil, bad("%s is not there", r.Path)
 	}
 	if err := place.Owned(r.Path, os.Geteuid()); err != nil {
-		return bad("%v", err)
+		return nil, bad("%v", err)
 	}
 	flag := "-pc"
 	if st.IsDir() {
@@ -133,29 +138,35 @@ func (c *checkedRows) stage(r place.Row, dest string) error {
 	}
 	if out, err := apple27.Command(c.ctx, "/bin/cp", flag, r.Path, dest).CombinedOutput(); err != nil {
 		if c.ctx.Err() != nil {
-			return context.Cause(c.ctx)
+			return nil, context.Cause(c.ctx)
 		}
-		return bad("copying %s failed: %s", r.Path, strings.TrimSpace(string(out)))
+		return nil, bad("copying %s failed: %s", r.Path, strings.TrimSpace(string(out)))
 	}
 	got, err := os.Lstat(dest)
 	if err != nil || got.Mode()&fs.ModeSymlink != 0 || got.IsDir() != st.IsDir() {
-		return bad("the copy of %s is not what it was", r.Path)
+		return nil, bad("the copy of %s is not what it was", r.Path)
 	}
 	if err := c.own(dest, got.IsDir()); err != nil {
-		return bad("%v", err)
+		return nil, bad("%v", err)
 	}
 	// a file row's sha256 covers its bytes only: no set-id bit, and no one else may write it
 	if err := os.Chmod(dest, fs.FileMode(modeBits(got.Mode())&0o755)); err != nil {
-		return err
+		return nil, err
 	}
-	if err := r.At(dest).Check(c.ctx, c.count); err != nil {
+	var sums map[string]string
+	if collect {
+		sums, err = r.At(dest).CheckWithSums(c.ctx, c.count)
+	} else {
+		err = r.At(dest).Check(c.ctx, c.count)
+	}
+	if err != nil {
 		if c.ctx.Err() != nil {
-			return context.Cause(c.ctx)
+			return nil, context.Cause(c.ctx)
 		}
 		// the row's own words, with the row's place in them, not the copy's
-		return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), dest, r.Path))
+		return nil, fmt.Errorf("%s", strings.ReplaceAll(err.Error(), dest, r.Path))
 	}
-	return nil
+	return sums, nil
 }
 
 func (c *checkedRows) inCheckout(p string) bool {
@@ -234,24 +245,35 @@ func privateDir(ctx context.Context, parent string) (string, error) {
 // StageRow makes and checks a new copy of row in a private staging directory.
 // Neither a partial copy nor an existing destination may be used.
 func StageRow(ctx context.Context, top string, r place.Row, dest string, count func(int64)) error {
+	_, err := StageRowWithSums(ctx, top, r, dest, count)
+	return err
+}
+
+// StageRowWithSums stages and verifies row like StageRow and also returns the verified file SHA-256 map
+// (relative to dest, or "" for a single-file row) computed while checking the staged copy.
+func StageRowWithSums(ctx context.Context, top string, r place.Row, dest string, count func(int64)) (map[string]string, error) {
 	if count == nil {
 		count = func(int64) {}
 	}
 	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return fmt.Errorf("%s is already there", dest)
+		return nil, fmt.Errorf("%s is already there", dest)
 	}
 	dir, err := privateDir(ctx, filepath.Dir(dest))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.RemoveAll(dir)
 	copy := filepath.Join(dir, "row")
 	staging := checkedRows{ctx: ctx, top: top, count: count}
-	if err := staging.stage(r, copy); err != nil {
-		return err
+	sums, err := staging.stageWithSums(r, copy, true)
+	if err != nil {
+		return nil, err
 	}
-	return unix.RenamexNp(copy, dest, unix.RENAME_EXCL)
+	if err := unix.RenamexNp(copy, dest, unix.RENAME_EXCL); err != nil {
+		return nil, err
+	}
+	return sums, nil
 }

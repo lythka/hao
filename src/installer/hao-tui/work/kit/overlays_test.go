@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kit/files"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
 	mk "github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch/make"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/pyjson"
@@ -173,5 +175,71 @@ func TestAnnotatePackFilesMarksDirectChainsOnly(t *testing.T) {
 	}
 	if wholeFile.Has("patch_recipes") {
 		t.Fatalf("whole-file overlay should not have patch_recipes")
+	}
+}
+
+func TestCopyInventoryCacheRoundTripAndValidation(t *testing.T) {
+	top := t.TempDir()
+	sum := strings.Repeat("a", 64)
+	srcDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(srcDir, "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	m := &maker{Config: Config{Top: top}, known: map[files.InodeKey]string{}}
+	out1 := filepath.Join(t.TempDir(), "inv1.json")
+	if err := inventory(t.Context(), root, sum, out1); err != nil {
+		t.Fatal(err)
+	}
+	m.saveCachedInventory(sum, out1)
+
+	out2 := filepath.Join(t.TempDir(), "inv2.json")
+	if !m.restoreCachedInventory(sum, out2) {
+		t.Fatal("expected cache hit for matching image_sha256")
+	}
+	b1, _ := os.ReadFile(out1)
+	b2, _ := os.ReadFile(out2)
+	if !bytes.Equal(b1, b2) {
+		t.Fatal("restored cached inventory differs from original")
+	}
+	// Corrupt hash in cache file must be rejected.
+	cachePath := m.cachedInventoryPath(sum)
+	if err := os.WriteFile(cachePath, bytes.ReplaceAll(b1, []byte(sum), []byte(strings.Repeat("b", 64))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m.restoreCachedInventory(sum, filepath.Join(t.TempDir(), "inv3.json")) {
+		t.Fatal("expected cache miss when cached image_sha256 mismatches")
+	}
+}
+
+func TestRecordWithKnownInodeDigests(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "kit")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte("verified-same-process-inode")
+	p := filepath.Join(dir, "file.bin")
+	if err := os.WriteFile(p, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := &maker{known: map[files.InodeKey]string{}}
+	wantSHA := work.SHA256(body)
+	m.recordKnown(p, map[string]string{"": wantSHA})
+	if got, ok := m.knownDigest(p); !ok || got != wantSHA {
+		t.Fatalf("knownDigest = (%q, %v), want (%q, true)", got, ok, wantSHA)
+	}
+
+	if err := files.RecordWithOptions(t.Context(), nil, dir, files.RecordOptions{Known: m.known}); err != nil {
+		t.Fatalf("RecordWithOptions: %v", err)
+	}
+	// CheckKit independently re-hashes every file from disk and must match the recorded kit-files.jsonl identically.
+	if err := files.CheckKit(dir, true)(t.Context(), nil); err != nil {
+		t.Fatalf("CheckKit after RecordWithOptions: %v", err)
 	}
 }

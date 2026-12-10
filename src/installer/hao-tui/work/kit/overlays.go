@@ -29,20 +29,33 @@ import (
 
 func (m *maker) overlays() error {
 	relative := filepath.Join(stepDir(m.plan.Steps[1].Stage, m.plan.Steps[1].Name, 1), "inputs", "golden_gate_userspace", "filesystem.dmg")
-	dmgRoot, err := os.OpenRoot(m.checked["golden_gate_userspace"])
-	if err != nil {
-		return err
-	}
-	defer dmgRoot.Close()
+	dmgPath := filepath.Join(m.checked["golden_gate_userspace"], "filesystem.dmg")
+	sum, haveSum := m.knownDigest(dmgPath)
 
-	var sum string
+	var dmgRoot *os.Root
+	if !haveSum {
+		var err error
+		dmgRoot, err = os.OpenRoot(m.checked["golden_gate_userspace"])
+		if err != nil {
+			return err
+		}
+		defer dmgRoot.Close()
+	}
+
+	inventoryCached := haveSum && m.restoreCachedInventory(sum, m.at("copy-inventory.json"))
+
 	var inv *inventoryData
 	g, gctx := errgroup.WithContext(m.ctx)
-	g.Go(func() error {
-		var derr error
-		sum, derr = files.Digest(gctx, dmgRoot, "filesystem.dmg", m.rep)
-		return derr
-	})
+	if !haveSum {
+		g.Go(func() error {
+			var derr error
+			sum, derr = files.Digest(gctx, dmgRoot, "filesystem.dmg", m.rep)
+			if derr == nil {
+				m.recordKnown(dmgPath, map[string]string{"": sum})
+			}
+			return derr
+		})
+	}
 	g.Go(func() error {
 		return apple27.Mounted(gctx, m.rep, m.temp, m.at(relative), func(root *os.Root) error {
 			var version struct {
@@ -57,6 +70,9 @@ func (m *maker) overlays() error {
 			}
 			if version.Build != m.a.Golden {
 				return fmt.Errorf("the system image is build %s, expected %s", version.Build, m.a.Golden)
+			}
+			if inventoryCached {
+				return m.overlayFiles(gctx, root.Name())
 			}
 			mg, mgctx := errgroup.WithContext(gctx)
 			mg.Go(func() error {
@@ -73,7 +89,79 @@ func (m *maker) overlays() error {
 	if err := g.Wait(); err != nil {
 		return err
 	}
-	return writeInventory(m.at("copy-inventory.json"), sum, inv)
+	if inventoryCached {
+		return nil
+	}
+	outInv := m.at("copy-inventory.json")
+	if err := writeInventory(outInv, sum, inv); err != nil {
+		return err
+	}
+	m.saveCachedInventory(sum, outInv)
+	return nil
+}
+
+func (m *maker) cachedInventoryPath(sum string) string {
+	if m.Top == "" || len(sum) != 64 {
+		return ""
+	}
+	return filepath.Join(m.Top, "store", "tmp", "copy-inventory-cache", sum+".json")
+}
+
+// restoreCachedInventory reuses a previously scanned copy-inventory.json for the exact filesystem.dmg SHA-256,
+// avoiding a 517k-entry walk of the mounted DMG on repeat builds.
+func (m *maker) restoreCachedInventory(sum, dst string) bool {
+	src := m.cachedInventoryPath(sum)
+	if src == "" {
+		return false
+	}
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return false
+	}
+	var hdr struct {
+		Format int    `json:"format"`
+		Hash   string `json:"image_sha256"`
+		Files  int    `json:"files"`
+	}
+	if err := json.Unmarshal(raw, &hdr); err != nil || hdr.Format != 1 || hdr.Hash != sum || hdr.Files <= 0 {
+		return false
+	}
+	if err := os.WriteFile(dst, raw, 0o644); err != nil {
+		return false
+	}
+	return true
+}
+
+func (m *maker) saveCachedInventory(sum, src string) {
+	dst := m.cachedInventoryPath(sum)
+	if dst == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return
+	}
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".inv-*")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return
+	}
+	_ = os.Chmod(tmpName, 0o644)
+	if err := os.Rename(tmpName, dst); err != nil {
+		_ = os.Remove(tmpName)
+	}
 }
 func (m *maker) overlayFiles(ctx context.Context, system string) error {
 	out := filepath.Join(m.temp, "overlays")
@@ -212,6 +300,9 @@ func (m *maker) emitPatchPack(ctx context.Context, system string, expanded map[s
 		if bp.Patches == 0 {
 			_ = os.Remove(dst)
 			return nil, nil
+		}
+		if bp.SHA256 != "" {
+			m.recordKnown(dst, map[string]string{"": bp.SHA256})
 		}
 	}
 	f, err := os.Open(dst)

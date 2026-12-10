@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -78,6 +79,8 @@ type maker struct {
 	checked                          map[string]string
 	clones                           map[string]string
 	flights                          map[string]*rowFlight
+	knownMu                          sync.Mutex
+	known                            map[files.InodeKey]string
 	kdk, revision, psp               string
 }
 
@@ -118,7 +121,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		defer func() { err = errors.Join(err, closePack()) }()
 		c.Edits = pe
 	}
-	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, clones: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}}
+	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, clones: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}, known: map[files.InodeKey]string{}}
 	runSpan := func(name string, fn func() error) func(context.Context, work.Budget) error {
 		return func(ctx context.Context, _ work.Budget) error {
 			if err := context.Cause(ctx); err != nil {
@@ -166,10 +169,11 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		{
 			ID: "kit:record", Inputs: []string{"kit:config"}, Outputs: []string{"kit:recorded"}, CPU: 8, Disk: work.DiskHigh, Weight: 22.0,
 			Run: runSpan("Recording checksums", func() error {
-				if m.InPlace != "" {
-					return files.RecordInstalledWithClones(m.ctx, m.rep, m.share, m.InPlace, m.clones)
-				}
-				return files.RecordWithClones(m.ctx, m.rep, m.share, m.clones)
+				return files.RecordWithOptions(m.ctx, m.rep, m.share, files.RecordOptions{
+					InPlace: m.InPlace,
+					Clones:  m.clones,
+					Known:   m.known,
+				})
 			}),
 		},
 	}
@@ -400,6 +404,7 @@ func (m *maker) stage(n, dst string) error {
 
 			var stagedPath string
 			var serr error
+			var sums map[string]string
 			if n == "golden_gate_userspace" && m.InPlace != "" {
 				real, rerr := filepath.EvalSymlinks(r.Path)
 				at, aerr := filepath.EvalSymlinks(m.InPlace)
@@ -409,15 +414,18 @@ func (m *maker) stage(n, dst string) error {
 					serr = aerr
 				} else if real != at {
 					serr = errors.New("the userspace input is not the row written on the drive")
-				} else if serr = r.At(at).Check(m.ctx, m.count); serr == nil {
+				} else if sums, serr = r.At(at).CheckWithSums(m.ctx, m.count); serr == nil {
 					stagedPath = at
 					serr = os.Symlink(at, dst)
 				}
 			} else {
-				serr = recipe.StageRow(m.ctx, m.Top, r, dst, m.count)
+				sums, serr = recipe.StageRowWithSums(m.ctx, m.Top, r, dst, m.count)
 				if serr == nil {
 					stagedPath = dst
 				}
+			}
+			if serr == nil && len(sums) > 0 {
+				m.recordKnown(stagedPath, sums)
 			}
 			m.checkedMu.Lock()
 			delete(m.flights, n)
@@ -459,8 +467,62 @@ func (m *maker) stage(n, dst string) error {
 		if r.SHA256 != "-" {
 			r = r.At(src)
 		}
-		return recipe.StageRow(m.ctx, m.Top, r, dst, m.count)
+		sums, serr := recipe.StageRowWithSums(m.ctx, m.Top, r, dst, m.count)
+		if serr == nil && len(sums) > 0 {
+			m.recordKnown(dst, sums)
+		}
+		return serr
 	}
+}
+
+// recordKnown stores verified regular-file SHA-256 digests keyed by kernel inode (dev, ino, size, mtime)
+// so kit:Recording checksums and kit:Making overlays never re-hash the same private inode twice in one run.
+func (m *maker) recordKnown(base string, sums map[string]string) {
+	if len(sums) == 0 {
+		return
+	}
+	entries := make(map[files.InodeKey]string, len(sums))
+	for rel, sum := range sums {
+		if sum == "" {
+			continue
+		}
+		p := base
+		if rel != "" {
+			p = filepath.Join(base, filepath.FromSlash(rel))
+		}
+		info, err := os.Lstat(p)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || st.Ino == 0 {
+			continue
+		}
+		entries[files.InodeKey{Dev: st.Dev, Ino: st.Ino, Size: info.Size(), Mtime: info.ModTime().UnixNano()}] = sum
+	}
+	if len(entries) == 0 {
+		return
+	}
+	m.knownMu.Lock()
+	for k, v := range entries {
+		m.known[k] = v
+	}
+	m.knownMu.Unlock()
+}
+
+func (m *maker) knownDigest(path string) (string, bool) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || st.Ino == 0 {
+		return "", false
+	}
+	m.knownMu.Lock()
+	sum, found := m.known[files.InodeKey{Dev: st.Dev, Ino: st.Ino, Size: info.Size(), Mtime: info.ModTime().UnixNano()}]
+	m.knownMu.Unlock()
+	return sum, found && sum != ""
 }
 
 func (m *maker) donorInputs() error {
