@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -212,6 +211,11 @@ func stubBinding(data []byte, cliOK func([]byte) bool) (why string, found bool) 
 
 type problem struct{ path, why string }
 
+func isMachOMagic(head []byte) bool {
+	return len(head) >= 4 && (bytes.Equal(head[:4], machoMagics[0]) || bytes.Equal(head[:4], machoMagics[1]) ||
+		bytes.Equal(head[:4], machoMagics[2]) || bytes.Equal(head[:4], machoMagics[3]))
+}
+
 // legacyStubs lists every Mach-O in SYSTEM (fat or thin) with a hao stub that does not name the file's arm slice,
 // and every file or folder the scan cannot read: it cannot say there is no stub there. Symbolic links are not
 // followed; each inode is read once.
@@ -220,6 +224,7 @@ func legacyStubs(ctx context.Context, rep *work.Report, system string, cliOK fun
 		dev int32
 		ino uint64
 	}
+	var seenMu sync.Mutex
 	seen := map[inode]bool{}
 	var out []problem
 	var mu sync.Mutex
@@ -227,87 +232,174 @@ func legacyStubs(ctx context.Context, rep *work.Report, system string, cliOK fun
 	unreadable := func(rel string, err error) {
 		add(problem{rel, fmt.Sprintf("not readable (%s): not checked", oserr(under(err), "").strerror())})
 	}
-	work := make(chan string, 64)
+	topFD, err := unix.Open(system, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		unreadable(".", err)
+		return out, nil
+	}
+	top := os.NewFile(uintptr(topFD), system)
+
+	walkCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var errOnce sync.Once
+	var firstErr error
+	fail := func(err error) {
+		if err != nil {
+			errOnce.Do(func() { firstErr = err; cancel() })
+		}
+	}
+
+	workers := min(8, max(2, goruntime.NumCPU()))
+	sem := make(chan struct{}, workers-1)
+	bufPool := sync.Pool{New: func() any { b := make([]byte, 4096); return &b }}
 	var wg sync.WaitGroup
-	for range min(8, max(2, goruntime.NumCPU())) { // each reads a whole file: bounded pool
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for rel := range work {
-				p := filepath.Join(system, rel)
-				f, err := os.Open(p)
+
+	var walk func(dir *os.File, rel string, buf []byte)
+	walk = func(dir *os.File, rel string, buf []byte) {
+		defer dir.Close()
+		if cerr := context.Cause(walkCtx); cerr != nil {
+			fail(cerr)
+			return
+		}
+		names, err := dir.Readdirnames(-1)
+		if err != nil {
+			r := rel
+			if r == "" {
+				r = "."
+			}
+			unreadable(r, err)
+			return
+		}
+		dirFd := int(dir.Fd())
+		var subdirs []string
+		for _, leaf := range names {
+			if cerr := context.Cause(walkCtx); cerr != nil {
+				fail(cerr)
+				return
+			}
+			childRel := leaf
+			if rel != "" {
+				childRel = rel + "/" + leaf
+			}
+			var st unix.Stat_t
+			if err := unix.Fstatat(dirFd, leaf, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				unreadable(childRel, err)
+				continue
+			}
+			switch st.Mode & unix.S_IFMT {
+			case unix.S_IFDIR:
+				subdirs = append(subdirs, leaf)
+			case unix.S_IFREG:
+				if st.Size < 4096 {
+					continue
+				}
+				if st.Nlink > 1 {
+					key := inode{st.Dev, st.Ino}
+					seenMu.Lock()
+					dup := seen[key]
+					if !dup {
+						seen[key] = true
+					}
+					seenMu.Unlock()
+					if dup {
+						continue
+					}
+				}
+				fd, err := unix.Openat(dirFd, leaf, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 				if err != nil {
-					unreadable(rel, err)
+					unreadable(childRel, err)
 					continue
 				}
-				head := make([]byte, 4096)
-				n, err := io.ReadFull(f, head)
-				if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
-					f.Close()
-					unreadable(rel, err)
+				n := 0
+				var rerr error
+				for n < len(buf) {
+					k, err := unix.Read(fd, buf[n:])
+					if err == unix.EINTR {
+						continue
+					}
+					if err != nil {
+						rerr = err
+						break
+					}
+					if k == 0 {
+						break
+					}
+					n += k
+				}
+				if rerr != nil {
+					_ = unix.Close(fd)
+					unreadable(childRel, rerr)
 					continue
 				}
-				head = head[:n]
-				if n < 4 || !slices.ContainsFunc(machoMagics, func(m []byte) bool { return bytes.Equal(m, head[:4]) }) {
-					f.Close()
+				head := buf[:n]
+				if !isMachOMagic(head) {
+					_ = unix.Close(fd)
 					continue
 				}
-				// Only an x86 slice that is a program, or is no Mach-O, can be a problem: anything else is not read further.
-				if need, err := mayHoldStub(f, head); err != nil || !need {
+				f := os.NewFile(uintptr(fd), childRel)
+				need, err := mayHoldStub(f, head)
+				if err != nil || !need {
 					f.Close()
 					if err != nil {
-						unreadable(rel, err)
+						unreadable(childRel, err)
 					}
 					continue
 				}
 				rest, err := io.ReadAll(f)
 				f.Close()
 				if err != nil {
-					unreadable(rel, err)
+					unreadable(childRel, err)
 					continue
 				}
-				data := append(head, rest...)
+				data := make([]byte, len(head)+len(rest))
+				copy(data, head)
+				copy(data[len(head):], rest)
 				var ok func([]byte) bool
 				if cliOK != nil {
-					ok = func(d []byte) bool { return cliOK(rel, d) }
+					ok = func(d []byte) bool { return cliOK(childRel, d) }
 				}
 				if why, _ := stubBinding(data, ok); why != "" {
-					add(problem{rel, why})
+					add(problem{childRel, why})
 				}
 			}
-		}()
-	}
-	err := filepath.WalkDir(system, func(p string, d fs.DirEntry, err error) error {
-		if cerr := context.Cause(ctx); cerr != nil {
-			return cerr
 		}
-		rel, _ := filepath.Rel(system, p)
-		if err != nil { // a folder that cannot be listed
-			unreadable(rel, err)
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
+		for _, sub := range subdirs {
+			if cerr := context.Cause(walkCtx); cerr != nil {
+				fail(cerr)
+				return
 			}
-			return nil
+			childRel := sub
+			if rel != "" {
+				childRel = rel + "/" + sub
+			}
+			cfd, err := unix.Openat(dirFd, sub, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			if err != nil {
+				unreadable(childRel, err)
+				continue
+			}
+			child := os.NewFile(uintptr(cfd), childRel)
+			select {
+			case sem <- struct{}{}:
+				wg.Add(1)
+				go func(f *os.File, r string) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					bp := bufPool.Get().(*[]byte)
+					defer bufPool.Put(bp)
+					walk(f, r, *bp)
+				}(child, childRel)
+			default:
+				walk(child, childRel, buf)
+			}
 		}
-		if d.IsDir() {
-			return nil
-		}
-		var st unix.Stat_t
-		if err := unix.Lstat(p, &st); err != nil {
-			unreadable(rel, err)
-			return nil
-		}
-		if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Size < 4096 || seen[inode{st.Dev, st.Ino}] {
-			return nil
-		}
-		seen[inode{st.Dev, st.Ino}] = true
-		work <- rel
-		return nil
-	})
-	close(work)
+	}
+
+	bp := bufPool.Get().(*[]byte)
+	walk(top, "", *bp)
+	bufPool.Put(bp)
 	wg.Wait()
-	if err != nil {
-		return nil, err
+	if firstErr != nil {
+		return nil, firstErr
 	}
 	slices.SortFunc(out, func(a, b problem) int {
 		if c := strings.Compare(a.path, b.path); c != 0 {

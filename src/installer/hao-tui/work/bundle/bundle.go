@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -125,7 +126,9 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 	if err != nil {
 		return err
 	}
+	idxBuf := bufio.NewWriterSize(idxFile, 1<<20)
 	var segFile *os.File
+	segBuf := bufio.NewWriterSize(nil, 4<<20)
 	defer func() {
 		if idxFile != nil {
 			_ = idxFile.Close()
@@ -178,6 +181,9 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		n := int64(len(hdr) + len(p.blob))
 		if segPos+n > segLimit {
 			if segFile != nil {
+				if err := segBuf.Flush(); err != nil {
+					return err
+				}
 				if err := segFile.Close(); err != nil {
 					return err
 				}
@@ -189,6 +195,7 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 				return err
 			}
 			segFile, segPos = f, 0
+			segBuf.Reset(f)
 		}
 		clear(entry[:])
 		entry[0] = kind
@@ -198,13 +205,13 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		binary.LittleEndian.PutUint32(entry[24:28], uint32(wlen))
 		binary.LittleEndian.PutUint32(entry[28:32], uint32(len(p.blob)))
 		copy(entry[32:52], h[:])
-		if _, err := idxFile.Write(entry[:]); err != nil {
+		if _, err := idxBuf.Write(entry[:]); err != nil {
 			return err
 		}
-		if _, err := segFile.Write(hdr); err != nil {
+		if _, err := segBuf.Write(hdr); err != nil {
 			return err
 		}
-		if _, err := segFile.Write(p.blob); err != nil {
+		if _, err := segBuf.Write(p.blob); err != nil {
 			return err
 		}
 		segPos += n
@@ -219,10 +226,16 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		return err
 	}
 	if segFile != nil {
+		if err := segBuf.Flush(); err != nil {
+			return err
+		}
 		if err := segFile.Close(); err != nil {
 			return err
 		}
 		segFile = nil
+	}
+	if err := idxBuf.Flush(); err != nil {
+		return err
 	}
 	if err := idxFile.Close(); err != nil {
 		return err
