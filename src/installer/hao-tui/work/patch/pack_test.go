@@ -390,6 +390,10 @@ func TestHostileIndex(t *testing.T) {
 		"late: with a source":    func(x *Index, e *Entry) { late(e); e.Sources = []SourceRef{ref("x", srcA)} },
 		"late: with an output":   func(x *Index, e *Entry) { late(e); e.Output.SHA256 = work.SHA256(srcA) },
 		"late: null arguments":   func(x *Index, e *Entry) { late(e); e.Late.Args = nil },
+		"unknown feature":        func(x *Index, e *Entry) { x.Features = []string{"future-op-v2"} },
+		"feature bad name":       func(x *Index, e *Entry) { x.Features = []string{"Bad!"} },
+		"features out of order":  func(x *Index, e *Entry) { x.Features = []string{"b", "a"} },
+		"feature repeated":       func(x *Index, e *Entry) { x.Features = []string{"a", "a"} },
 	}
 	for name, change := range cases {
 		e, raw, _ := splice()

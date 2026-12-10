@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 const (
@@ -85,6 +86,51 @@ func x86Slice(data []byte) (start, length int, err error) {
 	return start, length, nil
 }
 
+type sliceBounds struct{ start, length int }
+
+// allSlices returns the (start, length) of every 64-bit Mach-O slice in DATA (one for thin, N for universal).
+func allSlices(data []byte) ([]sliceBounds, error) {
+	if len(data) < 32 {
+		return nil, fmt.Errorf("truncated Mach-O")
+	}
+	if bytes.Equal(data[:4], []byte{0xcf, 0xfa, 0xed, 0xfe}) {
+		return []sliceBounds{{0, len(data)}}, nil
+	}
+	magic, count := be.Uint32(data), int(be.Uint32(data[4:]))
+	if magic != fatMagic && magic != fatMagic64 {
+		return nil, fmt.Errorf("not a Mach-O or universal file")
+	}
+	wide := magic == fatMagic64
+	stride := 20
+	if wide {
+		stride = 32
+	}
+	if count == 0 || count > maxFatSlices || 8+count*stride > len(data) {
+		return nil, fmt.Errorf("invalid universal slice table")
+	}
+	tableEnd := uint64(8 + count*stride)
+	out := make([]sliceBounds, 0, count)
+	for i := range count {
+		at := 8 + i*stride
+		var s, l uint64
+		if wide {
+			s, l = be.Uint64(data[at+8:]), be.Uint64(data[at+16:])
+		} else {
+			s, l = uint64(be.Uint32(data[at+8:])), uint64(be.Uint32(data[at+12:]))
+		}
+		if s < tableEnd || l < 32 || s > uint64(len(data)) || l > uint64(len(data))-s {
+			return nil, fmt.Errorf("invalid universal slice range")
+		}
+		for _, r := range out {
+			if int(s) < r.start+r.length && r.start < int(s+l) {
+				return nil, fmt.Errorf("overlapping universal slices")
+			}
+		}
+		out = append(out, sliceBounds{int(s), int(l)})
+	}
+	return out, nil
+}
+
 type loadCommand struct {
 	cmd      uint32
 	at, size int // offset in the slice
@@ -125,10 +171,22 @@ func ParseImage(data []byte) (*Image, error) {
 	if err != nil {
 		return nil, err
 	}
+	m, err := parseSlice(data, start, length)
+	if err != nil {
+		return nil, err
+	}
+	if le.Uint32(data[start+4:]) != cpuX8664 {
+		return nil, fmt.Errorf("expected a 64-bit x86_64 Mach-O slice")
+	}
+	return m, nil
+}
+
+// parseSlice parses any 64-bit little-endian Mach-O slice at DATA[start:start+length].
+func parseSlice(data []byte, start, length int) (*Image, error) {
 	m := &Image{data: data, start: start, length: length}
 	s := data[start : start+length]
-	if le.Uint32(s) != mhMagic64 || le.Uint32(s[4:]) != cpuX8664 {
-		return nil, fmt.Errorf("expected a 64-bit x86_64 Mach-O slice")
+	if len(s) < 32 || le.Uint32(s) != mhMagic64 {
+		return nil, fmt.Errorf("expected a 64-bit Mach-O slice")
 	}
 	ncmds, sizeofcmds := int(le.Uint32(s[16:])), int(le.Uint32(s[20:]))
 	m.headerEnd = 32 + sizeofcmds
@@ -355,4 +413,151 @@ func AddDylib(data []byte, d Dylib) (out []byte, from, to int, err error) {
 		return nil, 0, 0, fmt.Errorf("dependency order not preserved")
 	}
 	return out, s + end, s + end + size, nil
+}
+
+// SetInstallName rewrites the x86_64 image's LC_ID_DYLIB path to NEWPATH, shifting subsequent load commands
+// into zero header padding when the name grows (or zero-filling vacated tail padding when it shrinks).
+// Returns the modified binary, header sizeofcmds offset, and the load-command range [from, to) that changed.
+func SetInstallName(data []byte, newPath string) (out []byte, sizeOff, from, to int, err error) {
+	if len(newPath) == 0 || newPath[0] != '/' || bytes.IndexByte([]byte(newPath), 0) >= 0 {
+		return nil, 0, 0, 0, fmt.Errorf("install name must be an absolute path")
+	}
+	m, err := ParseImage(data)
+	if err != nil {
+		return nil, 0, 0, 0, err
+	}
+	beforeDeps, err := m.dylibNames(false)
+	if err != nil {
+		return nil, 0, 0, 0, err
+	}
+	var idCmd *loadCommand
+	for i := range m.commands {
+		if m.commands[i].cmd == lcIDDylib {
+			if idCmd != nil {
+				return nil, 0, 0, 0, fmt.Errorf("expected a single LC_ID_DYLIB")
+			}
+			idCmd = &m.commands[i]
+		}
+	}
+	if idCmd == nil || idCmd.size < 24 {
+		return nil, 0, 0, 0, fmt.Errorf("expected a single LC_ID_DYLIB")
+	}
+	s := m.start
+	if noff := int(le.Uint32(data[s+idCmd.at+8:])); noff != 24 {
+		return nil, 0, 0, 0, fmt.Errorf("unexpected LC_ID_DYLIB name offset %d", noff)
+	}
+	newSize := (24 + len(newPath) + 1 + 7) &^ 7
+	delta := newSize - idCmd.size
+	if delta > 0 {
+		if m.headerEnd+delta > m.firstContent() {
+			return nil, 0, 0, 0, fmt.Errorf("header padding too small: %d bytes free, %d needed", m.firstContent()-m.headerEnd, delta)
+		}
+		for _, b := range data[s+m.headerEnd : s+m.headerEnd+delta] {
+			if b != 0 {
+				return nil, 0, 0, 0, fmt.Errorf("header padding is not zero")
+			}
+		}
+	}
+	out = slices.Clone(data)
+	// Write updated LC_ID_DYLIB preserving timestamp, current_version, compat_version (bytes 8..24).
+	newCmd := make([]byte, newSize)
+	copy(newCmd[:24], data[s+idCmd.at:s+idCmd.at+24])
+	le.PutUint32(newCmd[4:], uint32(newSize))
+	copy(newCmd[24:], newPath)
+	copy(out[s+idCmd.at:], newCmd)
+	// Shift all load commands after LC_ID_DYLIB by delta.
+	tailSrc := data[s+idCmd.at+idCmd.size : s+m.headerEnd]
+	copy(out[s+idCmd.at+newSize:], tailSrc)
+	if delta < 0 {
+		clear(out[s+m.headerEnd+delta : s+m.headerEnd])
+	}
+	le.PutUint32(out[s+20:], uint32(int(le.Uint32(data[s+20:]))+delta))
+
+	again, err := ParseImage(out)
+	if err != nil {
+		return nil, 0, 0, 0, err
+	}
+	afterDeps, err := again.dylibNames(false)
+	if err != nil || !slices.Equal(afterDeps, beforeDeps) {
+		return nil, 0, 0, 0, fmt.Errorf("dependency order not preserved")
+	}
+	allAfter, err := again.dylibNames(true)
+	if err != nil || !slices.Contains(allAfter, dylibName{lcIDDylib, newPath}) {
+		return nil, 0, 0, 0, fmt.Errorf("updated LC_ID_DYLIB not found")
+	}
+	spanEnd := max(m.headerEnd, m.headerEnd+delta)
+	return out, s + 20, s + idCmd.at, s + spanEnd, nil
+}
+
+// WeakenDylib converts a single LC_LOAD_DYLIB for PATH in the x86_64 slice to LC_LOAD_WEAK_DYLIB.
+func WeakenDylib(data []byte, path string) (out []byte, at int, err error) {
+	if len(path) == 0 || path[0] != '/' || bytes.IndexByte([]byte(path), 0) >= 0 {
+		return nil, 0, fmt.Errorf("dylib path must be absolute")
+	}
+	m, err := ParseImage(data)
+	if err != nil {
+		return nil, 0, err
+	}
+	s := m.start
+	hits := 0
+	hitAt := 0
+	for _, c := range m.commands {
+		if c.cmd != lcLoadDylib {
+			continue
+		}
+		if c.size < 24 {
+			continue
+		}
+		noff := int(le.Uint32(data[s+c.at+8:]))
+		if noff < 24 || noff >= c.size {
+			continue
+		}
+		raw := data[s+c.at+noff : s+c.at+c.size]
+		end := bytes.IndexByte(raw, 0)
+		if end >= 0 && string(raw[:end]) == path {
+			hits++
+			hitAt = s + c.at
+		}
+	}
+	if hits != 1 {
+		return nil, 0, fmt.Errorf("expected one LC_LOAD_DYLIB for %s, found %d", path, hits)
+	}
+	out = slices.Clone(data)
+	le.PutUint32(out[hitAt:], lcLoadWeak)
+	if _, err := ParseImage(out); err != nil {
+		return nil, 0, err
+	}
+	return out, hitAt, nil
+}
+
+// SetInfoPlist replaces the __TEXT,__info_plist section in every 64-bit Mach-O slice (thin or universal)
+// with XML, padding remaining section bytes with newlines to keep section sizes and layout unchanged.
+func SetInfoPlist(data []byte, xml string) (out []byte, ranges [][2]int, err error) {
+	if xml == "" || (!strings.HasPrefix(xml, "<?xml") && !strings.HasPrefix(xml, "<!DOCTYPE") && !strings.HasPrefix(xml, "<plist")) {
+		return nil, nil, fmt.Errorf("info plist must be XML plist text")
+	}
+	sliceList, err := allSlices(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	out = slices.Clone(data)
+	for _, sb := range sliceList {
+		m, err := parseSlice(out, sb.start, sb.length)
+		if err != nil {
+			return nil, nil, err
+		}
+		off, size, err := m.Section("__TEXT", "__info_plist")
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(xml) > size {
+			return nil, nil, fmt.Errorf("info plist of %d bytes does not fit in __TEXT,__info_plist (%d bytes)", len(xml), size)
+		}
+		copy(out[off:], xml)
+		for i := len(xml); i < size; i++ {
+			out[off+i] = '\n'
+		}
+		ranges = append(ranges, [2]int{off, off + size})
+	}
+	return out, ranges, nil
 }

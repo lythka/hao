@@ -77,9 +77,14 @@ const InputName = "input"
 
 // Index is what a pack says about itself.
 type Index struct {
-	Scope   string  `json:"scope"`
-	Patches []Entry `json:"patches"`
+	Scope    string   `json:"scope"`
+	Features []string `json:"features,omitempty"`
+	Patches  []Entry  `json:"patches"`
 }
+
+// knownFeatures lists optional pack index features supported by this version of hao.
+// Any pack listing a feature outside this set is refused with a clear upgrade error.
+var knownFeatures = map[string]bool{}
 
 // Entry is one patch: for one recipe, one path and one exact input.
 type Entry struct {
@@ -278,6 +283,20 @@ func Less(a, b Entry) bool {
 func (x *Index) check(start, end int64) error {
 	if x.Scope != ScopeRelease && x.Scope != ScopeLocal {
 		return fmt.Errorf("its scope %.20q is not one hao knows", x.Scope)
+	}
+	if len(x.Features) > 64 {
+		return fmt.Errorf("it lists more than 64 features")
+	}
+	for i, feat := range x.Features {
+		if !reID.MatchString(feat) {
+			return fmt.Errorf("feature %.30q is not a plain feature name", feat)
+		}
+		if i > 0 && x.Features[i-1] >= feat {
+			return fmt.Errorf("features are out of order or repeated at %.30q", feat)
+		}
+		if !knownFeatures[feat] {
+			return fmt.Errorf("this patch pack requires hao feature %q, which this version does not support", feat)
+		}
 	}
 	if x.Patches == nil || len(x.Patches) > MaxEntries {
 		return fmt.Errorf("it has no list of patches, or more than %d", MaxEntries)

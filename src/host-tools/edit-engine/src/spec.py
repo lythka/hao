@@ -18,6 +18,9 @@ KINDS = ('literal', 'matcher', 'op')
 OPS = {
     'macho.add-dylib': ({'path': str, 'weak': bool, 'timestamp': int, 'current_version': int, 'compat_version': int},
                         {'path'}),
+    'macho.set-install-name': ({'path': str}, {'path'}),
+    'macho.weaken-dylib': ({'path': str}, {'path'}),
+    'macho.set-info-plist': ({'xml': str}, {'xml'}),
     'plist.set': ({'key': list, 'value': object}, {'key', 'value'}),
     'text.insert': ({'after': str, 'text': str, 'unless_present': str}, {'after', 'text'}),
 }
@@ -348,8 +351,10 @@ def _op_problems(e):
             bad.append('%s: %s must be %s' % (op, k, types[k].__name__))
     if op == 'text.insert' and (not args.get('after') or not args.get('text')):
         bad.append('text.insert: after and text must not be empty')
-    if op == 'macho.add-dylib' and isinstance(args.get('path'), str) and not args['path'].startswith('/'):
-        bad.append('macho.add-dylib: path must be absolute')
+    if op in ('macho.add-dylib', 'macho.set-install-name', 'macho.weaken-dylib') and isinstance(args.get('path'), str) and not args['path'].startswith('/'):
+        bad.append('%s: path must be absolute' % op)
+    if op == 'macho.set-info-plist' and isinstance(args.get('xml'), str) and not args['xml'].startswith(('<?xml', '<!DOCTYPE', '<plist')):
+        bad.append('macho.set-info-plist: xml must be XML plist text')
     if op in EXTERNAL_ARGS:
         if not _relative_path(args.get('tool')):
             bad.append('%s: tool is a file of the repository' % op)
@@ -432,6 +437,10 @@ def edit_summary(e):
     op, args = e['op'], e.get('args', {})
     if op == 'macho.add-dylib':
         return '%s %s %s' % (op, 'LC_LOAD_WEAK_DYLIB' if args.get('weak') else 'LC_LOAD_DYLIB', args['path'])
+    if op in ('macho.set-install-name', 'macho.weaken-dylib'):
+        return '%s %s' % (op, args['path'])
+    if op == 'macho.set-info-plist':
+        return '%s (%d bytes)' % (op, len(args['xml']))
     if op == 'plist.set':
         return '%s %s = %s' % (op, ':'.join(str(k) for k in args['key']), json.dumps(args['value']))
     if op == 'text.insert':

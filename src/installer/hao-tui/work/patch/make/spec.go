@@ -251,7 +251,10 @@ func (s *Spec) Check() error {
 			} else if !slices.Contains(externalOps, e.Op) {
 				other++
 			}
-			if !slices.Contains(externalOps, e.Op) && !slices.Contains([]string{"macho.add-dylib", "plist.set", "text.insert"}, e.Op) {
+			if !slices.Contains(externalOps, e.Op) && !slices.Contains([]string{
+				"macho.add-dylib", "macho.set-install-name", "macho.weaken-dylib", "macho.set-info-plist",
+				"plist.set", "text.insert",
+			}, e.Op) {
 				err = fmt.Errorf("op %.30q is not one the format has", e.Op)
 			}
 			if e.Find != "" || e.Fn != "" || e.Resolved != nil || e.At != nil || e.Base != "" || e.Section != "" {
@@ -537,6 +540,61 @@ func (e *Edit) addDylib(data []byte) ([]byte, []Place, error) {
 		{from, slices.Clone(data[from:to]), slices.Clone(out[from:to]), e.ID}}, nil
 }
 
+func (e *Edit) setInstallName(data []byte) ([]byte, []Place, error) {
+	var a struct {
+		Path string `json:"path"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(e.Args))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil || a.Path == "" {
+		return nil, nil, fmt.Errorf("macho.set-install-name takes path")
+	}
+	out, sizeOff, from, to, err := SetInstallName(data, a.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, []Place{
+		{sizeOff, slices.Clone(data[sizeOff : sizeOff+4]), slices.Clone(out[sizeOff : sizeOff+4]), e.ID},
+		{from, slices.Clone(data[from:to]), slices.Clone(out[from:to]), e.ID},
+	}, nil
+}
+
+func (e *Edit) weakenDylib(data []byte) ([]byte, []Place, error) {
+	var a struct {
+		Path string `json:"path"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(e.Args))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil || a.Path == "" {
+		return nil, nil, fmt.Errorf("macho.weaken-dylib takes path")
+	}
+	out, at, err := WeakenDylib(data, a.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, []Place{{at, slices.Clone(data[at : at+4]), slices.Clone(out[at : at+4]), e.ID}}, nil
+}
+
+func (e *Edit) setInfoPlist(data []byte) ([]byte, []Place, error) {
+	var a struct {
+		XML string `json:"xml"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(e.Args))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil || a.XML == "" {
+		return nil, nil, fmt.Errorf("macho.set-info-plist takes xml")
+	}
+	out, ranges, err := SetInfoPlist(data, a.XML)
+	if err != nil {
+		return nil, nil, err
+	}
+	places := make([]Place, 0, len(ranges))
+	for _, r := range ranges {
+		places = append(places, Place{r[0], slices.Clone(data[r[0]:r[1]]), slices.Clone(out[r[0]:r[1]]), e.ID})
+	}
+	return out, places, nil
+}
+
 // Changes gives the edits of a doc spec as the changes a doc patch holds. Every edit is its own reason, in order.
 // An edit that is not data (an OpenCore value a tool works out) is an error that names it.
 func (s *Spec) Changes() ([]patch.Change, error) {
@@ -606,7 +664,7 @@ func (s *Spec) Changes() ([]patch.Change, error) {
 // IsDoc reports a spec whose edits are changes of a document.
 func (s *Spec) IsDoc() bool {
 	for _, e := range s.Edits {
-		if e.Kind != "op" || e.Op == "macho.add-dylib" {
+		if e.Kind != "op" || strings.HasPrefix(e.Op, "macho.") {
 			return false
 		}
 	}
@@ -637,6 +695,12 @@ func (s *Spec) Resolve(data []byte) ([]byte, []Place, error) {
 			data, places, err = e.matcher(data, input)
 		case e.Op == "macho.add-dylib":
 			data, places, err = e.addDylib(data)
+		case e.Op == "macho.set-install-name":
+			data, places, err = e.setInstallName(data)
+		case e.Op == "macho.weaken-dylib":
+			data, places, err = e.weakenDylib(data)
+		case e.Op == "macho.set-info-plist":
+			data, places, err = e.setInfoPlist(data)
 		default:
 			err = fmt.Errorf("%s is made by another program, not by an edit of bytes", e.Op)
 		}

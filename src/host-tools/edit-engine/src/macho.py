@@ -199,3 +199,127 @@ def add_dylib(data, path, weak=False, timestamp=2, current_version=0, compat_ver
         raise MachOError('dependency order not preserved')
     return out, (s + end, s + end + size), {'command': 'LC_LOAD_WEAK_DYLIB' if weak else 'LC_LOAD_DYLIB',
                                              'padding_left': first - end - size}
+
+
+def set_install_name(data, path):
+    """Rewrite the x86_64 slice's LC_ID_DYLIB path, shifting subsequent load commands cleanly."""
+    if not path.startswith('/') or '\0' in path:
+        raise MachOError('install name must be an absolute path')
+    img = Image(data)
+    before = img.dylib_names()
+    ids = [(at, size) for cmd, at, size in img.commands if cmd == LC_ID_DYLIB]
+    if len(ids) != 1 or ids[0][1] < 24:
+        raise MachOError('expected a single LC_ID_DYLIB')
+    at, old_size = ids[0]
+    s = img.start
+    if struct.unpack_from('<I', data, s + at + 8)[0] != 24:
+        raise MachOError('unexpected LC_ID_DYLIB name offset')
+    name = path.encode('utf8') + b'\0'
+    new_size = (24 + len(name) + 7) & ~7
+    delta = new_size - old_size
+    end, first = img.header_end, img.first_content()
+    if delta > 0:
+        if end + delta > first:
+            raise MachOError('header padding too small: %d bytes free, %d needed' % (first - end, delta))
+        if any(data[s + end:s + end + delta]):
+            raise MachOError('header padding is not zero')
+    out = bytearray(data)
+    new_cmd = bytearray(new_size)
+    new_cmd[:24] = data[s + at:s + at + 24]
+    struct.pack_into('<I', new_cmd, 4, new_size)
+    new_cmd[24:24 + len(name)] = name
+    out[s + at:s + at + new_size] = new_cmd
+    tail = data[s + at + old_size:s + end]
+    out[s + at + new_size:s + end + delta] = tail
+    if delta < 0:
+        out[s + end + delta:s + end] = bytes(-delta)
+    sizeofcmds = struct.unpack_from('<I', data, s + 20)[0]
+    struct.pack_into('<I', out, s + 20, sizeofcmds + delta)
+    out = bytes(out)
+    again = Image(out)
+    if again.dylib_names() != before or (LC_ID_DYLIB, path) not in again.dylib_names(include_id=True):
+        raise MachOError('updated LC_ID_DYLIB not preserved')
+    span_end = max(end, end + delta)
+    return out, [(s + 20, s + 24), (s + at, s + span_end)], {'install_name': path, 'delta': delta}
+
+
+def weaken_dylib(data, path):
+    """Convert a single LC_LOAD_DYLIB for PATH in the x86_64 slice to LC_LOAD_WEAK_DYLIB."""
+    if not path.startswith('/') or '\0' in path:
+        raise MachOError('dylib path must be absolute')
+    img = Image(data)
+    s = img.start
+    hits = []
+    for cmd, at, size in img.commands:
+        if cmd != LC_LOAD_DYLIB or size < 24:
+            continue
+        noff = struct.unpack_from('<I', data, s + at + 8)[0]
+        raw = data[s + at + noff:s + at + size]
+        if 24 <= noff < size and b'\0' in raw and raw.split(b'\0', 1)[0].decode('utf8') == path:
+            hits.append(s + at)
+    if len(hits) != 1:
+        raise MachOError('expected one LC_LOAD_DYLIB for %s, found %d' % (path, len(hits)))
+    out = bytearray(data)
+    struct.pack_into('<I', out, hits[0], LC_LOAD_WEAK_DYLIB)
+    out = bytes(out)
+    Image(out)
+    return out, (hits[0], hits[0] + 4), {'path': path}
+
+
+def _all_slices(data):
+    if len(data) < 32:
+        raise MachOError('truncated Mach-O')
+    if data[:4] == b'\xcf\xfa\xed\xfe':
+        return [(0, len(data))]
+    magic, count = struct.unpack_from('>II', data)
+    if magic not in (0xcafebabe, 0xcafebabf):
+        raise MachOError('not a Mach-O or universal file')
+    wide = magic == 0xcafebabf
+    stride = 32 if wide else 20
+    table_end = 8 + count * stride
+    if not count or count > 64 or table_end > len(data):
+        raise MachOError('invalid universal slice table')
+    out = []
+    for i in range(count):
+        at = 8 + i * stride
+        start, length = struct.unpack_from('>QQ' if wide else '>II', data, at + 8)
+        if start < table_end or length < 32 or start + length > len(data):
+            raise MachOError('invalid universal slice range')
+        out.append((start, length))
+    return out
+
+
+def set_info_plist(data, xml):
+    """Replace __TEXT,__info_plist in every 64-bit Mach-O slice with XML padded by newlines."""
+    if not xml.startswith(('<?xml', '<!DOCTYPE', '<plist')):
+        raise MachOError('info plist must be XML plist text')
+    raw = xml.encode('utf8')
+    out = bytearray(data)
+    ranges = []
+    for s, length in _all_slices(data):
+        magic, _, _, _, ncmds, sizeofcmds, _, _ = struct.unpack_from('<8I', data, s)
+        if magic != MH_MAGIC_64 or 32 + sizeofcmds > length:
+            raise MachOError('expected a 64-bit Mach-O slice')
+        at = 32
+        hits = []
+        for _ in range(ncmds):
+            cmd, size = struct.unpack_from('<II', data, s + at)
+            if cmd == LC_SEGMENT_64 and size >= 72:
+                nsects = struct.unpack_from('<I', data, s + at + 64)[0]
+                for i in range(nsects):
+                    row = s + at + 72 + i * 80
+                    sect = data[row:row + 16].rstrip(b'\0').decode('ascii', 'replace')
+                    seg = data[row + 16:row + 32].rstrip(b'\0').decode('ascii', 'replace')
+                    if seg == '__TEXT' and sect == '__info_plist':
+                        _, ssize = struct.unpack_from('<QQ', data, row + 32)
+                        soff = struct.unpack_from('<I', data, row + 48)[0]
+                        hits.append((s + soff, ssize))
+            at += size
+        if len(hits) != 1:
+            raise MachOError('no single section __TEXT,__info_plist')
+        off, ssize = hits[0]
+        if len(raw) > ssize:
+            raise MachOError('info plist of %d bytes does not fit in __TEXT,__info_plist (%d bytes)' % (len(raw), ssize))
+        out[off:off + ssize] = raw + b'\n' * (ssize - len(raw))
+        ranges.append((off, off + ssize))
+    return bytes(out), ranges, {'slices': len(ranges)}

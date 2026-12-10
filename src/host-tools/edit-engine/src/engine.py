@@ -141,6 +141,15 @@ def _op(e, data):
             data, args['path'], weak=args.get('weak', False), timestamp=args.get('timestamp', 2),
             current_version=args.get('current_version', 0), compat_version=args.get('compat_version', 0))
         return out, [(a, data[a:b], out[a:b])], dict(info, found=1, where=['%#x' % a])
+    if op == 'macho.set-install-name':
+        out, ranges, info = macho.set_install_name(data, args['path'])
+        return out, [(a, data[a:b], out[a:b]) for a, b in ranges], dict(info, found=len(ranges), where=['%#x' % a for a, _ in ranges])
+    if op == 'macho.weaken-dylib':
+        out, (a, b), info = macho.weaken_dylib(data, args['path'])
+        return out, [(a, data[a:b], out[a:b])], dict(info, found=1, where=['%#x' % a])
+    if op == 'macho.set-info-plist':
+        out, ranges, info = macho.set_info_plist(data, args['xml'])
+        return out, [(a, data[a:b], out[a:b]) for a, b in ranges], dict(info, found=len(ranges), where=['%#x' % a for a, _ in ranges])
     if op == 'plist.set':
         try:
             out, old = _plist_set(data, args['key'], args['value'])

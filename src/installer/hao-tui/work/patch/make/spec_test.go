@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -396,4 +397,123 @@ func TestSignedSpecAccountsForEveryByte(t *testing.T) {
 		}
 		verify(t, "signed spec", out)
 	}
+}
+
+func makeSyntheticDylib(idPath string, deps []string, infoPlist string) []byte {
+	var cmds bytes.Buffer
+	writeDylib := func(cmd uint32, p string) {
+		sz := (24 + len(p) + 1 + 7) &^ 7
+		buf := make([]byte, sz)
+		le.PutUint32(buf[0:], cmd)
+		le.PutUint32(buf[4:], uint32(sz))
+		le.PutUint32(buf[8:], 24)
+		le.PutUint32(buf[12:], 2)
+		le.PutUint32(buf[16:], 0x10000)
+		le.PutUint32(buf[20:], 0x10000)
+		copy(buf[24:], p)
+		cmds.Write(buf)
+	}
+	// LC_SEGMENT_64 (__TEXT) with optional __info_plist section at fileoff 0x1000.
+	const dataOff = 0x1000
+	nsects := uint32(0)
+	if infoPlist != "" {
+		nsects = 1
+	}
+	segSize := 72 + int(nsects)*80
+	segBuf := make([]byte, segSize)
+	le.PutUint32(segBuf[0:], lcSegment64)
+	le.PutUint32(segBuf[4:], uint32(segSize))
+	copy(segBuf[8:24], "__TEXT")
+	le.PutUint64(segBuf[32:], 0x2000)
+	le.PutUint64(segBuf[40:], 0)
+	le.PutUint64(segBuf[48:], 0x2000)
+	le.PutUint32(segBuf[64:], nsects)
+	if nsects == 1 {
+		row := segBuf[72:]
+		copy(row[0:16], "__info_plist")
+		copy(row[16:32], "__TEXT")
+		le.PutUint64(row[32:], dataOff)
+		le.PutUint64(row[40:], uint64(len(infoPlist)))
+		le.PutUint32(row[48:], dataOff)
+	}
+	cmds.Write(segBuf)
+	writeDylib(lcIDDylib, idPath)
+	for _, d := range deps {
+		writeDylib(lcLoadDylib, d)
+	}
+	out := make([]byte, 0x2000)
+	le.PutUint32(out[0:], mhMagic64)
+	le.PutUint32(out[4:], cpuX8664)
+	le.PutUint32(out[12:], 6) // MH_DYLIB
+	le.PutUint32(out[16:], uint32(2+len(deps)))
+	le.PutUint32(out[20:], uint32(cmds.Len()))
+	copy(out[32:], cmds.Bytes())
+	if infoPlist != "" {
+		copy(out[dataOff:], infoPlist)
+	}
+	return out
+}
+
+func TestSemanticMachOOps(t *testing.T) {
+	origPlist := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>A</key><string>1</string></dict></plist>\n"
+	bin := makeSyntheticDylib("/System/Library/Foo.dylib", []string{"/usr/lib/libedit.3.dylib", "/usr/lib/libSystem.B.dylib"}, origPlist)
+
+	// 1. macho.set-install-name (growing name shifts subsequent load commands into padding)
+	sID := spec(t, `{"id":"rename-id","kind":"op","op":"macho.set-install-name","args":{"path":"/System/Library/FooLongerOCLP.dylib"},"reason":"rename install name"}`, "")
+	out1, _, err := sID.Resolve(bin)
+	if err != nil {
+		t.Fatalf("macho.set-install-name: %v", err)
+	}
+	img1, err := ParseImage(out1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names1, err := img1.dylibNames(true)
+	if err != nil || names1[0] != (dylibName{lcIDDylib, "/System/Library/FooLongerOCLP.dylib"}) || len(names1) != 3 {
+		t.Fatalf("unexpected dylibs after set-install-name: %+v, err=%v", names1, err)
+	}
+
+	// 2. macho.weaken-dylib
+	sWeak := spec(t, `{"id":"weak-edit","kind":"op","op":"macho.weaken-dylib","args":{"path":"/usr/lib/libedit.3.dylib"},"reason":"weaken libedit"}`, "")
+	out2, _, err := sWeak.Resolve(out1)
+	if err != nil {
+		t.Fatalf("macho.weaken-dylib: %v", err)
+	}
+	img2, err := ParseImage(out2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps2, err := img2.dylibNames(false)
+	if err != nil || deps2[0] != (dylibName{lcLoadWeak, "/usr/lib/libedit.3.dylib"}) || deps2[1] != (dylibName{lcLoadDylib, "/usr/lib/libSystem.B.dylib"}) {
+		t.Fatalf("unexpected deps after weaken-dylib: %+v, err=%v", deps2, err)
+	}
+
+	// 3. macho.set-info-plist
+	newPlist := "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>B</key><true/></dict></plist>"
+	sPlist := spec(t, `{"id":"set-plist","kind":"op","op":"macho.set-info-plist","args":{"xml":`+string(mustJSON(t, newPlist))+`},"reason":"replace info plist"}`, "")
+	out3, _, err := sPlist.Resolve(out2)
+	if err != nil {
+		t.Fatalf("macho.set-info-plist: %v", err)
+	}
+	img3, err := ParseImage(out3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	off, size, err := img3.Section("__TEXT", "__info_plist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotPlist := string(out3[off : off+size])
+	if !strings.HasPrefix(gotPlist, newPlist) || strings.TrimRight(gotPlist, "\n") != newPlist {
+		t.Fatalf("unexpected __info_plist: %q", gotPlist)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
