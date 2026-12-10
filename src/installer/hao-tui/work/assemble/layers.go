@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -122,12 +123,14 @@ type assembler struct {
 	devices     map[string]string
 	deviceOrder []string
 	uuids       map[string]string
+	rootMu      sync.Mutex
 	roots       map[string]*os.Root
 	mounted     []string
 	container   string
 	group       string
 	environment map[string]string
 
+	stepMu         sync.Mutex
 	steps          []*pyjson.Object
 	owners         map[string]*pyjson.Object
 	ownersOrder    []string
@@ -549,24 +552,31 @@ func (a *assembler) reuse(row *pyjson.Object) {
 // step runs FN as the step NAME: a row in the record, and a step of the job. The record is written after it, so a run
 // that loses power can be continued where that is safe.
 func (a *assembler) step(ctx context.Context, name string, fn func(context.Context, *work.Report) error) error {
+	a.stepMu.Lock()
 	began := a.build.now()
 	row := pyjson.New().Set("name", name).Set("started", float64(began.UnixNano())/1e9)
 	a.steps = append(a.steps, row)
+	var preErr error
 	if (name == "cache-build" || name == "cache-install") && a.config.CacheHook != "" {
 		// before a step that takes an hour and can be continued: what it needs to be found again is on the disk
-		if err := a.checkpoint("assembly interrupted at durable cache checkpoint"); err != nil {
-			return err
-		}
+		preErr = a.checkpointLocked("assembly interrupted at durable cache checkpoint")
+	}
+	a.stepMu.Unlock()
+	if preErr != nil {
+		return preErr
 	}
 	if err := a.run.Step(work.StepID(name), fn); err != nil {
 		return err
 	}
+	a.stepMu.Lock()
 	row.Set("seconds", a.build.now().Sub(began).Seconds()).Set("complete", true)
-	return a.checkpoint("assembly interrupted after step " + name)
+	err := a.checkpointLocked("assembly interrupted after step " + name)
+	a.stepMu.Unlock()
+	return err
 }
 
-// checkpoint writes the record as that of a failed run: if this one never writes another, it is one.
-func (a *assembler) checkpoint(why string) error {
+// checkpointLocked writes the record as that of a failed run; caller holds a.stepMu.
+func (a *assembler) checkpointLocked(why string) error {
 	for _, name := range []string{"uuids.env", "set-id.json"} {
 		if err := syncPath(filepath.Join(a.work, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -600,10 +610,12 @@ func (a *assembler) unmountClean(ctx context.Context, what string) error {
 // close unmounts everything in reverse order and gives the target back. It returns what could not be put back.
 func (a *assembler) close(ctx context.Context) []string {
 	var errs []string
+	a.rootMu.Lock()
 	for _, r := range a.roots {
 		r.Close()
 	}
 	clear(a.roots)
+	a.rootMu.Unlock()
 	for _, key := range slices.Backward(slices.Clone(a.mounted)) {
 		if err := a.unmountClean(ctx, a.mounts[key]); err != nil {
 			errs = append(errs, err.Error())
@@ -621,10 +633,12 @@ func (a *assembler) close(ctx context.Context) []string {
 
 func (a *assembler) unmounted(key string) {
 	a.mounted = slices.DeleteFunc(a.mounted, func(k string) bool { return k == key })
+	a.rootMu.Lock()
 	if r := a.roots[key]; r != nil {
 		r.Close()
 		delete(a.roots, key)
 	}
+	a.rootMu.Unlock()
 }
 
 func (a *assembler) setDevice(key, device string) {

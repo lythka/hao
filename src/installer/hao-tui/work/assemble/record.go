@@ -232,6 +232,7 @@ func (a *assembler) record(status, failure string, cleanup []string) *pyjson.Obj
 	for i, s := range a.steps {
 		steps[i] = s
 	}
+	a.cmd.mu.Lock()
 	commands := make([]any, len(a.cmd.entries))
 	for i, e := range a.cmd.entries {
 		row := pyjson.New().Set("command", toList(e.Command)).Set("log", e.Log).Set("started", e.Started)
@@ -240,6 +241,7 @@ func (a *assembler) record(status, failure string, cleanup []string) *pyjson.Obj
 		}
 		commands[i] = row
 	}
+	a.cmd.mu.Unlock()
 	owners := pyjson.New()
 	for _, when := range a.ownersOrder {
 		owners.Set(when, a.owners[when])

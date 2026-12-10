@@ -367,17 +367,41 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 	}
 	f.names = slices.DeleteFunc(f.names, func(name string) bool { return !repaired(name) })
 
-	// 3. the rebuild
-	if cache != nil {
-		if f, err = s.rebuild(ctx, rep, cache, source, goldenApp, workspace); err != nil {
+	// 3 & 4a. Rebuild the x86_64 cache family and build the App cryptex concurrently on real hosts
+	// (disjoint outputs: workspace/family vs .golden-gate-app.dmg; both read goldenApp read-only).
+	var app any
+	if cache != nil && s.rebuilds == nil {
+		tasks := []work.Task{
+			{
+				ID: "cryptex:rebuild", Outputs: []string{"artifact:cache-family"}, CPU: max(2, runtime.GOMAXPROCS(0)-1), Disk: work.DiskHigh, Weight: 47.0,
+				Run: func(ctx context.Context, _ work.Budget) error {
+					var rerr error
+					f, rerr = s.rebuild(ctx, rep, cache, source, goldenApp, workspace)
+					return rerr
+				},
+			},
+			{
+				ID: "cryptex:build-app", Outputs: []string{"artifact:app-dmg"}, CPU: 2, Disk: work.DiskMed, Weight: 4.0,
+				Run: func(ctx context.Context, _ work.Budget) error {
+					var aerr error
+					app, aerr = s.buildApp(ctx, rep, payload, goldenApp, appWork, mounts)
+					return aerr
+				},
+			},
+		}
+		if err := work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
 			return err
 		}
-	}
-
-	// 4. both images, complete and sealed, beside the ones Preboot has
-	app, err := s.buildApp(ctx, rep, payload, goldenApp, appWork, mounts)
-	if err != nil {
-		return err
+	} else {
+		if cache != nil {
+			if f, err = s.rebuild(ctx, rep, cache, source, goldenApp, workspace); err != nil {
+				return err
+			}
+		}
+		app, err = s.buildApp(ctx, rep, payload, goldenApp, appWork, mounts)
+		if err != nil {
+			return err
+		}
 	}
 	sums, err := s.buildOS(ctx, rep, osWork, goldenOS, rosetta, mounts, f, counts)
 	if err != nil {

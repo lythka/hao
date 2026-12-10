@@ -146,6 +146,9 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 	if err := a.cmd.run(ctx, "diskutil", "enableOwnership", data); err != nil {
 		return err
 	}
+	if a.config.kitDir != "" {
+		return a.finalizeKitScheduled(ctx, rep, sys, data)
+	}
 	rep.Item("Data template")
 	if err := a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(sys, "System/Library/Templates/Data"), data); err != nil {
 		return err
@@ -208,6 +211,126 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 		if err := tahoe.Install(ctx, rep, native, system, "system"); err != nil {
 			return err
 		}
+	}
+	return a.cmd.run(ctx, "sync")
+}
+
+// finalizeKitScheduled runs golden-finalize for Go-native kit builds via work.Schedule, overlapping
+// Data template + firmlinks, Tahoe extensions, Intel KDK preparation, and kernel install cleanly.
+func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, sys, data string) (err error) {
+	c := a.config
+	system, err := a.root(ctx, "system")
+	if err != nil {
+		return err
+	}
+	dataRoot, err := a.root(ctx, "data")
+	if err != nil {
+		return err
+	}
+	// Validate firmlinks before modifying any volume (same safety gate as serial finalize).
+	links, err := firmlinks(system)
+	if err != nil {
+		return err
+	}
+	scratch := filepath.Join(a.work, "kdk")
+	if err := os.Mkdir(scratch, 0o755); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
+	kdkOut := filepath.Join(scratch, "kdk-intel")
+
+	tasks := []work.Task{
+		{
+			ID: "finalize:data", Outputs: []string{"vol:data", "path:system/firmlinks"}, CPU: 2, Disk: work.DiskHigh, Weight: 14.0,
+			MountState: work.MountSystemRW,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				rep.Item("Data template")
+				if err := a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(sys, "System/Library/Templates/Data"), data); err != nil {
+					return err
+				}
+				rep.Item("firmlinks")
+				later := slices.Contains(a.finish, "firmlinks")
+				listed := ""
+				for _, l := range links {
+					if _, err := system.Lstat(l.source[1:]); errors.Is(err, fs.ErrNotExist) {
+						continue
+					}
+					if st, err := dataRoot.Stat(l.target); err != nil || !st.IsDir() {
+						if err := dataRoot.MkdirAll(l.target, 0o755); err != nil {
+							return err
+						}
+						if err := dataRoot.Chmod(l.target, 0o755); err != nil {
+							return err
+						}
+					}
+					if later {
+						listed += l.source + "\t" + l.target + "\n"
+					} else if err := a.kit(ctx, nil, c.FL, "set", sys+l.source, l.target); err != nil {
+						return err
+					}
+				}
+				if later {
+					return os.WriteFile(filepath.Join(a.work, firmlinksFile), []byte(listed), 0o644)
+				}
+				return nil
+			},
+		},
+		{
+			ID: "finalize:extensions", Outputs: []string{"path:system/extensions"}, CPU: 2, Disk: work.DiskMed, Weight: 6.0,
+			MountState: work.MountSystemRW,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				rep.Item("Tahoe extensions")
+				return tahoe.Install(ctx, rep, c.Donors["extensions"], system, "extensions")
+			},
+		},
+		{
+			ID: "finalize:kdk-prep", Outputs: []string{"artifact:kdk-intel"}, CPU: 4, Disk: work.DiskMed, Weight: 10.0,
+			MountState: work.MountSystemRW,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				rep.Item("Intel kexts of the KDK")
+				k, err := hardware.IntelKDK(ctx, nil, filepath.Join(c.KDK, "System/Library/Extensions"), kdkOut)
+				if err != nil {
+					return err
+				}
+				said, _ := json.MarshalIndent(k, "", "  ")
+				a.cmd.say(string(said))
+				return a.cmd.run(ctx, "chown", "-R", "root:wheel", kdkOut)
+			},
+		},
+		{
+			ID: "finalize:kernel", Outputs: []string{"path:system/kernel"}, CPU: 1, Disk: work.DiskLow, Weight: 1.0,
+			MountState: work.MountSystemRW,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				rep.Item("Darwin 27 kernel")
+				return a.installKernel(ctx, rep, system)
+			},
+		},
+		{
+			ID: "finalize:kdk-ditto", Inputs: []string{"artifact:kdk-intel"}, Outputs: []string{"path:system/extensions"},
+			After:      []work.PolicyEdge{{After: "finalize:extensions", Reason: "KDK Intel kexts merge over Tahoe extensions"}},
+			CPU: 2, Disk: work.DiskMed, Weight: 3.0, MountState: work.MountSystemRW,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				return a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", kdkOut, filepath.Join(sys, "System/Library/Extensions"))
+			},
+		},
+	}
+	if native := c.Donors["native"]; native != "" {
+		tasks = append(tasks, work.Task{
+			ID:      "finalize:native",
+			Outputs: []string{"path:system/native"},
+			After: []work.PolicyEdge{
+				{After: "finalize:kdk-ditto", Reason: "native roots replace extensions' folders of the same name"},
+				{After: "finalize:kernel", Reason: "native roots sit alongside the installed kernel"},
+			},
+			CPU: 2, Disk: work.DiskMed, Weight: 4.0, MountState: work.MountSystemRW,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				rep.Item("Tahoe native roots")
+				return tahoe.Install(ctx, rep, native, system, "system")
+			},
+		})
+	}
+	if err := work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
+		return err
 	}
 	return a.cmd.run(ctx, "sync")
 }
@@ -284,10 +407,17 @@ func asRoot(fn func() error) error {
 }
 
 // bootstrap installs Tahoe's Intel Preboot and Recovery files into the group's folders, and copies the generated OpenCore
-// partition.
+// partition, scheduling all three disjoint volumes concurrently via work.Schedule.
 func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
+	roleKey := map[string]string{"preboot": "boot", "recovery": "recovery"}
+	type roleTarget struct {
+		role     string
+		artifact string
+		folder   *os.Root
+	}
+	var roles []roleTarget
 	for _, role := range []string{"preboot", "recovery"} {
-		artifact := a.config.Donors[map[string]string{"preboot": "boot", "recovery": "recovery"}[role]]
+		artifact := a.config.Donors[roleKey[role]]
 		if artifact == "" {
 			return fmt.Errorf("the kit names no donor folder for %s", role)
 		}
@@ -307,22 +437,40 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 		if err != nil {
 			return err
 		}
-		rep.Item("Tahoe " + role + " files")
-		err = tahoe.Install(ctx, rep, artifact, folder, role)
-		folder.Close()
-		if err != nil {
-			return err
+		roles = append(roles, roleTarget{role: role, artifact: artifact, folder: folder})
+	}
+	defer func() {
+		for _, rt := range roles {
+			rt.folder.Close()
 		}
+	}()
+
+	tasks := make([]work.Task, 0, len(roles)+1)
+	for _, rt := range roles {
+		r := rt
+		tasks = append(tasks, work.Task{
+			ID: work.StepID("boot:" + r.role), Outputs: []string{"vol:" + r.role}, CPU: 2, Disk: work.DiskMed, Weight: 2.0,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				rep.Item("Tahoe " + r.role + " files")
+				return tahoe.Install(ctx, rep, r.artifact, r.folder, r.role)
+			},
+		})
 	}
-	rep.Item("OpenCore")
-	if err := a.cmd.run(ctx, append(slices.Clone(fatCopy), a.config.ESP, a.mounts["esp"])...); err != nil {
-		return err
-	}
-	esp, err := a.root(ctx, "esp")
-	if err != nil {
-		return err
-	}
-	return opencore.DropAppleDouble(ctx, esp)
+	tasks = append(tasks, work.Task{
+		ID: "boot:esp", Outputs: []string{"vol:esp"}, CPU: 2, Disk: work.DiskMed, Weight: 2.5,
+		Run: func(ctx context.Context, _ work.Budget) error {
+			rep.Item("OpenCore")
+			if err := a.cmd.run(ctx, append(slices.Clone(fatCopy), a.config.ESP, a.mounts["esp"])...); err != nil {
+				return err
+			}
+			esp, err := a.root(ctx, "esp")
+			if err != nil {
+				return err
+			}
+			return opencore.DropAppleDouble(ctx, esp)
+		},
+	})
+	return work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
 }
 
 var baseVolumes = []string{"system", "data", "preboot", "recovery"}
@@ -965,36 +1113,51 @@ func writeManifests(ctx context.Context, declared []byte, system, data *os.Root,
 		}
 		return n.Chmod(mode)
 	}
-	counts := pyjson.New()
-	for _, name := range slices.Sorted(slices.Values(top.Keys())) {
-		entry := top.Obj(name)
+	names := slices.Sorted(slices.Values(top.Keys()))
+	for _, name := range names {
 		if name == "" || strings.ContainsAny(name, "/\x00") || name == "." || name == ".." {
 			return nil, fmt.Errorf("the declared recipe %q has no name a file can have", name)
 		}
-		files := pyjson.New()
-		for _, f := range entry.List("files") {
-			rel, _ := f.(string)
-			found, err := manifestEntry(ctx, []*os.Root{system, data}, rel, count)
-			if err != nil {
-				return nil, err
+	}
+	fileCounts := make([]int, len(names))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+	for i, name := range names {
+		entry := top.Obj(name)
+		g.Go(func() error {
+			files := pyjson.New()
+			for _, f := range entry.List("files") {
+				rel, _ := f.(string)
+				found, err := manifestEntry(gctx, []*os.Root{system, data}, rel, count)
+				if err != nil {
+					return err
+				}
+				if found == nil {
+					continue
+				}
+				if seed := entry.Obj("seed"); seed != nil && seed.Has(rel) {
+					found.Set("content", "seed").Set("reason", seed.Get(rel))
+				}
+				files.Set(rel, found)
 			}
-			if found == nil {
-				continue
+			target := path.Join(manifestsDir, name+".json")
+			text := pyjson.Dumps(pyjson.New().Set("format", 1).Set("recipe", name).Set("pack", entry.Get("pack")).Set("files", files).Set("dirs", pyjson.New()), 1, true)
+			if err := data.WriteFile(target, append(text, '\n'), 0o644); err != nil {
+				return err
 			}
-			if seed := entry.Obj("seed"); seed != nil && seed.Has(rel) {
-				found.Set("content", "seed").Set("reason", seed.Get(rel))
+			if err := own(target, 0o644); err != nil {
+				return err
 			}
-			files.Set(rel, found)
-		}
-		target := path.Join(manifestsDir, name+".json")
-		text := pyjson.Dumps(pyjson.New().Set("format", 1).Set("recipe", name).Set("pack", entry.Get("pack")).Set("files", files).Set("dirs", pyjson.New()), 1, true)
-		if err := data.WriteFile(target, append(text, '\n'), 0o644); err != nil {
-			return nil, err
-		}
-		if err := own(target, 0o644); err != nil {
-			return nil, err
-		}
-		counts.Set(name, files.Len())
+			fileCounts[i] = files.Len()
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	counts := pyjson.New()
+	for i, name := range names {
+		counts.Set(name, fileCounts[i])
 	}
 	return counts, own(manifestsDir, 0o755)
 }

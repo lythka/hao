@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -256,7 +257,11 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 	for variable, key := range map[string]string{"SYS": "system", "DATA": "data", "PRE": "preboot", "REC": "recovery", "ESP": "esp"} {
 		env[variable] = a.mounts[key]
 	}
-	if err := a.runItems(ctx, "posts", env); err != nil {
+	if a.config.kitDir != "" {
+		if err := a.runPostsScheduled(ctx, env); err != nil {
+			return err
+		}
+	} else if err := a.runItems(ctx, "posts", env); err != nil {
 		return err
 	}
 	if err := a.cmd.run(ctx, "rm", "-rf", filepath.Join(a.mounts["data"], ".Spotlight-V100")); err != nil {
@@ -265,17 +270,26 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 	if err := a.fixOwners(ctx, "posts", []string{"data", "preboot", "recovery"}); err != nil {
 		return err
 	}
+	// Allocate Preboot cryptex image holes concurrently with hashing read-only System + Data manifests.
+	var tailTasks []work.Task
 	preboot, err := a.root(ctx, "preboot")
 	if err != nil {
 		return err
 	}
 	current := path.Join(a.group, "cryptex1/current")
 	if st, err := preboot.Stat(current); err == nil && st.IsDir() { // after the last writer of the cryptex images
-		filled, err := a.allocateCryptexImages(ctx, preboot, current, filepath.Join(a.mounts["preboot"], current), -1)
-		if err != nil {
-			return err
-		}
-		a.cmd.say("cryptex holes filled " + string(pyjson.Dumps(filled, -1, false)))
+		tailTasks = append(tailTasks, work.Task{
+			ID: "posts:allocate-cryptex", Outputs: []string{"vol:preboot-cryptex"}, CPU: 1, Disk: work.DiskHigh, Weight: 3.0,
+			MountState: work.MountSystemRO,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				filled, err := a.allocateCryptexImages(ctx, preboot, current, filepath.Join(a.mounts["preboot"], current), -1)
+				if err != nil {
+					return err
+				}
+				a.cmd.say("cryptex holes filled " + string(pyjson.Dumps(filled, -1, false)))
+				return nil
+			},
+		})
 	}
 	if declared, err := os.ReadFile(a.config.Declared); a.config.Declared != "" && err == nil {
 		system, err := a.root(ctx, "system")
@@ -286,10 +300,166 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 		if err != nil {
 			return err
 		}
-		if a.manifests, err = writeManifests(ctx, declared, system, data, rep.Add); err != nil {
+		tailTasks = append(tailTasks, work.Task{
+			ID: "posts:manifests", Outputs: []string{"path:data/manifests"}, CPU: 4, Disk: work.DiskMed, Weight: 3.0,
+			MountState: work.MountSystemRO,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				m, err := writeManifests(ctx, declared, system, data, rep.Add)
+				if err != nil {
+					return err
+				}
+				a.manifests = m
+				a.cmd.say(fmt.Sprintf("manifests for %d recipes in %s", a.manifests.Len(), manifestsDir))
+				return nil
+			},
+		})
+	}
+	if len(tailTasks) > 0 {
+		if err := work.Schedule(ctx, tailTasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
 			return err
 		}
-		a.cmd.say(fmt.Sprintf("manifests for %d recipes in %s", a.manifests.Len(), manifestsDir))
 	}
 	return a.cmd.run(ctx, "sync")
+}
+
+// runPostsScheduled schedules independent post recipes concurrently via work.Schedule while preserving
+// strict set-order chaining for ESP writers and any overlapping Data paths.
+func (a *assembler) runPostsScheduled(ctx context.Context, post map[string]string) error {
+	items := a.items["posts"]
+	if len(items) == 0 {
+		return nil
+	}
+	// Group consecutive overlay + post items for the same recipe into one task unit.
+	type unit struct {
+		recipe string
+		items  []item
+		id     work.StepID
+	}
+	var units []unit
+	for _, it := range items {
+		if len(units) > 0 && units[len(units)-1].recipe == it.recipe {
+			units[len(units)-1].items = append(units[len(units)-1].items, it)
+			continue
+		}
+		units = append(units, unit{recipe: it.recipe, items: []item{it}, id: work.StepID("post-unit:" + it.recipe)})
+	}
+
+	// Pre-open mounted volumes once so concurrent post units never race on first-open diskutil checks.
+	for _, key := range []string{"system", "data", "esp"} {
+		if slices.Contains(a.mounted, key) {
+			if _, err := a.root(ctx, key); err != nil {
+				return err
+			}
+		}
+	}
+
+	espRecipes := map[string]bool{
+		"opencore-mbp92":               true,
+		"hao-opencore":                 true,
+		"golden-gate-live-text-service": true,
+	}
+	lastWriter := map[string]work.StepID{}
+	tasks := make([]work.Task, 0, len(units))
+
+	for _, u := range units {
+		u := u
+		var outputs []string
+		seenOut := map[string]bool{}
+		addOut := func(k string) {
+			if !seenOut[k] {
+				seenOut[k] = true
+				outputs = append(outputs, k)
+			}
+		}
+		if espRecipes[u.recipe] {
+			addOut("vol:esp")
+		}
+		if a.overlays != nil {
+			if step := a.overlays.Step(u.recipe); step != nil {
+				for _, f := range step.Files {
+					if f.Volume == overlay.ESP {
+						addOut("vol:esp")
+					} else {
+						addOut("path:" + f.Volume + "/" + f.Path)
+					}
+				}
+				for _, d := range step.Dirs {
+					if d.Volume == overlay.ESP {
+						addOut("vol:esp")
+					}
+				}
+			}
+		}
+		if len(outputs) == 0 {
+			addOut("post:" + u.recipe)
+		}
+
+		var after []work.PolicyEdge
+		seenAfter := map[work.StepID]bool{}
+		for _, outKey := range outputs {
+			if prev, ok := lastWriter[outKey]; ok && !seenAfter[prev] {
+				seenAfter[prev] = true
+				after = append(after, work.PolicyEdge{After: prev, Reason: "shared post output " + outKey})
+			}
+			lastWriter[outKey] = u.id
+		}
+
+		tasks = append(tasks, work.Task{
+			ID: u.id, Outputs: outputs, After: after, CPU: 1, Disk: work.DiskMed, Weight: 1.5,
+			MountState: work.MountSystemRO,
+			Run: func(ctx context.Context, _ work.Budget) error {
+				for _, it := range u.items {
+					if err := a.runOneItem(ctx, it, post); err != nil {
+						return err
+					}
+				}
+				return nil
+			},
+		})
+	}
+	return work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
+}
+
+func (a *assembler) runOneItem(ctx context.Context, it item, post map[string]string) error {
+	if a.kept[it.step] {
+		a.cmd.say("kept from the failed run: " + it.step)
+		return a.run.Step(work.StepID(it.step), func(_ context.Context, rep *work.Report) error { rep.Keep(); return nil })
+	}
+	var fn func(context.Context, *work.Report) error
+	switch it.kind {
+	case "overlay":
+		fn = func(ctx context.Context, rep *work.Report) error { return a.installOverlay(ctx, rep, it.recipe) }
+	case "recipe":
+		if it.phase != "" {
+			a.cachePhase = it.phase
+		}
+		fn = func(ctx context.Context, rep *work.Report) error {
+			if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
+				return native(a, ctx, rep, it)
+			}
+			return a.hookScript(ctx, it)
+		}
+	case "aot":
+		fn = a.refreshAOT
+	case "post":
+		output := filepath.Join(a.work, "post", it.recipe)
+		if err := os.MkdirAll(output, 0o755); err != nil {
+			return err
+		}
+		env := maps.Clone(post)
+		env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
+		fn = func(ctx context.Context, rep *work.Report) error {
+			if native := nativePosts[it.recipe]; native != nil && a.config.kitDir != "" {
+				return native(a, ctx, rep, it, env)
+			}
+			return a.kit(ctx, env, "sh", "-eu", it.script)
+		}
+	}
+	if err := a.step(ctx, it.step, fn); err != nil {
+		return err
+	}
+	if it.kind == "recipe" && it.recipe == "darwin27-kernel" {
+		return a.keepCollections(ctx)
+	}
+	return nil
 }

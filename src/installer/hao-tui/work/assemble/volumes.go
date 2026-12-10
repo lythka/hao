@@ -286,32 +286,45 @@ func shellUnquote(s string) string {
 // the device has the UUID the volume got when it was made and is mounted where the assembler mounted it, and what was
 // opened is on that device. No path is ever joined to the mount point and used.
 func (a *assembler) root(ctx context.Context, key string) (*os.Root, error) {
+	a.rootMu.Lock()
 	if r := a.roots[key]; r != nil {
+		a.rootMu.Unlock()
 		return r, nil
 	}
-	if !slices.Contains(a.mounted, key) {
+	mounted := slices.Contains(a.mounted, key)
+	device := a.devices[key]
+	mountPath := a.mounts[key]
+	uuid := a.uuids[key]
+	a.rootMu.Unlock()
+	if !mounted {
 		return nil, fmt.Errorf("the %s volume is not mounted", key)
 	}
-	device := a.devices[key]
 	if key != "esp" { // the ESP is the target's first partition; a FAT volume has no UUID diskutil keeps
 		// what is mounted at the mount point is asked, not what the device says about itself
-		info, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", a.mounts[key])
+		info, err := a.cmd.plist(ctx, "diskutil", "info", "-plist", mountPath)
 		if err != nil {
 			return nil, err
 		}
-		if a.uuids[key] == "" || !strings.EqualFold(info.Str("VolumeUUID"), a.uuids[key]) || info.Str("DeviceIdentifier") != device {
+		if uuid == "" || !strings.EqualFold(info.Str("VolumeUUID"), uuid) || info.Str("DeviceIdentifier") != device {
 			return nil, fmt.Errorf("%s is not the %s volume this build made: %s with UUID %q is mounted there, not %s with %q",
-				a.mounts[key], key, info.Str("DeviceIdentifier"), info.Str("VolumeUUID"), device, a.uuids[key])
+				mountPath, key, info.Str("DeviceIdentifier"), info.Str("VolumeUUID"), device, uuid)
 		}
-		if at := info.Str("MountPoint"); at == "" || !samePath(at, a.mounts[key]) {
+		if at := info.Str("MountPoint"); at == "" || !samePath(at, mountPath) {
 			return nil, fmt.Errorf("the %s volume is mounted at %q, not where this build mounted it", key, at)
 		}
 	}
-	r, err := a.build.enter(a.mounts[key], strings.TrimPrefix(device, "/dev/"))
+	r, err := a.build.enter(mountPath, strings.TrimPrefix(device, "/dev/"))
 	if err != nil {
 		return nil, err
 	}
+	a.rootMu.Lock()
+	if existing := a.roots[key]; existing != nil {
+		a.rootMu.Unlock()
+		r.Close()
+		return existing, nil
+	}
 	a.roots[key] = r
+	a.rootMu.Unlock()
 	return r, nil
 }
 
