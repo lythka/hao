@@ -373,7 +373,7 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 	if cache != nil && s.rebuilds == nil {
 		tasks := []work.Task{
 			{
-				ID: "cryptex:rebuild", Outputs: []string{"artifact:cache-family"}, CPU: max(2, runtime.GOMAXPROCS(0)-1), Disk: work.DiskHigh, Weight: 47.0,
+				ID: "cryptex:rebuild", Outputs: []string{"artifact:cache-family"}, CPU: max(2, runtime.GOMAXPROCS(0)-2), Disk: work.DiskHigh, Weight: 47.0,
 				Run: func(ctx context.Context, _ work.Budget) error {
 					var rerr error
 					f, rerr = s.rebuild(ctx, rep, cache, source, goldenApp, workspace)
@@ -645,7 +645,7 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 	if err := pg.Wait(); err != nil {
 		return nil, err
 	}
-	m, err := s.mergeRosetta(ctx, rosetta, mount, f.names)
+	m, err := s.mergeRosetta(ctx, rosetta, mount, f.names, s.rebuilds == nil)
 	if err != nil {
 		return nil, err
 	}

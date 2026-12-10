@@ -7,9 +7,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/step/cryptex/cachefix"
 )
@@ -24,7 +27,7 @@ type merged struct {
 // copied (the Intel-only files), and a Mach-O file both have gets RosettaOS's slices beside its own, neither's code or
 // signature changed. Everything else of the cryptex stays (cryptex.py merge_rosetta). The files REPLACED of RosettaOS's
 // x86_64 cache family are counted and not copied: the step writes the repaired or rebuilt ones in their place.
-func (t *Tools) mergeRosetta(ctx context.Context, source, target string, replaced []string) (merged, error) {
+func (t *Tools) mergeRosetta(ctx context.Context, source, target string, replaced []string, parallel bool) (merged, error) {
 	m := merged{replaced: replaced}
 	src, err := os.OpenRoot(source)
 	if err != nil {
@@ -37,10 +40,10 @@ func (t *Tools) mergeRosetta(ctx context.Context, source, target string, replace
 	}
 	defer dst.Close()
 	c := copier{source, target, src, dst, t.apple()}
-	return m, t.merge(ctx, c, ".", &m)
+	return m, t.merge(ctx, c, ".", &m, parallel)
 }
 
-func (t *Tools) merge(ctx context.Context, c copier, dir string, m *merged) error {
+func (t *Tools) merge(ctx context.Context, c copier, dir string, m *merged, parallel bool) error {
 	f, err := c.source.Open(dir)
 	if err != nil {
 		return err
@@ -50,6 +53,11 @@ func (t *Tools) merge(ctx context.Context, c copier, dir string, m *merged) erro
 	if err != nil {
 		return err
 	}
+	type copyJob struct {
+		rel     string
+		symlink bool
+	}
+	var copyJobs []copyJob
 	for _, e := range entries {
 		if err := context.Cause(ctx); err != nil {
 			return err
@@ -61,7 +69,9 @@ func (t *Tools) merge(ctx context.Context, c copier, dir string, m *merged) erro
 		there, err := c.target.Lstat(rel)
 		if errors.Is(err, os.ErrNotExist) {
 			if dir != dyldDir || !slices.Contains(m.replaced, e.Name()) {
-				if err := c.path(ctx, rel, e.Type()&os.ModeSymlink != 0); err != nil {
+				if parallel {
+					copyJobs = append(copyJobs, copyJob{rel: rel, symlink: e.Type()&os.ModeSymlink != 0})
+				} else if err := c.path(ctx, rel, e.Type()&os.ModeSymlink != 0); err != nil {
 					return err
 				}
 			}
@@ -73,13 +83,26 @@ func (t *Tools) merge(ctx context.Context, c copier, dir string, m *merged) erro
 		}
 		switch {
 		case e.IsDir() && there.IsDir():
-			if err := t.merge(ctx, c, rel, m); err != nil {
+			if err := t.merge(ctx, c, rel, m, parallel); err != nil {
 				return err
 			}
 		case e.Type().IsRegular() && there.Mode().IsRegular():
 			if err := t.mergeFile(ctx, c, rel, m); err != nil {
 				return err
 			}
+		}
+	}
+	if len(copyJobs) > 0 {
+		g, gctx := errgroup.WithContext(ctx)
+		// Cap raw-image writers to 2 to avoid APFS extent fragmentation during apfs_prepare_cryptex.
+		g.SetLimit(min(runtime.GOMAXPROCS(0), 2))
+		for _, job := range copyJobs {
+			g.Go(func() error {
+				return c.path(gctx, job.rel, job.symlink)
+			})
+		}
+		if err := g.Wait(); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"howett.net/plist"
@@ -19,6 +20,7 @@ import (
 // the files of its volume are a folder of that name. Attaching copies the folder to the mount point; detaching a
 // writable image copies it back. Nothing here needs root or changes a real volume.
 type world struct {
+	mu       sync.Mutex
 	t        *testing.T
 	volumes  string            // one folder per image, by the image's name
 	attached map[string]string // device -> image file
@@ -126,6 +128,8 @@ func empty(dir string) error {
 }
 
 func (w *world) apple(_ context.Context, tool string, args ...string) ([]byte, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	line := filepath.Base(tool) + " " + strings.Join(args, " ")
 	n := len(w.log)
 	w.log = append(w.log, line)
@@ -242,7 +246,11 @@ func (w *world) apple(_ context.Context, tool string, args ...string) ([]byte, e
 }
 
 func (w *world) tools() Tools {
-	return Tools{Apple: w.apple, shrink: func(int64) int64 { return 1 << 20 }, Say: func(s string) { w.log = append(w.log, "say "+s) }}
+	return Tools{Apple: w.apple, shrink: func(int64) int64 { return 1 << 20 }, Say: func(s string) {
+		w.mu.Lock()
+		w.log = append(w.log, "say "+s)
+		w.mu.Unlock()
+	}}
 }
 
 func sum(data []byte) string {
