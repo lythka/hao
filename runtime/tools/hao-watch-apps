@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Publish prepared copies of eligible installed apps into a private, user-owned directory."""
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import plistlib
+import sys
+from pathlib import Path
+import runpy
+import shutil
+import stat
+import subprocess
+import tempfile
+import time
+from xml.parsers.expat import ExpatError
+
+from hao_package_metadata import check_quarantine, sha256_stream
+
+TOOLS = Path(__file__).resolve().parent
+inventory = runpy.run_path(str(TOOLS / "hao-app-inventory"))
+components = runpy.run_path(str(TOOLS / "hao-prepare-components"))
+
+
+@contextlib.contextmanager
+def pinned_directory(path):
+    previous = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+    target = components["ENGINE"]["OutDir"](str(path))
+    try:
+        os.fchdir(target.fd)
+        yield
+    finally:
+        os.fchdir(previous)
+        os.close(previous)
+        os.close(target.fd)
+
+
+@contextlib.contextmanager
+def scratch(directory):
+    path = directory / (".pending-" + os.urandom(16).hex())
+    path.mkdir(mode=0o700)
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path)
+
+
+def checked_tree(bundle):
+    components["check_bundle_metadata"](bundle.resolve(strict=True))
+    digest = hashlib.sha256()
+    for path in [bundle, *sorted(bundle.rglob("*"))]:
+        st = path.lstat()
+        if st.st_uid != os.getuid() or (not stat.S_ISLNK(st.st_mode) and st.st_mode & 0o022):
+            raise ValueError("bundle member permits another user to change the prepared input")
+        fields = [os.fsencode(path.relative_to(bundle)), str(st.st_mode).encode(), str(st.st_gid).encode(), str(st.st_flags).encode()]
+        if stat.S_ISLNK(st.st_mode):
+            fields.append(os.fsencode(os.readlink(path)))
+        elif stat.S_ISREG(st.st_mode):
+            with path.open("rb") as stream:
+                fields.append(sha256_stream(stream))
+        attributes = subprocess.check_output(["/usr/bin/xattr", "-lsx", path])
+        fields.append(attributes)
+        for field in fields:
+            digest.update(len(field).to_bytes(8, "big"))
+            digest.update(field)
+    return digest.hexdigest()
+
+
+def copied_identity(bundle, mode):
+    row = inventory["inspect"](bundle, include_native=True)
+    required = {"x86_64", "x86_64h"} if mode == "native" else {"arm64", "arm64e"}
+    if not row or not required.intersection(row["architectures"]):
+        raise ValueError(f"application has no {mode} implementation")
+    name = inventory["main_name"](bundle / "Contents/Info.plist")
+    main = bundle / "Contents/MacOS" / name
+    return program_identity(main)
+
+
+def program_identity(main):
+    identities = set()
+    hashes = {}
+    for cpu, subtype, image in components["slices"](main.read_bytes()):
+        if cpu == components["CPU_ARM64"]:
+            arch = "arm64e" if subtype & 0xff == 2 else "arm64"
+        elif cpu == components["CPU_X86_64"]:
+            arch = "x86_64h" if subtype & 0xff == 8 else "x86_64"
+        else:
+            raise ValueError("unsupported architecture in universal preference")
+        signature = components["hao_codesig"].check(image)
+        if signature["verdict"] != "valid":
+            raise ValueError(f"invalid {arch} signature")
+        components["verify_original"](main, signature, arch)
+        team = signature["team"]
+        identities.add((signature["ident"].decode(), team.decode() if team and not signature["flags"] & 2 else None))
+        hashes[arch] = signature["cdhash"].hex()
+    if len(identities) != 1:
+        raise ValueError("universal slices have different original signing identities")
+    identifier, team = identities.pop()
+    return {"identifier": identifier, "publisher": team, "pinned_cdhashes": None if team else hashes}
+
+
+def host_platform(image):
+    engine = components["ENGINE"]
+    versions = [cmd for cmd, _, _ in engine["load_commands"](image)
+                if cmd in (0x24, 0x25, 0x2f, 0x30, 0x32)]
+    if versions in ([0x25], [0x2f], [0x30]):  # legacy iOS, tvOS and watchOS programs
+        return False
+    return engine["build_version"](image)[0] in (1, 6)
+
+
+def selected_program(path):
+    if path.is_symlink() or not path.is_file() or not path.stat().st_mode & 0o111:
+        return False
+    with path.open("rb") as stream:
+        arches = components["header_slices"](stream.read(4096))
+        for _, _, offset in arches:
+            stream.seek(offset + 12)
+            if int.from_bytes(stream.read(4), "little") == 2:
+                break
+        else:
+            return False
+        stream.seek(0)
+        images = components["slices"](stream.read())
+    host = {cpu for cpu, _, image in images if image[12:16] == b"\x02\x00\x00\x00"
+            and host_platform(image)}
+    if host and components["CPU_ARM64"] not in host:
+        raise ValueError(f"selected application includes an Intel-only program: {path.name}")
+    return bool(host)
+
+
+def prepare_programs(original, product, final, stub, cache, selected):
+    main = Path("Contents/MacOS") / inventory["main_name"](original / "Contents/Info.plist")
+    paths = [p.relative_to(original) for p in original.rglob("*") if selected_program(p)] if selected else [main]
+    if main not in paths:
+        raise ValueError("main executable is ineligible")
+    for relative in paths:
+        with tempfile.TemporaryDirectory() as staging:
+            intermediate = Path(staging).resolve() / original.name / relative
+            record = components["prepare_file"](original / relative, intermediate, stub, cache,
+                                                final / relative if selected else None)
+            if not record:
+                raise ValueError(f"executable is ineligible: {relative}")
+            shutil.copyfile(intermediate, product / relative)
+
+
+def prepare(bundle, output, stub, cache, mode="automatic", expected=None):
+    check_quarantine(bundle)
+    row = inventory["inspect"](bundle, include_native=mode == "native")
+    if not row or (mode == "automatic" and {"x86_64", "x86_64h"}.intersection(row["architectures"])):
+        return None, None, None
+    input_digest = checked_tree(bundle)
+    with stub.open("rb") as stream:
+        stub_digest = sha256_stream(stream).hex()
+    deployed_root = str(output.resolve(strict=True)) if mode == "arm" else None
+    if deployed_root and ".app/Contents/" in deployed_root + "/":
+        raise ValueError("prepared root lies inside another application")
+    version_key = (2, input_digest, stub_digest, str(cache), str(bundle), mode, deployed_root)
+    version = hashlib.sha256(repr(version_key).encode()).hexdigest()
+    store = output / ".generations"
+    store.mkdir(mode=0o700, exist_ok=True)
+    if store.is_symlink() or store.stat().st_uid != os.getuid() or store.stat().st_mode & 0o077:
+        raise ValueError("generation store must be private")
+    guard = components["ENGINE"]["OutDir"](str(store))
+    try:
+        components["check_acl"](store, "-lde")
+    finally:
+        os.close(guard.fd)
+    version_path = store / version / bundle.name
+    seal = version_path.parent / "sha256"
+    identity = None
+    with contextlib.ExitStack() as contexts:
+        original = bundle
+        if mode != "automatic":
+            snapshot = contexts.enter_context(scratch(store))
+            original = (snapshot / bundle.name).absolute()
+            subprocess.run(["/bin/cp", "-cRp", bundle, original], check=True)
+            if checked_tree(original) != input_digest:
+                raise ValueError("application changed during preference verification")
+            identity = copied_identity(original, mode)
+            if mode == "arm":
+                main_path = original / "Contents/MacOS" / inventory["main_name"](original / "Contents/Info.plist")
+                for helper in original.rglob("*"):
+                    if helper != main_path and selected_program(helper):
+                        program_identity(helper)
+            if expected is not None and expected != identity:
+                raise ValueError("installed application no longer matches the saved signing identity")
+        if version_path.exists():
+            if version_path.is_symlink() or checked_tree(version_path) != seal.read_text():
+                raise ValueError("prepared generation failed its integrity check")
+        else:
+            work = contexts.enter_context(scratch(store))
+            generation = work / "generation"
+            generation.mkdir()
+            product = generation / bundle.name
+            subprocess.run(["/bin/cp", "-cRp", original, product], check=True)
+            if checked_tree(product) != input_digest:
+                raise ValueError("application changed while copying installation")
+            if mode != "native":
+                final = version_path.absolute()
+                prepare_programs(original, product, final, stub, cache, mode == "arm")
+            for arch in set(row["architectures"]) | {"x86_64"}:
+                subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "-a", arch, product], check=True)
+            (generation / "sha256").write_text(checked_tree(product))
+            (generation / "selection.json").write_text(json.dumps({
+                "mode": mode, "source": str(bundle), "input_sha256": input_digest,
+            }, sort_keys=True))
+            os.rename(generation, version_path.parent)
+    if input_digest != checked_tree(bundle):
+        raise ValueError("application updated during preparation")
+    return version_path, identity, input_digest
+
+
+def reconcile(directory, output, stub, cache, change=None):
+    if os.getuid() == 0 or output.name in ("", ".", ".."):
+        raise ValueError("use an ordinary user and a named private output directory")
+    directory = directory.resolve(strict=True)
+    stub = stub.resolve(strict=True)
+    if cache is not None:
+        cache = cache.resolve(strict=True)
+    parent = output.parent.resolve(strict=True)
+    with pinned_directory(parent):
+        requested = Path.cwd() / output.name
+        if requested.is_relative_to(directory) or directory.is_relative_to(requested):
+            raise ValueError("installation and output directories overlap")
+        child = Path(output.name)
+        child.mkdir(mode=0o700, exist_ok=True)
+        with pinned_directory(child):
+            opened = Path.cwd()
+            if opened.is_relative_to(directory) or directory.is_relative_to(opened):
+                raise ValueError("installation and output directories overlap")
+            st = os.stat(".")
+            if st.st_uid != os.getuid() or st.st_mode & 0o077:
+                raise ValueError("output must be a privately owned directory")
+            lock_fd = os.open(".lock", os.O_RDWR | os.O_NOFOLLOW | os.O_CREAT, 0o600)
+            with os.fdopen(lock_fd, "r+") as lock:
+                scan(directory, Path("."), stub, cache, lock, change)
+
+
+def scan(directory, output, stub, cache, lock, change):
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    preferences = output / ".preferences.json"
+    saved = json.loads(preferences.read_bytes()) if preferences.exists() else {}
+    errors = (ValueError, RuntimeError, OSError, ExpatError, plistlib.InvalidFileException, subprocess.CalledProcessError)
+    if any(Path(path).parent != directory for path in saved):
+        raise ValueError("prepared output already has preferences for another installation directory")
+    requested_error = None
+    if change:
+        name, mode = change
+        if not name.endswith(".app") or Path(name).name != name or mode not in ("automatic", "arm", "native"):
+            raise ValueError("choose one installed .app by filename and a supported mode")
+        target = directory / name
+        try:
+            updated = dict(saved)
+            if mode == "automatic":
+                # Reset also works after uninstall: no stale choice survives a
+                # later installation at the same path.
+                updated.pop(str(target), None)
+            else:
+                candidate, identity, _ = prepare(target, output, stub, cache, mode)
+                if not candidate:
+                    raise ValueError("requested application is ineligible")
+                check_quarantine(target)
+                updated[str(target)] = {"mode": mode, "identity": identity}
+            with scratch(output) as temporary:
+                state = temporary / "preferences"
+                state.write_text(json.dumps(updated, sort_keys=True))
+                os.replace(state, preferences)
+            saved = updated
+        except errors as error:
+            requested_error = error
+    current = set()
+    for bundle in sorted(directory.glob("*.app")):
+        try:
+            choice = saved.get(str(bundle), {})
+            version, _, input_digest = prepare(bundle, output, stub, cache, choice.get("mode", "automatic"), choice.get("identity"))
+            if version:
+                link = output / bundle.name
+                check_quarantine(bundle)
+                if not link.is_symlink() or Path(os.readlink(link)) != version:
+                    with scratch(output) as temporary:
+                        pending = temporary / "prepared"
+                        pending.symlink_to(version)
+                        if checked_tree(bundle) != input_digest:
+                            raise ValueError("application changed before link publication")
+                        check_quarantine(bundle)
+                        os.replace(pending, link)
+                current.add(link)
+        except errors as error:
+            if change and change[0] == bundle.name:
+                requested_error = error
+            print(f"{bundle}: {error}", file=sys.stderr, flush=True)
+    for link in output.glob("*.app"):
+        if link.is_symlink() and link not in current and Path(os.readlink(link)).is_relative_to(output / ".generations"):
+            link.unlink()
+    if requested_error:
+        raise requested_error
+    if change and change[1] != "automatic" and output / change[0] not in current:
+        raise ValueError("requested application is absent or did not pass final reconciliation")
+
+
+def selection_status(directory, output, name):
+    """Describe the saved choice and published copy, not a running process."""
+    if not name.endswith(".app") or Path(name).name != name:
+        raise ValueError("choose one installed .app by filename")
+    source = directory.resolve(strict=True) / name
+    result = {"application": str(source), "saved": "automatic", "published": None, "path": None}
+    if not output.exists():
+        return result
+    with pinned_directory(output):
+        try:
+            fd = os.open(".lock", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return result
+        with os.fdopen(fd, "r") as lock:
+            if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+                raise ValueError("preparation lock is not a regular file")
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            preferences = Path(".preferences.json")
+            saved = json.loads(preferences.read_bytes()) if preferences.exists() else {}
+            if any(Path(path).parent != source.parent for path in saved):
+                raise ValueError("prepared output already has preferences for another installation directory")
+            result["saved"] = saved.get(str(source), {}).get("mode", "automatic")
+            link = Path(name)
+            if link.is_symlink():
+                target = link.resolve()
+                if not target.exists():
+                    return result
+                if not target.is_relative_to(Path.cwd() / ".generations"):
+                    raise ValueError("published application is outside the generation store")
+                record = target.parent / "selection.json"
+                if not record.exists():
+                    result.update(published="unknown", path=str(target))
+                    return result
+                state = json.loads(record.read_bytes())
+                if state["source"] != str(source):
+                    raise ValueError("published application belongs to another installation")
+                result.update(published=state["mode"], path=str(target))
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--stub", type=Path, help="required when preparing applications")
+    parser.add_argument("--x86-cache", type=Path)
+    parser.add_argument("--interval", type=int, default=0, help="rescan every N seconds; default scans once")
+    preference = parser.add_mutually_exclusive_group()
+    preference.add_argument("--set-arm", metavar="APP", help="select the ARM implementation of a universal app")
+    preference.add_argument("--set-native", metavar="APP", help="select the original native implementation")
+    preference.add_argument("--set-automatic", metavar="APP", help="clear the saved architecture choice")
+    preference.add_argument("--status", metavar="APP", help="report saved choice and published generation as JSON")
+    args = parser.parse_args()
+    if args.status:
+        print(json.dumps(selection_status(args.directory, args.output, args.status), indent=2))
+        sys.exit(0)
+    if args.stub is None:
+        parser.error("--stub is required when preparing applications")
+    choice = ((args.set_arm, "arm") if args.set_arm else (args.set_native, "native") if args.set_native
+              else (args.set_automatic, "automatic") if args.set_automatic else None)
+    if args.interval < 0:
+        parser.error("interval must be nonnegative")
+    while True:
+        reconcile(args.directory.resolve(strict=True), args.output.absolute(), args.stub.resolve(strict=True), args.x86_cache, choice)
+        choice = None
+        if not args.interval:
+            break
+        time.sleep(args.interval)

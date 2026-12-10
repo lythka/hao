@@ -1,0 +1,271 @@
+{
+  "lock_version": 1,
+  "files": [
+    {
+      "path": "src/aggspi_gen.inc",
+      "sha256": "1733f21dda1059fd3709ae2ea43524c3422737557e9aabf2f157912b897d96c0",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "284e077ed5a5540b",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "src/archdiff_gen.inc",
+      "sha256": "c712d3ce746f283a13b23cfa501da17a16f0853f961cb4698e662776afb16723",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "5150ed6b187b584d",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "src/cxxstr_gen.inc",
+      "sha256": "1b0806ab2db64052560868ec682e97178b1a725aff16faea0e67be876245be53",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "8c4b625d74d5adaf",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "src/enumabi_gen.inc",
+      "sha256": "b4f81bc44e89fd14ce8fb265a5f7551a44d5ebf84a9484203a281a4dc38be16d",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "5fde0c6684cd2d10",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620"
+    },
+    {
+      "path": "src/fmtattr_gen.inc",
+      "sha256": "c5dac3d3888fe69077fc9bb4f23a2ccc5c61c423c46eb4772ba1e53737afe7b6",
+      "format": 1,
+      "input_kind": "sdk+census",
+      "export_id": "d02e8219c39365e1",
+      "os_build": "26B131",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/fmtfamily_gen.inc",
+      "sha256": "edbd1672fbd90f06a3c346697b6f670eee0cdc37b2bdf94c2051f2e75ed9b502",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "ca9f24cef08ec1c7",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "src/frozenstruct_gen.inc",
+      "sha256": "880375cdbd8b07bf1eae61fc37e856e5e32950ff89c85c3a1f371ada14524db6",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "27f92682005cc8ca",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "src/gss_gen.inc",
+      "sha256": "cd2d19607e7ee9159e2d1f8c22efb5eb6e3bcddb9759c8777fa5723dbe17a04d",
+      "format": 1,
+      "input_kind": "sdk",
+      "export_id": "cbec976350f3b38f",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/intvarargs_gen.inc",
+      "sha256": "85db8ce3fa28c097998608044b883d0c0447dfc5679d61e546d8b625e9028f69",
+      "format": 1,
+      "input_kind": "sdk+census",
+      "export_id": "ffe0ccdbe217df7d",
+      "os_build": "26B131",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/mpenum_gen.inc",
+      "sha256": "d0071f4e248420d98f7acaab1bc21e5d3850c0bb5e9ede904b1f02affe5e2351",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "88a93f25b5d8f3d8",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "src/narrowret_gen.inc",
+      "sha256": "2b65b1991baebaf785be577c166fb0fcba9e2291f3e2946b49b8d59eaaf7ca2d",
+      "format": 1,
+      "input_kind": "sdk+census",
+      "export_id": "beb92a30ef4ff99d",
+      "os_build": "26B131",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/regvar_gen.inc",
+      "sha256": "651669d7b6f2da5adb18868c93fb901908a0c40db3421fe98153ffe55748dd6f",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "9741506345ffae25",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "src/sigdb_gen.inc",
+      "sha256": "a3515cd9cf2c715d067708a55745a1c770aa469f1ebab25255c22a1d1b203f64",
+      "format": 1,
+      "input_kind": "sdk+census",
+      "export_id": "ec7ea4f5a9b35783",
+      "os_build": "26B131",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/stackargs_gen.inc",
+      "sha256": "e8bb1c67c4fc5ecbbb50668b1e95ded982da0c20cbbdf5a7bb9d96c2fff32146",
+      "format": 1,
+      "input_kind": "sdk+census",
+      "export_id": "cfeada24e96dd40f",
+      "os_build": "26B131",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/swiftcall_gen.inc",
+      "sha256": "e71688c1e07cbb7ab940db65d5bb6c90eb56cc9606f6d2794d8aabe9f1b882bd",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "88df4cd9a4561a95",
+      "os_build": "26B131",
+      "cache_uuid": "954AA5DE1C5D3D479921AF7AF681D333"
+    },
+    {
+      "path": "src/swiftguest_gen.inc",
+      "sha256": "2582dd6321e33c887545f47d8ef2c3aec48b5c4991f1d1c486753406d7caecd8",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "1b33bdd41f990c90",
+      "os_build": "26B131",
+      "cache_uuid": "954AA5DE1C5D3D479921AF7AF681D333"
+    },
+    {
+      "path": "src/swiftwalk_gen.inc",
+      "sha256": "08fe849eb34df29dcdb76ae46de71593b0c6f22f043d907518c3f5ea7b1bf8ad",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "7359475e1e0314ff",
+      "os_build": "26B131",
+      "cache_uuid": "954AA5DE1C5D3D479921AF7AF681D333"
+    },
+    {
+      "path": "src/varargs_gen.inc",
+      "sha256": "f5f40f8773a6e422ac17ec4ac8115f16802df5089be76684ea06adb6badd1004",
+      "format": 1,
+      "input_kind": "sdk+census",
+      "export_id": "3d08c12d81780e1e",
+      "os_build": "26B131",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/varcb_gen.inc",
+      "sha256": "0e7450a6e30f39a7c78b37764c2302d16786fd2ef38c113cc8d6f63679783b01",
+      "format": 1,
+      "input_kind": "sdk",
+      "export_id": "caf77df54afd2919",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/variants_gen.inc",
+      "sha256": "34dc44dc293a8a7231985be0f70fafba7a0294054fe7365164121cb6d9e228af",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "6fc4100c10568b0b",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "src/vecfn_gen.inc",
+      "sha256": "7e14b4ae567ae1e7ed5c3a37d7c6841bd93bf5ff4268d0e3cb60f9636f2a30fc",
+      "format": 1,
+      "input_kind": "sdk",
+      "export_id": "7a61e563892054d6",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/vecmeth_gen.inc",
+      "sha256": "655665284945aa312c78a21091dfcbbf7493b643e636c87417f092c53c383ab3",
+      "format": 1,
+      "input_kind": "sdk",
+      "export_id": "884aaad1dc79d98b",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/vlist_gen.inc",
+      "sha256": "ed326b71ab5a7309a9402862ac544169510055e0f17885095e4999099ead386e",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "69a1fc3b76dbe287",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620",
+      "checked_cache_uuids": [
+        "7C4BC5CBBA52307A9BDCEF4364623EA1",
+        "B3C88154F62F378883F5A49FFB1C2828"
+      ]
+    },
+    {
+      "path": "tools/value-contracts/optional-data-26B131.json",
+      "sha256": "358e31b3e0cf98b797dcd0058f6c4a15701f07b0f8072097572d542689b58350",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "358e31b3e0cf98b7",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620"
+    },
+    {
+      "path": "tools/value-contracts/optional-data-26B131-7c4bc5cb.json",
+      "sha256": "a73d6bc86bed13bbc2060c704692c175bf3dc5e26653f968f25cbd33b3584de4",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "a73d6bc86bed13bb",
+      "os_build": "26B131",
+      "cache_uuid": "7C4BC5CBBA52307A9BDCEF4364623EA1"
+    },
+    {
+      "path": "tools/value-contracts/optional-data-26B131-b3c88154.json",
+      "sha256": "f543ae8af4c2783c96cc9a8a9d9e90582467c91d1c9031aee830fa6f1f94ee6f",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "f543ae8af4c2783c",
+      "os_build": "26B131",
+      "cache_uuid": "B3C88154F62F378883F5A49FFB1C2828"
+    }
+  ]
+}

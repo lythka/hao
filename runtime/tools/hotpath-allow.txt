@@ -1,0 +1,613 @@
+# FUNCTION SINK VERDICT [reason]: memo-miss, cold or accepted; FUNCTION * VERDICT stops the walk there
+callback_fact pthread_mutex_lock memo-miss only to insert a callback target not yet in callback_facts (once per target and image generation)
+emit_block mach_vm_map memo-miss only while translating a guest block (once per block); the W^X window map was inlined into it by the register-forwarding change
+exit_direct realloc cold # Existing AOT link-buffer growth during translation; inlined as translate_insn in other builds.
+aot_lazy_chain pthread_mutex_lock memo-miss jit_lock only on the first exit through an unchained branch inside a lazy AOT blob; the repaired rel32 then bypasses dispatch
+aot_name snprintf unreviewed
+arg_slots calloc unreviewed
+arg_slots free unreviewed
+arg_slots malloc unreviewed
+arm_xi free unreviewed
+arm_xi malloc unreviewed
+arm_xi realloc unreviewed
+audit_record dladdr unreviewed
+audit_record fprintf unreviewed
+bad_sigreturn dladdr unreviewed
+bad_sigreturn snprintf unreviewed
+body_witness dlsym unreviewed
+body_witness pthread_mutex_lock unreviewed
+body_witness snprintf unreviewed
+borrow_payload posix_memalign unreviewed
+bt_hao_owned dladdr unreviewed
+bt_hao_owned dyld_image_header_containing_address unreviewed
+burst_emit fprintf unreviewed
+byte_case pthread_mutex_lock cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
+byte_value_xi pthread_mutex_lock cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+callback_plain fprintf unreviewed
+callee_stackuse dladdr unreviewed
+callee_stackuse pthread_mutex_lock unreviewed
+cf_fix_chars free unreviewed
+cf_fix_chars malloc unreviewed
+class_seen pthread_mutex_lock memo-miss
+collect free unreviewed
+collect malloc unreviewed
+collect realloc unreviewed
+collect_inner free unreviewed
+collect_inner malloc unreviewed
+collect_inner posix_memalign unreviewed
+collect_patches calloc cold only under the test switch HAO_SV_PRUNE_CHECK (the differential pruned/unpruned walk check)
+collect_patches fprintf cold only under the test switch HAO_SV_PRUNE_CHECK (the differential pruned/unpruned walk check)
+collect_patches free cold only under the test switch HAO_SV_PRUNE_CHECK (the differential pruned/unpruned walk check)
+collect_patches.cold.2 swift_reflectionMirror_recursiveCount unreviewed
+collect_patches swift_reflectionMirror_recursiveChildMetadata unreviewed
+collect_patches swift_reflectionMirror_recursiveChildOffset unreviewed
+collect_patches swift_reflectionMirror_recursiveCount unreviewed
+const_make malloc unreviewed
+consume fprintf unreviewed
+consume free unreviewed
+consume pthread_mutex_lock unreviewed
+convert swift_getTypeByMangledNameInEnvironment unreviewed
+cx_type dladdr unreviewed
+cx_type dyld_image_header_containing_address unreviewed
+cx_type snprintf unreviewed
+decline_walk fprintf unreviewed
+decline_walk pthread_mutex_lock unreviewed
+decline_walk swift_getTypeName unreviewed
+defs_rows snprintf unreviewed
+defs_rows strdup unreviewed
+deliver fprintf unreviewed
+demangle_selfcheck snprintf unreviewed
+demangler dlopen unreviewed
+demangler swift_demangle unreviewed
+descriptor_impl dlsym unreviewed
+discover swift_reflectionMirror_recursiveChildMetadata unreviewed
+discover swift_reflectionMirror_recursiveChildOffset unreviewed
+discover swift_reflectionMirror_recursiveCount unreviewed
+dispatch_impl dladdr unreviewed
+dl_add vsnprintf unreviewed
+dl_native_addr dladdr cold
+do_sigaction pthread_mutex_lock unreviewed
+edge fprintf unreviewed
+eh_terminate fprintf unreviewed
+entry_for_invoke pthread_mutex_lock unreviewed
+enum_cases_boxed swift_getTypeByMangledNameInContext2 unreviewed
+enum_convert malloc unreviewed
+extra_listed pthread_mutex_lock unreviewed
+extra_listed realloc unreviewed
+extra_listed strdup unreviewed
+extra_thunk pthread_mutex_lock unreviewed
+collect_patches_run.cold.2 free cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+collect_patches_run.cold.2 pthread_mutex_lock cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+collect_patches_run.cold.2 realloc cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+collect_patches_run.cold.2 strdup cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+fact_find mach_vm_read_overwrite memo-miss once per (metadata, facts generation): fact_lookup keeps the answer (fact_answers, by_type_gen); outlined from fact_lookup
+fact_find pthread_mutex_lock memo-miss once per (metadata, facts generation): fact_lookup keeps the answer (fact_answers, by_type_gen); outlined from fact_lookup
+load_guest_fixture_slow free cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+load_guest_fixture_slow pthread_mutex_lock cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+load_guest_fixture_slow realloc cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+load_guest_fixture_slow strdup cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+unhex free cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+unhex malloc cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+fact_lookup free unreviewed
+fact_lookup malloc unreviewed
+fact_lookup pthread_mutex_lock memo-miss
+fact_lookup realloc unreviewed
+fact_lookup strdup unreviewed
+fact_lookup swift_getMangledTypeName unreviewed
+fault_diag dladdr cold
+find_or_translate pthread_mutex_lock unreviewed
+first_report fprintf unreviewed
+first_report pthread_mutex_lock unreviewed
+fix_slot fprintf unreviewed
+flat_build_nested free memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk): frees its spilled frame stack and a failed plan
+flat_build_nested malloc memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk): the plan and a frame stack past 16 levels
+flat_build_nested realloc memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk): frame stack and leaf array growth, and the final trim
+flat_free free memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk), or frees a plan built there and not kept (failed build, generation moved during the build, another thread's plan kept first, table full)
+flat_payload malloc memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk): a one-leaf present-payload plan inside the same build
+flat_plan_for free cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
+flat_plan_for malloc cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
+flat_plan_for pthread_mutex_lock cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
+flat_plan_for realloc cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
+frame_pop dladdr unreviewed
+function_xi_word pthread_mutex_lock cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+gc_bind_context dlsym unreviewed
+gc_bind_context snprintf unreviewed
+gc_proto_assoc dladdr unreviewed
+gc_proto_assoc dlsym unreviewed
+gc_proto_assoc snprintf unreviewed
+genres_lend calloc unreviewed
+genres_lend fprintf unreviewed
+genres_lend free unreviewed
+genres_lend malloc unreviewed
+genres_mangle snprintf unreviewed
+genres_name_put pthread_mutex_lock memo-miss genres_names writer, once per (key, argument)
+genres_self swift_getTypeName unreviewed
+genres_type_put pthread_mutex_lock memo-miss genres_types writer, once per (function, Self)
+graph calloc unreviewed
+graph free unreviewed
+graph malloc unreviewed
+graph pthread_mutex_lock unreviewed
+graph realloc unreviewed
+guest_args_are swift_getMangledTypeName unreviewed
+guest_complete swift_reflectionMirror_recursiveChildMetadata unreviewed
+guest_complete swift_reflectionMirror_recursiveCount unreviewed
+guest_entry_for_sig pthread_mutex_lock unreviewed
+guest_field_is dladdr unreviewed
+guest_field_is snprintf unreviewed
+guest_field_is swift_getMangledTypeName unreviewed
+guest_key swift_getMangledTypeName unreviewed
+hao_aot_dir_ok snprintf unreviewed
+hao_aot_literal_ok snprintf unreviewed
+hao_aot_note_jit_block snprintf unreviewed
+hao_aot_open_trusted snprintf unreviewed
+hao_aot_stat_ok snprintf unreviewed
+hao_apilayout_interpose dlsym unreviewed
+hao_async_contract_prepare calloc unreviewed
+hao_async_contract_prepare fprintf unreviewed
+hao_async_contract_prepare pthread_mutex_lock unreviewed
+hao_async_contract_prepare snprintf unreviewed
+hao_blocks_heal mach_vm_region unreviewed
+hao_bridge_native_exports dladdr unreviewed
+hao_bridge_note pthread_mutex_lock unreviewed
+hao_bridge_note_imp pthread_mutex_lock unreviewed
+hao_bridge_plan_for_call dladdr unreviewed
+hao_bridge_plan_for_call pthread_mutex_lock unreviewed
+hao_bridge_plan_for_call snprintf unreviewed
+hao_bridge_stats fprintf unreviewed
+hao_bridge_unbalanced dladdr unreviewed
+hao_bridge_unbalanced fprintf unreviewed
+hao_callbacks_interpose dlsym unreviewed
+hao_commpage_fault mach_vm_region unreviewed
+hao_commpage_fault snprintf unreviewed
+hao_cxxstr_divergent __cxa_demangle unreviewed
+hao_cxxstr_divergent free unreviewed
+hao_defs_ifunit calloc unreviewed
+hao_defs_ifunit free unreviewed
+hao_defs_ifunit pthread_mutex_lock unreviewed
+hao_diag_block_end free unreviewed
+hao_diag_guest_addr snprintf unreviewed
+hao_diag_guest_where snprintf unreviewed
+hao_diag_prefix fprintf unreviewed
+hao_jit_leaf_run.cold.1 fprintf cold: a fatal report before abort (a leaf that did not return or left by an exit leaf.c excludes); never reached for a leaf
+hao_jit_leaf_run.cold.2 fprintf cold: a fatal report before abort (a leaf that did not return or left by an exit leaf.c excludes); never reached for a leaf
+hao_metacount_note pthread_mutex_lock cold only with HAO_METADATA_COUNT (metacount.c): once per Swift metadata the runtime built, the first time it is seen
+hao_metacount_note realloc cold only with HAO_METADATA_COUNT (metacount.c): once per Swift metadata the runtime built, the first time it is seen
+hao_dlsym dlsym memo-miss HAO_DLSYM lookup, cached once found; a lookup nested in one on this thread returns NULL
+hao_dsc_redirect calloc unreviewed
+hao_dsc_redirect fprintf unreviewed
+hao_dsc_redirect free unreviewed
+hao_dsc_redirect pthread_mutex_lock unreviewed
+hao_dsc_redirect sel_registerName unreviewed
+hao_dsc_sel_map fprintf unreviewed
+hao_dsc_sel_map sel_registerName unreviewed
+hao_eh_fault snprintf unreviewed
+hao_eh_landed fprintf unreviewed
+hao_eh_resume_native fprintf unreviewed
+hao_fmt_done free unreviewed
+hao_fmt_fix fprintf unreviewed
+hao_fmt_fix free unreviewed
+hao_fmt_fix malloc unreviewed
+hao_fmt_types free unreviewed
+hao_fmt_types malloc unreviewed
+hao_gss_interpose calloc unreviewed
+hao_gss_interpose dlsym unreviewed
+hao_gss_interpose malloc unreviewed
+hao_gss_interpose pthread_mutex_lock unreviewed
+hao_guest_exec_mapped pthread_mutex_lock unreviewed
+hao_guest_framework_loaded pthread_mutex_lock unreviewed
+hao_guest_svc fprintf unreviewed
+hao_guest_vm_note pthread_mutex_lock unreviewed
+hao_guest_vm_note realloc unreviewed
+hao_guest_write_begin mach_vm_region unreviewed
+hao_guest_write_begin pthread_mutex_lock unreviewed
+hao_ifunit_check snprintf unreviewed
+hao_interpose_lookup dlsym unreviewed
+hao_jit_alias pthread_mutex_lock unreviewed
+hao_libm_interpose dlsym unreviewed
+hao_log_line fprintf unreviewed
+hao_log_line snprintf unreviewed
+hao_log_line vsnprintf unreviewed
+hao_machexc_raise mach_msg unreviewed
+hao_machexc_raise mach_msg_destroy unreviewed
+hao_macho_check_cmds snprintf unreviewed
+hao_not_host_code dladdr cold
+hao_not_host_code mach_vm_region_recurse cold
+hao_objc_enum_args class_copyMethodList cold
+hao_objc_enum_args free cold
+hao_objc_imp_types class_copyMethodList memo-miss
+hao_objc_imp_types free memo-miss
+hao_objc_imp_types method_getTypeEncoding memo-miss
+hao_on_fault dladdr unreviewed
+hao_on_fault snprintf unreviewed
+hao_oom fprintf unreviewed
+hao_read_guarded mach_vm_read_overwrite unreviewed
+hao_regvar_interpose dlsym unreviewed
+hao_regvar_interpose fprintf unreviewed
+hao_run.cold.1 fprintf unreviewed
+hao_sig_stale_at mach_vm_read_overwrite unreviewed
+hao_sig_thunk pthread_mutex_lock unreviewed
+hao_sv_collect_audit_patches swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_sv_collect_audit_patches swift_reflectionMirror_recursiveChildOffset unreviewed
+hao_sv_collect_audit_patches swift_reflectionMirror_recursiveCount unreviewed
+hao_sv_common_byte_optional_case free unreviewed
+hao_sv_common_byte_optional_case malloc unreviewed
+hao_sv_common_byte_optional_case pthread_mutex_lock cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+hao_sv_common_byte_optional_case realloc unreviewed
+hao_sv_destroy_enum_empty free unreviewed
+hao_sv_enum_inline_payloads swift_getTypeByMangledNameInContext2 unreviewed
+hao_sv_guest_owned_type swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_sv_guest_owned_type swift_reflectionMirror_recursiveChildOffset unreviewed
+hao_sv_guest_owned_type swift_reflectionMirror_recursiveCount unreviewed
+hao_sv_holds_archdiff_remember pthread_mutex_lock unreviewed
+hao_sv_native_resilient_enum dladdr unreviewed
+hao_sv_native_resilient_enum malloc unreviewed
+hao_sv_native_resilient_enum pthread_mutex_lock unreviewed
+hao_sv_native_resilient_type pthread_mutex_lock unreviewed
+hao_sv_native_type_place dladdr unreviewed
+hao_sv_plain_aggregate_remember pthread_mutex_lock unreviewed
+hao_sv_reflect_count_fn swift_reflectionMirror_recursiveCount unreviewed
+hao_sv_reflect_field_fn swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_sv_reflect_field_fn swift_reflectionMirror_recursiveChildOffset unreviewed
+hao_sv_reflect_offset_fn swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_sv_reflect_offset_fn swift_reflectionMirror_recursiveChildOffset unreviewed
+hao_sv_resolve_type_name pthread_mutex_lock memo-miss
+hao_leaf_ok pthread_mutex_lock memo-miss
+hao_sv_settled_node.cold.2 swift_reflectionMirror_recursiveCount unreviewed
+hao_sv_translated_nil_type.cold.2 swift_reflectionMirror_recursiveCount unreviewed
+hao_sv_resolve_type_name swift_getTypeByMangledNameInContext2 unreviewed
+hao_sv_settled_node swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_sv_settled_node swift_reflectionMirror_recursiveChildOffset unreviewed
+hao_sv_settled_node swift_reflectionMirror_recursiveCount unreviewed
+hao_sv_translated_nil_type swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_sv_translated_nil_type swift_reflectionMirror_recursiveChildOffset unreviewed
+hao_sv_translated_nil_type swift_reflectionMirror_recursiveCount unreviewed
+hao_sv_walk_fact_mangled swift_getMangledTypeName unreviewed
+hao_sv_walk_fact_payload swift_getTypeByMangledNameInContext2 unreviewed
+hao_sv_xi_native_owned swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_sv_xi_native_owned swift_reflectionMirror_recursiveChildOffset unreviewed
+hao_sv_xi_native_owned swift_reflectionMirror_recursiveCount unreviewed
+hao_sv_xi_native_owned.cold.1 swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_swift_async_note_call pthread_mutex_lock unreviewed
+hao_swift_async_param free unreviewed
+hao_swift_async_result_kind free unreviewed
+hao_swift_borrow_to_native fprintf unreviewed
+hao_swift_borrow_to_native malloc unreviewed
+hao_swift_call_refused fprintf unreviewed
+hao_swift_call_value fprintf unreviewed
+hao_swift_call_value swift_getTypeName unreviewed
+hao_swift_dyncast_after free unreviewed
+hao_swift_gencall_opaque_requirements dlsym unreviewed
+hao_swift_gencall_opaque_requirements snprintf unreviewed
+hao_swift_genres_bind calloc unreviewed
+hao_swift_genres_bind dlsym unreviewed
+hao_swift_genres_bind fprintf unreviewed
+hao_swift_genres_bind free unreviewed
+hao_swift_genres_bind pthread_mutex_lock unreviewed
+hao_swift_genres_bind snprintf unreviewed
+hao_swift_genres_bind strdup unreviewed
+hao_swift_genres_bind swift_getTypeByMangledNameInEnvironment unreviewed
+hao_swift_genres_call calloc unreviewed
+hao_swift_genres_call fprintf unreviewed
+hao_swift_genres_call free unreviewed
+hao_swift_genres_call malloc unreviewed
+hao_swift_genres_call pthread_mutex_lock unreviewed
+hao_swift_genres_call snprintf unreviewed
+hao_swift_genres_call swift_getTypeByMangledNameInContext2 unreviewed
+hao_swift_genres_result fprintf unreviewed
+hao_swift_genres_result free unreviewed
+hao_swift_note_dispatch_thunk pthread_mutex_lock unreviewed
+hao_swift_objects_interpose dlsym unreviewed
+hao_swift_objects_result mach_vm_read_overwrite unreviewed
+hao_swift_result_prepare fprintf unreviewed
+hao_swift_schema_dump fprintf unreviewed
+hao_swift_schema_dump swift_getTypeByMangledNameInContext2 unreviewed
+hao_swift_schema_dump swift_getTypeName unreviewed
+hao_swift_schema_dump swift_reflectionMirror_recursiveChildMetadata unreviewed
+hao_swift_schema_dump swift_reflectionMirror_recursiveChildOffset unreviewed
+hao_swift_schema_dump swift_reflectionMirror_recursiveCount unreviewed
+hao_swift_sitepack fprintf unreviewed
+hao_swift_sitepack pthread_mutex_lock unreviewed
+hao_swift_sitepack snprintf unreviewed
+hao_swift_textalign free unreviewed
+hao_swift_textalign_demangled objc_getClass unreviewed
+hao_swift_value_begin calloc unreviewed
+hao_swift_value_begin free unreviewed
+hao_swift_value_begin malloc unreviewed
+hao_swift_value_begin pthread_mutex_lock unreviewed
+hao_swift_value_begin realloc unreviewed
+hao_swift_value_end fprintf unreviewed
+hao_swift_value_native fprintf unreviewed
+hao_swift_value_native free unreviewed
+hao_swift_value_native posix_memalign unreviewed
+hao_swift_value_native swift_getTypeName unreviewed
+hao_swift_viewself_bind fprintf unreviewed
+hao_swift_viewself_bind free unreviewed
+hao_swift_viewself_bind malloc unreviewed
+hao_swift_viewself_bind pthread_mutex_lock unreviewed
+hao_swift_viewself_call fprintf unreviewed
+hao_swift_witness_native fprintf unreviewed
+hao_swift_witness_native free unreviewed
+hao_swift_witness_native malloc unreviewed
+hao_swift_witness_native swift_getTypeName unreviewed
+hao_swift_witness_probe fprintf unreviewed
+hao_swift_witness_setup dlsym unreviewed
+hao_swift_witness_setup pthread_mutex_lock unreviewed
+hao_swiftcall_bind dladdr unreviewed
+hao_swiftcall_bind dlopen unreviewed
+hao_swiftcall_bind dlsym unreviewed
+hao_swiftcall_bind dyld_image_header_containing_address unreviewed
+hao_swiftcall_bind fprintf unreviewed
+hao_swiftcall_bind pthread_mutex_lock unreviewed
+hao_swiftcall_bind snprintf unreviewed
+hao_swiftcall_bind strdup unreviewed
+hao_swiftcall_bind swift_getTypeByMangledNameInEnvironment unreviewed
+hao_swiftcall_callback swift_getTypeByMangledNameInEnvironment unreviewed
+hao_swiftmeta_interpose dlsym unreviewed
+hao_thunk_for fprintf unreviewed
+hao_thunk_for pthread_mutex_lock unreviewed
+hao_thunks_pair dlsym unreviewed
+hao_thunks_pair snprintf unreviewed
+hao_trap_address fprintf unreviewed
+hao_trap_address pthread_mutex_lock unreviewed
+hao_trap_address strdup unreviewed
+hao_varsniff_bind malloc unreviewed
+hao_varsniff_bind pthread_mutex_lock unreviewed
+hao_varsniff_bind strdup unreviewed
+hao_varsniff_imp pthread_mutex_lock unreviewed
+hao_wx_begin mach_vm_map unreviewed
+hao_wx_end mach_vm_map unreviewed
+ifunit_lines free unreviewed
+ifunit_lines malloc unreviewed
+ifunit_lines realloc unreviewed
+ifunit_lines snprintf unreviewed
+image_case pthread_mutex_lock unreviewed
+image_header fprintf unreviewed
+injected_over free unreviewed
+injected_over posix_memalign unreviewed
+invalid fprintf unreviewed
+ix_get malloc unreviewed
+ix_get pthread_mutex_lock unreviewed
+jit_warn fprintf unreviewed
+json_text fprintf unreviewed
+json_uuid fprintf unreviewed
+key_met dladdr memo-miss
+key_met fprintf memo-miss
+key_met pthread_mutex_lock memo-miss
+labels_at dlopen unreviewed
+labels_at dlsym unreviewed
+labels_at pthread_mutex_lock unreviewed
+lib_for pthread_mutex_lock unreviewed
+lib_for snprintf unreviewed
+load_fixture_from free unreviewed
+load_fixture_from malloc unreviewed
+load_fixture_from pthread_mutex_lock unreviewed
+load_fixture_from realloc unreviewed
+load_fixture_from strdup unreviewed
+memo_put pthread_mutex_lock memo-miss
+msgsend dladdr unreviewed
+msgsend free unreviewed
+msgsend malloc unreviewed
+msgsend method_getTypeEncoding memo-miss a record's types recheck after the method-table epoch moved (objc.c msg_record); -methodForSelector: results
+msgsend objc_getClass unreviewed
+msgsend realloc unreviewed
+msgsend sel_registerName unreviewed
+msgsend snprintf unreviewed
+msgsend_init objc_getClass unreviewed
+msgsend_init sel_registerName unreviewed
+msgsend_invocation_arg objc_getClass unreviewed moved out of msgsend by inlining (NSInvocation setArgument:atIndex:)
+msgsend_ld_value objc_getClass unreviewed
+msgsend_varsniff_with snprintf unreviewed
+native dladdr unreviewed
+native pthread_mutex_lock unreviewed
+native_addr dladdr unreviewed
+native_call free unreviewed
+native_call mach_vm_read_overwrite cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
+native_call_traced dladdr cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
+native_call_traced fprintf cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
+native_code dladdr unreviewed
+native_empty_case free unreviewed
+native_empty_case posix_memalign unreviewed
+native_frozen pthread_mutex_lock unreviewed
+native_frozen swift_getTypeName unreviewed
+native_generic swift_conformsToProtocol unreviewed
+native_plain dladdr unreviewed
+native_step dladdr unreviewed
+native_step fprintf unreviewed
+native_step mach_vm_read_overwrite unreviewed
+native_step_rechecked dladdr cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
+native_step_rechecked fprintf cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
+native_swift_image dladdr memo-miss
+native_swift_image getsectiondata memo-miss
+native_tag_witnesses dladdr memo-miss
+native_tag_witnesses pthread_mutex_lock memo-miss
+native_xi_writer dladdr memo-miss
+native_xi_writer pthread_mutex_lock memo-miss
+new_row calloc unreviewed
+new_row free unreviewed
+new_row realloc unreviewed
+no_payload_spare_bits dladdr memo-miss
+no_payload_spare_bits getsectiondata memo-miss
+no_payload_spare_bits pthread_mutex_lock memo-miss
+nominal_listed swift_getTypeName unreviewed
+objcva_note dladdr unreviewed
+oid_to_guest_l calloc unreviewed
+owner dladdr unreviewed
+owner fprintf unreviewed
+parse_type calloc unreviewed
+parse_type free unreviewed
+parse_type malloc unreviewed
+pass_note fprintf cold only with HAO_BRIDGE_CHECK (hao_opt.bridge_check): the once-per-type pass report
+pass_note.cold.1 swift_getTypeName unreviewed
+peek mach_vm_read_overwrite unreviewed
+plain_callback_args dladdr unreviewed
+plain_callback_args snprintf unreviewed
+pm_slot calloc unreviewed
+pm_slot free unreviewed
+pointer_word_xi pthread_mutex_lock memo-miss injected_words writer (inlined injected), once per (type, case, offset)
+pointer_xi_optional free unreviewed
+pointer_xi_optional posix_memalign unreviewed
+publish pthread_mutex_lock unreviewed
+quoted fprintf unreviewed
+reached dladdr unreviewed
+read_memory mach_vm_read_overwrite unreviewed
+read_words mach_vm_read_overwrite unreviewed
+receiver_empty_bits free memo-miss noinline, only from receiver_bits for a (metadata, offset, consumed, facts generation) key not yet in receivers, or under the test switch HAO_SV_PRUNE_CHECK (noprune asks the witness afresh)
+receiver_empty_bits posix_memalign memo-miss noinline, only from receiver_bits for a (metadata, offset, consumed, facts generation) key not yet in receivers, or under the test switch HAO_SV_PRUNE_CHECK (noprune asks the witness afresh)
+receiver_nil_injected free memo-miss noinline, only from receiver_nil for a (metadata, offset, size, facts generation) key not yet in receiver_nils (Optional over a translated spare-bit enum, Data?), or under the test switch HAO_SV_PRUNE_CHECK (noprune)
+receiver_nil_injected posix_memalign memo-miss noinline, only from receiver_nil for a (metadata, offset, size, facts generation) key not yet in receiver_nils (Optional over a translated spare-bit enum, Data?), or under the test switch HAO_SV_PRUNE_CHECK (noprune)
+recipe_for calloc unreviewed
+recipe_for free unreviewed
+recipe_for pthread_mutex_lock unreviewed
+reflect_remember pthread_mutex_lock cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
+reflection.cold.2 swift_reflectionMirror_recursiveCount unreviewed
+reflection.cold.3 swift_reflectionMirror_recursiveChildMetadata unreviewed
+reflection.cold.4 swift_reflectionMirror_recursiveChildOffset unreviewed
+reflection swift_reflectionMirror_recursiveChildMetadata unreviewed
+reflection swift_reflectionMirror_recursiveChildOffset unreviewed
+reflection swift_reflectionMirror_recursiveCount unreviewed
+refuse fprintf unreviewed
+refuse vsnprintf unreviewed
+resilient_cases snprintf unreviewed
+resilient_cases swift_demangle unreviewed
+resolve_target fprintf unreviewed
+rev_name calloc unreviewed
+rev_name fprintf unreviewed
+rev_name free unreviewed
+rev_walk realloc unreviewed
+row_applies pthread_mutex_lock memo-miss
+rows_of dladdr unreviewed
+rows_of pthread_mutex_lock unreviewed
+run_cfa fprintf unreviewed
+run_loop.cold.1 fprintf unreviewed
+run_trap fprintf cold only under HAO_BRIDGE_ROUTES (prints only): one ROUTE line at each trap's first call; the hao_verbose > 1 trace otherwise
+same_xi_optional mach_vm_read_overwrite memo-miss
+scalar_only free unreviewed
+scalar_only malloc unreviewed
+scalar_only pthread_mutex_lock cold once per (metadata, facts generation): the answer is kept (reflect_remember), then only looked up
+scalar_only realloc unreviewed
+scalar_only_walk free cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
+scalar_only_walk malloc cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
+scalar_only_walk realloc cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
+scalar_record.cold.6 swift_demangle unreviewed
+scalar_record.cold.6 swift_getMangledTypeName unreviewed
+seg_continue fprintf unreviewed
+selected pthread_mutex_lock cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+selected_byte_xi free cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+selected_byte_xi malloc cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+selected_byte_xi realloc cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+set_to_guest_l calloc unreviewed
+set_to_guest_l realloc unreviewed
+sig_node calloc unreviewed
+sig_node malloc unreviewed
+sig_node pthread_mutex_lock unreviewed
+sig_node realloc unreviewed
+sig_node strdup unreviewed
+sig_resume snprintf unreviewed
+strip_guest calloc unreviewed
+strip_guest free unreviewed
+strip_guest pthread_mutex_lock unreviewed
+strip_guest realloc unreviewed
+survey fprintf unreviewed
+survey swift_getTypeName unreviewed
+table_agrees dlsym unreviewed
+table_applies pthread_mutex_lock memo-miss
+transfer free unreviewed
+translate mach_vm_map unreviewed
+translate_insn realloc unreviewed
+va_memo_put pthread_mutex_lock memo-miss format_siblings and format_methods writer, once per selector or Method
+walk_page calloc unreviewed
+walk_page free unreviewed
+walk_page malloc unreviewed
+walk_page realloc unreviewed
+witness_add_locked fprintf unreviewed
+witness_add_type pthread_mutex_lock unreviewed
+witness_encode_elements free unreviewed
+witness_encode_elements realloc unreviewed
+witness_state free unreviewed
+witness_state pthread_mutex_lock unreviewed
+writable mach_vm_region unreviewed
+hao_sv_translated_nil_type swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_xi_native_owned swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_swift_schema_dump swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+reflection swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+collect_patches swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+collect_patches swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+collect_patches_run swift_reflectionMirror_recursiveChildMetadata cold HAO_DLSYM availability test of reflect_*_fn inlined into the walk (cached per site); the reflection call itself runs in reflect_count/reflect_entry only on a per-type memo miss
+collect_patches_run swift_reflectionMirror_recursiveChildOffset cold HAO_DLSYM availability test of reflect_*_fn inlined into the walk (cached per site); the reflection call itself runs in reflect_count/reflect_entry only on a per-type memo miss
+collect_patches_run swift_reflectionMirror_recursiveCount cold HAO_DLSYM availability test of reflect_*_fn inlined into the walk (cached per site); the reflection call itself runs in reflect_count/reflect_entry only on a per-type memo miss
+collect_patches.cold.1 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+collect_patches.cold.2 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+convert swift_getTypeByMangledNameInEnvironment unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+decline_walk swift_getTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+discover swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+discover swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+discover.cold.1 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+discover.cold.2 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+enum_cases_boxed swift_getTypeByMangledNameInContext2 unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+fact_lookup swift_getMangledTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+guest_args_are swift_getMangledTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+guest_complete swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+guest_complete swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+guest_field_is swift_getMangledTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+guest_key swift_getMangledTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_collect_audit_patches swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_collect_audit_patches swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_collect_audit_patches.cold.1 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_collect_audit_patches.cold.2 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_enum_inline_payloads swift_getTypeByMangledNameInContext2 unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_guest_owned_type swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_guest_owned_type swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_guest_owned_type.cold.1 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_guest_owned_type.cold.2 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_reflect_count_fn swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_reflect_field_fn swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_reflect_offset_fn swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_resolve_type_name swift_getTypeByMangledNameInContext2 unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_settled_node swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_settled_node swift_reflectionMirror_recursiveCount unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_settled_node.cold.1 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_settled_node.cold.2 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_translated_nil_type swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_translated_nil_type.cold.1 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_translated_nil_type.cold.2 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_walk_fact_mangled swift_getMangledTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_walk_fact_payload swift_getTypeByMangledNameInContext2 unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_xi_native_owned swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_xi_native_owned.cold.1 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_xi_native_owned.cold.2 swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_sv_xi_native_owned.cold.3 swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_swift_schema_dump swift_getTypeByMangledNameInContext2 unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_swift_schema_dump swift_getTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_swift_schema_dump swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_swift_schema_dump swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_swift_value_native swift_getTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_swiftcall_bind swift_getTypeByMangledNameInEnvironment unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+hao_swiftcall_callback swift_getTypeByMangledNameInEnvironment unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+native_frozen swift_getTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+native_generic swift_conformsToProtocol unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+nominal_listed swift_getTypeName unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+reflection swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+reflection swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+resilient_cases swift_demangle unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
+msgsend_invocation_arg objc_getClass memo-miss cls_invocation kept once found; only on -[NSInvocation setArgument:atIndex:] sends (outlined from msgsend since 4125529)
+
+xi_carrier pthread_mutex_lock cold once per (metadata, facts generation, layout check): the answer is kept (reflect_remember), then only looked up
+aot_lits_fill pthread_mutex_lock memo-miss closure_note: once per Swift function value literal of an AOT block when it is copied in, not per call
+burst_emit pthread_mutex_lock memo-miss closure_note: once per Swift function value literal of a translated block, not per call
+closure_drain pthread_mutex_lock memo-miss the literals noted at translation, each popped once and given its entry, not per call
+enum_facts_of pthread_mutex_lock memo-miss only to publish a type's enum facts (once per metadata and walk generation)
+enum_facts_of swift_getTypeByMangledNameInContext2 memo-miss HAO_DLSYM site of the case table, made once per metadata and walk generation
+enum_layout pthread_mutex_lock memo-miss only to keep a layout slot proved for the first time (once per type, layout and generation)
+enum_cases_of swift_getTypeByMangledNameInContext2 memo-miss enum_cases_raw inlined: runs only for a type without facts (unresolved case or generation 0)
+enum_inline_raw swift_getTypeByMangledNameInContext2 memo-miss only for a type without a case table
+hao_sv_xi_native_owned.cold.1 fprintf cold outlined HAO_DLSYM miss and fatal-diagnostic block
+hao_sv_xi_native_owned.cold.1 free cold outlined diagnostic block (other builds)
+hao_sv_xi_native_owned.cold.1 pthread_mutex_lock cold outlined diagnostic block (other builds)
+hao_sv_xi_native_owned.cold.1 realloc cold outlined diagnostic block (other builds)
+hao_sv_xi_native_owned.cold.1 strdup cold outlined diagnostic block (other builds)
+pass_note swift_getTypeName cold only under HAO_BRIDGE_CHECK, once per type and pass class
+native_swift_symbol dladdr memo-miss addr_memo per callee address
+injected pthread_mutex_lock memo-miss only to insert an injected_words entry (once per type, case and span)
+fact_find swift_getMangledTypeName memo-miss runs only when by_type and by_type_gen miss (once per type and facts generation)
+guest_fault dladdr cold the guest took a fault hao does not resume (noinline, cold): diagnostics
+guest_fault fprintf cold the guest took a fault hao does not resume (noinline, cold): diagnostics

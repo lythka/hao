@@ -1,0 +1,257 @@
+# tests/check.sh entries: NAME TIMEOUT(s) MODE(par|serial) COMMAND
+# COMMAND runs in the repository with OUT (a private empty directory) and
+# B, LIB and HAO (absolute paths) set. serial entries run alone, after the
+# parallel ones. An xfail entry is a known failure: its fixture's header says why.
+guest/aggspi6	300	par	tests/guest/aggspi6.sh
+guest/atoken	300	par	tests/guest/atoken.sh
+guest/bitfields	300	par	tests/guest/bitfields.sh
+guest/blocks2	300	par	tests/guest/blocks2.sh
+guest/bridgefix	300	par	tests/guest/bridgefix.sh
+guest/backtrace	120	par	tests/guest/backtrace.sh
+guest/bridgeunit	300	par	tests/guest/bridgeunit.sh
+guest/hostcpu	120	par	tests/guest/hostcpu.sh
+guest/cfbundlefn	120	par	tests/guest/cfbundlefn.sh
+guest/callback-routes	300	par	tests/guest/callback-routes.sh
+guest/callbacks	300	par	tests/guest/callbacks.sh
+guest/cfnull	300	par	tests/guest/cfnull.sh
+guest/bridgeroutes	120	par	tests/guest/bridgeroutes.sh
+guest/dlsym-default	120	par	tests/guest/dlsym_default.sh
+guest/tsansync	120	par	tests/guest/tsansync.sh
+guest/tsanpc	120	par	tests/guest/tsanpc.sh
+guest/asanpc	120	par	tests/guest/asanpc.sh
+guest/diagtime	120	par	tests/guest/diagtime.sh
+guest/logclient	120	par	tests/guest/logclient.sh
+guest/ffi	120	par	tests/guest/ffi.sh
+guest/faultstack	300	par	tests/guest/faultstack.sh
+guest/fetchgiveup	120	par	tests/guest/fetchgiveup.sh
+guest/chkstk	300	par	tests/guest/chkstk.sh
+guest/cli	300	par	tests/guest/cli.sh
+guest/closureentry	600	par	tests/guest/closureentry.sh
+guest/crypto	300	par	tests/guest/crypto.sh
+guest/cuvalist	300	par	tests/guest/cuvalist.sh
+guest/deepcallback	120	par	tests/guest/deepcallback.sh
+guest/cxxabi	300	par	tests/guest/cxxabi.sh
+guest/cxxbool	300	par	tests/guest/cxxbool.sh
+guest/datacall	300	par	tests/guest/datacall.sh
+guest/dsc	300	par	tests/guest/dsc.sh
+guest/dscswift	300	par	tests/guest/dscswift.sh
+guest/dylibs	300	par	tests/guest/dylibs.sh
+guest/eh	300	par	tests/guest/eh.sh
+guest/dlrpath	300	par	tests/guest/dlrpath.sh
+guest/aotdefault	300	par	tests/guest/aotdefault.sh
+guest/aotburst	300	par	tests/guest/aotburst.sh
+guest/fenv	300	par	tests/guest/fenv.sh
+guest/fma16	300	par	tests/guest/fma16.sh
+guest/fma32	300	par	tests/guest/fma32.sh
+guest/fma64	300	par	tests/guest/fma64.sh
+guest/ymmupper	120	par	tests/guest/ymmupper.sh
+guest/fmtpos	300	par	tests/guest/fmtpos.sh
+guest/footprint	600	par	tests/guest/footprint.sh
+guest/fork	600	par	tests/guest/fork.sh
+guest/forkabort	120	par	tests/guest/forkabort.sh
+guest/forkchild	300	par	tests/guest/forkchild.sh
+guest/fullcache	300	par	tests/guest/fullcache.sh
+guest/fusedstub	300	par	tests/guest/fusedstub.sh
+guest/gss	300	par	tests/guest/gss.sh
+guest/heapprobe	300	par	tests/guest/heapprobe.sh
+guest/maskhandler	120	par	tests/guest/maskhandler.sh
+guest/hfasret	300	par	tests/guest/hfasret.sh
+guest/identity	300	par	tests/guest/identity.sh
+guest/indirect-x8	300	par	tests/guest/indirect-x8.sh
+guest/x8sret	300	xfail	tests/guest/x8sret.sh
+guest/keypath	300	par	tests/guest/keypath.sh
+guest/libval	300	par	tests/guest/libval.sh
+guest/lvswitches	300	par	tests/guest/lvswitches.sh
+guest/msgfnptr	300	par	tests/guest/msgfnptr.sh
+guest/narrowret	300	par	tests/guest/narrowret.sh
+guest/nativesig	300	par	tests/guest/nativesig.sh
+guest/nccache	300	par	tests/guest/nccache.sh
+guest/nojit	300	par	tests/guest/nojit.sh
+guest/objcimp	300	par	tests/guest/objcimp.sh
+guest/objcva	300	par	tests/guest/objcva.sh
+guest/optwitness	300	par	tests/guest/optwitness.sh
+guest/overlaynil	300	par	tests/guest/overlaynil.sh
+guest/viewselfnil	300	par	tests/guest/viewselfnil.sh
+guest/stripview	300	par	tests/guest/stripview.sh
+guest/viewbuffer	300	par	tests/guest/viewbuffer.sh
+guest/svreport	300	par	tests/guest/svreport.sh
+guest/svpolicy	300	par	tests/guest/svpolicy.sh
+guest/strict	300	par	tests/guest/strict.sh
+guest/svcarriers	300	par	tests/guest/svcarriers.sh
+guest/poddestroy	300	par	tests/guest/poddestroy.sh
+guest/carrierdestroy	300	par	tests/guest/carrierdestroy.sh
+guest/sealedstorage	300	par	tests/guest/sealedstorage.sh
+guest/settledresult	300	par	tests/guest/settledresult.sh
+guest/associatedvalue	400	par	tests/guest/associatedvalue.sh
+guest/svfacts	300	par	tests/guest/svfacts.sh
+guest/svguest	300	par	tests/guest/svguest.sh
+guest/svmpenum	300	par	tests/guest/svmpenum.sh
+guest/svdeep	600	par	tests/guest/svdeep.sh
+guest/svoptionalxi	300	xfail	env PART='optional-xi 1' tests/guest/svdeep.sh
+guest/svtuplexi	300	par	tests/guest/svtuplexi.sh
+guest/swmd-interleave	300	par	tests/guest/swmd_interleave.sh
+guest/svlaidxi	300	par	tests/guest/svlaidxi.sh
+guest/svcunion	300	par	tests/guest/svcunion.sh
+guest/svnativeopt	300	par	tests/guest/svnativeopt.sh
+guest/svxizero	300	par	tests/guest/svxizero.sh
+guest/svextexist	300	par	tests/guest/svextexist.sh
+guest/svanyopt	300	xfail	tests/guest/svanyopt.sh
+guest/svscalarenum	300	par	tests/guest/svscalarenum.sh
+guest/svindirect	300	par	tests/guest/svindirect.sh
+guest/svdeepleaf	300	par	tests/guest/svdeepleaf.sh
+guest/svrowimage	300	par	tests/guest/svrowimage.sh
+guest/svnoncopy	300	par	tests/guest/svnoncopy.sh
+guest/swiftcallres	300	par	tests/guest/swiftcallres.sh
+guest/swiftcallcb	300	par	tests/guest/swiftcallcb.sh
+guest/gencall-self	400	par	tests/guest/gencall_self.sh
+guest/gencall	400	par	tests/guest/gencall.sh
+guest/errorcastcvw	300	par	tests/guest/errorcastcvw.sh
+guest/dyncast	300	par	tests/guest/dyncast.sh
+guest/dyncast-late	300	par	env LATE_LOAD=1 tests/guest/dyncast.sh
+guest/dyncast-late-miss	300	par	env LATE_LOAD=2 tests/guest/dyncast.sh
+guest/genpair	300	par	tests/guest/genpair.sh
+guest/layoutxi	300	par	tests/guest/layoutxi.sh
+guest/sitepack	300	par	tests/guest/sitepack.sh
+guest/xpcrect	300	par	tests/guest/xpcrect.sh
+guest/xpcreply	300	par	tests/guest/xpcreply.sh
+guest/asyncnil	400	par	tests/guest/asyncnil.sh
+guest/dynfunc	300	par	tests/guest/dynfunc.sh
+guest/oslog	600	par	tests/guest/oslog.sh
+guest/signals	600	par	tests/guest/signals.sh
+guest/sret-forward	300	par	tests/guest/sret-forward.sh
+guest/stackargs	300	par	tests/guest/stackargs.sh
+guest/stackguard	300	par	tests/guest/stackguard.sh
+guest/swift-object-callbacks	300	par	tests/guest/swift-object-callbacks.sh
+guest/zone-shim	300	par	tests/guest/zone-shim.sh
+guest/suspend-translate	400	par	tests/guest/suspend-translate.sh
+guest/page-placement	300	par	tests/guest/page-placement.sh
+guest/svarchdiff	300	par	tests/guest/svarchdiff.sh
+guest/mkgeometry	300	par	tests/guest/mkgeometry.sh
+guest/optdata	300	par	tests/guest/optdata.sh
+guest/stackpackfp	300	par	tests/guest/stackpackfp.sh
+guest/swifttextalign	300	par	tests/guest/swifttextalign.sh
+guest/svconformance	300	par	tests/guest/svconformance.sh
+guest/swiftlate	300	par	tests/guest/swiftlate.sh
+guest/swiftcallee	300	par	tests/guest/swiftcallee.sh
+guest/swiftls	300	par	tests/guest/swiftls.sh
+guest/swiftmeta	300	par	tests/guest/swiftmeta.sh
+guest/swiftpop	300	par	tests/guest/swiftpop.sh
+guest/swiftthunks	300	par	tests/guest/swiftthunks.sh
+guest/threads	300	par	tests/guest/threads.sh
+guest/uresume	300	par	tests/guest/uresume.sh
+guest/varsniff	300	par	tests/guest/varsniff.sh
+guest/appdomain	300	par	tests/guest/appdomain.sh
+guest/xinhab	300	par	tests/guest/xinhab.sh
+guest/xpac	300	par	tests/guest/xpac.sh
+guest/wx	300	par	tests/guest/wx.sh
+guest/wxguard	120	par	tests/guest/wxguard.sh
+guest/refuse	300	par	tests/guest/refuse.sh
+guest/run-async	300	par	tests/guest/run-async.sh -k
+guest/keypath-identity	300	par	python3.14 -I tests/guest/keypath-identity/run.py
+guest/late-method-signatures	300	par	python3.14 -I tests/guest/late-method-signatures/run.py
+guest/brk-resume	120	par	bash tests/guest/brk_resume.sh
+guest/debugger-snapshot	90	par	bash tests/guest/debugger-snapshot/run.sh
+guest/task-info	60	par	bash tests/guest/task_info.sh
+guest/imagewatch	120	par	bash tests/guest/imagewatch.sh
+guest/native-bundle	300	par	python3.14 -I tests/guest/native-bundle/run.py
+guest/bundle-principal	300	par	python3.14 -I tests/guest/bundle-principal.py
+guest/routed-argv0	180	par	python3.14 -I tests/guest/routed-argv0.py
+guest/routed-start	300	par	python3.14 -I tests/guest/routed-start.py
+guest/objc-class-order	300	par	python3.14 -I tests/guest/objc-class-order/run.py
+guest/objcvascope	300	par	python3.14 -I tests/guest/objcvascope.py
+host/runtime	300	par	tests/host/runtime.sh
+host/chain	300	par	tests/host/chain.sh
+host/commpage	300	par	tests/host/commpage.sh
+host/diagsig	120	par	tests/host/diagsig.sh
+host/contract	60	par	python3.14 -I -B tests/tools/test_contract.py
+host/repo-rules	60	par	python3.14 -I -B tests/tools/test_repo_rules.py
+host/catalog-gate	60	par	python3.14 -I -B tests/tools/test_catalog_gate.py
+host/swift-keys	60	par	python3.14 -I -B tests/tools/test_swift_keys.py
+host/sigpolicy	300	par	tests/host/sigpolicy.sh
+host/near-map	300	par	tests/host/near-map.sh
+host/dscselhoist	300	par	tests/host/dscselhoist.sh
+host/swiftvalue	300	par	tests/host/swiftvalue.sh
+host/svdeep	300	par	tests/host/svdeep.sh
+host/svfieldops	240	par	tests/host/svfieldops.sh
+host/svsettle	120	par	tests/host/svsettle.sh
+host/swiftlayout	300	par	tests/host/swiftlayout.sh
+host/svidentity	120	par	tests/host/svidentity.sh
+host/svbigrule	120	par	tests/host/svbigrule.sh
+objc	300	par	tests/objc/run.sh
+tools	300	par	tests/tools/run.sh
+tools/companion-cli	120	par	tests/tools/companion_cli.sh
+tools/release	300	par	python3.14 -B -m unittest discover -s tests/tools -p test_release.py
+translate	300	par	tests/translate/run.sh "$B" "$OUT"
+fuzz-smoke	600	par	make -s B="$B" fuzz-smoke
+guest/hostcode	300	par	tests/guest/hostcode.sh
+guest/jitinsns	300	par	tests/guest/jitinsns.sh
+guest/fpscalar	600	par	tests/guest/fpscalar.sh
+aot/fmla-mutations	600	par	tests/aot/fmla_mutations.sh
+guest/fmla-bench	300	par	tests/guest/fmla_bench.sh
+guest/state-bench	300	par	tests/guest/state_bench.sh
+guest/msgsend-bench	300	par	tests/guest/msgsend_bench.sh
+perf/budgets	1200	serial	tests/perf/run.sh
+host/dlsym-promotion	120	par	tests/host/dlsym_promotion.sh
+perf/hotpath-lint	120	par	python3 tools/hotpath_lint.py "$LIB/libhao.dylib" --allow tools/hotpath-allow.txt
+guest/objcrecord	300	par	tests/guest/objcrecord.sh
+aot/round16	180	par	make -s B="$B" "$B/test_round16" && timeout -s KILL 120 "$B/test_round16"
+guest/helper-stats	180	par	tests/guest/helper_stats.sh
+guest/coverage-bench	300	par	tests/guest/coverage_bench.sh
+guest/stubcat	300	par	tests/guest/stubcat.sh
+guest/unarchbool	300	par	tests/guest/unarchbool.sh
+guest/labelalign	300	par	tests/guest/labelalign.sh
+guest/catstart	300	par	tests/guest/catstart.sh
+guest/enumabi	300	par	tests/guest/enumabi.sh
+guest/defs	600	par	tests/guest/defs.sh
+aot/integer-mutations	600	par	tests/aot/integer_mutations.sh
+aot/fp-coverage-mutations	600	par	tests/aot/fp_coverage_mutations.sh
+aot/register-shift-mutations	300	par	tests/aot/register_shift_mutations.sh
+aot/structure-mutations	600	par	tests/aot/structure_mutations.sh
+aot/wide-fp-mutations	600	par	tests/aot/wide_fp_mutations.sh
+
+aot/estimate-mutations	600	par	tests/aot/estimate_mutations.sh
+
+aot/crypto-mutations	900	par	tests/aot/crypto_mutations.sh
+aot/cpu-profile	120	par	tests/aot/cpu_profile.sh
+aot/cpu-haswell	900	par	tests/aot/cpu_haswell.sh
+guest/satshift	900	par	tests/guest/satshift.sh
+guest/float16-description	300	par	bash tests/guest/float16-description.sh
+guest/halfops	900	par	tests/guest/halfops.sh
+guest/satmul	300	par	tests/guest/satmul.sh
+guest/complex	900	par	tests/guest/complex.sh
+
+guest/extramisc	300	par	tests/guest/extramisc.sh
+guest/i8mm	300	par	tests/guest/i8mm.sh
+guest/widenfp	300	par	tests/guest/widenfp.sh
+guest/bfdot	300	par	tests/guest/bfdot.sh
+guest/fwbundle	300	par	tests/guest/fwbundle.sh
+guest/native-ctor-framework	120	par	tests/guest/native_ctor_framework.sh
+guest/fwbundle-late	120	par	tests/guest/fwbundle_late.sh
+host/labels-race	300	par	tests/host/labels_race.sh
+guest/reserved-simd	300	par	tests/guest/reserved_simd.sh
+guest/valist	300	par	tests/guest/valist.sh
+guest/generated-vm	120	par	tests/guest/generated-vm.sh
+guest/gap-complexf	300	par	tests/guest/gapfixture.sh complexf
+guest/gap-encodeld	300	par	tests/guest/gapfixture.sh encodeld
+guest/gap-excport	300	par	tests/guest/gapfixture.sh excport
+guest/gap-midipacket	300	par	tests/guest/gapfixture.sh midipacket
+guest/gap-nannative	300	par	tests/guest/gapfixture.sh nannative
+guest/gap-pagealign	300	par	tests/guest/gapfixture.sh pagealign
+guest/gap-simdmatrix	300	par	tests/guest/gapfixture.sh simdmatrix
+guest/gap-simdobjc	300	par	tests/guest/gapfixture.sh simdobjc
+guest/gap-sslcipher	300	par	tests/guest/gapfixture.sh sslcipher
+guest/gap-stackbounds	300	par	tests/guest/gapfixture.sh stackbounds
+guest/gap-threadstate	300	par	tests/guest/gapfixture.sh threadstate
+guest/gap-varcb	300	par	tests/guest/gapfixture.sh varcb
+guest/catunits	300	par	tests/guest/catunits.sh
+guest/ifunitspot	300	par	tests/guest/ifunitspot.sh
+guest/stackpair	300	par	tests/guest/stackpair.sh
+host/svroutes	180	par	tests/host/svroutes.sh
+host/bare-witness	60	par	tests/host/bare-witness.sh
+guest/cached-access	600	par	tests/guest/cached_access.sh
+guest/gap-aggunknown	300	xfail	tests/guest/gapfixture.sh aggunknown
+guest/gap-fficlosure	300	par	tests/guest/gapfixture.sh fficlosure
+guest/gap-stackguard	300	par	tests/guest/gapfixture.sh stackguard
+guest/gap-libmulp	300	xfail	tests/guest/gapfixture.sh libmulp
+guest/gap-maskedthread	300	xfail	tests/guest/gapfixture.sh maskedthread
+guest/gap-ffivarguest	300	xfail	tests/guest/gapfixture.sh ffivarguest

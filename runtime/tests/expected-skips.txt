@@ -1,0 +1,7 @@
+# Skips tests/check.sh accepts: NAME<tab>ERE matched against the script's
+# "SKIP ..." line. Any other skip fails the run. Only what this host cannot run
+# at all is listed; the inputs (HAO_FS, KC, PROFILE) are supplied by the gate,
+# and a missing one fails it (tests/README.md).
+host/sigpolicy	^SKIP hao under .*: x86_64 under Rosetta takes no fault
+aot/cpu-haswell	^SKIP not under Rosetta: ROSETTA_ADVERTISE_AVX has no effect
+aot/cpu-haswell	^SKIP this Rosetta advertises no AVX2
