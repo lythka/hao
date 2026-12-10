@@ -792,15 +792,13 @@ func openTarget(system string, rel string, write bool) *os.File {
 }
 
 // rewrite makes DATA the whole content of the open file F (same inode: every hard link to an embedded program is
-// embedded too, as the image builder may have kept or broken the link).
+// embedded too, as the image builder may have kept or broken the link). Durability is flushed once at the end of
+// embedPrograms via unix.Sync rather than per-file fsync, avoiding hundreds of serialized APFS journal commits.
 func rewrite(f *os.File, data []byte) error {
 	if _, err := f.WriteAt(data, 0); err != nil {
 		return err
 	}
-	if err := f.Truncate(int64(len(data))); err != nil {
-		return err
-	}
-	return unix.Fsync(int(f.Fd())) // fsync as the Python's, not Go's F_FULLFSYNC
+	return f.Truncate(int64(len(data)))
 }
 
 type embedded struct {
@@ -1037,6 +1035,9 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 			return nil, err
 		}
 		record(p, o)
+	}
+	if len(out.done) > len(out.already) {
+		unix.Sync()
 	}
 	return out, nil
 }
