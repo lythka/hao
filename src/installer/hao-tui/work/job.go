@@ -45,9 +45,19 @@ type Job struct {
 	attended bool
 }
 
+// Cleanup levels for Run.UndoAt: lower levels unwind before higher ones, LIFO within each level.
+const (
+	UndoTemp    = 10 // temporary files and scratch folders
+	UndoMount   = 20 // mounted volumes
+	UndoDetach  = 30 // attached disk images
+	UndoDefault = 30 // default level used by Run.Undo (preserves pure LIFO among plain Undo calls)
+	UndoWorkDir = 40 // top-level work directory and caffeinate
+)
+
 type undo struct {
-	what string
-	fn   func(context.Context) error
+	level int
+	what  string
+	fn    func(context.Context) error
 }
 
 // maxLines is how many undelivered log lines are kept; the oldest go first, and the log says how many.
@@ -137,8 +147,15 @@ func (j *Job) undoAll() error {
 			j.mu.Unlock()
 			return errors.Join(errs...)
 		}
-		u := j.cleanup[n-1]
-		j.cleanup = j.cleanup[:n-1]
+		// Pick the last-registered entry with the lowest cleanup level (ascending level, LIFO within level).
+		pick := n - 1
+		for i := n - 2; i >= 0; i-- {
+			if j.cleanup[i].level < j.cleanup[pick].level {
+				pick = i
+			}
+		}
+		u := j.cleanup[pick]
+		j.cleanup = append(j.cleanup[:pick], j.cleanup[pick+1:]...)
 		j.mu.Unlock()
 		if err := guard(func() error { return u.fn(ctx) }); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", u.what, err))
@@ -263,11 +280,17 @@ func (r *Run) Log(level Level, text string) {
 }
 
 // Undo registers FN for the end of the job, whether it succeeds, fails or is stopped: detach an image, remove a half
-// written file. The last one registered runs first.
+// written file. The last one registered runs first within its cleanup level.
 func (r *Run) Undo(what string, fn func(context.Context) error) {
+	r.UndoAt(UndoDefault, what, fn)
+}
+
+// UndoAt registers FN at cleanup LEVEL (ascending level, LIFO within each level) so concurrent steps always unwind
+// temp files before unmounts before disk detaches regardless of registration order.
+func (r *Run) UndoAt(level int, what string, fn func(context.Context) error) {
 	r.job.mu.Lock()
 	defer r.job.mu.Unlock()
-	r.job.cleanup = append(r.job.cleanup, undo{what, fn})
+	r.job.cleanup = append(r.job.cleanup, undo{level: level, what: what, fn: fn})
 }
 
 // canRun says why ID cannot be run as a step, or nil.
