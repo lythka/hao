@@ -63,10 +63,8 @@ class Declaration(unittest.TestCase):
         self.assertEqual(S.validate(SPEC), [])
         self.assertEqual(SPEC['path'], P['files'][1]['path'])
         self.assertEqual([e['id'] for e in SPEC['edits']], ['weak-libedit', 'weak-libncurses', 'weak-libpanel'])
-        for e in SPEC['edits']:     # the command word only: LC_LOAD_DYLIB (0xc) -> LC_LOAD_WEAK_DYLIB (0x80000018)
-            find, new = bytes.fromhex(e['find']), bytes.fromhex(e['replace'])
-            self.assertEqual((struct.unpack_from('<I', find)[0], struct.unpack_from('<I', new)[0], find[4:]),
-                             (LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, new[4:]))
+        self.assertEqual([e['op'] for e in SPEC['edits']], ['macho.weaken-dylib'] * 3)
+        self.assertEqual(tuple(e['args']['path'] for e in SPEC['edits']), WEAK)
 
     @unittest.skipUnless(archive(), 'set HAO_PYTHON_X86_64, or have the python_x86_64 row resolve')
     def test_the_three_libraries_become_weak_in_the_real_interpreter(self):

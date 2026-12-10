@@ -80,18 +80,8 @@ class Declaration(unittest.TestCase):
             data = fixture.dylib(size=0x4000, text_at=0x1000, text_size=0x1000, ident=old)
             mine = bytearray(data)
             userspace_macho.set_install_name(mine, old, new)
-            sites = []
-            for i, (a, b) in enumerate(zip(data, mine)):
-                if a != b:
-                    if sites and i - (sites[-1]['at'] + len(sites[-1]['before']) // 2) < 16:
-                        end = sites[-1]['at'] + len(sites[-1]['before']) // 2
-                        sites[-1]['before'] += data[end:i + 1].hex()
-                        sites[-1]['after'] += bytes(mine[end:i + 1]).hex()
-                    else:
-                        sites.append({'at': i, 'before': data[i:i + 1].hex(), 'after': bytes(mine[i:i + 1]).hex()})
             template = BY_PATH[folder + leaf + 'OCLP.dylib'][1]
             fake = copy.deepcopy(template)
-            fake['edits'][0]['resolved'] = {sha(data): sites}
             fake['sign'] = None
             fake['expect'] = {}
             out, _ = engine.apply(fake, data, repo=str(TOP))

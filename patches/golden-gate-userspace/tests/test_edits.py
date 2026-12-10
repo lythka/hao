@@ -145,7 +145,12 @@ class Declaration(unittest.TestCase):
         program at the same path (entitlements_from, kind apple), the file install.py reads them from."""
         rel = display['DISPLAY_STATE_CLIENTS'][0]
         name, spec = BY_PATH[rel]
-        edits = [e for e in spec['edits'] if e['kind'] == 'op']
+        edits = [e for e in spec['edits'] if e['kind'] == 'op' and e['op'] == 'macho.add-dylib']
+        plist_edits = [e for e in spec['edits'] if e['kind'] == 'op' and e['op'] == 'macho.set-info-plist']
+        self.assertEqual(len(plist_edits), 1)
+        info = plistlib.loads(plist_edits[0]['args']['xml'].encode())
+        self.assertEqual(info['CFBundleIdentifier'], 'com.apple.WindowServer')
+        self.assertIn('com.apple.windowserver.remote-view-events', info['BSServiceDomains']['BKSHIDServices']['Services'])
         self.assertEqual([e['args']['path'] for e in edits], ['/' + display['DISPLAY_STATE_SHIM']])
         self.assertEqual(edits[0]['args'], {'path': '/usr/lib/dss_shim.dylib', 'weak': False, 'timestamp': 2,
                                             'current_version': 0x10000, 'compat_version': 0x10000})
@@ -171,7 +176,8 @@ class Declaration(unittest.TestCase):
         mine = bytearray(data)
         self.assertTrue(install.add_load_dylib(mine, b'/usr/lib/dss_shim.dylib', install.CPU_X86_64))
         spec = {'format': 1, 'path': 'x', 'arch': 'x86_64', 'origin': {'kind': 'tahoe'},
-                'edits': [e for e in BY_PATH[display['DISPLAY_STATE_CLIENTS'][0]][1]['edits'] if e['kind'] == 'op'],
+                'edits': [e for e in BY_PATH[display['DISPLAY_STATE_CLIENTS'][0]][1]['edits']
+                          if e['kind'] == 'op' and e['op'] == 'macho.add-dylib'],
                 'sign': None}
         out, _ = engine.apply(spec, data, repo=str(TOP))
         self.assertEqual(out, bytes(mine))
@@ -190,25 +196,14 @@ class Declaration(unittest.TestCase):
                               plistlib.loads(out)['LaunchDaemons']['/' + job]['Disabled'], True)
 
     def test_rename_matcher_is_the_difference_set_install_name_makes(self):
-        """The resolved sites of the CoreWiFi rename are the changed byte runs of set_install_name on that file. On a
-        synthetic dylib the same construction, applied by the engine, gives set_install_name's bytes."""
+        """The CoreWiFi rename spec uses macho.set-install-name directly and produces set_install_name's exact bytes."""
         folder = install.COREWIFI
         old, new = ('/' + folder + 'CoreWiFi').encode(), ('/' + folder + 'CoreWiFiTahoe.dylib').encode()
         data = fixture.dylib(size=0x4000, text_at=0x1000, text_size=0x1000, ident=old)
         mine = bytearray(data)
         install.set_install_name(mine, old, new)
-        sites = []
-        for i, (a, b) in enumerate(zip(data, mine)):
-            if a != b:
-                if sites and i - (sites[-1]['at'] + len(sites[-1]['before']) // 2) < 16:
-                    end = sites[-1]['at'] + len(sites[-1]['before']) // 2
-                    sites[-1]['before'] += data[end:i + 1].hex()
-                    sites[-1]['after'] += bytes(mine[end:i + 1]).hex()
-                else:
-                    sites.append({'at': i, 'before': data[i:i + 1].hex(), 'after': bytes(mine[i:i + 1]).hex()})
         template = BY_PATH[folder + 'CoreWiFiTahoe.dylib'][1]
         fake = copy.deepcopy(template)
-        fake['edits'][0]['resolved'] = {sha(data): sites}
         fake['sign'] = None
         fake['expect'] = {}
         out, _ = engine.apply(fake, data, repo=str(TOP))

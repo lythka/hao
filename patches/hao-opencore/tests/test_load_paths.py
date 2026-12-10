@@ -131,7 +131,7 @@ def add_dylib_paths(set_file):
     names = [line.split('#')[0].strip() for line in Path(set_file).read_text().splitlines()]
     out = []
     for name in filter(None, names):
-        for spec in sorted((TOP/'patches'/name/'edits').glob('*.json')):
+        for spec in sorted((TOP/'patches'/name/'changes').glob('*.json')):
             for edit in json.loads(spec.read_text()).get('edits', []):
                 if edit.get('op') == 'macho.add-dylib':
                     out.append((str(spec.relative_to(TOP)), edit.get('args', {}).get('path', '')))

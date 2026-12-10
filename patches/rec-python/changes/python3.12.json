@@ -13,27 +13,30 @@
  "edits": [
   {
    "id": "weak-libedit",
-   "kind": "literal",
-   "reason": "LC_LOAD_DYLIB /usr/lib/libedit.3.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libedit.3.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not",
-   "find": "0C 00 00 00 38 00 00 00 18 00 00 00",
-   "replace": "18 00 00 80 38 00 00 00 18 00 00 00",
-   "at": "0x900"
+   "kind": "op",
+   "op": "macho.weaken-dylib",
+   "args": {
+    "path": "/usr/lib/libedit.3.dylib"
+   },
+   "reason": "LC_LOAD_DYLIB /usr/lib/libedit.3.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libedit.3.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not"
   },
   {
    "id": "weak-libncurses",
-   "kind": "literal",
-   "reason": "LC_LOAD_DYLIB /usr/lib/libncurses.5.4.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libncurses.5.4.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not",
-   "find": "0C 00 00 00 38 00 00 00 18 00 00 00",
-   "replace": "18 00 00 80 38 00 00 00 18 00 00 00",
-   "at": "0x938"
+   "kind": "op",
+   "op": "macho.weaken-dylib",
+   "args": {
+    "path": "/usr/lib/libncurses.5.4.dylib"
+   },
+   "reason": "LC_LOAD_DYLIB /usr/lib/libncurses.5.4.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libncurses.5.4.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not"
   },
   {
    "id": "weak-libpanel",
-   "kind": "literal",
-   "reason": "LC_LOAD_DYLIB /usr/lib/libpanel.5.4.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libpanel.5.4.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not",
-   "find": "0C 00 00 00 38 00 00 00 18 00 00 00",
-   "replace": "18 00 00 80 38 00 00 00 18 00 00 00",
-   "at": "0x970"
+   "kind": "op",
+   "op": "macho.weaken-dylib",
+   "args": {
+    "path": "/usr/lib/libpanel.5.4.dylib"
+   },
+   "reason": "LC_LOAD_DYLIB /usr/lib/libpanel.5.4.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libpanel.5.4.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not"
   }
  ],
  "sign": {
