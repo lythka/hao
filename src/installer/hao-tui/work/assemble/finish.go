@@ -231,6 +231,8 @@ func (f *Finisher) system(ctx context.Context, rep *work.Report, s *FinishSystem
 	if err != nil {
 		return stop("the new System volume could not be opened", err)
 	}
+	// A Recovery mounts the new volumes as soon as they are written (/Volumes/macOS); mount_apfs refuses a second mount (75).
+	_ = t.run(ctx, "diskutil", "unmount", device)
 	if err := t.run(ctx, "mount", "-t", "apfs", "-o", "nobrowse", "/dev/"+device, mount); err != nil {
 		return stop("the new System volume could not be opened", err)
 	}

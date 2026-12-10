@@ -167,6 +167,7 @@ func TestTheFinishRunsFirmlinksThenTheSnapshotThenTheRest(t *testing.T) {
 	want := []string{
 		"diskutil info -plist " + finishUUID,
 		"diskutil apfs list -plist", // the volume is on the disk that was written
+		"diskutil unmount disk4s1",  // a Recovery has already mounted it
 		"mount -t apfs -o nobrowse /dev/disk4s1 " + mount,
 		"/usr/local/hao/bin/fl set " + mount + "/Applications Applications",
 		"/usr/local/hao/bin/fl set " + mount + "/Users Users",

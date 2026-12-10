@@ -85,6 +85,7 @@ func thisModel(ctx context.Context, o Options, profile *detect.Profile) (string,
 // checked again; then the finish and the restart. It needs no hao files beside the app: without them the Mac's model is
 // the Mac's own.
 func InstallFromServer(ctx context.Context, o Options, image string, profile *detect.Profile, sources []string) error {
+	o.Host = o.host() // the disk checks below take o.Host itself: nil in a Recovery with no hao files
 	model, err := thisModel(ctx, o, profile)
 	if err != nil || model == "" {
 		return stopErr(ExitFailed, "this Mac's model could not be read", fmt.Sprint(err), "nothing was written")
