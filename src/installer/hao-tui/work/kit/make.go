@@ -35,6 +35,8 @@ type Config struct {
 	InPlace            string            // the checked userspace row already on the installer drive
 	Digests            map[string]string // release recipe digests, for MANIFEST.txt
 	Edits              recipe.Edits
+	PackPath           string // optional pre-compiled patches.haop pack (applied via work/patch.Pack)
+	PackSHA256         string // optional expected sha256 of PackPath
 }
 type assembly struct {
 	Schema                       int
@@ -104,6 +106,14 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	}()
 	if rep == nil {
 		return errors.New("kit staging requires a running installer step")
+	}
+	if c.PackPath != "" {
+		pe, closePack, perr := recipe.OpenPackEdits(c.PackPath, c.PackSHA256, c.Edits)
+		if perr != nil {
+			return perr
+		}
+		defer func() { err = errors.Join(err, closePack()) }()
+		c.Edits = pe
 	}
 	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, clones: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}}
 	runSpan := func(name string, fn func() error) func(context.Context, work.Budget) error {

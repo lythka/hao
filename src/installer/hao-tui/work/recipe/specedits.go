@@ -6,12 +6,13 @@ import (
 	"io"
 	"os"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	mk "github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch/make"
 )
 
-// SpecEdits makes changed files from the recipes' own edit specs, with the maker of the patch engine: it finds each place
-// in the file and signs the result. It is what a release's patch pack is made with, and what an installer uses as long as
-// its release carries no pack.
+// SpecEdits makes changed files from the recipes' own edit specs (format 1 or 2), with the maker of the patch engine:
+// it finds each place in the file and signs the result. It is what a release's patch pack is made with, and what an
+// installer uses as long as its release carries no pack.
 type SpecEdits struct {
 	specs map[string][]byte // nil for a trusted checkout; otherwise from the signed bootstrap kit
 }
@@ -22,8 +23,10 @@ func (e SpecEdits) Apply(ctx context.Context, c Change, w io.Writer) error {
 	if _, err := io.ReadFull(io.NewSectionReader(c.Input, 0, c.Size), input); err != nil {
 		return err
 	}
+	inputSHA := work.SHA256(input)
 	data := input
 	var sign *mk.Sign
+	var singleResult *mk.Made
 	for _, s := range c.Specs {
 		if err := ctx.Err(); err != nil {
 			return context.Cause(ctx)
@@ -51,6 +54,12 @@ func (e SpecEdits) Apply(ctx context.Context, c Change, w io.Writer) error {
 		if spec.Sign != nil {
 			sign = spec.Sign
 		}
+		if len(c.Specs) == 1 && spec.Format == 2 {
+			if made, ok := spec.Results[inputSHA]; ok {
+				m := made
+				singleResult = &m
+			}
+		}
 	}
 	if sign != nil {
 		var entitlements []byte
@@ -62,6 +71,14 @@ func (e SpecEdits) Apply(ctx context.Context, c Change, w io.Writer) error {
 		}
 		if data, err = mk.SignFile(ctx, data, sign, input, entitlements); err != nil {
 			return fmt.Errorf("signing: %w", err)
+		}
+	}
+	if singleResult != nil {
+		if got := work.SHA256(data); got != singleResult.SHA256 {
+			return fmt.Errorf("%s: output sha256 %s differs from format 2 result %s", c.Path, got, singleResult.SHA256)
+		}
+		if singleResult.Size > 0 && int64(len(data)) != singleResult.Size {
+			return fmt.Errorf("%s: output size %d differs from format 2 result %d", c.Path, len(data), singleResult.Size)
 		}
 	}
 	_, err := w.Write(data)

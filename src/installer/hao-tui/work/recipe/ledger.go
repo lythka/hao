@@ -224,8 +224,15 @@ func (t *Tree) ledger(ctx context.Context, setfile, target, build string) (*Ledg
 			}
 			w := Writer{Recipe: name, Install: get(f, "install"), Source: get(f, "source"), After: get(f, "after"),
 				Content: get(f, "content"), Reason: get(f, "reason")}
-			if has(f, "edits") {
-				file, _ := get(f, "edits").(string)
+			if has(f, "edits") || has(f, "changes") {
+				if has(f, "edits") && has(f, "changes") {
+					return nil, fmt.Errorf("%s: %s declares both edits and changes", name, path)
+				}
+				key := "edits"
+				if has(f, "changes") {
+					key = "changes"
+				}
+				file, _ := get(f, key).(string)
 				spec, err := readObject(filepath.Join(t.Patches, name, file))
 				if err != nil {
 					return nil, err
@@ -233,6 +240,11 @@ func (t *Tree) ledger(ctx context.Context, setfile, target, build string) (*Ledg
 				w.Action, w.Spec, w.Edits, w.Sign, w.Input = "edits", file, []string{}, truthy(get(spec, "sign")), get(f, "input")
 				for _, x := range list(get(spec, "edits")) {
 					w.Edits = append(w.Edits, str(get(x, "id")))
+				}
+				if len(w.Edits) == 0 && str(get(spec, "kind")) == "late" {
+					if ln := str(get(get(spec, "late"), "name")); ln != "" {
+						w.Edits = append(w.Edits, ln)
+					}
 				}
 				kind, ok := get(get(spec, "origin"), "kind").(string)
 				if !ok {

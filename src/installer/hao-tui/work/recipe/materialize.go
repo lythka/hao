@@ -68,12 +68,23 @@ const overlays = "overlays" // an "after" entry: every overlay file of the build
 // lateAfter are the installed paths SPEC's late operations read on the target.
 func lateAfter(spec *pyjson.Object) []any {
 	out := []any{}
+	if late := get(spec, "late"); late != nil {
+		op := str(get(late, "name"))
+		for _, arg := range lateInputs[op] {
+			if v := get(get(late, "args"), arg); truthy(v) {
+				out = append(out, v)
+			}
+		}
+		if kc := get(get(late, "args"), "kernel_collection"); truthy(kc) && !slices.Contains(out, kc) {
+			out = append(out, kc)
+		}
+	}
 	for _, e := range list(get(spec, "edits")) {
 		if str(get(e, "kind")) != "op" {
 			continue
 		}
 		for _, arg := range lateInputs[str(get(e, "op"))] {
-			if v := get(get(e, "args"), arg); truthy(v) {
+			if v := get(get(e, "args"), arg); truthy(v) && !slices.Contains(out, v) {
 				out = append(out, v)
 			}
 		}
@@ -231,6 +242,13 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 		spec := specs[i]
 		if truthy(w.After) { // an edit its recipe's step applies on the target, after those paths
 			return nil, &deferred{fmt.Sprintf("%s: %s %s is applied on the target", e.Path, w.Recipe, w.Spec), append(lateAfter(spec), after...)}
+		}
+		if str(get(spec, "kind")) == "late" {
+			name := str(get(get(spec, "late"), "name"))
+			if name == "" {
+				name = "late"
+			}
+			return nil, &deferred{fmt.Sprintf("%s is made on the target (%s)", e.Path, name), append(lateAfter(spec), after...)}
 		}
 		var late []string
 		for _, x := range list(get(spec, "edits")) {
