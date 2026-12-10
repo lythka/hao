@@ -83,6 +83,9 @@ func (o *Order) ImagePlan(name string, preStaged bool) work.Plan {
 		work.Step{ID: StepPackageImage, Layer: "bundle", Name: "Package image bundle", Doing: "packing into ssdstream1 chunks", Weight: 15},
 		work.Step{ID: StepVerifyImage, Layer: "bundle", Name: "Verify image bundle", Doing: "checking every chunk hash", Weight: 10},
 	)
+	if o.Top != "" {
+		work.LoadTimings(filepath.Join(o.Top, "store", "tmp", "build-timings.json")).ApplyToPlan(&p)
+	}
 	return p
 }
 
@@ -173,6 +176,9 @@ func (ij *imageJob) build() error {
 }
 
 func (ij *imageJob) keepImageLog(name string) {
+	if ij.Top != "" {
+		ij.run.Keep(work.NewTimingKeeper(filepath.Join(ij.Top, "store", "tmp", "build-timings.json")))
+	}
 	if ij.Logs == "" {
 		return
 	}
