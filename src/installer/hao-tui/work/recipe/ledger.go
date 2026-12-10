@@ -26,13 +26,24 @@ type Writer struct {
 	Tree   bool
 	Unpack bool
 	// an edit spec
-	Spec       string   // the spec's file in the recipe's folder
+	Spec       string   // the spec's file in the recipe's folder (first when split across Format 2 files)
+	Specs      []string // all spec files for this entry in order
 	Edits      []string // its edits' ids
 	Sign       bool
 	OriginKind string // whose bytes the spec says it edits
 
 	// the declaration's other keys, as they are written
 	Install, Source, Input, After, Content, Reason, Exclude any
+}
+
+func (w Writer) specList() []string {
+	if len(w.Specs) > 0 {
+		return w.Specs
+	}
+	if w.Spec != "" {
+		return []string{w.Spec}
+	}
+	return nil
 }
 
 func (w Writer) json() map[string]any {
@@ -250,18 +261,20 @@ func (t *Tree) ledger(ctx context.Context, setfile, target, build string) (*Ledg
 				if len(specFiles) == 0 {
 					return nil, fmt.Errorf("%s: %s has no valid edits/changes path", name, path)
 				}
+				w.Action, w.Spec, w.Specs, w.Edits, w.Input = "edits", specFiles[0], specFiles, []string{}, get(f, "input")
 				for _, file := range specFiles {
 					spec, err := readObject(filepath.Join(t.Patches, name, file))
 					if err != nil {
 						return nil, err
 					}
-					w := Writer{Recipe: name, Install: get(f, "install"), Source: get(f, "source"), After: get(f, "after"),
-						Content: get(f, "content"), Reason: get(f, "reason"),
-						Action: "edits", Spec: file, Edits: []string{}, Sign: truthy(get(spec, "sign")), Input: get(f, "input")}
+					if truthy(get(spec, "sign")) {
+						w.Sign = true
+					}
+					prevLen := len(w.Edits)
 					for _, x := range list(get(spec, "edits")) {
 						w.Edits = append(w.Edits, str(get(x, "id")))
 					}
-					if len(w.Edits) == 0 && str(get(spec, "kind")) == "late" {
+					if len(w.Edits) == prevLen && str(get(spec, "kind")) == "late" {
 						if ln := str(get(get(spec, "late"), "name")); ln != "" {
 							w.Edits = append(w.Edits, ln)
 						}
@@ -270,10 +283,10 @@ func (t *Tree) ledger(ctx context.Context, setfile, target, build string) (*Ledg
 					if !ok {
 						return nil, fmt.Errorf("%s: %s names no origin kind", name, file)
 					}
-					w.OriginKind = kind
-					e.Writers = append(e.Writers, w)
+					if w.OriginKind == "" {
+						w.OriginKind = kind
+					}
 				}
-				continue
 			} else {
 				origin, ok := get(f, "origin").(*pyjson.Object)
 				if !ok {

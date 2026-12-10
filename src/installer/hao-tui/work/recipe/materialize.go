@@ -112,21 +112,26 @@ type composer struct {
 
 // compose is the files of one ledger entry (a tree yields many paths).
 func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
-	specs := map[int]*pyjson.Object{}
+	specs := map[int][]*pyjson.Object{}
 	for i, w := range e.Writers {
 		if w.Action != "edits" {
 			continue
 		}
-		spec, err := readObject(filepath.Join(c.tree.Patches, w.Recipe, w.Spec))
-		if err != nil {
-			return nil, err
+		var listSpecs []*pyjson.Object
+		for _, rel := range w.specList() {
+			spec, err := readObject(filepath.Join(c.tree.Patches, w.Recipe, rel))
+			if err != nil {
+				return nil, err
+			}
+			listSpecs = append(listSpecs, spec)
+			// an edit spec with "when_target" applies only on a target whose platform_data has that key
+			if key, ok := get(spec, "when_target").(string); ok && !c.platform.Has(key) {
+				f.skipped = append(f.skipped, pyjson.New().Set("recipe", w.Recipe).Set("spec", w.Spec).
+					Set("reason", "the target has no platform_data "+key))
+				break
+			}
 		}
-		specs[i] = spec
-		// an edit spec with "when_target" applies only on a target whose platform_data has that key
-		if key, ok := get(spec, "when_target").(string); ok && !c.platform.Has(key) {
-			f.skipped = append(f.skipped, pyjson.New().Set("recipe", w.Recipe).Set("spec", w.Spec).
-				Set("reason", "the target has no platform_data "+key))
-		}
+		specs[i] = listSpecs
 	}
 	isSkipped := func(w Writer) bool {
 		return slices.ContainsFunc(f.skipped, func(s any) bool {
@@ -239,26 +244,32 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 			}
 			continue
 		}
-		spec := specs[i]
+		writerSpecs := specs[i]
+		var allAfter []any
+		for _, spec := range writerSpecs {
+			allAfter = append(allAfter, lateAfter(spec)...)
+		}
 		if truthy(w.After) { // an edit its recipe's step applies on the target, after those paths
-			return nil, &deferred{fmt.Sprintf("%s: %s %s is applied on the target", e.Path, w.Recipe, w.Spec), append(lateAfter(spec), after...)}
+			return nil, &deferred{fmt.Sprintf("%s: %s %s is applied on the target", e.Path, w.Recipe, w.Spec), append(allAfter, after...)}
 		}
-		if str(get(spec, "kind")) == "late" {
-			name := str(get(get(spec, "late"), "name"))
-			if name == "" {
-				name = "late"
+		for _, spec := range writerSpecs {
+			if str(get(spec, "kind")) == "late" {
+				name := str(get(get(spec, "late"), "name"))
+				if name == "" {
+					name = "late"
+				}
+				return nil, &deferred{fmt.Sprintf("%s is made on the target (%s)", e.Path, name), append(allAfter, after...)}
 			}
-			return nil, &deferred{fmt.Sprintf("%s is made on the target (%s)", e.Path, name), append(lateAfter(spec), after...)}
-		}
-		var late []string
-		for _, x := range list(get(spec, "edits")) {
-			if op := str(get(x, "op")); str(get(x, "kind")) == "op" && slices.Contains(lateOps, op) {
-				late = append(late, op)
+			var late []string
+			for _, x := range list(get(spec, "edits")) {
+				if op := str(get(x, "op")); str(get(x, "kind")) == "op" && slices.Contains(lateOps, op) {
+					late = append(late, op)
+				}
 			}
-		}
-		if late != nil {
-			slices.Sort(late)
-			return nil, &deferred{fmt.Sprintf("%s is made on the target (%s)", e.Path, strings.Join(slices.Compact(late), ", ")), append(lateAfter(spec), after...)}
+			if late != nil {
+				slices.Sort(late)
+				return nil, &deferred{fmt.Sprintf("%s is made on the target (%s)", e.Path, strings.Join(slices.Compact(late), ", ")), append(allAfter, after...)}
+			}
 		}
 		if !have {
 			var err error
@@ -309,7 +320,9 @@ func (c *composer) compose(e *Entry, f *facts) (map[string][]byte, error) {
 		if original == nil {
 			original = data
 		}
-		pending = append(pending, EditSpec{Recipe: w.Recipe, Spec: w.Spec, File: filepath.Join(c.tree.Patches, w.Recipe, w.Spec)})
+		for _, rel := range w.specList() {
+			pending = append(pending, EditSpec{Recipe: w.Recipe, Spec: rel, File: filepath.Join(c.tree.Patches, w.Recipe, rel)})
+		}
 	}
 	if err := flush(); err != nil {
 		return nil, err

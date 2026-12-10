@@ -219,43 +219,47 @@ func BuildPack(ctx context.Context, c BuildPackConfig) (*BuildPackResult, error)
 				}
 				continue
 			}
-			raw, err := os.ReadFile(filepath.Join(t.Patches, w.Recipe, w.Spec))
-			if err != nil {
-				return nil, err
-			}
-			sp, err := mk.ReadSpec(raw)
-			if err != nil {
-				return nil, fmt.Errorf("%s %s: %w", w.Recipe, w.Spec, err)
-			}
-			if sp.WhenTarget != "" && !platform.Has(sp.WhenTarget) {
-				res.Skipped = append(res.Skipped, fmt.Sprintf("%s %s (no platform_data %s)", w.Recipe, w.Spec, sp.WhenTarget))
-				continue
-			}
-			attr := installAttrs(w.Install)
-			isLate := sp.Kind == patch.KindLate || truthy(w.After)
-			if !isLate {
-				for _, ed := range sp.Edits {
-					if ed.Kind == "op" && slices.Contains(lateOps, ed.Op) {
-						isLate = true
-						break
+			for _, rel := range w.specList() {
+				raw, err := os.ReadFile(filepath.Join(t.Patches, w.Recipe, rel))
+				if err != nil {
+					return nil, err
+				}
+				sp, err := mk.ReadSpec(raw)
+				if err != nil {
+					return nil, fmt.Errorf("%s %s: %w", w.Recipe, rel, err)
+				}
+				if sp.WhenTarget != "" && !platform.Has(sp.WhenTarget) {
+					res.Skipped = append(res.Skipped, fmt.Sprintf("%s %s (no platform_data %s)", w.Recipe, rel, sp.WhenTarget))
+					continue
+				}
+				attr := installAttrs(w.Install)
+				isLate := sp.Kind == patch.KindLate || truthy(w.After)
+				if !isLate {
+					for _, ed := range sp.Edits {
+						if ed.Kind == "op" && slices.Contains(lateOps, ed.Op) {
+							isLate = true
+							break
+						}
 					}
 				}
-			}
-			if isLate {
-				lateItems = append(lateItems, specItem{w: w, spec: sp, attr: attr})
-				continue
-			}
-			if !haveOrigin {
-				origin, err = loadOrigin(w)
-				if err != nil {
-					res.Skipped = append(res.Skipped, fmt.Sprintf("%s %s (%v)", w.Recipe, w.Spec, err))
-					dataChain = nil
-					break
+				wCopy := w
+				wCopy.Spec = rel
+				if isLate {
+					lateItems = append(lateItems, specItem{w: wCopy, spec: sp, attr: attr})
+					continue
 				}
-				haveOrigin = true
-				bases[e.Path] = work.SHA256(origin)
+				if !haveOrigin {
+					origin, err = loadOrigin(wCopy)
+					if err != nil {
+						res.Skipped = append(res.Skipped, fmt.Sprintf("%s %s (%v)", w.Recipe, rel, err))
+						dataChain = nil
+						break
+					}
+					haveOrigin = true
+					bases[e.Path] = work.SHA256(origin)
+				}
+				dataChain = append(dataChain, specItem{w: wCopy, spec: sp, attr: attr})
 			}
-			dataChain = append(dataChain, specItem{w: w, spec: sp, attr: attr})
 		}
 
 		// Compile data chain (bytes or doc) into pack entries.
