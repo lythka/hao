@@ -235,7 +235,46 @@ func Audit(ctx context.Context, esp, recipe *os.Root, target []byte) error {
 			return err
 		}
 		if !maps.Equal(pin.Files, have) {
-			return fmt.Errorf("%s differs from its recorded source %s", b, pin.Source)
+			var changed []string
+			for k, want := range pin.Files {
+				if have[k] != want {
+					changed = append(changed, k)
+				}
+			}
+			for k := range have {
+				if _, ok := pin.Files[k]; !ok {
+					changed = append(changed, k)
+				}
+			}
+			slices.Sort(changed)
+			return fmt.Errorf("%s differs from its recorded source %s (%s)", b, pin.Source, strings.Join(changed[:min(5, len(changed))], ", "))
+		}
+	}
+	return nil
+}
+
+// DropAppleDouble removes the ._ AppleDouble files macOS creates on FAT32 volumes for
+// extended attributes (such as com.apple.provenance on macOS 27 FSKit msdos mounts).
+func DropAppleDouble(ctx context.Context, root *os.Root) error {
+	var junk []string
+	err := fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if cerr := context.Cause(ctx); cerr != nil {
+			return cerr
+		}
+		if !d.IsDir() && strings.HasPrefix(path.Base(p), "._") {
+			junk = append(junk, p)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, p := range junk {
+		if err := root.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 	}
 	return nil

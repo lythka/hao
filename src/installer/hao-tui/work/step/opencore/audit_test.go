@@ -8,9 +8,11 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -91,7 +93,25 @@ func TestPinnedKextAudit(t *testing.T) {
 	if err = r.WriteFile(p, []byte("changed"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err = Audit(context.Background(), r, r, nil); err == nil {
-		t.Fatal("accepted changed kext")
+	if err = Audit(context.Background(), r, r, nil); err == nil || !strings.Contains(err.Error(), "Contents/MacOS/Example") {
+		t.Fatalf("expected mismatch naming changed file, got %v", err)
+	}
+	// Restore original file, drop an AppleDouble sidecar inside the kext, verify Audit rejects it
+	// and DropAppleDouble removes it cleanly so Audit passes again.
+	if err = r.WriteFile(p, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ad := path.Join(kextDir, k, "Contents/MacOS/._Example")
+	if err = r.WriteFile(ad, []byte("appledouble"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err = Audit(context.Background(), r, r, nil); err == nil || !strings.Contains(err.Error(), "Contents/MacOS/._Example") {
+		t.Fatalf("expected AppleDouble file to fail Audit, got %v", err)
+	}
+	if err = DropAppleDouble(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	if err = Audit(context.Background(), r, r, nil); err != nil {
+		t.Fatalf("Audit failed after DropAppleDouble: %v", err)
 	}
 }

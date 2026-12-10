@@ -363,6 +363,9 @@ func (s Step) Apply(ctx context.Context) error {
 	if err := s.Run(ctx, "plutil", "-lint", filepath.Join(s.ESPPath, Config)); err != nil {
 		return err
 	}
+	if err := DropAppleDouble(ctx, s.ESP); err != nil {
+		return err
+	}
 	// Every enabled kext, kernel patch, quirk, security value and NVRAM key of the finished configuration has a recorded
 	// reason, and every enabled third-party kext is its pinned upstream release.
 	reasons, err := recipe.OpenRoot("src")

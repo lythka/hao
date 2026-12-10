@@ -315,7 +315,14 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 		}
 	}
 	rep.Item("OpenCore")
-	return a.cmd.run(ctx, append(slices.Clone(fatCopy), a.config.ESP, a.mounts["esp"])...)
+	if err := a.cmd.run(ctx, append(slices.Clone(fatCopy), a.config.ESP, a.mounts["esp"])...); err != nil {
+		return err
+	}
+	esp, err := a.root(ctx, "esp")
+	if err != nil {
+		return err
+	}
+	return opencore.DropAppleDouble(ctx, esp)
 }
 
 var baseVolumes = []string{"system", "data", "preboot", "recovery"}
@@ -668,6 +675,9 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	defer out.Close()
+	if err := opencore.DropAppleDouble(ctx, out); err != nil {
+		return err
+	}
 	// Every OpenCore setting needs a recorded reason, on the partition as the last post left it: hao-opencore's own
 	// check (config_reasons.py check), once more on the final copy.
 	repaired := false
