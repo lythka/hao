@@ -10,9 +10,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 	"howett.net/plist"
 
@@ -363,52 +367,135 @@ var ownerOf = func(st unix.Stat_t) (uid, gid uint32) { return st.Uid, st.Gid }
 
 // fixedOwners gives root every uid and wheel every gid that is _unknown under ROOT, on its own device, links themselves,
 // with CHOWN. It returns how many entries changed. 2639 Tahoe kexts were 99:99 once, and kmutil refused them all.
+// Each directory is opened once via openat(O_DIRECTORY|O_NOFOLLOW) and walked across a bounded worker pool, avoiding
+// repeated path-component traversals on the 500k-entry System volume.
 func fixedOwners(ctx context.Context, root *os.Root, chown func(n vol.Node, uid, gid int) error) (int, error) {
-	changed := 0
-	var device int32
-	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+	top, err := root.Open(".")
+	if err != nil {
+		return 0, err
+	}
+	var topSt unix.Stat_t
+	topNode := vol.Node{Dir: top, Leaf: "."}
+	if topSt, err = topNode.Lstat(); err != nil {
+		top.Close()
+		return 0, err
+	}
+	device := topSt.Dev
+	var changed atomic.Int64
+	var chownMu sync.Mutex
+	maybeChown := func(n vol.Node, st unix.Stat_t) error {
+		uid, gid := ownerOf(st)
+		if uid != unknownID && gid != unknownID {
+			return nil
+		}
+		u, g := -1, -1
+		if uid == unknownID {
+			u = 0
+		}
+		if gid == unknownID {
+			g = 0
+		}
+		chownMu.Lock()
+		err := chown(n, u, g)
+		chownMu.Unlock()
 		if err != nil {
 			return err
 		}
-		if err := context.Cause(ctx); err != nil {
+		changed.Add(1)
+		return nil
+	}
+	if err := maybeChown(topNode, topSt); err != nil {
+		top.Close()
+		return 0, err
+	}
+
+	walkCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var firstErr error
+	var errOnce sync.Once
+	fail := func(err error) {
+		if err == nil {
+			return
+		}
+		errOnce.Do(func() {
+			firstErr = err
+			cancel(err)
+		})
+	}
+
+	workers := min(runtime.GOMAXPROCS(0), 8)
+	sem := make(chan struct{}, max(workers-1, 0))
+	var wg sync.WaitGroup
+
+	var walk func(dir *os.File) error
+	walk = func(dir *os.File) error {
+		defer dir.Close()
+		if err := context.Cause(walkCtx); err != nil {
 			return err
 		}
-		n, err := vol.At(root, name)
+		names, err := dir.Readdirnames(-1)
 		if err != nil {
 			return err
 		}
-		defer n.Close()
-		st, err := n.Lstat()
-		if err != nil {
-			return err
-		}
-		if name == "." {
-			device = st.Dev
-		}
-		if uid, gid := ownerOf(st); uid == unknownID || gid == unknownID {
-			u, g := -1, -1
-			if uid == unknownID {
-				u = 0
-			}
-			if gid == unknownID {
-				g = 0
-			}
-			if err := chown(n, u, g); err != nil {
+		var subdirs []string
+		for _, leaf := range names {
+			if err := context.Cause(walkCtx); err != nil {
 				return err
 			}
-			changed++
+			n := vol.Node{Dir: dir, Leaf: leaf}
+			st, err := n.Lstat()
+			if err != nil {
+				return err
+			}
+			if err := maybeChown(n, st); err != nil {
+				return err
+			}
+			if st.Mode&unix.S_IFMT == unix.S_IFDIR && st.Dev == device {
+				subdirs = append(subdirs, leaf)
+			}
 		}
-		if d.IsDir() && st.Dev != device {
-			return fs.SkipDir
+		dirFd := int(dir.Fd())
+		for _, sub := range subdirs {
+			if err := context.Cause(walkCtx); err != nil {
+				return err
+			}
+			fd, err := unix.Openat(dirFd, sub, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			if err != nil {
+				return &os.PathError{Op: "openat", Path: sub, Err: err}
+			}
+			child := os.NewFile(uintptr(fd), sub)
+			select {
+			case sem <- struct{}{}:
+				wg.Add(1)
+				go func(f *os.File) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					if err := walk(f); err != nil {
+						fail(err)
+					}
+				}(child)
+			default:
+				if err := walk(child); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
-	})
-	return changed, err
+	}
+
+	if err := walk(top); err != nil {
+		fail(err)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return int(changed.Load()), firstErr
+	}
+	return int(changed.Load()), context.Cause(ctx)
 }
 
 func (a *assembler) fixOwners(ctx context.Context, when string, keys []string) error {
-	counts := pyjson.New()
-	var said []string
+	var mounted []string
+	var roots []*os.Root
 	for _, key := range keys {
 		if !slices.Contains(a.mounted, key) {
 			continue
@@ -417,10 +504,28 @@ func (a *assembler) fixOwners(ctx context.Context, when string, keys []string) e
 		if err != nil {
 			return err
 		}
-		n, err := fixedOwners(ctx, root, vol.Node.Chown)
-		if err != nil {
-			return err
-		}
+		mounted = append(mounted, key)
+		roots = append(roots, root)
+	}
+	found := make([]int, len(mounted))
+	g, gctx := errgroup.WithContext(ctx)
+	for i, root := range roots {
+		g.Go(func() error {
+			n, err := fixedOwners(gctx, root, vol.Node.Chown)
+			if err != nil {
+				return err
+			}
+			found[i] = n
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
+	counts := pyjson.New()
+	var said []string
+	for i, key := range mounted {
+		n := found[i]
 		counts.Set(key, n)
 		if n > 0 {
 			said = append(said, fmt.Sprintf("%s %d", key, n))
