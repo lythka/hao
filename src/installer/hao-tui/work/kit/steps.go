@@ -23,31 +23,65 @@ func stepDir(stage, name string, i int) string {
 	return filepath.Join(parent, fmt.Sprintf("%02d-%s", i+1, name))
 }
 
+// nativeStageRecipes lists the Go-native recipes whose assemble-time hook or post reads runtime files
+// or inputs from its staged folder. All other recipes are overlay-only (or read only a.config.Payload /
+// mounted volumes): their inputs are verified into m.temp via m.take for kit:overlays and are not
+// duplicated into the published kit or copied into local/ during assembly.
+var nativeStageRecipes = map[string]bool{
+	"darwin27-kernel":                  true,
+	"golden-gate-userspace":            true,
+	"hao-runtime":                      true,
+	"hao-runtime-fold":                 true,
+	"hao-runtime-fold-catalog":         true,
+	"golden-gate-shared-cache":         true,
+	"golden-gate-shared-cache-catalog": true,
+	"golden-gate-shared-cache-install": true,
+	"opencore-mbp92":                   true,
+	"opencore-generic":                 true,
+	"hao-opencore":                     true,
+	"dev-capture":                      true,
+	"dev-diagnostics":                  true,
+}
+
 func (m *maker) stageRecipes() error {
-	g, _ := errgroup.WithContext(m.ctx)
-	g.SetLimit(min(runtime.GOMAXPROCS(0), 4))
+	// Pass 1: stage native runtime recipes into m.share first so shared rows (e.g. golden_gate_userspace,
+	// hao_runtime) are verified directly in m.share before overlay-only recipes reference them via m.take.
+	g1, _ := errgroup.WithContext(m.ctx)
+	g1.SetLimit(min(runtime.GOMAXPROCS(0), 4))
 	for i, s := range m.plan.Steps {
-		g.Go(func() error {
+		if !nativeStageRecipes[s.Name] {
+			continue
+		}
+		g1.Go(func() error {
 			base := filepath.Join(m.tree.Patches, s.Name)
 			dst := m.at(stepDir(s.Stage, s.Name, i))
-			src := base
 			if s.Stage == "oclp-hook" {
-				src = filepath.Join(base, "src")
-			}
-			if exists(src) {
-				if err := m.copy(src, dst); err != nil {
-					return err
+				src := filepath.Join(base, "src")
+				if exists(src) {
+					if err := m.copy(src, dst); err != nil {
+						return err
+					}
+				}
+				if exists(filepath.Join(dst, "hook.sh")) {
+					return fmt.Errorf("%s has a Tahoe-first hook", s.Name)
+				}
+				_ = os.Remove(filepath.Join(dst, "kc-hook.sh"))
+			} else {
+				// Native post recipes only read src/, read-from-share.txt, build/, and inputs/ — never tests/ or changes/.
+				if src := filepath.Join(base, "src"); exists(src) {
+					if err := m.copy(src, filepath.Join(dst, "src")); err != nil {
+						return err
+					}
+				}
+				if rfs := filepath.Join(base, "read-from-share.txt"); exists(rfs) {
+					if err := m.copy(rfs, filepath.Join(dst, "read-from-share.txt")); err != nil {
+						return err
+					}
 				}
 			}
-			if err := os.MkdirAll(filepath.Join(dst, "inputs"), 0755); err != nil {
+			if err := os.MkdirAll(filepath.Join(dst, "inputs"), 0o755); err != nil {
 				return err
 			}
-			if s.Stage == "oclp-hook" && exists(filepath.Join(dst, "hook.sh")) {
-				return fmt.Errorf("%s has a Tahoe-first hook", s.Name)
-			}
-			// Go-native assembly executes every release hook and post directly; stop staging shell/Python stage scripts.
-			_ = os.Remove(filepath.Join(dst, "kc-hook.sh"))
-			_ = os.Remove(filepath.Join(dst, "apply.sh"))
 			if script := filepath.Join(base, "make.sh"); exists(script) {
 				out := filepath.Join(dst, "build")
 				if err := m.buildInputs(s.Name, script, out); err != nil {
@@ -65,7 +99,45 @@ func (m *maker) stageRecipes() error {
 			return nil
 		})
 	}
-	return g.Wait()
+	if err := g1.Wait(); err != nil {
+		return err
+	}
+
+	// Pass 2: overlay-only recipes (and payload-only native steps) verify inputs into m.temp via m.take
+	// for kit:overlays and leave only a lightweight directory marker in m.share.
+	g2, _ := errgroup.WithContext(m.ctx)
+	g2.SetLimit(min(runtime.GOMAXPROCS(0), 4))
+	for i, s := range m.plan.Steps {
+		if nativeStageRecipes[s.Name] {
+			continue
+		}
+		g2.Go(func() error {
+			base := filepath.Join(m.tree.Patches, s.Name)
+			dst := m.at(stepDir(s.Stage, s.Name, i))
+			if s.Stage == "oclp-hook" && exists(filepath.Join(base, "src", "hook.sh")) {
+				return fmt.Errorf("%s has a Tahoe-first hook", s.Name)
+			}
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				return err
+			}
+			if script := filepath.Join(base, "make.sh"); exists(script) {
+				out := filepath.Join(m.temp, "builds", s.Name)
+				if err := m.buildInputs(s.Name, script, out); err != nil {
+					return err
+				}
+				m.buildsMu.Lock()
+				m.builds[s.Name] = out
+				m.buildsMu.Unlock()
+			}
+			for _, row := range s.Inputs {
+				if _, err := m.take(row); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	return g2.Wait()
 }
 
 func (m *maker) writeManifest() error {

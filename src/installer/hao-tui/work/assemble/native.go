@@ -107,11 +107,14 @@ func (a *assembler) listNativeIdentities(ctx context.Context, rep *work.Report, 
 	})
 }
 
-// withPristine attaches the build's pristine System, the filesystem.dmg of the row golden_gate_userspace beside the
-// recipe's script, read only as the recipes' own scripts did, for USE; it is let go afterwards, also after a stop.
+// withPristine attaches the build's pristine System (filesystem.dmg), preferring the recipe's own staged
+// golden_gate_userspace input when present and otherwise using the kit's single shared a.config.Payload copy.
 func (a *assembler) withPristine(ctx context.Context, it item, use func(*os.Root) error) error {
-	return a.attachReadOnly(ctx, filepath.Join(hookDir(it), "inputs/golden_gate_userspace/filesystem.dmg"),
-		filepath.Join(a.work, it.recipe+"-pristine"), use)
+	dmg := filepath.Join(hookDir(it), "inputs/golden_gate_userspace/filesystem.dmg")
+	if _, err := os.Stat(dmg); errors.Is(err, os.ErrNotExist) && a.config.Payload != "" {
+		dmg = filepath.Join(a.config.Payload, "filesystem.dmg")
+	}
+	return a.attachReadOnly(ctx, dmg, filepath.Join(a.work, it.recipe+"-pristine"), use)
 }
 
 // hookScript starts an oclp-hook recipe's own script as golden-image.py starts it.
