@@ -311,6 +311,22 @@ func (m *maker) stage(n, dst string) error {
 		return os.Symlink(m.checked[n], dst)
 	}
 	if src, ok := m.checked[n]; ok && r.SHA256 != "-" {
+		// Already staged and verified inside this run's private 0700 share folder: clone directly rather than
+		// re-hashing multi-GB inputs per recipe. Record() still hashes every file in m.share before publish.
+		if strings.HasPrefix(src, m.share+string(filepath.Separator)) {
+			st, err := os.Lstat(src)
+			if err != nil {
+				return err
+			}
+			flag := "-pc"
+			if st.IsDir() {
+				flag = "-Rpc"
+			}
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			return m.command("/bin/cp", flag, src, dst)
+		}
 		r = r.At(src)
 	}
 	if err := recipe.StageRow(m.ctx, m.Top, r, dst, m.count); err != nil {

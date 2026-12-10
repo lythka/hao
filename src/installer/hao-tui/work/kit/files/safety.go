@@ -41,10 +41,11 @@ func OthersCanChange(ctx context.Context, path string, owners bool) error {
 }
 
 type safety struct {
-	owners  bool
-	checked map[string]bool
-	batch   bool
-	pending []string
+	owners    bool
+	checked   map[string]bool
+	devIgnore map[int32]bool
+	batch     bool
+	pending   []string
 }
 
 func (s *safety) path(ctx context.Context, path string, ancestor bool) error {
@@ -72,11 +73,19 @@ func (s *safety) path(ctx context.Context, path string, ancestor bool) error {
 		return nil
 	}
 	if s.owners {
-		var mount unix.Statfs_t
-		if err := unix.Statfs(path, &mount); err != nil {
-			return err
+		ignore, ok := s.devIgnore[st.Dev]
+		if !ok {
+			var mount unix.Statfs_t
+			if err := unix.Statfs(path, &mount); err != nil {
+				return err
+			}
+			ignore = mount.Flags&unix.MNT_IGNORE_OWNERSHIP != 0
+			if s.devIgnore == nil {
+				s.devIgnore = map[int32]bool{}
+			}
+			s.devIgnore[st.Dev] = ignore
 		}
-		if mount.Flags&unix.MNT_IGNORE_OWNERSHIP != 0 {
+		if ignore {
 			return fmt.Errorf("%s is on a volume that ignores ownership", path)
 		}
 	}
@@ -86,7 +95,7 @@ func (s *safety) path(ctx context.Context, path string, ancestor bool) error {
 	}
 	if s.batch {
 		s.pending = append(s.pending, path)
-		if len(s.pending) >= 32 {
+		if len(s.pending) >= 512 {
 			if err := s.flush(ctx); err != nil {
 				return err
 			}

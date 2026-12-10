@@ -442,7 +442,7 @@ func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
 	if err := cfg.WriteConfig(filepath.Join(made.Dir, "config.json")); err != nil {
 		return err
 	}
-	b := &assemble.Build{Config: cfg, Runner: assemble.System{}, Environ: made.Environ, VolGroup: req.VolGroup}
+	b := &assemble.Build{Config: cfg, Runner: assemble.System{}, CheckKit: made.CheckKit, Environ: made.Environ, VolGroup: req.VolGroup}
 	plan, err := b.Plan()
 	if err != nil {
 		return err

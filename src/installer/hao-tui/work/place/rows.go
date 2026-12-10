@@ -14,10 +14,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -362,15 +365,49 @@ func (r Row) hashWith(ctx context.Context, path string, known, collect map[strin
 	if err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	for _, e := range es {
-		if e.body == "" {
-			sum, ok := known[e.rel]
-			if !ok {
-				if sum, err = work.HashFile(ctx, nil, filepath.Join(path, e.rel), count); err != nil {
-					return "", err
-				}
+	sums := make([]string, len(es))
+	var need []int
+	for i, e := range es {
+		if e.body != "" {
+			continue
+		}
+		if sum, ok := known[e.rel]; ok {
+			sums[i] = sum
+			continue
+		}
+		need = append(need, i)
+	}
+	if len(need) > 0 {
+		var countMu sync.Mutex
+		var safeCount func(int64)
+		if count != nil {
+			safeCount = func(n int64) {
+				countMu.Lock()
+				count(n)
+				countMu.Unlock()
 			}
+		}
+		g, gctx := errgroup.WithContext(ctx)
+		g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+		for _, idx := range need {
+			rel := es[idx].rel
+			g.Go(func() error {
+				sum, err := work.HashFile(gctx, nil, filepath.Join(path, rel), safeCount)
+				if err != nil {
+					return err
+				}
+				sums[idx] = sum
+				return nil
+			})
+		}
+		if err := g.Wait(); err != nil {
+			return "", err
+		}
+	}
+	h := sha256.New()
+	for i, e := range es {
+		if e.body == "" {
+			sum := sums[i]
 			if collect != nil {
 				collect[e.rel] = sum
 			}

@@ -133,6 +133,7 @@ func (a *assembler) make(ctx context.Context, q *assembleRequest) error {
 	b := &assemble.Build{
 		Config:   cfg,
 		Runner:   a.runner,
+		CheckKit: made.CheckKit,
 		Environ:  made.Environ,
 		VolGroup: q.VolGroup,
 	}

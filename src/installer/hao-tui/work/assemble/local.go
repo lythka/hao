@@ -42,8 +42,9 @@ type Staging struct {
 
 // Local is a prepared LOCAL folder.
 type Local struct {
-	Dir     string   // LOCAL as the configuration names it: without a space in its path
-	Environ []string // the environment of the build and its recipes
+	Dir      string                                      // LOCAL as the configuration names it: without a space in its path
+	Environ  []string                                    // the environment of the build and its recipes
+	CheckKit func(context.Context, *work.Report) error   // re-verifies the kit checked by Stage without re-hashing the whole tree
 }
 
 var localCopies = []string{"source", "hooks", "post"}
@@ -63,6 +64,31 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 		return nil, err
 	}
 	defer kit.Close()
+	verifiedCheck := s.CheckKit
+	if verifiedCheck == nil {
+		listSum, lerr := files.Digest(ctx, kit, files.ListName, nil)
+		if lerr == nil {
+			kitDir := s.Kit.Dir
+			verifiedCheck = func(ctx context.Context, _ *work.Report) error {
+				if err := files.OthersCanChange(ctx, kitDir, owners); err != nil {
+					return err
+				}
+				r, err := os.OpenRoot(kitDir)
+				if err != nil {
+					return err
+				}
+				defer r.Close()
+				got, err := files.Digest(ctx, r, files.ListName, nil)
+				if err != nil {
+					return err
+				}
+				if got != listSum {
+					return files.CheckKit(kitDir, owners)(ctx, nil)
+				}
+				return nil
+			}
+		}
+	}
 	dir := s.Local
 	if err := files.OthersCanChange(ctx, dir, owners); err != nil {
 		return nil, err
@@ -153,7 +179,7 @@ func (s Staging) Stage(ctx context.Context, rep *work.Report) (*Local, error) {
 			pathNow = v
 		}
 	}
-	out := &Local{Dir: dir}
+	out := &Local{Dir: dir, CheckKit: verifiedCheck}
 	set := map[string]string{"TMPDIR": filepath.Join(dir, "tmp"), "PATH": pathNow}
 	for _, kv := range environ {
 		if k, _, _ := strings.Cut(kv, "="); set[k] == "" {

@@ -11,10 +11,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/write/kitlayout"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 )
 
@@ -60,8 +62,19 @@ func Digest(ctx context.Context, root *os.Root, name string, rep *work.Report) (
 }
 
 func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string) error, inPlace string) error {
-	enc := json.NewEncoder(out)
-	return fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+	type item struct {
+		file     File
+		hashRoot *os.Root
+		hashName string
+	}
+	var items []item
+	var extraRoots []*os.Root
+	defer func() {
+		for _, r := range extraRoots {
+			_ = r.Close()
+		}
+	}()
+	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -95,16 +108,20 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 			if inPlace != "" {
 				e.Mode = 0755
 			}
+			items = append(items, item{file: e})
 		case st.Mode().IsRegular():
 			e.Kind = "file"
 			if inPlace != "" {
 				e.Mode &^= kitlayout.OtherWrite
 			}
-			e.SHA256, err = Digest(ctx, root, name, rep)
+			items = append(items, item{file: e, hashRoot: root, hashName: name})
 		case st.Mode()&fs.ModeSymlink != 0:
 			e.Kind = "link"
 			e.Link, err = root.Readlink(name)
-			if err == nil && inPlace != "" && filepath.Base(name) == "golden_gate_userspace" {
+			if err != nil {
+				return err
+			}
+			if inPlace != "" && filepath.Base(name) == "golden_gate_userspace" {
 				resolved, err := filepath.EvalSymlinks(inPlace)
 				if err != nil {
 					return err
@@ -116,7 +133,7 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 				if err != nil {
 					return err
 				}
-				defer input.Close()
+				extraRoots = append(extraRoots, input)
 				return fs.WalkDir(input.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 					if err != nil {
 						return err
@@ -132,22 +149,48 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 						}
 						f.Kind = "file"
 						f.Mode = uint32(st.Sys().(*syscall.Stat_t).Mode&07777) &^ kitlayout.OtherWrite
-						f.SHA256, err = Digest(ctx, input, rel, rep)
-						if err != nil {
-							return err
-						}
+						items = append(items, item{file: f, hashRoot: input, hashName: rel})
+						return nil
 					}
-					return enc.Encode(f)
+					items = append(items, item{file: f})
+					return nil
 				})
 			}
+			items = append(items, item{file: e})
 		default:
 			return fmt.Errorf("%s is neither a directory, a file nor a link", name)
 		}
-		if err != nil {
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+	for i := range items {
+		if items[i].hashRoot == nil {
+			continue
+		}
+		idx := i
+		g.Go(func() error {
+			sum, err := Digest(gctx, items[idx].hashRoot, items[idx].hashName, rep)
+			if err != nil {
+				return err
+			}
+			items[idx].file.SHA256 = sum
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	for i := range items {
+		if err := enc.Encode(items[i].file); err != nil {
 			return err
 		}
-		return enc.Encode(e)
-	})
+	}
+	return nil
 }
 
 // Record writes a private kit's list last. The temporary list stays outside

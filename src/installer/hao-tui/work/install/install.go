@@ -405,13 +405,17 @@ func Run(ctx context.Context, o Options) error {
 	if err := cfg.WriteConfig(filepath.Join(made.Dir, "config.json")); err != nil {
 		return err
 	}
+	buildCheck := checkKit
+	if buildCheck == nil {
+		buildCheck = made.CheckKit
+	}
 	b := &assemble.Build{
 		Config:   cfg,
 		Runner:   o.runner(),
 		Prior:    prior,
 		Environ:  made.Environ,
 		VolGroup: volgroup,
-		CheckKit: checkKit,
+		CheckKit: buildCheck,
 	}
 	if err := runBuild(ctx, o, b); err != nil {
 		step := failedStepInBuildJSON(filepath.Join(made.Dir, "work"))
@@ -511,7 +515,11 @@ func runBuildOnDrive(ctx context.Context, o Options, res *Resolved, stickChecked
 	if err := cfg.WriteConfig(filepath.Join(made.Dir, "config.json")); err != nil {
 		return err
 	}
-	b := &assemble.Build{Config: cfg, Runner: o.runner(), Environ: made.Environ, VolGroup: volgroup, CheckKit: checkKit}
+	buildCheck := checkKit
+	if buildCheck == nil {
+		buildCheck = made.CheckKit
+	}
+	b := &assemble.Build{Config: cfg, Runner: o.runner(), Environ: made.Environ, VolGroup: volgroup, CheckKit: buildCheck}
 	if err := runBuild(ctx, o, b); err != nil {
 		return err
 	}

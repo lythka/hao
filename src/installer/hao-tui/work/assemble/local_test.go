@@ -172,3 +172,22 @@ func TestOwnershipExceptionIsLimitedToBootedInstallerRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalCheckKitDetectsPostStageTampering(t *testing.T) {
+	k := stagedKit(t)
+	s := Staging{Kit: k, Local: t.TempDir(), Runner: &background{}, Machine: "arm64"}
+	var local *Local
+	must(t, inStep(t, func(ctx context.Context, rep *work.Report) (err error) {
+		local, err = s.Stage(ctx, rep)
+		return err
+	}))
+	if local.CheckKit == nil {
+		t.Fatal("expected Stage to populate Local.CheckKit")
+	}
+	must(t, local.CheckKit(t.Context(), nil))
+	// Tampering kit-files.jsonl forces fallback to full CheckKit, which rejects mismatch.
+	must(t, os.WriteFile(filepath.Join(k.Dir, files.ListName), []byte("{}\n"), 0o644))
+	if err := local.CheckKit(t.Context(), nil); err == nil {
+		t.Fatal("expected tampered kit-files.jsonl to fail CheckKit")
+	}
+}
