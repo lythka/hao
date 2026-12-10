@@ -533,12 +533,13 @@ func (ij *imageJob) packageBundle(ctx context.Context, rep *work.Report) error {
 		name = filepath.Base(ij.opts.OutDir)
 	}
 	if err := bundle.Write(ctx, rep, imagePath, ij.opts.OutDir, bundle.Options{
-		Name:         name,
-		Model:        ij.record.Model,
-		MacOSVersion: ij.Data.MacOS[ij.record.GoldenBuild],
-		MacOSBuild:   ij.record.GoldenBuild,
-		OCLPVersion:  ij.Release.OCLP,
-		Finish:       finishBytes,
+		Name:          name,
+		Model:         ij.record.Model,
+		MacOSVersion:  ij.Data.MacOS[ij.record.GoldenBuild],
+		MacOSBuild:    ij.record.GoldenBuild,
+		OCLPVersion:   ij.Release.OCLP,
+		Finish:        finishBytes,
+		VerifyOnWrite: true,
 	}); err != nil {
 		return &work.Stop{What: "packaging the macOS 27 image failed", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
 	}
@@ -546,7 +547,7 @@ func (ij *imageJob) packageBundle(ctx context.Context, rep *work.Report) error {
 }
 
 func (ij *imageJob) verifyBundle(ctx context.Context, rep *work.Report) error {
-	if err := bundle.Check(ctx, rep, ij.opts.OutDir); err != nil {
+	if err := bundle.CheckMetadata(ctx, rep, ij.opts.OutDir); err != nil {
 		return &work.Stop{
 			What: "the packaged macOS 27 image did not check",
 			Why:  err.Error(),

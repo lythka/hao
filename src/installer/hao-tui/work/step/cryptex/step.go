@@ -565,12 +565,25 @@ func (s *Step) buildOS(ctx context.Context, rep *work.Report, work, goldenOS, ro
 	run := s.apple()
 	// What the files will take: the blocks Apple's volumes store them in (most are compressed, and the copy keeps
 	// that), and the family's size. The files of RosettaOS's own family that the step replaces are not copied.
+	// Walk the three independent source trees concurrently.
+	roots := []string{goldenOS, rosetta, s.DriverKit}
+	rootSizes := make([]int64, len(roots))
+	sizeGroup, sizeCtx := errgroup.WithContext(ctx)
+	for i, root := range roots {
+		sizeGroup.Go(func() error {
+			n, err := treeSize(sizeCtx, root, true)
+			if err != nil {
+				return err
+			}
+			rootSizes[i] = n
+			return nil
+		})
+	}
+	if err := sizeGroup.Wait(); err != nil {
+		return nil, err
+	}
 	need := int64(0)
-	for _, root := range []string{goldenOS, rosetta, s.DriverKit} {
-		n, err := treeSize(ctx, root, true)
-		if err != nil {
-			return nil, err
-		}
+	for _, n := range rootSizes {
 		need += n
 	}
 	replaced, err := cacheFiles(filepath.Join(rosetta, dyldDir))

@@ -284,3 +284,40 @@ func TestFrameWithoutContentSizeRefused(t *testing.T) {
 		t.Fatalf("want a refusal of a frame without its size, got %v", err)
 	}
 }
+
+func TestVerifyOnWriteMultiSegmentAndCheckMetadata(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "disk.img")
+	makeSyntheticGPTImage(t, img, 2*1024*1024+1024)
+	out := filepath.Join(dir, "multi")
+	finish := []byte(`{"schema":1,"kind":"hao-finish"}` + "\n")
+	if err := Write(t.Context(), nil, img, out, Options{
+		Name:          "multi-seg",
+		Finish:        finish,
+		SegmentSize:   128, // force multiple segments so rotation + final segment both verify in-flight
+		VerifyOnWrite: true,
+	}); err != nil {
+		t.Fatalf("Write with VerifyOnWrite failed: %v", err)
+	}
+	kv, err := ReadImage(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	segs, _ := strconv.Atoi(kv["segments"])
+	if segs < 2 {
+		t.Fatalf("expected >= 2 segments for multi-segment test, got %d", segs)
+	}
+	if err := CheckMetadata(t.Context(), nil, out); err != nil {
+		t.Fatalf("CheckMetadata failed: %v", err)
+	}
+	if err := Check(t.Context(), nil, out); err != nil {
+		t.Fatalf("full Check failed: %v", err)
+	}
+	// Missing segment must be caught by CheckMetadata too.
+	if err := os.Remove(filepath.Join(out, "stream.000")); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckMetadata(t.Context(), nil, out); err == nil || !strings.Contains(err.Error(), "stream.000") {
+		t.Fatalf("expected missing stream.000 error, got %v", err)
+	}
+}

@@ -879,6 +879,13 @@ func (a *assembler) snapshot(ctx context.Context, _ *work.Report) error {
 			return err
 		}
 	}
+	// Release this process's handle on System before bless --create-snapshot and posts' read-only remount.
+	a.rootMu.Lock()
+	if r := a.roots["system"]; r != nil {
+		r.Close()
+		delete(a.roots, "system")
+	}
+	a.rootMu.Unlock()
 	for name, value := range map[string]string{".root_uuid": a.group, ".disk_label.contentDetails": a.config.Name} {
 		at := path.Join(a.group, coreServices, name)
 		if err := preboot.WriteFile(at, []byte(value), 0o644); err != nil {

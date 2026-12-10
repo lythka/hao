@@ -599,7 +599,7 @@ func (a *assembler) unmountClean(ctx context.Context, what string) error {
 		}
 		if try < unmountTries {
 			a.cmd.say(fmt.Sprintf("unmount of %s refused (attempt %d of %d): retrying", what, try, unmountTries))
-			if perr := a.build.pause(ctx, unmountWait); perr != nil {
+			if perr := a.build.pause(ctx, unmountBackoff(try)); perr != nil {
 				return err
 			}
 		}

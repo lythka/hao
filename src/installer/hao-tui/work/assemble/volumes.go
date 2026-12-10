@@ -15,10 +15,22 @@ import (
 )
 
 // Attempts of a volume unmount before it is forced: a Recovery's mds or fseventsd may hold a volume for a moment.
-const (
-	unmountTries = 4
-	unmountWait  = 3 * time.Second
-)
+const unmountTries = 4
+
+// unmountBackoff returns the pause after attempt TRY (1-based) fails. Fast early retries let transient mds/fseventsd
+// holds clear in 250–750 ms instead of stalling several seconds at a flat interval.
+func unmountBackoff(try int) time.Duration {
+	switch try {
+	case 1:
+		return 250 * time.Millisecond
+	case 2:
+		return 500 * time.Millisecond
+	case 3:
+		return 1 * time.Second
+	default:
+		return 2 * time.Second
+	}
+}
 
 // containerInfo is the APFS container on the target's store, as diskutil lists it now.
 func (a *assembler) containerInfo(ctx context.Context) (engine.Dict, error) {
@@ -138,7 +150,7 @@ func (a *assembler) unmount(ctx context.Context, what string) error {
 			return err
 		}
 		a.cmd.say(fmt.Sprintf("unmount of %s refused (attempt %d of %d): the dissenter is in the line above", what, try, unmountTries))
-		if err := a.build.pause(ctx, unmountWait); err != nil {
+		if err := a.build.pause(ctx, unmountBackoff(try)); err != nil {
 			return err
 		}
 	}
@@ -148,10 +160,12 @@ func (a *assembler) unmount(ctx context.Context, what string) error {
 // unmountVolume unmounts KEY's volume (WHAT: its mount point or device) and forgets the mount. This program's own handle
 // on the volume goes first: an open folder makes diskutil refuse, "dissented by" this program.
 func (a *assembler) unmountVolume(ctx context.Context, key, what string) error {
+	a.rootMu.Lock()
 	if r := a.roots[key]; r != nil {
 		r.Close()
 		delete(a.roots, key)
 	}
+	a.rootMu.Unlock()
 	if err := a.unmount(ctx, what); err != nil {
 		return err
 	}

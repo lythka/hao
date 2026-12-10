@@ -21,6 +21,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"golang.org/x/crypto/blake2b"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
@@ -35,15 +36,16 @@ const (
 
 // Options configures Write when packaging a raw disk image file into an ssdstream1 bundle folder.
 type Options struct {
-	Name         string
-	Model        string
-	MacOSVersion string
-	MacOSBuild   string
-	OCLPVersion  string
-	Finish       []byte // FINISH.json bytes, optional
-	ChunkSize    int64  // default DefaultChunk (256 KiB)
-	SegmentSize  int64  // default DefaultSeg (2 GiB)
-	SectorSize   int64  // default 512
+	Name          string
+	Model         string
+	MacOSVersion  string
+	MacOSBuild    string
+	OCLPVersion   string
+	Finish        []byte // FINISH.json bytes, optional
+	ChunkSize     int64  // default DefaultChunk (256 KiB)
+	SegmentSize   int64  // default DefaultSeg (2 GiB)
+	SectorSize    int64  // default 512
+	VerifyOnWrite bool   // read back and verify each closed stream segment from disk in-flight before rename
 }
 
 // Write packages a raw disk image file IMAGE into a new ssdstream1 bundle folder OUT, matching
@@ -122,6 +124,31 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		}
 	}()
 
+	var (
+		verifyGroup  *errgroup.Group
+		verifyCtx    context.Context
+		cancelVerify context.CancelFunc
+		segEntries   []segEntry
+	)
+	if opts.VerifyOnWrite {
+		var baseCtx context.Context
+		baseCtx, cancelVerify = context.WithCancel(ctx)
+		verifyGroup, verifyCtx = errgroup.WithContext(baseCtx)
+		verifyGroup.SetLimit(1) // verify one closed segment at a time alongside the active encoder
+		defer func() {
+			cancelVerify()
+			_ = verifyGroup.Wait()
+		}()
+	}
+	queueVerify := func(segPath string, entries []segEntry) {
+		if verifyGroup == nil || len(entries) == 0 {
+			return
+		}
+		verifyGroup.Go(func() error {
+			return checkSegment(verifyCtx, segPath, entries, chunkSize)
+		})
+	}
+
 	idxFile, err := os.OpenFile(filepath.Join(tmp, "index.bin"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return err
@@ -181,12 +208,16 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		n := int64(len(hdr) + len(p.blob))
 		if segPos+n > segLimit {
 			if segFile != nil {
+				closedPath := segFile.Name()
 				if err := segBuf.Flush(); err != nil {
 					return err
 				}
 				if err := segFile.Close(); err != nil {
 					return err
 				}
+				segFile = nil
+				queueVerify(closedPath, segEntries)
+				segEntries = nil
 			}
 			segNo++
 			f, err := os.OpenFile(filepath.Join(tmp, fmt.Sprintf("stream.%03d", segNo)), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
@@ -208,6 +239,9 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		if _, err := idxBuf.Write(entry[:]); err != nil {
 			return err
 		}
+		if opts.VerifyOnWrite {
+			segEntries = append(segEntries, segEntry{frame: k, entry: entry})
+		}
 		if _, err := segBuf.Write(hdr); err != nil {
 			return err
 		}
@@ -226,6 +260,7 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 		return err
 	}
 	if segFile != nil {
+		closedPath := segFile.Name()
 		if err := segBuf.Flush(); err != nil {
 			return err
 		}
@@ -233,6 +268,8 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 			return err
 		}
 		segFile = nil
+		queueVerify(closedPath, segEntries)
+		segEntries = nil
 	}
 	if err := idxBuf.Flush(); err != nil {
 		return err
@@ -318,6 +355,11 @@ func Write(ctx context.Context, rep *work.Report, imagePath, outDir string, opts
 	if err := os.WriteFile(filepath.Join(tmp, "IMAGE"), []byte(imgText.String()), 0o644); err != nil {
 		return err
 	}
+	if verifyGroup != nil {
+		if err := verifyGroup.Wait(); err != nil {
+			return err
+		}
+	}
 	if err := os.Rename(tmp, outDir); err != nil {
 		return err
 	}
@@ -343,12 +385,15 @@ func ReadImage(dir string) (map[string]string, error) {
 	return kv, nil
 }
 
-// Check verifies every part of an ssdstream1 bundle: every sha256.* file, index.bin geometry,
-// every frame header against index.bin, and the BLAKE2b-160 hash of every unpacked data chunk.
-func Check(ctx context.Context, rep *work.Report, dir string) error {
+type segEntry struct {
+	frame int
+	entry [entrySize]byte
+}
+
+func checkMetadata(dir string) (map[string]string, []byte, int64, error) {
 	kv, err := ReadImage(dir)
 	if err != nil {
-		return err
+		return nil, nil, 0, err
 	}
 	for k, want := range kv {
 		fn, ok := strings.CutPrefix(k, "sha256.")
@@ -356,36 +401,141 @@ func Check(ctx context.Context, rep *work.Report, dir string) error {
 			continue
 		}
 		if strings.Contains(fn, "/") || fn == ".." || fn == "." {
-			return fmt.Errorf("invalid sha256 file name %q", fn)
+			return nil, nil, 0, fmt.Errorf("invalid sha256 file name %q", fn)
 		}
 		b, err := os.ReadFile(filepath.Join(dir, fn))
 		if err != nil {
-			return fmt.Errorf("%s: %w", fn, err)
+			return nil, nil, 0, fmt.Errorf("%s: %w", fn, err)
 		}
 		sum := sha256.Sum256(b)
 		if hex.EncodeToString(sum[:]) != want {
-			return fmt.Errorf("%s: sha256 mismatch", fn)
+			return nil, nil, 0, fmt.Errorf("%s: sha256 mismatch", fn)
 		}
 	}
 	idx, err := os.ReadFile(filepath.Join(dir, "index.bin"))
 	if err != nil {
-		return err
+		return nil, nil, 0, err
 	}
 	if len(idx)%entrySize != 0 {
-		return errors.New("index.bin size is not a multiple of 64 bytes")
+		return nil, nil, 0, errors.New("index.bin size is not a multiple of 64 bytes")
 	}
 	n := len(idx) / entrySize
 	wantFrames, err := strconv.Atoi(kv["frames"])
 	if err != nil || n != wantFrames {
-		return fmt.Errorf("index has %d entries, IMAGE says %s", n, kv["frames"])
-	}
-	totalBytes, _ := strconv.ParseInt(kv["data_bytes"], 10, 64)
-	if rep != nil {
-		rep.Phase("checking", totalBytes)
+		return nil, nil, 0, fmt.Errorf("index has %d entries, IMAGE says %s", n, kv["frames"])
 	}
 	chunkSize, err := strconv.ParseInt(kv["chunk_size"], 10, 64)
 	if err != nil || chunkSize <= 0 {
-		return fmt.Errorf("IMAGE chunk_size %q is not a size", kv["chunk_size"])
+		return nil, nil, 0, fmt.Errorf("IMAGE chunk_size %q is not a size", kv["chunk_size"])
+	}
+	if segStr := kv["segments"]; segStr != "" {
+		segs, err := strconv.Atoi(segStr)
+		if err != nil || segs < 0 {
+			return nil, nil, 0, fmt.Errorf("IMAGE segments %q is not a count", segStr)
+		}
+		for s := range segs {
+			name := fmt.Sprintf("stream.%03d", s)
+			st, err := os.Stat(filepath.Join(dir, name))
+			if err != nil {
+				return nil, nil, 0, fmt.Errorf("%s: %w", name, err)
+			}
+			if !st.Mode().IsRegular() {
+				return nil, nil, 0, fmt.Errorf("%s: not a regular file", name)
+			}
+		}
+	}
+	return kv, idx, chunkSize, nil
+}
+
+// CheckMetadata verifies IMAGE, every sha256.* file, index.bin geometry, and stream segment presence.
+// Use after Write with VerifyOnWrite=true, which already verified every stream frame from disk.
+func CheckMetadata(ctx context.Context, rep *work.Report, dir string) error {
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	if rep != nil {
+		rep.Phase("checking metadata", 0)
+	}
+	_, _, _, err := checkMetadata(dir)
+	return err
+}
+
+func checkFrame(k int, ent []byte, f *os.File, dec *zstd.Decoder, chunkSize int64) (int64, error) {
+	kind, wantHash := ent[0], ent[32:52]
+	spos := int64(binary.LittleEndian.Uint64(ent[8:16]))
+	off := binary.LittleEndian.Uint64(ent[16:24])
+	wlen := binary.LittleEndian.Uint32(ent[24:28])
+	clen := binary.LittleEndian.Uint32(ent[28:32])
+	switch kind {
+	case 'D':
+		if int64(clen) > 2*chunkSize {
+			return 0, fmt.Errorf("frame %d (offset %d): %d bytes for a chunk of %d", k, off, clen, chunkSize)
+		}
+		buf := make([]byte, 37+int(clen))
+		if _, err := f.ReadAt(buf, spos); err != nil {
+			return 0, fmt.Errorf("frame %d: %w", k, err)
+		}
+		if buf[0] != 'D' || binary.LittleEndian.Uint64(buf[1:9]) != off || binary.LittleEndian.Uint32(buf[9:13]) != wlen ||
+			!bytes.Equal(buf[13:33], wantHash) || binary.LittleEndian.Uint32(buf[33:37]) != clen {
+			return 0, fmt.Errorf("frame %d (offset %d): header differs from the index", k, off)
+		}
+		// ssdpush-agent decodes into a chunk-sized buffer by the frame's content size: a frame without one, or larger
+		// than a chunk, or shorter than what is written, is refused there and here.
+		var zh zstd.Header
+		if err := zh.Decode(buf[37:]); err != nil || !zh.HasFCS || zh.FrameContentSize > uint64(chunkSize) ||
+			zh.FrameContentSize < uint64(wlen) {
+			return 0, fmt.Errorf("frame %d (offset %d): not a zstd frame of one chunk with its size", k, off)
+		}
+		raw, err := dec.DecodeAll(buf[37:], make([]byte, 0, zh.FrameContentSize))
+		if err != nil {
+			return 0, fmt.Errorf("frame %d (offset %d): %w", k, off, err)
+		}
+		if got := blake2b160(raw); !bytes.Equal(got[:], wantHash) {
+			return 0, fmt.Errorf("frame %d (offset %d): content differs from the index", k, off)
+		}
+	case 'Z':
+		var hdr [13]byte
+		if _, err := f.ReadAt(hdr[:], spos); err != nil {
+			return 0, fmt.Errorf("frame %d: %w", k, err)
+		}
+		if hdr[0] != 'Z' || binary.LittleEndian.Uint64(hdr[1:9]) != off || binary.LittleEndian.Uint32(hdr[9:13]) != wlen {
+			return 0, fmt.Errorf("frame %d: zero frame header differs from the index", k)
+		}
+	default:
+		return 0, fmt.Errorf("frame %d: unknown type %q", k, kind)
+	}
+	return int64(wlen), nil
+}
+
+func checkSegment(ctx context.Context, segPath string, entries []segEntry, chunkSize int64) error {
+	f, err := os.Open(segPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	workers := min(runtime.GOMAXPROCS(0), 4)
+	dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(workers), zstd.WithDecoderMaxMemory(uint64(chunkSize)))
+	if err != nil {
+		return err
+	}
+	defer dec.Close()
+	return inOrderWith(ctx, workers, len(entries), func(i int) (int64, error) {
+		e := entries[i]
+		return checkFrame(e.frame, e.entry[:], f, dec, chunkSize)
+	}, func(int, int64) error { return nil })
+}
+
+// Check verifies every part of an ssdstream1 bundle: every sha256.* file, index.bin geometry,
+// every frame header against index.bin, and the BLAKE2b-160 hash of every unpacked data chunk.
+func Check(ctx context.Context, rep *work.Report, dir string) error {
+	kv, idx, chunkSize, err := checkMetadata(dir)
+	if err != nil {
+		return err
+	}
+	n := len(idx) / entrySize
+	totalBytes, _ := strconv.ParseInt(kv["data_bytes"], 10, 64)
+	if rep != nil {
+		rep.Phase("checking", totalBytes)
 	}
 	var mu sync.Mutex
 	segs := map[uint16]*os.File{}
@@ -415,54 +565,11 @@ func Check(ctx context.Context, rep *work.Report, dir string) error {
 	// Each frame is read and checked on any core, in order of the index: the first frame that is wrong is the one named.
 	check := func(k int) (int64, error) {
 		ent := idx[k*entrySize : (k+1)*entrySize]
-		kind, wantHash := ent[0], ent[32:52]
-		spos := int64(binary.LittleEndian.Uint64(ent[8:16]))
-		off := binary.LittleEndian.Uint64(ent[16:24])
-		wlen := binary.LittleEndian.Uint32(ent[24:28])
-		clen := binary.LittleEndian.Uint32(ent[28:32])
 		f, err := openSeg(binary.LittleEndian.Uint16(ent[2:4]))
 		if err != nil {
 			return 0, err
 		}
-		switch kind {
-		case 'D':
-			if int64(clen) > 2*chunkSize {
-				return 0, fmt.Errorf("frame %d (offset %d): %d bytes for a chunk of %d", k, off, clen, chunkSize)
-			}
-			buf := make([]byte, 37+int(clen))
-			if _, err := f.ReadAt(buf, spos); err != nil {
-				return 0, fmt.Errorf("frame %d: %w", k, err)
-			}
-			if buf[0] != 'D' || binary.LittleEndian.Uint64(buf[1:9]) != off || binary.LittleEndian.Uint32(buf[9:13]) != wlen ||
-				!bytes.Equal(buf[13:33], wantHash) || binary.LittleEndian.Uint32(buf[33:37]) != clen {
-				return 0, fmt.Errorf("frame %d (offset %d): header differs from the index", k, off)
-			}
-			// ssdpush-agent decodes into a chunk-sized buffer by the frame's content size: a frame without one, or larger
-			// than a chunk, or shorter than what is written, is refused there and here.
-			var zh zstd.Header
-			if err := zh.Decode(buf[37:]); err != nil || !zh.HasFCS || zh.FrameContentSize > uint64(chunkSize) ||
-				zh.FrameContentSize < uint64(wlen) {
-				return 0, fmt.Errorf("frame %d (offset %d): not a zstd frame of one chunk with its size", k, off)
-			}
-			raw, err := dec.DecodeAll(buf[37:], make([]byte, 0, zh.FrameContentSize))
-			if err != nil {
-				return 0, fmt.Errorf("frame %d (offset %d): %w", k, off, err)
-			}
-			if got := blake2b160(raw); !bytes.Equal(got[:], wantHash) {
-				return 0, fmt.Errorf("frame %d (offset %d): content differs from the index", k, off)
-			}
-		case 'Z':
-			var hdr [13]byte
-			if _, err := f.ReadAt(hdr[:], spos); err != nil {
-				return 0, fmt.Errorf("frame %d: %w", k, err)
-			}
-			if hdr[0] != 'Z' || binary.LittleEndian.Uint64(hdr[1:9]) != off || binary.LittleEndian.Uint32(hdr[9:13]) != wlen {
-				return 0, fmt.Errorf("frame %d: zero frame header differs from the index", k)
-			}
-		default:
-			return 0, fmt.Errorf("frame %d: unknown type %q", k, kind)
-		}
-		return int64(wlen), nil
+		return checkFrame(k, ent, f, dec, chunkSize)
 	}
 	return inOrder(ctx, n, check, func(_ int, wlen int64) error {
 		if rep != nil {
@@ -475,6 +582,13 @@ func Check(ctx context.Context, rep *work.Report, dir string) error {
 // inOrder runs do(k) for every k in [0, n) on all cores and hands each result to use in order of k, on the caller's
 // goroutine. The first error, or the end of CTX, stops it; it returns only after every do has returned.
 func inOrder[T any](ctx context.Context, n int, do func(k int) (T, error), use func(k int, v T) error) error {
+	return inOrderWith(ctx, runtime.GOMAXPROCS(0), n, do, use)
+}
+
+func inOrderWith[T any](ctx context.Context, workers, n int, do func(k int) (T, error), use func(k int, v T) error) error {
+	if workers < 1 {
+		workers = 1
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type slot struct {
@@ -483,7 +597,6 @@ func inOrder[T any](ctx context.Context, n int, do func(k int) (T, error), use f
 		err  error
 		done chan struct{}
 	}
-	workers := runtime.GOMAXPROCS(0)
 	jobs, order := make(chan *slot, workers), make(chan *slot, 4*workers)
 	var wg sync.WaitGroup
 	defer wg.Wait()
