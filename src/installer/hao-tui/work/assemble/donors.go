@@ -215,6 +215,119 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 	return a.cmd.run(ctx, "sync")
 }
 
+// splitDataTemplateDirs expands only the heavy top-level Data template folders
+// (System/Library/CoreServices ~322 MB, AssetsV2 ~310 MB, Library ~180 MB) so
+// golden-finalize copies them across 4 workers instead of one 29 s single-threaded ditto.
+var splitDataTemplateDirs = map[string]bool{
+	"":               true,
+	"System":         true,
+	"System/Library": true,
+	"Library":        true,
+}
+
+// copyDataTemplate copies System/Library/Templates/Data into Data in parallel across 4 workers,
+// restoring expanded folder metadata in post-order. Falls back to a single ditto if the template
+// directory is absent (synthetic mock-runner tests).
+func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string, dst *os.Root) error {
+	src, err := os.OpenRoot(srcTop)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", srcTop, dstTop)
+		}
+		return err
+	}
+	defer src.Close()
+	type copyItem struct {
+		rel     string
+		isDir   bool
+		entries int
+	}
+	var items []copyItem
+	var metaAfter []string
+	var visit func(rel string) error
+	visit = func(rel string) error {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		name := rel
+		if name == "" {
+			name = "."
+		}
+		info, err := src.Lstat(name)
+		if err != nil {
+			return err
+		}
+		switch {
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := src.Readlink(name)
+			if err != nil {
+				return err
+			}
+			if err := dst.Symlink(target, name); err != nil {
+				return err
+			}
+			return a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false)
+		case info.IsDir() && splitDataTemplateDirs[rel]:
+			if rel != "" {
+				if err := dst.MkdirAll(name, 0o755); err != nil {
+					return err
+				}
+			}
+			names, err := dirNames(src, name)
+			if err != nil {
+				return err
+			}
+			for _, child := range names {
+				if err := visit(path.Join(rel, child)); err != nil {
+					return err
+				}
+			}
+			metaAfter = append(metaAfter, rel)
+			return nil
+		}
+		n := 0
+		if info.IsDir() {
+			n = dirEntryCount(src, name)
+		}
+		items = append(items, copyItem{rel: rel, isDir: info.IsDir(), entries: n})
+		return nil
+	}
+	if err := visit(""); err != nil {
+		return err
+	}
+	slices.SortStableFunc(items, func(x, y copyItem) int {
+		if x.isDir != y.isDir {
+			if x.isDir {
+				return -1
+			}
+			return 1
+		}
+		if y.entries != x.entries {
+			if y.entries > x.entries {
+				return 1
+			}
+			return -1
+		}
+		return strings.Compare(x.rel, y.rel)
+	})
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 4))
+	for _, it := range items {
+		g.Go(func() error {
+			return a.cmd.run(gctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(srcTop, it.rel), filepath.Join(dstTop, it.rel))
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
+	for _, rel := range metaAfter {
+		if err := a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // finalizeKitScheduled runs golden-finalize for Go-native kit builds via work.Schedule, overlapping
 // Data template + firmlinks, Tahoe extensions, Intel KDK preparation, and kernel install cleanly.
 func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, sys, data string) (err error) {
@@ -245,7 +358,7 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			MountState: work.MountSystemRW,
 			Run: func(ctx context.Context, _ work.Budget) error {
 				rep.Item("Data template")
-				if err := a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(sys, "System/Library/Templates/Data"), data); err != nil {
+				if err := a.copyDataTemplate(ctx, filepath.Join(sys, "System/Library/Templates/Data"), data, dataRoot); err != nil {
 					return err
 				}
 				rep.Item("firmlinks")
@@ -307,7 +420,10 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 		},
 		{
 			ID: "finalize:kdk-ditto", Inputs: []string{"artifact:kdk-intel"}, Outputs: []string{"path:system/extensions"},
-			After:      []work.PolicyEdge{{After: "finalize:extensions", Reason: "KDK Intel kexts merge over Tahoe extensions"}},
+			After: []work.PolicyEdge{
+				{After: "finalize:extensions", Reason: "KDK Intel kexts merge over Tahoe extensions"},
+				{After: "finalize:data", Reason: "avoid APFS container write contention on target.img"},
+			},
 			CPU: 2, Disk: work.DiskMed, Weight: 3.0, MountState: work.MountSystemRW,
 			Run: func(ctx context.Context, _ work.Budget) error {
 				return a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", kdkOut, filepath.Join(sys, "System/Library/Extensions"))

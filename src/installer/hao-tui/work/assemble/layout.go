@@ -389,11 +389,18 @@ func firmlinkPaths(root *os.Root) ([]string, error) {
 	return anchors, nil
 }
 
+// splitSystemDirs lists only the macOS System subtrees whose single-threaded ditto exceeds 50 s
+// (PrivateFrameworks ~87 s, Assistant/FlowDelegatePlugins ~58 s). Expanding only these avoids
+// thousands of tiny ditto spawns on smaller directories while eliminating long single-worker tails.
+var splitSystemDirs = map[string]bool{
+	"System/Library/PrivateFrameworks":             true,
+	"System/Library/Assistant":                     true,
+	"System/Library/Assistant/FlowDelegatePlugins": true,
+}
+
 // copySystemTree copies SRC to DST: ordinary subtrees whole, with ditto across up to 4 workers in largest-first order,
-// and only the declared, empty firmlink anchors and the folders above them one by one, with their metadata but not what
-// makes an anchor a firmlink. Keeping the natural firmlink subtrees avoids thousands of extra ditto spawns and APFS
-// directory-lock contention while saturating CPU + NVMe cleanly. Set-ID modes are put back after each ditto. It returns
-// the source's set-ID files, sorted.
+// expanding only firmlink ancestors and splitSystemDirs so no single worker stalls on a 60–90 s subtree.
+// Set-ID modes are put back after each ditto. It returns the source's set-ID files, sorted.
 func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTop, dstTop string) ([]setID, error) {
 	anchors, err := firmlinkPaths(src)
 	if err != nil {
@@ -441,7 +448,7 @@ func (a *assembler) copySystemTree(ctx context.Context, src, dst *os.Root, srcTo
 				return err
 			}
 			return a.copyMetadata(ctx, src, dst, srcTop, dstTop, rel, false)
-		case above:
+		case above || (info.IsDir() && splitSystemDirs[rel]):
 			if !info.IsDir() {
 				return errors.New("firmlink ancestor is not a directory: " + rel)
 			}
