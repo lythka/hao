@@ -228,29 +228,52 @@ func (t *Tree) ledger(ctx context.Context, setfile, target, build string) (*Ledg
 				if has(f, "edits") && has(f, "changes") {
 					return nil, fmt.Errorf("%s: %s declares both edits and changes", name, path)
 				}
-				key := "edits"
-				if has(f, "changes") {
-					key = "changes"
-				}
-				file, _ := get(f, key).(string)
-				spec, err := readObject(filepath.Join(t.Patches, name, file))
-				if err != nil {
-					return nil, err
-				}
-				w.Action, w.Spec, w.Edits, w.Sign, w.Input = "edits", file, []string{}, truthy(get(spec, "sign")), get(f, "input")
-				for _, x := range list(get(spec, "edits")) {
-					w.Edits = append(w.Edits, str(get(x, "id")))
-				}
-				if len(w.Edits) == 0 && str(get(spec, "kind")) == "late" {
-					if ln := str(get(get(spec, "late"), "name")); ln != "" {
-						w.Edits = append(w.Edits, ln)
+				var specFiles []string
+				if has(f, "edits") {
+					if s, ok := get(f, "edits").(string); ok && s != "" {
+						specFiles = []string{s}
+					}
+				} else {
+					switch v := get(f, "changes").(type) {
+					case string:
+						if v != "" {
+							specFiles = []string{v}
+						}
+					case []any:
+						for _, x := range v {
+							if s, ok := x.(string); ok && s != "" {
+								specFiles = append(specFiles, s)
+							}
+						}
 					}
 				}
-				kind, ok := get(get(spec, "origin"), "kind").(string)
-				if !ok {
-					return nil, fmt.Errorf("%s: %s names no origin kind", name, file)
+				if len(specFiles) == 0 {
+					return nil, fmt.Errorf("%s: %s has no valid edits/changes path", name, path)
 				}
-				w.OriginKind = kind
+				for _, file := range specFiles {
+					spec, err := readObject(filepath.Join(t.Patches, name, file))
+					if err != nil {
+						return nil, err
+					}
+					w := Writer{Recipe: name, Install: get(f, "install"), Source: get(f, "source"), After: get(f, "after"),
+						Content: get(f, "content"), Reason: get(f, "reason"),
+						Action: "edits", Spec: file, Edits: []string{}, Sign: truthy(get(spec, "sign")), Input: get(f, "input")}
+					for _, x := range list(get(spec, "edits")) {
+						w.Edits = append(w.Edits, str(get(x, "id")))
+					}
+					if len(w.Edits) == 0 && str(get(spec, "kind")) == "late" {
+						if ln := str(get(get(spec, "late"), "name")); ln != "" {
+							w.Edits = append(w.Edits, ln)
+						}
+					}
+					kind, ok := get(get(spec, "origin"), "kind").(string)
+					if !ok {
+						return nil, fmt.Errorf("%s: %s names no origin kind", name, file)
+					}
+					w.OriginKind = kind
+					e.Writers = append(e.Writers, w)
+				}
+				continue
 			} else {
 				origin, ok := get(f, "origin").(*pyjson.Object)
 				if !ok {

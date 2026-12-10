@@ -123,8 +123,9 @@ func TestFormat2ChangesInLedgerAndSpecEdits(t *testing.T) {
 		}
 	}
 
-	orig := "line1\nanchor\nline3\n"
-	want := "line1\nanchor\ninserted\nline3\n"
+	header := strings.Repeat("# sample configuration comment line\n", 6)
+	orig := header + "line1\nanchor\nline3\n"
+	want := header + "line1\nanchor\ninserted\nline3\n"
 	write("pipeline/order.txt", "r-doc\nr-late\n")
 	write("pipeline/sets/demo.txt", "r-doc\nr-late\n")
 	write("src/host-tools/tahoe-donors/recipes/intel-donors.json", `{"entries":[]}`)
@@ -139,7 +140,7 @@ func TestFormat2ChangesInLedgerAndSpecEdits(t *testing.T) {
 		"format":2,"path":"etc/sample.txt","kind":"doc","holds":"ours",
 		"origin":{"kind":"apple","note":"sample"},
 		"edits":[{"id":"add-line","kind":"op","op":"text.insert","args":{"after":"anchor\n","text":"inserted\n","unless_present":"inserted"},"reason":"add inserted line"}],
-		"results":{"`+work.SHA256([]byte(orig))+`":{"sha256":"`+work.SHA256([]byte(want))+`","size":28}}
+		"results":{"`+work.SHA256([]byte(orig))+`":{"sha256":"`+work.SHA256([]byte(want))+`","size":244}}
 	}`)
 	write("patches/r-late/patch.json", `{
 		"pack":"base","stage":"oclp-hook","status":"product",
@@ -150,7 +151,7 @@ func TestFormat2ChangesInLedgerAndSpecEdits(t *testing.T) {
 		"format":2,"path":"System/Library/KernelCollections/BootKernelExtensions.kc","kind":"late",
 		"origin":{"kind":"hao","note":"linked on target"},
 		"edits":[{"id":"link-boot","kind":"op","op":"kc.link","args":{"collection":"boot"},"reason":"link boot kc"}],
-		"late":{"name":"kc.link","args":{"collection":"boot"}}
+		"late":{"name":"kc.link","args":{"collection":"boot","arch":"x86_64"}}
 	}`)
 
 	tree, err := Open(top)
@@ -197,5 +198,56 @@ func TestFormat2ChangesInLedgerAndSpecEdits(t *testing.T) {
 	}
 	if !sawLate {
 		t.Fatalf("expected Format 2 late path to be deferred with kc.link: %+v", res.Report)
+	}
+
+	// End-to-end unified engine round-trip: compile Format 2 specs into patches.haop via BuildPack,
+	// then run recipe.Make backed strictly by OpenPackEdits (no Fallback) and verify identical output.
+	packPath := filepath.Join(t.TempDir(), "patches.haop")
+	built, err := BuildPack(t.Context(), BuildPackConfig{
+		Tree:   tree,
+		Set:    tree.SetPath("demo"),
+		Target: tree.TargetPath("t"),
+		Donor:  "25G342",
+		Golden: "26B131",
+		System: sysDir,
+		Scope:  patch.ScopeRelease,
+		Out:    packPath,
+	})
+	if err != nil {
+		t.Fatalf("BuildPack: %v", err)
+	}
+	if built.Patches != 2 || built.Docs != 1 || built.Late != 1 || len(built.ChainProblems) != 0 {
+		t.Fatalf("unexpected BuildPack result: %+v", built)
+	}
+	pe, closePack, err := OpenPackEdits(packPath, built.SHA256, nil)
+	if err != nil {
+		t.Fatalf("OpenPackEdits: %v", err)
+	}
+	defer closePack()
+
+	outPackDir := filepath.Join(t.TempDir(), "overlays-pack")
+	resPack, err := Make(t.Context(), nil, Config{
+		Tree:   tree,
+		Set:    tree.SetPath("demo"),
+		Target: tree.TargetPath("t"),
+		Donor:  "25G342",
+		Golden: "26B131",
+		Out:    outPackDir,
+		System: sysDir,
+		Packs:  []string{"base"},
+		Edits:  pe,
+	})
+	if err != nil {
+		t.Fatalf("Make with PackEdits: %v", err)
+	}
+	if resPack.Counts["made"] != 1 || resPack.Counts["deferred"] != 1 {
+		t.Fatalf("unexpected PackEdits counts: %+v", resPack.Counts)
+	}
+	gotPackBytes, err := os.ReadFile(filepath.Join(outPackDir, "base/files/etc/sample.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotPackBytes) != want {
+		t.Fatalf("PackEdits output %q != want %q", gotPackBytes, want)
 	}
 }
