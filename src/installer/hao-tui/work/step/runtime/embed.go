@@ -58,11 +58,46 @@ func cut(b []byte, from, to uint64) []byte {
 	return b[from:to]
 }
 
+// containsASCIIFold reports whether data contains the lowercase ASCII needle case-insensitively without allocating.
+func containsASCIIFold(data []byte, lowerNeedle string) bool {
+	n := len(lowerNeedle)
+	if n == 0 {
+		return true
+	}
+	if len(data) < n {
+		return false
+	}
+	first := lowerNeedle[0]
+	firstUpper := first - ('a' - 'A')
+	limit := len(data) - n
+	for i := 0; i <= limit; i++ {
+		b := data[i]
+		if b != first && b != firstUpper {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			c := data[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != lowerNeedle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
 // haoSlice says of the x86 slice MO whether it is a hao executable (an executable that names libhao in any form: a
 // library load command of any kind whose name is libhao*, or the bytes "libhao" anywhere), whether it has
 // __TEXT,__hao_cli, and its __hao_slice record (nil without one).
 func haoSlice(mo []byte) (libhao, cli bool, record []byte, err error) {
-	libhao = bytes.Contains(bytes.ToLower(mo), []byte("libhao"))
+	libhao = containsASCIIFold(mo, "libhao")
 	for c, err := range codesig.LoadCommands(mo, "Mach-O", 0) {
 		if err != nil {
 			return false, false, nil, err
@@ -249,7 +284,7 @@ func legacyStubs(ctx context.Context, rep *work.Report, system string, cliOK fun
 		}
 	}
 
-	workers := min(8, max(2, goruntime.NumCPU()))
+	workers := min(16, max(2, goruntime.NumCPU()))
 	sem := make(chan struct{}, workers-1)
 	bufPool := sync.Pool{New: func() any { b := make([]byte, 4096); return &b }}
 	var wg sync.WaitGroup
@@ -959,7 +994,7 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 
 	outcomes := make([]outcome, len(list))
 	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(min(goruntime.GOMAXPROCS(0), 8))
+	g.SetLimit(min(goruntime.GOMAXPROCS(0), 16))
 	for i, e := range list {
 		if dup[i] {
 			outcomes[i].deferred = true

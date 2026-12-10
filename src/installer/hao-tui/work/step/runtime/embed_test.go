@@ -601,6 +601,26 @@ func TestReplacementsComeFromTheOverlays(t *testing.T) {
 	}
 }
 
+func TestContainsASCIIFold(t *testing.T) {
+	cases := []struct {
+		data []byte
+		want bool
+	}{
+		{nil, false},
+		{[]byte("libha"), false},
+		{[]byte("libhao"), true},
+		{[]byte("LIBHAO"), true},
+		{[]byte("xxx/LibHao.dylib"), true},
+		{[]byte("\xff\xfe\x00lIbHaO"), true},
+		{[]byte("\xff\xfe\x00libha0"), false},
+	}
+	for _, tc := range cases {
+		if got := containsASCIIFold(tc.data, "libhao"); got != tc.want {
+			t.Errorf("containsASCIIFold(%q) = %v, want %v", tc.data, got, tc.want)
+		}
+	}
+}
+
 // TestRealStep runs the step on a real System folder and payload when the environment names them (HAO_STEP_SYSTEM,
 // HAO_STEP_PAYLOAD), and writes what it said to HAO_STEP_OUT.
 func TestRealStep(t *testing.T) {
