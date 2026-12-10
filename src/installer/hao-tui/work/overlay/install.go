@@ -12,9 +12,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
@@ -365,27 +367,76 @@ func (r *run) check() (int64, error) {
 		r.rep.Phases(2)
 		r.rep.Phase("Checking", total)
 	}
+	checkBase := make([]bool, len(s.Files))
 	written := map[string]bool{} // volume and path of the files before this one
 	for i, f := range s.Files {
-		r.item(f.Path)
-		src, err := r.staged(f)
-		if err != nil {
-			return 0, err
-		}
-		sum, n, err := hashOpen(r.ctx, src, r.add)
-		src.Close()
-		if err != nil {
-			return 0, fmt.Errorf("%s: the staged file cannot be read: %w", f.Path, err)
-		}
-		if sum != f.SHA256 || n != sizes[i] {
-			return 0, fmt.Errorf("%s: the staged file does not match the plan's sha256", f.Path)
-		}
 		if f.Base != nil && !written[f.Volume+"\x00"+f.Base.Path] {
-			if err := r.base(r.Volumes[f.Volume], f); err != nil {
-				return 0, err
-			}
+			checkBase[i] = true
 		}
 		written[f.Volume+"\x00"+f.Path] = true
+	}
+	errs := make([]error, len(s.Files))
+	if len(s.Files) > 1 {
+		g, gctx := errgroup.WithContext(r.ctx)
+		g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+		for i, f := range s.Files {
+			g.Go(func() error {
+				if err := context.Cause(gctx); err != nil {
+					return err
+				}
+				src, err := r.staged(f)
+				if err != nil {
+					errs[i] = err
+					return err
+				}
+				sum, n, err := hashOpen(gctx, src, r.add)
+				src.Close()
+				if err != nil {
+					errs[i] = fmt.Errorf("%s: the staged file cannot be read: %w", f.Path, err)
+					return errs[i]
+				}
+				if sum != f.SHA256 || n != sizes[i] {
+					errs[i] = fmt.Errorf("%s: the staged file does not match the plan's sha256", f.Path)
+					return errs[i]
+				}
+				if checkBase[i] {
+					if err := r.base(r.Volumes[f.Volume], f); err != nil {
+						errs[i] = err
+						return err
+					}
+				}
+				return nil
+			})
+		}
+		if gerr := g.Wait(); gerr != nil {
+			for _, e := range errs {
+				if e != nil {
+					return 0, e
+				}
+			}
+			return 0, gerr
+		}
+	} else {
+		for i, f := range s.Files {
+			r.item(f.Path)
+			src, err := r.staged(f)
+			if err != nil {
+				return 0, err
+			}
+			sum, n, err := hashOpen(r.ctx, src, r.add)
+			src.Close()
+			if err != nil {
+				return 0, fmt.Errorf("%s: the staged file cannot be read: %w", f.Path, err)
+			}
+			if sum != f.SHA256 || n != sizes[i] {
+				return 0, fmt.Errorf("%s: the staged file does not match the plan's sha256", f.Path)
+			}
+			if checkBase[i] {
+				if err := r.base(r.Volumes[f.Volume], f); err != nil {
+					return 0, err
+				}
+			}
+		}
 	}
 	r.at = ""
 	return total, nil
@@ -615,17 +666,23 @@ func (r *run) write() error {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	for _, f := range s.Files {
-		r.item(f.Path)
-		if err := context.Cause(r.ctx); err != nil {
+	if r.canParallelFiles(s.Files) {
+		if err := r.writeFilesParallel(s.Files); err != nil {
 			return err
 		}
-		entry, err := r.file(f)
-		if err != nil {
-			return err
+	} else {
+		for _, f := range s.Files {
+			r.item(f.Path)
+			if err := context.Cause(r.ctx); err != nil {
+				return err
+			}
+			entry, err := r.file(f)
+			if err != nil {
+				return err
+			}
+			r.record.Files = append(r.record.Files, entry)
+			r.wrote++
 		}
-		r.record.Files = append(r.record.Files, entry)
-		r.wrote++
 	}
 	for _, l := range s.Links { // an unpacked archive's symbolic links
 		r.item(l.Path)
@@ -689,6 +746,84 @@ func (r *run) write() error {
 func setMtime(n vol.Node, t unix2) error {
 	ts := unix.Timespec{Sec: t.Sec, Nsec: t.Nsec}
 	return unix.UtimesNanoAt(n.Fd(), n.Leaf, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW)
+}
+
+// canParallelFiles reports whether FILES can be installed concurrently without altering
+// ordering semantics, fault-injection hooks, or custom test Setter call logs.
+func (r *run) canParallelFiles(files []File) bool {
+	if len(files) <= 1 || r.fault != nil {
+		return false
+	}
+	if _, isReal := r.attr.Set.(realSetter); !isReal {
+		return false
+	}
+	targets := make(map[string]bool, len(files))
+	for _, f := range files {
+		key := f.Volume + "\x00" + f.Path
+		if targets[key] {
+			return false // duplicate destination path in one step: preserve sequential order
+		}
+		targets[key] = true
+	}
+	for _, f := range files {
+		if f.Base != nil && f.Base.Path != f.Path && targets[f.Volume+"\x00"+f.Base.Path] {
+			return false // cross-file base dependency within this step
+		}
+	}
+	return true
+}
+
+// writeFilesParallel pre-creates any missing parent folders serially (keeping r.made deterministic),
+// then installs disjoint files across up to 8 workers and appends their records in exact manifest order.
+func (r *run) writeFilesParallel(files []File) error {
+	for _, f := range files {
+		v, err := r.volume(f.Volume, f.Path)
+		if err != nil {
+			return err
+		}
+		dir, err := r.folders(f.Volume, v, f.Path, false, f.Volume == ESP)
+		if err != nil {
+			return err
+		}
+		dir.Close()
+	}
+	entries := make([]FileRecord, len(files))
+	done := make([]bool, len(files))
+	errs := make([]error, len(files))
+	g, gctx := errgroup.WithContext(r.ctx)
+	g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
+	for i, f := range files {
+		g.Go(func() error {
+			if err := context.Cause(gctx); err != nil {
+				return err
+			}
+			entry, err := r.file(f)
+			if err != nil {
+				errs[i] = err
+				return err
+			}
+			entries[i] = entry
+			done[i] = true
+			return nil
+		})
+	}
+	gerr := g.Wait()
+	for i := range files {
+		if done[i] {
+			r.record.Files = append(r.record.Files, entries[i])
+			r.wrote++
+		}
+	}
+	if gerr != nil {
+		for i, e := range errs {
+			if e != nil {
+				r.at = files[i].Path
+				return e
+			}
+		}
+		return gerr
+	}
+	return nil
 }
 
 // copyTemp writes SRC to the new file TMP of DIR and returns its sha256. The name is made exclusively and never
