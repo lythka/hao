@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/lythka/hao-patcher/src/installer/hao-tui/engine"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 )
 
@@ -19,16 +18,8 @@ type Bundle struct {
 	Hao     string
 	Release string
 	Record  Record
-	// Check reads the bundle and checks every chunk: ImageTool. The same code reads it on the MacBook Pro.
+	// Check reads the bundle and checks every chunk (work/bundle.Check).
 	Check func(ctx context.Context, folder string) error
-}
-
-// ImageTool is `ssdimg bundle-check` of the hao in TOP, run with PYTHON (3.14: the chunks are zstd).
-func ImageTool(h engine.Host, python, top string) func(context.Context, string) error {
-	return func(ctx context.Context, folder string) error {
-		_, err := h.Run(ctx, python, "-I", filepath.Join(top, "tools/bin/ssdimg"), "bundle-check", folder)
-		return err
-	}
 }
 
 // WriteBundle is work.StepWrite for a drive with a finished image: hao, the image's folder at the top of HAO, where the

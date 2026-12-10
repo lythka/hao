@@ -20,9 +20,7 @@ the release's `kit` and `runtime` beside itself. `licenses` collects the licence
 | macOS 27's images (straight to their place on the drive), BaseSystem, artwork, kernel | `work/apple27` |
 | Tahoe's Intel drivers and tools, and its kernel collection builder | `work/tahoe`, `work/kcbuilder` (libraries cut out of a shared cache: `work/dsc`) |
 | OCLP's older drivers; Apple's Kernel Debug Kit | `work/oclp`, `work/kdk` |
-| The installer's Python packages | `work/pysite` |
-| The parts that are not Go yet, one program each, out of sight | Python: `pipeline/make-on-mac --only ROW`, through `work/program` |
-| The installation files, with a list of every file's checksum | `work/kit`: the plan and the recipes' files by `work/recipe`, edits by `work/patch`, OpenCore's files by `work/efi`. A release without the row `efi_record` still uses `pipeline/golden-run --stage-kit` |
+| The installation files, with a list of every file's checksum | `work/kit`: the plan and the recipes' files by `work/recipe`, edits by `work/patch`, OpenCore's files by `work/efi` |
 | The Recovery's drivers | `work/installer` with `work/recipe` |
 | OpenCore, the Recovery and the installation files on the drive, each read back | `work/write` |
 

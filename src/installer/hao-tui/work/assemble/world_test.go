@@ -482,4 +482,15 @@ func makeDonors(t *testing.T, c *Config) {
 	kernel := filepath.Join(filepath.Dir(c.ESP), "kernel")
 	must(t, os.WriteFile(kernel, []byte("Darwin27 kernel"), 0o644))
 	*c = *c.with("kernel", kernel)
+	if _, err := os.Stat(c.KDK); err != nil {
+		kdkDir := filepath.Join(filepath.Dir(c.ESP), "kdk")
+		must(t, os.MkdirAll(filepath.Join(kdkDir, "System/Library/Extensions/KDKOnly.kext"), 0o755))
+		must(t, os.WriteFile(filepath.Join(kdkDir, "System/Library/Extensions/KDKOnly.kext/binary"), []byte("KDK-only driver"), 0o644))
+		*c = *c.with("kdk", kdkDir)
+	}
+	if c.Hardware != nil {
+		if _, err := os.Stat(c.Hardware.Artifact); err != nil {
+			*c = *c.with("hardware", nil)
+		}
+	}
 }

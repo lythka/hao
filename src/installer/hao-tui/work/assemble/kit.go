@@ -25,17 +25,6 @@ const (
 	localToken = "${LOCAL}"
 )
 
-// pythonDirs are the kit's CPython folders by machine.
-var pythonDirs = map[string]string{"arm64": "py", "x86_64": "py-x86_64"}
-
-// PythonDir is the kit folder with the CPython for MACHINE (uname -m).
-func PythonDir(machine string) (string, error) {
-	if d, ok := pythonDirs[machine]; ok {
-		return d, nil
-	}
-	return "", fmt.Errorf("no kit Python for machine %q (kits carry arm64, x86_64)", machine)
-}
-
 // Kit is a staged kit, read and not yet rendered.
 type Kit struct {
 	Dir    string

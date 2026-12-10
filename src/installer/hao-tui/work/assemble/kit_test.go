@@ -154,14 +154,3 @@ func TestWriteConfigNeverThroughALink(t *testing.T) {
 	}
 }
 
-func TestPythonDir(t *testing.T) {
-	if d, _ := PythonDir("x86_64"); d != "py-x86_64" {
-		t.Fatal(d)
-	}
-	if d, _ := PythonDir("arm64"); d != "py" {
-		t.Fatal(d)
-	}
-	if _, err := PythonDir("ppc"); err == nil {
-		t.Fatal("a kit Python for ppc")
-	}
-}

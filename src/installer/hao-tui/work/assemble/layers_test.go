@@ -101,12 +101,13 @@ func TestTheLayersRunInOrderAndTheRecordHasPythonsFields(t *testing.T) {
 			t.Fatalf("a step's row: %s", pyjson.Dumps(row, -1, false))
 		}
 	}
-	// the fields of a record golden-image.py wrote for the same configuration (pipeline/tests/fixtures)
-	python := pythonFixture(t).Obj("full").Obj("record")
-	keys := append(python.Keys(), "date", "source_sha256", "configuration_sha256") // the fixture leaves these three out
-	slices.Sort(keys)
-	if got := slices.Sorted(slices.Values(record.Keys())); !reflect.DeepEqual(got, keys) {
-		t.Fatalf("build.json has %v\nPython's has %v", got, keys)
+	wantKeys := []string{
+		"attached_device", "commands", "configuration", "configuration_sha256", "date", "group_uuid",
+		"manifests", "operation", "owners_fixed", "revision", "snapshot", "source_sha256",
+		"status", "steps", "unit", "validation", "volumes",
+	}
+	if got := slices.Sorted(slices.Values(record.Keys())); !reflect.DeepEqual(got, wantKeys) {
+		t.Fatalf("build.json has %v\nwant %v", got, wantKeys)
 	}
 	if record.Str("status") != "assembled" || record.Get("attached_device") != nil || record.Str("operation") != "golden-first-image" {
 		t.Fatalf("status %q", record.Str("status"))
@@ -131,15 +132,6 @@ func TestTheLayersRunInOrderAndTheRecordHasPythonsFields(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(work, "command-000.log")); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func pythonFixture(t *testing.T) *pyjson.Object {
-	t.Helper()
-	data, err := os.ReadFile("../../../../../pipeline/tests/fixtures/golden-image-commands.json")
-	must(t, err)
-	v, err := pyjson.Decode(data)
-	must(t, err)
-	return v.(*pyjson.Object)
 }
 
 func TestAFailedLayerLeavesEverythingUnmountedAndARecord(t *testing.T) {

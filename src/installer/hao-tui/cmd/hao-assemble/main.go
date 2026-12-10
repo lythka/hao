@@ -1,11 +1,9 @@
-// Command hao-assemble puts macOS 27 together from a staged kit into an image file, LOCAL/target.img, as
-// pipeline/stages/golden-assemble.sh does with Python. It is for developers and for the builder VM, as root: the same kit is
-// built with both and the volumes compared (cmd/hao-volumes).
+// Command hao-assemble puts macOS 27 together from a staged kit into an image file, LOCAL/target.img.
 //
-//	hao-assemble -volgroup PROGRAM [-finish KINDS] [-no-cryptex-cache] [-unlisted-kit] KIT LOCAL
+//	hao-assemble -volgroup PROGRAM [-finish KINDS] [-no-cryptex-cache] KIT LOCAL
 //
-// KIT is the staged folder with its file list, checked before staging and building; -unlisted-kit says that the kit has
-// none and is built as it is. LOCAL is new or empty. Nothing but the new image file is written to as a disk.
+// KIT is the staged folder with its file list, checked before staging and building.
+// LOCAL is new or empty. Nothing but the new image file is written to as a disk.
 package main
 
 import (
@@ -29,7 +27,6 @@ func run() int {
 	volgroup := flag.String("volgroup", "", "our program that groups System and Data (src/build volgroup)")
 	finish := flag.String("finish", "", "what is left to the target: firmlinks,snapshot")
 	noCache := flag.Bool("no-cryptex-cache", false, "neither reuse nor store sealed cryptex images")
-	unlisted := flag.Bool("unlisted-kit", false, "build a kit that has no list of its files (one the Python stager made)")
 	flag.Parse()
 	if flag.NArg() != 2 {
 		flag.Usage()
@@ -51,9 +48,6 @@ func run() int {
 	}
 	// nil: the kit is compared with the list made when it was staged, before staging and again before building
 	var check func(context.Context, *work.Report) error
-	if *unlisted {
-		check = assemble.Unchecked("a developer's build of a kit that was staged without a list")
-	}
 	var made *assemble.Local
 	const copies work.StepID = "copies"
 	plan := work.Plan{Title: "Copying the kit's programs", Steps: []work.Step{{ID: copies, Name: "The kit's programs"}}}

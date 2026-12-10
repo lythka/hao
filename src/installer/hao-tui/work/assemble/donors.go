@@ -126,9 +126,6 @@ func firmlinks(system *os.Root) ([]firmlink, error) {
 	return links, nil
 }
 
-// kdkPrepare is how golden-pristine.sh starts the pinned preparer, for a configuration written by hand, which leaves out debug symbols and thins the kexts.
-const kdkPrepare = `import json,runpy,sys; print(json.dumps(runpy.run_path(sys.argv[1])["prepare"](sys.argv[2],sys.argv[3]),indent=2))`
-
 // finalize fills Data from the System's template, sets the firmlinks (or lists them for the target), installs Tahoe's
 // extensions, the Intel kexts of the KDK, the Darwin 27 kernel file and Tahoe's native roots.
 func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
@@ -142,7 +139,7 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 	if strings.HasPrefix(sys+"/", data+"/") || strings.HasPrefix(data+"/", sys+"/") {
 		return errors.New("System/Data roots overlap")
 	}
-	if c.FL == "" || c.Kernel == "" || c.KDK == "" || c.KDKPreparer == "" && a.config.kitDir == "" || c.Donors["extensions"] == "" {
+	if c.FL == "" || c.Kernel == "" || c.KDK == "" || c.Donors["extensions"] == "" {
 		return errors.New("finalize input missing")
 	}
 	if err := a.cmd.run(ctx, "diskutil", "enableOwnership", data); err != nil {
@@ -792,18 +789,12 @@ func (a *assembler) intelKDK(ctx context.Context, sys string) (err error) {
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	out := filepath.Join(scratch, "kdk-intel")
-	if a.config.kitDir == "" { // a configuration written by hand: the kit's own preparer
-		if err := a.kit(ctx, nil, c.Python, "-I", "-c", kdkPrepare, c.KDKPreparer, filepath.Join(c.KDK, "System/Library/Extensions"), out); err != nil {
-			return err
-		}
-	} else {
-		k, err := hardware.IntelKDK(ctx, nil, filepath.Join(c.KDK, "System/Library/Extensions"), out)
-		if err != nil {
-			return err
-		}
-		said, _ := json.MarshalIndent(k, "", "  ")
-		a.cmd.say(string(said))
+	k, err := hardware.IntelKDK(ctx, nil, filepath.Join(c.KDK, "System/Library/Extensions"), out)
+	if err != nil {
+		return err
 	}
+	said, _ := json.MarshalIndent(k, "", "  ")
+	a.cmd.say(string(said))
 	// only the new local copy gets its owner; the kit is never changed
 	if err := a.cmd.run(ctx, "chown", "-R", "root:wheel", out); err != nil {
 		return err
@@ -934,11 +925,6 @@ func (a *assembler) hardware(ctx context.Context, rep *work.Report) error {
 			return err
 		}
 		a.cmd.say("hardware: no OCLP hardware overlay (the target selects no patch sets)")
-	} else if a.config.kitDir == "" { // a configuration written by hand: the kit's own program
-		if err := a.kit(ctx, nil, c.Python, "-I", c.Hardware.Tool, "apply", "--artifact", c.Hardware.Artifact,
-			"--system-root", a.mounts["system"], "--data-root", a.mounts["data"], "--report", report); err != nil {
-			return err
-		}
 	} else {
 		system, err := a.root(ctx, "system")
 		if err != nil {
