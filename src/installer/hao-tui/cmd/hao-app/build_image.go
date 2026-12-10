@@ -17,7 +17,7 @@ import (
 )
 
 func (f *flags) buildImageCommand() *cobra.Command {
-	var name, model, profile, target, toDir, kitDir, volgroup, logFmt, checkout string
+	var name, model, profile, target, toDir, kitDir, volgroup, baseCache, packPath, packSHA256, logFmt, checkout string
 	var dryRun, quiet, verbose bool
 
 	cmd := &cobra.Command{
@@ -27,7 +27,7 @@ func (f *flags) buildImageCommand() *cobra.Command {
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if checkout != "" || f.assembly != "" {
-				return f.buildFromCheckout(cmd, cmp.Or(checkout, f.top), f.assembly, name, toDir, volgroup, dryRun)
+				return f.buildFromCheckout(cmd, cmp.Or(checkout, f.top), f.assembly, name, toDir, volgroup, baseCache, packPath, packSHA256, dryRun)
 			}
 			a, err := f.app()
 			if err != nil {
@@ -68,10 +68,13 @@ func (f *flags) buildImageCommand() *cobra.Command {
 				Leaves: func(*work.Board) string { return "Nothing on any disk was changed." },
 				Done:   tui.Result{Title: "Image built", Facts: []engine.Row{{Label: "Bundle", Value: outDir}}},
 				Work: o.BuildImage(installer.ImageOptions{
-					Name:     name,
-					OutDir:   outDir,
-					KitDir:   kitDir,
-					VolGroup: volgroup,
+					Name:         name,
+					OutDir:       outDir,
+					KitDir:       kitDir,
+					VolGroup:     volgroup,
+					BaseCacheDir: baseCache,
+					PackPath:     packPath,
+					PackSHA256:   packSHA256,
 				}),
 			}
 			out := tui.Plain(cmd.Context(), cmd.OutOrStdout(), task)
@@ -91,6 +94,9 @@ func (f *flags) buildImageCommand() *cobra.Command {
 	fl.StringVar(&toDir, "to", "", "folder where the bundle is created (default: hao-images in your home folder)")
 	fl.StringVar(&kitDir, "kit", "", "pre-staged kit folder (skips downloads and kit staging)")
 	fl.StringVar(&volgroup, "volgroup", "", "path to volgroup helper")
+	fl.StringVar(&baseCache, "base-cache", "", "content-addressed APFS base-image cache folder (or HAO_BASE_IMAGE_CACHE; 'off' disables)")
+	fl.StringVar(&packPath, "pack", "", "pre-compiled patches.haop archive for recipe edits")
+	fl.StringVar(&packSHA256, "pack-sha256", "", "expected sha256 hex digest of --pack")
 	fl.StringVar(&checkout, "checkout", "", "build from this hao checkout's own files, with no release; --assembly NAME says what")
 	fl.BoolVar(&dryRun, "dry-run", false, "show the build plan without building")
 	fl.BoolVar(&quiet, "quiet", false, "less output")
@@ -125,7 +131,7 @@ func chooseImageMac(choices []engine.Choice, model, profile, target string) engi
 }
 
 // buildFromCheckout builds ASSEMBLY from the checkout TOP's own files: no release, no download (installer.CheckoutOrder).
-func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir, volgroup string, dryRun bool) error {
+func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir, volgroup, baseCache, packPath, packSHA256 string, dryRun bool) error {
 	if assembly == "" {
 		exitCode = exitUsage
 		return errors.New("say which assembly to build with --assembly NAME (a file of pipeline/assemblies, without .json)")
@@ -171,7 +177,14 @@ func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir
 		Plan:   plan,
 		Leaves: func(*work.Board) string { return "Nothing on any disk was changed." },
 		Done:   tui.Result{Title: "Image built", Facts: []engine.Row{{Label: "Bundle", Value: outDir}}},
-		Work:   o.BuildImage(installer.ImageOptions{Name: name, OutDir: outDir, VolGroup: volgroup}),
+		Work: o.BuildImage(installer.ImageOptions{
+			Name:         name,
+			OutDir:       outDir,
+			VolGroup:     volgroup,
+			BaseCacheDir: baseCache,
+			PackPath:     packPath,
+			PackSHA256:   packSHA256,
+		}),
 	}
 	exitCode = code(tui.Plain(cmd.Context(), cmd.OutOrStdout(), task))
 	return nil

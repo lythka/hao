@@ -44,6 +44,8 @@ type ImageOptions struct {
 	VolGroup     string // optional explicit path to volgroup helper
 	KitDir       string // optional pre-staged kit directory (skips download/place/parts/kit steps)
 	BaseCacheDir string // optional content-addressed APFS base-image cache directory (or HAO_BASE_IMAGE_CACHE env)
+	PackPath     string // optional pre-compiled patches.haop archive
+	PackSHA256   string // optional expected sha256 of PackPath
 	DryRun       bool
 }
 
@@ -369,11 +371,13 @@ func (ij *imageJob) stageKit(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	c := kit.Config{
-		Top:      ij.Top,
-		Assembly: ij.assembly,
-		Out:      ij.share(),
-		Rows:     ij.tree,
-		Digests:  map[string]string{},
+		Top:        ij.Top,
+		Assembly:   ij.assembly,
+		Out:        ij.share(),
+		Rows:       ij.tree,
+		Digests:    map[string]string{},
+		PackPath:   ij.opts.PackPath,
+		PackSHA256: ij.opts.PackSHA256,
 	}
 	for name, digest := range ij.Release.Recipes {
 		c.Digests[name] = string(digest)
