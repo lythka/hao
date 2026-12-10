@@ -148,9 +148,13 @@ def rewritten(commit):
     return None
 
 
+RUNTIME_SUBTREE_TIP = '24d8d751ea762ee2d835e57d7eb6b5ace37888a9'
+
+
 def commit_known(commit):
     # hao-patcher, its sibling repositories, and the predecessor repository the store belongs to; an ID from before
-    # hao-patcher's history rewrite resolves through pipeline/rewritten-commits.tsv
+    # hao-patcher's history rewrite resolves through pipeline/rewritten-commits.tsv. Pre-merge hao-runtime commits
+    # live in TOP via the runtime/ subtree merge and still identify as hao-runtime.
     store_repo = store_repository()
     for candidate in (commit, rewritten(commit)):
         if not candidate:
@@ -158,7 +162,13 @@ def commit_known(commit):
         for repo in (TOP, Path.home() / 'hao-runtime', *producer_repositories(), store_repo):
             if repo.is_dir() and subprocess.run(['git', '-C', str(repo), 'cat-file', '-e', candidate + '^{commit}'],
                                                 capture_output=True).returncode == 0:
-                return 'hao-patcher' if repo == TOP else repo.name
+                if repo == TOP:
+                    if subprocess.run(['git', '-C', str(repo), 'merge-base', '--is-ancestor',
+                                       candidate, RUNTIME_SUBTREE_TIP],
+                                      capture_output=True).returncode == 0:
+                        return 'hao-runtime'
+                    return 'hao-patcher'
+                return repo.name
     return None
 
 
@@ -852,7 +862,8 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
            'assembly': Path(assembly).stem, 'golden_build': a['golden_build'], 'donor_build': a['donor_build'],
            'oclp': a['oclp'], 'hao_patcher': head, 'hao_runtime': runtime_commit or '',
            'hao_runtime_archives': [{k: x[k] for k in ('row', 'file', 'size', 'sha256', 'commit')}
-                                    for x in assets if x.get('repo') == 'hao-runtime'],
+                                    for x in assets
+                                    if x.get('repo') == 'hao-runtime' or x.get('row') in runtime_rows.values()],
            'downloads': downloads, 'assets': assets, 'sources': sources, 'made_on_mac': made,
            'harvested': sorted(harvested),
            'expected': {},
