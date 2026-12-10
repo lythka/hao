@@ -1822,8 +1822,8 @@
     "/cryptex/rebuild/tools/swift-witness-runtime.c",
     "/cryptex/rebuild/tools/swift-witness-runtime.h",
     "/cryptex/rebuild/tools/swift-class-registration.h",
-    "/cryptex/rebuild/tools/hao/swmd_provider.h",
-    "/cryptex/rebuild/tools/hao/swmd_provider.c",
+    "/cryptex/swift/hao/swmd_provider.h",
+    "/cryptex/swift/hao/swmd_provider.c",
     "/cryptex/rebuild/src/dyld_rebuild/witness_runtime.py",
     "/cryptex/rebuild/src/dyld_rebuild/helper_sign.py",
     "/third_party/frida-gum.sparse"

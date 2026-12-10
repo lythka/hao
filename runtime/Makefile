@@ -53,16 +53,17 @@ endif
 ifdef PERF
 REPRO     += -DHAO_PERF_BUILD
 endif
+SWMD_DIR  := ../cryptex/swift
 WARN      := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
-CFLAGS    := $(ARCH) -std=gnu11 -O2 -g -ffp-contract=off $(WARN) -Iinclude -Isrc -mcx16 $(REPRO)
+CFLAGS    := $(ARCH) -std=gnu11 -O2 -g -ffp-contract=off $(WARN) -Iinclude -I$(SWMD_DIR) -Isrc -mcx16 $(REPRO)
 OSO       := -Wl,-oso_prefix,$(CURDIR)/
 # Changing MACOS_MIN in one B rebuilds everything there.
 MIN_STAMP := $(B)/.macos-min-$(MACOS_MIN)$(if $(MAPPED_AOT_TRIAL),-mapped-trial)$(if $(TEST_SWITCHES),-test-switches)$(if $(SURVEY),-survey)$(if $(VALUE_PROFILE),-value-profile)$(if $(PERF),-perf)
 
 CORE := src/a64_interp.c src/a64_simd.c src/a64_fp.c src/sysreg.c src/x86_emit.c \
         src/a64_imm.c src/a64_cond.c src/a64_regs.c src/aot_mapped.c src/aot_policy.c src/opts.c src/ifunit.c src/gmap.c src/x86args.c src/cpufeat.c \
-        src/native_callback.c src/swmd.c src/swmd_provider.c src/swmd_graph.c
-CORE_O := $(patsubst src/%.c,$(B)/%.o,$(CORE))
+        src/native_callback.c src/swmd.c src/swmd_graph.c
+CORE_O := $(patsubst src/%.c,$(B)/%.o,$(CORE)) $(B)/swmd_provider.o
 
 RT := src/ffi_bridge.c src/spawn_pref.c src/companions.c src/bridge.c src/macho.c src/code.c src/libval.c src/dsc.c src/commpage.c src/runtime.c src/interpose.c src/varsniff.c src/vafmt.c src/syscall.c src/signals.c src/objc.c src/regvar.c src/abi.c src/blocks.c src/fnslots.c src/swiftmeta.c src/swiftobjects.c src/callbacks.c src/gss.c src/cxxstr.c src/thunks.c src/libm.c src/vecsig.c src/swift.c src/swiftcc.c src/jit.c src/trust.c src/idlist.c src/guest_sig.c src/main.c src/unwind.c
 RT += src/swiftresult.c src/swiftvalue.c src/swiftschema.c src/swiftcall.c
@@ -148,7 +149,11 @@ $(B)/libhao_codeid.a: $(CODEID_O)
 $(B)/hao-stub: src/front/stub.c $(B)/libhao.dylib $(B)/libhao_identity.dylib $(MIN_STAMP)
 	$(CC) $(FRONT_CFLAGS) -o $@ $< -L$(B) -lhao -lhao_identity -Wl,-rpath,$(HAO_LIBDIR) -Wl,-no_adhoc_codesign
 
-$(B)/%.o: src/%.c $(wildcard include/hao/*.h src/*.inc) $(MIN_STAMP)
+$(B)/%.o: src/%.c $(wildcard include/hao/*.h $(SWMD_DIR)/hao/*.h src/*.inc) $(MIN_STAMP)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(B)/swmd_provider.o: $(SWMD_DIR)/hao/swmd_provider.c $(SWMD_DIR)/hao/swmd_provider.h $(MIN_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -319,26 +324,26 @@ $(B)/test_round16: tests/aot/round16.c $(B)/libhaocore.a
 $(B)/test_ioreg: tests/host/ioreg.c src/ioreg.c $(MIN_STAMP)
 	$(CC) $(CFLAGS) -framework CoreFoundation -o $@ $< && codesign -s - -f $@
 
-$(B)/test_swmd_provider: tests/host/swmd_provider.c src/swmd_provider.c include/hao/swmd_provider.h $(MIN_STAMP)
-	$(CC) $(CFLAGS) -o $@ $< src/swmd_provider.c
+$(B)/test_swmd_provider: tests/host/swmd_provider.c $(SWMD_DIR)/hao/swmd_provider.c $(SWMD_DIR)/hao/swmd_provider.h $(MIN_STAMP)
+	$(CC) $(CFLAGS) -o $@ $< $(SWMD_DIR)/hao/swmd_provider.c
 	codesign -s - -f $@
 
-$(B)/test_swmd_region: tests/host/swmd_region.c src/swmd_region.c include/hao/swmd_region.h $(MIN_STAMP)
+$(B)/test_swmd_region: tests/host/swmd_region.c src/swmd_region.c $(SWMD_DIR)/hao/swmd_region.h $(MIN_STAMP)
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_region.c
 	codesign -s - -f $@
 
-$(B)/test_swmd_admit: tests/host/swmd_admit.c src/swmd_admit.c src/swmd_admit.h src/swmd_provider.c include/hao/swmd_provider.h include/hao/swmd_graph.h include/hao/swmd.h $(MIN_STAMP)
-	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_provider.c
+$(B)/test_swmd_admit: tests/host/swmd_admit.c src/swmd_admit.c src/swmd_admit.h $(SWMD_DIR)/hao/swmd_provider.c $(SWMD_DIR)/hao/swmd_provider.h $(SWMD_DIR)/hao/swmd_graph.h $(SWMD_DIR)/hao/swmd.h $(MIN_STAMP)
+	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c $(SWMD_DIR)/hao/swmd_provider.c
 	codesign -s - -f $@
 
-$(B)/test_swmd_late: tests/host/swmd_late.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h src/swmd_provider.c src/swmd_pack.c src/swmd_pack.h include/hao/swmd_provider.h include/hao/swmd_graph.h $(MIN_STAMP)
-	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c src/swmd_pack.c
+$(B)/test_swmd_late: tests/host/swmd_late.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h $(SWMD_DIR)/hao/swmd_provider.c src/swmd_pack.c src/swmd_pack.h $(SWMD_DIR)/hao/swmd_provider.h $(SWMD_DIR)/hao/swmd_graph.h $(MIN_STAMP)
+	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_ready.c $(SWMD_DIR)/hao/swmd_provider.c src/swmd_pack.c
 	codesign -s - -f $@
 
 # The admission fixture against the real Swift runtime, built and run for
 # both architectures (x86_64 under Rosetta on an Apple silicon host).
 SWIFT_LIB = $(shell xcrun --show-sdk-path)/usr/lib/swift
-SWMD_REAL_SRC := tests/host/swmd_real.c tests/host/swmd_real_prod.c tests/host/swmd_real.swift tests/host/swmd_real_other.swift tests/host/swmd_real_c.h tests/host/swmd_real_data.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h src/swmd_provider.c src/swmd_runtime.c src/swmd_graph_runtime.inc src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_pack.h src/swmd_class.c src/swmd_class.h include/hao/swmd_provider.h include/hao/swmd_graph.h
+SWMD_REAL_SRC := tests/host/swmd_real.c tests/host/swmd_real_prod.c tests/host/swmd_real.swift tests/host/swmd_real_other.swift tests/host/swmd_real_c.h tests/host/swmd_real_data.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h $(SWMD_DIR)/hao/swmd_provider.c src/swmd_runtime.c src/swmd_graph_runtime.inc src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_pack.h src/swmd_class.c src/swmd_class.h $(SWMD_DIR)/hao/swmd_provider.h $(SWMD_DIR)/hao/swmd_graph.h
 $(B)/swmd_real/%/test_swmd_real: $(SWMD_REAL_SRC) $(MIN_STAMP)
 	mkdir -p $(@D)
 	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target $*-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdReal -import-objc-header tests/host/swmd_real_c.h -Xlinker -install_name -Xlinker @rpath/libswmd_real.dylib -o $(@D)/libswmd_real.dylib tests/host/swmd_real.swift
@@ -346,7 +351,7 @@ $(B)/swmd_real/%/test_swmd_real: $(SWMD_REAL_SRC) $(MIN_STAMP)
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -install_name @rpath/libswmd_real_data.dylib -o $(@D)/libswmd_real_data.dylib tests/host/swmd_real_data.c -L$(SWIFT_LIB) -lswiftCore -lobjc
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -DSWMD_REAL_POINTER_ONLY -install_name @rpath/libswmd_real_hook.dylib -o $(@D)/libswmd_real_hook.dylib tests/host/swmd_real_data.c
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -DSWMD_REAL_SYMBOLS -install_name @rpath/libswmd_real_sym.dylib -o $(@D)/libswmd_real_sym.dylib tests/host/swmd_real_data.c
-	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iinclude -Isrc -o $@ tests/host/swmd_real.c tests/host/swmd_real_prod.c src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_class.c -lobjc -L$(@D) -lswmd_real -lswmd_real_other -lswmd_real_data -lswmd_real_hook -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,@executable_path
+	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iinclude -I$(SWMD_DIR) -Isrc -o $@ tests/host/swmd_real.c tests/host/swmd_real_prod.c src/swmd_admit.c src/swmd_ready.c $(SWMD_DIR)/hao/swmd_provider.c src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_class.c -lobjc -L$(@D) -lswmd_real -lswmd_real_other -lswmd_real_data -lswmd_real_hook -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,@executable_path
 	codesign -s - -f $(@D)/libswmd_real.dylib $(@D)/libswmd_real_other.dylib $(@D)/libswmd_real_data.dylib $(@D)/libswmd_real_hook.dylib $(@D)/libswmd_real_sym.dylib $@
 
 # Prebuilt generic class records against the real Swift runtime: the checker on
@@ -374,16 +379,16 @@ test_swmd_class: $(B)/swmd_class/arm64/test_swmd_class $(B)/swmd_class/arm64/lib
 # Parameter-pack records through the runtime's own graph code and the real
 # Swift runtime (tests/host/swmd_packs.c); the prespecializations data is
 # swmd_real's.
-SWMD_PACKS_SRC := tests/host/swmd_packs.c tests/host/swmd_packs.swift tests/host/swmd_real_data.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h src/swmd_provider.c src/swmd_runtime.c src/swmd_graph_runtime.inc src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_pack.h src/swmd_class.c src/swmd_class.h include/hao/swmd_provider.h include/hao/swmd_graph.h
+SWMD_PACKS_SRC := tests/host/swmd_packs.c tests/host/swmd_packs.swift tests/host/swmd_real_data.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h $(SWMD_DIR)/hao/swmd_provider.c src/swmd_runtime.c src/swmd_graph_runtime.inc src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_pack.h src/swmd_class.c src/swmd_class.h $(SWMD_DIR)/hao/swmd_provider.h $(SWMD_DIR)/hao/swmd_graph.h
 $(B)/swmd_packs/%/test_swmd_packs: $(SWMD_PACKS_SRC) $(MIN_STAMP)
 	mkdir -p $(@D)
 	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target $*-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdPack -Xlinker -install_name -Xlinker @rpath/libswmd_packs.dylib -o $(@D)/libswmd_packs.dylib tests/host/swmd_packs.swift
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -install_name @rpath/libswmd_real_data.dylib -o $(@D)/libswmd_real_data.dylib tests/host/swmd_real_data.c -L$(SWIFT_LIB) -lswiftCore -lobjc
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -DSWMD_REAL_POINTER_ONLY -install_name @rpath/libswmd_real_hook.dylib -o $(@D)/libswmd_real_hook.dylib tests/host/swmd_real_data.c
-	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iinclude -Isrc -o $@ tests/host/swmd_packs.c src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_class.c -lobjc -L$(@D) -lswmd_packs -lswmd_real_data -lswmd_real_hook -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,@executable_path
+	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iinclude -I$(SWMD_DIR) -Isrc -o $@ tests/host/swmd_packs.c src/swmd_admit.c src/swmd_ready.c $(SWMD_DIR)/hao/swmd_provider.c src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_class.c -lobjc -L$(@D) -lswmd_packs -lswmd_real_data -lswmd_real_hook -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,@executable_path
 	codesign -s - -f $(@D)/libswmd_packs.dylib $(@D)/libswmd_real_data.dylib $(@D)/libswmd_real_hook.dylib $@
 
-$(B)/test_swmd_graph: tests/host/swmd_graph.c src/swmd_graph.c src/swmd.c include/hao/swmd_graph.h $(MIN_STAMP)
+$(B)/test_swmd_graph: tests/host/swmd_graph.c src/swmd_graph.c src/swmd.c $(SWMD_DIR)/hao/swmd_graph.h $(MIN_STAMP)
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_graph.c src/swmd.c
 	codesign -s - -f $@
 

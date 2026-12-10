@@ -25,6 +25,9 @@ DEVELOPER = {
     ('pipeline/ci', 'src/tests'): 'the commit gate runs the test suites',
     ('pipeline/ci', 'app/cmd'): 'the commit gate builds and tests the Go app',
     ('pipeline/ci', 'app/cmd/hao-patch'): 'the commit gate checks patch specs with Go hao-patch',
+    ('pipeline/builder-kit.py', 'cryptex/rebuild/client'): 'builder-kit explicitly excludes Go client packages',
+    ('pipeline/builder-kit.py', 'cryptex/rebuild/native'): 'builder-kit explicitly excludes C++ cache-rebuild worker source',
+    ('pipeline/builder-kit.py', 'cryptex/rebuild/worker'): 'builder-kit explicitly excludes worker protocol source',
     ('pipeline/qemu-first-boot', 'ci/vm/qemu-vm'): 'a developer QEMU first boot',
     ('pipeline/qemu-first-boot', 'tools/bin/ssdimg'): 'a developer QEMU first boot',
     ('pipeline/golden-run', 'tools/bin/ssdimg'): 'commit_image: the builder VM commits to an image repository; '
@@ -134,6 +137,8 @@ def outside_the_kit():
         for line, p in paths:
             p = p.strip('/')
             if p.split('/')[0] not in HEADS or p in kit or p not in set(files) | folders:
+                continue
+            if '/' not in p and p not in ('src', 'tools', 'pipeline', 'patches', 'packs', 'third_party'):
                 continue
             if p in folders and any(k.startswith(p + '/') for k in kit):
                 continue

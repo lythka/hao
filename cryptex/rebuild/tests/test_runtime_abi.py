@@ -10,12 +10,13 @@ sys.path.insert(0, str(ROOT / 'src'))
 from dyld_rebuild import guest_region, runtime_abi as ra
 
 
-SNAP = json.loads((ROOT / 'tools/hao/runtime-abi.json').read_text())
-HEADER = (ROOT / 'tools/hao/swmd_provider.h').read_text()
+SNAP = ra.from_monorepo()
+SWIFT = ROOT.parent / 'swift'
+HEADER = (SWIFT / 'hao/swmd_provider.h').read_text()
 _PROVIDER = SNAP['abi']['include/hao/swmd_provider.h']
-VERSION = int(_PROVIDER['macros']['HAO_SWMD_PROVIDER_VERSION'])      # the recorded runtime's, not a constant
+VERSION = int(_PROVIDER['macros']['HAO_SWMD_PROVIDER_VERSION'])      # the shared header's, not a constant
 PROVIDER_SIZE = sum({'uint32_t': 4}.get(t, 8) * n for t, _, n in _PROVIDER['structs']['hao_swmd_provider'])
-SOURCE = (ROOT / 'tools/hao/swmd_provider.c').read_text()
+SOURCE = (SWIFT / 'hao/swmd_provider.c').read_text()
 
 
 def vendored(header=HEADER, source=SOURCE):
@@ -32,9 +33,9 @@ def producer(**changes):
 
 class RuntimeAbiTests(unittest.TestCase):
     def test_tree_equals_recorded_runtime(self):
-        snap, diffs = ra.check()
+        live, diffs = ra.check()
         self.assertEqual(diffs, [])
-        self.assertEqual(len(snap['commit']), 40)
+        self.assertEqual(live['runtime'], 'monorepo')
 
     def test_comment_and_whitespace_changes_are_not_drift(self):
         header = HEADER.replace('/* Vendored', '/* A different comment.\n * Vendored').replace(
@@ -108,9 +109,6 @@ class RuntimeAbiTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(ra.main([]), 0)
         self.assertIn('equal', out.getvalue())
-        with self.assertRaises(SystemExit):
-            with contextlib.redirect_stderr(io.StringIO()):
-                ra.main(['--write'])
 
     def test_sidecar_reader_must_be_found(self):
         inc = 'struct { char magic[8]; uint32_t version, size; } side; "%shao-cache-provider" ' \

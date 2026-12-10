@@ -177,7 +177,7 @@ int main(void) {
 }
 ''')
             subprocess.run(['xcrun','clang','-arch','x86_64','-Wall','-Wextra','-Werror','-I',str(ROOT/'tools'),
-                            str(source),str(toolchain/'runtime.o'),'-o',str(binary)],check=True,capture_output=True)
+                            '-I',str(ROOT.parent/'swift'),str(source),str(toolchain/'runtime.o'),'-o',str(binary)],check=True,capture_output=True)
             subprocess.run(['codesign','-s','-',str(binary)],check=True,capture_output=True)
             subprocess.run([str(binary)],check=True,timeout=15)
 

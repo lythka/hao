@@ -129,12 +129,12 @@ def produce(devkit,output):
         [*flags[:flags.index('-mmacosx-version-min=14.0')],'-mmacosx-version-min=27.0',
          *flags[flags.index('-mmacosx-version-min=14.0')+1:],
          '-ffreestanding','-fno-stack-protector','-fno-asynchronous-unwind-tables','-fvisibility=hidden',
-         '-I',str(ROOT/'tools'),'-c',str(runtime),'-o',str(output/'runtime.o')]]
+         '-I',str(ROOT/'tools'),'-I',str(ROOT.parent/'swift'),'-c',str(runtime),'-o',str(output/'runtime.o')]]
     with (output/'compile.log').open('w') as log:
         for command in commands:subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True)
     write_json(output/'build.json',provenance([devkit,relocate,runtime,ROOT/'tools/swift-witness-runtime.h',
         ROOT/'tools/swift-class-registration.h',
-        ROOT/'tools/hao/swmd_provider.h',ROOT/'tools/hao/swmd_provider.c',
+        ROOT.parent/'swift/hao/swmd_provider.h',ROOT.parent/'swift/hao/swmd_provider.c',
         vendor/'gumx86relocator.h',frida_gum_license(),Path(__file__),Path(__file__).with_name('third_party.py')],
         operation='swift-witness-runtime-toolchain',architecture='x86_64',frida_gum=GUM_VERSION,commands=commands))
     return output

@@ -458,17 +458,42 @@ def compare_snapshots(want, have):
 # ---- command ------------------------------------------------------------------------------------------------------
 
 SHARED = Path(__file__).resolve().parents[2]
-SNAPSHOT = SHARED / 'tools/hao/runtime-abi.json'
+SWIFT_DIR = SHARED.parent / 'swift'
+RUNTIME_DIR = SHARED.parents[1] / 'runtime'
+
+MONOREPO_FILES = {
+    'include/hao/swmd.h': SWIFT_DIR / 'hao/swmd.h',
+    'include/hao/swmd_graph.h': SWIFT_DIR / 'hao/swmd_graph.h',
+    'include/hao/swmd_provider.h': SWIFT_DIR / 'hao/swmd_provider.h',
+    'include/hao/swmd_region.h': SWIFT_DIR / 'hao/swmd_region.h',
+    'src/swmd_provider.c': SWIFT_DIR / 'hao/swmd_provider.c',
+    'src/swmd_region.c': RUNTIME_DIR / 'src/swmd_region.c',
+    'src/swmd_graph_runtime.inc': RUNTIME_DIR / 'src/swmd_graph_runtime.inc',
+}
 
 
-def check(snapshot_path=SNAPSHOT, shared=SHARED, gr=None):
-    """(snapshot, differences) of this tree's vendored C and guest_region against SNAPSHOT_PATH."""
+def from_monorepo():
+    """Extract the live ABI directly from cryptex/swift/ and runtime/ in this unified repository."""
+    def read(path):
+        p = MONOREPO_FILES[path]
+        if not p.is_file():
+            raise AbiError('missing shared ABI file %s' % p)
+        return p.read_text()
+    return dict(runtime='monorepo', **extract_runtime(read))
+
+
+def check(snapshot_path=None, shared=SHARED, gr=None):
+    """(abi_info, differences) of guest_region against the live shared headers in cryptex/swift/ + runtime/."""
     if gr is None:
         from . import guest_region as gr
-    snap = json.loads(Path(snapshot_path).read_text())
-    diffs = compare_vendored(snap, lambda p: (Path(shared) / p).read_text())
-    diffs += compare_producer(snap, gr)
-    return snap, diffs
+    if snapshot_path is not None:
+        snap = json.loads(Path(snapshot_path).read_text())
+        diffs = compare_vendored(snap, lambda p: (Path(shared) / p).read_text())
+        diffs += compare_producer(snap, gr)
+        return snap, diffs
+    live = from_monorepo()
+    diffs = compare_producer(live, gr)
+    return live, diffs
 
 
 def from_runtime(checkout, ref):
@@ -489,27 +514,18 @@ def from_runtime(checkout, ref):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='make provider-abi', description=__doc__.split('\n')[0])
-    ap.add_argument('--runtime', type=Path, help='a hao-runtime checkout')
+    ap.add_argument('--runtime', type=Path, help='optional external hao-runtime checkout to compare against')
     ap.add_argument('--ref', default='HEAD')
-    ap.add_argument('--write', action='store_true', help='record the runtime ABI in runtime-abi.json')
-    ap.add_argument('--snapshot', type=Path, default=SNAPSHOT)
     a = ap.parse_args(argv)
-    if a.write and not a.runtime:
-        ap.error('--write needs --runtime')
     try:
         if a.runtime:
             live = from_runtime(a.runtime, a.ref)
-            if a.write:
-                a.snapshot.write_text(json.dumps(live, indent=1, sort_keys=True) + '\n')
-                print('provider-abi: recorded hao-runtime %s in %s' % (live['commit'][:12], a.snapshot.name))
-                return 0
-            snap = json.loads(a.snapshot.read_text())
-            diffs = compare_snapshots(live, snap)
-            head = 'provider-abi: hao-runtime %s vs %s (recorded from %s)' % (
-                live['commit'][:12], a.snapshot.name, snap['commit'][:12])
+            here = from_monorepo()
+            diffs = compare_snapshots(live, here)
+            head = 'provider-abi: external hao-runtime %s vs cryptex/swift + runtime' % live['commit'][:12]
         else:
-            snap, diffs = check(a.snapshot)
-            head = 'provider-abi: producer vs hao-runtime %s (%s)' % (snap['commit'][:12], a.snapshot.name)
+            _, diffs = check()
+            head = 'provider-abi: producer vs cryptex/swift + runtime'
     except AbiError as e:
         print('provider-abi: %s' % e, file=sys.stderr)
         return 1
