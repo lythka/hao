@@ -48,7 +48,8 @@ import tempfile
 TOP = Path(__file__).resolve().parents[1]
 TABLE = TOP / 'src' / 'targets.json'
 LOCK = TOP / 'src' / 'outputs.lock'
-GROUPS = ('shims', 'metal', 'kernel', 'cache', 'recovery', 'installer', 'host-tools', 'vm', 'worker', 'workers')
+GROUPS = ('shims', 'metal', 'kernel', 'cache', 'recovery', 'installer', 'host-tools', 'vm', 'worker', 'workers',
+          'app', 'cryptex', 'intel', 'gen', 'netboot', 'image', 'third_party', 'ci')
 KEYS = {'group', 'dir', 'sources', 'arch', 'outputs', 'records', 'sign', 'rows', 'needs', 'steps', 'function', 'cwd', 'note'}
 LINE = re.compile(r'([0-9a-f]{64}) (\d+) ([a-z0-9][a-z0-9-]*)/(\S+)$')
 
@@ -96,8 +97,10 @@ def table_problems(targets, lock, top=TOP):
         if t.get('group') not in GROUPS:
             bad.append('%s: group is one of %s' % (name, ', '.join(GROUPS)))
         d = t.get('dir', '')
-        if not d.startswith('src/%s/' % t.get('group')) or not (top / d).is_dir():
-            bad.append('%s: dir %s is not a folder under src/%s/' % (name, d, t.get('group')))
+        g = t.get('group', '')
+        ok_dir = d == g or d.startswith(g + '/') or d.startswith('src/%s/' % g)
+        if not ok_dir or not (top / d).is_dir():
+            bad.append('%s: dir %s is not a folder under %s/ or src/%s/' % (name, d, g, g))
         for s in t.get('sources', []):
             p = top / s[1:] if s.startswith('/') else top / d / s
             if not p.exists():

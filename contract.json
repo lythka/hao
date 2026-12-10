@@ -22,6 +22,9 @@
     ],
     "tools/first-boot-seeds/tests/test_rootls.py": [
      "home folder"
+    ],
+    "runtime/tests/aot/policy.c": [
+     "home folder"
     ]
    }
   }

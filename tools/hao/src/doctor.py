@@ -158,7 +158,7 @@ def check_go(purpose, p, run=subprocess.run):
         return [check('go', 'fail', 'no Go toolchain (go version failed)',
                       'install Go %s (https://go.dev/dl/)' % pinned)]
     if version_tuple(have) < version_tuple(minimum):
-        return [check('go', 'fail', 'Go %s; src/installer/hao-tui requires %s or later' % (have, minimum),
+        return [check('go', 'fail', 'Go %s; go.mod requires %s or later' % (have, minimum),
                       'install Go %s (https://go.dev/dl/)' % pinned)]
     if version_tuple(have) != version_tuple(pinned):
         return [check('go', 'fail' if purpose == 'release' else 'warn',

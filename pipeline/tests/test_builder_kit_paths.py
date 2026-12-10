@@ -15,15 +15,16 @@ import unittest
 
 TOP = Path(__file__).resolve().parents[2]
 KIT = runpy.run_path(str(TOP / 'pipeline' / 'builder-kit.py'))
-HEADS = ('src', 'tools', 'pipeline', 'patches', 'packs', 'third_party')
+HEADS = ('src', 'tools', 'pipeline', 'patches', 'packs', 'third_party',
+         'app', 'ci', 'core', 'cryptex', 'gen', 'image', 'installer', 'intel', 'metal', 'netboot', 'patcher')
 IMPORT_IN_TEXT = re.compile(r'\bfrom ([A-Za-z_]\w*)[\w.]* import\b|^\s*import ([A-Za-z_]\w*)', re.M)
 
 # (the kit file, the path it names outside the kit): reached only by a developer command
 DEVELOPER = {
     ('pipeline/ci', 'pipeline/tests'): 'the commit gate runs the test suites',
     ('pipeline/ci', 'src/tests'): 'the commit gate runs the test suites',
-    ('pipeline/ci', 'src/installer/hao-tui'): 'the commit gate builds and tests the Go app',
-    ('pipeline/ci', 'src/installer/hao-tui/cmd/hao-patch'): 'the commit gate checks patch specs with Go hao-patch',
+    ('pipeline/ci', 'app/cmd'): 'the commit gate builds and tests the Go app',
+    ('pipeline/ci', 'app/cmd/hao-patch'): 'the commit gate checks patch specs with Go hao-patch',
     ('pipeline/qemu-first-boot', 'src/vm/qemu-vm/qemu-vm'): 'a developer QEMU first boot',
     ('pipeline/qemu-first-boot', 'tools/bin/ssdimg'): 'a developer QEMU first boot',
     ('pipeline/golden-run', 'tools/bin/ssdimg'): 'commit_image: the builder VM commits to an image repository; '

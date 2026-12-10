@@ -1,0 +1,80 @@
+{
+ "base_added": 0,
+ "images": [
+  {
+   "aot": {
+    "aot": 1,
+    "none": 1,
+    "rejected": 1
+   },
+   "jit_blocks": 40,
+   "listed": true,
+   "main_runs": 3,
+   "path": "/usr/bin/a",
+   "runs": 3,
+   "uuids": [
+    "11111111111111111111111111111111"
+   ]
+  },
+  {
+   "aot": {
+    "none": 1,
+    "unfit": 1
+   },
+   "jit_blocks": 900,
+   "listed": true,
+   "main_runs": 2,
+   "note": "ROOT's file has LC_UUID 55555555555555555555555555555555, another build than the one recorded",
+   "path": "/usr/libexec/b",
+   "runs": 2,
+   "uuids": [
+    "22222222222222222222222222222222"
+   ]
+  },
+  {
+   "aot": {
+    "mapped": 1
+   },
+   "jit_blocks": 5,
+   "listed": true,
+   "main_runs": 0,
+   "path": "/usr/lib/libl.dylib",
+   "runs": 1,
+   "uuids": [
+    "33333333333333333333333333333333"
+   ]
+  },
+  {
+   "aot": {
+    "off": 1
+   },
+   "jit_blocks": 0,
+   "listed": false,
+   "main_runs": 0,
+   "path": "/System/Library/PrivateFrameworks/X.framework/Versions/A/X",
+   "runs": 1,
+   "uuids": [
+    "66666666666666666666666666666666"
+   ],
+   "why": "not a file under ROOT (a shared-cache image, or not in this image)"
+  },
+  {
+   "aot": {
+    "none": 1
+   },
+   "jit_blocks": 0,
+   "listed": false,
+   "main_runs": 1,
+   "path": "/usr/libexec/native",
+   "runs": 1,
+   "uuids": [
+    "44444444444444444444444444444444"
+   ],
+   "why": "no arm64/arm64e slice under ROOT (native there)"
+  }
+ ],
+ "listed": 3,
+ "runs": 7,
+ "unreadable": 1,
+ "version": 1
+}

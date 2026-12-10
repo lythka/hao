@@ -1,11 +1,11 @@
-"""The app's root helper prepares the Recovery in Go via work/overlay and never unpacks or starts Python or
-livepatch.py as root (src/installer/hao-tui/work/root/recovery.go)."""
+"""The app's root helper prepares the Recovery in Go via patcher/overlay and never unpacks or starts Python or
+livepatch.py as root (core/priv/recovery.go)."""
 from pathlib import Path
 import re
 import unittest
 
 TOP = Path(__file__).resolve().parents[3]
-ROOT_DIR = TOP / 'src/installer/hao-tui/work/root'
+ROOT_DIR = TOP / 'core/priv'
 SOURCE = ROOT_DIR / 'recovery.go'
 
 

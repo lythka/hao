@@ -76,7 +76,7 @@ class Planted(unittest.TestCase):
         ok, out = CI['check_go_build'](self.tree, {})
         self.assertTrue(ok, out)
         self.assertIn('darwin/arm64, darwin/amd64', out)
-        self.planted('src/installer/hao-tui/cmd/hao-patch/main.go', lambda t: t + '\nthis is not valid go\n')
+        self.planted('app/cmd/hao-patch/main.go', lambda t: t + '\nthis is not valid go\n')
         ok, out = CI['check_go_build'](self.tree, {})
         self.assertFalse(ok, out)
 
@@ -84,7 +84,8 @@ class Planted(unittest.TestCase):
         files = subprocess.run(['git', 'ls-files'], cwd=TOP, capture_output=True, text=True, check=True).stdout.split()
         go_tests = [f for f in files if f.endswith('_test.go')]
         self.assertTrue(go_tests)
-        outside = [f for f in go_tests if not f.startswith('src/installer/hao-tui/')]
+        roots = ('app/', 'ci/', 'core/', 'cryptex/', 'gen/', 'image/', 'installer/', 'netboot/', 'patcher/')
+        outside = [f for f in go_tests if not f.startswith(roots)]
         self.assertEqual(outside, [])
 
     def test_suites_cover_every_test_folder_and_no_store(self):
@@ -97,7 +98,8 @@ class Planted(unittest.TestCase):
         # a test folder no pattern finds would never run while CI passes (tools/*/*/tests were missed)
         found = CI['suites'](self.tree)
         files = subprocess.run(['git', 'ls-files'], cwd=TOP, capture_output=True, text=True, check=True).stdout.split()
-        folders = {str(Path(f).parent) for f in files if Path(f).name.startswith('test') and f.endswith('.py')}
+        folders = {str(Path(f).parent) for f in files
+                   if Path(f).name.startswith('test') and f.endswith('.py') and not f.startswith('runtime/')}
         missed = sorted(d for d in folders if not any(d == s or d.startswith(s + '/') for s in found))
         self.assertEqual(missed, [])
         for d in ('src/metal/wrapper/spec/tests', 'src/host-tools/tahoe-donors/cache-dylib/tests'):

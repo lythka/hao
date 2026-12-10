@@ -1942,19 +1942,24 @@
    "function": "src/cache/shared-cache/package-user-inputs:target"
   },
   "hao-app": {
-   "group": "installer",
-   "dir": "src/installer/hao-tui",
+   "group": "app",
+   "dir": "app",
    "arch": "arm64 and x86_64",
-   "note": "the hao app (Go, Bubble Tea): the installer's job and its screens, one program; the release's bootstrap starts it. Go 1.27.4 exactly; the modules are checked against go.sum; licenses.txt is made by the folder's licenses script",
+   "note": "the hao app (Go, Bubble Tea): the installer's job and its screens, one program; the release's bootstrap starts it. Go 1.27.4 exactly; the modules are checked against go.sum; licenses.txt is made by app/licenses",
    "sources": [
-    "go.mod",
-    "go.sum",
+    "/go.mod",
+    "/go.sum",
     "cmd",
-    "engine",
     "style",
     "theme",
     "tui",
-    "work"
+    "/core",
+    "/patcher",
+    "/image",
+    "/cryptex",
+    "/gen",
+    "/installer",
+    "/netboot"
    ],
    "outputs": [
     "hao-app"
@@ -1972,7 +1977,7 @@
      "GOFLAGS=-mod=readonly",
      "go",
      "-C",
-     "{dir}",
+     "{top}",
      "build",
      "-trimpath",
      "-buildvcs=false",
@@ -1980,7 +1985,7 @@
      "-s -w -buildid=",
      "-o",
      "{out}/hao-app.arm64",
-     "./cmd/hao-app"
+     "./app/cmd/hao-app"
     ],
     [
      "env",
@@ -1991,7 +1996,7 @@
      "GOFLAGS=-mod=readonly",
      "go",
      "-C",
-     "{dir}",
+     "{top}",
      "build",
      "-trimpath",
      "-buildvcs=false",
@@ -1999,7 +2004,7 @@
      "-s -w -buildid=",
      "-o",
      "{out}/hao-app.x86_64",
-     "./cmd/hao-app"
+     "./app/cmd/hao-app"
     ],
     [
      "lipo",
