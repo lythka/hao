@@ -76,11 +76,13 @@ func cloneSource(name string, clones map[string]string) string {
 	return ""
 }
 
-func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string) error, inPlace string, clones map[string]string) error {
+func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, inspect func(string, fs.DirEntry) error, inPlace string, clones map[string]string) error {
 	type item struct {
 		file      File
 		hashRoot  *os.Root
 		hashName  string
+		dev       int32
+		ino       uint64
 		size      int64
 		mtime     int64
 		cloneFrom int // index of canonical item in items, or -1
@@ -100,7 +102,7 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 			return err
 		}
 		if inspect != nil {
-			if err := inspect(name); err != nil {
+			if err := inspect(name, d); err != nil {
 				return err
 			}
 		}
@@ -119,7 +121,8 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 		if err != nil {
 			return err
 		}
-		e := File{Path: name, Mode: uint32(st.Sys().(*syscall.Stat_t).Mode & 07777)}
+		rawStat := st.Sys().(*syscall.Stat_t)
+		e := File{Path: name, Mode: uint32(rawStat.Mode & 07777)}
 		switch {
 		case st.IsDir():
 			e.Kind = "directory"
@@ -132,7 +135,7 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 			if inPlace != "" {
 				e.Mode &^= kitlayout.OtherWrite
 			}
-			items = append(items, item{file: e, hashRoot: root, hashName: name, size: st.Size(), mtime: st.ModTime().UnixNano(), cloneFrom: -1})
+			items = append(items, item{file: e, hashRoot: root, hashName: name, dev: rawStat.Dev, ino: rawStat.Ino, size: st.Size(), mtime: st.ModTime().UnixNano(), cloneFrom: -1})
 		case st.Mode()&fs.ModeSymlink != 0:
 			e.Kind = "link"
 			e.Link, err = root.Readlink(name)
@@ -202,6 +205,27 @@ func list(ctx context.Context, root *os.Root, out io.Writer, rep *work.Report, i
 				items[j].size == items[i].size && items[j].mtime == items[i].mtime {
 				items[i].cloneFrom = j
 			}
+		}
+	}
+	// Deduplicate hard-linked regular files sharing the exact same (dev, ino, size, mtime) beneath the same root:
+	// two hard links reference the exact same kernel inode, so hashing once is cryptographically identical.
+	type inodeKey struct {
+		root  *os.Root
+		dev   int32
+		ino   uint64
+		size  int64
+		mtime int64
+	}
+	byInode := make(map[inodeKey]int, len(items))
+	for i := range items {
+		if items[i].hashRoot == nil || items[i].cloneFrom >= 0 || items[i].ino == 0 {
+			continue
+		}
+		k := inodeKey{items[i].hashRoot, items[i].dev, items[i].ino, items[i].size, items[i].mtime}
+		if j, ok := byInode[k]; ok {
+			items[i].cloneFrom = j
+		} else {
+			byInode[k] = i
 		}
 	}
 	var toHash []int
@@ -317,26 +341,21 @@ func CheckKit(dir string, owners bool) func(context.Context, *work.Report) error
 
 // inspect checks every entry without following a link outside the kit. The
 // writer adopts the one row already on the drive and verifies it there.
-func (s *safety) inspect(ctx context.Context, root *os.Root, dir, inPlace string) func(string) error {
-	return func(name string) error {
+func (s *safety) inspect(ctx context.Context, root *os.Root, dir, inPlace string) func(string, fs.DirEntry) error {
+	return func(name string, d fs.DirEntry) error {
 		path := filepath.Join(dir, name)
 		if err := s.path(ctx, path, false); err != nil {
 			return err
 		}
-		st, err := root.Lstat(name)
-		if err != nil {
-			return err
-		}
-		if st.Mode()&fs.ModeSymlink != 0 {
+		if d.Type()&fs.ModeSymlink != 0 {
 			if inPlace != "" && filepath.Base(name) == "golden_gate_userspace" {
 				return nil
 			} // list verifies its exact target
-			_, err = root.Stat(name)
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
+			if _, err := root.Stat(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
 			}
 		}
-		return err
+		return nil
 	}
 }
 

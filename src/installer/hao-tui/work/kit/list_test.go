@@ -252,3 +252,54 @@ func TestRecordWithClonesMatchesFullRecord(t *testing.T) {
 		t.Fatalf("CheckKit rejected modified clone re-hash: %v", err)
 	}
 }
+
+func TestLinkOrCloneTreeInodeDedupAndKDKCache(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "share")
+	srcDir := filepath.Join(dir, "hooks/01-first/inputs/row")
+	dstDir := filepath.Join(dir, "hooks/02-second/inputs/row")
+	if err := os.MkdirAll(srcDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "payload.dmg"), []byte("shared multi-gb bytes"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkOrCloneTree(srcDir, dstDir); err != nil {
+		t.Fatalf("linkOrCloneTree: %v", err)
+	}
+	if err := Record(t.Context(), nil, dir); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	if err := CheckKit(dir, true)(t.Context(), nil); err != nil {
+		t.Fatalf("CheckKit on hard-linked tree: %v", err)
+	}
+	// Unlinking and replacing one copy with modified bytes must still be caught by CheckKit.
+	if err := os.Remove(filepath.Join(dstDir, "payload.dmg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dstDir, "payload.dmg"), []byte("tampered bytes!"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckKit(dir, true)(t.Context(), nil); err == nil {
+		t.Fatal("CheckKit accepted tampered copy after unlink+replace")
+	}
+
+	// Verify KDK APFS directory cache save + clone round-trip.
+	cacheRoot := filepath.Join(t.TempDir(), "kdk-cache")
+	srcKDK := filepath.Join(t.TempDir(), "src-kdk")
+	if err := os.MkdirAll(filepath.Join(srcKDK, "System/Library/Extensions/Foo.kext"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcKDK, "System/Library/Extensions/Foo.kext/Info.plist"), []byte("plist"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("a", 64)
+	saveKDKCache(cacheRoot, sha, srcKDK)
+	outKDK := filepath.Join(t.TempDir(), "out-kdk")
+	if err := cloneTreeAPFS(filepath.Join(cacheRoot, "kdk-"+sha, "tree"), outKDK); err != nil {
+		t.Fatalf("cloneTreeAPFS: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(outKDK, "System/Library/Extensions/Foo.kext/Info.plist"))
+	if err != nil || string(got) != "plist" {
+		t.Fatalf("cloned KDK content = %q, %v", got, err)
+	}
+}

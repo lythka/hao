@@ -2,11 +2,13 @@ package kit
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
@@ -438,20 +441,10 @@ func (m *maker) stage(n, dst string) error {
 			return os.Symlink(src, dst)
 		}
 		if r.SHA256 != "-" && strings.HasPrefix(src, m.share+string(filepath.Separator)) {
-			// Already staged and verified inside this run's private 0700 share folder: clone directly rather than
-			// re-hashing multi-GB inputs per recipe. Record() still hashes every file in m.share before publish.
-			st, err := os.Lstat(src)
-			if err != nil {
-				return err
-			}
-			flag := "-pc"
-			if st.IsDir() {
-				flag = "-Rpc"
-			}
-			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-				return err
-			}
-			if err := m.command("/bin/cp", flag, src, dst); err != nil {
+			// Already staged and verified inside this run's private 0700 share folder: hard-link regular files
+			// in-process (falling back to APFS clonefile) so shared multi-GB inputs share the exact same inode,
+			// avoiding subprocess spawns and letting CheckKit hash each shared inode once.
+			if err := linkOrCloneTree(src, dst); err != nil {
 				return err
 			}
 			if relSrc, err1 := filepath.Rel(m.share, src); err1 == nil {
@@ -520,7 +513,176 @@ func (m *maker) expandKDK() error {
 		return fmt.Errorf("unknown Kernel Debug Kit for %s", m.a.Donor)
 	}
 	m.kdk = "KDK_" + v[1] + "_" + v[2] + ".kdk"
-	return kdk.Expand(m.ctx, m.rep, kdk.Config{Image: r.Path, Pin: apple27.Pin{SHA256: r.SHA256}, Work: m.temp, Out: m.at("kdk", m.kdk)})
+	outDir := m.at("kdk", m.kdk)
+
+	cacheRoot := kdkCacheRoot(m.Top, r.SHA256)
+	if cacheRoot != "" {
+		entryDir := filepath.Join(cacheRoot, "kdk-"+r.SHA256)
+		if _, err := os.Stat(filepath.Join(entryDir, ".ready")); err == nil {
+			if err := cloneTreeAPFS(filepath.Join(entryDir, "tree"), outDir); err == nil {
+				m.rep.Log(work.Info, "the Kernel Debug Kit's kernel extensions are unpacked (cached)")
+				return nil
+			}
+			_ = os.RemoveAll(outDir)
+		}
+	}
+	if err := kdk.Expand(m.ctx, m.rep, kdk.Config{Image: r.Path, Pin: apple27.Pin{SHA256: r.SHA256}, Work: m.temp, Out: outDir}); err != nil {
+		return err
+	}
+	if cacheRoot != "" {
+		saveKDKCache(cacheRoot, r.SHA256, outDir)
+	}
+	return nil
+}
+
+// linkOrCloneTree duplicates a read-only verified file or directory tree inside m.share by hard-linking regular files
+// (so identical shared inputs keep the same inode across recipes) with APFS clonefile fallback.
+func linkOrCloneTree(src, dst string) error {
+	st, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		if st.Mode().IsRegular() {
+			if err := os.Link(src, dst); err == nil {
+				return nil
+			}
+			return unix.Clonefile(src, dst, 0)
+		}
+		if st.Mode()&fs.ModeSymlink != 0 {
+			target, err := os.Readlink(src)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, dst)
+		}
+		return unix.Clonefile(src, dst, unix.CLONE_NOFOLLOW)
+	}
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			return werr
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		target := dst
+		if rel != "." {
+			target = filepath.Join(dst, rel)
+		}
+		info, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		switch {
+		case info.IsDir():
+			return os.MkdirAll(target, info.Mode().Perm()|0o700)
+		case info.Mode()&fs.ModeSymlink != 0:
+			link, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(link, target)
+		case info.Mode().IsRegular():
+			if err := os.Link(p, target); err == nil {
+				return nil
+			}
+			return unix.Clonefile(p, target, 0)
+		default:
+			return unix.Clonefile(p, target, unix.CLONE_NOFOLLOW)
+		}
+	})
+}
+
+func kdkCacheRoot(top, sha string) string {
+	if top == "" || len(sha) != 64 {
+		return ""
+	}
+	tmp := filepath.Join(top, "store", "tmp")
+	st, err := os.Stat(tmp)
+	if err != nil || !st.IsDir() {
+		return ""
+	}
+	return filepath.Join(tmp, "kdk-cache")
+}
+
+// cloneTreeAPFS clones directory SRC to new directory DST using APFS clonefile (0 extra blocks).
+func cloneTreeAPFS(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	return unix.Clonefile(src, dst, unix.CLONE_NOFOLLOW)
+}
+
+func saveKDKCache(cacheRoot, sha, srcTree string) {
+	if err := os.MkdirAll(cacheRoot, 0o755); err != nil {
+		return
+	}
+	finalDir := filepath.Join(cacheRoot, "kdk-"+sha)
+	if _, err := os.Stat(filepath.Join(finalDir, ".ready")); err == nil {
+		return
+	}
+	tmpDir, err := os.MkdirTemp(cacheRoot, ".kdk-tmp-")
+	if err != nil {
+		return
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.RemoveAll(tmpDir)
+		}
+	}()
+	if err := unix.Clonefile(srcTree, filepath.Join(tmpDir, "tree"), unix.CLONE_NOFOLLOW); err != nil {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, ".ready"), []byte(sha+"\n"), 0o644); err != nil {
+		return
+	}
+	if err := os.Rename(tmpDir, finalDir); err != nil {
+		return
+	}
+	ok = true
+	pruneKDKCache(cacheRoot, filepath.Base(finalDir), 2)
+}
+
+func pruneKDKCache(cacheRoot, keepName string, keep int) {
+	entries, err := os.ReadDir(cacheRoot)
+	if err != nil {
+		return
+	}
+	type item struct {
+		name string
+		mod  time.Time
+	}
+	var dirs []item
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "kdk-") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		dirs = append(dirs, item{e.Name(), info.ModTime()})
+	}
+	if len(dirs) <= keep {
+		return
+	}
+	slices.SortFunc(dirs, func(a, b item) int {
+		if a.name == keepName {
+			return -1
+		}
+		if b.name == keepName {
+			return 1
+		}
+		return cmp.Compare(b.mod.UnixNano(), a.mod.UnixNano())
+	})
+	for _, d := range dirs[keep:] {
+		_ = os.RemoveAll(filepath.Join(cacheRoot, d.name))
+	}
 }
 
 func (m *maker) readOCLPMeta(oclp string) error {
