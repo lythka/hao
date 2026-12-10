@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	_ "embed" // the licences
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -91,8 +92,49 @@ func command() *cobra.Command {
 		}}
 	run.Flags().StringVar(&f.model, "model", "", "the Mac the installer is for")
 	run.Flags().StringVar(&f.erase, "erase", "", "the drive's name again: it is erased")
+	var doctorFor, doctorLog string
 	doctor := &cobra.Command{Use: "doctor", Short: "is this Mac ready to make the installer", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if doctorFor == "ci" || doctorFor == "release" {
+				topDir := f.top
+				if topDir == "" {
+					topDir = findTop()
+				}
+				checks := engine.CIDoctor(cmd.Context(), engine.System{}, topDir, doctorFor)
+				failed := 0
+				for _, c := range checks {
+					if c.State == engine.Fail {
+						failed++
+					}
+					if doctorLog == "json" {
+						state := "ok"
+						switch c.State {
+						case engine.Warn:
+							state = "warn"
+						case engine.Fail:
+							state = "fail"
+						}
+						row := map[string]any{
+							"ev":     "doctor.check",
+							"name":   c.Name,
+							"state":  state,
+							"detail": c.Detail,
+						}
+						if c.Fix != "" {
+							row["fix"] = c.Fix
+						}
+						raw, _ := json.Marshal(row)
+						fmt.Fprintln(cmd.OutOrStdout(), string(raw))
+					}
+				}
+				if doctorLog != "json" {
+					tui.Doctor(cmd.OutOrStdout(), checks)
+				}
+				if failed > 0 {
+					exitCode = exitRefused
+				}
+				return nil
+			}
 			a, err := f.app()
 			if err != nil {
 				return err
@@ -103,6 +145,8 @@ func command() *cobra.Command {
 			}
 			return nil
 		}}
+	doctor.Flags().StringVar(&doctorFor, "for", "", "check readiness for: ci, release, or create-installer (default)")
+	doctor.Flags().StringVar(&doctorLog, "log", "", "output format (json for machine-readable events)")
 	notices := &cobra.Command{Use: "licenses", Short: "the licences of the software in this app", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := io.WriteString(cmd.OutOrStdout(), licences)

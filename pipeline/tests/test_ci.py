@@ -114,10 +114,12 @@ class Planted(unittest.TestCase):
             self.assertNotIn(k, e)
 
     def failing_doctor(self):
-        """tools/hao/hao replaced by one whose doctor reports a failed check and exits 5, as on an unready Mac."""
-        event = json.dumps(dict(ev='doctor.check', name='python', state='fail', detail='hao runs on Python 3.9',
-                                fix='run it with python3.14'))
-        self.planted('tools/hao/hao', lambda t: 'import sys\nprint(%r)\nsys.exit(5)\n' % event)
+        """host.json pins a missing Python version so hao-app doctor --for ci reports a failed check and exits 5."""
+        def pin_missing_python(t):
+            j = json.loads(t)
+            j['python']['build'] = '3.99'
+            return json.dumps(j)
+        self.planted('tools/hao/data/host.json', pin_missing_python)
 
     def test_doctor_runs_in_the_tree(self):
         ok, out = CI['check_doctor'](self.tree)
@@ -128,7 +130,7 @@ class Planted(unittest.TestCase):
         ok, out = CI['check_doctor'](self.tree)
         self.assertFalse(ok)
         self.assertIn('exit 5', out)
-        self.assertIn('FAIL python    hao runs on Python 3.9  (run it with python3.14)', out)
+        self.assertIn('FAIL python    python3.99 is not on PATH', out)
 
     def test_a_failing_doctor_stops_the_run(self):
         self.failing_doctor()
@@ -145,7 +147,7 @@ class Planted(unittest.TestCase):
         self.assertFalse(j['passed'])
         self.assertEqual(j['failed'], ['doctor'])
         self.assertEqual(list(j['checks']), ['doctor'])          # nothing else ran
-        self.assertIn('hao runs on Python 3.9', j['checks']['doctor']['tail'])
+        self.assertIn('python3.99 is not on PATH', j['checks']['doctor']['tail'])
 
 
     def exported_here(self):

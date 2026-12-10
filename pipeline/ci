@@ -161,8 +161,13 @@ def run_suite(tree, d):
 
 
 def check_doctor(tree):
-    """hao doctor --for ci in TREE: (ok, its checks one per line). Its warnings are shown; only a failure stops."""
-    rc, out = run(tree, PY, '-I', 'tools/hao/hao', 'doctor', '--for', 'ci', '--log', 'json')
+    """hao-app doctor --for ci in TREE: (ok, its checks one per line). Its warnings are shown; only a failure stops."""
+    with tempfile.TemporaryDirectory(prefix='hao-ci-doctor-') as d:
+        exe = Path(d) / 'hao-app'
+        brc, bout = run(tree, 'go', 'build', '-o', str(exe), './app/cmd/hao-app', extra_env={'CGO_ENABLED': '0'})
+        if brc != 0:
+            return False, 'hao doctor --for ci: build failed\n' + bout
+        rc, out = run(tree, str(exe), 'doctor', '--for', 'ci', '--log', 'json', '--top', str(tree))
     lines = []
     for line in out.splitlines():
         try:
