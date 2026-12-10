@@ -51,7 +51,7 @@ Runs as root inside an image builder (pure Python, no developer tools):
      private/var/db/hao (only when SYSTEM has private/var/db), each root:wheel
      0755, with any cache files in them root:wheel 0644. hao never loads a
      cache from a directory or file that others can write, or that is owned
-     by anyone but root (src/aot_policy.c); with neither directory it runs
+     by anyone but root (src/aot/aot_policy.c); with neither directory it runs
      without AOT. A symlink or non-directory at either path is an error.
      The payload's caches (hao-image-payload --aot) are bound to its
      libhao.dylib: a <uuid>.aot in usr/lib/hao/aot that is not a v7 cache of
@@ -438,7 +438,7 @@ def stub_binding(data, cli_ok=None):
     """None if no x86 slice of DATA (x86_64 of any subtype, x86_64h, i386: every one is examined) is a hao stub:
     an executable naming libhao (_hao_slice), other than hao's launcher. Otherwise "" if every such slice's
     __TEXT,__hao_slice record (tools/hao-embed slice_record) names the cdhash of DATA's arm slice, else why not:
-    src/libval.c runs only that slice under the stub. A slice with the launcher's __TEXT,__hao_cli marker counts
+    src/loader/libval.c runs only that slice under the stub. A slice with the launcher's __TEXT,__hao_cli marker counts
     as the launcher only where CLI_OK(DATA) says this file is the payload's own launcher; anywhere else the
     marker proves nothing."""
     sl = hao_fat.slices(data) or []

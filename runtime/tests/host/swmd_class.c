@@ -1,4 +1,4 @@
-/* Prebuilt generic class instantiations (src/swmd_class.c) against the real
+/* Prebuilt generic class instantiations (src/bridge/swift/swmd_class.c) against the real
  * Swift runtime: _ContiguousArrayStorage<Point>, _SetStorage<Mode>,
  * _DictionaryStorage<Item, Point> this library's Fields<Point> (stored
  * properties) and Holder<Point> (a generic class with a non-generic Swift superclass, a subclass and a conformance),
@@ -21,7 +21,7 @@
  *                                   each class (superclass, name, methods) and accepts
  *                                   a runtime subclass of it, as KVO makes
  */
-#include "../../src/swmd_class.h"
+#include "../../src/bridge/swift/swmd_class.h"
 #include <dlfcn.h>
 #include <objc/runtime.h>
 #include <pthread.h>

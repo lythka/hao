@@ -1,8 +1,8 @@
 #!/bin/sh
 # Guest heap blocks among native call arguments and the values that are not
-# blocks (src/blocks.c read_words, the fault-tolerant hao_probe_read8, and
+# blocks (src/bridge/abi/blocks.c read_words, the fault-tolerant hao_probe_read8, and
 # the mask tracking that keeps it from faulting where SIGSEGV/SIGBUS are
-# blocked: src/signals.c, src/process_identity.c). tests/guest/heapprobe.c's
+# blocked: src/loader/signals.c, src/loader/process_identity.c). tests/guest/heapprobe.c's
 # sections run natively (arm64) and under hao with the JIT, --interp, AOT and
 # HAO_SIGRETURN_USER=1 (the user-space resume, P27), HAO_NO_PROBE=1 and "wrapped" (the user-space resume
 # requested while heapprobe_wrap.dylib, inserted as a sanitizer runtime would be, wraps hao's fault handler

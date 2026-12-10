@@ -1,5 +1,5 @@
 /*
- * Unit test of the interface-unit parser (src/ifunit.c), under ASan/UBSan:
+ * Unit test of the interface-unit parser (src/bridge/abi/ifunit.c), under ASan/UBSan:
  *   - every seed in tests/fuzz/corpus/ifunit is valid and finds its records;
  *   - one targeted corruption per rule, with the payload hash recomputed so
  *     that the rule itself (not the hash) must reject it, and the reason
@@ -80,7 +80,7 @@ static void e_thunk_noflag(uint8_t *b, size_t *n) { (void)n; if (last(b)->flags 
 static void e_thunk_kind(uint8_t *b, size_t *n) { (void)n; if (last(b)->flags & HAO_IFR_THUNK) last(b)->kind = 'B'; else { rec0(b)->cls = HAO_BR_TYPED; rec0(b)->kind = 'B'; rec0(b)->flags = HAO_IFR_THUNK; rec0(b)->thunk = rec0(b)->name; } }
 static void e_thunk_exact(uint8_t *b, size_t *n) { (void)n; rec0(b)->flags |= HAO_IFR_THUNK; rec0(b)->thunk = last(b)->thunk ? last(b)->thunk : rec0(b)->name; }
 static void e_kind(uint8_t *b, size_t *n) { (void)n; rec0(b)->kind = 'q'; }
-/* a std::string conversion (src/cxxstr.c) whose roles are missing, or not roles (the record's name) */
+/* a std::string conversion (src/bridge/abi/cxxstr.c) whose roles are missing, or not roles (the record's name) */
 static void e_cxxstr_noenc(uint8_t *b, size_t *n) { (void)n; rec0(b)->cls = HAO_BR_TYPED; rec0(b)->kind = 'Z'; rec0(b)->flags = 0; rec0(b)->enc = 0; }
 static void e_cxxstr_badenc(uint8_t *b, size_t *n) { (void)n; rec0(b)->cls = HAO_BR_TYPED; rec0(b)->kind = 'Z'; rec0(b)->flags = 0; rec0(b)->enc = rec0(b)->name; }
 /* a Data? conversion (kind D) whose roles are missing or not roles, or that is not TYPED */

@@ -2,7 +2,7 @@
  * hao — the stub-identities and native-identities lists (include/hao/idlist.h).
  * No libhao dependency: also built into libhao_codeid.a for Security.framework.
  */
-#include "../include/hao/idlist.h"
+#include "hao/idlist.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

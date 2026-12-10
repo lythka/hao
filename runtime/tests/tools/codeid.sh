@@ -1,6 +1,6 @@
 #!/bin/bash
 # The code identity Security.framework gives a listed stub or re-signed native program
-# (src/code_identity.c, src/idlist.c; docs/security-model.md, Identity), against Apple's own
+# (src/loader/code_identity.c, src/loader/idlist.c; docs/security-model.md, Identity), against Apple's own
 # programs on this Mac:
 #  - a stub of /usr/bin/true's arm64e slice (hao-embed --host-test) listed in stub-identities:
 #    `anchor apple` and `identifier "com.apple.true" and anchor apple` now hold for the stub's
@@ -30,7 +30,7 @@ OUT=$(cd "$OUT" && pwd -P)
 cd "$OUT" || exit 2
 
 clang -arch x86_64 -O1 -Wall -DHAO_TEST_SWITCHES -I"$repo/include" -framework Security -framework CoreFoundation \
-    -o codeid_test "$here/codeid_test.c" "$repo/src/code_identity.c" "$repo/src/idlist.c" && codesign -s - -f codeid_test 2>/dev/null || exit 2
+    -o codeid_test "$here/codeid_test.c" "$repo/src/loader/code_identity.c" "$repo/src/loader/idlist.c" && codesign -s - -f codeid_test 2>/dev/null || exit 2
 cdhash_of() { codesign -dvvv -a "$2" "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
 for p in /usr/bin/true /bin/sleep; do
     n=$(basename $p)

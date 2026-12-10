@@ -1,4 +1,4 @@
-// tests/tools/codeid.sh: hao_codeid_decide (src/code_identity.c) on a static file or a running process.
+// tests/tools/codeid.sh: hao_codeid_decide (src/loader/code_identity.c) on a static file or a running process.
 //   codeid_test LISTDIR static FILE ARCH|- REQUIREMENT|-
 //   codeid_test LISTDIR pid PID REQUIREMENT|-
 //   codeid_test LISTDIR status FILE ARCH REQUIREMENT STATUS    (decide with a given original status)

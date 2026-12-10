@@ -1,6 +1,6 @@
 /*
- * Unit tests for src/a64_imm.c (logical immediates), src/a64_cond.c
- * (ARM condition -> x86 condition) and src/a64_regs.c (x8 as an input).
+ * Unit tests for src/translate/a64_imm.c (logical immediates), src/translate/a64_cond.c
+ * (ARM condition -> x86 condition) and src/translate/a64_regs.c (x8 as an input).
  * Run with `make unit`.
  */
 #include "hao/a64_imm.h"

@@ -61,7 +61,7 @@ libs="/usr/lib/swift/libswiftCore.dylib /usr/lib/swift/libswiftSynchronization.d
 /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"
 timeout -s KILL "$T" "$OUT/image_uuid" $libs | sort >"$OUT/host.uuids" || exit 2
 awk -F'"' '/^#if defined\(SWIFTWALK_LIBRARIES\)/ { on = 1; next } /^#endif/ { on = 0 } on && NF > 4 { print $2, $4 }' \
-    "$repo/src/swiftwalk_gen.inc" | sort >"$OUT/table.uuids"
+    "$repo/src/gen/swiftwalk_gen.inc" | sort >"$OUT/table.uuids"
 row=other-image
 [ "$(join "$OUT/host.uuids" "$OUT/table.uuids" | awk '$2 == $3' | wc -l | tr -d ' ')" = 4 ] && row=same
 echo "generated rows expected: $row"

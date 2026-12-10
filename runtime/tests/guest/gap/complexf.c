@@ -1,6 +1,6 @@
 // float _Complex results and arguments: arm64 passes and returns them as an HFA
 // in s0/s1, SysV packs both halves into xmm0. Native cexpf, csqrtf, cpowf, cabsf
-// and cargf are placed by their signatures in src/vecfn_gen.inc ("jf"); without
+// and cargf are placed by their signatures in src/gen/vecfn_gen.inc ("jf"); without
 // them the imaginary part is lost. (double _Complex, d0/d1 against xmm0/xmm1,
 // lines up and is checked as well.)
 #include <stdio.h>

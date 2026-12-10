@@ -1,5 +1,5 @@
 #!/bin/sh
-# MapKit geometry functions passing or returning 32-byte HFAs (src/aggspi_gen.inc): native arm64
+# MapKit geometry functions passing or returning 32-byte HFAs (src/gen/aggspi_gen.inc): native arm64
 # results in every engine.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)

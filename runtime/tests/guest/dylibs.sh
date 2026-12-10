@@ -44,7 +44,7 @@ for a in arm64 arm64e; do
     lib "$D/link/libgone.dylib" @rpath/libgone.dylib libgone.c
     lib "$D/lib/libe.dylib" @rpath/libe.dylib libe.c
     lib "$D/lib/liblz.dylib" @rpath/liblz.dylib liblz.c "$D/lib/libb.dylib" "$D/lib/libe.dylib"
-    $cc -o "$D/bin/main" "$src/main.c" -Wl,-rpath,@executable_path/../lib "$D/lib/liba.dylib" "$D/lib/libc1.dylib" \
+    $cc -o "$D/bin/main" "$src/loader/main.c" -Wl,-rpath,@executable_path/../lib "$D/lib/liba.dylib" "$D/lib/libc1.dylib" \
         "$D/lib/libdown.dylib" "$D/link/libre.dylib" -Wl,-weak_library,"$D/link/libgone.dylib" \
         -Wl,-lazy_library,"$D/lib/liblz.dylib"
     alias=/nonexistent/hao-dylibs-alias.dylib

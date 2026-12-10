@@ -2,7 +2,7 @@
 // xmlGenericErrorFunc handler void (*)(void *ctx, const char *msg, ...) with
 // format arguments. The arm64 callee reads variadic arguments from the stack;
 // the x86_64 caller passes them in registers. The functions that take such a
-// handler are in src/varcb_gen.inc (callbacks.c): the handler gets an entry
+// handler are in src/gen/varcb_gen.inc (callbacks.c): the handler gets an entry
 // that moves the variadic arguments the format names to the guest's stack
 // slots. xmlSchemaSetParserErrors takes two handlers (error and warning).
 // build: -I$SDK/usr/include/libxml2 -lxml2

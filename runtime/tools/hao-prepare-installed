@@ -12,7 +12,7 @@ An Apple program that arrives after the image (Xcode.app, the CoreSimulator and 
 launchd and its peers see /usr/libexec/hao, so its Apple-only entitlements and `anchor apple` checks fail. This
 tool gives such programs what tools/hao-embed and hao-trust-list --stubs give the image's: an x86_64 stub slice in
 the file itself, so the kernel runs the program under its own path with its own entitlements, and a row in
-/Library/Application Support/hao/installed-identities (src/idlist.c) that maps the stub's cdhash to the program's
+/Library/Application Support/hao/installed-identities (src/loader/idlist.c) that maps the stub's cdhash to the program's
 Apple arm64 slice.
 
 Candidates: arm64-only executables (LC_MAIN) for macOS (or Mac Catalyst) under ROOT/Applications/Xcode*.app and
@@ -279,7 +279,7 @@ class State:
                 % len(self.files)]
         for rel in sorted(self.files):
             e = self.files[rel]
-            # the path hao opens: from /, as src/idlist.c reads it
+            # the path hao opens: from /, as src/loader/idlist.c reads it
             rows.append("%s  %s  %s  %s\n" % (e["stub_cdhash"], e["slice_cdhash"], e["arch"],
                                               os.path.join(self.root, rel).lstrip("/")))
         for name, text in ((LIST, "".join(rows)), (MANIFEST, json.dumps({"files": self.files}, indent=1, sort_keys=True) + "\n")):

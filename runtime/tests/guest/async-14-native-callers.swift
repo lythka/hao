@@ -4,7 +4,7 @@
 // runs natively). The guest functions here are tail-called by native
 // swifttailcc code that grew the argument area, so on return they must pop
 // their own argument area for the native executor (8, 24, 40, 56 bytes).
-// hao takes that area from the guest function's own code (src/swiftcc.c).
+// hao takes that area from the guest function's own code (src/bridge/swift/swiftcc.c).
 import HaoNativeAsync
 import Darwin
 setvbuf(stdout, nil, _IOLBF, 0)  // line-buffered: partial output survives a crash

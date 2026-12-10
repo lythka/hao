@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One answer from both readers of a guest's code signature.
 
-src/libval.c (hao_codesig_parse, hao_slice_verify) decides at run time what a
+src/loader/libval.c (hao_codesig_parse, hao_slice_verify) decides at run time what a
 guest's signature is; tools/hao_codesig.py (parse, check) reads the same
 signature for the packaging tools. This runs both over the fuzz corpus
 (tests/fuzz/corpus/codesig, the Mach-O seeds of tests/fuzz/corpus/macho) and
@@ -51,7 +51,7 @@ def blob_line(blob):
 
 
 def arm_slice(data):
-    """The slice src/macho.c runs: plain arm64e, else another arm64e, else arm64."""
+    """The slice src/loader/macho.c runs: plain arm64e, else another arm64e, else arm64."""
     best, rank = None, 0
     for cpu, sub, payload in hao_fat.slices(data) or []:
         if cpu != hao_fat.CPU_ARM64:
@@ -96,7 +96,7 @@ def unsealed_cases(mo):
     """MO with __TEXT ending 16 bytes into the signature; function starts and the symbol table starting at
     it; __DATA mapped from __LINKEDIT's file range; __LINKEDIT writable; an initializer offsets and a
     zero-fill __objc_classlist section added to __LINKEDIT over the signature; and __LINKEDIT renamed
-    "__LINKEDIT\\0X" (src/libval.c unsealed_use)."""
+    "__LINKEDIT\\0X" (src/loader/libval.c unsealed_use)."""
     sig = signature_command(mo)
     cmds = list(hao_fat.load_commands(mo, "Mach-O"))
     seg = {mo[off + 8:off + 24].rstrip(b"\0"): (off, size) for cmd, off, size in cmds if cmd == 0x19}
@@ -211,11 +211,11 @@ def main():
         if py_line != c_line:
             bad += 1
             if bad <= 10:
-                print("FAIL %s (%d bytes): src/libval.c says '%s', tools/hao_codesig.py says '%s'" % (name, len(data), c_line, py_line))
+                print("FAIL %s (%d bytes): src/loader/libval.c says '%s', tools/hao_codesig.py says '%s'" % (name, len(data), c_line, py_line))
     counts = ", ".join("%d %s" % (n, v) for v, n in sorted(verdicts.items()))
     if bad or "valid" not in verdicts or "invalid" not in verdicts or "refused" not in verdicts:
         sys.exit("FAIL %d of %d cases differ (%s)" % (bad, len(cases), counts))
-    print("%d cases, the same answer from src/libval.c and tools/hao_codesig.py (%s)" % (len(cases), counts))
+    print("%d cases, the same answer from src/loader/libval.c and tools/hao_codesig.py (%s)" % (len(cases), counts))
     return 0
 
 

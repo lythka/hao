@@ -2,7 +2,7 @@
 # Methods of an @objc extension on a Swift class with resilient ancestry (tests/guest/stubcat.swift):
 # its superclass comes from a library built with library evolution (stubcat_lib.swift), so the class is
 # emitted as an ObjC class stub (__objc_stublist) and the extension as a category on that stub in
-# __objc_catlist2. hao attaches such a category when the Swift runtime realizes the class (src/objc.c,
+# __objc_catlist2. hao attaches such a category when the Swift runtime realizes the class (src/bridge/abi/objc.c,
 # hao_swift_class_stub). The helper is a universal Swift dylib (arm64 for the native reference, x86_64
 # for hao, arm64e to link); the program is arm64 natively and arm64e under hao (JIT, --interp, AOT).
 # Each line must equal native arm64.

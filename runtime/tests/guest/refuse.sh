@@ -13,7 +13,7 @@
 #          closures handed to native Swift functions return their results in memory through rax; the
 #          entries hao makes for them say so (the native callee's own Swift symbol): same output as native
 # Each refusal ("call", "block", "nocl", "startup": a file with no arm64 code, and "rawsys", raw thread system
-# calls refused with ENOTSUP, once per call name though made three times) also leaves exactly one public record (src/runtime.c
+# calls refused with ENOTSUP, once per call name though made three times) also leaves exactly one public record (src/loader/runtime.c
 # hao_refusal_record), checked here in its exact form on hao's diagnostics:
 #   hao-refusal v1 kind=KIND process="NAME" key="KEY" reason="REASON"
 #   OUT=dir HAO=build/hao [T=60] tests/guest/refuse.sh     exit 1 on any difference

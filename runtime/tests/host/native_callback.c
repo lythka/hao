@@ -1,5 +1,5 @@
 /*
- * Native callback-call contracts (src/native_callback.c): recipe validation, binding to an image by its
+ * Native callback-call contracts (src/bridge/abi/native_callback.c): recipe validation, binding to an image by its
  * UUID, return-address and call-instruction checks, conflicting records, lookups. Fixture records name a
  * call in this test's own image. With a Mach-O file as argument, the shipped records are bound against it
  * as well (a native library extracted from a shared cache: its UUID and call sites) and the count printed.

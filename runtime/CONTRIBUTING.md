@@ -26,7 +26,7 @@ system.
   process honours only the engine and printing switches (`HAO_VERBOSE=1`,
   `HAO_INTERP=1`, ...; not `HAO_FLAGS`, so not `-v` either), and a set-ID
   process none.
-- The test switches (`test_switches` in `src/aot_policy.c`) need a build compiled with `TEST_SWITCHES=1`; a release build
+- The test switches (`test_switches` in `src/aot/aot_policy.c`) need a build compiled with `TEST_SWITCHES=1`; a release build
   ignores them. `HAO_STRICT=1` turns every report hao continues past (uncertified Swift values, UNKNOWN routes,
   `HAO_BRIDGE_CHECK` mismatches) into a `hao-strict v1` line and exit status 86 (`docs/security-model.md`).
 - `HAO_BRIDGE_CHECK=1` reports native-boundary mismatches, such as unbalanced
@@ -55,7 +55,7 @@ system.
   never an address or a path (`swiftvalue.c` `audit_record`).
   `HAO_SWIFT_VALUE_AUDIT=1` does the same for one program in a survey or
   test build.
-- The report-only list (`src/swiftvalue_report.inc`): boot an image with
+- The report-only list (`src/bridge/swift/swiftvalue_report.inc`): boot an image with
   `hao_crash=1 hao_swift_value_report=1`, so that every uncertified Swift
   value is reported and goes on with its `hao-swift-audit` records, collect
   the `console.log` files under `/private/var/log/hao`, and run

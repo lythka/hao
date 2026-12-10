@@ -9,7 +9,7 @@
  * by its definition (a shared-cache image's stub slot, a dlsym'd address) missed
  * the trap: the guest call ran the x86_64 probe with rax = x8 and walked off the
  * stack (sharingd). The trap now answers every name of the function's
- * address (src/bridge.c trap_at). x8 is set large so that such a call faults. */
+ * address (src/bridge/abi/bridge.c trap_at). x8 is set large so that such a call faults. */
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>

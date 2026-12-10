@@ -10,7 +10,7 @@ A translated process has one Swift runtime, the native x86_64 `libswiftCore` fro
 translate it and keeps no ARM copy of it.
 
 - **Guest records are registered with it.** dyld never loads a guest image, so the native runtime would not see
-  its Swift sections. `src/swift.c` hands each guest image's `__swift5_protos`, `__swift5_types` and
+  its Swift sections. `src/bridge/swift/swift.c` hands each guest image's `__swift5_protos`, `__swift5_types` and
   `__swift5_proto` records to the runtime's registration entry points, the same ones static linking uses. The
   records are relative pointers and stay valid wherever the image is mapped.
 - **Where metadata lives.**
@@ -20,7 +20,7 @@ translate it and keeps no ARM copy of it.
     witness table patterns) stays in the guest image's data, and the native runtime reads it there.
   - Both use the 64-bit Swift metadata layout, which is the same on ARM64 and x86_64. What differs is the layout
     of some values (extra inhabitants, multi-payload enum tags, Optional over a guest enum), which
-    `src/swiftvalue.c` and `src/swiftvalue/` convert at the boundary.
+    `src/bridge/swift/swiftvalue.c` and `src/bridge/swift/swiftvalue/` convert at the boundary.
 - **Lookups are native.** Type lookup by mangled name, conformance lookup and generic instantiation all run in
   the native runtime, for requests from both sides.
 
@@ -37,7 +37,7 @@ Swift metadata names functions through 32-bit relative pointers inside the guest
 The native runtime calls these directly. A relative pointer cannot reach hao's code cache, which can lie anywhere
 in the address space.
 
-Before an image's records are registered, `src/swiftmeta.c` walks the metadata ABI from each descriptor. It
+Before an image's records are registered, `src/bridge/swift/swiftmeta.c` walks the metadata ABI from each descriptor. It
 rewrites every such field whose target is a function start in the same image (`LC_FUNCTION_STARTS`) to point at
 a thunk in an island mapped within ±2 GB of the image. Absolute slots (value witness tables, witness table
 patterns) get a plain thunk address instead. A call through either enters the guest through the callback bridge
@@ -102,14 +102,14 @@ check that refused it (`swmd region: entry refused: ...`) and, for a record
 whose key does not fit, the record, its family and its constructor. No per-application metadata file is read; the earlier `UUID.swmd`
 companions are retired, and the installer removes any it finds.
 
-`include/hao/swmd_region.h` defines the region, `include/hao/swmd_graph.h` an
+`../cryptex/swift/hao/swmd_region.h` defines the region, `../cryptex/swift/hao/swmd_graph.h` an
 entry: a dependency graph of complete metadata, witness and auxiliary objects
 with keys, relocations and data, bound to the guest's UUID and verified
 cdhash. The region names the native images it refers to by UUID; the process
 admits it only when they are the images of the cache it mapped. The family's
 sidecar names the cache's metadata provider, which is checked in place.
 
-Admission (`src/swmd_graph_runtime.inc`, `src/swmd_admit.c`) checks every
+Admission (`src/bridge/swift/swmd_graph_runtime.inc`, `src/bridge/swift/swmd_admit.c`) checks every
 object privately, publishes one provider map with every value empty, then
 sets each value only once everything it names is registered and Swift's own
 cache answers the request with exactly that object. Refused objects and
@@ -126,7 +126,7 @@ Records refused because a guest argument was not yet complete are offered
 again by later passes at about 2, 6, 15 and 40 seconds, on one serial queue,
 while the app's threads run. A later pass also accepts a non-generic struct,
 enum or class argument whose singleton metadata initialization completed,
-read from its descriptor's metadata cache (`src/swmd_ready.c`; a class with
+read from its descriptor's metadata cache (`src/bridge/swift/swmd_ready.c`; a class with
 a resilient superclass is unsupported). It publishes generic records only:
 they are registered through Swift's generic metadata cache, whose single
 allocating owner per key is the only requester that consults the provider,
@@ -138,7 +138,7 @@ already holds, so later passes refuse them and everything that names them.
 The passes are a bounded retry, an optimization: a type completing after the
 last pass keeps being built by the runtime.
 
-With a version 3 provider (`include/hao/swmd_provider.h`) there are no later
+With a version 3 provider (`../cryptex/swift/hao/swmd_provider.h`) there are no later
 passes: generic records are decided at their key's first request. Launch
 admission then admits only witness and auxiliary records and the generic
 records they name, and defers every other generic record without touching it
@@ -184,8 +184,8 @@ launch).
 
 A guest copy of imported C metadata is a ready argument only when
 Swift's own uniquing, called by the app, answered that copy complete: hao
-observes the guest's `swift_getForeignTypeMetadata` answers (`src/objc.c`,
-`src/swmd_ready.c`) and never calls it itself. Region entries are found with
+observes the guest's `swift_getForeignTypeMetadata` answers (`src/bridge/abi/objc.c`,
+`src/bridge/swift/swmd_ready.c`) and never calls it itself. Region entries are found with
 their hash checked, so admission does not hash an entry a second time;
 launch work for deferred records is a structural check, and the entry hash
 remains proportional to the entry's size. With packs (below), pack
@@ -203,7 +203,7 @@ witness table or witness-table pack. Entries holding such records are graph
 version 3 in a region of record version 3; a region without them stays
 version 2. Version 3 adds a pack object (key: the allocator, then the
 elements; data: the count, then the elements) and a length key word.
-`src/swmd_pack.c` checks a record's key against its descriptor's pack layout
+`src/bridge/swift/swmd_pack.c` checks a record's key against its descriptor's pack layout
 word for word.
 
 Two relations are involved and they differ. Swift's pack interner
@@ -326,7 +326,7 @@ Generic class instantiations are generic records too. A class record is
 Swift's whole allocation in unrealized form (prefix, header, members, then the
 pattern's metaclass and RO data), copied into writable memory and checked word
 by word against its descriptor, pattern and superclass before publication
-(`src/swmd_class.c`), including the instance layout Swift's completion
+(`src/bridge/swift/swmd_class.c`), including the instance layout Swift's completion
 computes (RO instanceStart and instance size, the metadata's instance size,
 alignment and address point). The stored properties of a class follow its
 superclass's: the field offset vector is recomputed from the sizes and
@@ -397,7 +397,7 @@ Under hao:
   prespecialization covers framework types (SwiftUI, Combine, Foundation and standard library instantiations over
   them), not the program's own.
 - **Requirements a cache with prespecialized metadata must meet for hao:**
-  - Optional values cross the boundary through `src/swiftvalue.c`, which recognizes libswiftCore's own Optional
+  - Optional values cross the boundary through `src/bridge/swift/swiftvalue.c`, which recognizes libswiftCore's own Optional
     value witnesses to repair an outer nil. A prespecialized Optional must use those witnesses (or swiftvalue
     must know its own). Otherwise its nils cross unrepaired.
   - The swiftvalue fast paths compare metadata and witness pointers with native libswiftCore symbols. Entries with
@@ -443,7 +443,7 @@ changed code under an unchanged UUID.
 
 ## Recording the Swift keys a program meets
 
-The value walk looks each Swift type it meets up in its facts table (`src/swiftwalk_gen.inc`). hao counts every
+The value walk looks each Swift type it meets up in its facts table (`src/gen/swiftwalk_gen.inc`). hao counts every
 metadata it looks up once per process, by the table's answer and by where the metadata lies, and `--stats` prints
 the counts (`hao-swift-keys: met=N same=N ... none=N ...; cache=N guest=N heap=N`). With `HAO_SWIFT_KEYS=1`
 (a printing switch, honoured in guarded processes too) or the boot argument `hao_swift_keys=1` (every process),
@@ -454,7 +454,7 @@ each one is also written once where hao's diagnostics go:
 - `key`: the table key, the mangled name without `$s` and with private contexts' addresses removed (the key
   `hao-swift-audit` records use);
 - `row`: `same`, `dynamic`, `convert` or `refuse` (a native row), `guest`, `guest-incomplete` or `guest-optional`
-  (a guest-defined type's row, `src/swiftguest_gen.inc`), `none` (no row), `layout` (a row whose size, stride,
+  (a guest-defined type's row, `src/gen/swiftguest_gen.inc`), `none` (no row), `layout` (a row whose size, stride,
   flags or XI count is not the live type's), `identity` (a SAME row the identity check declined), `other-cache`
   (the table is for another x86_64 cache);
 - `where`: `cache` (inside a section of a shared cache image that is not zero-fill: static or prespecialized
@@ -464,7 +464,7 @@ each one is also written once where hao's diagnostics go:
 
 `tools/hao_swift_keys.py LOG...` reads these records and `hao-swift-audit` records from logs and reports
 coverage: keys with a row against keys looked up, the uncertified ones, keys under another cache that
-`--walk-table src/swiftwalk_gen.inc` lists, and keys by where their metadata lay; with `--cache` (read as
+`--walk-table src/gen/swiftwalk_gen.inc` lists, and keys by where their metadata lay; with `--cache` (read as
 `hao_catalog_gate.py` does) or `--catalog-names`, which heap keys a catalog names. `--tsv` writes one row per key,
 `--specs` the keys without a row and those of uncertified values as walk-facts generator input. Limits: only
 types the walk looks up are recorded (values crossing a native boundary that need certifying), not every

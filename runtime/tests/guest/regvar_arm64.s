@@ -1,4 +1,4 @@
-// tests/guest/regvar.sh: one caller per register-variant entry point (src/regvar_gen.inc).
+// tests/guest/regvar.sh: one caller per register-variant entry point (src/gen/regvar_gen.inc).
 // rv_<sym>(obj): x19-x28 and x1-x15 get sentinels, xREG = obj, x0 = 0x7777 (unless REG is 0),
 // bl SYM; returns a mask of what AAPCS64 (and the variant's arm64 contract) promises and the
 // callee broke: bit 0 the retain result in x0 is not obj, bits 1-10 x19-x28 changed (xREG: not

@@ -1,6 +1,6 @@
 /* Native variadic ObjC methods reached through
  * objc_msgSend / objc_msgSendSuper / objc_msgSendSuper2 whose selector no hao
- * table names (neither src/objc.c va_sels nor the <sel>arguments: sibling
+ * table names (neither src/bridge/abi/objc.c va_sels nor the <sel>arguments: sibling
  * rule). Apple arm64 passes every variadic argument in an 8-byte stack slot;
  * the native x86_64 callee reads them from the registers left after its fixed
  * arguments (its va_start prologue) and only then from the stack.
@@ -36,7 +36,7 @@
  *   nsformat   NSString's +stringWithFormat:, +localizedStringWithFormat: and
  *              -stringByAppendingFormat:, NSMutableString's -appendFormat: and
  *              NSAssertionHandler's handleFailureIn...description:, which
- *              src/objc.c once named in va_sels: object, integer, double and
+ *              src/bridge/abi/objc.c once named in va_sels: object, integer, double and
  *              %L arguments, a format made at run time, 22 and 70 arguments
  */
 #import <Foundation/Foundation.h>

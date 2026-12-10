@@ -1,5 +1,5 @@
 #!/bin/sh
-# Native generic results in guest storage (src/swiftcc.c hao_swift_genres_*, module-level functions): a native
+# Native generic results in guest storage (src/bridge/swift/swiftcc.c hao_swift_genres_*, module-level functions): a native
 # generic function returning (T?, U), a tuple Swift returns as one indirect result per element ahead of the
 # formal arguments, makes T? = nil there with its own witnesses (tests/guest/genpair_lib.swift). With T = C? or
 # CGImage? that is C?? / CGImage??'s outer nil, word 1 on arm64 and 2 on x86_64, next to a guest generic enum;

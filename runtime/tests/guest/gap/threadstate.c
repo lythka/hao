@@ -2,7 +2,7 @@
 // ARM_NEON_STATE64 (17) of a suspended thread must give its guest registers;
 // the unified form, the flavor list and a short capacity answer as the arm64
 // kernel does. The x86_64 kernel reads flavor 6 as another state, and the
-// registers it holds are hao's own (src/machthread.c).
+// registers it holds are hao's own (src/loader/machthread.c).
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>

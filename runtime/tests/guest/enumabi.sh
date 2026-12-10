@@ -1,6 +1,6 @@
 #!/bin/sh
 # Integer enums whose values differ between arm64 and x86_64 (NSTextAlignment, NSImageResizingMode) through what
-# src/enumabi_gen.inc lists (tests/guest/enumabi.m): the AppKit methods (attributed strings, paragraph styles, text
+# src/gen/enumabi_gen.inc lists (tests/guest/enumabi.m): the AppKit methods (attributed strings, paragraph styles, text
 # tabs, controls and cells, forms, segmented controls, text views, images), each set through one method and read
 # back through another native path; the C functions NSTextAlignmentToCTTextAlignment and
 # NSTextAlignmentFromCTTextAlignment, imported and through dlsym; and guest overrides native code calls (a cell's

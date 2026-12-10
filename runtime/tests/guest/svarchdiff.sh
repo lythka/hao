@@ -1,7 +1,7 @@
 #!/bin/sh
 # A guest value holding Swift.Float16, a frozen type declared differently by architecture
-# (src/archdiff_gen.inc: x86_64 libswiftCore's Float16 has no stored field and size 0), must be refused
-# by the walker (src/swiftvalue/Recipe.c holds_archdiff): a guest struct with a Float16 field, Float16
+# (src/gen/archdiff_gen.inc: x86_64 libswiftCore's Float16 has no stored field and size 0), must be refused
+# by the walker (src/bridge/swift/swiftvalue/Recipe.c holds_archdiff): a guest struct with a Float16 field, Float16
 # itself and an Optional nil of the struct; the same struct with an Int16 there is walked (one patch).
 # The value lines (tests/guest/svarchdiff.swift; generic ones go through Float16's native metadata, which
 # hao gives a 2-byte POD's witnesses) must equal native arm64 under JIT, --interp and AOT. Where this

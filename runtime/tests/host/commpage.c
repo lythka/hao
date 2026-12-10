@@ -1,4 +1,4 @@
-/* src/commpage.c with both pages relocated to free addresses (the real ones
+/* src/loader/commpage.c with both pages relocated to free addresses (the real ones
  * hold the host's own arm64 commpage under Rosetta): the pages are mapped
  * and filled at startup; a page that is gone later (or never was) is mapped
  * again on first use by hao_commpage_fault, as on_fault does for translated
@@ -17,7 +17,7 @@
 #define TEST_RO   0x300000010000ULL
 int hao_verbose;
 FILE *hao_diag_file;
-/* src/runtime.c's diagnostics channel: stderr alone here */
+/* src/loader/runtime.c's diagnostics channel: stderr alone here */
 void hao_diag_write(const char *b, size_t n) { fwrite(b, 1, n, stderr); }
 void hao_commpage_init(void);
 bool hao_commpage_fault(uint64_t addr);

@@ -2,7 +2,7 @@
 # Swift's __VaListBuilder for arm64 guest code (tests/guest/valist.swift): withVaList into vsnprintf, a
 # list whose storage grows, String(format:) with mixed arguments, an empty list, 2,000 builders made and
 # released. The builder's init, append and deinit are inlined into the guest with the
-# arm64 layout; hao answers its metadata accessor, va_list() and deallocStorage (src/valist_builder.c).
+# arm64 layout; hao answers its metadata accessor, va_list() and deallocStorage (src/bridge/abi/valist_builder.c).
 # Built for arm64 (native reference) and arm64e (guest under the JIT, --interp and AOT); every run must
 # print what native prints.
 #   OUT=dir HAO=/abs/build/hao [T=60] tests/guest/valist.sh

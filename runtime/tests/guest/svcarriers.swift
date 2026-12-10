@@ -1,4 +1,4 @@
-// Extra inhabitants the Swift value walk certifies by ABI rule (src/swiftvalue/Recipe.c), seen through
+// Extra inhabitants the Swift value walk certifies by ABI rule (src/bridge/swift/swiftvalue/Recipe.c), seen through
 // native code (tests/guest/svcarriers.sh). Generic code the optimizer does not specialize copies tuples
 // through libswiftCore's native tuple witnesses; each tuple holds a `C??` whose outer nil guest code
 // writes as arm64's 1 (x86_64's is 2), so hao walks the whole tuple, beside one of:

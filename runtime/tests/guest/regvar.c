@@ -1,4 +1,4 @@
-/* tests/guest/regvar.sh: each register-variant entry point of src/regvar_gen.inc called with a
+/* tests/guest/regvar.sh: each register-variant entry point of src/gen/regvar_gen.inc called with a
  * Swift object in its register (regvar_arm64.s), against native arm64.
  *   regvar list        the case names
  *   regvar NAME|all    per case: the caller's mask (regvar_arm64.s), the object's retain count

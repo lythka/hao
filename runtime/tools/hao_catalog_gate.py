@@ -9,7 +9,7 @@ directory; subcaches are read next to it.
 
 1. Optional witnesses (fails closed). Every prespecialized Optional in the
    catalog must use libswiftCore's generic Optional value witnesses, the ones
-   every run-time Optional instantiation shares and src/swiftvalue.c
+   every run-time Optional instantiation shares and src/bridge/swift/swiftvalue.c
    recognizes for the outer-nil repair. They are read from the instantiation
    pattern of `$sSqMn` in the same cache. Slots 0-7 and 11-13 are compared
    (size, stride and flags are per type). Any other witness is listed with the

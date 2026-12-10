@@ -1,5 +1,5 @@
 #!/bin/sh
-# Swift metadata of arm64e-only shared-cache libraries (guest images, src/dsc.c) whose relative indirect references
+# Swift metadata of arm64e-only shared-cache libraries (guest images, src/loader/dsc.c) whose relative indirect references
 # go through slots of the cache's uniqued GOTs, outside every segment of the image, that no code of the image loads:
 # "\x02" symbolic references in mangled names, conformance ProtocolRefs/TypeRefs and resilient-witness requirements.
 # Native libswiftCore follows them (sharingd: ResolveAsSymbolicReference on AutoUnlockDaemon's field types).

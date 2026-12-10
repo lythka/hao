@@ -467,8 +467,8 @@ MONOREPO_FILES = {
     'include/hao/swmd_provider.h': SWIFT_DIR / 'hao/swmd_provider.h',
     'include/hao/swmd_region.h': SWIFT_DIR / 'hao/swmd_region.h',
     'src/swmd_provider.c': SWIFT_DIR / 'hao/swmd_provider.c',
-    'src/swmd_region.c': RUNTIME_DIR / 'src/swmd_region.c',
-    'src/swmd_graph_runtime.inc': RUNTIME_DIR / 'src/swmd_graph_runtime.inc',
+    'src/swmd_region.c': RUNTIME_DIR / 'src/bridge/swift/swmd_region.c',
+    'src/swmd_graph_runtime.inc': RUNTIME_DIR / 'src/bridge/swift/swmd_graph_runtime.inc',
 }
 
 

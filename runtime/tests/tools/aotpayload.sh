@@ -117,7 +117,7 @@ PY
 python3 -I - "$repo" "$P" <<'PY' && pass "A payload-manifest.json passes the contract payload check; a changed file and a dirty build are refused" || bad "A payload-manifest.json"
 import json, os, runpy, shutil, sys, tempfile
 repo, p = sys.argv[1:]
-check = runpy.run_path(os.path.join(repo, 'tools/hao-contract/hao_contract.py'))['check_payload']
+check = runpy.run_path(os.path.join(repo, '../tools/hao-contract/hao_contract.py'))['check_payload']
 m = json.load(open(os.path.join(p, 'payload-manifest.json')))
 b = json.load(open(os.path.join(p, 'build.json')))
 c = {'manifest': os.path.join(p, 'payload-manifest.json'), 'os_build': b['release']['build'], 'layout_version': 1}

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Guest code that a native signal handler calls while SIGSEGV and SIGBUS are
-# blocked by the handler's sa_mask (src/signals.c hao_probe_safe: the
+# blocked by the handler's sa_mask (src/loader/signals.c hao_probe_safe: the
 # fault-tolerant argument reads are off in a segment entered with them
 # blocked, on in the others; a fault there would be re-executed forever).
 # tests/guest/maskhandler.c runs natively (arm64) and under hao (JIT,

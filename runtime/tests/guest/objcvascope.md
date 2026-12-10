@@ -31,7 +31,7 @@ string appends must still match native.
 
 ## How hao handles it
 
-`src/objc.c` requires the declaring family and method kind from the SDK before
+`src/bridge/abi/objc.c` requires the declaring family and method kind from the SDK before
 using a named recipe, then compares the selected IMP with that family's
 implementation. Inherited methods keep the recipe. Native overrides keep
 ordinary dispatch, the sibling rule and machine-code variadic inference. There

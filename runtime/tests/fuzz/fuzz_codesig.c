@@ -1,5 +1,5 @@
 /*
- * Fuzz target: the embedded code-signature reader, src/libval.c
+ * Fuzz target: the embedded code-signature reader, src/loader/libval.c
  * hao_codesig_parse (superblob index, CodeDirectories, best hash rank,
  * sealed special-slot blobs), the one reader hao has. The signature comes
  * from the guest file, so it is untrusted. The input is the signature blob
@@ -7,7 +7,7 @@
  * (built in by the Makefile, fatal) any overflow, and a parsed signature
  * must point inside the buffer.
  */
-#include "../../src/libval.c"
+#include "../../src/loader/libval.c"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {

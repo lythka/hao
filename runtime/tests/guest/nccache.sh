@@ -1,5 +1,5 @@
 #!/bin/sh
-# The native-target cache (src/runtime.c run_loop) against native arm64: a
+# The native-target cache (src/loader/runtime.c run_loop) against native arm64: a
 # native IMP called bare by five threads while untyped (nil receivers), then
 # typed by method_getImplementation; every thread's later calls must get the
 # BOOL result the x86_64 IMP leaves with junk above al extended. Also snprintf

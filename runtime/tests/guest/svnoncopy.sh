@@ -67,7 +67,7 @@ clang -arch x86_64 -o "$OUT/image_uuid" "$OUT/image_uuid.c" && codesign -s - -f 
 stream_row=other-image
 libs="/usr/lib/swift/libswiftCore.dylib /usr/lib/swift/libswiftSynchronization.dylib /usr/lib/swift/libswift_Concurrency.dylib"
 timeout -s KILL "$T" "$OUT/image_uuid" $libs >"$OUT/host.uuids" || exit 2
-awk -F'"' '/^    \{"\/usr\/lib\/swift\/[A-Za-z_]*\.dylib", "[0-9A-F]*"\},$/ { print $2, $4 }' "$repo/src/swiftwalk_gen.inc" |
+awk -F'"' '/^    \{"\/usr\/lib\/swift\/[A-Za-z_]*\.dylib", "[0-9A-F]*"\},$/ { print $2, $4 }' "$repo/src/gen/swiftwalk_gen.inc" |
     sort >"$OUT/table.uuids"
 [ "$(sort "$OUT/host.uuids" | join - "$OUT/table.uuids" | awk '$2 == $3' | wc -l | tr -d ' ')" = 3 ] && stream_row=same
 echo "stream generated row expected: $stream_row"

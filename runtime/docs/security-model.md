@@ -171,7 +171,7 @@ mappings. The Info.plist, resource-directory and application slots name files
 outside the Mach-O; exec does not check them, and neither does hao.
 
 A slice has one signature and hao has one reader for it
-(`hao_codesig_parse` in `src/libval.c`). A slice with a second
+(`hao_codesig_parse` in `src/loader/libval.c`). A slice with a second
 `LC_CODE_SIGNATURE` is not loaded, and a signature with two CodeDirectories
 of one hash type is invalid. Integrity, the checks of this section, the
 signer and the library-validation policy are all decided on the one
@@ -460,7 +460,7 @@ checked in place (version 2, inside the cache, writable), the region must lie
 in memory with no write permission, pass its own header, bounds and hash
 checks, and list only native images present in that cache with those UUIDs.
 Each entry is bound to one app build (UUID, cdhash) and goes through graph
-validation and admission (`src/swmd_graph.c`, `src/swmd_admit.c`).
+validation and admission (`src/bridge/swift/swmd_graph.c`, `src/bridge/swift/swmd_admit.c`).
 The guest records themselves come from `<cache UUID>.region`, mapped
 read-only, whose header must name the loaded cache. The file is looked for in
 `/Library/Apple/usr/lib/hao/aot` (a live update), `/private/var/db/hao`, then
@@ -592,7 +592,7 @@ program into a directory a run of it does not read.
 
 Which programs the list names can come from recorded use: `hao_aot_use=1`
 makes every process log the guest images it ran and whether a cache served
-them (`src/aot_use.c`), and `tools/hao-aot-use` makes a list of them. The
+them (`src/aot/aot_use.c`), and `tools/hao-aot-use` makes a list of them. The
 records choose what is cached, never what a cache stands for: each cache is
 still made by `hao --aot` from the image's own file and loaded under the
 rules above.
@@ -667,7 +667,7 @@ hao's: `p_comm`, `proc_pidpath`, the `KERN_PROCARGS2` exec path, the code
 signature and entitlements, the audit token, dyld's main image and the unified
 log's process image. What is the guest's: the path native code asks for,
 `proc_name`, and the main executable's sections, served from the guest file by
-`libhao_identity` (`src/process_identity.c`).
+`libhao_identity` (`src/loader/process_identity.c`).
 
 Programs that need their own identity, entitlements or set-ID bits are
 embedded with `tools/hao-embed`. Script interpreters must be embedded too: the
@@ -740,7 +740,7 @@ an extended ACL (or one that cannot be read). A row whose reference is
 itself listed is dropped, so a reference is never followed further.
 
 The image's x86_64 Security.framework calls `hao_codeid_decide`
-(`src/code_identity.c`, `build/libhao_codeid.a`, no libhao) after its own
+(`src/loader/code_identity.c`, `build/libhao_codeid.a`, no libhao) after its own
 validity checks. The decision changes nothing but a requirement failure
 (`errSecCSReqFailed`) of a listed code. For running code, the code must first
 pass the check with no requirement, so the running code is its file and its
@@ -762,7 +762,7 @@ What this trusts, and what stops an attacker:
 - **Rewriting a listed file.** The System volume is sealed, and the kernel
   checks the running stub's pages against its CodeDirectory.
 - **`HAO_*` switches.** A process whose own cdhash is listed runs in the
-  guarded tier (`src/trust.c`). A user's `HAO_TRUST_LIST`, `HAO_FLAGS` or
+  guarded tier (`src/loader/trust.c`). A user's `HAO_TRUST_LIST`, `HAO_FLAGS` or
   `HAO_IF_DIR` therefore cannot load foreign code into a process that then
   passes as Apple's.
 - **`DYLD_*` variables.** Where AMFI's dyld policy is in force, dyld ignores
@@ -807,7 +807,7 @@ owner, group and mode, and renames it over the file after checking the name
 still holds the file it read. `--revert` puts originals back; a file that
 changed since (an update) loses its row and is prepared again.
 
-hao (`src/idlist.c`, also built into the image's Security.framework as
+hao (`src/loader/idlist.c`, also built into the image's Security.framework as
 `libhao_codeid.a`) reads the list under the same ownership rules as
 `/usr/lib/hao`. Its rows count only for paths in an `/Applications/Xcode*.app`
 or under `/Library/Developer/`, without `.`, `..` or empty components, and they

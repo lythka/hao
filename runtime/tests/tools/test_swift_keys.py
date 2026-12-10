@@ -1,7 +1,7 @@
 """tools/hao_swift_keys.py on synthetic logs: hao-swift-key and hao-swift-audit records among other lines, the
 walk table's keys from a generated-table excerpt, a catalog name list, and the TSV and specs outputs.
     python3.14 -I -B tests/tools/test_swift_keys.py
-The records' producer is src/swiftvalue/Facts.c (key_met) and src/swiftvalue.c (audit_record)."""
+The records' producer is src/bridge/swift/swiftvalue/Facts.c (key_met) and src/bridge/swift/swiftvalue.c (audit_record)."""
 import json
 import os
 from pathlib import Path

@@ -1,6 +1,6 @@
 /*
  * Unit test of the AOT trust policy and the cache format checks
- * (src/aot_policy.c, linked from libhaocore.a):
+ * (src/aot/aot_policy.c, linked from libhaocore.a):
  *   policy TMPDIR
  * TMPDIR must be a directory this user owns, with trusted ancestors (the
  * scratch directory). Prints one PASS/FAIL line per check; exit 1 on any FAIL.

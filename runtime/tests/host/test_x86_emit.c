@@ -6,7 +6,7 @@
  * tools/check_x86.sh assembles both, diffs the disassembly and compares the
  * lengths with the assembler's. Every encoder in include/hao/x86.h is driven
  * here, including the RIP-relative/absolute forms and the exact SSE
- * (prefix, opcode, REX.W) tuples src/jit.c emits.
+ * (prefix, opcode, REX.W) tuples src/translate/jit.c emits.
  */
 #include "hao/x86.h"
 #include <stdio.h>

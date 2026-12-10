@@ -1,6 +1,6 @@
 // Swift generic containers over guest types: the native Swift runtime and
 // standard library call the guest's value witnesses, protocol witnesses,
-// metadata destroy functions and closure destructors (src/fnslots.c).
+// metadata destroy functions and closure destructors (src/bridge/abi/fnslots.c).
 // Build and run with tests/guest/callbacks.sh.
 final class Tracker {
     static var live = 0

@@ -29,7 +29,7 @@ LINKER = HERE.parents[2] / 'patches' / 'golden-gate-userspace' / 'src'     # cod
 sys.path.insert(0, str(LINKER))
 import codeid_carrier as carrier
 
-RUNTIME_SOURCES = ['Makefile', 'src/code_identity.c', 'src/idlist.c', 'include/hao/codeid.h', 'include/hao/idlist.h']
+RUNTIME_SOURCES = ['Makefile', 'src/loader/code_identity.c', 'src/loader/idlist.c', 'include/hao/codeid.h', 'include/hao/idlist.h']
 
 
 def git(checkout, *args):

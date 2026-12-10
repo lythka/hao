@@ -2,7 +2,7 @@
 # The switches that add code or trust to an open-tier process (HAO_CACHE,
 # HAO_GUEST_ROOT, HAO_IF_DIR, HAO_ASYNC_CONTRACT_LIBRARY, HAO_TRUST_LIST) and
 # HAO_NO_LIBVAL are ignored for a program whose signature requires library
-# validation (src/guest_sig.c hao_guest_switches_for, src/libval.c): natively
+# validation (src/loader/guest_sig.c hao_guest_switches_for, src/loader/libval.c): natively
 # its environment cannot load code into it. HAO_IF_DIR names a directory with a
 # thunk library whose native half's initializer leaves a marker file
 # (tests/guest/lvswitchesmark.c): an ad hoc program (the control) loads it, a

@@ -1,7 +1,7 @@
 /*
  * GSS-API layout crossing: the gss_OID_desc / gss_OID_set / channel-bindings
  * structures are laid out differently on x86_64 (pack(2)) and arm64, so OIDs
- * and OID sets must be converted at the boundary (src/gss.c). This program
+ * and OID sets must be converted at the boundary (src/bridge/abi/gss.c). This program
  * exercises every direction and prints a stable transcript:
  *   - a native OID set reaching the guest (gss_indicate_mechs) and read back;
  *   - a static guest OID passed to native code (gss_test_oid_set_member,

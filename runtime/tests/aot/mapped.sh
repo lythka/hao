@@ -27,7 +27,7 @@ timeout -s KILL 30 "$B/hao" --aot --check --cache "$cache/only" "$guest" >"$cach
 test "$rc" = 4
 grep -F "mapped trial requires executable admission" "$cache/only.log"
 clang -arch x86_64 -O1 -g -fsanitize=address,undefined -I"$repo/include" "$repo/tests/aot/mapped_policy.c" \
-    "$repo/src/aot_mapped.c" "$repo/src/aot_policy.c" "$repo/src/cpufeat.c" -L"$B" -lhao \
+    "$repo/src/aot/aot_mapped.c" "$repo/src/aot/aot_policy.c" "$repo/src/translate/cpufeat.c" -L"$B" -lhao \
     -Wl,-rpath,"$B" -o "$cache/policy"
 codesign -s - -f "$cache/policy"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 timeout -s KILL 30 "$cache/policy" "${pin%.sha256}" "$cache"/*.aot

@@ -1,5 +1,5 @@
 /* tests/guest/addrkeys.sh's guest: native functions called under names other than the ones
- * their types and traps are recorded under (src/bridge.c: plans keyed by code identity, names
+ * their types and traps are recorded under (src/bridge/abi/bridge.c: plans keyed by code identity, names
  * are labels). One case per process (argv[1]):
  *   same     akx_same, an alias at akx_flag's address (the unit types akx_flag)
  *   rev      akx_rev, whose alias akx_revb is the one the unit types

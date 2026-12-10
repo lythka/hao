@@ -57,7 +57,7 @@ repo=$(cd "$here/../.." && pwd)
 LIB=$(cd "${LIB:-${B:-$repo/build}}" && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-swiftlayout)}
 mkdir -p "$OUT"
-clang -arch x86_64 -O2 -I"$repo/include" -I"$repo/src" -o "$OUT/swift-table-rows" "$here/swift_table_rows.c"
+clang -arch x86_64 -O2 -I"$repo/include" -I"$repo/src" -I"$repo/src/bridge/swift" -I"$repo/src/gen" -o "$OUT/swift-table-rows" "$here/swift_table_rows.c"
 codesign -s - -f "$OUT/swift-table-rows" 2>/dev/null
 timeout -s KILL 60 "$OUT/swift-table-rows" "$LIB/libhao.dylib"
 for a in arm64 x86_64; do
@@ -71,11 +71,11 @@ fail=0
 a5="a5a5a5a5a5a5a5a5"; z="0000000000000000"
 # The tables' lookups are binary searches: rows strictly ascending by UUID, then offset.
 # The walk's facts table is looked up by binary search on its keys (strcmp order).
-grep -o '^    {"[^"]*", SWIFTWALK_' "$repo/src/swiftwalk_gen.inc" | sed 's/^    {"//; s/", SWIFTWALK_$//' >"$OUT/swiftwalk.keys"
+grep -o '^    {"[^"]*", SWIFTWALK_' "$repo/src/gen/swiftwalk_gen.inc" | sed 's/^    {"//; s/", SWIFTWALK_$//' >"$OUT/swiftwalk.keys"
 LC_ALL=C sort -c "$OUT/swiftwalk.keys" 2>/dev/null || { echo "FAIL swiftwalk_gen.inc: keys out of order"; fail=1; }
 for t in mpenum archdiff; do
     awk -F'[{", ]+' '/^    \{"/ { h = sprintf("%16s", substr($3, 3)); gsub(/ /, "0", h); o = $2 " " h; if (o <= last) { print "FAIL " FILENAME ": row out of order: " $0; bad = 1 } last = o }
-                     END { exit bad }' "$repo/src/${t}_gen.inc" || fail=1
+                     END { exit bad }' "$repo/src/gen/${t}_gen.inc" || fail=1
 done
 
 # Measurements: keys (kind, label, index) whose lines may differ between the architectures.

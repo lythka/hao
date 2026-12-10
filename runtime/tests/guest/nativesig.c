@@ -1,6 +1,6 @@
 /* SIGSEGV/SIGBUS handlers that native code installs with the native API
  * (tests/guest/nativesighelper.c), in a guest whose own code native code
- * calls through the NX-fault path (src/signals.c, src/process_identity.c).
+ * calls through the NX-fault path (src/loader/signals.c, src/loader/process_identity.c).
  * Modes:
  *   crc       LLVM's CrashRecoveryContext (libBNNS): a context stays active
  *             on a native thread B while this thread calls guest code from

@@ -6,7 +6,7 @@
  * SYSTEM/usr/lib/hao/aot (HAO_AOT_SYS_RO_DIR, what PID 1 and every daemon
  * search first). For SYSTEM (the image's "/"), each directory down to the
  * cache directory and each file, the real lstat and ACL go through the
- * loader's own rules (src/aot_policy.c: hao_aot_stat_ok, hao_aot_acl_allows,
+ * loader's own rules (src/aot/aot_policy.c: hao_aot_stat_ok, hao_aot_acl_allows,
  * as hao_aot_dir_ok and hao_aot_open_trusted apply them) for the system
  * kind, twice: with the owner the installer gives every path when it runs
  * as root in the image builder (uid 0: os.chown(..., 0, 0)), which must

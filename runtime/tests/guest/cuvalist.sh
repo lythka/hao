@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build tests/guest/cuvalist.m for arm64e (guest) and arm64 (reference): guest calls of CoreUtils
-# functions that take a va_list (src/interpose.c vlists). Run arm64 natively and arm64e under hao
+# functions that take a va_list (src/bridge/abi/interpose.c vlists). Run arm64 natively and arm64e under hao
 # with the JIT, with --interp and from an AOT cache; stdout must match native. Exit status 0 only if every run matches.
 #   OUT=dir HAO=build/hao [T=60] tests/guest/cuvalist.sh
 set -u

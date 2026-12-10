@@ -1,4 +1,4 @@
-/* Native arm64e check of src/libm.c's long double table: each argument is
+/* Native arm64e check of src/bridge/abi/libm.c's long double table: each argument is
  * "name:twin" (C names), and the host's arm64e libsystem_m must export name
  * as the same code as twin. Prints one line per pair that is not; exit 1 if
  * any. Run by tests/guest/bridgefix.sh. */

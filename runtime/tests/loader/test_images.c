@@ -1,5 +1,5 @@
 /*
- * hao_images under concurrent loads (src/macho.c). hao_image_for_code,
+ * hao_images under concurrent loads (src/loader/macho.c). hao_image_for_code,
  * hao_image_for_addr and hao_is_guest_function run lock-free on every
  * thread (translation, native calls, NX faults, signal delivery) while the
  * loader, on another thread, adds images, and takes failed loads off the

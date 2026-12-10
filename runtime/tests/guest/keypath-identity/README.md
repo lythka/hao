@@ -31,5 +31,5 @@ verified AOT and with fixup thunks disabled.
 `__const` as address-taking uses, so the slot policy keeps the function's guest
 address in its absolute slots too. Stored-property and vtable integer IDs,
 indirect IDs and callable ID resolvers are excluded. The header masks are the
-ones `src/swiftmeta.c` already uses. The scan is limited to compiler-emitted
+ones `src/bridge/swift/swiftmeta.c` already uses. The scan is limited to compiler-emitted
 constant data; key path patterns built at run time are not covered.

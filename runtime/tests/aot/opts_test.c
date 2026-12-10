@@ -1,5 +1,5 @@
 /*
- * Unit test of hao_opts_parse (src/opts.c, linked from libhaocore.a): the
+ * Unit test of hao_opts_parse (src/aot/opts.c, linked from libhaocore.a): the
  * switch snapshot's precedence, boot-argument matching and environment tiers.
  */
 #include "hao/opts.h"

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Write src/swiftvalue_report.inc, the Swift value types whose uncertified values hao reports and passes as
-found instead of refusing (src/swiftvalue.c report_listed), from the hao-swift-audit records of a boot.
+"""Write src/bridge/swift/swiftvalue_report.inc, the Swift value types whose uncertified values hao reports and passes as
+found instead of refusing (src/bridge/swift/swiftvalue.c report_listed), from the hao-swift-audit records of a boot.
 
-    python3 tools/hao_sv_reportlist.py [--merge] [-o src/swiftvalue_report.inc] LOG...
+    python3 tools/hao_sv_reportlist.py [--merge] [-o src/bridge/swift/swiftvalue_report.inc] LOG...
 
 LOG: files holding hao's diagnostics (console.log under /private/var/log/hao and its user directories); every
 line with a "hao-swift-audit {...}" record counts. Run the boot that collects them with the boot argument
 hao_swift_value_report=1, so that no unlisted type stops a process before it is recorded. Only records of an
 uncertified reason (no row or rule proves the value either way) are taken; a known-wrong value is refused
 whether listed or not. --merge keeps the entries the output file already lists. KEY lines name a type by the
-walk's table key (src/swiftvalue/Facts.h walk_fact_key, from the records); NOMINAL lines a generic nominal type
+walk's table key (src/bridge/swift/swiftvalue/Facts.h walk_fact_key, from the records); NOMINAL lines a generic nominal type
 outside the standard library by the runtime's name with its generic arguments removed (from the "Swift value
 survey:" lines, which name the type the walk declined), admitting each of its instantiations. Each kind is
 sorted bytewise for the runtime's binary search.
@@ -20,7 +20,7 @@ import os
 import re
 import sys
 
-# src/swiftvalue.c uncertified(): the reasons that mean "not certified", not "known wrong".
+# src/bridge/swift/swiftvalue.c uncertified(): the reasons that mean "not certified", not "known wrong".
 EXACT = {
     "type graph past the walk's bounds",
     "guest-defined fields past the walk's bound",
@@ -30,7 +30,7 @@ EXACT = {
 }
 KEY = re.compile(r'^[\x21-\x7e]{1,2047}$')
 HEAD = """/* Swift value types hao reports and passes as found when no row or rule
- * certifies a value holding them (src/swiftvalue.c report_listed): the types
+ * certifies a value holding them (src/bridge/swift/swiftvalue.c report_listed): the types
  * a boot logged as uncertified, until rows certify them. Any other
  * uncertified type is refused. Written by tools/hao_sv_reportlist.py from
  * a boot's diagnostics; edit by rerunning it, not by hand. Each kind sorted

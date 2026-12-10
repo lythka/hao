@@ -16,13 +16,13 @@ for mode in fixed reinit; do
         python3 - "$OUT/bridge-reinit.c" <<'PY'
 from pathlib import Path
 import sys
-s = Path('src/bridge.c').read_text()
+s = Path('src/bridge/abi/bridge.c').read_text()
 a = 'if (!lbl_names_ready) { labels_init(); __atomic_store_n(&lbl_names_ready, true, __ATOMIC_RELEASE); }'
 assert s.count(a) == 1
 Path(sys.argv[1]).write_text(s.replace(a, 'if (!lbl_ready) labels_init();'))
 PY
         clang -arch x86_64 -mmacosx-version-min=27.0 -march=x86-64-v2 -std=gnu11 -O2 \
-            -Iinclude -Isrc -DHAO_TEST_SWITCHES -c "$OUT/bridge-reinit.c" -o "$OUT/build/bridge.o"
+            -Iinclude -Isrc -Isrc/gen -Isrc/bridge/abi -Isrc/loader -DHAO_TEST_SWITCHES -c "$OUT/bridge-reinit.c" -o "$OUT/build/bridge/abi/bridge.o"
         make -s B="$OUT/build" TEST_SWITCHES=1 "$OUT/build/libhao.dylib"
     fi
     python3 - "$OUT" "$mode" "$N" <<'PY'

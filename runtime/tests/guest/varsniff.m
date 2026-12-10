@@ -1,4 +1,4 @@
-// Variadic native functions that no interposer table names (src/varsniff.c):
+// Variadic native functions that no interposer table names (src/bridge/abi/varsniff.c):
 // a native helper's private-style variadics (integer lists, C and CFString
 // formats with doubles past the eight XMMs, a fixed FP argument, five fixed
 // GPRs, guest function pointers among the variadic arguments), the 27.0

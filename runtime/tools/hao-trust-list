@@ -3,9 +3,9 @@
        hao-trust-list [--cryptex NAME=DIR]... --stubs EMBED_DIR TRUSTED ROOT > stub-identities
        hao-trust-list --cdhash FILE...
 
-The cdhash list that lets hao (src/guest_sig.c) recognise a release's
+The cdhash list that lets hao (src/loader/guest_sig.c) recognise a release's
 Apple-signed arm64-only code without a daemon: the programs it runs, and the
-guest libraries they load (library validation, src/libval.c: an x86_64 kernel
+guest libraries they load (library validation, src/loader/libval.c: an x86_64 kernel
 cannot hold their 16 KiB-page signatures, so hao decides). One line per file:
 
     <40 hex: cdhash of the arm64 slice's best CodeDirectory>  <path under ROOT>

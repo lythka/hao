@@ -55,13 +55,13 @@ own dependencies that load natively, in the program's load-command order
 dyld has initialised when libSystem starts (libsecinit sets up the app
 sandbox then, and grants launchservicesd only if CoreFoundation is among
 them) are the native program's. A dependency loads natively when, as
-src/runtime.c binds it, it is an install name of the target's x86_64 shared
+src/loader/runtime.c binds it, it is an install name of the target's x86_64 shared
 cache (--x86-cache DIR: the directory of its dyld_shared_cache_x86_64;
 default with --stubs the one under --root, else this host's) or a file under
 ROOT with an x86_64 slice; an @rpath one resolves through the program's LC_RPATHs (which
 every stub carries). Not linked: arm64-only libraries (guest images), missing ones,
 lazy loads, and a fat file the program calls with C++ names (the runtime may
-run it as guest code, src/runtime.c guest_cxx_library). Nor is a file outside
+run it as guest code, src/loader/runtime.c guest_cxx_library). Nor is a file outside
 protected storage (the sealed system volume less its firmlinks, the
 cryptexes; PROTECTED_TREES), or one that dyld would look for first at such a
 path or that loads such a file: every stub has disable-library-validation,
@@ -110,7 +110,7 @@ such as __SLSERVER and __RESTRICT).
 
 The stub's signature does not cover the arm slice, so every stub names the
 slice it was made for: __TEXT,__hao_slice holds the hash type and cdhash of
-the arm slice's CodeDirectory (slice_record; src/libval.c hao_libval_bound
+the arm slice's CodeDirectory (slice_record; src/loader/libval.c hao_libval_bound
 refuses to load any other slice under that stub). The arm slice's signature
 must therefore be valid as hao checks it (tools/hao_codesig.py check:
 structure and page hashes); a program whose arm slice is unsigned or does not
@@ -188,7 +188,7 @@ CPU_SUBTYPE_ARM64E = 2
 #    FURunningInWindowServer), __CGSERVER (AppleGVA, OpenCL), __CGPreLoginApp
 #    (SkyLight, AppKit), __RESTRICT (dyld: a restricted process).
 # The copies hold no pointers: toolchain segments (__DATA*, __AUTH*) and
-# executable segments are never carried. src/process_identity.c applies the
+# executable segments are never carried. src/loader/process_identity.c applies the
 # same rule when the HaoExec route has no stub (keep the two in step).
 CARRY = ("__info_plist", "__config", "__launchd", "__launchctl", "__xpcproxy", "__launchd_plist")
 TOOLCHAIN_SEGMENTS = ("__PAGEZERO", "__TEXT", "__DATA", "__DATA_CONST", "__DATA_DIRTY", "__AUTH", "__AUTH_CONST",
@@ -198,7 +198,7 @@ S_ZEROFILL_TYPES = (0x1, 0xC, 0x12)
 
 
 def arm_slice(data):
-    """The arm64 slice hao runs (src/macho.c choose_slice): plain arm64e
+    """The arm64 slice hao runs (src/loader/macho.c choose_slice): plain arm64e
     (subtype 2 with any ABI-version bits) > other arm64e.* > arm64; the first
     of equal rank. None if there is no arm64 slice."""
     best, rank = None, 0
@@ -654,7 +654,7 @@ def fold(p):
 
 
 class X86Libraries:
-    """The libraries a stub can load natively at launch, as src/runtime.c binds a
+    """The libraries a stub can load natively at launch, as src/loader/runtime.c binds a
     dependency (try_candidate: native dlopen first, then a guest image): an
     install name or path of the system's x86_64 shared cache, or a file under
     ROOT with an x86_64 slice. Everything else (arm64-only files, the arm64e
@@ -935,7 +935,7 @@ def native_deps(path, data, x86, stub_deps=()):
     when it resolves natively (X86Libraries.resolve). Not linked: libraries the
     stub links itself (STUB_DEPS), lazy loads (not loaded at launch natively
     either), libraries that load as guest images or are missing, a file
-    with an arm64 slice the program imports C++ names from (src/runtime.c
+    with an arm64 slice the program imports C++ names from (src/loader/runtime.c
     guest_cxx_library may run it as guest code, but not once it is loaded),
     and a file outside protected storage (X86Libraries.unprotected): dyld
     would load it, and run its initializers, before hao sets CS_REQUIRE_LV,
@@ -990,7 +990,7 @@ def macho_rpaths_mo(mo):
 
 
 def cxx_ordinals(path, mo):
-    """Library ordinals the program imports a C++ (__Z) name from (src/macho.c dep_cxx)."""
+    """Library ordinals the program imports a C++ (__Z) name from (src/loader/macho.c dep_cxx)."""
     import hao_macho
     try:
         imports = hao_macho.Image(lambda o, n: mo[o:o + n], 0, path).imports()
@@ -1353,7 +1353,7 @@ def signed_stub(src, stub, work, host_test, data=None, x86=None, drop_ok=frozens
     # is the program's (tools/stub_identity_gate.py CS_COPIED_FLAGS).
     opts = (["runtime"] if hardened(data) else []) + cs_copied_flags(arm)
     # A sandbox the kernel applies at exec (a profile entitlement) may deny the process changing its own
-    # code-signing status, so src/libval.c could not set CS_REQUIRE_LV after libhao loads: such a stub of a
+    # code-signing status, so src/loader/libval.c could not set CS_REQUIRE_LV after libhao loads: such a stub of a
     # program that requires library validation asks for it in its signature, and the kernel sets it at exec.
     # The entitlement is Apple's private one, honoured for an ad hoc stub only where AMFI admits libhao.
     if exec_sandboxed(ents) and data is not None and \

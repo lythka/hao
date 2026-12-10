@@ -2,7 +2,7 @@
 # NSTextAlignment through native classes the SDK headers do not list (tests/guest/labelalign.m): MapKit's
 # _MKUILabel and MKMultiPartLabel (textAlignment, read back through NSControl and the label's text view)
 # and PDFKit's PDFAnnotation (alignment, read back as the annotation's /Q). Center and Right are 1 and 2
-# on arm64, 2 and 1 on x86_64; hao converts these by class and selector (src/objc.c, enum_methods).
+# on arm64, 2 and 1 on x86_64; hao converts these by class and selector (src/bridge/abi/objc.c, enum_methods).
 # Built for arm64 (native reference) and arm64e (guest under the JIT, --interp and AOT); every run must
 # print what native prints.
 #   OUT=dir HAO=/abs/build/hao [T=60] tests/guest/labelalign.sh

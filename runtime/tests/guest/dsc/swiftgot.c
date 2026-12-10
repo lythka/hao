@@ -3,7 +3,7 @@
  * indirect references go through 8-byte slots of the cache's uniqued GOTs,
  * outside every segment of the image (no code of the image loads them).
  * Native libswiftCore follows those references; under hao the library is a
- * guest image (src/dsc.c), so the slots must hold native targets.
+ * guest image (src/loader/dsc.c), so the slots must hold native targets.
  *
  * Everything is derived at run time from the image's own load commands and
  * sections, found from one exported symbol (ANCHOR, a type descriptor):

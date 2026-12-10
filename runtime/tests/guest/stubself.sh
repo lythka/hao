@@ -1,9 +1,9 @@
 #!/bin/bash
-# An embedded program's stub and its own file (src/main.c hao_self_main): the ARM
+# An embedded program's stub and its own file (src/loader/main.c hao_self_main): the ARM
 # slice is loaded only from the file the kernel is running, the re-exec that sets
 # the ObjC tagged-pointer switch never runs another file, and a process whose
 # credentials changed at exec does not re-exec at all. And the ARM slice of that
-# file is the one the stub was made for (src/libval.c hao_libval_bound): a copy of
+# file is the one the stub was made for (src/loader/libval.c hao_libval_bound): a copy of
 # the file with another slice in it does not run under the stub's identity, and a
 # stub that names no slice runs none.
 #   OUT=dir [B=build] [T=60] tests/guest/stubself.sh

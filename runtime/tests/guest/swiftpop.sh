@@ -1,6 +1,6 @@
 #!/bin/sh
 # The swifttailcc callee pop of guest Swift partials that the native executor resumes from a main-queue job
-# (src/runtime.c callee_pop, src/swiftcc.c arg_slots).
+# (src/loader/runtime.c callee_pop, src/bridge/swift/swiftcc.c arg_slots).
 # Builds tests/guest/swiftpop.swift with -Osize for arm64e (guest) and arm64 (reference), then:
 #   - arm64 natively, arm64e under hao with the JIT, --interp and an AOT cache, and with HAO_SWIFT_POP=signature
 #     (the scan alone) and =frame (the caller frame alone): each run must print what native arm64 prints and exit 0;

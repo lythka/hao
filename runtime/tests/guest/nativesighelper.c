@@ -323,7 +323,7 @@ int nsh_raise(int sig) { return raise(sig); }
  * token or ucontext pointer hangs the thread or is ignored), so the state is
  * built here and the trap is jumped to. Natively (arm64) the brk raises
  * SIGTRAP; under hao the ud2 raises SIGILL, which hao's diagnostics handler
- * takes (src/runtime.c hao_on_abort).
+ * takes (src/loader/runtime.c hao_on_abort).
  *   how 0  a native SIGUSR1 handler's frame, its own token, EINVAL
  *   how 1  an unreadable ucontext (PROT_NONE), a wrong token, EFAULT
  *   how 2  a native SIGSEGV handler's frame: under hao that is on_fault's

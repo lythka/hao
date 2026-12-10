@@ -1,6 +1,6 @@
 // Integer enums with different arm64 and x86_64 values (NSTextAlignment: Center and Right are 1 and 2 on arm64, 2
 // and 1 on x86_64; NSImageResizingMode: Tile and Stretch are 0 and 1 on arm64, 1 and 0 on x86_64) through the
-// methods src/enumabi_gen.inc lists, the C functions it lists and guest overrides native code calls
+// methods src/gen/enumabi_gen.inc lists, the C functions it lists and guest overrides native code calls
 // (tests/guest/enumabi.sh). Each value is set through one method and read back through another native path, so a
 // value passed unconverted, or converted twice, shows.
 #import <AppKit/AppKit.h>

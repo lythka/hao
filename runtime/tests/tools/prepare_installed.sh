@@ -3,7 +3,7 @@
 # /bin/sleep (their arm64e slices) as installed developer tools:
 #  - --only prepares exactly the named programs: each file becomes the embedded program in place (same mode),
 #    runs with the original's output, and its row in installed-identities answers `anchor apple` through
-#    src/code_identity.c as the stub-identities rows do (tests/tools/codeid.sh's codeid_test);
+#    src/loader/code_identity.c as the stub-identities rows do (tests/tools/codeid.sh's codeid_test);
 #  - refused: an ad hoc signed program (not Apple's), a hard-linked file, a path outside the developer roots;
 #  - without --only or --all, a program without entitlements a routed program loses is left alone;
 #  - a program changed after preparation loses its row and is prepared again; --check, --revert --every puts the
@@ -21,7 +21,7 @@ rm -rf "$OUT"; mkdir -p "$OUT" && chmod 755 "$OUT" || exit 2
 OUT=$(cd "$OUT" && pwd -P)
 cd "$OUT" || exit 2
 clang -arch x86_64 -O1 -Wall -DHAO_TEST_SWITCHES -I"$repo/include" -framework Security -framework CoreFoundation \
-    -o codeid_test "$here/codeid_test.c" "$repo/src/code_identity.c" "$repo/src/idlist.c" && codesign -s - -f codeid_test 2>/dev/null || exit 2
+    -o codeid_test "$here/codeid_test.c" "$repo/src/loader/code_identity.c" "$repo/src/loader/idlist.c" && codesign -s - -f codeid_test 2>/dev/null || exit 2
 R=$OUT/root DEV=$R/Library/Developer/bin XC="$R/Applications/Xcode-t.app/Contents/MacOS"
 mkdir -p "$DEV" "$XC" "$R/usr/bin" L && chmod 755 L
 lipo /usr/bin/true -thin arm64e -output "$DEV/true" && lipo /bin/sleep -thin arm64e -output "$XC/sleep" &&

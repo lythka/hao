@@ -51,8 +51,8 @@ marked for shipping, and rejects extra objects.
 ## Payload manifest
 
 `tools/hao-image-payload` writes `OUT/payload-manifest.json`. It is the
-contract between hao-runtime and the image builder, checked by the hao-contract
-`payload` check (vendored in `tools/hao-contract/`). It records:
+contract between runtime and the image builder, checked by the monorepo
+`hao-contract` `payload` check (`../tools/hao-contract/`). It records:
 
 - `version`: `OSBUILD-COMMIT12`;
 - `commit`: the full commit;

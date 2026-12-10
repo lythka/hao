@@ -4,7 +4,7 @@
 #import <MapKit/MapKit.h>
 #include <stdio.h>
 
-// No header declares these two (src/aggspi_gen.inc).
+// No header declares these two (src/gen/aggspi_gen.inc).
 extern MKMapRect MKMapRectForCoordinateRegion(MKCoordinateRegion region);
 extern MKMapRect MKMapRectBoundingMapPointsWrappingMeridian(const MKMapPoint *points, NSInteger count);
 

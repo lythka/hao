@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Swift call map's callback direction (src/swiftcall.c hao_swiftcall_callback): native code calls guest
+# The Swift call map's callback direction (src/bridge/swift/swiftcall.c hao_swiftcall_callback): native code calls guest
 # witnesses of a native protocol's requirements, and a guest subclass's overrides of a native class's methods
 # through the vtable (tests/guest/swiftcallcb_lib.swift), whose direct values have a
 # nil whose encoding differs by architecture: a result (String?, String?)? in x0-x3 / rax rdx rcx r8 and an

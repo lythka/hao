@@ -1,5 +1,5 @@
 #!/bin/sh
-# Definitions files (src/defs.c, hao/defs.h): boundary definitions installed as a file, without a new libhao.
+# Definitions files (src/aot/defs.c, hao/defs.h): boundary definitions installed as a file, without a new libhao.
 # Under the test switch HAO_DEFS_DIR=DIR (a TEST_SWITCHES build) definitions files come from DIR/base and DIR/update, the
 # user's own directories, under the system directories' mode, ACL and symlink rules.
 #   objc-enum: with HAO_OBJC_ENUM_HIDE=_MKUILabel,NSTextField (the compiled rows of _MKUILabel and of the NSTextField
@@ -52,7 +52,7 @@ timeout -s KILL "$T" "$HAO" --aot --cache "$OUT/aot" "$OUT/labelalign.arm64e" >"
 timeout -s KILL "$T" "$OUT/labelalign.arm64" >"$OUT/native.out" 2>/dev/null || fail=1
 grep -q missing "$OUT/native.out" && { echo "a class is missing: the test no longer measures this"; fail=1; }
 cat >"$OUT/enum.txt" <<'E'
-# the compiled table's _MKUILabel rows (src/enumabi_gen.inc)
+# the compiled table's _MKUILabel rows (src/gen/enumabi_gen.inc)
 objc-enum _MKUILabel textAlignment 0 1
 objc-enum _MKUILabel setTextAlignment: 2 1	# a tab, a comment
 E

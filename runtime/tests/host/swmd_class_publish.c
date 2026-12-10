@@ -1,13 +1,13 @@
 /* Publisher for tests/host/swmd_class.c: loaded with DYLD_INSERT_LIBRARIES and
  * named by SWIFT_DEBUG_LIB_PRESPECIALIZED_PATH, it rebuilds the snapshot's class
  * instantiations in fresh writable memory (every pointer relocated), requires
- * src/swmd_class.c to accept each one, and publishes them in Swift's
+ * src/bridge/swift/swmd_class.c to accept each one, and publishes them in Swift's
  * prespecializations map: the first request for each type then returns the
  * prebuilt record as complete, through the same GenericCacheEntry path a
  * provider-served record takes. Each is registered with the Objective-C
  * runtime first (hao_swmd_class_register), as admission does before it sets a
  * value. SWMD_CLASS_EXPECT tells the test the addresses. */
-#include "../../src/swmd_class.h"
+#include "../../src/bridge/swift/swmd_class.h"
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach/mach.h>

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Library validation (src/libval.c), guest-image integrity, dyld's rule for
+# Library validation (src/loader/libval.c), guest-image integrity, dyld's rule for
 # a dependency that does not load, and DYLD_* injection (tools/hao-embed):
 # what a guest may load depends on its own code signature, as natively.
 #

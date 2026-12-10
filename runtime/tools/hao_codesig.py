@@ -2,7 +2,7 @@
 
 Pure Python, like hao_fat.py (the image builder has no developer tools). It
 reads the slice's LC_CODE_SIGNATURE SuperBlob: the CodeDirectory's flags,
-platform identifier and Team ID, and the entitlements. src/libval.c reads
+platform identifier and Team ID, and the entitlements. src/loader/libval.c reads
 the same signature at run time, and the two must agree: parse() here is
 hao_codesig_parse there, rule for rule (the one LC_CODE_SIGNATURE, the
 CodeDirectory of highest hash rank, the sealed blobs), check() is
@@ -63,7 +63,7 @@ def signature_range(mo):
     """(offset, size) from the LC_CODE_SIGNATURE of a thin 64-bit Mach-O,
     None without one; ValueError if the load commands are malformed
     (hao_fat.load_commands), the command is too short to hold the range, or
-    there is more than one (src/macho.c hao_macho_check_cmds refuses the
+    there is more than one (src/loader/macho.c hao_macho_check_cmds refuses the
     same: every reader must mean the same signature)."""
     sig = None
     for cmd, off, size in hao_fat.load_commands(mo, "Mach-O"):
@@ -77,7 +77,7 @@ def signature_range(mo):
 
 
 def _code_directory(b):
-    """The fields of the CodeDirectory blob B, checked as src/libval.c cd_valid
+    """The fields of the CodeDirectory blob B, checked as src/loader/libval.c cd_valid
     checks them (xnu cs_validate_codedirectory, plus no scatter vector and a
     4 KiB or 16 KiB page size); ValueError otherwise."""
     if len(b) < 44:
@@ -109,7 +109,7 @@ def _code_directory(b):
 
 
 def _xml_true(p, key):
-    """<key>KEY</key> followed by <true in the XML plist P (src/libval.c xml_true)."""
+    """<key>KEY</key> followed by <true in the XML plist P (src/loader/libval.c xml_true)."""
     pat = b"<key>" + key.encode() + b"</key>"
     i = p.find(pat)
     if i < 0:
@@ -121,7 +121,7 @@ def _xml_true(p, key):
 
 
 def _der_true(p, key):
-    """UTF8String KEY then BOOLEAN TRUE in the DER entitlements P (src/libval.c der_true)."""
+    """UTF8String KEY then BOOLEAN TRUE in the DER entitlements P (src/loader/libval.c der_true)."""
     k = key.encode()
     if len(k) > 127:
         return False
@@ -135,7 +135,7 @@ def _der_true(p, key):
 
 
 def parse(blob):
-    """The embedded signature BLOB (a SuperBlob) as src/libval.c
+    """The embedded signature BLOB (a SuperBlob) as src/loader/libval.c
     hao_codesig_parse reads it, which is how xnu validates one: every index
     entry in range, CodeDirectories valid and of distinct hash types, the
     one of highest hash rank used, at most one blob per sealed slot with the
@@ -204,14 +204,14 @@ def parse(blob):
     return out
 
 
-# Load commands whose linkedit data the loader may read (src/libval.c unsealed_use).
+# Load commands whose linkedit data the loader may read (src/loader/libval.c unsealed_use).
 _LINKEDIT_DATA = {0x1E, 0x26, 0x29, 0x2B, 0x2E, 0x80000033, 0x80000034, 0x36, 0x37, 0x38, 0x3A}
 LC_SEGMENT_64, LC_DYLD_INFO, LC_DYLD_INFO_ONLY, LC_SYMTAB, LC_DYSYMTAB = 0x19, 0x22, 0x80000022, 0x2, 0xB
 
 
 def unsealed_use(mo, limit):
     """What the loader would use from outside the hashed range [0, LIMIT) of
-    the thin Mach-O MO (src/libval.c unsealed_use), in the signature's own
+    the thin Mach-O MO (src/loader/libval.c unsealed_use), in the signature's own
     bytes, which its hashes do not all seal: the file range of a segment
     other than a read-only, non-executable __LINKEDIT, the file bytes of a
     section of any segment, or a range of linkedit data a load command
@@ -220,7 +220,7 @@ def unsealed_use(mo, limit):
     for cmd, off, size in hao_fat.load_commands(mo, "Mach-O"):
         ranges, what = [], "linkedit data"
         if cmd == LC_SEGMENT_64 and size >= 72:
-            name = mo[off + 8:off + 24]                 # all 16 bytes, as src/libval.c compares them
+            name = mo[off + 8:off + 24]                 # all 16 bytes, as src/loader/libval.c compares them
             vmaddr, _, fileoff, filesize = struct.unpack_from("<QQQQ", mo, off + 24)
             initprot, nsects = struct.unpack_from("<iI", mo, off + 60)
             if name != b"__LINKEDIT".ljust(16, b"\0") or initprot & 6:
@@ -331,7 +331,7 @@ def constraints(mo):
 
 def check(mo):
     """What hao decides about the signature of the thin 64-bit Mach-O MO
-    before it runs or maps it (src/libval.c hao_slice_verify): parse()'s
+    before it runs or maps it (src/loader/libval.c hao_slice_verify): parse()'s
     result with "verdict" "valid" when the structure holds, every page hash
     matches at the CodeDirectory's own page size, and nothing in the slice
     but the signature lies outside the hashed range; {"verdict": "invalid",
@@ -394,7 +394,7 @@ def info(mo):
 
 def library_validated(i):
     """True if the program, run natively, loads only platform or same-team libraries
-    (src/libval.c hao_codesig_library_validated)."""
+    (src/loader/libval.c hao_codesig_library_validated)."""
     if not i or not i["signed"] or i["dlv"]:
         return False
     return bool(i["platform"]) or bool(i["flags"] & (CS_RUNTIME | CS_REQUIRE_LV))

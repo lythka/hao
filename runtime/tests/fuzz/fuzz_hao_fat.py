@@ -111,7 +111,7 @@ def check_codesig(mo):
     i = hao_codesig.info(mo)   # documented: None for a non-Mach-O, malformed reads as unsigned; never raises
     assert i is None or set(i) == {"signed", "flags", "platform", "team", "entitlements", "dlv"}
     hao_codesig.library_validated(i), hao_codesig.dyld_env_blocked(i)
-    # the strict reader (src/libval.c's rules): a verdict, or ValueError for load commands hao would not load
+    # the strict reader (src/loader/libval.c's rules): a verdict, or ValueError for load commands hao would not load
     c = refuses(ValueError, hao_codesig.check, mo)
     assert c is None or c["verdict"] in ("unsigned", "invalid") or (c["verdict"] == "valid" and len(c["cdhash"]) == 20)
     assert c is None or i is None or c["verdict"] != "valid" or i["signed"], "check accepts a signature info calls unsigned"

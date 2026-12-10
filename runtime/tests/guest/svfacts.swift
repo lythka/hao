@@ -1,4 +1,4 @@
-// The Swift value walk's per-type facts (src/swiftvalue/Facts.h), from the fixture tests/guest/svfacts.facts
+// The Swift value walk's per-type facts (src/bridge/swift/swiftvalue/Facts.h), from the fixture tests/guest/svfacts.facts
 // (test switch HAO_SWIFT_WALK_FACTS), and the survey image's audit (tests/guest/svfacts.sh). Generic code
 // the optimizer does not specialize copies tuples through libswiftCore's native tuple witnesses; each holds
 // a `C??` whose outer nil guest code writes as arm64's 1 (x86_64's is 2) beside one other field.

@@ -188,7 +188,7 @@ class ReleaseTests(unittest.TestCase):
         # the packaging tools' copies of include/hao/cpufeat.h: feature names by bit and the baseline mask
         import re
         repo = Path(r.__file__).resolve().parent.parent
-        src = (repo / 'src/cpufeat.c').read_text()
+        src = (repo / 'src/translate/cpufeat.c').read_text()
         names = re.search(r'names\[\] = \{([^}]*)\}', src).group(1)
         self.assertEqual(tuple(re.findall(r'"([a-z0-9]+)"', names)), r.CPU_FEATURES)
         hdr = (repo / 'include/hao/cpufeat.h').read_text()

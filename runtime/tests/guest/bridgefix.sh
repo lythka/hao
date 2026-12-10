@@ -26,10 +26,10 @@ clang -arch arm64e -O1 -o "$OUT/ldtwins" "$here/ldtwins.c"
 codesign -s - -f "$OUT/ldtwins" 2>/dev/null
 set +e
 fail=0
-# src/libm.c binds each arm64 long double function to its double twin: the
+# src/bridge/abi/libm.c binds each arm64 long double function to its double twin: the
 # host's arm64e libsystem_m must export them as the same code (the strtold
 # family is separate code there and is left out of this check)
-pairs=$(sed -n '/^static const struct { const char \*name, \*twin; } ld_twins/,/^};/p' "$repo/src/libm.c" |
+pairs=$(sed -n '/^static const struct { const char \*name, \*twin; } ld_twins/,/^};/p' "$repo/src/bridge/abi/libm.c" |
     grep -v strto | grep -v wcsto | grep -oE '\{"_[A-Za-z0-9_]+", "[A-Za-z0-9_]+"\}' |
     sed -E 's/\{"_([^"]+)", "([^"]+)"\}/\1:\2/')
 timeout -s KILL "$T" "$OUT/ldtwins" $pairs || fail=1

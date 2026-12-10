@@ -81,7 +81,7 @@ func ns(_ t0: UInt64, _ t1: UInt64, _ n: Int) -> String { String(format: "%.1f",
         shape("keypath") { let k = K(a: 2, b: "x"); var acc = 0; for i in 0..<n { let p = (i & 1) == 0 ? \K.a : \K.b.count; acc += k[keyPath: p] }; return acc }
         // a native View modifier on a guest-built view (no rendering)
         shape("modifier") { var acc = 0; for i in 0..<n { let v = Text("v").padding(CGFloat(i & 3)); acc += MemoryLayout.size(ofValue: v) & 1 + 1 }; return acc }
-        // Swift closures guest code made, called by native code (src/jit.c closure_value): per element of a
+        // Swift closures guest code made, called by native code (src/translate/jit.c closure_value): per element of a
         // lazy map behind an existential, per key of a JSON decode with a custom key strategy
         shape("lazyclosure") { total(erased((0..<n).lazy.map { $0 & 7 })) }
         shape("jsonclosure") {

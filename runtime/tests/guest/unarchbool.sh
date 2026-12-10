@@ -3,7 +3,7 @@
 # 'c' and 'B', decoded as a value, an array, a struct, multiple values, a struct whose name contains a
 # 'B', and without a size. arm64 Foundation accepts an archived 'c' where "B" is asked for; x86_64's
 # throws NSArchiverArchiveInconsistency, so hao passes the guest's BOOL codes to NSUnarchiver as 'c'
-# (src/objc.c, enum_methods kind 3). Built for arm64 (native reference) and arm64e (guest under the
+# (src/bridge/abi/objc.c, enum_methods kind 3). Built for arm64 (native reference) and arm64e (guest under the
 # JIT, --interp and AOT); every run must print what native prints.
 #   OUT=dir HAO=/abs/build/hao [T=60] tests/guest/unarchbool.sh
 set -u

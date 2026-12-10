@@ -1,6 +1,6 @@
 /* Fill the rel32 window except for a hole missed by the old eight hints.
  * The large mapping is PROT_NONE and consumes address space, not 6 GB of RAM. */
-#include "../../src/near_map.h"
+#include "../../src/loader/near_map.h"
 #include <stdio.h>
 #include <stdlib.h>
 

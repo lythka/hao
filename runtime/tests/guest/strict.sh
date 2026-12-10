@@ -1,5 +1,5 @@
 #!/bin/sh
-# Strict canaries (test switch HAO_STRICT, a TEST_SWITCHES build only; src/runtime.c hao_strict_failure): each
+# Strict canaries (test switch HAO_STRICT, a TEST_SWITCHES build only; src/loader/runtime.c hao_strict_failure): each
 # report hao makes and then continues past also counts as a strict failure, a "hao-strict v1" line after the
 # report's own line and exit status 86 at exit().
 #   - "unknown" (tests/guest/strict.c) calls a native helper with no description: by default the run equals

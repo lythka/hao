@@ -1,4 +1,4 @@
-/* Guest-record region reader (src/swmd_region.c): a well-formed region is
+/* Guest-record region reader (src/bridge/swift/swmd_region.c): a well-formed region is
  * accepted and each app finds its own entry; every malformed field refuses.
  * With a path argument, also checks a region file another writer made (the
  * cache producer's guest_region.py) and prints its entry count. */

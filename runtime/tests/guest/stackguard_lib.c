@@ -1,7 +1,7 @@
 /* Native helper for tests/guest/stackguard.sh: functions no interface unit or table types, so hao's
  * bridge scans every argument slot (x0-x7 and the first stack slots) for guest code. They ignore what
  * the slots hold. sg_stack gives the calling thread's native stack bounds: under hao the guest's own
- * pthread_get_stackaddr_np answers with its guest stack (src/machthread.c). */
+ * pthread_get_stackaddr_np answers with its guest stack (src/loader/machthread.c). */
 #include <pthread.h>
 
 void sg_stack(unsigned long *top, unsigned long *size)

@@ -2,7 +2,7 @@
 // calls the native __invert_f4. On arm64 the matrix is a homogeneous vector
 // aggregate in v0-v3 and the result comes back in v0-v3; on x86_64 both are
 // in memory (the result through a hidden pointer). Placed by the signature in
-// src/vecfn_gen.inc; without it the native function reads a wild pointer.
+// src/gen/vecfn_gen.inc; without it the native function reads a wild pointer.
 #include <stdio.h>
 #include <simd/simd.h>
 int main(void) {

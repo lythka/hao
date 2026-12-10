@@ -1,4 +1,4 @@
-"""tools/hao-aot-use: AOT use records (src/aot_use.c) from several runs and log styles -> an AOT list.
+"""tools/hao-aot-use: AOT use records (src/aot/aot_use.c) from several runs and log styles -> an AOT list.
 A ROOT with an arm64e program, a native one, a guest dylib and none for a shared-cache image; checks the order (runs,
 then translated blocks), the cumulative jit counts (a run's largest record), --min-runs, --programs-only, --base,
 what --root leaves out and why, the report, and that a log without records fails.

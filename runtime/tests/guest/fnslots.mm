@@ -1,5 +1,5 @@
 /* Guest function pointers that reach native code by routes the call-time
- * x0-x7 scan does not see (src/fnslots.c, src/blocks.c, src/callbacks.c):
+ * x0-x7 scan does not see (src/bridge/abi/fnslots.c, src/bridge/abi/blocks.c, src/bridge/abi/callbacks.c):
  *   1. a static callback table, and handler tables, called natively;
  *   2. pointer identity between table entries and addresses taken in code;
  *   3. C++ objects whose virtual functions native code calls;

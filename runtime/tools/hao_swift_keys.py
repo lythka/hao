@@ -12,7 +12,7 @@ mangled names without the "$s" prefix, private contexts' addresses removed.
 
 Reported:
   walk table   keys met by the table's answer; with --walk-table (the
-               generated src/swiftwalk_gen.inc) also the keys recorded as
+               generated src/gen/swiftwalk_gen.inc) also the keys recorded as
                "other-cache" (the table was for another x86_64 cache) that
                the table lists;
   metadata     keys by where their metadata lay: "cache" (laid down in a
@@ -68,7 +68,7 @@ def read_records(paths):
 
 
 def walk_table_keys(path):
-    """the keys of src/swiftwalk_gen.inc's SWIFTWALK_TYPES rows"""
+    """the keys of src/gen/swiftwalk_gen.inc's SWIFTWALK_TYPES rows"""
     out, on = set(), False
     with open(path, encoding='utf-8') as f: lines = f.readlines()
     for line in lines:
@@ -141,7 +141,7 @@ def write_specs(keys, path):
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('logs', nargs='+')
-    ap.add_argument('--walk-table', help='src/swiftwalk_gen.inc')
+    ap.add_argument('--walk-table', help='src/gen/swiftwalk_gen.inc')
     src = ap.add_mutually_exclusive_group()
     src.add_argument('--cache', help='x86_64 shared cache (directory or main file) whose catalog to compare with')
     src.add_argument('--catalog-names', help='catalog names, one a line')

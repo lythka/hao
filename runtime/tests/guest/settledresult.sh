@@ -3,7 +3,7 @@
 # guest conformance's associated-type getter through its witness table: the requirement's interface unit and
 # thunk library (settledresult_thunks.c) give hao the getter's reverse recipe and a Copyable result, so each
 # call's result (UInt32, Int, Double: types settled as a whole) is admitted by the Swift value walk
-# (src/swiftresult.c). The program is arm64 natively and arm64e under hao (JIT, --interp, AOT); every line
+# (src/bridge/swift/swiftresult.c). The program is arm64 natively and arm64e under hao (JIT, --interp, AOT); every line
 # must equal native arm64 with no refusal, and HAO_BRIDGE_CHECK=1 must report all 27 results resolved (the
 # coverage control). Before the fix each such result was refused and the run aborted.
 #   OUT=dir HAO=/abs/build/hao [T=60] tests/guest/settledresult.sh

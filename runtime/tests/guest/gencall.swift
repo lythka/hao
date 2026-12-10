@@ -1,4 +1,4 @@
-// Guest values lent to native generic functions (src/swiftcc.c gencall): an unspecialized call of a native
+// Guest values lent to native generic functions (src/bridge/swift/swiftcc.c gencall): an unspecialized call of a native
 // generic function passes a T argument by address, and the native code reads it with T's native witnesses. With
 // T = String??, C?? or Int?? the guest wrote the nils in the arm64 encoding (String??'s outer nil is word 1 on
 // arm64 and 2 on x86_64), which the native code read as other values: String(describing:) printed

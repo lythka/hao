@@ -1,5 +1,5 @@
-/* Admission after launch (src/swmd_admit.h, "late") against the real Swift
- * runtime of this Mac, and singleton readiness (src/swmd_ready.h) on types
+/* Admission after launch (src/bridge/swift/swmd_admit.h, "late") against the real Swift
+ * runtime of this Mac, and singleton readiness (src/bridge/swift/swmd_ready.h) on types
  * the Swift compiler emitted (tests/host/swmd_real.swift).
  *
  * Generic identity. The real swift_getGenericMetadata registers each record
@@ -47,8 +47,8 @@
  * against 10x and 100x records (deferred) and regions with 10x and 100x
  * entries; per call on Swift's hit path, on the hook without a record, and
  * per decision. */
-#include "../../src/swmd_admit.h"
-#include "../../src/swmd_ready.h"
+#include "../../src/bridge/swift/swmd_admit.h"
+#include "../../src/bridge/swift/swmd_ready.h"
 #include "hao/swmd_region.h"
 #include <assert.h>
 #include <mach-o/loader.h>
@@ -753,7 +753,7 @@ static const void *cache_lookup(const void *descriptor, const void *const *argum
     seen_public(found);                                  /* the class-order cases stamp the candidate's first answer */
     return found;
 }
-/* hao's trap of the guest's swift_getForeignTypeMetadata (src/objc.c). */
+/* hao's trap of the guest's swift_getForeignTypeMetadata (src/bridge/abi/objc.c). */
 static uintptr_t foreign_candidate, foreign_answer;
 static void foreign_seen(uintptr_t candidate, uintptr_t answer, uintptr_t state)
 {

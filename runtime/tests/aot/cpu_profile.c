@@ -12,7 +12,7 @@
 static unsigned helpers;
 int count_helper(hao_cpu *, uint64_t, uint64_t);
 #define a64_exec_helper count_helper
-#include "../../src/jit.c"
+#include "../../src/translate/jit.c"
 #undef a64_exec_helper
 int count_helper(hao_cpu *c, uint64_t descriptor, uint64_t pc)
 {

@@ -1,4 +1,4 @@
-/* Host test: the bridge plan table (src/bridge.c) against libhao.
+/* Host test: the bridge plan table (src/bridge/abi/bridge.c) against libhao.
  *
  *   capacity  N (default 40000) distinct native entry points get typed
  *             plans and every one reads back with its own kind. The fixed

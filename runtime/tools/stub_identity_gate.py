@@ -28,7 +28,7 @@ DIFF here: a new type must be decided, not carried or dropped by default.
       --x86-cache: the x86_64 shared cache the stubs run with (default as
       hao-embed's: with --stubs the one under --root, else this host's; none
       is an error): the linked dylibs are checked against hao-embed's
-      native_deps (the dependencies that load natively, as src/runtime.c
+      native_deps (the dependencies that load natively, as src/loader/runtime.c
       binds them) and must all be in protected storage (dylibs.protected).
       --host-test: stubs made with hao-embed --host-test (public
       entitlements only, the build directory's rpath).
@@ -61,7 +61,7 @@ import hao_root  # noqa: E402
 # segments and __RESTRICT), the kernel at exec (LC_MAIN, __PAGEZERO, LC_UNIXTHREAD, segment protections, MH flags,
 # the code signature), AMFI and the sandbox (signature, entitlements, CS flags), LaunchServices and CFBundle
 # (__info_plist, bound Info.plist), linked-on-or-after checks (dyld_get_program_sdk_version: LC_BUILD_VERSION),
-# libmacho users on the main header (getsectbyname and friends: src/process_identity.c answers what the stub
+# libmacho users on the main header (getsectbyname and friends: src/loader/process_identity.c answers what the stub
 # does not carry from the guest's own header).
 RULES = {
     0x32: ("LC_BUILD_VERSION", "copy",
@@ -96,7 +96,7 @@ RULES = {
            "__info_plist/__launchd*/__xpcproxy/__config, every section of a segment the toolchain does not "
            "make: __RESTRICT (dyld: restricted process), __CGPreLoginApp, __SLSERVER, __CGSERVER, "
            "__INFO_FILTER, ...); the arm64 code and data sections are not (libmacho lookups of those are "
-           "answered from the guest's header by src/process_identity.c)"),
+           "answered from the guest's header by src/loader/process_identity.c)"),
     0x1B: ("LC_UUID", "derive",
            "a version 5 UUID of the arm slice's LC_UUID and the stub's own sections (hao-embed "
            "STUB_UUID_NAMESPACE, stub_uuid): logd, crash reports and symbolication key on it and take it to "
@@ -122,7 +122,7 @@ RULES = {
     0x3A: ("LC_ATOM_INFO", "deny", "the linker's atom records for the arm64 code; nothing reads them at load"),
     0x80000033: ("LC_DYLD_EXPORTS_TRIE", "deny",
                  "the arm64 executable's exports name arm64 code, which native code cannot call; guest images "
-                 "bind to them through hao's loader (src/runtime.c). A native dlsym(RTLD_MAIN_ONLY) of a "
+                 "bind to them through hao's loader (src/loader/runtime.c). A native dlsym(RTLD_MAIN_ONLY) of a "
                  "program-exported symbol finds the stub's trie, which has none (a known limitation)"),
     0x80000034: ("LC_DYLD_CHAINED_FIXUPS", "deny", "the arm64 slice's fixups; hao applies them to the guest image"),
     0x22: ("LC_DYLD_INFO", "deny", "the arm64 slice's binding opcodes; hao applies them to the guest image"),
@@ -156,7 +156,7 @@ COPY = {c for c, (_, a, _) in RULES.items() if a == "copy"}
 MH_PIE, MH_ALLOW_STACK_EXECUTION, MH_NO_HEAP_EXECUTION = 0x200000, 0x20000, 0x1000000
 MH_POLICY_FLAGS = MH_PIE | MH_ALLOW_STACK_EXECUTION | MH_NO_HEAP_EXECUTION
 # CodeDirectory flags: copied: kill, hard, enforcement (the kernel's treatment of invalid pages); derived: runtime
-# (hao-embed hardened()); denied: library-validation (src/libval.c sets CS_REQUIRE_LV on the process after
+# (hao-embed hardened()); denied: library-validation (src/loader/libval.c sets CS_REQUIRE_LV on the process after
 # libhao, which is not a platform library, has loaded), adhoc and linker-signed (how it is signed).
 CS_HARD, CS_KILL, CS_ENFORCEMENT, CS_RUNTIME, CS_REQUIRE_LV = 0x100, 0x200, 0x1000, 0x10000, 0x2000
 CS_COPIED_FLAGS = {CS_HARD: "hard", CS_KILL: "kill", CS_ENFORCEMENT: "enforcement"}
@@ -165,7 +165,7 @@ DENIED_FIELDS = {
     "sig.platform": "an ad hoc signature is not a platform binary: Apple's anchor and platform identifier "
                     "come only from Apple's signature or a trust cache (expected effect: TCC prompts for "
                     "anchor-apple requirements)",
-    "sig.library": "library-validation: src/libval.c sets CS_REQUIRE_LV on the process once libhao is loaded "
+    "sig.library": "library-validation: src/loader/libval.c sets CS_REQUIRE_LV on the process once libhao is loaded "
                    "(signing it would refuse libhao, which is not a platform library); a stub whose sandbox the "
                    "kernel applies at exec has it in its signature instead (hao-embed exec_sandboxed)",
 }
@@ -368,7 +368,7 @@ def compare(arm, stub, embed, src_path=None, x86=None, host_test=False, stub_own
     add("sections", not (missing or wrong or prot), ";".join("%s,%s" % k for k in sorted(carried)) or "-",
         "missing " + ";".join(missing) + " differ " + ";".join(wrong) + " prot " + ";".join(prot)
         if missing or wrong or prot else "same", "carried sections: bytes and segment protections")
-    # the stub names the arm slice it was made for (src/libval.c hao_libval_bound loads no other under it)
+    # the stub names the arm slice it was made for (src/loader/libval.c hao_libval_bound loads no other under it)
     st = ssg.get(embed.SLICE_SECTION[0])
     have = bytes(stub[st[3][embed.SLICE_SECTION[1]][0]:][:st[3][embed.SLICE_SECTION[1]][1]]) \
         if st and embed.SLICE_SECTION[1] in st[3] else None

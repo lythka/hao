@@ -1,10 +1,10 @@
 // tests/guest/svarchdiff.sh: Swift.Float16 is declared differently by architecture (libswiftCore's
-// x86_64 Float16 has no stored field; src/archdiff_gen.inc) and frozen, so guest code lays it out: a
+// x86_64 Float16 has no stored field; src/gen/archdiff_gen.inc) and frozen, so guest code lays it out: a
 // guest struct with a Float16 field must be refused by the walker, one with an Int16 there walked.
 // Value lines are compared with native arm64: Float16 arithmetic and layout as guest code compiles
 // them, and generic sizes, copies, Optionals, collections, tuples and casts, which go through
 // libswiftCore's x86_64 Float16 metadata (a stub of size 0, which hao gives a 2-byte POD's witnesses:
-// src/swift.c). The "generic: copy" line prints through Float16's conformances, which x86_64
+// src/bridge/swift/swift.c). The "generic: copy" line prints through Float16's conformances, which x86_64
 // libswiftCore lacks (docs/ISSUES.md); it is printed, not compared. Walk and metadata lines come only
 // from hao.
 import Foundation

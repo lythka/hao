@@ -3,7 +3,7 @@
 
 A unit describes the exports of one x86_64 native library, keyed by its LC_UUID,
 and installs as /usr/lib/hao/if/<uuid> (32 lowercase hex digits). This is the
-format's reference writer and checker; src/ifunit.c is the runtime parser, and
+format's reference writer and checker; src/bridge/abi/ifunit.c is the runtime parser, and
 both enforce the same rules.
 
   hao_ifunit.py write OUT (--uuid HEX | --lib MACHO) [RECORDS.tsv]   (stdin without a file)
@@ -30,7 +30,7 @@ RECORDS.tsv, one exported symbol per line ('#' comments; '-' for an empty field)
            | K (Swift packed stack arguments: class TYPED, enc lists for SysV
              slots 2, 3, ... the arm64 byte offset and width of the argument each carries,
              "OFF.W,OFF.W,...", W in 1 2 4 8, at most 16, inside the 16 guest stack words hao copies)
-           | Z (std::string parameters converted, src/cxxstr.c: enc is 'P' or '.' then one role
+           | Z (std::string parameters converted, src/bridge/abi/cxxstr.c: enc is 'P' or '.' then one role
              per register x0..x5, '-' r v w)
            | D (Foundation.Data? nils converted, hao/bridge.h: class TYPED, enc is 'R' (the result
              is a Data? too) or '.' then one role per register x0..x7, 'd' a Data?'s first word
@@ -60,7 +60,7 @@ MAX_PACK = 32
 
 
 def stackpack(enc):
-    """[(arm64 offset, width)] of a kind K encoding, or raise Bad (src/ifunit.c hao_ifunit_stackpack)"""
+    """[(arm64 offset, width)] of a kind K encoding, or raise Bad (src/bridge/abi/ifunit.c hao_ifunit_stackpack)"""
     out, end = [], 0
     parts = enc.split(',') if enc else []
     if not parts or len(parts) > MAX_PACK: raise Bad('stack pack of %d slots' % len(parts))
@@ -86,7 +86,7 @@ M = (1 << 64) - 1
 
 
 def hash64(b, seed=0):
-    """hao_aot_hash64 (src/aot_policy.c)"""
+    """hao_aot_hash64 (src/aot/aot_policy.c)"""
     n = len(b)
     h = (seed ^ (0x9E3779B97F4A7C15 * (n + 1))) & M
     i = 0

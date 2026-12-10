@@ -1,5 +1,5 @@
 // Per-call cost of guest calls of native generic module-level functions whose results hao converts
-// (src/swiftcc.c genres): T with T = C?? and T? with T = C?, from tests/perf/genres_lib.swift.
+// (src/bridge/swift/swiftcc.c genres): T with T = C?? and T? with T = C?, from tests/perf/genres_lib.swift.
 // stdout is a checksum (compared with native arm64); stderr has one "gen SHAPE ns=..." line per shape.
 //   genres_bench [N]
 import Foundation

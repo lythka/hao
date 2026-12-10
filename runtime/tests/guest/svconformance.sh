@@ -4,7 +4,7 @@
 # witness table is in the guest image (a static conformance) or instantiated on the heap (a generic
 # one): only a conformance whose descriptor lies in no guest image is native. Refused as not certified, not
 # as known wrong (a witness table word of 0 is): under report-only such a value goes on as found. To a guest
-# protocol, which native code cannot name, it is admitted (src/swiftvalue/Recipe.c, live existentials).
+# protocol, which native code cannot name, it is admitted (src/bridge/swift/swiftvalue/Recipe.c, live existentials).
 #   OUT=dir HAO=/abs/build/hao [T=60] tests/guest/svconformance.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)

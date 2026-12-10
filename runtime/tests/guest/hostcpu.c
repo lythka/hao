@@ -1,11 +1,11 @@
-/* The host CPU as arm64 code sees it (src/hostcpu.c): sysctl by name, by MIB and through sysctlnametomib,
+/* The host CPU as arm64 code sees it (src/translate/hostcpu.c): sysctl by name, by MIB and through sysctlnametomib,
  * the size and short-buffer protocol, host_info's basic info and preferred user architecture, uname's
  * machine and NXGetLocalArchInfo. On an arm64 Mac these are the machine's own values; under hao the same.
  * Then the process's own architecture: sysctl.proc_cputype and proc_translated, and
  * macho_arch_name_for_mach_header(NULL) and PROC_PIDARCHINFO against the program's own header (the
  * reference is arm64, the guest arm64e).
  * Argument "hw": only the machine's facts; "proc": only the process's own architecture (a native-cpu
- * program, src/hostcpu.c, gets the machine's real hardware answers and keeps its own architecture). */
+ * program, src/translate/hostcpu.c, gets the machine's real hardware answers and keeps its own architecture). */
 #include <errno.h>
 #include <libproc.h>
 #include <mach-o/arch.h>

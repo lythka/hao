@@ -1,5 +1,5 @@
 import Foundation
-// hao's Swift value walk (src/swiftvalue/Recipe.c collect_empty_patches_detail, Common.c leaves) over
+// hao's Swift value walk (src/bridge/swift/swiftvalue/Recipe.c collect_empty_patches_detail, Common.c leaves) over
 // native x86_64 values of the shape a published SwiftUI view value has: an enum whose empty cases
 // live in a pointer's extra inhabitants (NSObject??, so hao walks the value) beside other Optionals.
 // Prints one line per case: "walk", the patch count, or "refused" with the unresolved type.

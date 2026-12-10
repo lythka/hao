@@ -1,5 +1,5 @@
 #!/bin/sh
-# GSS-API struct layout across the native boundary (src/gss.c). gss_OID_desc,
+# GSS-API struct layout across the native boundary (src/bridge/abi/gss.c). gss_OID_desc,
 # gss_OID_set and channel bindings are laid out differently on x86_64
 # (pack(2)) and arm64; a native OID reaching guest code, or a guest OID
 # reaching native code, must be converted. Builds tests/guest/gss.c for

@@ -32,8 +32,8 @@
  */
 #include <crt_externs.h>
 #include <dlfcn.h>
-#include "../include/hao/identity.h"
-#include "../include/hao/execfd.h"
+#include "hao/identity.h"
+#include "hao/execfd.h"
 #include <errno.h>
 #include <libkern/OSByteOrder.h>
 #include <fcntl.h>

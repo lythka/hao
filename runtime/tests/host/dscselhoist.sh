@@ -1,5 +1,5 @@
 #!/bin/sh
-# The shared-cache selector scanner (src/dsc.c) on a synthetic cache: patched loads give sel_registerName's value.
+# The shared-cache selector scanner (src/loader/dsc.c) on a synthetic cache: patched loads give sel_registerName's value.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)

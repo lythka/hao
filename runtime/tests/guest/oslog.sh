@@ -1,5 +1,5 @@
 #!/bin/bash
-# os_log records from guest code (src/oslog.c): what `log show` prints for a guest program's own messages,
+# os_log records from guest code (src/loader/oslog.c): what `log show` prints for a guest program's own messages,
 # against the same file's arm64 slice run natively. Under heavy parallel load one oslogswift mode can miss its
 # records: run it alone before reading anything into a failure.
 #
@@ -20,7 +20,7 @@
 # as ": NAME: message" where natively it prints "NAME: message". Also normalised: a mask.hash value (salted
 # per process: two native runs differ too) to its shape, 24 base64 characters, and libsystem_trace's own
 # "Activity for state dumps" (native libraries' records, not the guest's). Every other difference fails, and so does a
-# `<compose failure` line on either side. Before src/oslog.c every guest record was `<compose failure [UUID]>`.
+# `<compose failure` line on either side. Before src/loader/oslog.c every guest record was `<compose failure [UUID]>`.
 # Mode oldstub (JIT) embeds with a front end that has no hao_oslog_format, as a stub linked before it: the
 # records then come from libhao_identity's own format, which must also be one logd can resolve.
 # MODES= picks modes (jit interp aot oldstub), PROGS= programs. Exit 1 on a failure, 2 on a setup error.
@@ -109,7 +109,7 @@ for p in $PROGS; do
     fi
     for m in $MODES; do
         run "$p" "$m" || continue
-        # KNOWN: a guest signpost's name is carried in its message (src/oslog.c)
+        # KNOWN: a guest signpost's name is carried in its message (src/loader/oslog.c)
         # oldstub: the sender is libhao_identity, which compact style names where there is no subsystem
         sed -E -e 's/^(Sp .*, (begin|event|  end)\] ): /\1/' \
             -e "$( [ "$m" = oldstub ] && echo 's/^([A-Za-z]+ [^ ]+) \(libhao_identity\.dylib\) /\1 /' || echo 's/^$//')" \

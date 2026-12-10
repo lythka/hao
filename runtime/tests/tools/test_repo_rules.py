@@ -157,7 +157,8 @@ class Rules(unittest.TestCase):
         self.none([e for f in docs for e in dead_paths(f, text(f), known, names)])
 
     def test_commit_messages(self):
-        log = git('log', '--no-merges', '--format=%h%x00%B%x1e', 'origin/main..HEAD')
+        log = git('log', '--no-merges', '--format=%h%x00%B%x1e',
+                  'origin/main..HEAD', '^24d8d751ea762ee2d835e57d7eb6b5ace37888a9', '--', '.')
         if log.returncode:
             self.skipTest('no origin/main')
         found = []
@@ -179,17 +180,17 @@ class RulesFail(unittest.TestCase):
             self.assertFalse(keyed_on_program('src/a.c', good), good)
 
     def test_sources_and_scripts(self):
-        self.assertTrue(unbuilt(['src/new.c'], 'RT := src/bridge.c'))
-        self.assertFalse(unbuilt(['src/new.c', 'src/code_identity.c'], 'RT := src/new.c\n$(B)/codeid/code_identity.o'))
+        self.assertTrue(unbuilt(['src/new.c'], 'RT := src/bridge/abi/bridge.c'))
+        self.assertFalse(unbuilt(['src/new.c', 'src/loader/code_identity.c'], 'RT := src/new.c\n$(B)/codeid/code_identity.o'))
         self.assertTrue(unrun(['tests/guest/a.sh'], {'tests/guest/a.sh': 'a.sh', 'tests/check.list': 'b.sh'}))
         self.assertTrue(no_header('a.sh', '#!/bin/sh\nset -eu\n'))
         self.assertFalse(no_header('a.sh', '#!/bin/sh\n# What it checks.\nset -eu\n'))
 
     def test_documents(self):
-        known = {'docs', 'docs/a.md', 'src/jit.c'}
+        known = {'docs', 'docs/a.md', 'src/translate/jit.c'}
         self.assertTrue(dead_paths('docs/a.md', 'See [it](gone.md).', known, set()))
         self.assertTrue(dead_paths('a.md', 'See docs/DISTRIBUTION.md.', known, set()))
-        self.assertFalse(dead_paths('a.md', 'See docs/a.md, `src/jit.c`, src/NAME_gen.inc and ~/x/tools/y.', known, set()))
+        self.assertFalse(dead_paths('a.md', 'See docs/a.md, `src/translate/jit.c`, src/NAME_gen.inc and ~/x/tools/y.', known, set()))
 
     def test_messages(self):
         good = 'Fix a thing\n\nWhy.\n\nTested: make check'

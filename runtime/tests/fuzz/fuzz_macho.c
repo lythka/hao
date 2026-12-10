@@ -1,5 +1,5 @@
 /*
- * Fuzz target: the guest Mach-O loader (src/macho.c). Each input is written
+ * Fuzz target: the guest Mach-O loader (src/loader/macho.c). Each input is written
  * to a file and loaded the way hao loads a guest: slice choice, load
  * commands, segment mapping (from the mapped file or from a copy of it, by
  * a bit of the input's size), chained fixups (odd-sized inputs map only),
@@ -44,7 +44,7 @@ static void touch(uint64_t a, uint64_t n)
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-    /* the code-signature reader (src/libval.c) on the input's first SuperBlob
+    /* the code-signature reader (src/loader/libval.c) on the input's first SuperBlob
      * (a signed seed's LC_CODE_SIGNATURE), copied to its exact size */
     for (size_t k = 0; k + 4 <= size; k++)
         if (data[k] == 0xfa && data[k + 1] == 0xde && data[k + 2] == 0x0c && data[k + 3] == 0xc0) {

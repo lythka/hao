@@ -1,5 +1,5 @@
 import Foundation
-// hao's Swift value walk (src/swiftvalue/Recipe.c hao_sv_collect_value_patches, as at a guest call of a
+// hao's Swift value walk (src/bridge/swift/swiftvalue/Recipe.c hao_sv_collect_value_patches, as at a guest call of a
 // native witness) over native x86_64 tuples nested D deep, ((((C??, Int), Int) ...), built at run time by
 // generic recursion, holding an outer nil (tests/host/svdeep.sh). Prints per depth whether the walk certified
 // the value (its patch count) and the cost of its first walk and the mean of N more, in microseconds.

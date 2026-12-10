@@ -1,7 +1,7 @@
 // pthread_get_stackaddr_np and pthread_get_stacksize_np must describe the stack
 // the code runs on (conservative garbage collectors scan it), for the calling
 // thread and for another one. hao runs guest code on a guest stack of its own;
-// the native library answers with the native thread's stack (src/machthread.c
+// the native library answers with the native thread's stack (src/loader/machthread.c
 // answers with the guest stack).
 #include <stdio.h>
 #include <stdint.h>

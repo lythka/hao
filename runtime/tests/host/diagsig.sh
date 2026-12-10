@@ -1,5 +1,5 @@
 #!/bin/sh
-# Diagnostics written from signal handlers (src/runtime.c hao_diag_write, hao_diag_write_fatal): no formatting
+# Diagnostics written from signal handlers (src/loader/runtime.c hao_diag_write, hao_diag_write_fatal): no formatting
 # or allocation on the way, also when a fatal report opens a log that was waiting for its directory or a
 # line reaches the log's cap (tests/host/diagsig.c; tests/host/diagsig_interpose.c counts the calls).
 #   OUT=dir LIB=build tests/host/diagsig.sh     exit 0 if all checks pass

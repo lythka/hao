@@ -4,7 +4,7 @@
  *  - long double results (strtold, sqrtl): x87 st0 was not captured; then
  *    computed in x87 precision and rounded twice (nexttowardl, strtold just
  *    above a halfway point) and modfl's 16-byte store: arm64 runs the double
- *    functions (src/libm.c)
+ *    functions (src/bridge/abi/libm.c)
  *  - a two-eightbyte struct after 5 integer registers (SysV does not split it)
  *  - an HFA spilling to the stack in a native->guest call with a signature
  *  - a guest long double result returned to native code

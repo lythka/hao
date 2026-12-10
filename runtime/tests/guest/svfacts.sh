@@ -110,7 +110,7 @@ for identity in match mismatch missing; do
 done
 # Also observe a production row. Int's closure requires only libswiftCore;
 # unrelated frameworks need not be loaded, and the whole-cache UUID is irrelevant.
-expected_uuid=$(awk -F '\"' '/^    \{"\/usr\/lib\/swift\/libswiftCore.dylib",/ { print $4 }' "$repo/src/swiftwalk_gen.inc")
+expected_uuid=$(awk -F '\"' '/^    \{"\/usr\/lib\/swift\/libswiftCore.dylib",/ { print $4 }' "$repo/src/gen/swiftwalk_gen.inc")
 if [ "$(printf '%s' "$uuid" | tr 'a-f' 'A-F')" = "$expected_uuid" ]; then expected_row=same
 else expected_row=other-image; fi
 for mode in jit interp aot; do

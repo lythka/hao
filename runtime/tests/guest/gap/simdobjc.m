@@ -1,6 +1,6 @@
 // Objective-C methods with SIMD matrix and quaternion types. Their type encodings
 // carry no vector types ({?=[4]} for simd_float4x4, {?=} for simd_quatf); the
-// bridge takes the full encodings from src/vecmeth_gen.inc (src/vecsig.c). SceneKit is loaded in a command-line process; no
+// bridge takes the full encodings from src/gen/vecmeth_gen.inc (src/bridge/abi/vecsig.c). SceneKit is loaded in a command-line process; no
 // window is created.
 // build: -framework Foundation -framework SceneKit
 #import <Foundation/Foundation.h>

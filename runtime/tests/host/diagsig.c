@@ -1,5 +1,5 @@
 /*
- * Host test: diagnostics written from signal handlers (src/runtime.c), run by
+ * Host test: diagnostics written from signal handlers (src/loader/runtime.c), run by
  * tests/host/diagsig.sh with tests/host/diagsig_interpose.c inserted, which
  * counts formatting and allocation calls while a handler runs.
  *

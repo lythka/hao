@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Swift call map (src/swiftcall.c): native Swift calls whose direct values have a nil whose encoding differs
+# The Swift call map (src/bridge/swift/swiftcall.c): native Swift calls whose direct values have a nil whose encoding differs
 # by architecture (tests/guest/swiftcallres_lib.swift). A getter returns (String?, String?)? in x0-x3 /
 # rax rdx rcx r8, a setter and a function take one in x0-x3 / rdi rsi rdx rcx; the outer nil's word 1 is 1 on
 # arm64 and 2 on x86_64; a throwing function returns one, or throws (its result registers then undefined: only

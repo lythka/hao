@@ -3,7 +3,7 @@
 # (+[NSBundle bundleWithIdentifier:] then URLForResource:withExtension:), and by class (Bundle(for:) of a
 # plain, a resilient-ancestry, a generic and a pure Swift class); and Bundle.allFrameworks
 # (tests/guest/fwbundle_lib.swift, fwbundle.swift). A guest framework is not a dyld image, so CoreFoundation
-# never made its bundle; hao creates it when it loads the framework (src/runtime.c register_framework_bundle).
+# never made its bundle; hao creates it when it loads the framework (src/loader/runtime.c register_framework_bundle).
 # The framework is fat (arm64 for the native reference, arm64e for hao); the program is arm64 natively and
 # arm64e under hao (JIT, --interp, AOT). Each line must equal native arm64.
 #   OUT=dir HAO=/abs/build/hao [T=60] tests/guest/fwbundle.sh

@@ -1,5 +1,5 @@
 /*
- * Unit test of the validating Mach-O loader (src/macho.c). Starting from the
+ * Unit test of the validating Mach-O loader (src/loader/macho.c). Starting from the
  * clang-built seeds in tests/fuzz/corpus/macho, each case corrupts one
  * field the way a hostile guest file would and checks that the load fails
  * with a message naming the problem (and, under ASan, without touching
@@ -1070,7 +1070,7 @@ int main(int argc, char **argv)
         if (img) hao_unload_image(img);
     }
 
-    /* the one code-signature reader (src/libval.c): the seed's linker signature, every
+    /* the one code-signature reader (src/loader/libval.c): the seed's linker signature, every
      * truncation of it (exact-size copies, so ASan sees any overread), a
      * corrupt index, and built signatures with and without the
      * disable-library-validation entitlement */
@@ -1217,7 +1217,7 @@ int main(int argc, char **argv)
     }
 
     /* Nothing the loader uses may lie in the signature's own bytes past the hashed range, which its hashes do not
-     * all seal (src/libval.c unsealed_use): a segment other than a read-only __LINKEDIT (an executable one, or a
+     * all seal (src/loader/libval.c unsealed_use): a segment other than a read-only __LINKEDIT (an executable one, or a
      * writable one whose fixup slots would be there), a section of any segment (initializer offsets), or linkedit
      * data a load command names. */
     {
@@ -1274,7 +1274,7 @@ int main(int argc, char **argv)
         }
     }
 
-    /* the loader's gate (src/libval.c): the main executable's policy and each library, in processes of their own */
+    /* the loader's gate (src/loader/libval.c): the main executable's policy and each library, in processes of their own */
     fflush(stdout);
     fails += in_child(gate_plain, seed, n, lib, ln, &passes);
     fails += in_child(gate_hardened, seed, n, lib, ln, &passes);

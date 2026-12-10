@@ -1,4 +1,4 @@
-// Guest calls of native CoreUtils functions that take a va_list (src/interpose.c vlists):
+// Guest calls of native CoreUtils functions that take a va_list (src/bridge/abi/interpose.c vlists):
 // a guest variadic wrapper hands its arm64 va_list (a pointer to 8-byte stack slots) to
 // VSNPrintF, VASPrintF, NSPrintV and NSErrorV. Without the conversion x86_64 CoreUtils reads
 // the guest's slots as an x86_64 va_list and faults at the first pointer conversion.

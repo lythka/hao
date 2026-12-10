@@ -56,7 +56,7 @@ for mode in jit interp aot; do
     [ $r = SAME ] || diff "$OUT/native.pass.out" "$OUT/$mode.pass.out" | sed 's/^/    /' | head -16
 done
 # Each refused part: a nonzero exit, nothing printed past the boundary, the refusal line with its reason, and
-# exactly one public refusal record (src/runtime.c hao_refusal_record), whose exact form record() checks.
+# exactly one public refusal record (src/loader/runtime.c hao_refusal_record), whose exact form record() checks.
 refused() {   # part mode reason command...
     part=$1 mode=$2 why=$3; shift 3
     timeout -s KILL "$T" "$@" "$OUT/svpolicy.arm64e" $part >"$OUT/$mode.$part.out" 2>"$OUT/$mode.$part.err"; rc=$?

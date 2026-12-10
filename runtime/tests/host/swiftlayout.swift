@@ -1,7 +1,7 @@
 import Foundation
 import Network   // NWListener.State: a native spare-bit enum with empty cases, listed in mpenum_gen.inc
 import SwiftUI   // loaded only to resolve SwiftUI.ContainerBackgroundValue.Content; no view is made
-// Layout contracts of hao's Swift value walk (src/swiftvalue/Recipe.c selected/collect, Enum.c
+// Layout contracts of hao's Swift value walk (src/bridge/swift/swiftvalue/Recipe.c selected/collect, Enum.c
 // discover_fixed_enum_case), measured in one program built natively for arm64 and for x86_64
 // (tests/host/swiftlayout.sh compares the two), and the walk's verdicts over the x86_64 values.
 // A: an Array buffer word supplies a struct's extra inhabitants for every Element kind (XI0 0, XI k

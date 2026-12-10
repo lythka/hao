@@ -1,5 +1,5 @@
 /*
- * Library validation (tests/guest/libval.sh, src/libval.c): which libraries
+ * Library validation (tests/guest/libval.sh, src/loader/libval.c): which libraries
  * a program may load depends on its own code signature. Linked weakly
  * against libgplug (arm64 only: a guest image under hao); dlopens each
  * argument (libnplug is universal: a native library under hao). Prints

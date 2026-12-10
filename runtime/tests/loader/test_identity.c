@@ -1,12 +1,12 @@
 /*
  * Unit test of the carried-section reader of libhao_identity
- * (src/process_identity.c load_carried), under ASan. It reads a guest file
+ * (src/loader/process_identity.c load_carried), under ASan. It reads a guest file
  * before hao has checked its signature, so each case is a file a hostile
  * guest could be: the reader must keep every copy inside what it allocated,
  * refuse spans it will not allocate, and answer only from what it read.
  *   test_identity SCRATCH_DIR
  */
-#include "../../src/process_identity.c"
+#include "../../src/loader/process_identity.c"
 #include <stdio.h>
 
 static int fails, passes;

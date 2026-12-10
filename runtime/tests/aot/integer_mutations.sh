@@ -9,11 +9,11 @@ OUT=${OUT:-$(mktemp -d -t hao-integer-mutations)}
 B=${B:-$repo/build}
 T=${T:-240}
 mkdir -p "$OUT"
-make B="$B" "$B/libhaocore.a" "$B/stubs_oracle.o" >/dev/null
+make B="$B" "$B/libhaocore.a" "$B/translate/stubs_oracle.o" >/dev/null
 python3 - "$OUT" <<'PY'
 from pathlib import Path
 import sys
-s = Path('src/jit.c').read_text()
+s = Path('src/translate/jit.c').read_text()
 mutations = {
     'tail-qc': ('vconst(t, 4, 1u << 27, false);', 'vconst(t, 4, 0, false);'),
     'tail-wide-half': ('if (!(op == 1 || op == 3)) vwiden(t, 0, size, U, Q);', 'vwiden(t, 0, size, U, Q);'),
@@ -26,10 +26,10 @@ for name, (old, new) in mutations.items():
     Path(sys.argv[1], 'jit-' + name + '.c').write_text(s.replace(old, new))
 PY
 for mutation in control zip-order addv-width tail-qc tail-wide-half; do
-    clang -arch x86_64 -march=x86-64-v2 -std=gnu11 -O2 -Iinclude -Isrc \
+    clang -arch x86_64 -march=x86-64-v2 -std=gnu11 -O2 -Iinclude -Isrc -Isrc/translate -Isrc/gen \
         -Da64_exec_helper=jit_vector_helper -c "$OUT/jit-$mutation.c" -o "$OUT/jit-$mutation.o"
-    clang -arch x86_64 -march=x86-64-v2 -std=gnu11 -O2 -Iinclude -Isrc \
-        tests/aot/jit_vector.c "$OUT/jit-$mutation.o" "$B/stubs_oracle.o" "$B/libhaocore.a" -o "$OUT/$mutation"
+    clang -arch x86_64 -march=x86-64-v2 -std=gnu11 -O2 -Iinclude -Isrc -Isrc/translate -Isrc/gen \
+        tests/aot/jit_vector.c "$OUT/jit-$mutation.o" "$B/translate/stubs_oracle.o" "$B/libhaocore.a" -o "$OUT/$mutation"
     codesign -s - -f "$OUT/$mutation" 2>/dev/null
     set +e
     HAO_VECTOR_FAIL_FAST=1 timeout -s KILL "$T" "$OUT/$mutation" >"$OUT/$mutation.log" 2>&1

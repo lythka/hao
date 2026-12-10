@@ -1,4 +1,4 @@
-/* Admission while the app runs (src/swmd_admit.h, "late"): one canonical
+/* Admission while the app runs (src/bridge/swift/swmd_admit.h, "late"): one canonical
  * object per key, checked against a model of Swift's generic metadata cache.
  *
  * The model keeps one entry per key, reserved by the first requester (its
@@ -18,7 +18,7 @@
  * 3. Repeated passes over one graph: an object of an earlier map reused, a
  *    dependent newly admitted, a refused dependency, a duplicate key, a type
  *    that never becomes ready; a further pass changes no answer.
- * 4. Singleton readiness (src/swmd_ready.h): cache zero (not yet, or in
+ * 4. Singleton readiness (src/bridge/swift/swmd_ready.h): cache zero (not yet, or in
  *    progress), complete, another address, the wrong descriptor kinds, a
  *    resilient superclass, and a record whose arguments are not all ready.
  * 5. At first request (provider version 3): the model's owner calls the
@@ -33,7 +33,7 @@
  *    owner held inside its decision while others ask for the key and for a
  *    key that needs it. Companions: a host held while its tables are checked;
  *    one refused; hosts whose companions name each other's host, asked for at
- *    once. Foreign readiness observation (src/swmd_ready.h).
+ *    once. Foreign readiness observation (src/bridge/swift/swmd_ready.h).
  * 6. Parameter packs: a pass held between the map's publication and each
  *    pack's settling (the record over two provisional packs answers nothing;
  *    its key words become Swift's packs one by one; both are Swift's when its
@@ -41,9 +41,9 @@
  *    interner; the app's owner held before and after its provider lookup;
  *    witness tables of one conformance at distinct addresses (Swift's key
  *    relation, not the interner's: the provider misses, one object). */
-#include "../../src/swmd_admit.h"
-#include "../../src/swmd_ready.h"
-#include "../../src/swmd_pack.h"
+#include "../../src/bridge/swift/swmd_admit.h"
+#include "../../src/bridge/swift/swmd_ready.h"
+#include "../../src/bridge/swift/swmd_pack.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -760,7 +760,7 @@ static void first_requests(void)
     provider.head = NULL;
 }
 
-/* Companions (src/swmd_admit.h): the host's owner sets their values before
+/* Companions (src/bridge/swift/swmd_admit.h): the host's owner sets their values before
  * anyone has the host. FH1 hosts FP1 (key), FP2 (key; names FP1) and
  * FP3 (key; names a type refused at its request). FP4 hosts with FH2 and names
  * FH3; FP5 hosts with FH3 and names FH2: one of the two must give way, or two
@@ -842,7 +842,7 @@ static void companions(void)
     provider.head = NULL;
 }
 
-/* Foreign copies (src/swmd_ready.h): structure, and the observed answers of
+/* Foreign copies (src/bridge/swift/swmd_ready.h): structure, and the observed answers of
  * the app's own uniquing. */
 static void foreign_readiness(void)
 {
@@ -867,7 +867,7 @@ static void foreign_readiness(void)
     assert(!hao_swmd_foreign_canonical((uintptr_t)late) && hao_swmd_foreign_canonical((uintptr_t)mine));
 }
 
-/* ---- 6: parameter packs (src/swmd_pack.h) ---- */
+/* ---- 6: parameter packs (src/bridge/swift/swmd_pack.h) ---- */
 
 /* PE1, PE2: generic records, new in the pass. PP1 = {PE1, Int} and PP2 =
  * {PE2}: metadata packs over them, provisional at check time. PD: a record

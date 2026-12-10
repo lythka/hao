@@ -1,4 +1,4 @@
-/* Native APIs that receive structures of guest callbacks (src/callbacks.c):
+/* Native APIs that receive structures of guest callbacks (src/bridge/abi/callbacks.c):
  * rb_tree ops, CF collection callbacks, CFRuntimeClass, CFAllocatorContext,
  * run-loop source/timer/observer/port/stream contexts, SystemConfiguration,
  * FSEvents and CFNetwork contexts, CG/CT callback tables, AudioUnit render

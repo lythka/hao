@@ -1,5 +1,5 @@
 #!/bin/sh
-# os_log_set_client_type from guest code (src/interpose.c trap_os_log_client_type). The SPI ends the process
+# os_log_set_client_type from guest code (src/bridge/abi/interpose.c trap_os_log_client_type). The SPI ends the process
 # (_os_crash) unless the process is single-threaded and libtrace has not started. A guest's main runs after
 # the native initializers and hao's setup, so hao does not apply the request. tests/guest/logclient.c calls
 # the SPI first thing in main, as gssd does, and links GSS.framework, which loads CoreFoundation.

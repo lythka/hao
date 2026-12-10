@@ -32,7 +32,7 @@ timeout -s KILL "$T" "$HAO" --aot --cache "$HAO_CACHE" "$OUT/guest.arm64e" > "$O
 fail=0
 for mode in jit interp aot; do
     flag=; [ "$mode" != interp ] || flag=--interp
-    # any HAO_NO_AOT value turns AOT off (src/opts.c: a switch is on when present)
+    # any HAO_NO_AOT value turns AOT off (src/aot/opts.c: a switch is on when present)
     no_aot=HAO_NO_AOT=1; [ "$mode" != aot ] || no_aot=
     for case in 0 1 2 3 4 5 6 7 8 9 10 11; do
         if env $no_aot HAO_VERBOSE=1 timeout -s KILL "$T" "$HAO" $flag "$OUT/guest.arm64e" "$case" \

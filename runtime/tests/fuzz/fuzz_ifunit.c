@@ -1,5 +1,5 @@
 /*
- * Fuzz target: the interface-unit parser (src/ifunit.c). Units are loaded
+ * Fuzz target: the interface-unit parser (src/bridge/abi/ifunit.c). Units are loaded
  * only from trusted directories, but they are code-like input (they decide
  * how native calls are made), so the parser must reject anything malformed
  * without reading outside the buffer. Each input is checked as it is, then

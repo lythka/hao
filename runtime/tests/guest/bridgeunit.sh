@@ -1,5 +1,5 @@
 #!/bin/sh
-# Interface units and the typed boundary (src/bridge.c, src/ifunit.c, hao/bridge.h):
+# Interface units and the typed boundary (src/bridge/abi/bridge.c, src/bridge/abi/ifunit.c, hao/bridge.h):
 # a native helper library typed by a unit keyed by its x86_64 LC_UUID, against
 # native arm64.
 #   - 5000 bool functions whose x86_64 code leaves 0x5a above al: TYPED 'B'

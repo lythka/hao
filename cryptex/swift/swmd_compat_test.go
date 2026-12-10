@@ -105,9 +105,9 @@ func TestSharedCABIWireCompatibility(t *testing.T) {
 		"-I", filepath.Join(root, "runtime/include"),
 		filepath.Join(root, "cryptex/swift/testdata/swmd_compat_harness.c"),
 		filepath.Join(root, "cryptex/swift/hao/swmd_provider.c"),
-		filepath.Join(root, "runtime/src/swmd_region.c"),
-		filepath.Join(root, "runtime/src/swmd_graph.c"),
-		filepath.Join(root, "runtime/src/swmd.c"),
+		filepath.Join(root, "runtime/src/bridge/swift/swmd_region.c"),
+		filepath.Join(root, "runtime/src/bridge/swift/swmd_graph.c"),
+		filepath.Join(root, "runtime/src/bridge/swift/swmd.c"),
 		"-o", bin,
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {

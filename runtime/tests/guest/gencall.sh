@@ -1,5 +1,5 @@
 #!/bin/sh
-# Guest values lent to native generic functions (src/swiftcc.c gencall; tests/guest/gencall.swift): String??,
+# Guest values lent to native generic functions (src/bridge/swift/swiftcc.c gencall; tests/guest/gencall.swift): String??,
 # C?? and Int?? arguments of a native library's generic functions of each call shape (tests/guest/gencall_lib.swift,
 # universal and loaded natively) and of the standard library's String(describing:), Hasher.combine and swap.
 # The program is built -Onone (every call reaches the unspecialized native entry) and -O, arm64 natively and

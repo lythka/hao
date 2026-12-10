@@ -2,7 +2,7 @@
  * guest-record code against the real Swift runtime of this Mac (arm64, and
  * x86_64 under Rosetta).
  *
- * The test compiles src/swmd_runtime.c (and the graph code it includes)
+ * The test compiles src/bridge/swift/swmd_runtime.c (and the graph code it includes)
  * unchanged, writes a graph version 3 entry for the types of
  * tests/host/swmd_packs.swift and admits it with graph_admit_entry: the
  * fixture's Swift library stands in for the guest image, a pack's allocator
@@ -36,7 +36,7 @@
  * refused at launch and at their first requests; over the pack {Plain} (a
  * guest type) the record is the guest's and is admitted. HPack<Int, String>
  * above is the other positive shape: a guest descriptor over cache elements. */
-#include "../../src/swmd_runtime.c"
+#include "../../src/bridge/swift/swmd_runtime.c"
 #include <assert.h>
 #include <pthread.h>
 #include <signal.h>
@@ -90,7 +90,7 @@ static bool slots_readable(void *ctx, uintptr_t a, size_t n) { (void)ctx; (void)
 /* Tables of conditional conformances over packs, as Swift made them: the pack
  * of the I-th key requirement lies I + 1 words before the table, Swift's own
  * uniqued one; the checker accepts a record naming a witness pack there and
- * nowhere else (src/swmd_pack.h). */
+ * nowhere else (src/bridge/swift/swmd_pack.h). */
 static void witness_slots(void)
 {
     static const struct { int keys; uint8_t pack[2]; unsigned length; } expect[3] = {{1, {1}, 2}, {2, {0, 1}, 3}, {1, {0}, 0}};

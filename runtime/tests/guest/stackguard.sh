@@ -1,7 +1,7 @@
 #!/bin/sh
 # Argument slots that point into the main thread's stack guard (tests/guest/stackguard.c): hao's argument
 # scan must not fault there, because xnu kills the process for a protection fault in the main stack's
-# reservation (src/signals.c hao_probe_addr_ok). stackguard_lib.c is a universal helper no unit types, so
+# reservation (src/loader/signals.c hao_probe_addr_ok). stackguard_lib.c is a universal helper no unit types, so
 # every call is scanned in full. arm64 natively, arm64e under hao (JIT, --interp, AOT, each also with
 # HAO_BRIDGE_CHECK=1, whose check scans every slot): same stdout, rc 0.
 #   OUT=dir HAO=/abs/build/hao [T=30] tests/guest/stackguard.sh     exit 1 on any difference

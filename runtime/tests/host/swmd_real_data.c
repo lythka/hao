@@ -79,7 +79,7 @@ static const void *find_in_table(const void *table, const void *key, size_t coun
 __attribute__((used, section("__DATA,__interpose"))) static const struct { const void *replacement, *original; }
     swmd_real_interpose_table = {(const void *)find_in_table, (const void *)_dyld_find_pointer_hash_table_entry};
 
-/* The guest's swift_getForeignTypeMetadata as hao traps it (src/objc.c): the
+/* The guest's swift_getForeignTypeMetadata as hao traps it (src/bridge/abi/objc.c): the
  * answer is reported after the call. */
 typedef struct { const void *value; uintptr_t state; } swmd_real_response;
 extern swmd_real_response swift_getForeignTypeMetadata(uintptr_t request, const void *candidate) __attribute__((swiftcall));

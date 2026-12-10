@@ -1,5 +1,5 @@
 /* Host test: x86_64 instruction lengths and the stack-argument slots of a native function
- * (src/x86args.c, include/hao/x86args.h), which swiftcc.c checks a packed layout from an arm64 call
+ * (src/translate/x86args.c, include/hao/x86args.h), which swiftcc.c checks a packed layout from an arm64 call
  * site against.
  *
  *   lengths    instructions of the forms Swift and C code use (prefixes, REX, ModRM/SIB/disp,

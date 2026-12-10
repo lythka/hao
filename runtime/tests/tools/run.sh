@@ -9,9 +9,9 @@
 # tests/tools/aotpayload.sh (AOT caches shipped in the payload, installed and trusted; stub-identities),
 # tools/hao-runtime-on-mac (the archive's on-Mac files; tests/tools/onmac_pin_check.py; --install-live,
 # tests/tools/test_install_live.py; hao-install.py --overlay and --installed, tests/tools/test_install_overlay.py),
-# tests/tools/codeid.sh (the code identity Security.framework gives listed stubs, src/code_identity.c) and
+# tests/tools/codeid.sh (the code identity Security.framework gives listed stubs, src/loader/code_identity.c) and
 # tests/tools/prepare_installed.sh (tools/hao-prepare-installed: installed developer tools embedded and listed) and
-# tests/tools/test_codesig.py (tools/hao_codesig.py and src/libval.c read a signature alike) and
+# tests/tools/test_codesig.py (tools/hao_codesig.py and src/loader/libval.c read a signature alike) and
 # tests/tools/test_trustlist.py (hao-trust-list hashes and verifies one copy of a file) and
 # tests/tools/test_root.py (--cryptex: a cryptex beside ROOT, the same outputs as in place) and
 # tests/tools/test_aot_use.py (tools/hao-aot-use: AOT use records to an AOT list).
@@ -146,7 +146,7 @@ d=$OUT/links
 "$repo/tools/hao-embed" --stub "$B/hao-stub" --stubs "$d/x" --scan >/dev/null 2>"$d/scan.err"
 grep -q "needs --root" "$d/scan.err" && pass "--scan without --root: usage error" || bad "--scan without --root: $(cat "$d/scan.err")"
 
-# --- every stub names the ARM slice it was made for (src/libval.c loads no other under it)
+# --- every stub names the ARM slice it was made for (src/loader/libval.c loads no other under it)
 python3 -I - "$repo/tools" "$d/a" <<'PY' && pass "stub names its ARM slice: __TEXT,__hao_slice holds the slice's hash type and cdhash" || bad "stub's __hao_slice record"
 import struct, sys
 sys.path.insert(0, sys.argv[1])
@@ -356,7 +356,7 @@ else bad "hao-trust-list: $(echo "$r" | grep FAIL)"; fi
 if r=$(timeout 300 python3 -I "$here/test_root.py" "$OUT/root" "$G" /bin/ls "$B/hao-stub" "$X86" 2>&1); then
     pass "--cryptex: $(echo "$r" | tr '\n' ';')"
 else bad "--cryptex: $(echo "$r" | grep FAIL)"; fi
-# --- hao-aot-use: AOT use records (src/aot_use.c) -> the AOT list hao-image-payload --aot-list takes
+# --- hao-aot-use: AOT use records (src/aot/aot_use.c) -> the AOT list hao-image-payload --aot-list takes
 if r=$(B="$B" timeout 120 python3 -I "$here/test_prepare_components.py" 2>&1); then
     pass "receipt-based staging: install, replace and refuse"
 else

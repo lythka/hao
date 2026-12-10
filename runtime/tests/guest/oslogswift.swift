@@ -1,4 +1,4 @@
-// Swift's logging routes from guest code (tests/guest/oslog.sh, src/oslog.c): Logger (the compiler's
+// Swift's logging routes from guest code (tests/guest/oslog.sh, src/loader/oslog.c): Logger (the compiler's
 // buffer, _os_log_impl with the module's #dsohandle), os_log() and os_signpost() (libswiftos, native code
 // that sends a pack naming the guest's dso: os_log_pack_send, _os_signpost_emit_with_name_impl), and
 // libswiftos's _swift_os_log and _swift_os_signpost_with_format called with a va_list from an inlined

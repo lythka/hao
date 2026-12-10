@@ -1,8 +1,8 @@
 /*
- * Unit test of the type-encoding parser in src/abi.c: for each type, the
+ * Unit test of the type-encoding parser in src/bridge/abi/abi.c: for each type, the
  * size and alignment clang gives it (sizeof/_Alignof), its x86_64 SysV
  * eightbyte classes and its AAPCS64 HFA count must match what hao derives
- * from @encode(type) alone. Built for x86_64 with src/abi.c included.
+ * from @encode(type) alone. Built for x86_64 with src/bridge/abi/abi.c included.
  *
  * Bitfield types: an encoding does not give a bitfield's declared type.
  * For types declared the way hao assumes (unsigned int, or long long for
@@ -11,7 +11,7 @@
  * unambiguous, clang's layout must be passed and returned the way the
  * assumed one is.
  */
-#include "../../src/abi.c"
+#include "../../src/bridge/abi/abi.c"
 
 /* abi.c's run-time neighbours, not needed for layout checks */
 hao_opts_t hao_opt;

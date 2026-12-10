@@ -3,8 +3,8 @@
  * program (include/hao/codeid.h). Built into build/libhao_codeid.a with src/idlist.c; no
  * libhao dependency. The carrier is the image's x86_64 Security.framework.
  */
-#include "../include/hao/codeid.h"
-#include "../include/hao/idlist.h"
+#include "hao/codeid.h"
+#include "hao/idlist.h"
 #include <string.h>
 
 /* The cdhash Security computed for the code (kSecCodeInfoUnique), 20 bytes; false if none. */

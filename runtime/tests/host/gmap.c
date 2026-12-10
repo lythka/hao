@@ -1,4 +1,4 @@
-/* Host test: hao's growable maps (src/gmap.c, include/hao/gmap.h), which
+/* Host test: hao's growable maps (src/loader/gmap.c, include/hao/gmap.h), which
  * replaced libhao's fixed worst-case tables to keep per-process memory
  * within jetsam limits.
  *

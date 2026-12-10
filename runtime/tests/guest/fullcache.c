@@ -54,7 +54,7 @@ static void check(const char *what, void *p)
 }
 
 /* fullcache {load|store} {fill|nofill}: one fault per process (a second fault, after a handler that
- * left by siglongjmp, is a separate case: see in_fault_handler in src/signals.c) */
+ * left by siglongjmp, is a separate case: see in_fault_handler in src/loader/signals.c) */
 int main(int argc, char **argv)
 {
     if (argc < 3) return 2;

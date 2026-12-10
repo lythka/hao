@@ -1,10 +1,10 @@
 #!/bin/sh
-# Guest images from the arm64e dyld shared cache (src/dsc.c): a program that
+# Guest images from the arm64e dyld shared cache (src/loader/dsc.c): a program that
 # calls libccan, libdpfu and libibverbs, libraries that exist only in the
 # arm64e shared cache (no x86_64 build, no file on disk), and crobjc.m, which
 # uses the Objective-C classes, category and protocol of libCoreRepairState
 # (pre-optimised cache metadata: direct method lists, objc_msgSend stubs,
-# selectors built in code, canonical protocols; src/objc.c). Built for arm64
+# selectors built in code, canonical protocols; src/bridge/abi/objc.c). Built for arm64
 # (run natively as the reference) and arm64e (run under hao: JIT and
 # --interp). The link-time stand-ins (tests/guest/dsc/*_stub.c|m) carry the
 # install names and are never installed.

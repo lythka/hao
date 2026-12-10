@@ -1,11 +1,11 @@
-/* Admission order (src/swmd_admit.h): validation refusals, Swift registration
+/* Admission order (src/bridge/swift/swmd_admit.h): validation refusals, Swift registration
  * refusals (another object, incomplete, none), dependents of a refused object
  * named through keys or relocations, records out of dependency order,
  * duplicate keys, and what the live provider answers at every registration.
  * Guest-key provenance: the bit prepare reports is the bit admission keeps
  * (a pack keeps its elements' bit, possibly none; nothing else is accepted
  * without one), and pack objects stay out of the published map. */
-#include "../../src/swmd_admit.h"
+#include "../../src/bridge/swift/swmd_admit.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -200,7 +200,7 @@ static const scenario reordered = {
     .enroll_as = {[Q] = OTHER},
 };
 
-/* Guest-key provenance through packs (src/swmd_admit.h). PN: a pack of
+/* Guest-key provenance through packs (src/bridge/swift/swmd_admit.h). PN: a pack of
  * cache objects; PE: an empty pack; GE: a guest generic; PG: a pack naming
  * GE; NN, NE, NG: native generics (cache constructor and arguments) over PN,
  * PE and PG; GN: a guest generic over PN; NNN: names NN. */

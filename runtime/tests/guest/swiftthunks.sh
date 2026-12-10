@@ -1,5 +1,5 @@
 #!/bin/sh
-# Swift metadata entry points (src/swiftmeta.c): build tests/guest/swiftthunks.swift
+# Swift metadata entry points (src/bridge/swift/swiftmeta.c): build tests/guest/swiftthunks.swift
 # for arm64e (guest) and arm64 (reference), twice: as swiftc builds it by default, and with layout-string value
 # witnesses (the 27.0 system builds use them: enum tag functions called by the runtime's layout-string walkers).
 # Run arm64 natively and arm64e under hao with the JIT, --interp and an AOT cache. Each hao run must print exactly

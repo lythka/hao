@@ -4,7 +4,7 @@
   hao-aot-use [--root ROOT [--cryptex NAME=DIR]...] [--base LIST] [--min-runs N] [--programs-only]
               [--report JSON] [-o LIST] LOG...
 
-LOG is text holding the runtime's AOT use records (src/aot_use.c), written by every hao process of a boot whose
+LOG is text holding the runtime's AOT use records (src/aot/aot_use.c), written by every hao process of a boot whose
 boot arguments have hao_aot_use=1 (or a process with HAO_AOT_USE=1): the output of
 
   log show --last boot --style compact --predicate 'subsystem == "com.hao" AND category == "use"'

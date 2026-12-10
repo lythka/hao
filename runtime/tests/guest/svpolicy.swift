@@ -1,4 +1,4 @@
-// The Swift value boundary policy (src/swiftvalue.c, tests/guest/svpolicy.sh). Generic code the optimizer
+// The Swift value boundary policy (src/bridge/swift/swiftvalue.c, tests/guest/svpolicy.sh). Generic code the optimizer
 // does not specialize copies tuples through libswiftCore's native tuple witnesses; most hold a `C??` whose
 // outer nil guest code writes as arm64's 1 (x86_64's is 2).
 //   pass:   beside a field of each pass class (an ObjC object: owner-opaque; a closure: identical

@@ -1,5 +1,5 @@
 /*
- * os_log from guest code (tests/guest/oslog.sh, src/oslog.c): every entry point that names its format by
+ * os_log from guest code (tests/guest/oslog.sh, src/loader/oslog.c): every entry point that names its format by
  * the caller's __dso_handle, from the main executable and from a guest dylib (osloghelper.c), with public,
  * private, sensitive, numeric, object and masked arguments, every log type, a custom subsystem, signposts
  * and the legacy variadic _os_log_internal, and libswiftos's _swift_os_log and _swift_os_signpost_with_format

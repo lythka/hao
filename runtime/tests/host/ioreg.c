@@ -1,4 +1,4 @@
-#include "../../src/ioreg.c"
+#include "../../src/bridge/abi/ioreg.c"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

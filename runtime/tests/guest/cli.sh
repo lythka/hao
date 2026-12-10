@@ -1,5 +1,5 @@
 #!/bin/bash
-# The CLI front end and the guest-signature policy (src/main.c, src/guest_sig.c):
+# The CLI front end and the guest-signature policy (src/loader/main.c, src/loader/guest_sig.c):
 # which guests hao refuses (also with trustd unreachable, and when hao is started
 # as its own second stage), option parsing, HAO_FLAGS, argc 0, and the program's
 # descriptor from HaoExec under a sandbox that denies reading it.

@@ -25,19 +25,19 @@ The [security model](security-model.md) describes what each route preserves.
 
 ## Loading
 
-`src/macho.c` validates and maps the guest's ARM slice and every ARM-only
+`src/loader/macho.c` validates and maps the guest's ARM slice and every ARM-only
 library it loads, applies chained or legacy dyld fixups, and registers the
 images with the native Objective-C and Swift runtimes. Imports of libraries
 that exist natively bind directly to the x86_64 library.
 
 Guest `__TEXT` is mapped non-executable. hao runs it in one of three modes:
 
-- **JIT** (`src/jit.c`, `src/x86_emit.c`): translates basic blocks to x86_64,
+- **JIT** (`src/translate/jit.c`, `src/translate/x86_emit.c`): translates basic blocks to x86_64,
   chains direct branches and keeps guest registers in a CPU structure. Within
   a block, values that later instructions read are also kept in host
   registers (write-through: the structure is always current).
   Instructions without a native translation call the interpreter as a helper.
-- **Interpreter** (`src/a64_interp.c`, `src/a64_simd.c`, `src/a64_fp.c`): the
+- **Interpreter** (`src/translate/a64_interp.c`, `src/translate/a64_simd.c`, `src/translate/a64_fp.c`): the
   reference implementation, checked against native ARM by the oracle tests.
 - **AOT** (`include/hao/aot.h`): caches of translated code bound to the guest
   image's code (its cdhash) and the runtime that produced them, loaded only
@@ -48,13 +48,13 @@ Guest `__TEXT` is mapped non-executable. hao runs it in one of three modes:
 
 A call from guest code to a native function, or from native code into guest
 code, crosses between the ARM64 and x86_64 calling conventions. The bridge
-(`src/bridge.c`, `src/bridge_x86_64.S`) moves arguments and results between
+(`src/bridge/abi/bridge.c`, `src/bridge/abi/bridge_x86_64.S`) moves arguments and results between
 them using the best description available for that function:
 
 - Objective-C type encodings, block signatures and Swift mangled names.
 - Interface units: per-library tables, keyed by the native library's UUID,
   that describe exported functions. The format and its validation are in
-  `include/hao/bridge.h`, `src/ifunit.c` and `tools/hao_ifunit.py`. Generated
+  `include/hao/bridge.h`, `src/bridge/abi/ifunit.c` and `tools/hao_ifunit.py`. Generated
   tables are compiled into the runtime or installed under `/usr/lib/hao/if`.
   The compiled-in tables (`src/NAME_gen.inc`) come from one macOS build,
   named with their format in `include/hao/gen_stamp.h`; their generators are

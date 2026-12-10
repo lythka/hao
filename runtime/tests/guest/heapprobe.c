@@ -1,4 +1,4 @@
-// Guest heap blocks among native call arguments (src/blocks.c heap_guest_block)
+// Guest heap blocks among native call arguments (src/bridge/abi/blocks.c heap_guest_block)
 // and the values that are not blocks: every argument slot of an untyped native
 // call that holds a heap-looking value is read to see whether it is a block.
 //   noise    malloc region bases (run with MallocNanoZone=0 MallocDebugReport=stderr) (libmalloc logs "NO ZONE for ptr" when asked

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Swift function values guest code makes and native code calls (src/jit.c closure_value): build
+# Swift function values guest code makes and native code calls (src/translate/jit.c closure_value): build
 # tests/guest/closureentry.swift for arm64e (guest) and arm64 (reference), with -O and -Onone, run arm64 natively and
 # arm64e under hao with the JIT, an AOT cache, --interp and HAO_NO_SWIFT_THUNKS=1. Each run must print exactly what
 # native arm64 prints. The JIT and AOT runs must make no native->guest call through the NX-fault path ("hao: nx

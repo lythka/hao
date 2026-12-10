@@ -346,8 +346,8 @@ env HAO_CACHE="$PL" timeout -s KILL "$T" "$SG/hao" "$G" >"$OUT/e3.out" 2>"$OUT/e
 if [ $rc0 = 133 ] && [ $rc = 7 ] && [ "$(cat "$OUT/e3.out")" = "$WANT" ]; then
     pass "E3 setgid hao (egid $grp != gid $(id -g)): planted HAO_CACHE ignored, rc 7 (same copy without setgid: rc $rc0)"
 else bad "E3 setgid: rc without setgid=$rc0 (want 133), with setgid=$rc (want 7) $(head -2 "$OUT/e3.err")"; fi
-# the same for an embedded program (the stub form, src/main.c hao_self_main):
-# the setgid file is the program itself (src/main.c)
+# the same for an embedded program (the stub form, src/loader/main.c hao_self_main):
+# the setgid file is the program itself (src/loader/main.c)
 "$repo/tools/hao-embed" --host-test --stub "$B/hao-stub" -o "$SG/hello.emb" "$G" >/dev/null 2>&1
 env HAO_CACHE="$PL" timeout -s KILL "$T" arch -x86_64 "$SG/hello.emb" >/dev/null 2>&1; rc0=$?
 chgrp "$grp" "$SG/hello.emb" && chmod g+s "$SG/hello.emb"
@@ -398,7 +398,7 @@ for m in "" --interp; do
     else bad "J$m snapshot: rc=$rc out=$(cat "$OUT/j.out") blocks=$b"; fi
 done
 # no switch is read with getenv outside the snapshot and the hand-offs
-g=$(grep -n 'getenv(' "$repo"/src/*.c | grep -vE '^[^:]*/(trust|process_identity)\.c:|getenv\("HAO_(EXEC|EXEC_FLAGS|SELF|FLAGS|ROUTED_PATH|ROUTED_ARGV0)"\)')
+g=$(find "$repo/src" -name '*.c' -exec grep -nH 'getenv(' {} + | grep -vE '^[^:]*/(trust|process_identity)\.c:|getenv\("HAO_(EXEC|EXEC_FLAGS|SELF|FLAGS|ROUTED_PATH|ROUTED_ARGV0)"\)')
 [ -z "$g" ] && pass "J2 getenv only in the snapshot and process hand-offs" || bad "J2 stray getenv: $g"
 
 # --- K: the guest image's descriptor is closed after loading
@@ -604,7 +604,7 @@ EOF
 )
 [ "$m" = "size=under first=same caplines=1" ] && pass "M the cap holds across processes: one cap line ($m)" || bad "M cap: $m"
 
-# --- U: AOT use records (HAO_AOT_USE, src/aot_use.c): one "main" record per run with what AOT found and, at exit, the
+# --- U: AOT use records (HAO_AOT_USE, src/aot/aot_use.c): one "main" record per run with what AOT found and, at exit, the
 # blocks the JIT translated; honoured in a guarded process (it only prints), not in a set-ID one. tools/hao-aot-use
 # turns them into a list naming the program.
 fresh "$OUT/uc"; timeout -s KILL "$T" "$HAO" --aot --cache "$OUT/uc" "$G" >/dev/null 2>&1

@@ -1,12 +1,12 @@
 /*
- * Fuzz target: the ObjC type-encoding parser in src/abi.c (encodings come
+ * Fuzz target: the ObjC type-encoding parser in src/bridge/abi/abi.c (encodings come
  * from guest metadata, so they are untrusted). The input, NUL-terminated in
  * an exactly sized buffer, is parsed as a method signature and as a single
  * type. ASan catches any read past the terminator; UBSan (built in by the
  * Makefile, fatal) catches integer overflow in the layout arithmetic; and
  * every parsed size, alignment and HFA count must be in range.
  */
-#include "../../src/abi.c"
+#include "../../src/bridge/abi/abi.c"
 
 /* runtime entry points abi.c references; the parser needs none of them */
 hao_opts_t hao_opt;

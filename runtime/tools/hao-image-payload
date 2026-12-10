@@ -79,7 +79,7 @@
 #   the x86_64 cache (--x86-cache, else the one under ROOT; tools/hao_ifunit.py match, OUT/units-match.txt,
 #   build.json interface_units.x86_cache_uuid) or the build fails. NAME.thunks files
 #   beside the units are the thunk-pair libraries named by their thunk records;
-#   hao loads them under the same ownership rules (src/thunks.c).
+#   hao loads them under the same ownership rules (src/bridge/abi/thunks.c).
 #   --aot ships AOT caches (<LC_UUID>.aot, include/hao/aot.h) for every embedded program;
 #   --aot-list ALIST for the programs ALIST names instead (one per line, relative to ROOT or
 #   absolute as on the target or under ROOT; '#' comments; any arm64/arm64e program under ROOT,
@@ -87,7 +87,7 @@
 #   Each is generated from ROOT's file by this build's `hao --aot` (it maps the image and translates every reachable block; no guest code
 #   runs), --aot-jobs at a time (default: the CPU count), into OUT/root/usr/lib/hao/aot,
 #   which hao searches first for every process, PID 1 and daemons included, and trusts
-#   once hao-install.py has made it and its files root-owned (src/aot_policy.c). A cache
+#   once hao-install.py has made it and its files root-owned (src/aot/aot_policy.c). A cache
 #   is bound to the program's LC_UUID and load commands (embedding copies the arm64e slice
 #   byte for byte) and to this build's libhao LC_UUID, so it is valid only with the
 #   libhao.dylib of the same payload. Caches are made with `hao --aot --cpu=baseline`: they
@@ -268,7 +268,7 @@ if ! python3 "$T/tools/stub_identity_gate.py" --stubs "$OUT/embed" --root "$ROOT
 fi
 head -1 "$OUT/embed/identity/summary.md"
 # The daemon-free signature verdict for programs that run through
-# /usr/libexec/hao (src/guest_sig.c): every arm64-only program under ROOT,
+# /usr/libexec/hao (src/loader/guest_sig.c): every arm64-only program under ROOT,
 # embedded or not (anyone can run /usr/libexec/hao PROGRAM).
 if [ -n "$UNITS" ]; then
     mkdir -p "$OUT/root/usr/lib/hao/if"
@@ -279,7 +279,7 @@ if [ -n "$UNITS" ]; then
         # the unit generators also leave their records and counts here
         case "$n" in *.tsv|*.json) continue ;; esac
         if [[ "$n" =~ ^[A-Za-z0-9_-]{1,64}\.thunks$ ]]; then
-            # a generated thunk-pair library (src/thunks.c): one fat file, the guest halves in its arm64e
+            # a generated thunk-pair library (src/bridge/abi/thunks.c): one fat file, the guest halves in its arm64e
             # slice and the native halves in its x86_64 slice, signed
             archs=$(lipo -archs "$u" 2>/dev/null) || { echo "hao-image-payload: $u: not a Mach-O" >&2; exit 1; }
             case " $archs " in *" x86_64 "*) ;; *) echo "hao-image-payload: $u: no x86_64 slice ($archs)" >&2; exit 1 ;; esac
@@ -444,7 +444,7 @@ env = {'PATH': '/usr/bin:/bin'}
 cache = os.path.realpath(aotdir)
 LINE = re.compile(r'^hao-aot: .*: (\d+) blocks, (\d+) insns .* -> .*/([0-9a-f]{32})\.aot$')
 # The generator's outcomes that are not errors: the program has no code hao can reach,
-# its translation does not fit hao --aot's output buffer (src/jit.c), or hao cannot load
+# its translation does not fit hao --aot's output buffer (src/translate/jit.c), or hao cannot load
 # the image at all (so the JIT never runs it either). Anything else fails the build.
 SKIPS = [(re.compile(r'^hao-aot: output buffer overflow$'), 'too large: translated code exceeds the 64 MB generator buffer'),
          (re.compile(r'^hao-aot: .*: legacy LC_DYLD_INFO fixups not supported'), 'hao does not load this image (legacy LC_DYLD_INFO fixups)')]
@@ -666,7 +666,7 @@ json.dump({'unit': 'hao-image-payload', 'revision': 11,
            'aot': aot,
            'files': files, 'hao_source_sha256': hashlib.sha256(json.dumps(src, sort_keys=True).encode()).hexdigest()},
           open(os.path.join(out, 'build.json'), 'w'), indent=1)
-# The runtime -> patcher contract (hao_contract.py "payload", vendored in tools/hao-contract): the patcher refuses a manifest that is
+# The runtime -> patcher contract (../tools/hao-contract/hao_contract.py "payload"): the patcher refuses a manifest that is
 # not clean, names another OS build or layout version than it declares, or lists a file that is missing or changed.
 # LAYOUT_VERSION is the install layout hao-install.py reads (root/, replace/, embed/, HaoExec.kext and the helper
 # scripts at OUT's top level); bump it when that layout changes.

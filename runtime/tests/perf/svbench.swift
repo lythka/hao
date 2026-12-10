@@ -1,6 +1,6 @@
 import Foundation
 import SwiftUI
-// Per-value cost of hao's Swift value walk (src/swiftvalue/Recipe.c hao_sv_collect_value_patches, as at a
+// Per-value cost of hao's Swift value walk (src/bridge/swift/swiftvalue/Recipe.c hao_sv_collect_value_patches, as at a
 // guest call of a native witness) in a host x86_64 process, over native values of the shapes UI processes
 // pass: Optionals of classes, tuples, multi-payload enums (fixed and runtime-laid), String-carrying enums,
 // SwiftUI's Text, Font and Color. Prints per shape the walk's verdict (patch count, or refused) and the mean

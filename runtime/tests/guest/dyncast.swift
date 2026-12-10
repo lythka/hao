@@ -1,4 +1,4 @@
-// swift_dynamicCast from guest code (src/swiftvalue.c hao_swift_dyncast_*): an unspecialized `x as? T` reads
+// swift_dynamicCast from guest code (src/bridge/swift/swiftvalue.c hao_swift_dyncast_*): an unspecialized `x as? T` reads
 // its source with the native witnesses and writes the destination in the native encoding. With String??, C??
 // and Int?? (String??'s outer nil is word 1 on arm64, 2 on x86_64), boxed in Any or cast from NSString and
 // NSNull, the guest's nils were read as other values and the native ones written back: a crash at the first

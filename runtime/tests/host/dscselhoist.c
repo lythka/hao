@@ -2,7 +2,7 @@
  * loading or running a system framework. The ARM interpreter executes the
  * patched loads and compares their values with native sel_registerName.
  * Including dsc.c keeps the test seam out of the runtime's public ABI. */
-#include "../../src/dsc.c"
+#include "../../src/loader/dsc.c"
 
 enum { WORDS = 128, BYTES = 0x18000 };
 static const uint64_t VA = 0x100000000ull;

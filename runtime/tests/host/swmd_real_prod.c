@@ -1,11 +1,11 @@
 /* The runtime's own guest-record code, compiled unchanged into the host
- * fixture (tests/host/swmd_real.c): src/swmd_runtime.c and the graph code it
+ * fixture (tests/host/swmd_real.c): src/bridge/swift/swmd_runtime.c and the graph code it
  * includes. The fixture calls the check admission applies to every guest
  * type argument (graph_fixed_guest_type: the guest mapping checks, the
  * fixed-type rule at launch and singleton readiness in a later pass), with
  * the fixture's compiled Swift library standing in for the guest image.
  * Only the runtime services that code calls outside these checks are stubbed. */
-#include "../../src/swmd_runtime.c"
+#include "../../src/bridge/swift/swmd_runtime.c"
 #include <pthread.h>
 #include <stdarg.h>
 #include <mach-o/dyld.h>
