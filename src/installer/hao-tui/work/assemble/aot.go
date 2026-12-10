@@ -213,7 +213,7 @@ func (a *assembler) preflightAOT(ctx context.Context) (bool, error) {
 	}
 	defer os.RemoveAll(toolDir)
 	env := map[string]string{"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "DYLD_LIBRARY_PATH": toolDir}
-	if _, err := a.cmd.call(ctx, Call{Argv: []string{tool, "--help"}, Env: env, Capture: true}); err != nil {
+	if _, err := a.cmd.call(ctx, Call{Argv: []string{tool, "--defs-formats"}, Env: env, Capture: true}); err != nil {
 		return false, &work.Stop{
 			What: "the AOT cache generator cannot run on this Mac",
 			Why:  err.Error(),

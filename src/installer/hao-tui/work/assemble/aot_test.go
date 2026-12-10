@@ -128,7 +128,7 @@ func TestAssemblePreflightChecksAOTGeneratorBeforeLayout(t *testing.T) {
 		pyjson.New().Set("name", "hao-runtime-fold-catalog").Set("folder", "/staged/rt").Set("kc_hook", "/staged/rt/kc-hook.sh"),
 	}).with("overlays", pyjson.New().Set("plan", planFile).Set("files", filesDir))
 	w.config = b.Config
-	w.fail = func(a []string) bool { return len(a) == 2 && filepath.Base(a[0]) == "hao" && a[1] == "--help" }
+	w.fail = func(a []string) bool { return len(a) == 2 && filepath.Base(a[0]) == "hao" && a[1] == "--defs-formats" }
 
 	err := began(t, b)
 	var stop *work.Stop
