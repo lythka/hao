@@ -63,6 +63,8 @@ var places = map[string]string{
 	"ditto":             "/usr/bin/ditto",
 	"hdiutil":           "/usr/bin/hdiutil",
 	"ls":                "/bin/ls",
+	"lsbom":             "/usr/bin/lsbom",
+	"mkbom":             "/usr/bin/mkbom",
 	"mount":             "/sbin/mount",
 	"/sbin/mount_msdos": "/sbin/mount_msdos",
 	"/sbin/reboot":      "/sbin/reboot",

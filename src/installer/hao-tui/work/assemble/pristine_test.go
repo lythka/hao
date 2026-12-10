@@ -3,12 +3,18 @@ package assemble
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
+	"howett.net/plist"
 
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch"
+	mk "github.com/lythka/hao-patcher/src/installer/hao-tui/work/patch/make"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/vol"
 )
 
@@ -82,10 +88,29 @@ func TestRestoreSubtreeFlagsOnLinksAndDirs(t *testing.T) {
 
 func TestCopyDataTemplateSymlinkPatterns(t *testing.T) {
 	dir := t.TempDir()
-	tmplRoot := filepath.Join(dir, "Templates")
+	sysTop := filepath.Join(dir, "System")
+	tmplRoot := filepath.Join(sysTop, "System/Library/Templates")
 	srcTop := filepath.Join(tmplRoot, "Data")
 	dstTop := filepath.Join(dir, "Data")
 	if err := os.MkdirAll(dstTop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sysVerPath := filepath.Join(sysTop, "System/Library/CoreServices/SystemVersion.plist")
+	if err := os.MkdirAll(filepath.Dir(sysVerPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sysVerBody := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ProductBuildVersion</key>
+	<string>26B131</string>
+	<key>ProductVersion</key>
+	<string>27.2.1</string>
+</dict>
+</plist>
+`
+	if err := os.WriteFile(sysVerPath, []byte(sysVerBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,6 +141,19 @@ func TestCopyDataTemplateSymlinkPatterns(t *testing.T) {
 	write("Library/User Pictures/Animals/Eagle.heic", "heic")
 	write("private/tmp/keep.txt", "keep")
 
+	// Seed a real template BOM inside srcTop (matching macOS 27's System/Library/Templates/Data) before adding the BOM itself.
+	tmplBomTmp := filepath.Join(dir, "seed.bom")
+	if out, err := exec.Command("/usr/bin/mkbom", srcTop, tmplBomTmp).CombinedOutput(); err != nil {
+		t.Fatalf("seed mkbom: %v: %s", err, out)
+	}
+	srcBomPath := filepath.Join(srcTop, receiptBomRel)
+	if err := os.MkdirAll(filepath.Dir(srcBomPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmplBomTmp, srcBomPath); err != nil {
+		t.Fatal(err)
+	}
+
 	// Mark private with UF_HIDDEN to verify ditto-dropped dir flags are restored too.
 	srcRoot, err := os.OpenRoot(srcTop)
 	if err != nil {
@@ -132,6 +170,11 @@ func TestCopyDataTemplateSymlinkPatterns(t *testing.T) {
 	}
 	pn.Close()
 
+	sysRoot, err := os.OpenRoot(sysTop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sysRoot.Close()
 	dstRoot, err := os.OpenRoot(dstTop)
 	if err != nil {
 		t.Fatal(err)
@@ -142,11 +185,13 @@ func TestCopyDataTemplateSymlinkPatterns(t *testing.T) {
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	fixedTime := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	a := &assembler{
-		work: workDir,
-		cmd:  &commands{runner: System{}, work: workDir, now: time.Now, say: func(string) {}},
+		build: &Build{now: func() time.Time { return fixedTime }},
+		work:  workDir,
+		cmd:   &commands{runner: System{}, work: workDir, now: time.Now, say: func(string) {}},
 	}
-	if err := a.copyDataTemplate(context.Background(), srcTop, dstTop, dstRoot); err != nil {
+	if err := a.copyDataTemplate(context.Background(), sysRoot, srcTop, dstTop, dstRoot); err != nil {
 		t.Fatalf("copyDataTemplate: %v", err)
 	}
 
@@ -188,5 +233,110 @@ func TestCopyDataTemplateSymlinkPatterns(t *testing.T) {
 	dpn.Close()
 	if err != nil || dstSt.Flags&unix.UF_HIDDEN == 0 {
 		t.Errorf("private: expected UF_HIDDEN restored, err=%v flags=0x%x", err, dstSt.Flags)
+	}
+
+	// Verify com.apple.files.data-template.plist receipt metadata.
+	rawPlist, err := dstRoot.ReadFile(receiptPlistRel)
+	if err != nil {
+		t.Fatalf("read receipt plist: %v", err)
+	}
+	var gotReceipt dataTemplateReceipt
+	if _, err := plist.Unmarshal(rawPlist, &gotReceipt); err != nil {
+		t.Fatalf("unmarshal receipt plist: %v", err)
+	}
+	if gotReceipt.PackageIdentifier != "com.apple.files.data-template" ||
+		gotReceipt.PackageVersion != "27.2.1" ||
+		gotReceipt.InstallProcessName != "templateMigrator" ||
+		gotReceipt.InstallPrefixPath != "/" ||
+		gotReceipt.AdditionalInformation.SystemBuild != "26B131" ||
+		gotReceipt.AdditionalInformation.SystemVersion != "27.2.1" {
+		t.Errorf("unexpected receipt plist: %+v", gotReceipt)
+	}
+	wantDirPats := []string{"Library/Application Support/Apple/Photos/Print Products/Catalogs/*.ppcatalog/Contents"}
+	wantFilePats := []string{
+		"System/Library/CoreServices/CoreTypes.bundle/Contents/Library/MobileDevices*.bundle/Contents/Resources/*.icns",
+		"Library/User Pictures/**",
+	}
+	if !slices.Equal(gotReceipt.AdditionalInformation.SymlinkedDirectoryPatterns, wantDirPats) {
+		t.Errorf("dir patterns = %v, want %v", gotReceipt.AdditionalInformation.SymlinkedDirectoryPatterns, wantDirPats)
+	}
+	if !slices.Equal(gotReceipt.AdditionalInformation.SymlinkedFilePatterns, wantFilePats) {
+		t.Errorf("file patterns = %v, want %v", gotReceipt.AdditionalInformation.SymlinkedFilePatterns, wantFilePats)
+	}
+
+	// Verify regenerated com.apple.files.data-template.bom reflects symlinked dirs/files and omits shadowed children.
+	bomOut, err := exec.Command("/usr/bin/lsbom", filepath.Join(dstTop, receiptBomRel)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("lsbom regenerated receipt: %v: %s", err, bomOut)
+	}
+	bomLines := strings.Split(strings.TrimSpace(string(bomOut)), "\n")
+	bomByPath := map[string]string{}
+	for _, line := range bomLines {
+		p, _, _ := strings.Cut(line, "\t")
+		bomByPath[p] = line
+	}
+	if _, exists := bomByPath["./Library/Application Support/Apple/Photos/Print Products/Catalogs/BOOK.ppcatalog/Contents/Info.plist"]; exists {
+		t.Errorf("shadowed child Info.plist must be omitted from regenerated BOM")
+	}
+	for rel, target := range wantLinks {
+		line, ok := bomByPath["./"+rel]
+		if !ok {
+			t.Errorf("BOM missing symlink entry %s", rel)
+			continue
+		}
+		if !strings.Contains(line, "\t120755\t0/0\t") || !strings.HasSuffix(line, "\t"+target) {
+			t.Errorf("BOM symlink line mismatch for %s: %q", rel, line)
+		}
+	}
+	if _, ok := bomByPath["./private/tmp/keep.txt"]; !ok {
+		t.Errorf("BOM missing normal file ./private/tmp/keep.txt")
+	}
+}
+
+func TestPosixCksum(t *testing.T) {
+	if got := posixCksum(nil); got != 4294967295 {
+		t.Errorf("posixCksum(nil) = %d, want 4294967295", got)
+	}
+	target := "../../../../../../../System/Library/Templates/Data/Library/Application Support/Apple/Photos/Print Products/Catalogs/BOOK.ppcatalog/Contents/"
+	if got := posixCksum([]byte(target)); got != 9171305 {
+		t.Errorf("posixCksum(symlink target) = %d, want 9171305", got)
+	}
+}
+
+func TestClosePreservesPatchPack(t *testing.T) {
+	dir := t.TempDir()
+	packPath := filepath.Join(dir, "patches.haop")
+	b, err := mk.NewBuilder(patch.ScopeLocal)
+	if err != nil {
+		t.Fatalf("NewBuilder: %v", err)
+	}
+	f, err := os.Create(packPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Write(f); err != nil {
+		f.Close()
+		t.Fatalf("Write: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	a := &assembler{
+		target: &imageTarget{},
+		roots:  map[string]*os.Root{},
+		mounts: map[string]string{},
+	}
+	if err := a.openPack(packPath); err != nil {
+		t.Fatalf("openPack: %v", err)
+	}
+	if errs := a.close(context.Background()); len(errs) != 0 {
+		t.Fatalf("close: %v", errs)
+	}
+	if a.pack == nil || a.packFile == nil {
+		t.Fatal("close() unexpectedly closed patches.haop pack (breaks saveBaseCache -> recipes)")
+	}
+	a.closePack()
+	if a.pack != nil || a.packFile != nil {
+		t.Fatal("closePack() did not release patches.haop pack")
 	}
 }

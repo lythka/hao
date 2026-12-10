@@ -1,6 +1,7 @@
 package assemble
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
@@ -227,6 +229,7 @@ var splitDataTemplateDirs = map[string]bool{
 
 // symlinkPattern is one entry from System/Library/Templates/Data.symlink-patterns.
 type symlinkPattern struct {
+	raw       string   // original trimmed pattern line (for receipt AdditionalInformation)
 	parts     []string // slash-split pattern segments (for dirGlob / fileGlob)
 	prefix    string   // directory prefix (for treeFiles: "<prefix>/**")
 	dirGlob   bool     // trailing "/": match directory and emit symlink with trailing "/"
@@ -242,12 +245,12 @@ func parseSymlinkPatterns(data []byte) []symlinkPattern {
 		}
 		switch {
 		case strings.HasSuffix(line, "/**"):
-			out = append(out, symlinkPattern{prefix: strings.TrimSuffix(line, "/**"), treeFiles: true})
+			out = append(out, symlinkPattern{raw: line, prefix: strings.TrimSuffix(line, "/**"), treeFiles: true})
 		case strings.HasSuffix(line, "/"):
 			trimmed := strings.TrimSuffix(line, "/")
-			out = append(out, symlinkPattern{parts: strings.Split(trimmed, "/"), dirGlob: true})
+			out = append(out, symlinkPattern{raw: trimmed, parts: strings.Split(trimmed, "/"), dirGlob: true})
 		default:
-			out = append(out, symlinkPattern{parts: strings.Split(line, "/")})
+			out = append(out, symlinkPattern{raw: line, parts: strings.Split(line, "/")})
 		}
 	}
 	return out
@@ -325,9 +328,10 @@ func isSymlinkPatternAncestor(patterns []symlinkPattern, rel string) bool {
 // copyDataTemplate instantiates System/Library/Templates/Data into Data in parallel across 4 workers:
 // honoring Apple's System/Library/Templates/Data.symlink-patterns (emitting relative symlinks into
 // System/Library/Templates/Data instead of duplicating ~500 MB of read-only assets), restoring BSD
-// flags and com.apple.rootless xattrs that ditto drops, and restoring expanded folder metadata in
-// post-order. Falls back to a single ditto if the template directory is absent (synthetic tests).
-func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string, dst *os.Root) error {
+// flags and com.apple.rootless xattrs that ditto drops, restoring expanded folder metadata in
+// post-order, and writing Apple's com.apple.files.data-template.{plist,bom} receipt pair.
+// Falls back to a single ditto if the template directory is absent (synthetic tests).
+func (a *assembler) copyDataTemplate(ctx context.Context, system *os.Root, srcTop, dstTop string, dst *os.Root) error {
 	src, err := os.OpenRoot(srcTop)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -347,6 +351,8 @@ func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string,
 	}
 	var items []copyItem
 	var metaAfter []string
+	symlinks := map[string]string{}
+	dirSymlinks := map[string]bool{}
 	var visit func(rel string) error
 	visit = func(rel string) error {
 		if err := context.Cause(ctx); err != nil {
@@ -367,7 +373,9 @@ func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string,
 				target := strings.Repeat("../", depth) + "System/Library/Templates/Data/" + rel
 				if trail {
 					target += "/"
+					dirSymlinks[rel] = true
 				}
+				symlinks[rel] = target
 				if err := dst.Symlink(target, name); err != nil {
 					return err
 				}
@@ -446,7 +454,211 @@ func (a *assembler) copyDataTemplate(ctx context.Context, srcTop, dstTop string,
 			return err
 		}
 	}
+	if len(patterns) > 0 {
+		if err := a.writeDataTemplateReceipt(ctx, system, srcTop, dst, patterns, symlinks, dirSymlinks); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+const (
+	receiptPlistRel = "Library/Apple/System/Library/Receipts/com.apple.files.data-template.plist"
+	receiptBomRel   = "Library/Apple/System/Library/Receipts/com.apple.files.data-template.bom"
+)
+
+var posixCksumTable = func() [256]uint32 {
+	var t [256]uint32
+	for i := range t {
+		c := uint32(i) << 24
+		for range 8 {
+			if c&0x80000000 != 0 {
+				c = (c << 1) ^ 0x04c11db7
+			} else {
+				c <<= 1
+			}
+		}
+		t[i] = c
+	}
+	return t
+}()
+
+// posixCksum computes the POSIX cksum(1) / lsbom(8) CRC-32 checksum of data.
+func posixCksum(data []byte) uint32 {
+	var c uint32
+	for _, b := range data {
+		c = (c << 8) ^ posixCksumTable[byte(c>>24)^b]
+	}
+	for n := len(data); n > 0; n >>= 8 {
+		c = (c << 8) ^ posixCksumTable[byte(c>>24)^byte(n)]
+	}
+	return ^c
+}
+
+func underAnyDir(rel string, dirs map[string]bool) bool {
+	for i := len(rel) - 1; i > 0; i-- {
+		if rel[i] == '/' && dirs[rel[:i]] {
+			return true
+		}
+	}
+	return false
+}
+
+type dataTemplateAdditionalInfo struct {
+	SymlinkedDirectoryPatterns []string `plist:"SymlinkedDirectoryPatterns"`
+	SymlinkedFilePatterns      []string `plist:"SymlinkedFilePatterns"`
+	SystemBuild                string   `plist:"SystemBuild"`
+	SystemVersion              string   `plist:"SystemVersion"`
+}
+
+type dataTemplateReceipt struct {
+	AdditionalInformation dataTemplateAdditionalInfo `plist:"AdditionalInformation"`
+	InstallDate           time.Time                  `plist:"InstallDate"`
+	InstallPrefixPath     string                     `plist:"InstallPrefixPath"`
+	InstallProcessName    string                     `plist:"InstallProcessName"`
+	PackageGroups         []string                   `plist:"PackageGroups"`
+	PackageIdentifier     string                     `plist:"PackageIdentifier"`
+	PackageVersion        string                     `plist:"PackageVersion"`
+}
+
+// writeDataTemplateReceipt writes Library/Apple/System/Library/Receipts/com.apple.files.data-template.plist
+// matching Apple's templateMigrator schema and regenerates com.apple.files.data-template.bom via lsbom/mkbom
+// so the receipt reflects the symlinked Data layout (omitting shadowed template children).
+func (a *assembler) writeDataTemplateReceipt(ctx context.Context, system *os.Root, srcTop string, dst *os.Root, patterns []symlinkPattern, symlinks map[string]string, dirSymlinks map[string]bool) error {
+	var sysBuild, sysVersion string
+	if system != nil {
+		if raw, err := system.ReadFile("System/Library/CoreServices/SystemVersion.plist"); err == nil {
+			var sv struct {
+				Build   string `plist:"ProductBuildVersion"`
+				Version string `plist:"ProductVersion"`
+			}
+			if _, err := plist.Unmarshal(raw, &sv); err == nil {
+				sysBuild, sysVersion = sv.Build, sv.Version
+			}
+		}
+	}
+	dirPats := []string{}
+	filePats := []string{}
+	for _, p := range patterns {
+		if p.dirGlob {
+			dirPats = append(dirPats, p.raw)
+		} else {
+			filePats = append(filePats, p.raw)
+		}
+	}
+	now := time.Now().UTC()
+	if a.build != nil && a.build.now != nil {
+		now = a.build.now().UTC()
+	}
+	receipt := dataTemplateReceipt{
+		AdditionalInformation: dataTemplateAdditionalInfo{
+			SymlinkedDirectoryPatterns: dirPats,
+			SymlinkedFilePatterns:      filePats,
+			SystemBuild:                sysBuild,
+			SystemVersion:              sysVersion,
+		},
+		InstallDate:        now,
+		InstallPrefixPath:  "/",
+		InstallProcessName: "templateMigrator",
+		PackageGroups: []string{
+			"com.apple.FindSystemFiles.pkg-group",
+			"com.apple.OSTemplate.pkg-group",
+		},
+		PackageIdentifier: "com.apple.files.data-template",
+		PackageVersion:    sysVersion,
+	}
+	plistBytes, err := plist.MarshalIndent(receipt, plist.XMLFormat, "\t")
+	if err != nil {
+		return err
+	}
+	if !bytes.HasSuffix(plistBytes, []byte("\n")) {
+		plistBytes = append(plistBytes, '\n')
+	}
+	if err := writeReceiptFile(ctx, dst, receiptPlistRel, plistBytes); err != nil {
+		return err
+	}
+
+	srcBom := filepath.Join(srcTop, receiptBomRel)
+	if _, err := os.Stat(srcBom); err != nil {
+		return nil
+	}
+	if _, err := os.Stat("/usr/bin/lsbom"); err != nil {
+		return nil
+	}
+	if _, err := os.Stat("/usr/bin/mkbom"); err != nil {
+		return nil
+	}
+	rawBom, err := a.cmd.read(ctx, "lsbom", srcBom)
+	if err != nil {
+		return err
+	}
+	var filtered strings.Builder
+	filtered.Grow(len(rawBom))
+	for line := range strings.SplitSeq(string(rawBom), "\n") {
+		if line == "" {
+			continue
+		}
+		entryPath, _, _ := strings.Cut(line, "\t")
+		rel := strings.TrimPrefix(entryPath, "./")
+		if rel != "." && underAnyDir(rel, dirSymlinks) {
+			continue
+		}
+		if target, ok := symlinks[rel]; ok {
+			fmt.Fprintf(&filtered, "./%s\t120755\t0/0\t%d\t%d\t%s\n", rel, len(target), posixCksum([]byte(target)), target)
+			continue
+		}
+		filtered.WriteString(line)
+		filtered.WriteByte('\n')
+	}
+	tmpDir, err := os.MkdirTemp(a.work, "data-template-receipt-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+	listPath := filepath.Join(tmpDir, "filelist.txt")
+	if err := os.WriteFile(listPath, []byte(filtered.String()), 0o600); err != nil {
+		return err
+	}
+	bomPath := filepath.Join(tmpDir, "data-template.bom")
+	if err := a.cmd.run(ctx, "mkbom", "-i", listPath, bomPath); err != nil {
+		return err
+	}
+	bomBytes, err := os.ReadFile(bomPath)
+	if err != nil {
+		return err
+	}
+	return writeReceiptFile(ctx, dst, receiptBomRel, bomBytes)
+}
+
+func writeReceiptFile(ctx context.Context, dst *os.Root, rel string, data []byte) error {
+	if err := dst.MkdirAll(path.Dir(rel), 0o755); err != nil {
+		return err
+	}
+	if _, err := dst.Lstat(rel); err == nil {
+		if err := vol.Unlock(dst, rel); err != nil {
+			return err
+		}
+		if err := dst.Remove(rel); err != nil {
+			return err
+		}
+	}
+	if _, _, err := work.NewFile(ctx, dst, rel, 0o644, bytes.NewReader(data), nil); err != nil {
+		return err
+	}
+	n, err := vol.At(dst, rel)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	if err := n.Chmod(0o644); err != nil {
+		return err
+	}
+	return asRoot(func() error {
+		if err := n.Chown(0, 0); err != nil {
+			return err
+		}
+		return n.Chflags(vol.SFRestricted)
+	})
 }
 
 // finalizeKitScheduled runs golden-finalize for Go-native kit builds via work.Schedule, overlapping
@@ -479,7 +691,7 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			MountState: work.MountSystemRW,
 			Run: func(ctx context.Context, _ work.Budget) error {
 				rep.Item("Data template")
-				if err := a.copyDataTemplate(ctx, filepath.Join(sys, "System/Library/Templates/Data"), data, dataRoot); err != nil {
+				if err := a.copyDataTemplate(ctx, system, filepath.Join(sys, "System/Library/Templates/Data"), data, dataRoot); err != nil {
 					return err
 				}
 				rep.Item("firmlinks")

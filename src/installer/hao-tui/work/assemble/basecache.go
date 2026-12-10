@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	baseCacheSchema     = "base-image-cache-v2"
+	baseCacheSchema     = "base-image-cache-v3"
 	maxBaseCacheEntries = 2
 )
 

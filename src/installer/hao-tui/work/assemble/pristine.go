@@ -139,7 +139,7 @@ func (a *assembler) pristineDataAndFirmlinks(ctx context.Context, rep *work.Repo
 		return err
 	}
 	rep.Item("Data template")
-	if err := a.copyDataTemplate(ctx, filepath.Join(sys, "System/Library/Templates/Data"), data, dataRoot); err != nil {
+	if err := a.copyDataTemplate(ctx, system, filepath.Join(sys, "System/Library/Templates/Data"), data, dataRoot); err != nil {
 		return err
 	}
 	rep.Item("firmlinks")

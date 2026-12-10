@@ -325,6 +325,7 @@ func (b *Build) Run(run *work.Run) (err error) {
 	if err != nil {
 		return refused(err)
 	}
+	defer a.closePack()
 	a.run = run
 	ctx := run.Context()
 	old := unix.Umask(0o022)
@@ -650,11 +651,6 @@ func (a *assembler) close(ctx context.Context) []string {
 	}
 	clear(a.roots)
 	a.rootMu.Unlock()
-	if a.packFile != nil {
-		_ = a.packFile.Close()
-		a.packFile = nil
-		a.pack = nil
-	}
 	for _, key := range slices.Backward(slices.Clone(a.mounted)) {
 		if err := a.unmountClean(ctx, a.mounts[key]); err != nil {
 			errs = append(errs, err.Error())
@@ -710,6 +706,16 @@ func (a *assembler) openPack(packPath string) error {
 	a.pack = pk
 	a.packFile = f
 	return nil
+}
+
+// closePack closes the kit's patches.haop file at the end of a run. Kept separate from close() because
+// saveBaseCache calls close() mid-run to cleanly detach target.img while the kit's pack remains open.
+func (a *assembler) closePack() {
+	if a.packFile != nil {
+		_ = a.packFile.Close()
+		a.packFile = nil
+		a.pack = nil
+	}
 }
 
 // fromOverlays reports whether the overlay plan installs NAME's files instead of running its hook.
