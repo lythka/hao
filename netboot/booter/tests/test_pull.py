@@ -27,8 +27,8 @@ import zlib
 from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOLS = os.path.dirname(HERE)
-TOP = os.path.dirname(os.path.dirname(TOOLS))
+TOP = os.path.dirname(os.path.dirname(HERE))
+TOOLS = os.path.join(TOP, "installer", "ssd")
 sys.path.insert(0, TOOLS)
 
 from ssdimg import cli, gpt, streamfile  # noqa: E402

@@ -161,7 +161,8 @@ class ClassRegistration(unittest.TestCase):
         if define:
             runtime = out / 'runtime.o'
             if not runtime.exists():
-                subprocess.run([*clang(), '-arch', 'x86_64', *RUNTIME_FLAGS, '-I', str(tools), '-c',
+                subprocess.run([*clang(), '-arch', 'x86_64', *RUNTIME_FLAGS, '-I', str(tools),
+                                '-I', str(ROOT.parent / 'swift'), '-c',
                                 str(tools / 'swift-witness-runtime.c'), '-o', str(runtime)], check=True)
             objects.append(str(runtime))
         subprocess.run([*clang(), '-arch', arch, '-O1', '-Wall', '-Wextra', '-Werror', '-I', str(tools),
@@ -235,7 +236,8 @@ class ClassRegistration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             runtime = out / 'runtime.o'
-            subprocess.run([*clang(), '-arch', 'x86_64', *RUNTIME_FLAGS, '-I', str(ROOT / 'tools'), '-c',
+            subprocess.run([*clang(), '-arch', 'x86_64', *RUNTIME_FLAGS, '-I', str(ROOT / 'tools'),
+                            '-I', str(ROOT.parent / 'swift'), '-c',
                             str(ROOT / 'tools/swift-witness-runtime.c'), '-o', str(runtime)], check=True)
             workload = out / 'libworkload.dylib'
             subprocess.run(['xcrun', 'swiftc', '-target', 'x86_64-apple-macos27.0', '-O', '-emit-library',
@@ -300,7 +302,8 @@ class MetadataPacks(unittest.TestCase):
         if source:
             (tools / 'swift-witness-runtime.c').write_text(source)
         runtime, binary = Path(tmp) / 'runtime.o', Path(tmp) / 'packs'
-        subprocess.run([*clang(), '-arch', 'x86_64', *RUNTIME_FLAGS, '-I', str(tools), '-c',
+        subprocess.run([*clang(), '-arch', 'x86_64', *RUNTIME_FLAGS, '-I', str(tools),
+                        '-I', str(ROOT.parent / 'swift'), '-c',
                         str(tools / 'swift-witness-runtime.c'), '-o', str(runtime)], check=True)
         subprocess.run([*clang(), '-arch', 'x86_64', '-O1', '-Wall', '-Wextra', '-Werror', '-I', str(tools),
                         str(PACKS_FIXTURE), str(runtime), '-o', str(binary)], check=True)
