@@ -358,6 +358,9 @@ func (m *maker) stageSchema3Sources(plan *schema3.PlanResult) error {
 					continue
 				}
 				if m.Rows != nil {
+					if err := os.MkdirAll(m.at("schema3-artifacts"), 0o755); err != nil {
+						return err
+					}
 					rel := filepath.Join("schema3-artifacts", row)
 					if err := m.stage(row, m.at(rel)); err != nil {
 						return fmt.Errorf("schema3 %s: stage artifact %s: %w", entry.Patch.ID, row, err)
