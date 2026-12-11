@@ -296,7 +296,7 @@ def cache_rebuild_config(assembly):
 
 RECOVERY_PACKS = ('recovery', 'recovery-mbp92')
 
-FIXED_ASSETS = ('kdk', 'python_arm64', 'python_x86_64', 'python_site', 'fl', 'tahoe_basesystem', 'oclp_source',
+FIXED_ASSETS = ('kdk', 'python_arm64', 'python_x86_64', 'python_site', 'fl', 'volgroup', 'tahoe_basesystem', 'oclp_source',
                 'installer_boot', 'netboot_booter', 'ssdinstall', 'ssdpush_agent_x86_64')
 
 
