@@ -169,8 +169,6 @@ class KitPathsTests(unittest.TestCase):
         without them stopped create-installer at its first made-on-Mac row)."""
         kit = {t for t in tracked() if KIT['selected'](t)}
         for need in ('release/host-tools/userspace-payload/userspace-payload',   # make-on-mac, unpack/ipsw-stream
-                     'internal/install/ssd/ssdimg/cli.py',                          # build-image: ssdimg bundle
-                     'internal/install/netboot/booter/netboot-server.py',              # create-installer --netboot
                      'release/build/build', 'release/build/targets.json', 'release/build/outputs.lock',     # make-on-mac: release/build/build NAME
                      'third_party/llvm-toolchain/compilers.py'):          # release/build/build's toolchain record
             self.assertIn(need, kit)

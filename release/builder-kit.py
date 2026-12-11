@@ -22,9 +22,9 @@ ROOTS += ('intel/audio/audiomxd-fix/', 'metal/fixes/', 'metal/adapter/')
 # what the user's Mac runs from src/: the userspace producer (make-on-mac, unpack/ipsw-stream), the bundle format
 # (build-image's ssdimg bundle), the kernel fixes kernel-foundation and kc-binder load, release/build/build for the rows
 # make-on-mac builds (its table, lock and compiler record), and the NetBoot server (create-installer --netboot)
-ROOTS += ('internal/install/ssd/ssdimg/', 'intel/kernel/fixes/')
+ROOTS += ('intel/kernel/fixes/',)
 FILES = ('LICENSE', 'NOTICE.md', 'release/build/build', 'release/build/targets.json', 'release/build/outputs.lock',
-         'third_party/llvm-toolchain/compilers.py', 'internal/install/netboot/booter/netboot-server.py',
+         'third_party/llvm-toolchain/compilers.py',
          'intel/display/display-state/install_dss.py')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
 # documents the build reads: metallib's and the shared cache's revision (their Revisions list), the adapter's copy
