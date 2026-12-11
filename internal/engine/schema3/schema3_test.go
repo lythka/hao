@@ -99,7 +99,7 @@ func syntheticDriver(t *testing.T, identifier string) []byte {
 //  6. Compiles cleanly into a patches.haop pack whose patch.Apply reproduces the exact outputs.
 func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 	ctx := context.Background()
-	repoRoot := filepath.Join("..", "..")
+	repoRoot := filepath.Join("..", "..", "..")
 	v3Path := filepath.Join(repoRoot, "patches", "metal", "hd4000-planes.patch.json")
 
 	// 1. Load & validate schema: 3 patch.

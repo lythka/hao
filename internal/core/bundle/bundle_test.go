@@ -96,7 +96,7 @@ func TestWriteCheckAndPythonInterop(t *testing.T) {
 	if py, err := exec.LookPath("python3.14"); err == nil {
 		cmd := exec.Command(py, "-I", "-B", "-c",
 			"import sys; sys.path.insert(0, sys.argv[1]); from ssdimg.streamfile import check; check(sys.argv[2])",
-			filepath.Join(repoRoot, "installer/ssd"), out)
+			filepath.Join(repoRoot, "internal/install/ssd"), out)
 		if res, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("Python ssdimg check rejected Go bundle: %v\n%s", err, res)
 		}
@@ -138,7 +138,7 @@ func python314(t *testing.T, code string, args ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv := append([]string{"-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, filepath.Join(repoRoot, "installer/ssd")}, args...)
+	argv := append([]string{"-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, filepath.Join(repoRoot, "internal/install/ssd")}, args...)
 	if res, err := exec.Command(py, argv...).CombinedOutput(); err != nil {
 		t.Fatalf("python3.14 %s: %v\n%s", code, err, res)
 	}

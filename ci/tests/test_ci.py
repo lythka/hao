@@ -81,7 +81,7 @@ class Planted(unittest.TestCase):
         files = subprocess.run(['git', 'ls-files'], cwd=TOP, capture_output=True, text=True, check=True).stdout.split()
         go_tests = [f for f in files if f.endswith('_test.go')]
         self.assertTrue(go_tests)
-        roots = ('app/', 'ci/', 'core/', 'cryptex/', 'gen/', 'image/', 'installer/', 'netboot/', 'patcher/')
+        roots = ('ci/', 'cmd/', 'cryptex/', 'internal/', 'metal/')
         outside = [f for f in go_tests if not f.startswith(roots)]
         self.assertEqual(outside, [])
 
