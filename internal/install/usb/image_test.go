@@ -125,9 +125,6 @@ func TestOnRealVolumes(t *testing.T) {
 	}
 	must(t, d.Close())
 	f.want(f.vols.Kit.Mount, map[string]string{})
-	if out := python(t, "import stick; print(stick.check_manifest(sys.argv[1]), end='')", f.vols.Kit.Mount); out != "[]" {
-		t.Errorf("stick.py finds %s", out)
-	}
 	for _, v := range []work.Volume{f.vols.EFI, f.vols.Boot} {
 		if out := run(t, "find", v.Mount, "-name", "._*"); out != "" {
 			t.Errorf("AppleDouble files: %s", out)
@@ -247,10 +244,8 @@ func TestAWholeInstaller(t *testing.T) {
 	if fmt.Sprint(was.Links) != fmt.Sprint(now.Links) {
 		t.Error("the links differ")
 	}
-	if out := python(t, "import stick; print(stick.check_manifest(sys.argv[1]), end='')", f.vols.Kit.Mount); out != "[]" {
-		t.Errorf("stick.py finds %s", out)
-	}
-	said("checked by stick.py")
+	f.want(f.vols.Kit.Mount, map[string]string{})
+	said("checked manifest in Go")
 }
 
 func TestStoppingOnARealVolume(t *testing.T) {
