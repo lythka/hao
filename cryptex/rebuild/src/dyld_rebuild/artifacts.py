@@ -11,17 +11,17 @@ REPO = Path(__file__).resolve().parents[4]
 
 
 def locked(path):
-    """True when PATH's SHA256 is an output line of src/outputs.lock (a build of this checkout's source)."""
+    """True when PATH's SHA256 is an output line of release/build/outputs.lock (a build of this checkout's source)."""
     with Path(path).open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    lock = REPO / 'src/outputs.lock'
+    lock = REPO / 'release/build/outputs.lock'
     return lock.is_file() and any(line.split()[:1] == [digest] for line in lock.read_text().splitlines())
 
 
 def helper(name, destination=None):
     row = REPO / 'pipeline/inputs/common' / ('shared_cache_' + name.replace('-', '_'))
     path = None
-    # SHARED_CACHE_HELPER_<NAME>=PATH runs a newer build than the row pins, only when src/outputs.lock lists its
+    # SHARED_CACHE_HELPER_<NAME>=PATH runs a newer build than the row pins, only when release/build/outputs.lock lists its
     # bytes (development of the metadata kinds before their rows are re-pinned; the user path clears SHARED_CACHE_*).
     override = os.environ.get('SHARED_CACHE_HELPER_' + name.replace('-', '_').upper())
     if override:

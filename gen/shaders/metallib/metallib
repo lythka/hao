@@ -62,7 +62,7 @@ def main():
         return
     if len(sys.argv)>2 and sys.argv[1]=='from-image':
         # SYSTEM given as a filesystem image (golden_gate_userspace's filesystem.dmg), attached read-only for the run:
-        # src/build's metallib-repairs and metallib-hello targets. An image attached read-only already is used where
+        # release/build/build's metallib-repairs and metallib-hello targets. An image attached read-only already is used where
         # it is (a second attach is refused) and left attached.
         image = os.path.realpath(sys.argv[2])
         attached = plistlib.loads(subprocess.check_output(['hdiutil', 'info', '-plist']))
@@ -276,8 +276,8 @@ def main():
     print(args.output.resolve())
 
 
-# src/build targets (src/targets.json). Each input is the pinned row unless the caller passes a checked copy of it
-# (pipeline/make-on-mac: src/build NAME --with KEY=PATH).
+# release/build/build targets (release/build/targets.json). Each input is the pinned row unless the caller passes a checked copy of it
+# (pipeline/make-on-mac: release/build/build NAME --with KEY=PATH).
 QUAD_SPLIT = '11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
 QUAD_LLVM = '13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib'
 QUAD_COMPILER = '11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib'
@@ -285,7 +285,7 @@ QUAD_COMPILER = '11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDri
 
 def _row(name):
     import runpy
-    return Path(runpy.run_path(str(HERE.parents[2] / 'src' / 'build'))['row'](name))
+    return Path(runpy.run_path(str(HERE.parents[2] / 'release' / 'build' / 'build'))['row'](name))
 
 
 def _self(*args):
@@ -299,18 +299,18 @@ def _from_image(out, profile, system_image, metal_llvm):
 
 
 def repairs_target(out, system_image=None, metal_llvm=None):
-    """src/build metallib-repairs: the golden-gate profile's libraries from SYSTEM_IMAGE (golden_gate_userspace's
+    """release/build/build metallib-repairs: the golden-gate profile's libraries from SYSTEM_IMAGE (golden_gate_userspace's
     filesystem.dmg, attached read-only) with the LLVM 15 tools METAL_LLVM, into OUT/payload."""
     _from_image(out, 'metallib-repairs-golden-gate.txt', system_image, metal_llvm)
 
 
 def hello_target(out, system_image=None, metal_llvm=None):
-    """src/build metallib-hello: Setup Assistant's hello library, as repairs_target."""
+    """release/build/build metallib-hello: Setup Assistant's hello library, as repairs_target."""
     _from_image(out, 'hello-golden-gate.txt', system_image, metal_llvm)
 
 
 def quad_target(out, oclp_hardware=None, metal_llvm=None):
-    """src/build metal-quad-runtime: runtime-build of OCLP_HARDWARE's (row oclp_hardware) Intel runtime with its iCBE
+    """release/build/build metal-quad-runtime: runtime-build of OCLP_HARDWARE's (row oclp_hardware) Intel runtime with its iCBE
     repaired, assembled by METAL_LLVM's prebuilt assembler (row metal_llvm), into OUT/payload."""
     o = Path(oclp_hardware or _row('oclp_hardware')) / 'payload'
     _self('runtime-build', o / QUAD_SPLIT, Path(out) / 'payload', '--llvm', o / QUAD_LLVM, '--compiler', o / QUAD_COMPILER,

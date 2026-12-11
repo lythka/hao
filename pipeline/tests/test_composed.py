@@ -23,7 +23,7 @@ def folder(root, name='macbookpro15-1', patchsets=(), board='Mac-937A206F2EE63C0
               'facts': {'gpu': [], 'firmware': 'none', 'cpu': {'flags': ['sse4.2', 'popcnt', 'ssse3', 'sse4.1']}},
               'efi_build': {'settings': {}}, 'platform_data': {}}
     (root / 'targets' / (name + '.json')).write_text(json.dumps(target))
-    profile = json.loads((TOP / 'src/host-tools/oclp-hardware/profiles' / (copy_of + '.json')).read_text()) \
+    profile = json.loads((TOP / 'release/host-tools/oclp-hardware/profiles' / (copy_of + '.json')).read_text()) \
         if copy_of else {'schema': 1, 'patchset_order': list(patchsets), 'patches': {}, 'entries': []}
     (root / 'oclp' / (name + '.json')).write_text(json.dumps(profile))
     (root / 'profiles' / (name + '.json')).write_text(json.dumps({'target': name, 'target_file': '../targets/%s.json'
@@ -48,7 +48,7 @@ class Composed(unittest.TestCase):
         self.assertEqual(P['oclp_patchsets'](t), set())
         # a reviewed target keeps its own
         self.assertEqual(Path(P['oclp_profile'](TOP / 'pipeline/targets/mbp92.json')),
-                         TOP / 'src/host-tools/oclp-hardware/profiles/mbp92.json')
+                         TOP / 'release/host-tools/oclp-hardware/profiles/mbp92.json')
 
     def test_a_target_without_patch_sets_generates_blank(self):
         prof = self.root / 'profiles' / 'macbookpro15-1.json'

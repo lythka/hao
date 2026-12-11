@@ -11,7 +11,7 @@
 make runs build-efi.py (OCLP's own OpenCore builder; PY is a CPython 3.12 that imports the packages in --site) once
 when a release is cut, twice per model, and refuses a model whose two results differ (a reviewed target that fails
 stops it; another model that fails is listed under "refused" with the reason). It builds every reviewed target
-(pipeline/targets/*.json) and every other model of OCLP's table (src/host-tools/oclp-hardware/models.json) with the
+(pipeline/targets/*.json) and every other model of OCLP's table (release/host-tools/oclp-hardware/models.json) with the
 settings tools/hao/src/compose.py gives a composed target. With --reference (row qemu_reference_efi) the reviewed
 targets of base qemu_reference are recorded too. Base user (a machine's own OpenCore) has no record: its tree is the
 user's folder.
@@ -249,7 +249,7 @@ def make(args):
                     'showpicker': False, 'oc_timeout': 0, 'disable_mediaanalysisd': True, 'boot_efi': False}
     EFI_SOURCE = 'pinned OCLP source and payloads; no installed OCLP application'
     base_of = runpy.run_path(str(BUILDER))['base_of']
-    table = json.loads((TOP/'src/host-tools/oclp-hardware/models.json').read_text())
+    table = json.loads((TOP/'release/host-tools/oclp-hardware/models.json').read_text())
     archives = {'oclp_source': args.source, 'opencore': args.opencore}
     if args.reference:
         if not (args.hfsplus and args.virtualsmc):

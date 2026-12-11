@@ -1,4 +1,4 @@
-"""The compiler, linker, binary tools and SDK of a developer build (src/host-tools/llvm-toolchain/compilers.py:
+"""The compiler, linker, binary tools and SDK of a developer build (release/host-tools/llvm-toolchain/compilers.py:
 HAO_LLVM_TOOLCHAIN, CC, CXX, LD, SDKROOT, else Xcode's). Consumers of pinned helpers never load it."""
 from pathlib import Path
 import sys

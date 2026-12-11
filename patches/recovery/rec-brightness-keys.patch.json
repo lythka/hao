@@ -27,7 +27,7 @@
       "origin": {
         "kind": "hao",
         "row": "rec_brightkeys",
-        "note": "built from src/recovery/brightkeys/brightkeys.m by src/build (x86_64, ad hoc signed with src/recovery/brightkeys/brightkeys.entitlements); acts on the brightness, keyboard-light and volume keys and draws the bezel; the release asset row rec_brightkeys pins it"
+        "note": "built from src/recovery/brightkeys/brightkeys.m by release/build/build (x86_64, ad hoc signed with src/recovery/brightkeys/brightkeys.entitlements); acts on the brightness, keyboard-light and volume keys and draws the bezel; the release asset row rec_brightkeys pins it"
       },
       "mode": "0755",
       "owner": "root:wheel"

@@ -419,7 +419,7 @@ func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
 	if vg == "" {
 		return &work.Stop{
 			What: "volgroup helper was not found",
-			Why:  "assembling the macOS 27 image requires the volgroup binary (src/build volgroup)",
+			Why:  "assembling the macOS 27 image requires the volgroup binary (release/build/build volgroup)",
 			Left: "nothing on any disk was changed",
 			Do:   []string{"Stage volgroup into kit/assembly-source/volgroup or pass --volgroup PATH."},
 		}

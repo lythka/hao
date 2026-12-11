@@ -3,7 +3,7 @@
 // the library gets its own copy of the shared GOT slots it uses, and the cache builder's Objective-C changes are undone.
 // What it cannot rebuild it refuses (*Unsupported); it never leaves a cache address behind.
 //
-// The bytes are those of hao's Python tool (src/host-tools/cache-dylib): hao's rows pin libraries cut with it, so the
+// The bytes are those of hao's Python tool (release/host-tools/cache-dylib): hao's rows pin libraries cut with it, so the
 // order of every table and each oddity of that tool is kept here, and said where it is one.
 //
 // debug/macho gives the structures and constants of the format and reads the finished file for the check. It does not

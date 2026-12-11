@@ -134,7 +134,7 @@ func asPython(t *testing.T, top, dir, arch string, images []string) (same int) {
 	for i, image := range images {
 		out, report := filepath.Join(tmp, fmt.Sprint(i)), filepath.Join(tmp, fmt.Sprint(i, ".json"))
 		start := time.Now()
-		said, pyErr := exec.Command(python, "-I", filepath.Join(top, "src/host-tools/cache-dylib/cache_dylib.py"), "extract", dir, arch, image, out,
+		said, pyErr := exec.Command(python, "-I", filepath.Join(top, "release/host-tools/cache-dylib/cache_dylib.py"), "extract", dir, arch, image, out,
 			"--report", report).CombinedOutput()
 		py := time.Since(start)
 		start = time.Now()
@@ -260,7 +260,7 @@ print(json.dumps(check.check(sys.argv[2], json.load(open(sys.argv[3]))), indent=
 		}
 		took := time.Since(start)
 		start = time.Now()
-		theirs, pyErr := exec.Command(python, "-I", "-c", code, filepath.Join(top, "src/host-tools/cache-dylib"), file, report).Output()
+		theirs, pyErr := exec.Command(python, "-I", "-c", code, filepath.Join(top, "release/host-tools/cache-dylib"), file, report).Output()
 		ours := append(pyjson.Dumps(got, 1, false), '\n')
 		// check.py ends with status 1 when it found faults; its record is the same either way
 		var status *exec.ExitError

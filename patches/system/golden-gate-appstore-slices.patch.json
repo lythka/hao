@@ -23,7 +23,7 @@
       "origin": {
         "kind": "hao",
         "row": "appstore_slice_guard",
-        "note": "Data volume; x86_64 tool built by src/build slice-guard from src/shims/slice-guard/slice_guard.c, ad hoc signed; root:wheel 0755"
+        "note": "Data volume; x86_64 tool built by release/build/build slice-guard from src/shims/slice-guard/slice_guard.c, ad hoc signed; root:wheel 0755"
       },
       "mode": "0755",
       "owner": "root:wheel"

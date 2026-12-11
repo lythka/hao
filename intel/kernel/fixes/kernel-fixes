@@ -169,7 +169,7 @@ def build_repairs(capture, collection, commpage, output):
 
 
 def _row(name):
-    return Path(runpy.run_path(str(REPO/'src/build'))['row'](name))
+    return Path(runpy.run_path(str(REPO/'release/build/build'))['row'](name))
 
 
 def _profile(work, kdk=None, dyld_cache=None):
@@ -191,7 +191,7 @@ def _profile(work, kdk=None, dyld_cache=None):
 
 
 def build_commpage(out, kdk, rosetta_cache):
-    """src/build intel-commpage: IntelCommpage for the pinned 26B131 kernel and Boot KC into the empty folder OUT, its
+    """release/build/build intel-commpage: IntelCommpage for the pinned 26B131 kernel and Boot KC into the empty folder OUT, its
     donors cut from the Kernel Debug Kit KDK (row kdk, unpacked) and its Sandbox layout read from the 26B131 x86_64
     dyld cache folder ROSETTA_CACHE. OUT/commpage.json is commpage-kext's record of the Apple inputs."""
     import tempfile
@@ -212,8 +212,8 @@ def build_commpage(out, kdk, rosetta_cache):
 
 
 def build_kernel_repairs(out, commpage):
-    """src/build kernel-repairs: the early-VM repairs for the pinned Boot KC plus the IntelCommpage build COMMPAGE
-    (src/build intel-commpage), as an OpenCore EFI tree, into the empty folder OUT."""
+    """release/build/build kernel-repairs: the early-VM repairs for the pinned Boot KC plus the IntelCommpage build COMMPAGE
+    (release/build/build intel-commpage), as an OpenCore EFI tree, into the empty folder OUT."""
     import tempfile
     with tempfile.TemporaryDirectory(prefix='kernel-repairs-') as work:
         _, collection, profile = _profile(Path(work))

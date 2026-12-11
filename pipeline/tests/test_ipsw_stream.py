@@ -1,5 +1,5 @@
 """A local package is read in place only when its table of contents checks (inplace.py), and ipsw-stream makes the same
-payload as src/host-tools/userspace-payload/userspace-payload from the same IPSW, with real progress and nothing left of
+payload as release/host-tools/userspace-payload/userspace-payload from the same IPSW, with real progress and nothing left of
 a failed run."""
 import base64
 import hashlib
@@ -121,7 +121,7 @@ class IPSWStream(unittest.TestCase):
     def test_streamed_payload_equals_the_userspace_make(self):
         r = self.stream(self.root / 's', '--ipsw-sha256', 'ab')
         self.assertEqual(r.returncode, 0, r.stderr)
-        m = subprocess.run([sys.executable, '-I', str(TOP / 'src/host-tools/userspace-payload/userspace-payload'), '--ipsw',
+        m = subprocess.run([sys.executable, '-I', str(TOP / 'release/host-tools/userspace-payload/userspace-payload'), '--ipsw',
                             str(self.ipsw), '--board', 't1ap', '--out', str(self.root / 'm'), '--ipsw-tool',
                             str(self.tool)], capture_output=True, text=True)
         self.assertEqual(m.returncode, 0, m.stderr)

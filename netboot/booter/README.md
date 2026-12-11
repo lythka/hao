@@ -21,7 +21,7 @@ password prompt) with `--once --plain --log`, in the foreground, never in launch
 
 | SRV | The one piece it comes from |
 |---|---|
-| `tftp/snponly.efi` | input row `netboot_booter` (`src/build netboot-booter`, below), a release asset: no user builds it |
+| `tftp/snponly.efi` | input row `netboot_booter` (`release/build/build netboot-booter`, below), a release asset: no user builds it |
 | `http/MacBookPro9,2/netrec.img` | `tools/hao/src/stick.py` `write_netrec`, from the USB installer's OpenCore (`installer.stick_inputs`) and Recovery (`installer.installer_recovery`) |
 | `images/<id>` | a link to each `ssdimg bundle` folder `hao build-image` made for the model, unchanged (`FINISH.json` included) |
 | `files/` (no `--bundle`; `--files`) | `hao.tar` (hao's files, `stick.hao_files`), `release.json` and its checksums and signatures, `mirror/sha256` -> the download cache after `installer.download`; the installer fetches them from `http://SERVER:PORT/files/` and sets `HAO_MIRROR=http://SERVER:PORT/files/mirror` (each file checked by its sha256); a row the release streams still comes from the internet |
@@ -151,12 +151,12 @@ the handshake refused, and the erase confirmation on the target.
 
 ## The booter
 
-Pinned as the input row `netboot_booter` (`pipeline/inputs/common`, release class `ours`): `python3.14 -I src/build
+Pinned as the input row `netboot_booter` (`pipeline/inputs/common`, release class `ours`): `python3.14 -I release/build/build
 netboot-booter [--check]` runs the script below; the same source and compiler give the same file (two builds on an
 Apple-silicon build Mac, 2026-11-30: sha256 000c5940...e1a both times). Homebrew's `x86_64-elf-gcc` is a cross
 compiler for Intel and Apple-silicon Macs alike, so either can rebuild it; users download the pinned file.
 
-Its corresponding source (GPL-2.0) is the row `netboot_booter_source`: `python3.14 -I src/build netboot-booter-source`
+Its corresponding source (GPL-2.0) is the row `netboot_booter_source`: `python3.14 -I release/build/build netboot-booter-source`
 runs `ipxe/source-tar.py`, a deterministic `ipxe-v2.0.0-source.tar` of every file of iPXE at the pinned commit, with
 `NOTICE.md` and `ipxe/`. A release publishes it beside the booter (release.json `"sources"`, `SHA256SUMS`).
 

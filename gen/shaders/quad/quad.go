@@ -1,6 +1,6 @@
 // Package quad makes the row metal_quad_runtime_golden_gate: OCLP's Intel GPU runtime with hao's quad and SIMD helpers
 // added, and the HD 4000 compiler with its active-mask emitter repaired (src/cache/metallib/lib/quad_runtime.py). The
-// quad-runtime worker (src/workers/quad-runtime, row quad_runtime) does both in one process with the compiler's own
+// quad-runtime worker (metal/shaders/quad-runtime, row quad_runtime) does both in one process with the compiler's own
 // LLVM; here the compiler is signed ad hoc, SHA256SUMS is written, and the row takes its place only when it checks.
 package quad
 

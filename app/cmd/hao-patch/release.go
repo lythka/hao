@@ -78,7 +78,7 @@ func releaseInputsMigrateCmd() *cobra.Command {
 	var write bool
 	cmd := &cobra.Command{
 		Use:   "migrate",
-		Short: "consolidate pipeline/release-classes.json + pipeline/inputs/* + src/outputs.lock into release/inputs/<name>.json",
+		Short: "consolidate pipeline/release-classes.json + pipeline/inputs/* + release/build/outputs.lock into release/inputs/<name>.json",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rows, err := release.MigrateLegacyInputs(top)

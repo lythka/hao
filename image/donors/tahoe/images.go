@@ -204,7 +204,7 @@ const form = dsc.AsRevision3
 
 // verifiedCuts holds, in the hao tree, the records of cut libraries that were checked with Apple's developer tools when
 // their rows were pinned, by the sha256 of the signed file.
-const verifiedCuts = "src/host-tools/tahoe-donors/cache-dylib-verified.json"
+const verifiedCuts = "release/host-tools/tahoe-donors/cache-dylib-verified.json"
 
 func cutOut(ctx context.Context, dir, arch, image string) ([]byte, *dsc.Report, error) {
 	c, err := dsc.Open(dir, arch)

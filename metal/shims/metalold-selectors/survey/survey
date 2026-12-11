@@ -2,7 +2,7 @@
 """survey DYLIB LEGACY_RUNTIME TARGET_PROTOCOLS_JSON OUT
 
 Builds survey/survey.m and runs it against the legacy stack of a src/cache/shaders replay runtime
-(LEGACY_RUNTIME/runtime.json) before and after loading DYLIB (src/build metalold-selectors), writing
+(LEGACY_RUNTIME/runtime.json) before and after loading DYLIB (release/build/build metalold-selectors), writing
 OUT/survey-before.json, OUT/survey-after.json and OUT/survey.json (inputs and the two summaries). Run with `python3 -I`.
 """
 import hashlib

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.14
-"""Build universal LLVM 15.0.7 AIR tools: metal-llvm OUTPUT (or src/build metal-llvm).
+"""Build universal LLVM 15.0.7 AIR tools: metal-llvm OUTPUT (or release/build/build metal-llvm).
 
 The source is third_party/llvm-project-15 (third_party/fetch llvm-project-15),
 copied to OUTPUT/work/llvm-project-15.0.7.src, where the release archive used
@@ -35,7 +35,7 @@ def build(out, jobs=8):
     if capture('git', 'status', '--porcelain', '--untracked-files=no'):
         raise SystemExit('producer requires a clean committed tree')
     checkout = THIRD_PARTY['checkout'](SUBMODULE)
-    out.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    out.mkdir(parents=True, exist_ok=True)       # new or empty (release/build/build makes it)
     if any(out.iterdir()):
         raise SystemExit('%s is not empty' % out)
     work = out / 'work'

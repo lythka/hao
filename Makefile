@@ -1,5 +1,5 @@
 # Unified development entrypoint for the hao monorepo.
-# Native C/C++/ObjC/Swift targets are declared in src/targets.json (src/build)
+# Native C/C++/ObjC/Swift targets are declared in release/build/targets.json (release/build/build)
 # and runtime/Makefile.
 
 PYTHON ?= python3.14

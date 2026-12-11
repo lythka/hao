@@ -14,7 +14,7 @@ ROOT = HERE.parents[2]
 
 def build(output):
     output = output.resolve()
-    output.mkdir(parents=True, exist_ok=True)   # src/build makes it, new and empty
+    output.mkdir(parents=True, exist_ok=True)   # release/build/build makes it, new and empty
     sys.path.insert(0, str(HERE/'lib'))
     from lower import lower, build_native, use_executable
     native_command = build_native(output/'lower')

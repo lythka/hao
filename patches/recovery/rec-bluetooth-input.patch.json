@@ -88,7 +88,7 @@
       "origin": {
         "kind": "hao",
         "row": "rec_btpower",
-        "note": "built from src/recovery/btpower/btpower.c by src/build (x86_64, ad hoc signed with src/recovery/btpower/bt.entitlements); turns the Bluetooth controller on at boot; the release asset row rec_btpower pins it"
+        "note": "built from src/recovery/btpower/btpower.c by release/build/build (x86_64, ad hoc signed with src/recovery/btpower/bt.entitlements); turns the Bluetooth controller on at boot; the release asset row rec_btpower pins it"
       },
       "mode": "0755",
       "owner": "root:wheel"

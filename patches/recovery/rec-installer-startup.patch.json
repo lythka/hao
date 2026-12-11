@@ -27,7 +27,7 @@
       "origin": {
         "kind": "hao",
         "row": "installer_boot",
-        "note": "member session.sh of the installer startup tar (src/build installer-boot): the installer's session, with no window: finds hao on the installer drive or fetches it from the NetBoot server for Install macOS Golden Gate, and logs to /private/var/log/hao-installer-session.log"
+        "note": "member session.sh of the installer startup tar (release/build/build installer-boot): the installer's session, with no window: finds hao on the installer drive or fetches it from the NetBoot server for Install macOS Golden Gate, and logs to /private/var/log/hao-installer-session.log"
       },
       "mode": "0755",
       "owner": "root:wheel"
@@ -38,7 +38,7 @@
       "origin": {
         "kind": "hao",
         "row": "installer_boot",
-        "note": "member org.hao.installer.plist of the installer startup tar (src/build installer-boot): the Aqua launch agent that runs the session once, with no window"
+        "note": "member org.hao.installer.plist of the installer startup tar (release/build/build installer-boot): the Aqua launch agent that runs the session once, with no window"
       },
       "mode": "0644",
       "owner": "root:wheel"

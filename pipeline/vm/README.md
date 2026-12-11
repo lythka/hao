@@ -1,6 +1,6 @@
 # pipeline/vm
 
-The builder VM on the host side. The VM itself is [`src/vm/ssdvm`](../../src/vm/ssdvm/README.md).
+The builder VM on the host side. The VM itself is [`ci/vm/ssdvm`](../../ci/vm/ssdvm/README.md).
 
 - `clones.py`: APFS clones of a base VM (`clone`, `list`, `remove-clone`) and their start (`start VM SHARE`), which
   puts the root agent into a new clone from its recoveryOS on the first start.
@@ -32,7 +32,7 @@ pipeline/vm/clean-vm down NAME
   It prints `VMDIR` and `SHARE`.
 - `down` stops the clone (`stop.sh`) and removes it (`clones.py remove-clone`).
 
-Needs `store/vm/bin/ssdvm` (`src/build ssdvm --into store/vm/bin`) and the vmctl Python with Pillow and cryptography
+Needs `store/vm/bin/ssdvm` (`release/build/build ssdvm --into store/vm/bin`) and the vmctl Python with Pillow and cryptography
 (`store/cache/vmctl-venv`, or `VMCTL_PYTHON`); see `docs/building.md`. The Xcode setup waits up to 4 hours.
 
 ## Verify

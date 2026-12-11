@@ -7,7 +7,7 @@
     (a source-built witness runtime that registers class records, METADATA contract 4.3) and DEVELOPMENT.json at the
     bundle's root says so; the producer then accepts --development-class-records, marks the family's build.json,
     and the pin, seed, install-recipe and release steps refuse it.
-    src/build cache-builder     (the catalog made from its pinned inputs by make swift-filter; dyld's licence from
+    release/build/build cache-builder     (the catalog made from its pinned inputs by make swift-filter; dyld's licence from
                                  third_party/dyld)
 """
 import argparse
@@ -92,12 +92,12 @@ def package(output, catalog, dyld_license, development=None):
 
 
 def target(out):
-    """src/build cache-builder: OUT/catalog is make swift-filter's catalog of the rows swift_catalog_expanded,
+    """release/build/build cache-builder: OUT/catalog is make swift-filter's catalog of the rows swift_catalog_expanded,
     swift_catalog_allocation and swift_catalog_replay (a metadata-expand catalog, its verification layout and that
     layout's replay on a 26B131 Mac); its binary form (swift-catalog.bin) is what the builder reads. A catalog with
     Mac Catalyst types has their replay in its own rows, swift_catalog_allocation_maccatalyst and
     swift_catalog_replay_maccatalyst (make swift-filter --partition): both or neither."""
-    row = runpy.run_path(str(REPO / 'src/build'))['row']
+    row = runpy.run_path(str(REPO / 'release/build/build'))['row']
     sys.path.insert(0, str(REPO / 'cryptex/rebuild/src'))
     from dyld_rebuild.swift_filter import main as swift_filter
     partition = [name + '_maccatalyst' for name in ('swift_catalog_allocation', 'swift_catalog_replay')]

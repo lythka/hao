@@ -3,7 +3,7 @@
 
   ipsw-stream --ipsw PATH --board BOARD --out DIR [--ipsw-sha256 HEX] [--ipsw-tool TOOL] [--roles ROLE,...]
 
-The same payload as src/host-tools/userspace-payload/userspace-payload (filesystem, os, app and rosetta .dmg plus
+The same payload as release/host-tools/userspace-payload/userspace-payload (filesystem, os, app and rosetta .dmg plus
 identity.plist, byte for byte; tests/test_ipsw_stream.py), with no second copy of the images: an encrypted (.aea) member
 goes from the zip straight into /usr/bin/aea with the key `ipsw fw aea -k` gets for its first bytes. DIR may be on the
 USB drive.
@@ -38,7 +38,7 @@ UNIT = 'pipeline/unpack/ipsw-stream'
 REVISION = 2
 KEY_PREFIX = 4 << 20          # an AEA's prologue (auth data with the key's URL) is in its first bytes
 BLOCK = 4 << 20
-MAKE = runpy.run_path(str(TOP / 'src/host-tools/userspace-payload/userspace-payload'))   # one identity choice, one tool check
+MAKE = runpy.run_path(str(TOP / 'release/host-tools/userspace-payload/userspace-payload'))   # one identity choice, one tool check
 ROLES = MAKE['ROLES']
 EXTRA_ROLES = {'basesystem': 'BaseSystem'}      # BuildManifest key: the Recovery's BaseSystem image
 ALL_ROLES = dict(ROLES, **EXTRA_ROLES)

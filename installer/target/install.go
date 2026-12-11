@@ -18,7 +18,7 @@ import (
 	"github.com/lythka/hao/image/kit/files"
 )
 
-// ResumableLayers matches pipeline/stages/golden-image.py RESUMABLE and tools/hao/src/builder.py RESUMABLE.
+// ResumableLayers matches pipeline/stages/golden-image.py RESUMABLE and tools/hao/release/build/builder.py RESUMABLE.
 var ResumableLayers = []string{"boot-and-esp", "hardware", "cache-build", "posts"}
 
 // Options configures a `hao install` run.

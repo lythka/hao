@@ -29,7 +29,7 @@
       "origin": {
         "kind": "hao",
         "row": "corespotlight_compat_shim",
-        "note": "new file: adds -[CSSearchQueryContext compiledRankingFactsConfiguration] (src/shims/corespotlight/corespotlight_compat.m, built by src/build corespotlight)"
+        "note": "new file: adds -[CSSearchQueryContext compiledRankingFactsConfiguration] (src/shims/corespotlight/corespotlight_compat.m, built by release/build/build corespotlight)"
       },
       "mode": "0755",
       "owner": "root:wheel",

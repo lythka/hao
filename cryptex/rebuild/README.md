@@ -21,7 +21,7 @@ show it.
   serializers are universal; target probes are x86_64. Rebuilding a cache needs no Xcode or SDK.
 - To produce those helper artifacts: CMake, make, the published dyld/Swift/LLVM sources, the row `llvm_toolchain`
   (clang and lld 21, universal) and the build Mac's macOS 27.2 SDK, checked against the row `macos_sdk`
-  (`src/host-tools/llvm-toolchain`); no other Xcode use, on an Intel Mac or Apple silicon. Only the `witness-consumer` fixture and `witness-template` still need Xcode.
+  (`release/host-tools/llvm-toolchain`); no other Xcode use, on an Intel Mac or Apple silicon. Only the `witness-consumer` fixture and `witness-template` still need Xcode.
 - The macOS 27 26B131 system to rebuild, mounted read-only: the System volume (or its snapshot), the OS and App
   cryptexes and the Data volume. A hao image built with `tools/hao` has all four.
 - About 30 GB free: the work folder holds about 21 GB during a build (removed at the end), the family about 7 GB.
@@ -57,7 +57,7 @@ A provider's bytes come from the System given, at the path its feature names. A 
 file outside the System for a provider (`"sources": {"NAME": {"path": FILE, "sha256": HASH}}`), for example a
 library built after the image; the hash is checked before the build.
 
-`--swift-catalog CATALOG` adds Swift prespecialized metadata from a catalog (row `swift_metadata_catalog`: the binary catalog of CATALOG-FORMAT.md, which `src/build cache-builder` converts from the JSON `make swift-filter` makes of the recorder's rows; the user-path builder reads only the binary, this command also the JSON) for the
+`--swift-catalog CATALOG` adds Swift prespecialized metadata from a catalog (row `swift_metadata_catalog`: the binary catalog of CATALOG-FORMAT.md, which `release/build/build cache-builder` converts from the JSON `make swift-filter` makes of the recorder's rows; the user-path builder reads only the binary, this command also the JSON) for the
 same Mach-O build (it is captured on the target, a 26B131 x86_64 system); its entries go into libswiftCore's
 pointer-keyed table next to Apple's. Without it (`--no-swift-catalog`) Apple's entries are kept as they are.
 
@@ -119,7 +119,7 @@ guest_region.py, then record the new runtime with `--write` in the same commit.
 The Swift metadata recorder (capture from launch, census, request graphs, expansion, and the native construction
 and replay that verify each record on an x86_64 Mac) is private. This producer consumes its pinned outputs only:
 the rows `swift_catalog_expanded`, `swift_catalog_allocation` and `swift_catalog_replay`, which `make swift-filter`
-(run by `src/build cache-builder`) turns into `swift_metadata_catalog`, and guest catalogs for `--swift-guest-catalog`
+(run by `release/build/build cache-builder`) turns into `swift_metadata_catalog`, and guest catalogs for `--swift-guest-catalog`
 and `make guest-region`. Types whose images only a Mac Catalyst process loads (the `/System/iOSSupport` frameworks
 of Weather, Maps and the other Catalyst apps) are replayed in a Catalyst process: their layout and replay are the
 rows `swift_catalog_allocation_maccatalyst` and `swift_catalog_replay_maccatalyst` (both or neither), passed to
@@ -220,7 +220,7 @@ in force; host lookup checks do not establish boot success or a speedup.
 
 ### Portable helpers
 
-`llvm-disasm/llvm-disasm OUTPUT` (or `src/build llvm-disasm`) builds the universal LLVM decoder. Both Python architectures use the same verified
+`llvm-disasm/llvm-disasm OUTPUT` (or `release/build/build llvm-disasm`) builds the universal LLVM decoder. Both Python architectures use the same verified
 `llvm_disasm` row; `SHARED_CACHE_DISASM` remains an explicit override. Its artifact includes the LLVM license.
 
 The rebuild verifies helper hashes before use. An absent row permits compilation only with `--developer-build`;

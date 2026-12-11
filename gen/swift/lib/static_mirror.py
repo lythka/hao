@@ -22,7 +22,7 @@ LLVM_HEADERS = ('*.h', '*.def', '*.inc', '*.modulemap')
 
 
 def compilers():
-    """src/host-tools/llvm-toolchain/compilers.py: the compiler, linker and SDK a producer is given."""
+    """release/host-tools/llvm-toolchain/compilers.py: the compiler, linker and SDK a producer is given."""
     folder = str(UNIT.parents[1] / 'third_party/llvm-toolchain')
     if folder not in sys.path:
         sys.path.insert(0, folder)
@@ -49,7 +49,7 @@ def llvm_headers(llvm, destination):
 def toolchain(out, source, llvm, patches, jobs=8):
     """Build the Static Mirror tools into the folder OUT from SOURCE (a Swift checkout at SWIFT_COMMIT; the parts
     SOURCE_PARTS name are copied to OUT/swift-SWIFT_COMMIT and PATCHES from the folder PATCHES applied), universal
-    (arm64 and x86_64), against the static LLVM 21 libraries of LLVM, a src/build llvm-disasm folder (its work/
+    (arm64 and x86_64), against the static LLVM 21 libraries of LLVM, a release/build/build llvm-disasm folder (its work/
     holds the LLVM build), with compilers.py's compiler and SDK. The tools load no LLVM when they run. Every path
     under OUT and LLVM is mapped in what the compiler writes, archives carry no dates and the linker writes
     reproducible output, so the tools are the same bytes wherever OUT and LLVM are."""

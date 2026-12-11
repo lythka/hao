@@ -24,7 +24,7 @@ import (
 func main() { os.Exit(run()) }
 
 func run() int {
-	volgroup := flag.String("volgroup", "", "our program that groups System and Data (src/build volgroup)")
+	volgroup := flag.String("volgroup", "", "our program that groups System and Data (release/build/build volgroup)")
 	finish := flag.String("finish", "", "what is left to the target: firmlinks,snapshot")
 	noCache := flag.Bool("no-cryptex-cache", false, "neither reuse nor store sealed cryptex images")
 	flag.Parse()

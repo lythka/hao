@@ -29,7 +29,7 @@
       "origin": {
         "kind": "hao",
         "row": "windowserver_filter_shim",
-        "note": "new file: the Siri-filter inversion and backdrop-clip adapters (src/shims/windowserver-filter/filter_shim.c, built by src/build windowserver-filter)"
+        "note": "new file: the Siri-filter inversion and backdrop-clip adapters (src/shims/windowserver-filter/filter_shim.c, built by release/build/build windowserver-filter)"
       },
       "mode": "0755",
       "owner": "root:wheel",

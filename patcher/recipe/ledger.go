@@ -139,7 +139,7 @@ func (t *Tree) layers(target string) ([]oclpEntry, []string, error) {
 			oclp = append(oclp, oclpEntry{strings.TrimLeft(str(get(e, "destination")), "/"), str(get(e, "operation")), str(get(e, "patch"))})
 		}
 	}
-	donors, err := readObject(t.path("src", "host-tools", "tahoe-donors", "recipes", "intel-donors.json"))
+	donors, err := readObject(t.path("release", "host-tools", "tahoe-donors", "recipes", "intel-donors.json"))
 	if err != nil {
 		return nil, nil, err
 	}

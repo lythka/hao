@@ -2,7 +2,7 @@
 
 The cache builder on a user's Mac reads the Swift metadata catalog only in this form (`swift-catalog.bin`, row
 `swift_metadata_catalog`, the release's published catalog). It is a deterministic, lossless conversion of the JSON
-catalog `make swift-filter` writes (`src/build cache-builder`: `catalog/catalog.json` -> `swift-catalog.bin`). The JSON
+catalog `make swift-filter` writes (`release/build/build cache-builder`: `catalog/catalog.json` -> `swift-catalog.bin`). The JSON
 stays a build input of this repository's own pipeline and is never published. The format is public and plain: no
 obfuscation. Reader and writer: `src/dyld_rebuild/swift_catalog_binary.py`
 (`python3 -m dyld_rebuild.swift_catalog_binary encode|decode`).

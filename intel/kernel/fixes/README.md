@@ -40,8 +40,8 @@ The rows are built through the build driver, which completes the 26B131 profile 
 and passes every input below:
 
 ```sh
-python3.14 -I src/build intel-commpage --with kdk=KDK_ROOT --with rosetta-cache=ROSETTA_CRYPTEX/System/Library/dyld
-python3.14 -I src/build kernel-repairs --with commpage=build/intel-commpage
+python3.14 -I release/build/build intel-commpage --with kdk=KDK_ROOT --with rosetta-cache=ROSETTA_CRYPTEX/System/Library/dyld
+python3.14 -I release/build/build kernel-repairs --with commpage=build/intel-commpage
 ```
 
 Run from any directory; every input is given explicitly.

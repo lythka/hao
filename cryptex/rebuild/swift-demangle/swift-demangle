@@ -3,7 +3,7 @@
 
 Swift's Demangling sources come from the Swift static toolchain folder, LLVM's headers and its LLVMSupport and
 LLVMDemangle from the llvm-disasm build (third_party/llvm-project-21); the compiler and SDK are
-src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else Xcode)."""
+release/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else Xcode)."""
 import argparse
 import hashlib
 import json
@@ -44,11 +44,11 @@ def build(a):
 
 
 def target(out, swift_toolchain, llvm_disasm):
-    """src/build swift-demangle --with swift-toolchain=OUT/swift-static-toolchain --with llvm-disasm=OUT/llvm-disasm:
+    """release/build/build swift-demangle --with swift-toolchain=OUT/swift-static-toolchain --with llvm-disasm=OUT/llvm-disasm:
     each folder is refused unless its outputs are their lock lines (llvm-disasm's work/ holds the LLVM it links)."""
     sys.path.insert(0, str(HERE.parent / 'src'))
     from dyld_rebuild.built import checked
-    out.rmdir()                                   # src/build makes it; the producer wants a new folder
+    out.rmdir()                                   # release/build/build makes it; the producer wants a new folder
     build(argparse.Namespace(output=out, swift_toolchain=checked('swift-static-toolchain', swift_toolchain),
                              llvm_decoder=checked('llvm-disasm', llvm_disasm)))
 

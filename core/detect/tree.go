@@ -42,7 +42,7 @@ func (t *Tree) path(parts ...string) string {
 }
 
 func (t *Tree) targets() string    { return t.path("pipeline", "targets") }
-func (t *Tree) recorded() string   { return t.path("src", "host-tools", "oclp-hardware", "profiles") }
+func (t *Tree) recorded() string   { return t.path("release", "host-tools", "oclp-hardware", "profiles") }
 func (t *Tree) images() string     { return t.path("pipeline", "profiles") }
 func (t *Tree) assemblies() string { return t.path("pipeline", "assemblies") }
 

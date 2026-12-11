@@ -2,7 +2,7 @@
 
 python3.14 -I -B -m unittest discover -s src/shims/hd4000-planes/tests
 
-Always: the build (src/build hd4000-planes) is reproducible from hd4000_planes.m and yields the bytes of the input row's artifact
+Always: the build (release/build/build hd4000-planes) is reproducible from hd4000_planes.m and yields the bytes of the input row's artifact
 (when the row resolves), an x86_64 dylib with the install name the driver's weak load command names.
 With HD4000_PLANES_PROBE=PATH (the plane-texture probe, phase D): the probe passes with the
 library inserted, and shadows are made for exactly the surfaces whose plane pitches differ. The host GPU does not
@@ -21,7 +21,7 @@ import unittest
 
 BUILD = Path(__file__).resolve().parents[1]
 TOP = BUILD.parents[2]
-DRIVER = runpy.run_path(str(TOP / 'src' / 'build'))
+DRIVER = runpy.run_path(str(TOP / 'release' / 'build' / 'build'))
 
 
 class make:

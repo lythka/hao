@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build ssdpush-agent for the target Mac's macOS Recovery (x86_64, SSSE3 BLAKE2b) and for this Mac (local tests).
 # usage: ssdpush-agent [zstd-1.5.x source dir [output dir]]   (default: third_party/zstd, this folder);
-# src/build ssdpush-agent runs it into its own folder (--into src/installer/ssdpush puts them where ssdimg push looks).
+# release/build/build ssdpush-agent runs it into its own folder (--into src/installer/ssdpush puts them where ssdimg push looks).
 # third_party/fetch zstd fetches the pinned zstd 1.5.7.
 # HOST_ONLY=1 builds only this Mac's ssdpush-agent-macos (what the ssdimg tests build into a temporary folder).
 # Outputs stay untracked.

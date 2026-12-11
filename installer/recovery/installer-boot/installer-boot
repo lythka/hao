@@ -58,7 +58,7 @@ def main():
 
 
 def build(out, clang, lld_link):
-    """src/build installer-boot: OUT/installer-boot.tar (and its .build.json) with third_party/edk2."""
+    """release/build/build installer-boot: OUT/installer-boot.tar (and its .build.json) with third_party/edk2."""
     make(argparse.Namespace(edk2=None, clang=clang, lld_link=lld_link, output=Path(out) / 'installer-boot.tar'))
 
 

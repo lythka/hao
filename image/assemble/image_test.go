@@ -23,7 +23,7 @@ func TestTheFirstLayersOnARealImage(t *testing.T) {
 		t.Skip("set HAO_ASSEMBLE_IMAGE to a folder for the image files")
 	}
 	// Changes to APFS volumes belong in the builder VM: a failed one can leave an image's container busy until a restart.
-	// HAO_VOLGROUP names the built volgroup (src/build volgroup). It needs root.
+	// HAO_VOLGROUP names the built volgroup (release/build/build volgroup). It needs root.
 	if v, err := unix.SysctlUint32("kern.hv_vmm_present"); err != nil || v != 1 {
 		t.Fatal("this test changes APFS volumes: it runs only in the builder VM")
 	}

@@ -1,6 +1,6 @@
-"""src/build cache-rebuild --with llvm=LLVM_BUILD: the worker, universal and ad-hoc signed, with its licence notices.
+"""release/build/build cache-rebuild --with llvm=LLVM_BUILD: the worker, universal and ad-hoc signed, with its licence notices.
 
-LLVM_BUILD is the LLVM 15.0.7 build tree src/build metal-llvm leaves in its work folder (work/build): the worker
+LLVM_BUILD is the LLVM 15.0.7 build tree release/build/build metal-llvm leaves in its work folder (work/build): the worker
 links its Support library (JSON, formatting). dyld is the pinned third_party checkout; compiler and SDK are
 compilers.py's (Xcode's unless HAO_LLVM_TOOLCHAIN or SDKROOT say otherwise)."""
 from pathlib import Path
@@ -16,7 +16,7 @@ FILES = ('cache-rebuild', 'LLVM-LICENSE.TXT', 'dyld-APPLE_LICENSE', 'dyld-APSL-N
 def target(out, llvm):
     config = Path(llvm) / 'lib/cmake/llvm/LLVMConfig.cmake'
     if not config.is_file() or 'set(LLVM_PACKAGE_VERSION 15.0.7)' not in config.read_text():
-        raise SystemExit('cache-rebuild: --with llvm= needs the LLVM 15.0.7 build tree of src/build metal-llvm')
+        raise SystemExit('cache-rebuild: --with llvm= needs the LLVM 15.0.7 build tree of release/build/build metal-llvm')
     dyld = runpy.run_path(str(TOP / 'third_party/fetch'))['checkout']('dyld')
     compilers = runpy.run_path(str(TOP / 'third_party/llvm-toolchain/compilers.py'))
     with tempfile.TemporaryDirectory(prefix='cache-rebuild-') as scratch:

@@ -1,4 +1,4 @@
-// Package shaderrepair is the app's side of hao's shader-repair worker (src/workers/shader-repair, row shader_repair): the
+// Package shaderrepair is the app's side of hao's shader-repair worker (metal/shaders/shader-repair, row shader_repair): the
 // program a release carries, what it is asked, and the words for its phase and its stops. work/metallib and
 // work/livetext run it.
 package shaderrepair

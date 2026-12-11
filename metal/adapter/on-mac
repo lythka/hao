@@ -5,7 +5,7 @@
       ROW is the placed metal27_installed folder (the release's asset: the shim, the two MTLCompiler stand-ins and
       the cut's check). DIR is the 26B131 x86_64 dyld cache folder (System/Library/dyld of golden_gate_userspace's
       rosetta.dmg, mounted read-only). Makes root/System/Library/Frameworks/Metal.framework/Versions/A/Metal
-      (Metal27: 27.2.1's Metal cut from that cache by src/host-tools/cache-dylib, LC_REEXPORT_DYLIB of
+      (Metal27: 27.2.1's Metal cut from that cache by release/host-tools/cache-dylib, LC_REEXPORT_DYLIB of
       /usr/lib/libHaoMetalShim.dylib added, signed ad hoc) and work/Metal27.report.json (cache-dylib's report).
 
 Python and macOS's codesign only: no compiler, no developer tools. The same steps as make.py installed (cut_metal),

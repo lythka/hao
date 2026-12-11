@@ -2,7 +2,7 @@
 # argbuf OUT --icbe ORIGINAL_ICBE | --icbe-stub [--runtime STOCK_REPLAY_RUNTIME] [--driver ORIGINAL_MTL_DRIVER] [--diagnostics]
 #
 # --icbe-stub links against an empty stub with Apple's iCBE install name and versions instead of the original (the
-# wrapper imports nothing from it, so the release bytes are the same): what src/build argbuf does.
+# wrapper imports nothing from it, so the release bytes are the same): what release/build/build argbuf does.
 # Builds everything in this tool into OUT (new, or an empty folder):
 #   OUT/igil_tool                 host build of the IGIL rewrite (tests, inspecting a rewrite)
 #   OUT/iCBE.dylib                x86_64 wrapper, re-exports iCBE-real.dylib from the GL driver bundle

@@ -70,10 +70,10 @@ def record(operation, inputs, output):
 
 
 def build(output):
-    driver = runpy.run_path(str(REPO / 'src' / 'build'))
+    driver = runpy.run_path(str(REPO / 'release' / 'build' / 'build'))
     driver['build']('display-state', driver['table']()['display-state'], output, {})
     with tempfile.TemporaryDirectory(prefix='display-filter-') as temporary:
-        directory = runpy.run_path(str(REPO / 'src' / 'build'))['make']('windowserver-filter', temporary)
+        directory = runpy.run_path(str(REPO / 'release' / 'build' / 'build'))['make']('windowserver-filter', temporary)
         shutil.copy2(directory / 'windowserver_filter.dylib', output / 'windowserver_filter.dylib')
         (output / 'filter-build.json').write_bytes((directory / 'build.json').read_bytes())
     (output / 'dss-build.json').write_bytes((output / 'build.json').read_bytes())

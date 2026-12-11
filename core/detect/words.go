@@ -20,7 +20,7 @@ const (
 	efiSource   = "pinned OCLP source and payloads; no installed OCLP application"
 	composedBy  = "hao detect --compose (tools/hao/src/compose.py)"
 	donorRole   = "legacy Intel hardware ABI selection; never the target OS identity"
-	oclpComment = "composed from OCLP's model table; entries (the support package paths) are resolved when the hardware overlay is built for this model (src/host-tools/oclp-hardware)"
+	oclpComment = "composed from OCLP's model table; entries (the support package paths) are resolved when the hardware overlay is built for this model (release/host-tools/oclp-hardware)"
 )
 
 func sourceWords(s Source) string {
@@ -31,7 +31,7 @@ func sourceWords(s Source) string {
 		}
 		return fmt.Sprintf("recorded OCLP profile %s: no OCLP patch sets", s.Recorded)
 	case "table":
-		return "OCLP's model table (src/host-tools/oclp-hardware/models.json)"
+		return "OCLP's model table (release/host-tools/oclp-hardware/models.json)"
 	}
 	return "device rules (release/data/detect-rules.json)"
 }

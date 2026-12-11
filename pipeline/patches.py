@@ -59,8 +59,8 @@ a reason or note, a comment in a row file or the folder name changes no digest; 
 kexts.txt, an edit's bytes, a "files" entry, the declaration keys in DIGEST_FIELDS, a row's sha256 or path, or what
 make.sh stages from elsewhere ("make_reads": repository paths, hashed by content) changes it. A recipe whose make.sh
 reads a path outside its folder (tools/, pipeline/, src/, a sibling recipe) lists it in "make_reads" (check finds the
-ones it can see in make.sh; a make.sh that calls src/build lists the target's folder, src/build and
-src/targets.json#NAME for each target it builds: that entry of the table only).
+ones it can see in make.sh; a make.sh that calls release/build/build lists the target's folder, release/build/build and
+release/build/targets.json#NAME for each target it builds: that entry of the table only).
 
 Optional patches ("optional": GROUP in patch.json) need inputs most builders do not have (e.g. caches harvested from a
 running laptop). plan skips one, with a note on stderr, when one of its rows is not in the locks or its path is not
@@ -88,7 +88,7 @@ starts from names that file as "input": {"kind", "path"}. "install" "flags" are 
 uchg, sunlnk, hidden, nodump): declare what the hook sets, e.g. ["restricted"] where it runs `chflags restricted`.
 A file made on the target (an origin without a row, or an external op) may name what it must come after there:
 "after": [INSTALLED_PATH | "overlays"] ("overlays": every overlay file installed first). An edits file is an edit spec for
-src/host-tools/edit-engine (format in its README) and must name the same path; every patches/NAME/edits/*.json must be declared.
+release/host-tools/edit-engine (format in its README) and must name the same path; every patches/NAME/edits/*.json must be declared.
 "content": "seed" (the only value; absent means the bytes are the file) marks a file whose installed bytes are a
 starting value that macOS legitimately changes after install (a Metal shader cache it appends to on first GPU use); it
 needs "reason": a non-empty sentence saying who changes it and why. Both go into the recipe's install manifest
@@ -377,7 +377,7 @@ def load_packs(packs_dir=PACKS, root=os.path.join(TOP, 'patches')):
 ORDER = os.path.join(TOP, 'pipeline', 'order.txt')
 PROFILES = os.path.join(TOP, 'pipeline', 'profiles')
 TARGETS = os.path.join(TOP, 'pipeline', 'targets')
-OCLP_PROFILES = os.path.join(TOP, 'src', 'host-tools', 'oclp-hardware', 'profiles')
+OCLP_PROFILES = os.path.join(TOP, 'release', 'host-tools', 'oclp-hardware', 'profiles')
 ASSEMBLIES = os.path.join(TOP, 'pipeline', 'assemblies')
 
 
@@ -477,7 +477,7 @@ def detect_packs(target, packs=None):
 
 
 def oclp_profile(target):
-    """src/host-tools/oclp-hardware/profiles/NAME.json of TARGET (pipeline/targets/NAME.json); for a composed target
+    """release/host-tools/oclp-hardware/profiles/NAME.json of TARGET (pipeline/targets/NAME.json); for a composed target
     (FOLDER/targets/NAME.json outside pipeline/targets, as hao's compose writes it) FOLDER/oclp/NAME.json beside it."""
     name = os.path.splitext(os.path.basename(str(target)))[0] + '.json'
     folder = os.path.dirname(os.path.abspath(str(target)))
@@ -492,7 +492,7 @@ def oclp_patchsets(target):
     "patchset_order", stops: without it every platform pack goes undetected and the image would get base only."""
     profile = oclp_profile(target)
     if not os.path.isfile(profile):
-        raise ValueError('target %s has no OCLP hardware profile (%s): make it with src/host-tools/oclp-hardware before building'
+        raise ValueError('target %s has no OCLP hardware profile (%s): make it with release/host-tools/oclp-hardware before building'
                          % (os.path.basename(str(target)), os.path.relpath(profile, TOP)))
     with open(profile) as f:
         order = json.load(f).get('patchset_order')
@@ -1013,7 +1013,7 @@ LAYERS = ('os', 'platform', 'dev')
 KINDS = ('model', 'cpu', 'gpu', 'wifi', 'audio', 'input', 'recovery')
 
 
-PLATFORM_DATA_KEY = re.compile(r'[a-z][a-z0-9_]*\Z')   # the keys an edit spec's when_target names (src/host-tools/edit-engine)
+PLATFORM_DATA_KEY = re.compile(r'[a-z][a-z0-9_]*\Z')   # the keys an edit spec's when_target names (release/host-tools/edit-engine)
 
 
 def target_problems(t):
@@ -1217,8 +1217,8 @@ def row_projection(path):
 
 
 def read_lines(top, rel):
-    """tree_lines of make_reads entry REL: a path, or `src/targets.json#NAME`, one target's entry of the build table
-    (canonical JSON), so a recipe built by src/build depends on its own targets only, not on every edit of the table."""
+    """tree_lines of make_reads entry REL: a path, or `release/build/targets.json#NAME`, one target's entry of the build table
+    (canonical JSON), so a recipe built by release/build/build depends on its own targets only, not on every edit of the table."""
     if '#' in rel:
         path, name = rel.split('#', 1)
         if not os.path.isfile(os.path.join(top, path)):
@@ -1894,7 +1894,7 @@ def proofs_text(name, root=os.path.join(TOP, 'patches')):
 
 
 def edit_spec():
-    """Inline spec helpers (replaces retired src/host-tools/edit-engine/src/spec.py)."""
+    """Inline spec helpers (replaces retired release/host-tools/edit-engine/src/spec.py)."""
     ORIGINS = ('apple', 'tahoe', 'oclp', 'hao', 'opencore')
     EXTERNAL_INPUTS = {'oc.bind-kernel-repairs': ('kernel_collection',), 'hao.stamp': ('kernel_collection',)}
     def hexbytes(s):

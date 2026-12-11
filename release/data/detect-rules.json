@@ -1,6 +1,6 @@
 {
  "format": 1,
- "about": "hao detect: which OCLP patch sets a PCI device implies, used only when no recorded OCLP profile (src/host-tools/oclp-hardware/profiles) names the Mac's model. OCLP's own detection is the authority; these rules cover the devices of the proven MacBookPro9,2 and say so in the profile (patchsets_source).",
+ "about": "hao detect: which OCLP patch sets a PCI device implies, used only when no recorded OCLP profile (release/host-tools/oclp-hardware/profiles) names the Mac's model. OCLP's own detection is the authority; these rules cover the devices of the proven MacBookPro9,2 and say so in the profile (patchsets_source).",
  "rules": [
   {"role": "gpu", "class": "0300", "vendor": "8086", "devices": ["0152", "0156", "015a", "0162", "0166", "016a"],
    "family": "Intel Ivy Bridge (HD 2500/4000)",

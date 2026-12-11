@@ -62,7 +62,7 @@ type ResolveOptions struct {
 }
 
 // Resolve resolves the target Mac profile, enforces the proof gate (exit 5), loads the assembly,
-// and computes the recipe plan grouped by pack (matching tools/hao/src/builder.py resolve()).
+// and computes the recipe plan grouped by pack (matching tools/hao/release/build/builder.py resolve()).
 func Resolve(ctx context.Context, host engine.Host, o ResolveOptions) (*Resolved, error) {
 	if o.Command == "" {
 		o.Command = "install"
@@ -333,7 +333,7 @@ func Resolve(ctx context.Context, host engine.Host, o ResolveOptions) (*Resolved
 	}, nil
 }
 
-// BuildInstallRecord builds schema-1 install-record.json matching tools/hao/src/builder.py install_record().
+// BuildInstallRecord builds schema-1 install-record.json matching tools/hao/release/build/builder.py install_record().
 func BuildInstallRecord(top, stickDir, kitDir, disk string, res *Resolved, now time.Time) *pyjson.Object {
 	if now.IsZero() {
 		now = time.Now()

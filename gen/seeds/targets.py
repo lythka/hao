@@ -1,4 +1,4 @@
-"""src/build's seeds and user-template targets: run src/cache/seeds/seeds or template on a harvest with the pinned
+"""release/build/build's seeds and user-template targets: run src/cache/seeds/seeds or template on a harvest with the pinned
 interpreter and put each artifact folder at a fixed name in OUT.
 
 The font registry and the User Template's chrono.sql are SQLite files that the interpreter's SQLite library

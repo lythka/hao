@@ -567,43 +567,43 @@
   },
   {
    "row": "golden_gate_userspace",
-   "producer": "src/host-tools/userspace-payload"
+   "producer": "release/host-tools/userspace-payload"
   },
   {
    "row": "metallib_repairs_golden_gate",
-   "producer": "src/build metallib-repairs (src/cache/metallib, profiles/metallib-repairs-golden-gate.txt)"
+   "producer": "release/build/build metallib-repairs (src/cache/metallib, profiles/metallib-repairs-golden-gate.txt)"
   },
   {
    "row": "metal_quad_runtime_golden_gate",
-   "producer": "src/build metal-quad-runtime (src/cache/metallib/metallib runtime-build)"
+   "producer": "release/build/build metal-quad-runtime (src/cache/metallib/metallib runtime-build)"
   },
   {
    "row": "hello_metallib_golden_gate",
-   "producer": "src/build metallib-hello (src/cache/metallib, profiles/hello-golden-gate.txt)"
+   "producer": "release/build/build metallib-hello (src/cache/metallib, profiles/hello-golden-gate.txt)"
   },
   {
    "row": "tahoe_native_donors",
-   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
   },
   {
    "row": "tahoe_extensions_donors",
-   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
   },
   {
    "row": "tahoe_boot_donors",
-   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
   },
   {
    "row": "tahoe_driverkit_donors",
-   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
   },
   {
    "row": "tahoe_recovery_donors",
-   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
   },
   {
    "row": "oclp_hardware",
-   "producer": "src/host-tools/oclp-hardware (OCLP at the assembly's commit)"
+   "producer": "release/host-tools/oclp-hardware (OCLP at the assembly's commit)"
   },
   {
    "row": "python_site",

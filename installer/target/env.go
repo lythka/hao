@@ -18,7 +18,7 @@ const csrAllowUnrestrictedFS uint32 = 0x2
 var reAMFIRelaxed = regexp.MustCompile(`(^|\s)(amfi_get_out_of_my_way=(1|0x1)|amfi=0x80)(\s|$)`)
 
 // EnvironmentRefusal returns why this Mac cannot assemble onto a disk or local image, or "" when it can.
-// Matches tools/hao/src/builder.py environment_refusal().
+// Matches tools/hao/release/build/builder.py environment_refusal().
 func EnvironmentRefusal(ctx context.Context, host engine.Host, euid int, finish, elevated bool) string {
 	if euid != 0 && !elevated {
 		return "not running as root"
@@ -169,7 +169,7 @@ func statDev(st os.FileInfo) uint64 {
 	return 0
 }
 
-// FindVolGroup locates the volgroup binary (src/host-tools/pristine-tools/volgroup.c).
+// FindVolGroup locates the volgroup binary (release/host-tools/pristine-tools/volgroup.c).
 // HAO_VOLGROUP from the environment is only accepted when not running as root.
 func FindVolGroup(explicit, kitDir, exePath string, euid int, env map[string]string) string {
 	var places []string

@@ -1,4 +1,4 @@
-"""Builds libhelloblur.dylib with src/build helloblur and checks the Mach-O; with HELLOBLUR_REFERENCE (the row's file) also
+"""Builds libhelloblur.dylib with release/build/build helloblur and checks the Mach-O; with HELLOBLUR_REFERENCE (the row's file) also
 checks compare.py accepts the rebuild. Skips without clang or the SDK. Nothing is run: the dylib is x86_64."""
 import os
 import pathlib
@@ -25,7 +25,7 @@ class Build(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        made = runpy.run_path(str(BUILD.parents[2] / 'src' / 'build'))['make']('helloblur', cls.tmp.name)
+        made = runpy.run_path(str(BUILD.parents[2] / 'release' / 'build' / 'build'))['make']('helloblur', cls.tmp.name)
         cls.dylib = str(made / 'libhelloblur.dylib')
 
     @classmethod

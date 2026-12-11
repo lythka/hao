@@ -2,7 +2,7 @@
 
 A producer asks this module for its commands instead of calling xcrun. What it gets, in order:
 
-  HAO_LLVM_TOOLCHAIN=DIR   a src/build llvm-toolchain folder (or its row's): clang, clang++, ld64.lld and the llvm-*
+  HAO_LLVM_TOOLCHAIN=DIR   a release/build/build llvm-toolchain folder (or its row's): clang, clang++, ld64.lld and the llvm-*
                            binary tools, from the one multicall binary DIR/bin/llvm (made into a prefix, below)
   CC, CXX, LD              a C compiler, a C++ compiler and a linker given one by one (override the above)
   SDKROOT                  the SDK root: system headers and link stubs, a folder or a tar the sdk tool packed

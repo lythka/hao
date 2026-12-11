@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parents[1]
-DRIVER = runpy.run_path(str(HERE.parents[2] / 'src' / 'build'))
+DRIVER = runpy.run_path(str(HERE.parents[2] / 'release' / 'build' / 'build'))
 
 
 class module:

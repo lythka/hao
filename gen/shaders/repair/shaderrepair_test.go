@@ -10,7 +10,7 @@ import (
 	"github.com/lythka/hao/image/place"
 )
 
-// The request is the one src/workers/shader-repair/README.md documents; a worker's default is left to it.
+// The request is the one metal/shaders/shader-repair/README.md documents; a worker's default is left to it.
 func TestTheRequestIsTheWorkers(t *testing.T) {
 	b, _ := json.Marshal(Request{Libraries: []Library{{Source: "/s/default.metallib", Path: "row/default.metallib", Profile: "hello"}}})
 	if string(b) != `{"libraries":[{"source":"/s/default.metallib","path":"row/default.metallib","profile":"hello"}]}` {

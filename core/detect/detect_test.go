@@ -427,7 +427,7 @@ func broken(t *testing.T, file, content string) *Tree {
 	t.Helper()
 	real, top := realTree(t), realpath(t.TempDir())
 	for _, pattern := range []string{"patches/packs/*.json", "pipeline/order.txt", "pipeline/targets/*.json", "pipeline/profiles/*.json",
-		"pipeline/assemblies/*.json", "src/host-tools/oclp-hardware/models.json", "src/host-tools/oclp-hardware/profiles/*.json",
+		"pipeline/assemblies/*.json", "release/host-tools/oclp-hardware/models.json", "release/host-tools/oclp-hardware/profiles/*.json",
 		"release/data/detect-rules.json", "patches/*/*.patch.json"} {
 		found, _ := filepath.Glob(filepath.Join(real.Top, pattern))
 		for _, f := range found {
@@ -454,7 +454,7 @@ func broken(t *testing.T, file, content string) *Tree {
 }
 
 func TestADamagedTable(t *testing.T) {
-	const table = "src/host-tools/oclp-hardware/models.json"
+	const table = "release/host-tools/oclp-hardware/models.json"
 	whole, _ := os.ReadFile(filepath.Join(realTree(t).Top, table))
 	cut := string(whole[:len(whole)/2])
 	lost := strings.Replace(string(whole), `"Modern Audio": {`, `"Modern Audio (lost)": {`, 1)

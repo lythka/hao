@@ -278,7 +278,7 @@ def attr_fixup(R, out, ext):
 def build_ripatch(R, out):
     b = os.path.join(out, "bin"); os.makedirs(b, exist_ok=True)
     exe = os.path.join(b, "ripatch")
-    R.run("build-ripatch", ["/usr/bin/cc", "-O2", "-Wall", "-o", exe, os.path.join(HERE, "..", "..", "src", "host-tools", "ripatch", "ripatch.c")])
+    R.run("build-ripatch", ["/usr/bin/cc", "-O2", "-Wall", "-o", exe, os.path.join(HERE, "..", "..", "release", "host-tools", "ripatch", "ripatch.c")])
     return exe
 
 
@@ -553,7 +553,7 @@ def dry_run(a, plan, ss, needs_xar, out, x86):
             os.rmdir(mnt)
     R.run("unzip", ["/usr/bin/unzip", "-q", zp, "<%s members>" % plan.get("members", {}).get("extract", "selected"),
                     "-d", os.path.join(out, "zip")])
-    R.run("build-ripatch", ["/usr/bin/cc", "-O2", "-Wall", "-o", os.path.join(out, "bin/ripatch"), os.path.join(HERE, "..", "..", "src", "host-tools", "ripatch", "ripatch.c")])
+    R.run("build-ripatch", ["/usr/bin/cc", "-O2", "-Wall", "-o", os.path.join(out, "bin/ripatch"), os.path.join(HERE, "..", "..", "release", "host-tools", "ripatch", "ripatch.c")])
     shown = payload_names if len(payload_names) <= 4 else payload_names[:2] + ["... (%d chunks)" % len(payload_names)]
     steps_after_unzip(R, out, shown, x86, os.path.join(out, "bin/ripatch"))
     checks_plan = [("lsbom-post", "lsbom -p fMUGsc zip/AssetData/post.bom > checks/post-bom.txt"),

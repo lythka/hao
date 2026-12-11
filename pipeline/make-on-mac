@@ -490,7 +490,7 @@ def run_steps(todo, fs, made, only=(), dry=False, weigh=None):
 
 def no_developer_tools(r):
     """{} where developer tools are installed; else PATH with a private stub xcrun that fails first, so asking xcrun
-    (src/build's toolchain record) does not open macOS's developer-tools install dialog."""
+    (release/build/build's toolchain record) does not open macOS's developer-tools install dialog."""
     if r.dry or subprocess.run(['/usr/bin/xcode-select', '-p'], capture_output=True).returncode == 0:
         return {}
     stub = r.private_folder() / 'xcrun'
@@ -572,7 +572,7 @@ def steps(r, fs, a):
                 t.extract(t.getmember('payloads/Tools/RSRRepair'), tools, filter='data')
         # PatcherSupportPkg's image is encrypted with the passphrase OCLP itself mounts it with (its public source)
         psp = r.mount(I('psp_2.0.5'), 'psp', passphrase='password')
-        r.sh(*PY, 'src/host-tools/oclp-hardware/oclp-hardware', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
+        r.sh(*PY, 'release/host-tools/oclp-hardware/oclp-hardware', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
              '--rsr-repair', tools / 'payloads/Tools/RSRRepair', '--out', P('oclp_hardware'))
 
     def qemu_reference():
@@ -595,7 +595,7 @@ def steps(r, fs, a):
         if d.exists() and not r.dry:
             shutil.rmtree(d)
         r.sh(*PY, 'pipeline/unpack/donor-inputs', I('installer'), d, '--installer-sha256', pinned('installer'),
-             '--requirements', 'src/host-tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
+             '--requirements', 'release/host-tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
              '--target-system', root(), '--target-cache-images', images)
         for row, src in (('tahoe_kmutil', d / 'tree/usr/bin/kmutil'),
                          ('tahoe_basesystem', d / 'out/BaseSystem-x86_64.dmg')):
@@ -610,7 +610,7 @@ def steps(r, fs, a):
             if cache.exists() and not r.dry:
                 shutil.rmtree(cache)
             r.sh('cp', '-c', '-R', d / 'out/os-cache', cache)
-        T, R = 'src/host-tools/tahoe-donors/make', d / 'recipe.json'
+        T, R = 'release/host-tools/tahoe-donors/make', d / 'recipe.json'
         tree = ['--tree', d / 'tree', '--metadata', d / 'lists/sys.tsv', '--links', d / 'zip/AssetData/payloadv2/links.txt']
         layout = ['--tree', d / 'tree', '--unpack', d, '--map', d / 'preboot-recovery-map.tsv']
         for role, row, args in (
@@ -629,15 +629,15 @@ def steps(r, fs, a):
             r.discard(d)
 
     def built(name, row, given):
-        """Row ROW made by our compiler's one build path, src/build NAME (src/targets.json), from the checked copies
+        """Row ROW made by our compiler's one build path, release/build/build NAME (release/build/targets.json), from the checked copies
         GIVEN ({KEY: PATH}, its --with needs), into a stage in the work folder; the stage's payload/ becomes the row's
-        folder. On a Mac without developer tools, xcrun (which src/build asks for its record's toolchain) is a stub
+        folder. On a Mac without developer tools, xcrun (which release/build/build asks for its record's toolchain) is a stub
         that fails, so no install dialog opens; these targets never need it."""
         out, stage = P(row), r.work / ('build-' + name)
         for old in (out, stage):
             if old.exists() and not r.dry:
                 shutil.rmtree(old)
-        r.sh(*PY, 'src/build', name, '--into', stage,
+        r.sh(*PY, 'release/build/build', name, '--into', stage,
              *[w for k, v in given.items() for w in ('--with', '%s=%s' % (k, v))], env=no_developer_tools(r))
         if not r.dry:
             out.parent.mkdir(parents=True, exist_ok=True)

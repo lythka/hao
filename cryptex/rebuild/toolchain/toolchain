@@ -2,7 +2,7 @@
 """Build the host serializers from published dyld source and the local adaptations.
 
     toolchain/toolchain OUTPUT [--arch arm64|x86_64] [--dyld DYLD_SOURCE] [--availability AVAILABILITY_SOURCE]
-    src/build dyld-toolchain-arm64 | dyld-toolchain-x86      (third_party's dyld and AvailabilityVersions)
+    release/build/build dyld-toolchain-arm64 | dyld-toolchain-x86      (third_party's dyld and AvailabilityVersions)
 
 The dyld source is Apple's dyld at tag dyld-1378, third_party/dyld unless --dyld names a copy. dyld includes
 <dyld/VersionMap.h>, which Apple generates from its AvailabilityVersions project; it is generated here from that
@@ -10,7 +10,7 @@ project at tag AvailabilityVersions-157.2, third_party/AvailabilityVersions unle
 three files used are checked against their sha256 below. third_party/fetch dyld AvailabilityVersions fetches both.
 
 The build replays plan.json, what xcodebuild runs for the libslc_builder target (recorded by xcode-plan), with the
-compiler, archiver, linker and SDK of src/host-tools/llvm-toolchain/compilers.py, so it needs no Xcode; with
+compiler, archiver, linker and SDK of release/host-tools/llvm-toolchain/compilers.py, so it needs no Xcode; with
 Xcode's clang it gives xcodebuild's objects. HAO_DYLD_XCODEBUILD=1 runs xcodebuild instead.
 """
 import argparse
@@ -241,13 +241,13 @@ def manifest(output):
 
 
 def build_arm64(out):
-    """src/build dyld-toolchain-arm64"""
+    """release/build/build dyld-toolchain-arm64"""
     build(None, out, 'arm64')
     manifest(out.resolve())
 
 
 def build_x86_64(out):
-    """src/build dyld-toolchain-x86"""
+    """release/build/build dyld-toolchain-x86"""
     build(None, out, 'x86_64')
     manifest(out.resolve())
 

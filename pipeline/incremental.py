@@ -137,7 +137,7 @@ UNPINNED = 'unpinned '
 
 def row_identity(record, top=TOP, store=None):
     """What a recorded input row (golden-run's inputs.json entry: sha256, path) is: its sha256 column; for a '-' row a
-    file's own sha256, or a folder of this checkout (src/host-tools/edit-engine) by its tree_digest. A '-' folder anywhere else
+    file's own sha256, or a folder of this checkout (release/host-tools/edit-engine) by its tree_digest. A '-' folder anywhere else
     (an unpacked tree in the store) is not hashed, which would be slow: it is "unpinned", and an entry that reads one
     always counts as changed."""
     sha, path = record['sha256'], Path(record['path'])

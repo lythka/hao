@@ -373,7 +373,7 @@
       "from": "oclp:System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
       "origin": {
         "kind": "oclp",
-        "note": "OCLP's record of the patch sets installed and when, written by src/host-tools/oclp-hardware; comes with every OCLP overlay"
+        "note": "OCLP's record of the patch sets installed and when, written by release/host-tools/oclp-hardware; comes with every OCLP overlay"
       },
       "mode": "0644",
       "owner": "root:wheel"

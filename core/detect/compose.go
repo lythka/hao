@@ -119,7 +119,7 @@ func key(s string) string { return notAlnum.ReplaceAllString(strings.ToLower(s),
 
 // table is OCLP's model table.
 func (t *Tree) table() (*pyjson.Object, error) {
-	const file = "src/host-tools/oclp-hardware/models.json"
+	const file = "release/host-tools/oclp-hardware/models.json"
 	m, err := readObject(t.path(filepath.FromSlash(file)))
 	if err != nil {
 		return nil, damaged(file, err)
@@ -155,13 +155,13 @@ func (t *Tree) verbatim(name string, support Support, notes ...string) (*Target,
 		return nil, damaged("pipeline/targets/"+name+".json", err)
 	}
 	if out.ProfileBytes, err = os.ReadFile(of); err != nil {
-		return nil, damaged("src/host-tools/oclp-hardware/profiles/"+name+".json", err)
+		return nil, damaged("release/host-tools/oclp-hardware/profiles/"+name+".json", err)
 	}
 	if out.Doc, err = readObject(tf); err != nil {
 		return nil, damaged("pipeline/targets/"+name+".json", err)
 	}
 	if out.OCLP, err = readObject(of); err != nil {
-		return nil, damaged("src/host-tools/oclp-hardware/profiles/"+name+".json", err)
+		return nil, damaged("release/host-tools/oclp-hardware/profiles/"+name+".json", err)
 	}
 	out.Packs, err = t.rec.SelectPacks(strs(get(out.OCLP, "patchset_order")), get(out.Doc, "board_id"))
 	return out, err
@@ -326,7 +326,7 @@ func (t *Tree) Compose(p *Profile, model string, golden bool) (*Target, error) {
 	}
 	out.Doc = obj("model", model, "board_id", get(row, "board_id"), "gpu", gpu,
 		"composed", obj("by", composedBy,
-			"from", fmt.Sprintf("src/host-tools/oclp-hardware/models.json (OCLP %s, %s)", pyStr(get(models, "oclp_version")), commit[:min(9, len(commit))]),
+			"from", fmt.Sprintf("release/host-tools/oclp-hardware/models.json (OCLP %s, %s)", pyStr(get(models, "oclp_version")), commit[:min(9, len(commit))]),
 			"models_sha256", work.SHA256(sorted), "kept", anys(out.Kept), "deferred", anys(out.Deferred),
 			"marketing_name", get(row, "marketing_name")),
 		"facts", facts,
@@ -337,7 +337,7 @@ func (t *Tree) Compose(p *Profile, model string, golden bool) (*Target, error) {
 	for _, s := range patchsets {
 		sets := get(models, "patchsets").(*pyjson.Object)
 		if !sets.Has(s) {
-			return nil, damaged("src/host-tools/oclp-hardware/models.json", fmt.Errorf("%s needs the patch set %q, which the table does not describe", model, s))
+			return nil, damaged("release/host-tools/oclp-hardware/models.json", fmt.Errorf("%s needs the patch set %q, which the table does not describe", model, s))
 		}
 		patches.Set(s, sets.Get(s))
 	}

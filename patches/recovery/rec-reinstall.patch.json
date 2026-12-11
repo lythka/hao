@@ -30,7 +30,7 @@
       "origin": {
         "kind": "hao",
         "row": "rec_install_assistant",
-        "note": "replaces Tahoe's whole InstallAssistant (the installer button's Path in Utilities.plist; measured on 25G342), owner and mode kept: the installer's pages around the image pulled from a drive or the NetBoot server; built by src/build from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed); the release asset row rec_install_assistant pins it"
+        "note": "replaces Tahoe's whole InstallAssistant (the installer button's Path in Utilities.plist; measured on 25G342), owner and mode kept: the installer's pages around the image pulled from a drive or the NetBoot server; built by release/build/build from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed); the release asset row rec_install_assistant pins it"
       }
     },
     {
@@ -444,7 +444,7 @@
       "origin": {
         "kind": "hao",
         "row": "ssdinstall",
-        "note": "new file built by src/build from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed); the release asset row ssdinstall pins it"
+        "note": "new file built by release/build/build from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed); the release asset row ssdinstall pins it"
       },
       "mode": "0755",
       "owner": "root:wheel"
@@ -466,7 +466,7 @@
       "origin": {
         "kind": "hao",
         "row": "ssdpush_agent_x86_64",
-        "note": "new file built by src/build ssdpush-agent (agent.c with zstd 1.5.7, x86_64); the release asset row ssdpush_agent_x86_64 pins it"
+        "note": "new file built by release/build/build ssdpush-agent (agent.c with zstd 1.5.7, x86_64); the release asset row ssdpush_agent_x86_64 pins it"
       },
       "mode": "0755",
       "owner": "root:wheel"

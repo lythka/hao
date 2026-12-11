@@ -46,7 +46,7 @@ Requires macOS, Python 3.12 or later, the Xcode command-line tools, and Rosetta
 on Apple silicon for the x86_64 tests.
 
 ```sh
-python3.14 -I src/build display-state --artifact PARENT     # PARENT/display-state-DATE-SHA12/
+python3.14 -I release/build/build display-state --artifact PARENT     # PARENT/display-state-DATE-SHA12/
 ```
 
 The inputs are the C sources and the handwritten

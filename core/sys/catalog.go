@@ -377,7 +377,7 @@ func (p *PackInfo) Proven(model string) bool {
 	return false
 }
 
-// Model is one Intel Mac in OCLP's model table (src/host-tools/oclp-hardware/models.json).
+// Model is one Intel Mac in OCLP's model table (release/host-tools/oclp-hardware/models.json).
 type Model struct {
 	ID, Name, BoardID, CPUGen string
 	Patchsets                 []string
@@ -394,7 +394,7 @@ type Hardware struct {
 
 // LoadModels reads OCLP's model table under TOP, sorted by model identifier.
 func LoadModels(top string) []Model {
-	b, err := os.ReadFile(filepath.Join(top, "src", "host-tools", "oclp-hardware", "models.json"))
+	b, err := os.ReadFile(filepath.Join(top, "release", "host-tools", "oclp-hardware", "models.json"))
 	if err != nil {
 		return nil
 	}

@@ -20,7 +20,7 @@ import (
 )
 
 // Install installs the entries of ROLE from the donor folder ARTIFACT into ROOT, with the owners, modes, attributes
-// and flags its manifest records (src/host-tools/tahoe-donors/make install_native: install-native, install-extensions,
+// and flags its manifest records (release/host-tools/tahoe-donors/make install_native: install-native, install-extensions,
 // install-role and install-driverkit). What a declared top entry replaces is removed first, whole. Every file is
 // compared with its sha256 while it is copied, and the payload's file itself is read: a link in its place is refused.
 // It runs as root: the owners and the system flags are root's to give.

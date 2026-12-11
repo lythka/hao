@@ -11,7 +11,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 UNIT = HERE.parent
 TOP = UNIT.parents[2]
-DRIVER = TOP / 'src' / 'build'
+DRIVER = TOP / 'release' / 'build' / 'build'
 SURVEY = UNIT / 'survey' / 'survey'
 
 

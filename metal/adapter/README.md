@@ -154,7 +154,7 @@ Tables copied out of Apple binaries (`layouts.inc`) are generated on the buildin
 | Input | Where | Pin |
 |---|---|---|
 | 26B131 x86_64 dyld cache | `System/Library/dyld` of the 26B131 IPSW's Rosetta cryptex (input row `ipsw_27_0`), mounted read-only; `--cache DIR` | sha256 of the 7 cache files and `.map`; the unsigned Metal cut `dbb5e8e8…` |
-| `src/host-tools/cache-dylib` of this repository | this checkout's, or `CACHE_DYLIB=DIR` | r9, sha256 of `cache_dylib.py`, `check.py`, `dsc.py` (r6, which made the pinned row, cuts the same Metal) |
+| `release/host-tools/cache-dylib` of this repository | this checkout's, or `CACHE_DYLIB=DIR` | r9, sha256 of `cache_dylib.py`, `check.py`, `dsc.py` (r6, which made the pinned row, cuts the same Metal) |
 | type-7 template | built from the framing in `inputs.json`; or `--template FILE`, the MetalOld capture r2 shipped (sha256 `ce4640d4…`) | see below |
 | OCLP's compilers, HD 4000 driver, plugin chain | on the target, at their installed paths, only read | `run.sh` records their sha256 in `system.txt` |
 | OCLP's `MetalOld.dylib` | OCLP hardware artifact, `payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib`; `--metalold FILE` | sha256 `90a1ff7a…`; with the Metal cut, `abi.py` generates `OUT/work/layouts.inc` from it (never committed) |
@@ -274,8 +274,8 @@ python3.14 -I src/metal/adapter/make.py installed OUT --cache ROSETTA_CRYPTEX/Sy
 # OUT/root/System/...: the four files below; OUT/build.json: inputs, toolchain, commit, sha256 of each, Metal27's UUID
 ```
 
-`src/build metal27-installed --with rosetta-cache=ROSETTA_CRYPTEX/System/Library/dyld` runs the same build with
-OCLP's MetalOld taken from the row `oclp_hardware`; its outputs are locked in `src/outputs.lock` (row
+`release/build/build metal27-installed --with rosetta-cache=ROSETTA_CRYPTEX/System/Library/dyld` runs the same build with
+OCLP's MetalOld taken from the row `oclp_hardware`; its outputs are locked in `release/build/outputs.lock` (row
 `metal27_installed`).
 
 **On the user's Mac.** A release publishes the row's compiled files (the shim, the stand-ins) and the cut's

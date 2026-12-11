@@ -22,7 +22,7 @@ import (
 
 // Tree is a hao tree as the recipes see it. Its files are read once.
 type Tree struct {
-	Top     string // the tree: pipeline/, packs/, src/host-tools/
+	Top     string // the tree: pipeline/, packs/, release/host-tools/
 	Patches string // the recipes' folder, Top/patches
 
 	recipes map[string]*pyjson.Object
@@ -281,14 +281,14 @@ func (t *Tree) oclpProfile(target string) string {
 	if filepath.Base(folder) == "targets" && folder != t.path("pipeline", "targets") && isFile(composed) {
 		return composed
 	}
-	return t.path("src", "host-tools", "oclp-hardware", "profiles", name)
+	return t.path("release", "host-tools", "oclp-hardware", "profiles", name)
 }
 
 // oclpPatchsets are the OCLP patch sets of TARGET's hardware profile. Without them every platform pack would go undetected.
 func (t *Tree) oclpPatchsets(target string) ([]string, error) {
 	profile := t.oclpProfile(target)
 	if !isFile(profile) {
-		return nil, fmt.Errorf("target %s has no OCLP hardware profile (%s): make it with src/host-tools/oclp-hardware before building",
+		return nil, fmt.Errorf("target %s has no OCLP hardware profile (%s): make it with release/host-tools/oclp-hardware before building",
 			filepath.Base(target), t.rel(profile))
 	}
 	p, err := readObject(profile)

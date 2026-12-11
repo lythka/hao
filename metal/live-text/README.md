@@ -70,7 +70,7 @@ python3.14 -I live-text build --inputs INPUTS \
   --startup-library ../../../store/artifacts/libhelloblur-9c273f39/libhelloblur.dylib --output NEW_BUILD
 ```
 
-`python3.14 -I src/build live-text` runs `build` from the pinned rows (`live_text_inputs`, the `inputs` folder; `libhelloblur`; `metal_llvm` as `HAO_METAL_LLVM`); `--check` compares every file with `src/outputs.lock`.
+`python3.14 -I release/build/build live-text` runs `build` from the pinned rows (`live_text_inputs`, the `inputs` folder; `libhelloblur`; `metal_llvm` as `HAO_METAL_LLVM`); `--check` compares every file with `release/build/outputs.lock`.
 
 `APPLE_SYSTEM_ROOT` is the target build's System (for 26B131, the 27.2.1 IPSW's filesystem). `inputs` copies
 MPSNDArray's `default.metallib`, TextRecognition's `cr_td_model_v3_e5.mlmodelc.bundle` and OCLP's legacy

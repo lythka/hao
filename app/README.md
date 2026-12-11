@@ -3,7 +3,7 @@
 One Go program that makes the macOS 27 USB installer: the questions, the job and the screen it is shown on. It also lists images,
 looks for a NetBoot cable, and checks the release it came with. `DESIGN.md` is the screen's design.
 
-**How users get it.** `src/build hao-app` makes one program for both architectures (row `hao_app`), a release carries it, and the
+**How users get it.** `release/build/build hao-app` makes one program for both architectures (row `hao_app`), a release carries it, and the
 release's command opens it when no hao command is given (`pipeline/bootstrap.sh`; `HAO_CLI=1` keeps the plain questions). It finds
 the release's `kit` and `runtime` beside itself. `licenses` collects the licence texts of the linked modules into
 `cmd/hao-app/licenses.txt`; run it after a change of `go.mod`.

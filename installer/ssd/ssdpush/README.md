@@ -23,7 +23,7 @@ and the agent.
 ## Build
 
 ```sh
-python3.14 -I src/build ssdpush-agent --into src/installer/ssdpush   # or: zsh src/installer/ssdpush/ssdpush-agent [ZSTD_SOURCE]
+python3.14 -I release/build/build ssdpush-agent --into src/installer/ssdpush   # or: zsh src/installer/ssdpush/ssdpush-agent [ZSTD_SOURCE]
 ```
 
 `ZSTD_SOURCE` is an unpacked [zstd](https://github.com/facebook/zstd) 1.5.x release

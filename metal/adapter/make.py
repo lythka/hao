@@ -21,7 +21,7 @@ Inputs (all read-only, each checked against inputs.json before use; nothing Appl
   --metalold FILE   OCLP's MetalOld.dylib (13.2.1-25): abi.py reads its descriptor struct encodings and 27's from
                     the Metal cut and writes OUT/work/layouts.inc, the shim's translation table (generated here,
                     never committed: it carries Apple's private type encodings)
-  CACHE_DYLIB       another copy of src/host-tools/cache-dylib (default: this checkout's)
+  CACHE_DYLIB       another copy of release/host-tools/cache-dylib (default: this checkout's)
   --template FILE   optional: the captured MetalOld type-7 request r2 shipped; without it the bundle gets the
                     template built from the framing in inputs.json (same requests on the wire, see README)
 Toolchain: Xcode with the macOS 27 SDK (clang, metal, metallib; check.py's otool, dyld_info, llvm-objdump). Every x86_64
@@ -45,7 +45,7 @@ HERE = Path(__file__).resolve().parent
 SRC = HERE / 'src'
 INPUTS = json.loads((HERE / 'inputs.json').read_text())
 REPO = HERE.parents[1]
-CACHE_DYLIB = Path(os.environ.get('CACHE_DYLIB') or REPO / 'src' / 'host-tools' / 'cache-dylib')
+CACHE_DYLIB = Path(os.environ.get('CACHE_DYLIB') or REPO / 'release' / 'host-tools' / 'cache-dylib')
 METAL = '/System/Library/Frameworks/Metal.framework/Versions/A'
 MTLCOMPILER = '/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions'
 BUNDLE = 'metal27-adapter-test'
@@ -425,9 +425,9 @@ def main(argv=None):
 
 
 def target(out, rosetta_cache):
-    """src/build metal27-installed: the installed trial into the empty folder OUT from the 26B131 x86_64 dyld cache
+    """release/build/build metal27-installed: the installed trial into the empty folder OUT from the 26B131 x86_64 dyld cache
     folder ROSETTA_CACHE and OCLP's MetalOld in the row oclp_hardware (OUT/build.json is the driver's record)."""
-    row = runpy.run_path(str(REPO / 'src' / 'build'))['row']
+    row = runpy.run_path(str(REPO / 'release' / 'build' / 'build'))['row']
     metalold = Path(row('oclp_hardware')) / 'payload/13.2.1-25' / METAL.lstrip('/') / 'MetalOld.dylib'
     Path(out).rmdir()
     build_installed(out, rosetta_cache, metalold)

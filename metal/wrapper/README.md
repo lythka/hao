@@ -6,15 +6,15 @@ together with the HD 4000 driver does the actual GPU work. It adds what newer cl
 lacks.
 
 - **What ships:** nothing yet. No recipe installs this wrapper: images ship OCLP's Moraea wrapper, edited by
-  `golden-gate-hello`. The wrapper is our code, built by `src/build metal-wrapper` (outputs locked in
-  `src/outputs.lock`) against OCLP's `MetalOld` in the row `oclp_hardware`.
+  `golden-gate-hello`. The wrapper is our code, built by `release/build/build metal-wrapper` (outputs locked in
+  `release/build/outputs.lock`) against OCLP's `MetalOld` in the row `oclp_hardware`.
 - **Where `MetalOld` comes from:** it is Apple's binary, carried by OCLP's PatcherSupportPkg. The builder
   downloads it there (tools/acquire); we never redistribute it.
 
 ## How it is made
 
 ```sh
-python3.14 -I src/build metal-wrapper                 # build/metal-wrapper/{Metal,stubs.m,report.json}
+python3.14 -I release/build/build metal-wrapper                 # build/metal-wrapper/{Metal,stubs.m,report.json}
 python3.14 -I src/metal/wrapper/make.py build src/metal/wrapper/spec/gap-26B131.json \
     --metalold PATH/MetalOld.dylib --out DIR          # DIR/Metal, DIR/stubs.m, DIR/report.json
 python3.14 -I src/metal/wrapper/make.py generate SPEC OUT.m [--metalold PATH]

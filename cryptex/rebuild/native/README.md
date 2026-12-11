@@ -17,7 +17,7 @@ The native `read-cache` phase validates the x86_64 cache family, opens the selec
 
 ## Build
 
-`src/build cache-rebuild --with llvm=LLVM_OUT/work/build` builds the locked outputs (row `cache_rebuild_worker`):
+`release/build/build cache-rebuild --with llvm=LLVM_OUT/work/build` builds the locked outputs (row `cache_rebuild_worker`):
 the universal executable and its three licence notices. By hand:
 
 Use the pinned dyld-1378 checkout, the universal static LLVM 15.0.7 package used by the shader worker, and the shared C worker library. This phase uses dyld's unmodified cache format header, LLVM Support for JSON, the system Mach-O headers, CommonCrypto and CoreFoundation. The CMake target copies the applicable license notices beside the ad-hoc signed universal executable.

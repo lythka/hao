@@ -14,7 +14,7 @@ the tree; if it fails, nothing else runs and the run exits 1 with one check, doc
 Checks (each prints one line, ok or FAIL, and the run exits 1 if any failed):
   layout      pipeline/patches.py check (recipes, packs, order.txt, profiles, make_reads, proof by digest)
   sets        every pipeline/profiles/NAME.json generates pipeline/sets/NAME.txt line for line
-  edit-specs  src/host-tools/edit-engine check, signing lint, and Go hao-patch check-specs on every
+  edit-specs  release/host-tools/edit-engine check, signing lint, and Go hao-patch check-specs on every
               patches/*/{changes,edits}/*.json
   go-build    CGO_ENABLED=0 go build of app/cmd/... for darwin/arm64 and darwin/amd64
   go-test     go test -race across every Go package in the root module (without real disk-image tests)
@@ -26,8 +26,8 @@ Checks (each prints one line, ok or FAIL, and the run exits 1 if any failed):
               guest_region.py's region, file, graph-entry and sidecar layouts equal hao-runtime's as recorded in
               tools/hao/runtime-abi.json; names every differing field. With HAO_RUNTIME_CHECKOUT set (a hao-runtime
               checkout; HAO_RUNTIME_REF, default HEAD), the record is also compared with that runtime
-  outputs     src/build --check-table (src/targets.json is well formed, every target's outputs have a line in
-              src/outputs.lock, `SHA256 SIZE NAME/FILE`, and the lock lists nothing else); nothing is built
+  outputs     release/build/build --check-table (release/build/targets.json is well formed, every target's outputs have a line in
+              release/build/outputs.lock, `SHA256 SIZE NAME/FILE`, and the lock lists nothing else); nothing is built
   suite:DIR   every unittest suite: pipeline/tests, tools/*/tests, tools/*/*/tests, patches/*/tests,
               patches/*/build/tests, src/tests, src/*/*/tests, src/*/*/*/tests, cache/*/tests, src/cache/metallib/lib
 A later check registers itself by adding a function to CHECKS (requires, boundary, proof gating).
@@ -138,13 +138,13 @@ def check_hygiene(tree, ctx):
 
 
 def check_outputs(tree, ctx):
-    rc, out = run(tree, PY, '-I', 'src/build', '--check-table')
+    rc, out = run(tree, PY, '-I', 'release/build/build', '--check-table')
     return rc == 0, out
 
 
 def suites(tree):
-    pats = ['pipeline/tests', 'release/*/tests',
-            'src/tests', 'src/*/*/tests', 'src/*/*/*/tests', 'cache/*/tests',
+    pats = ['pipeline/tests', 'release/*/tests', 'release/host-tools/*/tests', 'release/host-tools/*/*/tests',
+            'cache/*/tests',
             'cryptex/*/tests', 'cryptex/*/*/*/tests', 'metal/*/tests', 'metal/*/*/tests',
             'intel/*/*/tests', 'gen/*/tests', 'gen/*/*/tests', 'gen/shaders/metallib/lib',
             'installer/*/*/tests', 'netboot/*/tests', 'ci/*/tests']

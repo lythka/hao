@@ -122,9 +122,9 @@
    "repo": "hao-patcher",
    "commit": "97ffe711",
    "result": "identical",
-   "command": "src/build live-text --check",
+   "command": "release/build/build live-text --check",
    "toolchain": "Xcode 27.2, python3.14 -I",
-   "note": "all 19 outputs identical to src/outputs.lock"
+   "note": "all 19 outputs identical to release/build/outputs.lock"
   },
   "metal_compiler_compat": {
    "artifact": "live-text-26B131-20261127-0360c10e",
@@ -139,7 +139,7 @@
    "repo": "hao-patcher",
    "commit": "931892ec",
    "result": "identical",
-   "command": "src/build metal-framebuffer --check",
+   "command": "release/build/build metal-framebuffer --check",
    "toolchain": "Xcode 27.2 (27B52), python3.14 -I"
   },
   "kernel_repair_binding": {
@@ -147,16 +147,16 @@
    "repo": "hao-patcher",
    "commit": "4889d829",
    "result": "identical",
-   "command": "src/build kernel-repair-binding --check",
+   "command": "release/build/build kernel-repair-binding --check",
    "toolchain": "python3.14 -I",
-   "note": "profile.json and metadata-review.json identical to src/outputs.lock and to the row's files"
+   "note": "profile.json and metadata-review.json identical to release/build/outputs.lock and to the row's files"
   },
   "installer_boot": {
    "artifact": "installer-boot-20261130-1d2b4a2731be",
    "repo": "hao-patcher",
    "commit": "8aeb7a95",
    "result": "identical",
-   "command": "src/build installer-boot --check --with clang=LLVM --with lld-link=LLVM (llvm_toolchain row)",
+   "command": "release/build/build installer-boot --check --with clang=LLVM --with lld-link=LLVM (llvm_toolchain row)",
    "toolchain": "LLVM 21.1.8 (llvm_toolchain row), Apple SDK 27.2 headers, python3.14 -I",
    "note": "rebuilt on the release commit plus this file only (its sources are 8aeb7a95's)"
   },
@@ -165,7 +165,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build netboot-booter --check",
+   "command": "release/build/build netboot-booter --check",
    "toolchain": "x86_64-elf-gcc 16.2.0 (Homebrew), iPXE v2.0.0 (commit 12798ec2)"
   },
   "ssdinstall": {
@@ -173,7 +173,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build ssdinstall --check",
+   "command": "release/build/build ssdinstall --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I"
   },
   "ssdpush_agent_x86_64": {
@@ -181,7 +181,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build ssdpush-agent --check",
+   "command": "release/build/build ssdpush-agent --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I"
   },
   "rec_install_assistant": {
@@ -189,7 +189,7 @@
    "repo": "hao-patcher",
    "commit": "8aeb7a95",
    "result": "identical",
-   "command": "src/build install-assistant --check",
+   "command": "release/build/build install-assistant --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I",
    "note": "rebuilt on the release commit plus this file only (its sources are 8aeb7a95's)"
   },
@@ -198,7 +198,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build bootguard --check",
+   "command": "release/build/build bootguard --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I"
   },
   "rec_brightkeys": {
@@ -206,7 +206,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build brightkeys --check",
+   "command": "release/build/build brightkeys --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I"
   },
   "rec_btpower": {
@@ -214,7 +214,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build btpower --check",
+   "command": "release/build/build btpower --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I"
   },
   "rec_lcfast": {
@@ -222,7 +222,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build language-list --check",
+   "command": "release/build/build language-list --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I"
   },
   "rec_lcwrap": {
@@ -230,7 +230,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build language-list --check",
+   "command": "release/build/build language-list --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I"
   },
   "rec_wifijoin": {
@@ -238,7 +238,7 @@
    "repo": "hao-patcher",
    "commit": "e593a6a9",
    "result": "identical",
-   "command": "src/build wifijoin --check",
+   "command": "release/build/build wifijoin --check",
    "toolchain": "Apple clang 21.0.0 (Xcode, SDK 27.2), python3.14 -I"
   }
  }

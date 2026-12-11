@@ -28,7 +28,7 @@ const (
 	arch    = "x86_64h"
 	// verified holds, in the hao tree, the records of cut libraries that were checked with Apple's developer tools when
 	// their rows were pinned, by the sha256 of the signed file.
-	verified = "src/host-tools/tahoe-donors/cache-dylib-verified.json"
+	verified = "release/host-tools/tahoe-donors/cache-dylib-verified.json"
 	what     = "macOS Tahoe's kernel collection builder"
 )
 

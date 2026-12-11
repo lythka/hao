@@ -19,7 +19,7 @@ import (
 	"github.com/lythka/hao/core/pyjson"
 )
 
-const profileFile = "../../../src/host-tools/oclp-hardware/profiles/mbp92.json"
+const profileFile = "../../../release/host-tools/oclp-hardware/profiles/mbp92.json"
 
 // fixture is test_hardware.py's: the real MacBookPro9,2 map with a made-up payload, and a target with each
 // destination's parent, a version and a kernel.

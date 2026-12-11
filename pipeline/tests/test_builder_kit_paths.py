@@ -15,14 +15,13 @@ import unittest
 
 TOP = Path(__file__).resolve().parents[2]
 KIT = runpy.run_path(str(TOP / 'pipeline' / 'builder-kit.py'))
-HEADS = ('src', 'tools', 'pipeline', 'patches', 'packs', 'third_party',
+HEADS = ('src', 'tools', 'pipeline', 'patches', 'packs', 'third_party', 'release', 'legacy', 'cmd', 'internal',
          'app', 'ci', 'core', 'cryptex', 'gen', 'image', 'installer', 'intel', 'metal', 'netboot', 'patcher')
 IMPORT_IN_TEXT = re.compile(r'\bfrom ([A-Za-z_]\w*)[\w.]* import\b|^\s*import ([A-Za-z_]\w*)', re.M)
 
 # (the kit file, the path it names outside the kit): reached only by a developer command
 DEVELOPER = {
     ('pipeline/ci', 'pipeline/tests'): 'the commit gate runs the test suites',
-    ('pipeline/ci', 'src/tests'): 'the commit gate runs the test suites',
     ('pipeline/ci', 'app/cmd'): 'the commit gate builds and tests the Go app',
     ('pipeline/ci', 'app/cmd/hao-patch'): 'the commit gate checks patch specs with Go hao-patch',
     ('pipeline/builder-kit.py', 'cryptex/rebuild/client'): 'builder-kit explicitly excludes Go client packages',
@@ -36,18 +35,18 @@ DEVELOPER = {
                                                                          '(the user\'s Mac runs prepare)',
     ('intel/kernel/fixes/kernel-fixes', 'third_party/fetch'): 'its build commands (kernel-foundation\'s package '
                                                            'commands); the user\'s Mac runs kernel-foundation kernel',
-    ('src/host-tools/oclp-integration/oclp-integration', 'third_party/fetch'): 'reconstructs the OCLP source',
+    ('release/host-tools/oclp-integration/oclp-integration', 'third_party/fetch'): 'reconstructs the OCLP source',
     # the user's cache rebuild runs the pinned builder archive (row shared_cache_builder, tools/hao/src/cachebuild.py),
     # not the kit's src/cache/shared-cache: these are its producers and developer commands
     ('cryptex/rebuild/make', 'tools/bin/ssdimg'): 'make --run: a developer image repository',
     ('cryptex/rebuild/package-user-inputs', 'third_party/fetch'): 'the producer of row shared_cache_builder',
     ('cryptex/rebuild/toolchain/toolchain', 'third_party/fetch'): 'the builder\'s toolchain, built by developers',
     ('cryptex/rebuild/src/dyld_rebuild/third_party.py', 'third_party/fetch'): 'the builder\'s toolchain',
-    ('src/build', 'third_party'): 'only a target with {third_party:NAME}; make-on-mac builds none',
-    ('src/build', 'third_party/fetch'): 'only a target with {third_party:NAME}; make-on-mac builds none',
+    ('release/build/build', 'third_party'): 'only a target with {third_party:NAME}; make-on-mac builds none',
+    ('release/build/build', 'third_party/fetch'): 'only a target with {third_party:NAME}; make-on-mac builds none',
     ('cryptex/rebuild/llvm-disasm/llvm-disasm', 'third_party'): 'the producer of row llvm_disasm',
     ('cryptex/rebuild/llvm-disasm/llvm-disasm', 'third_party/fetch'): 'the producer of row llvm_disasm',
-    ('src/host-tools/oclp-integration/oclp-integration',
+    ('release/host-tools/oclp-integration/oclp-integration',
      'third_party/patches/OpenCore-Legacy-Patcher/target.patch'): 'reconstructs the OCLP source (row oclp_source)',
     ('metal/fixes/metal-fixes', 'metal/shims/metal-framebuffer/metal-framebuffer'): 'its framebuffer command '
                                                                                         'builds row metal_framebuffer',
@@ -169,21 +168,21 @@ class KitPathsTests(unittest.TestCase):
         """The files the user's commands run by name, checked directly (the reason this test exists: a kit
         without them stopped create-installer at its first made-on-Mac row)."""
         kit = {t for t in tracked() if KIT['selected'](t)}
-        for need in ('src/host-tools/userspace-payload/userspace-payload',   # make-on-mac, unpack/ipsw-stream
+        for need in ('release/host-tools/userspace-payload/userspace-payload',   # make-on-mac, unpack/ipsw-stream
                      'installer/ssd/ssdimg/cli.py',                          # build-image: ssdimg bundle
                      'netboot/booter/netboot-server.py',              # create-installer --netboot
-                     'src/build', 'src/targets.json', 'src/outputs.lock',     # make-on-mac: src/build NAME
-                     'third_party/llvm-toolchain/compilers.py'):          # src/build's toolchain record
+                     'release/build/build', 'release/build/targets.json', 'release/build/outputs.lock',     # make-on-mac: release/build/build NAME
+                     'third_party/llvm-toolchain/compilers.py'):          # release/build/build's toolchain record
             self.assertIn(need, kit)
 
     def test_a_readme_the_kit_reads_is_in_the_kit(self):
         """A kit file that names 'README.md' (a unit's Revisions list, a copy into a row) finds one in the kit in its
         own folder or above: metallib's revision() stopped make-on-mac when the kit left every document out.
-        pipeline/patches.py (recipe READMEs, checked by developers) and src/targets.json (src/build sources) are
+        pipeline/patches.py (recipe READMEs, checked by developers) and release/build/targets.json (release/build/build sources) are
         the known others."""
         kit = {t for t in tracked() if KIT['selected'](t)}
         missing = []
-        for name in sorted(kit - {'pipeline/patches.py', 'src/targets.json'}):
+        for name in sorted(kit - {'pipeline/patches.py', 'release/build/targets.json'}):
             try:
                 text = (TOP / name).read_text()
             except (UnicodeDecodeError, OSError):

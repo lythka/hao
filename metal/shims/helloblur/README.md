@@ -6,7 +6,7 @@ Builds `libhelloblur.dylib` (row `libhelloblur`), which [golden-gate-hello](../.
 ## Usage
 
 ```sh
-python3.14 -I src/build helloblur --out OUTDIR      # OUTDIR/helloblur/libhelloblur.dylib, prints its sha256
+python3.14 -I release/build/build helloblur --out OUTDIR      # OUTDIR/helloblur/libhelloblur.dylib, prints its sha256
 python3.14 -I src/shims/helloblur/compare.py ROW_FILE OUTDIR/helloblur/libhelloblur.dylib
 python3.14 -I -B -m unittest discover -s src/shims/helloblur/tests   # HELLOBLUR_REFERENCE=ROW_FILE adds the comparison
 ```
@@ -36,7 +36,7 @@ Kill switches: `HELLO_BLURCACHE=0`, `HELLO_PILLWARM=0`, files `/private/var/db/h
 
 ## Reproduction
 
-The row's file (sha256 `9c273f39...`) is `src/build helloblur` with Xcode 27.2 (27B52: clang-2100.4.1.1, ld 27106.1, SDK 27.2);
+The row's file (sha256 `9c273f39...`) is `release/build/build helloblur` with Xcode 27.2 (27B52: clang-2100.4.1.1, ld 27106.1, SDK 27.2);
 the same Xcode gives it byte for byte. Another Xcode writes its own linker and SDK versions into the load commands,
 and the `LC_UUID` and signature follow from them: `compare.py` copies the row's UUID and linker version into such a
 rebuild, re-signs it ad hoc and says whether anything else differs. The earlier row, `d471519b...` (Command Line

@@ -11,7 +11,7 @@ launch agent and third-party notices (`NOTICE.md`, shipped in the tar). Build wi
 python3.14 -I third_party/fetch edk2
 python3.14 -I src/installer/installer-boot/installer-boot \
   --clang /path/to/clang --lld-link /path/to/lld-link --output /path/to/installer-boot.tar
-# or: python3.14 -I src/build installer-boot --with clang=/path/to/clang --with lld-link=/path/to/lld-link
+# or: python3.14 -I release/build/build installer-boot --with clang=/path/to/clang --with lld-link=/path/to/lld-link
 ```
 
 The EFI driver uses OpenCore **1.0.5**, protocol revision 6. Its no-key callback

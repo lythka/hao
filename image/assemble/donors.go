@@ -33,7 +33,7 @@ import (
 // The layers between the volumes and the recipes, and the ones after them: the Data template, the firmlinks, Tahoe's
 // extensions and native roots, the Intel kexts of the KDK and the Darwin 27 kernel file (golden-pristine.sh finalize);
 // Tahoe's Preboot and Recovery files and the OpenCore partition; OCLP's hardware overlay; the snapshot; the exported
-// OpenCore partition. Donor folders are installed as src/host-tools/tahoe-donors/make install-* installs them.
+// OpenCore partition. Donor folders are installed as release/host-tools/tahoe-donors/make install-* installs them.
 
 func init() {
 	layerFuncs["golden-finalize"] = (*assembler).finalize

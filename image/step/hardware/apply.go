@@ -1,5 +1,5 @@
 // Package hardware is the base layers' two parts that came from OpenCore Legacy Patcher's Python: its legacy hardware
-// overlay (row oclp_hardware) installed on an offline System and Data, as src/host-tools/oclp-hardware applies it, and
+// overlay (row oclp_hardware) installed on an offline System and Data, as release/host-tools/oclp-hardware applies it, and
 // the KDK's Intel kernel extensions, as OCLP's kdk_intel_payload.py prepares them.
 package hardware
 

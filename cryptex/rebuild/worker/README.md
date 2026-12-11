@@ -6,7 +6,7 @@ job and tells the app how far it is in one way. The app's side is `src/installer
 | Folder | What it is |
 |---|---|
 | `lib/` | the C library every worker is built with: `hao_worker.h`, `hao_worker.c` (C11, the C library and pthreads; for C, C++ and Objective-C) |
-| `test-worker/` | the test worker, and a worker that breaks the contract in every way the conformance test knows (`src/build test-worker`) |
+| `test-worker/` | the test worker, and a worker that breaks the contract in every way the conformance test knows (`release/build/build test-worker`) |
 | `cache-rebuild/` | the layer that gives the Python shared-cache rebuild the same messages, until that rebuild is a worker itself |
 
 ## The contract
@@ -85,10 +85,10 @@ int main(void) {
 }
 ```
 
-- Build it with the library's one source file, through `src/build` like every output of ours: add
+- Build it with the library's one source file, through `release/build/build` like every output of ours: add
   `{top}/src/worker/lib/hao_worker.c` and `-I {top}/src/worker/lib` to the target's compile step, and
   `/src/worker/lib/hao_worker.h` and `/src/worker/lib/hao_worker.c` to its `sources` (the `test-worker` target in
-  `src/targets.json` is the example). Sign every x86_64 program before it runs.
+  `release/build/targets.json` is the example). Sign every x86_64 program before it runs.
 - `hao_add`, `hao_item` and `hao_log` may be called from any thread, as often as is convenient.
 - The library ends the worker at once, with the stop `fault`, when it is used against the contract (a phase out of
   order, a count past its total, `hao_done` before the last phase): the mistake shows the first time the worker runs.
@@ -122,7 +122,7 @@ The app's words for its phases and stops are `work/worker/cacherebuild` in `src/
 
 ```sh
 python3.14 -I -B -m unittest discover -s src/worker/lib/tests     # no warnings; address, undefined-behaviour and thread sanitizers; C++ and Objective-C
-python3.14 -I src/build test-worker --check                       # the test worker and the broken one, arm64 and x86_64
+python3.14 -I release/build/build test-worker --check                       # the test worker and the broken one, arm64 and x86_64
 python3.14 -I -B -m unittest discover -s src/worker/cache-rebuild/tests   # the layer, with a stand-in builder
 cd src/installer/hao-tui && go test ./work/worker/...             # the app's side, and the conformance test on both
 go test ./work/worker/conformance -worker PATH -request FILE      # the conformance test on any worker

@@ -2,7 +2,7 @@
 """Make the code identity carrier artifact (row codeid_carrier) from a hao-runtime checkout.
 
   src/shims/codeid/codeid ARTIFACTS --hao-runtime CHECKOUT [--cache DIR]
-  src/build codeid --with hao-runtime=CHECKOUT      (carrier.o and libhao_codeid.a only: build())
+  release/build/build codeid --with hao-runtime=CHECKOUT      (carrier.o and libhao_codeid.a only: build())
 
 Builds hao-runtime's build/libhao_codeid.a (its own Makefile, a committed and clean tree), compiles carrier.c against
 its include/, and writes ARTIFACTS/codeid-carrier-DATE-SHA12/{carrier.o, libhao_codeid.a, build.json}. build.json holds
@@ -50,7 +50,7 @@ def compile_objects(runtime, out):
 
 
 def build(out, hao_runtime):
-    """src/build codeid: the two objects into OUT, from the hao-runtime checkout HAO_RUNTIME."""
+    """release/build/build codeid: the two objects into OUT, from the hao-runtime checkout HAO_RUNTIME."""
     compile_objects(Path(hao_runtime).resolve(), out)
 
 

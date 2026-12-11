@@ -511,13 +511,14 @@ class Format(unittest.TestCase):
     def test_make_reads_of_a_src_build_call(self):
         top = self.d
         (top / 'src' / 'recovery' / 'x').mkdir(parents=True); (top / 'src' / 'recovery' / 'x' / 'x.c').write_text('1\n')
-        (top / 'src' / 'build').write_text('driver\n'); (top / 'src' / 'targets.json').write_text('{}\n')
-        self.patch('r', make_reads=['src/build'])
+        (top / 'release' / 'build').mkdir(parents=True)
+        (top / 'release' / 'build' / 'build').write_text('driver\n'); (top / 'release' / 'build' / 'targets.json').write_text('{}\n')
+        self.patch('r', make_reads=['release/build/build'])
         (self.d / 'patches' / 'r' / 'make.sh').write_text(
-            'python3.14 -I "$TOP/src/build" x --into "$1"   # source src/recovery/x\n')
+            'python3.14 -I "$TOP/release/build/build" x --into "$1"   # source src/recovery/x\n')
         self.assertIn('r: make.sh reads src/recovery/x: list it', '\n'.join(self.check()))
         (self.d / 'patches' / 'r' / 'patch.json').write_text(json.dumps(
-            {'stage': 'post', 'applies': 'any', 'status': 'product', 'make_reads': ['src/recovery/x', 'src/build', 'src/targets.json']}))
+            {'stage': 'post', 'applies': 'any', 'status': 'product', 'make_reads': ['src/recovery/x', 'release/build/build', 'release/build/targets.json']}))
         self.assertEqual(self.check(), [])
         first = self.digest('r')
         (top / 'src' / 'recovery' / 'x' / 'x.c').write_text('2\n')

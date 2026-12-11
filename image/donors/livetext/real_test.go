@@ -16,7 +16,7 @@ import (
 
 // TestTheRealRow completes the row from macOS 27's real System image. HAO_PARTS_TOP is a hao tree whose store holds the
 // row as a release places it (without the two parts); HAO_PARTS_IMAGES holds filesystem.dmg, a copy of the row
-// golden_gate_userspace's own; HAO_SHADER_REPAIR is the shader-repair worker (src/workers/shader-repair). Then the
+// golden_gate_userspace's own; HAO_SHADER_REPAIR is the shader-repair worker (metal/shaders/shader-repair). Then the
 // row is what hao's row says, and a second run keeps it.
 func TestTheRealRow(t *testing.T) {
 	top, images, repair := os.Getenv("HAO_PARTS_TOP"), os.Getenv("HAO_PARTS_IMAGES"), os.Getenv("HAO_SHADER_REPAIR")

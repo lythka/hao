@@ -4,7 +4,7 @@ from pathlib import Path
 TOP = Path(__file__).resolve().parents[3]
 TOOL = TOP/'release/asset-build/asset-build'
 AB = runpy.run_path(str(TOOL))
-BT = runpy.run_path(str(TOP/'src/host-tools/oclp-source/oclp-source'))
+BT = runpy.run_path(str(TOP/'release/host-tools/oclp-source/oclp-source'))
 
 
 class Table(unittest.TestCase):

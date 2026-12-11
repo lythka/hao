@@ -93,7 +93,7 @@ func TestChoosingAsThePythonDoes(t *testing.T) {
 sys.path.insert(0, sys.argv[1])
 from selection import target_supplied
 print(json.dumps([r for r,_,_ in target_supplied(json.loads(sys.argv[2]), sys.argv[3], json.loads(sys.argv[4]))]))`,
-		filepath.Join(repository, "src/host-tools/tahoe-donors"), string(req), target, `["cached/lib", "textsandmore/lib"]`)
+		filepath.Join(repository, "release/host-tools/tahoe-donors"), string(req), target, `["cached/lib", "textsandmore/lib"]`)
 	var theirs []string
 	if err := json.Unmarshal([]byte(out), &theirs); err != nil || !slices.Equal(theirs, by27) {
 		t.Errorf("the Python says %v (%v)", theirs, err)

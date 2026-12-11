@@ -20,7 +20,7 @@ import (
 const Row = "oclp_hardware"
 
 // unit is where the hao tree keeps the map and the program that installs the files.
-const unit = "src/host-tools/oclp-hardware"
+const unit = "release/host-tools/oclp-hardware"
 
 // passphrase opens PatcherSupportPkg's image. It is no secret: OpenCore Legacy Patcher's public source attaches the image
 // with it.

@@ -5,7 +5,7 @@ The source is third_party/llvm-project-21 (third_party/fetch llvm-project-21), c
 OUTPUT/work/llvm-project-21.1.8.src, where the release archive used to be unpacked. The one universal LLVM build in
 OUTPUT/work/build also makes the static libraries (LIBRARIES) that the Swift static toolchain, swift-demangle and the
 consumer helpers compile and link against (they read OUTPUT/work), so LLVM is built once. The compiler, binary tools
-and SDK are src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else Xcode);
+and SDK are release/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else Xcode);
 CMake and make. The resulting library needs none of those tools. OUTPUT must be new.
 Reproducibility requires the same compiler, SDK and producer (recorded in build.json).
 """
@@ -51,7 +51,7 @@ def build(output, jobs=8):
     producer = {p.name: digest(p) for p in sorted(HERE.iterdir()) if p.is_file()}
     checkout = THIRD_PARTY['checkout'](SUBMODULE)
     output = output.resolve()
-    output.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    output.mkdir(parents=True, exist_ok=True)       # new or empty (release/build/build makes it)
     if any(output.iterdir()):
         raise SystemExit('%s is not empty' % output)
     work = output / 'work'

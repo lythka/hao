@@ -75,12 +75,12 @@ type Form int
 const (
 	// Right: the symbols name their sections by the numbers the file has, and their names start on an 8-byte line.
 	Right Form = iota
-	// AsRevision9 is the form of the Python tool at its ninth revision (src/host-tools/cache-dylib), which the row
+	// AsRevision9 is the form of the Python tool at its ninth revision (release/host-tools/cache-dylib), which the row
 	// tahoe_kc_builder pins. When section headers were dropped for room, its symbols still name sections by the numbers
 	// from before: nm and crash reports then give a symbol the wrong section, and llvm-objdump refuses a file in which
 	// such a number is greater than the number of sections. dyld does not read them.
 	AsRevision9
-	// AsRevision3 is the form of the Python tool at its third revision (src/host-tools/tahoe-donors/cache-dylib), which
+	// AsRevision3 is the form of the Python tool at its third revision (release/host-tools/tahoe-donors/cache-dylib), which
 	// the row tahoe_native_donors pins for CoreWiFi: as AsRevision9, and the symbols' names follow the indirect symbols
 	// at once. dyld_info refuses such names when the indirect symbols are an odd number; dyld loads the file.
 	AsRevision3

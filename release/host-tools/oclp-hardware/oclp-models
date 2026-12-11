@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Extract OCLP's model table and its root-patch selection for every Intel Mac model into models.json.
+
+hao composes a target for a Mac from this table (tools/hao/src/compose.py): the model's board id, marketing name,
+CPU generation, stock GPUs and Wi-Fi, and the OCLP patch sets OCLP's own detection selects for that stock hardware on
+the donor build (Darwin 25.6, 25G332, as release/host-tools/oclp-hardware/profiles/mbp92.json records). Nothing here is
+hand-written per model: the data is OCLP's datasets/smbios_data.py and its sys_patch hardware classes, run on a
+Computer made from the model's stock hardware (ssd-target's Computer.from_profile classifies a recorded Mac the same
+way; probing the build host is never done).
+
+Runs with OCLP's Python and site (the kit's py/ and site/, as pipeline/stages/build-efi.py) on the pinned OCLP source:
+
+    PY -I release/host-tools/oclp-hardware/oclp-models --source OCLP --site SITE --revision COMMIT \
+        --out release/host-tools/oclp-hardware/models.json [--check-profile pipeline/targets/mbp92.json]
+
+--check-profile also runs the detection on a target's recorded hardware profile (oclp_hardware_profile: the Mac's
+own PCI devices) and stops unless it selects the patch sets that target's OCLP profile records, in order.
+The output is deterministic (sorted keys, no dates): the same source gives the same bytes.
+"""
+import argparse
+import enum
+import json
+import logging
+from pathlib import Path
+import sys
+import types
+
+DARWIN = dict(major=25, minor=6, build='25G332', version='26.6')   # the donor_policy of profiles/mbp92.json
+PATCH_KEYS = ('Overwrite System Volume', 'Merge System Volume', 'Overwrite Data Volume', 'Merge Data Volume',
+              'Remove System Volume', 'Remove Data Volume', 'Execute')
+
+
+def load_oclp(source, site):
+    """Import OCLP's package namespace only (no GUI, no updater), with wx stubbed as ssd-target/run.py does."""
+    if site:
+        sys.path.insert(0, str(Path(site).resolve()))
+
+    class Stub(types.ModuleType):
+        def __getattr__(self, name):
+            if name.startswith('__'):
+                raise AttributeError(name)
+            stub = type(name, (object,), {'__init__': lambda self, *a, **k: None})
+            setattr(self, name, stub)
+            return stub
+    for name in ('wx', 'wx.adv', 'wx.html2'):
+        sys.modules.setdefault(name, Stub(name))
+    package = types.ModuleType('opencore_legacy_patcher')
+    package.__path__ = [str(Path(source).resolve() / 'opencore_legacy_patcher')]
+    sys.modules[package.__name__] = package
+    from opencore_legacy_patcher import constants
+    from opencore_legacy_patcher.datasets import smbios_data, cpu_data, os_data
+    from opencore_legacy_patcher.detections import device_probe
+    from opencore_legacy_patcher.sys_patch.patchsets import detect
+    return types.SimpleNamespace(constants=constants, smbios=smbios_data, cpu=cpu_data, os=os_data,
+                                 probe=device_probe, detect=detect)
+
+
+def plain(value):
+    """An OCLP value as JSON: enums by their value, everything else as is."""
+    if isinstance(value, enum.Enum):
+        return value.value if isinstance(value.value, (str, int)) else value.name
+    if isinstance(value, dict):
+        return {str(plain(k)): plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(v) for v in value]
+    return value
+
+
+def stock_computer(o, model, data):
+    """A Computer holding MODEL's stock hardware from OCLP's table: its GPUs (arch set directly, as a probe would
+    classify them), its Wi-Fi chipset and its CPU generation. T1 and the PCIe FaceTime camera are probed on the Mac
+    (USB and IORegistry), not in the table: both stay False here and hao detect's profile supplies them."""
+    c = o.probe.Computer()
+    c.real_model = c.reported_model = model
+    c.real_board_id = c.reported_board_id = data.get('Board ID')
+    c.firmware_vendor = 'Apple'
+    gen = data.get('CPU Generation') or 0
+    leafs = ['AVX2'] if gen >= o.cpu.CPUGen.haswell.value else []
+    c.cpu = o.probe.CPU('stock %s' % o.cpu.CPUGen(gen).name, [], leafs)
+    for arch in data.get('Stock GPUs', []):
+        cls = {o.probe.Intel.Archs: o.probe.Intel, o.probe.AMD.Archs: o.probe.AMD,
+               o.probe.NVIDIA.Archs: o.probe.NVIDIA}[type(arch)]
+        gpu = cls(cls.VENDOR_ID, 0, 0x030000)
+        gpu.arch = arch
+        c.gpus.append(gpu)
+    wifi = data.get('Wireless Model')
+    if wifi is not None:
+        cls = {o.probe.Broadcom.Chipsets: o.probe.Broadcom, o.probe.Atheros.Chipsets: o.probe.Atheros}.get(type(wifi))
+        if cls:
+            card = cls(cls.VENDOR_ID, 0, 0x028000)
+            card.chipset = wifi
+            c.wifi = card
+    return c
+
+
+def profile_computer(o, hw):
+    """A Computer from a recorded hardware profile (a target's oclp_hardware_profile), classified by OCLP's own classes
+    as ssd-target's Computer.from_profile does, without its runtime probes of the running machine."""
+    c = o.probe.Computer()
+    c.real_model = c.reported_model = hw['model']
+    c.real_board_id = c.reported_board_id = hw['board_id']
+    c.firmware_vendor = hw.get('firmware_vendor')
+    c.cpu = o.probe.CPU(hw['cpu']['name'], hw['cpu']['flags'], hw['cpu']['leafs'])
+    for key in ('ambient_light_sensor', 'third_party_sata_ssd', 'pcie_webcam', 't1_chip'):
+        if key in hw:
+            setattr(c, key, hw[key])
+    for e in hw['pci']:
+        d = o.probe.PCIDevice(int(e['vendor_id'], 16), int(e['device_id'], 16), int(e['class_code'], 16))
+        if d.class_code in o.probe.GPU.CLASS_CODES:
+            v = d.vendor_detect(inherits=o.probe.GPU)
+            if v:
+                c.gpus.append(v(d.vendor_id, d.device_id, d.class_code))
+        elif d.class_code in o.probe.WirelessCard.CLASS_CODES:
+            v = d.vendor_detect(inherits=o.probe.WirelessCard)
+            if v and c.wifi is None:
+                c.wifi = v(d.vendor_id, d.device_id, d.class_code)
+    return c
+
+
+def selection(o, computer):
+    """([{name, patchsets}] per hardware item, {patch set: file operations}) OCLP's detection selects for COMPUTER on the donor build: its
+    first pass (present and not native), its Metal/non-Metal strip, then each item's patches(), in OCLP's order.
+    The validation half (SIP, FileVault, network, KDK) is about the running machine and is not run."""
+    const = o.constants.Constants()
+    const.computer = computer
+    const.detected_os, const.detected_os_minor = DARWIN['major'], DARWIN['minor']
+    const.detected_os_build, const.detected_os_version = DARWIN['build'], DARWIN['version']
+    det = o.detect.HardwarePatchsetDetection.__new__(o.detect.HardwarePatchsetDetection)
+    det._constants, det._xnu_major, det._xnu_minor = const, DARWIN['major'], DARWIN['minor']
+    det._os_build, det._os_version, det._validation = DARWIN['build'], DARWIN['version'], False
+    variants = _variants(o)
+    present = []
+    for cls in variants:
+        item = cls(xnu_major=DARWIN['major'], xnu_minor=DARWIN['minor'], os_build=DARWIN['build'], global_constants=const)
+        if item.present() and not item.native_os():
+            present.append(item)
+    present = det._strip_incompatible_hardware(present)
+    patches, items = {}, []
+    for item in present:
+        mine = item.patches()
+        items.append({'name': item.name(), 'patchsets': list(mine)})
+        patches.update(mine)
+    return items, {k: plain(v) for k, v in patches.items()}
+
+
+def _variants(o):
+    """OCLP's hardware classes in its own order (HardwarePatchsetDetection.__init__'s list), read from a detection
+    object built without running its _detect (which reads the running machine's NVRAM, SIP and FileVault)."""
+    cls = o.detect.HardwarePatchsetDetection
+    probe = cls.__new__(cls)
+    orig = cls._detect
+    try:
+        cls._detect = lambda self: None
+        const = o.constants.Constants()
+        cls.__init__(probe, const, xnu_major=DARWIN['major'], xnu_minor=DARWIN['minor'], os_build=DARWIN['build'],
+                     os_version=DARWIN['version'])
+    finally:
+        cls._detect = orig
+    return list(probe._hardware_variants)
+
+
+def model_row(o, model, data):
+    """(MODEL's row, the file operations of its patch sets)."""
+    names, patches = selection(o, stock_computer(o, model, data))
+    gen = data.get('CPU Generation') or 0
+    return {
+        'marketing_name': data.get('Marketing Name'),
+        'board_id': data.get('Board ID'),
+        'cpu_generation': o.cpu.CPUGen(gen).name,
+        'max_os_supported': int(data['Max OS Supported']) if data.get('Max OS Supported') is not None else None,
+        'secure_boot_model': data.get('SecureBootModel'),
+        'stock_gpus': ['%s %s' % (type(g).__qualname__.split('.')[0], g.value) for g in data.get('Stock GPUs', [])],
+        'socketed_gpus': bool(data.get('Socketed GPUs')),
+        'switchable_gpus': bool(data.get('Switchable GPUs')),
+        'wifi': plain(data.get('Wireless Model')),
+        'bluetooth': getattr(data.get('Bluetooth Model'), 'name', None),
+        'ethernet': data.get('Ethernet Chipset'),
+        'hardware': names,
+        'patchsets': list(patches),
+    }, patches
+
+
+def extract(o, revision, version):
+    models, sets = {}, {}
+    for model, data in sorted(o.smbios.smbios_dictionary.items()):
+        gen = data.get('CPU Generation')
+        if gen is None or gen >= o.cpu.CPUGen.apple_dtk.value or model.startswith(('ADP', 'AAPL')) or '_' in model:
+            continue        # Apple-internal boards and OCLP's own variants (AAPL_*, *_v2), Apple silicon, the DTK
+        row, patches = model_row(o, model, data)
+        for name, ops in patches.items():
+            sets.setdefault(name, ops)
+        models[model] = row
+    return {'schema': 1,
+            'about': 'Generated by release/host-tools/oclp-hardware/oclp-models from OCLP\'s datasets/smbios_data.py and '
+                     'its sys_patch hardware classes (BSD 4-Clause, LICENSE.txt): each Intel Mac model\'s stock '
+                     'hardware and the OCLP patch sets OCLP selects for it on the donor build. Do not edit by hand.',
+            'oclp_version': version, 'source_commit': revision, 'darwin': DARWIN,
+            'models': models, 'patchsets': {k: sets[k] for k in sorted(sets)}}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--source', type=Path, required=True)
+    ap.add_argument('--site', type=Path)
+    ap.add_argument('--revision', required=True)
+    ap.add_argument('--out', type=Path, required=True)
+    ap.add_argument('--check-profile', type=Path, action='append', default=[],
+                    help='a pipeline target whose recorded hardware must select its OCLP profile\'s patch sets')
+    a = ap.parse_args()
+    logging.disable(logging.CRITICAL)
+    argv, sys.argv = sys.argv, sys.argv[:1]          # OCLP's helpers parse process arguments
+    try:
+        o = load_oclp(a.source, a.site)
+        version = o.constants.Constants().patcher_version
+        table = extract(o, a.revision, version)
+        for target in a.check_profile:
+            t = json.loads(target.read_text())
+            want = json.loads((Path(__file__).resolve().parent / 'profiles' / target.name).read_text())['patchset_order']
+            _, got = selection(o, profile_computer(o, t['oclp_hardware_profile']))
+            if list(got) != want:
+                raise SystemExit('%s: OCLP selects %s on its recorded hardware, its profile records %s'
+                                 % (target.name, list(got), want))
+            stock = table['models'][t['model']]['patchsets']
+            if stock != want:
+                raise SystemExit('%s: OCLP selects %s on the stock %s, its profile records %s'
+                                 % (target.name, stock, t['model'], want))
+            print('oclp-models: %s: recorded and stock hardware both select its %d patch sets' % (target.name, len(want)))
+    finally:
+        sys.argv = argv
+    a.out.write_text(json.dumps(table, indent=1, sort_keys=True) + '\n')
+    print('oclp-models: %d models, %d patch sets -> %s' % (len(table['models']), len(table['patchsets']), a.out))
+
+
+if __name__ == '__main__':
+    main()

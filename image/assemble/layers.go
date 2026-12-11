@@ -81,7 +81,7 @@ type Build struct {
 	Environ []string
 	// Source is the sha256 of this program, for the record; empty: the running program is read.
 	Source string
-	// VolGroup is our program that puts System and Data into one volume group (src/host-tools/pristine-tools/volgroup.c), by
+	// VolGroup is our program that puts System and Data into one volume group (release/host-tools/pristine-tools/volgroup.c), by
 	// its whole path. A run that makes the volumes needs it.
 	VolGroup string
 	// BaseCacheDir optionally holds content-addressed APFS clonefile snapshots of the post-hardware raw base image.

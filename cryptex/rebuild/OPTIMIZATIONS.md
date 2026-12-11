@@ -132,7 +132,7 @@ host provides:
   replay, verification) runs on an Intel Mac with the target OS, or the x86_64 QEMU guest. It never depends on
   Rosetta. Runs made on an Apple-silicon host under Rosetta are accepted only when the same step also runs on the
   target.
-- Compiled helpers build for x86_64 on an Intel Mac from pinned source (`src/build`), as well as on Apple silicon.
+- Compiled helpers build for x86_64 on an Intel Mac from pinned source (`release/build/build`), as well as on Apple silicon.
 
 Where each stage runs today, what it needs and the open gaps: [BOOTSTRAP.md](BOOTSTRAP.md).
 
@@ -182,8 +182,8 @@ Since 2026-12-05 the capture, normalize, library and expansion stages are the pr
 
 | Stage | Here |
 |---|---|
-| generate | `swift-filter` (inside `src/build cache-builder`), `witness-initializers`, `swift-conformance`, `prespecialization-overrides` |
-| rebuild | `make`, `src/build cache-builder` (`--check` makes 054f97cf and d57be3dc again, byte for byte) |
+| generate | `swift-filter` (inside `release/build/build cache-builder`), `witness-initializers`, `swift-conformance`, `prespecialization-overrides` |
+| rebuild | `make`, `release/build/build cache-builder` (`--check` makes 054f97cf and d57be3dc again, byte for byte) |
 | use | `runtime-probes`, `verify-capture`, `tools/prespecialization-adoption.py`; hao-runtime keeps `make catalog-gate` |
 
 hao-runtime's `HAO_SWIFT_KEYS` stays in hao-runtime (walk lookups in translated processes, with verdicts); the

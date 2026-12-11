@@ -38,7 +38,7 @@ profile (the 31001 downgrader crashes on its depth sampler-form reads); RealityK
 | GPU test programs | [probes](probes) |
 | Host harness scripts | [harness](harness) |
 | Host tests (IGIL rewrite on captured IGIL) | [tests](tests) |
-| Build | [argbuf](argbuf) (`src/build argbuf`) |
+| Build | [argbuf](argbuf) (`release/build/build argbuf`) |
 
 ## Why Weather needs argument buffers
 

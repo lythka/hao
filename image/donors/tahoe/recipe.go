@@ -12,7 +12,7 @@ import (
 )
 
 // recipeFile says what hao needs of macOS Tahoe, for every Tahoe build. The Python tools read the same file.
-const recipeFile = "src/host-tools/tahoe-donors/recipes/intel-donors.json"
+const recipeFile = "release/host-tools/tahoe-donors/recipes/intel-donors.json"
 
 // recipe is the part of recipeFile that is used here. Paths have no leading slash.
 type recipe struct {

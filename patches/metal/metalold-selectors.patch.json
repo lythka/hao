@@ -31,7 +31,7 @@
       "origin": {
         "kind": "hao",
         "row": "metalold_selectors",
-        "note": "new file: Metal selector shim built by src/build metalold-selectors, ad hoc signed"
+        "note": "new file: Metal selector shim built by release/build/build metalold-selectors, ad hoc signed"
       },
       "mode": "0755",
       "owner": "root:wheel",

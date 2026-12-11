@@ -39,7 +39,7 @@ def one(pattern):
 
 
 def given(args):
-    """--with KEY=PATH, as src/build takes it (a target's "needs")."""
+    """--with KEY=PATH, as release/build/build takes it (a target's "needs")."""
     out = {}
     for w in args.with_ or ():
         k, sep, v = w.partition('=')
@@ -50,9 +50,9 @@ def given(args):
 
 
 def target(name, *files, folder=False):
-    """A src/build target: its FILE (a file row), or a folder OUT holding FILES (a folder row, or folder=True)."""
+    """A release/build/build target: its FILE (a file row), or a folder OUT holding FILES (a folder row, or folder=True)."""
     def build(tmp, out, args):
-        made = runpy.run_path(str(TOP/'src'/'build'))['make'](name, tmp, given(args))
+        made = runpy.run_path(str(TOP/'release'/'build'/'build'))['make'](name, tmp, given(args))
         if len(files) == 1 and not folder:
             return made/files[0]
         out.mkdir()
@@ -64,14 +64,14 @@ def target(name, *files, folder=False):
 
 
 def installer_boot(tmp, out, args):
-    """src/build installer-boot with the llvm_toolchain row's clang and lld-link (bin/llvm, LLVM 21.1.8, a multi-call
-    binary: src/build llvm-toolchain makes it) unless --with clang=PATH --with lld-link=PATH name others."""
+    """release/build/build installer-boot with the llvm_toolchain row's clang and lld-link (bin/llvm, LLVM 21.1.8, a multi-call
+    binary: release/build/build llvm-toolchain makes it) unless --with clang=PATH --with lld-link=PATH name others."""
     w = given(args)
     if not ('clang' in w and 'lld-link' in w):
         L = runpy.run_path(str(TOP/'pipeline/lock.py'))
         llvm = TOP/L['rows'](lock_of('llvm_toolchain'))['llvm_toolchain'][1]/'bin'/'llvm'
         if not llvm.is_file():
-            sys.exit('asset-build: installer_boot needs the llvm_toolchain row (src/build llvm-toolchain) or '
+            sys.exit('asset-build: installer_boot needs the llvm_toolchain row (release/build/build llvm-toolchain) or '
                      '--with clang=PATH --with lld-link=PATH')
         tools = Path(tmp)/'llvm'
         tools.mkdir()
@@ -79,7 +79,7 @@ def installer_boot(tmp, out, args):
             if n not in w:
                 (tools/n).symlink_to(llvm)
                 w[n] = str(tools/n)
-    made = runpy.run_path(str(TOP/'src'/'build'))['make']('installer-boot', tmp, w)
+    made = runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('installer-boot', tmp, w)
     return made/'installer-boot.tar'
 
 
@@ -89,7 +89,7 @@ def codeid(tmp, out, args):
     head = subprocess.run(['git', '-C', str(args.hao_runtime), 'rev-parse', 'HEAD'], capture_output=True, text=True)
     if head.stdout.strip() != HAO_RUNTIME_CODEID:
         sys.exit('asset-build: %s is not hao-runtime %s' % (args.hao_runtime, HAO_RUNTIME_CODEID))
-    made = runpy.run_path(str(TOP/'src'/'build'))['make']('codeid', tmp, {'hao-runtime': args.hao_runtime})
+    made = runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('codeid', tmp, {'hao-runtime': args.hao_runtime})
     out.mkdir()
     for f in ('carrier.o', 'libhao_codeid.a'):
         shutil.copy(made/f, out/f)
@@ -101,7 +101,7 @@ def live_text(sub):
     def build(tmp, out, args):
         if not args.live_text_inputs:
             sys.exit('asset-build: %s needs --live-text-inputs DIR (src/metal/live-text/live-text inputs)' % sub)
-        blur = runpy.run_path(str(TOP/'src'/'build'))['make']('helloblur', Path(tmp)/'blur')
+        blur = runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('helloblur', Path(tmp)/'blur')
         run(*PY, 'metal/live-text/live-text', 'build', '--inputs', args.live_text_inputs, '--startup-library',
             blur/'libhelloblur.dylib', '--output', Path(tmp)/'lt')
         shutil.copytree(Path(tmp)/'lt'/sub, out, symlinks=True)
@@ -110,11 +110,11 @@ def live_text(sub):
 
 
 def metal27(tmp, out, args):
-    """src/build metal27-installed: needs the 26B131 Rosetta cache (--rosetta-cache) and the row oclp_hardware (MetalOld);
+    """release/build/build metal27-installed: needs the 26B131 Rosetta cache (--rosetta-cache) and the row oclp_hardware (MetalOld);
     the release publishes the compiled files and the cut's check, and the user's Mac makes Metal27 (src/metal/adapter/on-mac)."""
     if not args.rosetta_cache:
         sys.exit('asset-build: metal27_installed needs --rosetta-cache DIR (System/Library/dyld of the 26B131 Rosetta cryptex)')
-    made = runpy.run_path(str(TOP/'src'/'build'))['make']('metal27-installed', tmp, {'rosetta-cache': args.rosetta_cache})
+    made = runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('metal27-installed', tmp, {'rosetta-cache': args.rosetta_cache})
     entry = json.load(open(TOP/'pipeline/release-classes.json'))['rows']['metal27_installed']
     for f in entry['include']:
         (out/f).parent.mkdir(parents=True, exist_ok=True)
@@ -123,16 +123,16 @@ def metal27(tmp, out, args):
 
 
 def metal_llvm(tmp, out, args):
-    """src/build metal-llvm: LLVM 15.0.7 from its pinned source release (about an hour); the row is its payload folder."""
-    made = runpy.run_path(str(TOP/'src'/'build'))['make']('metal-llvm', tmp)
+    """release/build/build metal-llvm: LLVM 15.0.7 from its pinned source release (about an hour); the row is its payload folder."""
+    made = runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('metal-llvm', tmp)
     shutil.copytree(made/'payload', out, symlinks=True)
     return out
 
 
 def kernel_binding(tmp, out, args):
-    """src/build kernel-repair-binding: the binding profile of the kernel repairs for the pinned Boot KC (the row's
+    """release/build/build kernel-repair-binding: the binding profile of the kernel repairs for the pinned Boot KC (the row's
     published files; its build.json names the build's date)."""
-    made = runpy.run_path(str(TOP/'src'/'build'))['make']('kernel-repair-binding', tmp)
+    made = runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('kernel-repair-binding', tmp)
     out.mkdir()
     for f in ('metadata-review.json', 'profile.json'):
         shutil.copy(made/'binding'/f, out/f)
@@ -140,21 +140,21 @@ def kernel_binding(tmp, out, args):
 
 
 def intel_commpage(tmp, out, args):
-    """src/build intel-commpage: needs the 26B131 Rosetta cache (--rosetta-cache) and the row kdk's Kernel Debug Kit,
+    """release/build/build intel-commpage: needs the 26B131 Rosetta cache (--rosetta-cache) and the row kdk's Kernel Debug Kit,
     unpacked (--with kdk=DIR, its System/Library/Extensions); the row is the generated commpage_abi.hpp."""
     w = given(args)
     if not args.rosetta_cache or 'kdk' not in w:
-        sys.exit('asset-build: intel_commpage_abi needs --rosetta-cache DIR and --with kdk=DIR (src/build --list)')
+        sys.exit('asset-build: intel_commpage_abi needs --rosetta-cache DIR and --with kdk=DIR (release/build/build --list)')
     w['rosetta-cache'] = str(args.rosetta_cache)
-    return runpy.run_path(str(TOP/'src'/'build'))['make']('intel-commpage', tmp, w)/'build'/'commpage_abi.hpp'
+    return runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('intel-commpage', tmp, w)/'build'/'commpage_abi.hpp'
 
 
 def oclp_source(tmp, out, args):
-    """src/build oclp-source, or the same archive from another OCLP clone (--oclp-upstream)."""
+    """release/build/build oclp-source, or the same archive from another OCLP clone (--oclp-upstream)."""
     if args.oclp_upstream:
-        run(*PY, 'src/host-tools/oclp-source/oclp-source', 'oclp-source-rebuild', Path(tmp)/'a', '--upstream', args.oclp_upstream)
+        run(*PY, 'release/host-tools/oclp-source/oclp-source', 'oclp-source-rebuild', Path(tmp)/'a', '--upstream', args.oclp_upstream)
         return Path(tmp)/'a'/'oclp-source.tar'
-    return runpy.run_path(str(TOP/'src'/'build'))['make']('oclp-source', tmp)/'oclp-source.tar'
+    return runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('oclp-source', tmp)/'oclp-source.tar'
 
 
 ASSETS = {
@@ -214,7 +214,7 @@ def main(argv=None):
     p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `src/metal/live-text/live-text inputs` made')
     p.add_argument('--rosetta-cache', type=Path, help='metal27_installed, intel_commpage_abi: System/Library/dyld of the 26B131 Rosetta cryptex (row ipsw_27_0)')
     p.add_argument('--with', dest='with_', action='append', metavar='KEY=PATH',
-                   help="a src/build target's need (src/build --list): installer_boot's clang and lld-link, intel_commpage_abi's kdk")
+                   help="a release/build/build target's need (release/build/build --list): installer_boot's clang and lld-link, intel_commpage_abi's kdk")
     args = p.parse_args(argv)
     if args.row == 'list':
         print('\n'.join(ASSETS))

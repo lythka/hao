@@ -25,7 +25,7 @@ import (
 
 // The donor folders: what is taken from Tahoe for one purpose, as files under payload/ROLE and a manifest with everything
 // an unprivileged copy cannot carry. The rows' checksums cover the manifest, so it is written as the Python tool
-// (src/host-tools/tahoe-donors) writes it. `hao install` and the image builder read it.
+// (release/host-tools/tahoe-donors) writes it. `hao install` and the image builder read it.
 
 // record is one entry of a manifest. The fields are in the order of their names.
 type record struct {

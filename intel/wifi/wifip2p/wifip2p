@@ -24,7 +24,7 @@ LEAF = 'WiFiPeerToPeer'
 FRAMEWORK = f'/System/Library/PrivateFrameworks/{LEAF}.framework/Versions/A'
 REEXPORTED = ('WiFiPeerToPeerOld.dylib',)
 # OCLP's Modern Wireless Common overwrites the build's wifip2pd with its own x86_64 one (Overwrite System Volume,
-# src/host-tools/oclp-hardware/profiles/mbp92.json), so the 27.x program's imports (two AWDLTrafficRegistrationService
+# release/host-tools/oclp-hardware/profiles/mbp92.json), so the 27.x program's imports (two AWDLTrafficRegistrationService
 # constants the wrapper lacks) never reach the image.
 REPLACED = ('usr/libexec/wifip2pd',)
 NAME = 'wifip2p_compat.dylib'

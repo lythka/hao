@@ -28,7 +28,7 @@
       "origin": {
         "kind": "hao",
         "row": "rec_lcwrap",
-        "note": "lcwrap, built from src/recovery/language-list/lcwrap.c by src/build (x86_64, ad hoc signed); takes the path of the binary it starts; the release asset row rec_lcwrap pins it"
+        "note": "lcwrap, built from src/recovery/language-list/lcwrap.c by release/build/build (x86_64, ad hoc signed); takes the path of the binary it starts; the release asset row rec_lcwrap pins it"
       },
       "mode": "0755",
       "owner": "root:wheel"
@@ -48,7 +48,7 @@
       "origin": {
         "kind": "hao",
         "row": "rec_lcfast",
-        "note": "built from src/recovery/language-list/lcfast.m by src/build (x86_64, ad hoc signed); ends the fake progress so the list shows at once; the release asset row rec_lcfast pins it"
+        "note": "built from src/recovery/language-list/lcfast.m by release/build/build (x86_64, ad hoc signed); ends the fake progress so the list shows at once; the release asset row rec_lcfast pins it"
       },
       "mode": "0755",
       "owner": "root:wheel"

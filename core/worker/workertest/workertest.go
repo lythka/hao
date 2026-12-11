@@ -1,5 +1,5 @@
 // Package workertest is what the tests of work/worker share: the test worker and the broken one, built from
-// src/worker/test-worker through src/build, and a job to run a worker in.
+// src/worker/test-worker through release/build/build, and a job to run a worker in.
 package workertest
 
 import (
@@ -14,11 +14,11 @@ import (
 	"github.com/lythka/hao/core/work"
 )
 
-// Top is the checkout: the folder above this one that holds src/build.
+// Top is the checkout: the folder above this one that holds release/build/build.
 func Top() (string, error) {
 	dir, err := os.Getwd()
 	for err == nil {
-		if _, e := os.Stat(filepath.Join(dir, "src", "build")); e == nil {
+		if _, e := os.Stat(filepath.Join(dir, "release", "build", "build")); e == nil {
 			return dir, nil
 		}
 		if filepath.Dir(dir) == dir {
@@ -43,9 +43,9 @@ func Programs() (dir string, err error) {
 	if dir, err = os.MkdirTemp("", "hao-test-worker-"); err != nil {
 		return "", err
 	}
-	if out, err := exec.Command(python, "-I", "-B", filepath.Join(top, "src", "build"), "test-worker", "--into", dir).CombinedOutput(); err != nil {
+	if out, err := exec.Command(python, "-I", "-B", filepath.Join(top, "release", "build", "build"), "test-worker", "--into", dir).CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
-		return "", fmt.Errorf("src/build test-worker: %v\n%s", err, out)
+		return "", fmt.Errorf("release/build/build test-worker: %v\n%s", err, out)
 	}
 	return dir, nil
 }

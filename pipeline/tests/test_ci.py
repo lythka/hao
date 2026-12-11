@@ -99,7 +99,7 @@ class Planted(unittest.TestCase):
                    if Path(f).name.startswith('test') and f.endswith('.py') and not f.startswith('runtime/')}
         missed = sorted(d for d in folders if not any(d == s or d.startswith(s + '/') for s in found))
         self.assertEqual(missed, [])
-        for d in ('metal/wrapper/spec/tests', 'src/host-tools/tahoe-donors/cache-dylib/tests'):
+        for d in ('metal/wrapper/spec/tests', 'release/host-tools/tahoe-donors/cache-dylib/tests'):
             self.assertIn(d, found)
 
     def test_network_is_closed_but_local_servers_are_not(self):

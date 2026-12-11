@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.14
 """Build universal host serializers from two prepared dyld toolchains.
 
-The compiler, binary tools and SDK are src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN,
+The compiler, binary tools and SDK are release/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN,
 CC/CXX/LD, SDKROOT, else Xcode). The rebuild consumes the resulting pinned binaries.
 """
 import argparse
@@ -58,16 +58,16 @@ def build(args):
 
 
 def target(out, arm_toolchain, x86_toolchain):
-    """src/build helpers --with arm-toolchain=OUT/dyld-toolchain-arm64 --with x86-toolchain=OUT/dyld-toolchain-x86:
+    """release/build/build helpers --with arm-toolchain=OUT/dyld-toolchain-arm64 --with x86-toolchain=OUT/dyld-toolchain-x86:
     each folder is refused unless its outputs are their lock lines."""
     from dyld_rebuild.built import checked
     arm, x86 = checked('dyld-toolchain-arm64', arm_toolchain), checked('dyld-toolchain-x86', x86_toolchain)
-    out.rmdir()                                   # src/build makes it; the producer wants a new folder
+    out.rmdir()                                   # release/build/build makes it; the producer wants a new folder
     build(argparse.Namespace(output=out, arm_toolchain=arm, x86_toolchain=x86, runtime_toolchain=None))
 
 
 def template(out, runtime_toolchain):
-    """src/build witness-template --with runtime-toolchain=OUT/runtime-helpers: witness-template.json, where the
+    """release/build/build witness-template --with runtime-toolchain=OUT/runtime-helpers: witness-template.json, where the
     linked witness runtime (runtime.o) holds code and data addresses. It links runtime.o at two fixed segment
     addresses (ld64's -segaddr, which lld does not implement), so it needs Xcode's linker."""
     from dyld_rebuild.built import checked

@@ -9,7 +9,7 @@ enumerate the gap and check the artifact against the real legacy stack.
 ## Usage
 
 ```sh
-python3.14 -I src/build metalold-selectors --artifact OUTPUT_PARENT          # dylib + build.json
+python3.14 -I release/build/build metalold-selectors --artifact OUTPUT_PARENT          # dylib + build.json
 python3.14 -I src/shims/metalold-selectors/survey/survey DYLIB LEGACY_RUNTIME TARGET_PROTOCOLS.json OUT
                                                                           # OUT/survey-before/after.json, survey.json
 python3.14 -I -m unittest discover -s src/shims/metalold-selectors/tests
@@ -39,7 +39,7 @@ python3.14 -I src/shims/metalold-selectors/survey/callsites.py SCRATCH MISSING_S
   targets macOS 13 and links only Foundation; it must not link Metal, because it loads
   inside Metal. Optional: a `src/cache/shaders` replay runtime (`runtime.json`, `fw/`,
   `bundles/`: MetalOld and the driver under Rosetta) and the target protocols JSON.
-- Out: `src/build metalold-selectors` writes `libmetalold-selectors.dylib` (x86_64 `MH_DYLIB`, install name
+- Out: `release/build/build metalold-selectors` writes `libmetalold-selectors.dylib` (x86_64 `MH_DYLIB`, install name
   `/usr/lib/libmetalold-selectors.dylib`, ad hoc signed with identifier `libmetalold-selectors`) and the driver's
   `build.json`; `--artifact OUTPUT_PARENT` copies both into `OUTPUT_PARENT/metalold-selectors-YYYYMMDD-<hash12>/`.
   `survey/survey` writes the two survey JSON files and `survey.json` (inputs and summaries).

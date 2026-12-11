@@ -41,11 +41,11 @@ func newFixture(t *testing.T) *fixture {
 		"facts":                 map[string]any{"gpu": []string{"intel-ivb"}, "firmware": "none"},
 		"oclp_hardware_profile": map[string]any{"cpu": map[string]any{"flags": []string{"AVX1.0"}, "leafs": []string{"RDRAND"}}},
 		"platform_data":         map[string]any{"model_gates": true}})
-	f.json("src/host-tools/oclp-hardware/profiles/m.json", map[string]any{"patchset_order": []string{"Intel Ivy Bridge"},
+	f.json("release/host-tools/oclp-hardware/profiles/m.json", map[string]any{"patchset_order": []string{"Intel Ivy Bridge"},
 		"entries": []any{
 			map[string]any{"destination": "/" + metalFramework, "operation": "Merge System Volume", "patch": "Metal 3802 Common"},
 			map[string]any{"destination": "/" + overwritten, "operation": "Overwrite System Volume", "patch": "Metal 3802 .metallibs Tahoe"}}})
-	f.json("src/host-tools/tahoe-donors/recipes/intel-donors.json", map[string]any{"system_roots": []string{"usr/tahoe"},
+	f.json("release/host-tools/tahoe-donors/recipes/intel-donors.json", map[string]any{"system_roots": []string{"usr/tahoe"},
 		"extensions_roots": []string{"System/Library/Extensions"}})
 	if f.tree, err = Open(top); err != nil {
 		t.Fatal(err)
@@ -397,11 +397,11 @@ func TestATargetWithoutItsOCLPProfileStops(t *testing.T) {
 	f := packFixture(t)
 	target := f.json("pipeline/targets/nosuchmac.json", map[string]any{"model": "X", "board_id": "Mac-0"})
 	_, err := f.tree.DetectPacks(target)
-	want := "target nosuchmac.json has no OCLP hardware profile (src/host-tools/oclp-hardware/profiles/nosuchmac.json): make it with src/host-tools/oclp-hardware before building"
+	want := "target nosuchmac.json has no OCLP hardware profile (release/host-tools/oclp-hardware/profiles/nosuchmac.json): make it with release/host-tools/oclp-hardware before building"
 	if err == nil || err.Error() != want {
 		t.Errorf("%v", err)
 	}
-	f.json("src/host-tools/oclp-hardware/profiles/nosuchmac.json", map[string]any{})
+	f.json("release/host-tools/oclp-hardware/profiles/nosuchmac.json", map[string]any{})
 	if _, err := f.tree.DetectPacks(target); err == nil || !strings.Contains(err.Error(), `has no "patchset_order" list`) {
 		t.Errorf("%v", err)
 	}

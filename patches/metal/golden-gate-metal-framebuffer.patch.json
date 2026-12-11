@@ -31,7 +31,7 @@
       "origin": {
         "kind": "hao",
         "row": "metal_framebuffer",
-        "note": "new file: framebuffer-read adapter built by src/build metal-framebuffer"
+        "note": "new file: framebuffer-read adapter built by release/build/build metal-framebuffer"
       },
       "mode": "0755",
       "owner": "root:wheel",

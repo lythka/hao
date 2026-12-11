@@ -247,7 +247,7 @@ type legacyReleaseClasses struct {
 }
 
 // MigrateLegacyInputs consolidates pipeline/release-classes.json + pipeline/inputs/<build>/<row>
-// + src/outputs.lock into validated per-row InputRow structs without altering any existing hash pin.
+// + release/build/outputs.lock into validated per-row InputRow structs without altering any existing hash pin.
 func MigrateLegacyInputs(repoRoot string) ([]*InputRow, error) {
 	rcRaw, err := os.ReadFile(filepath.Join(repoRoot, "pipeline", "release-classes.json"))
 	if err != nil {
@@ -258,7 +258,7 @@ func MigrateLegacyInputs(repoRoot string) ([]*InputRow, error) {
 		return nil, fmt.Errorf("parse pipeline/release-classes.json: %w", err)
 	}
 
-	lockSizes := parseOutputsLockSizes(filepath.Join(repoRoot, "src", "outputs.lock"))
+	lockSizes := parseOutputsLockSizes(filepath.Join(repoRoot, "release", "build", "outputs.lock"))
 	pinsByRow, err := scanLegacyInputPins(filepath.Join(repoRoot, "pipeline", "inputs"), lockSizes)
 	if err != nil {
 		return nil, err

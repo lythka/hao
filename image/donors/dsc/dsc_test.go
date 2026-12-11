@@ -250,8 +250,8 @@ func TestTheSmallCutIsPythons(t *testing.T) {
 		tool    string
 		o       Options
 		changes []string
-	}{{"src/host-tools/cache-dylib", Options{Form: AsRevision9}, nil}, {"src/host-tools/cache-dylib", Options{Form: AsRevision9}, []string{tight}},
-		{"src/host-tools/tahoe-donors/cache-dylib", Options{Form: AsRevision3}, []string{noNull}}} {
+	}{{"release/host-tools/cache-dylib", Options{Form: AsRevision9}, nil}, {"release/host-tools/cache-dylib", Options{Form: AsRevision9}, []string{tight}},
+		{"release/host-tools/tahoe-donors/cache-dylib", Options{Form: AsRevision3}, []string{noNull}}} {
 		tool, o := c.tool, c.o
 		dir := newSmall(2, c.changes...).write(t, 1)
 		c, err := Open(dir, "x86_64h")

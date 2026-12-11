@@ -1,4 +1,4 @@
-"""hao-slice-guard on fixture bundles: built from slice_guard.c (src/build slice-guard, the host's architecture: the logic does not
+"""hao-slice-guard on fixture bundles: built from slice_guard.c (release/build/build slice-guard, the host's architecture: the logic does not
 depend on it); Mach-O fixtures are headers only.
 python3.14 -I -B -m unittest discover -s src/shims/slice-guard/tests"""
 import json
@@ -17,7 +17,7 @@ BUILD = pathlib.Path(__file__).resolve().parents[1]
 X86_64, ARM64, I386 = 0x01000007, 0x0100000c, 7
 
 
-DRIVER = runpy.run_path(str(BUILD.parents[2] / 'src' / 'build'))
+DRIVER = runpy.run_path(str(BUILD.parents[2] / 'release' / 'build' / 'build'))
 
 
 class load_make:

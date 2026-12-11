@@ -12,7 +12,7 @@ no Apple binaries are distributed here.
 python3 patch build --output /absolute/path/to/artifacts
 ```
 
-Builds with `src/build corespotlight` and prints a new artifact directory containing the signed
+Builds with `release/build/build corespotlight` and prints a new artifact directory containing the signed
 `corespotlight_compat.dylib` and `build.json`.
 
 ## Install

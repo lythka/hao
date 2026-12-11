@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.14
-"""Build the pinned compiler: llvm-toolchain OUTPUT (or src/build llvm-toolchain).
+"""Build the pinned compiler: llvm-toolchain OUTPUT (or release/build/build llvm-toolchain).
 
 clang, lld and the binary tools (ar, libtool, lipo, nm, objcopy/strip/install_name_tool, objdump/otool, readobj,
 size) of LLVM 21.1.8 from third_party/llvm-project-21, as one universal (arm64 and x86_64) multicall binary
@@ -67,7 +67,7 @@ def build(out, jobs):
     started = time.monotonic()
     checkout = runpy.run_path(str(TOP / 'third_party/fetch'))['checkout'](SUBMODULE)
     out = Path(out).resolve()
-    out.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    out.mkdir(parents=True, exist_ok=True)       # new or empty (release/build/build makes it)
     if any(out.iterdir()):
         raise SystemExit('%s is not empty' % out)
     work = out / 'work'
@@ -137,7 +137,7 @@ def build(out, jobs):
 
 
 def target(out):
-    """src/build llvm-toolchain [with HAO_LLVM_TOOLCHAIN=ROW_FOLDER, the row building itself]"""
+    """release/build/build llvm-toolchain [with HAO_LLVM_TOOLCHAIN=ROW_FOLDER, the row building itself]"""
     build(out, os.cpu_count() or 8)
 
 

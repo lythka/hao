@@ -14,17 +14,17 @@ import tarfile
 
 ROOTS = ('pipeline/', 'patches/', 'release/data/', 'release/acquire/',
          'ci/contract/', 'intel/kernel/foundation/',
-         'src/host-tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
+         'release/host-tools/tahoe-donors/', 'release/host-tools/oclp-hardware/', 'release/host-tools/oclp-integration/',
          'intel/kernel/kc-binder/', 'metal/live-text/', 'cryptex/rebuild/',
          'cryptex/seal/cachefix/data/', 'installer/efi/opencore/data/', 'legacy/',
-         'gen/seeds/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'installer/recovery/gg-recovery/', 'gen/shaders/metallib/',
+         'gen/seeds/first-boot-seeds/', 'release/host-tools/cache-dylib/', 'installer/recovery/gg-recovery/', 'gen/shaders/metallib/',
          'installer/recovery/installer-boot/')
 ROOTS += ('intel/audio/audiomxd-fix/', 'metal/fixes/', 'metal/adapter/')
 # what the user's Mac runs from src/: the userspace producer (make-on-mac, unpack/ipsw-stream), the bundle format
-# (build-image's ssdimg bundle), the kernel fixes kernel-foundation and kc-binder load, src/build for the rows
+# (build-image's ssdimg bundle), the kernel fixes kernel-foundation and kc-binder load, release/build/build for the rows
 # make-on-mac builds (its table, lock and compiler record), and the NetBoot server (create-installer --netboot)
-ROOTS += ('src/host-tools/userspace-payload/', 'installer/ssd/ssdimg/', 'intel/kernel/fixes/')
-FILES = ('LICENSE', 'NOTICE.md', 'src/build', 'src/targets.json', 'src/outputs.lock',
+ROOTS += ('release/host-tools/userspace-payload/', 'installer/ssd/ssdimg/', 'intel/kernel/fixes/')
+FILES = ('LICENSE', 'NOTICE.md', 'release/build/build', 'release/build/targets.json', 'release/build/outputs.lock',
          'third_party/llvm-toolchain/compilers.py', 'netboot/booter/netboot-server.py')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
 # documents the build reads: metallib's and the shared cache's revision (their Revisions list), the adapter's copy
