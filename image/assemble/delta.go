@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/patcher/delta"
-	"github.com/lythka/hao/patcher/overlay"
 )
 
 // PartForVolumePath maps an assembler volume key + relative path onto one of the 7 independent parts
@@ -15,15 +14,15 @@ import (
 func PartForVolumePath(volume, relPath string) delta.Part {
 	clean := strings.TrimLeft(filepath.ToSlash(relPath), "/")
 	switch volume {
-	case overlay.ESP, "efi":
+	case "esp", "efi":
 		return delta.PartEFI
-	case overlay.Data:
+	case "data":
 		return delta.PartData
 	case "preboot":
 		return delta.PartPreboot
 	case "recovery":
 		return delta.PartRecovery
-	case overlay.System:
+	case "system":
 		switch {
 		case clean == "System/Library/Kernels" || strings.HasPrefix(clean, "System/Library/Kernels/"),
 			clean == "System/Library/KernelCollections" || strings.HasPrefix(clean, "System/Library/KernelCollections/"):
@@ -36,74 +35,6 @@ func PartForVolumePath(volume, relPath string) delta.Part {
 	default:
 		return delta.PartSystem
 	}
-}
-
-// RecordOverlayDelta records every file and symlink written by an overlay/pack install step into led,
-// classifying each entry against the 7 independent parts and preserving before/after SHA-256 digests
-// and install metadata.
-func RecordOverlayDelta(led *delta.Ledger, step *overlay.Step, rec *overlay.Record) error {
-	if led == nil || rec == nil {
-		return nil
-	}
-	fileMeta := map[string]overlay.File{}
-	linkMeta := map[string]overlay.Link{}
-	if step != nil {
-		for _, f := range step.Files {
-			fileMeta[f.Volume+":"+f.Path] = f
-		}
-		for _, l := range step.Links {
-			linkMeta[l.Volume+":"+l.Path] = l
-		}
-	}
-	for _, f := range rec.Files {
-		part := PartForVolumePath(f.Volume, f.Path)
-		e := delta.Entry{
-			Path:   f.Path,
-			Kind:   delta.KindFile,
-			Patch:  rec.Recipe,
-			SHA256: f.After,
-		}
-		if f.Before != nil && *f.Before != "" {
-			e.StockSHA256 = *f.Before
-		}
-		if fm, ok := fileMeta[f.Volume+":"+f.Path]; ok {
-			e.Mode = fm.Meta.Mode
-			e.Owner = fm.Meta.Owner
-			if fm.FromPack() {
-				ops := make([]string, len(fm.PatchRecipes))
-				for i, r := range fm.PatchRecipes {
-					ops[i] = "pack:" + r
-				}
-				e.Ops = ops
-			} else if fm.Base != nil && fm.Base.Edited {
-				e.Ops = []string{"edit:" + rec.Recipe}
-			} else {
-				e.Origin = &delta.Origin{Kind: "hao", Name: rec.Recipe}
-			}
-		} else {
-			e.Origin = &delta.Origin{Kind: "hao", Name: rec.Recipe}
-		}
-		if err := led.RecordInstall(part, e); err != nil {
-			return fmt.Errorf("record delta %s (%s): %w", f.Path, part, err)
-		}
-	}
-	for _, l := range rec.Links {
-		part := PartForVolumePath(l.Volume, l.Path)
-		e := delta.Entry{
-			Path:   l.Path,
-			Kind:   delta.KindSymlink,
-			Patch:  rec.Recipe,
-			Target: l.Target,
-			Origin: &delta.Origin{Kind: "hao", Name: rec.Recipe},
-		}
-		if lm, ok := linkMeta[l.Volume+":"+l.Path]; ok {
-			e.Owner = lm.Meta.Owner
-		}
-		if err := led.RecordInstall(part, e); err != nil {
-			return fmt.Errorf("record symlink delta %s (%s): %w", l.Path, part, err)
-		}
-	}
-	return nil
 }
 
 // VerifyPartCheckpoint enforces the "Zero Unexplained Diffs From Stock" invariant for one part root

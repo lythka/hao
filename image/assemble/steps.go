@@ -12,14 +12,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/patcher/overlay"
 	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/patcher/delta"
 )
 
-// A recipe at its turn, in set order. Its files are installed by this program (work/overlay). Its target step is done
-// by this program where native.go has it; any other is still its own script, started exactly as golden-image.py starts
-// it, with the same arguments and the same environment.
+// A recipe at its turn, in set order. Its Group 1 files/edits are applied directly via patcher/schema3
+// (zero intermediate overlays), and its Group 2 late ops run via native Go handlers.
 
 func init() {
 	layerFuncs["recipes"] = (*assembler).recipes
@@ -58,8 +57,8 @@ func (a *assembler) hookEnvironment(it item) map[string]string {
 	return env
 }
 
-// overlayTool adapts overlay.Installer's full-path Apple tool calls (such as /usr/bin/ditto) to places.
-func overlayTool(run func(context.Context, ...string) error) func(context.Context, ...string) error {
+// appleTool adapts full-path Apple tool calls (such as /usr/bin/ditto) to places.
+func appleTool(run func(context.Context, ...string) error) func(context.Context, ...string) error {
 	return func(ctx context.Context, argv ...string) error {
 		if len(argv) > 0 {
 			if base := filepath.Base(argv[0]); places[base] == argv[0] {
@@ -68,61 +67,6 @@ func overlayTool(run func(context.Context, ...string) error) func(context.Contex
 		}
 		return run(ctx, argv...)
 	}
-}
-
-// installOverlay installs RECIPE's declared files from the overlays (work/overlay, in place of the kit's
-// golden-overlays.py), onto the volumes this build made and entered, and writes the record of what it did.
-func (a *assembler) installOverlay(ctx context.Context, rep *work.Report, recipe string) error {
-	record := filepath.Join(a.work, "overlays", recipe+".json")
-	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
-		return err
-	}
-	in := &overlay.Installer{Plan: a.overlays, Pack: a.pack, Volumes: map[string]*overlay.Volume{}, Tool: overlayTool(a.cmd.run)}
-	for _, key := range []string{overlay.System, overlay.Data, overlay.ESP} {
-		if !slices.Contains(a.mounted, key) {
-			continue
-		}
-		root, err := a.root(ctx, key)
-		if err != nil {
-			return err
-		}
-		in.Volumes[key] = &overlay.Volume{Root: root, Path: a.mounts[key]}
-	}
-	if step := a.overlays.Step(recipe); step != nil && slices.ContainsFunc(step.Files, func(f overlay.File) bool { return !f.FromPack() }) {
-		files, err := os.OpenRoot(a.config.Overlays.Files)
-		if err != nil {
-			return fmt.Errorf("the staged files of the recipes cannot be read: %w", err)
-		}
-		defer files.Close()
-		in.Files = &overlay.Volume{Root: files, Path: a.config.Overlays.Files}
-	}
-	done, err := in.Install(ctx, rep, recipe)
-	if err != nil {
-		return err
-	}
-	// the record is root's: never written through a file or link that is there
-	if err := os.Remove(record); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := openNew(record)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(done.JSON()); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := RecordOverlayDelta(a.deltas, a.overlays.Step(recipe), done); err != nil {
-		return err
-	}
-	if err := a.writeDeltas(); err != nil {
-		return err
-	}
-	a.cmd.say(fmt.Sprintf("overlays: %s: %d files from the overlays, %d folders made", recipe, len(done.Files), len(done.Folders)))
-	return nil
 }
 
 // runItems runs the recipe steps of LAYER in set order. POST is the environment of a post's script; nil for hooks.
@@ -137,8 +81,23 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 		}
 		var fn func(context.Context, *work.Report) error
 		switch it.kind {
-		case "overlay":
-			fn = func(ctx context.Context, rep *work.Report) error { return a.installOverlay(ctx, rep, it.recipe) }
+		case "schema3":
+			p := a.schema3Patch(it.recipe)
+			fn = func(ctx context.Context, rep *work.Report) error { return a.applySchema3Patch(ctx, rep, p) }
+		case "schema3-late":
+			if it.phase != "" {
+				a.cachePhase = it.phase
+			}
+			env := post
+			if env != nil {
+				output := filepath.Join(a.work, "post", it.recipe)
+				if err := os.MkdirAll(output, 0o755); err != nil {
+					return err
+				}
+				env = maps.Clone(post)
+				env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
+			}
+			fn = func(ctx context.Context, rep *work.Report) error { return a.dispatchSchema3Late(ctx, rep, it, env) }
 		case "recipe":
 			if it.phase != "" {
 				a.cachePhase = it.phase
@@ -236,9 +195,13 @@ func (a *assembler) recipes(ctx context.Context, _ *work.Report) error {
 		return err
 	}
 	if a.config.kitDir != "" {
-		return a.runRecipesScheduled(ctx)
+		if err := a.runRecipesScheduled(ctx); err != nil {
+			return err
+		}
+	} else if err := a.runItems(ctx, "recipes", nil); err != nil {
+		return err
 	}
-	return a.runItems(ctx, "recipes", nil)
+	return a.verifyStageCheckpoint(ctx, "system", delta.PartSystem)
 }
 
 // runRecipesScheduled schedules disjoint pre-cache recipe steps concurrently via work.Schedule while
@@ -282,22 +245,30 @@ func (a *assembler) buildRecipeTasks(items []item) []work.Task {
 		cpu, disk, weight := 1, work.DiskMed, 1.0
 
 		switch it.kind {
-		case "overlay":
-			if a.overlays != nil {
-				if step := a.overlays.Step(it.recipe); step != nil {
-					for _, f := range step.Files {
-						addOut("path:" + f.Volume + "/" + f.Path)
-						if f.Volume == overlay.System && (strings.HasPrefix(f.Path, "System/Library/Extensions/") || strings.HasPrefix(f.Path, "System/Library/Kernels/")) {
-							addOut("path:system/extensions")
-						}
+		case "schema3":
+			if p := a.schema3Patch(it.recipe); p != nil {
+				volKey := volumeKeyForPatch(p)
+				for _, ins := range p.Install {
+					addOut("path:" + volKey + "/" + ins.To)
+					if volKey == "system" && (strings.HasPrefix(ins.To, "System/Library/Extensions/") || strings.HasPrefix(ins.To, "System/Library/Kernels/")) {
+						addOut("path:system/extensions")
 					}
-					if len(step.Files) > 500 {
-						cpu, disk, weight = 4, work.DiskHigh, 4.0
+				}
+				for _, ed := range p.Edit {
+					addOut("path:" + volKey + "/" + ed.Path)
+					if volKey == "system" && (strings.HasPrefix(ed.Path, "System/Library/Extensions/") || strings.HasPrefix(ed.Path, "System/Library/Kernels/")) {
+						addOut("path:system/extensions")
 					}
+				}
+				for _, rm := range p.Remove {
+					addOut("path:" + volKey + "/" + rm.Path)
+				}
+				if len(p.Install)+len(p.Edit) > 500 {
+					cpu, disk, weight = 4, work.DiskHigh, 4.0
 				}
 			}
 			addOut("recipe:" + it.recipe)
-		case "recipe":
+		case "recipe", "schema3-late":
 			addOut("recipe:" + it.recipe)
 			switch {
 			case it.recipe == "darwin27-kernel":
@@ -398,6 +369,12 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 			return err
 		}
 	} else if err := a.runItems(ctx, "posts", env); err != nil {
+		return err
+	}
+	if err := a.verifyStageCheckpoint(ctx, "data", delta.PartData); err != nil {
+		return err
+	}
+	if err := a.verifyStageCheckpoint(ctx, "esp", delta.PartEFI); err != nil {
 		return err
 	}
 	if err := a.cmd.run(ctx, "rm", "-rf", filepath.Join(a.mounts["data"], ".Spotlight-V100")); err != nil {
@@ -510,20 +487,16 @@ func (a *assembler) runPostsScheduled(ctx context.Context, post map[string]strin
 		if espRecipes[u.recipe] {
 			addOut("vol:esp")
 		}
-		if a.overlays != nil {
-			if step := a.overlays.Step(u.recipe); step != nil {
-				for _, f := range step.Files {
-					if f.Volume == overlay.ESP {
-						addOut("vol:esp")
-					} else {
-						addOut("path:" + f.Volume + "/" + f.Path)
-					}
-				}
-				for _, d := range step.Dirs {
-					if d.Volume == overlay.ESP {
-						addOut("vol:esp")
-					}
-				}
+		if p := a.schema3Patch(u.recipe); p != nil {
+			volKey := volumeKeyForPatch(p)
+			if volKey == "esp" {
+				addOut("vol:esp")
+			}
+			for _, ins := range p.Install {
+				addOut("path:" + volKey + "/" + ins.To)
+			}
+			for _, ed := range p.Edit {
+				addOut("path:" + volKey + "/" + ed.Path)
 			}
 		}
 		if len(outputs) == 0 {
@@ -563,8 +536,23 @@ func (a *assembler) runOneItem(ctx context.Context, it item, post map[string]str
 	}
 	var fn func(context.Context, *work.Report) error
 	switch it.kind {
-	case "overlay":
-		fn = func(ctx context.Context, rep *work.Report) error { return a.installOverlay(ctx, rep, it.recipe) }
+	case "schema3":
+		p := a.schema3Patch(it.recipe)
+		fn = func(ctx context.Context, rep *work.Report) error { return a.applySchema3Patch(ctx, rep, p) }
+	case "schema3-late":
+		if it.phase != "" {
+			a.cachePhase = it.phase
+		}
+		env := post
+		if env != nil {
+			output := filepath.Join(a.work, "post", it.recipe)
+			if err := os.MkdirAll(output, 0o755); err != nil {
+				return err
+			}
+			env = maps.Clone(post)
+			env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
+		}
+		fn = func(ctx context.Context, rep *work.Report) error { return a.dispatchSchema3Late(ctx, rep, it, env) }
 	case "recipe":
 		if it.phase != "" {
 			a.cachePhase = it.phase

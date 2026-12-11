@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -310,4 +312,77 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// ComputePlanDigest recomputes the deterministic digest over plan.Env and every selected patch's ContentDigest.
+func ComputePlanDigest(plan *PlanResult) (string, error) {
+	if plan == nil {
+		return "", fmt.Errorf("plan is nil")
+	}
+	digestInput := make([]string, 0, len(plan.Selected))
+	for _, e := range plan.Selected {
+		if e.Patch == nil {
+			return "", fmt.Errorf("plan entry has nil patch")
+		}
+		if err := e.Patch.Validate(); err != nil {
+			return "", err
+		}
+		d, err := e.Patch.ContentDigest()
+		if err != nil {
+			return "", err
+		}
+		if e.ContentDigest != "" && e.ContentDigest != d {
+			return "", fmt.Errorf("patch %q content digest mismatch: recorded %s, actual %s", e.Patch.ID, e.ContentDigest, d)
+		}
+		digestInput = append(digestInput, e.Patch.ID+"@"+d)
+	}
+	rawDigest, _ := json.Marshal(struct {
+		Env     TargetEnv `json:"env"`
+		Entries []string  `json:"entries"`
+	}{Env: plan.Env, Entries: digestInput})
+	sum := sha256.Sum256(rawDigest)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// WritePlanFile serializes a verified PlanResult to path as indented JSON.
+func WritePlanFile(path string, plan *PlanResult) error {
+	digest, err := ComputePlanDigest(plan)
+	if err != nil {
+		return err
+	}
+	if plan.Digest != "" && plan.Digest != digest {
+		return fmt.Errorf("plan digest mismatch: recorded %s, computed %s", plan.Digest, digest)
+	}
+	plan.Digest = digest
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(plan, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+// ReadPlanFile loads a schema3-plan.json file and verifies every patch and the plan digest.
+func ReadPlanFile(path string) (*PlanResult, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var plan PlanResult
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return nil, fmt.Errorf("parse schema3 plan %s: %w", path, err)
+	}
+	if plan.Digest == "" {
+		return nil, fmt.Errorf("schema3 plan %s is missing digest", path)
+	}
+	want, err := ComputePlanDigest(&plan)
+	if err != nil {
+		return nil, fmt.Errorf("verify schema3 plan %s: %w", path, err)
+	}
+	if plan.Digest != want {
+		return nil, fmt.Errorf("schema3 plan %s digest mismatch: recorded %s, computed %s", path, plan.Digest, want)
+	}
+	return &plan, nil
 }

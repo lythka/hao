@@ -166,7 +166,7 @@ func ResumePoint(c *Config, prior *Prior, after bool) (int, error) {
 	}
 	if name == "posts" {
 		for _, row := range prior.steps() {
-			if n := row.Str("name"); strings.HasPrefix(n, "post ") || strings.HasPrefix(n, "overlay ") {
+			if n := row.Str("name"); strings.HasPrefix(n, "post ") || strings.HasPrefix(n, "schema3 ") || strings.HasPrefix(n, "overlay ") {
 				return 0, fmt.Errorf("the failed run stopped in step posts after %s started, which cannot run again over its own "+
 					"partial work: start from an empty disk", n)
 			}

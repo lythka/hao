@@ -18,7 +18,6 @@ import (
 
 	"github.com/lythka/hao/core/sys"
 	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/patcher/overlay"
 )
 
 const (
@@ -352,28 +351,14 @@ func (r *recovery) applyOverlays(ctx context.Context, dir, mount string, overlay
 		_, err := r.run.Run(ctx, append([]string{"ditto"}, argv[1:]...)...)
 		return err
 	}
-	rec, err := overlay.ApplyOverlays(ctx, dirs, mount, &overlay.OverlayOptions{Tool: tool})
+	count, err := applyRecoveryDirs(ctx, dirs, mount, tool)
 	if err != nil {
-		if errors.Is(err, overlay.ErrBadPath) {
+		if errors.Is(err, errBadRecoveryPath) {
 			return fmt.Errorf("an overlay names a path outside the Recovery: %w", err)
 		}
 		return err
 	}
-	bad := 0
-	for _, f := range rec.Files {
-		if len(f.NotSet) > 0 {
-			bad++
-		}
-	}
-	for _, l := range rec.Links {
-		if len(l.NotSet) > 0 {
-			bad++
-		}
-	}
-	if bad > 0 {
-		return fmt.Errorf("owners or flags were not set on %d Recovery files", bad)
-	}
-	r.log(fmt.Sprintf("the Recovery's overlays: %d files", len(rec.Files)+len(rec.Links)))
+	r.log(fmt.Sprintf("the Recovery's overlays: %d files", count))
 	return nil
 }
 

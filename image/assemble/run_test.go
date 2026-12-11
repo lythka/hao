@@ -39,16 +39,16 @@ func TestTheRunnerStartsOnlyWhatItKnows(t *testing.T) {
 	if out, err := (System{}).Run(ctx, Call{Argv: []string{"arch"}, Capture: true}); err != nil || strings.TrimSpace(string(out)) == "" {
 		t.Fatalf("arch rejected or failed: %q %v", out, err)
 	}
-	// overlayTool maps known Apple full paths (like /usr/bin/ditto) to places names, and leaves unknown paths alone
+	// appleTool maps known Apple full paths (like /usr/bin/ditto) to places names, and leaves unknown paths alone
 	var got []string
-	tool := overlayTool(func(_ context.Context, argv ...string) error { got = argv; return nil })
+	tool := appleTool(func(_ context.Context, argv ...string) error { got = argv; return nil })
 	_ = tool(ctx, "/usr/bin/ditto", "--hfsCompression", "a", "b")
 	if strings.Join(got, " ") != "ditto --hfsCompression a b" {
-		t.Fatalf("overlayTool ditto: %v", got)
+		t.Fatalf("appleTool ditto: %v", got)
 	}
 	_ = tool(ctx, "/tmp/not-a-place", "a")
 	if strings.Join(got, " ") != "/tmp/not-a-place a" {
-		t.Fatalf("overlayTool unknown: %v", got)
+		t.Fatalf("appleTool unknown: %v", got)
 	}
 }
 

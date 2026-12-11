@@ -4,14 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/lythka/hao/patcher/delta"
-	"github.com/lythka/hao/patcher/overlay"
+	"github.com/lythka/hao/patcher/schema3"
 )
 
 func TestPartForVolumePath(t *testing.T) {
@@ -19,14 +18,15 @@ func TestPartForVolumePath(t *testing.T) {
 		vol, path string
 		want      delta.Part
 	}{
-		{overlay.System, "usr/lib/libhd4000-planes.dylib", delta.PartSystem},
-		{overlay.System, "System/Library/Kernels/kernel", delta.PartKernel},
-		{overlay.System, "System/Library/KernelCollections/BootKernelExtensions.kc", delta.PartKernel},
-		{overlay.System, "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64", delta.PartCryptex},
-		{overlay.Data, "private/var/db/hao/install-record.json", delta.PartData},
+		{"system", "usr/lib/libhd4000-planes.dylib", delta.PartSystem},
+		{"system", "System/Library/Kernels/kernel", delta.PartKernel},
+		{"system", "System/Library/KernelCollections/BootKernelExtensions.kc", delta.PartKernel},
+		{"system", "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64", delta.PartCryptex},
+		{"data", "private/var/db/hao/install-record.json", delta.PartData},
 		{"preboot", "UUID/System/Library/CoreServices/boot.efi", delta.PartPreboot},
 		{"recovery", "UUID/BaseSystem.dmg", delta.PartRecovery},
-		{overlay.ESP, "EFI/OC/config.plist", delta.PartEFI},
+		{"esp", "EFI/OC/config.plist", delta.PartEFI},
+		{"efi", "EFI/OC/config.plist", delta.PartEFI},
 	}
 	for _, tc := range cases {
 		if got := PartForVolumePath(tc.vol, tc.path); got != tc.want {
@@ -35,7 +35,7 @@ func TestPartForVolumePath(t *testing.T) {
 	}
 }
 
-func TestOverlayInstallDeltaCheckpoint(t *testing.T) {
+func TestSchema3InstallDeltaCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	target := t.TempDir()
 
@@ -59,58 +59,61 @@ func TestOverlayInstallDeltaCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2. Build a synthetic overlay folder installing one new shim and replacing Driver.dylib.
-	ovDir := t.TempDir()
-	filesDir := filepath.Join(ovDir, "files")
-	writeOv := func(rel, content string) string {
-		full := filepath.Join(filesDir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256([]byte(content))
-		return hex.EncodeToString(sum[:])
+	// 2. Build a schema: 3 patch installing one new shim and replacing Driver.dylib (zero overlays).
+	anyReq := schema3.Requires{
+		OS:       schema3.Constraint{Any: true},
+		Donor:    schema3.Constraint{Any: true},
+		CPU:      schema3.Constraint{Any: true},
+		GPU:      schema3.Constraint{Any: true},
+		Firmware: schema3.Constraint{Any: true},
 	}
-	shimSHA := writeOv("usr/lib/libhd4000-planes.dylib", "hd4000-shim-bytes")
-	drvSHA := writeOv("System/Library/Driver.dylib", "patched-driver-bytes")
-
-	manifest := map[string]any{
-		"format": 1,
-		"pack":   "hd4000-planes",
-		"phase":  "installer",
-		"files": map[string]any{
-			"usr/lib/libhd4000-planes.dylib": map[string]any{"sha256": shimSHA, "mode": "0755"},
-			"System/Library/Driver.dylib":    map[string]any{"sha256": drvSHA, "mode": "0755"},
+	p := &schema3.Patch{
+		Schema:   schema3.SchemaVersion,
+		ID:       "hd4000-planes",
+		Version:  1,
+		Summary:  "install shim and replace driver",
+		Status:   delta.StatusTested,
+		Pack:     "intel-hd4000",
+		Stage:    schema3.StageOCLPHook,
+		Part:     delta.PartSystem,
+		Requires: anyReq,
+		Install: []schema3.InstallItem{
+			{
+				To:     "usr/lib/libhd4000-planes.dylib",
+				From:   "artifact:hd4000_planes",
+				Mode:   "0755",
+				Origin: schema3.Origin{Kind: "hao", Name: "hd4000-planes"},
+				Reason: "install HD4000 planes shim",
+			},
+			{
+				To:     "System/Library/Driver.dylib",
+				From:   "artifact:driver",
+				Mode:   "0755",
+				Origin: schema3.Origin{Kind: "hao", Name: "driver"},
+				Reason: "replace stock driver",
+			},
 		},
 	}
-	rawMan, _ := json.Marshal(manifest)
-	if err := os.WriteFile(filepath.Join(ovDir, "manifest.json"), rawMan, 0o644); err != nil {
-		t.Fatal(err)
+	plan, err := schema3.Plan([]*schema3.Patch{p}, schema3.TargetEnv{OS: "26B131", Donor: "25G342"}, schema3.SelectOptions{})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	src := schema3.MapSource{
+		"artifact:hd4000_planes": []byte("hd4000-shim-bytes"),
+		"artifact:driver":        []byte("patched-driver-bytes"),
 	}
 
-	// 3. Apply overlay onto target and record into delta.Ledger.
-	rec, err := overlay.ApplyOverlays(ctx, []string{ovDir}, target, nil)
-	if err != nil {
-		t.Fatalf("ApplyOverlays: %v", err)
-	}
+	// 3. Apply directly via ApplySchema3Stage and verify 0 unexplained diffs.
 	led := delta.NewLedger("26B131", "25G342", "MacBookPro9,2")
-	led.AttachStock(stock)
-	if err := RecordOverlayDelta(led, nil, rec); err != nil {
-		t.Fatalf("RecordOverlayDelta: %v", err)
-	}
-
-	// 4. Hard Invariant checkpoint MUST pass with 0 unexplained diffs!
-	rep, err := VerifyPartCheckpoint(ctx, stock, target, led)
+	res, err := ApplySchema3Stage(ctx, plan, schema3.StageOCLPHook, target, stock, led, src)
 	if err != nil {
-		t.Fatalf("expected clean checkpoint, got: %v", err)
+		t.Fatalf("ApplySchema3Stage: %v", err)
 	}
-	if rep.Declared != (delta.Counts{Added: 1, Replaced: 1, Total: 2}) {
-		t.Fatalf("unexpected delta counts: %+v", rep.Declared)
+	if res.Checkpoint.Declared != (delta.Counts{Added: 1, Replaced: 1, Total: 2}) {
+		t.Fatalf("unexpected delta counts: %+v", res.Checkpoint.Declared)
 	}
 
-	// 5. Write delta.json to disk and confirm round-trip read.
+	// 4. Write delta.json to disk and confirm round-trip read.
 	outDir := filepath.Join(t.TempDir(), "deltas")
 	written, err := led.WriteAll(outDir)
 	if err != nil || len(written) != 1 {
@@ -120,7 +123,7 @@ func TestOverlayInstallDeltaCheckpoint(t *testing.T) {
 		t.Fatalf("ReadFile: %v", err)
 	}
 
-	// 6. Drop an undeclared stray file onto target -> checkpoint MUST fail!
+	// 5. Drop an undeclared stray file onto target -> checkpoint MUST fail!
 	seed("usr/local/unexplained.bin", "sneaky")
 	_, err = VerifyPartCheckpoint(ctx, stock, target, led)
 	var drift *delta.DriftError

@@ -241,6 +241,7 @@ type Config struct {
 	Posts          []Post            `json:"posts"`
 	Environment    map[string]string `json:"environment"`
 	Overlays       *Overlays         `json:"overlays"`
+	Schema3        *Schema3Config    `json:"schema3,omitempty"`
 	CryptexCache   string            `json:"cryptex_cache"`
 	CacheFamily    string            `json:"cache_family"`
 	CacheHook      string            `json:"cache_rebuild_hook"`
@@ -320,6 +321,15 @@ func (c *Config) sources() []string {
 	}
 	if c.Hardware != nil {
 		paths = append(paths, c.Hardware.Artifact)
+	}
+	if c.Schema3 != nil {
+		paths = append(paths, c.Schema3.Plan, c.Schema3.PatchesDir, c.Schema3.RepoRoot, c.Schema3.StockDir)
+		for _, p := range c.Schema3.Artifacts {
+			paths = append(paths, p)
+		}
+		for _, p := range c.Schema3.Generated {
+			paths = append(paths, p)
+		}
 	}
 	var out []string
 	for _, p := range paths {

@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/patcher/delta"
+	"github.com/lythka/hao/patcher/schema3"
 )
 
 // These tests run the build's own loop with layers that do next to nothing: the order, the record, and what a failure or a
@@ -461,23 +463,50 @@ func TestResumePointAfterTheSnapshot(t *testing.T) {
 	}
 }
 
-func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
+func TestRecipeStepsFollowSchema3Plan(t *testing.T) {
 	dir := t.TempDir()
-	plan := filepath.Join(dir, "overlay-plan.json")
-	must(t, os.WriteFile(plan, []byte(`{"format": 1, "steps": [
-		{"name": "darwin27-kernel", "mode": "hook"}, {"name": "golden-gate-userspace", "mode": "overlay", "step": {"script": "x"}},
-		{"name": "hao", "mode": "hook"}, {"name": "selectors", "mode": "overlay", "files": []}, {"name": "metal", "mode": "hook"},
-		{"name": "esp", "mode": "overlay"}]}`), 0o644))
-	c := fixtureConfig(t, dir).with("overlays", pyjson.New().Set("plan", plan).Set("files", "/share/overlay-files").
-		Set("installer", "/staged/golden-overlays.py").Set("livepatch", "/staged/livepatch.py"))
+	anyReq := schema3.Requires{
+		OS:       schema3.Constraint{Any: true},
+		Donor:    schema3.Constraint{Any: true},
+		CPU:      schema3.Constraint{Any: true},
+		GPU:      schema3.Constraint{Any: true},
+		Firmware: schema3.Constraint{Any: true},
+	}
+	plan, err := schema3.Plan([]*schema3.Patch{
+		{
+			Schema: schema3.SchemaVersion, ID: "golden-gate-userspace", Version: 1, Summary: "userspace",
+			Status: delta.StatusTested, Pack: "base", Stage: schema3.StageOCLPHook, Requires: anyReq,
+			Mkdir: []schema3.MkdirItem{{Path: "usr/lib/hao", Mode: "0755", Reason: "dir"}},
+		},
+		{
+			Schema: schema3.SchemaVersion, ID: "selectors", Version: 1, Summary: "selectors",
+			Status: delta.StatusTested, Pack: "base", Stage: schema3.StageOCLPHook, Requires: anyReq,
+			Mkdir: []schema3.MkdirItem{{Path: "usr/lib/selectors", Mode: "0755", Reason: "dir"}},
+		},
+		{
+			Schema: schema3.SchemaVersion, ID: "esp", Version: 1, Summary: "esp",
+			Status: delta.StatusTested, Pack: "base", Stage: schema3.StageEFI, Part: delta.PartEFI, Requires: anyReq,
+			Mkdir: []schema3.MkdirItem{{Path: "EFI/OC", Mode: "0755", Reason: "dir"}},
+		},
+	}, schema3.TargetEnv{OS: "26B131", Donor: "25G342"}, schema3.SelectOptions{})
+	must(t, err)
+	planFile := filepath.Join(dir, "schema3-plan.json")
+	must(t, schema3.WritePlanFile(planFile, plan))
+
+	c := fixtureConfig(t, dir).with("schema3", pyjson.New().Set("plan", planFile))
+	// Mark selectors and esp as direct-only (no legacy hook/post script) so schema3 drives them.
+	hooks0 := slices.Clone(c.raw.List("hooks"))
+	hooks0[3] = pyjson.New().Set("name", "selectors").Set("kc_hook", nil)
+	c = c.with("hooks", hooks0).with("posts", []any{pyjson.New().Set("name", "esp").Set("script", nil)})
+
 	b := &Build{Config: c, Runner: &imageFake{}, CheckKit: Unchecked("a test"), VolGroup: "/staged/volgroup"}
 	a, _, err := b.prepare()
 	must(t, err)
-	if got := itemSteps(a.items["recipes"]); !reflect.DeepEqual(got, []string{"recipe darwin27-kernel", "overlay golden-gate-userspace",
-		"recipe golden-gate-userspace", "recipe hao", "overlay selectors", "recipe metal"}) {
+	if got := itemSteps(a.items["recipes"]); !reflect.DeepEqual(got, []string{"recipe darwin27-kernel", "schema3 golden-gate-userspace",
+		"recipe golden-gate-userspace", "recipe hao", "schema3 selectors", "recipe metal"}) {
 		t.Fatalf("recipes: %v", got)
 	}
-	if got := itemSteps(a.items["posts"]); !reflect.DeepEqual(got, []string{"overlay esp"}) {
+	if got := itemSteps(a.items["posts"]); !reflect.DeepEqual(got, []string{"schema3 esp"}) {
 		t.Fatalf("posts: %v", got)
 	}
 	// the cache rebuild splits the set
@@ -492,7 +521,7 @@ func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
 	if got := itemSteps(a.items["cache-build"]); !reflect.DeepEqual(got, []string{"recipe cache build"}) {
 		t.Fatalf("cache-build: %v", got)
 	}
-	if got := itemSteps(a.items["cache-install"]); !reflect.DeepEqual(got, []string{"recipe cache install", "recipe hao", "overlay selectors", "recipe metal"}) {
+	if got := itemSteps(a.items["cache-install"]); !reflect.DeepEqual(got, []string{"recipe cache install", "recipe hao", "schema3 selectors", "recipe metal"}) {
 		t.Fatalf("cache-install: %v", got)
 	}
 	// a kit's own cache recipe is one step of this program, at the install layer's turn: nothing to go on from
@@ -511,9 +540,19 @@ func TestRecipeStepsFollowTheOverlayPlan(t *testing.T) {
 	if len(plan2.Steps) != 1+len(Layers)+3+1+4+1 || plan2.Steps[0].ID != stepCheckKit {
 		t.Fatalf("the plan has %d steps", len(plan2.Steps))
 	}
+	// Pure schema3 mode (empty Hooks & Posts) builds the full plan directly from schema3-plan.json.
+	b.Config = c.with("hooks", []any{}).with("posts", []any{}).with("cache_rebuild_hook", "")
+	a, _, err = b.prepare()
+	must(t, err)
+	if got := itemSteps(a.items["recipes"]); !reflect.DeepEqual(got, []string{"schema3 golden-gate-userspace", "schema3 selectors"}) {
+		t.Fatalf("pure schema3 recipes: %v", got)
+	}
+	if got := itemSteps(a.items["posts"]); !reflect.DeepEqual(got, []string{"schema3 esp"}) {
+		t.Fatalf("pure schema3 posts: %v", got)
+	}
 	// refusals, before anything is touched
 	for why, change := range map[string]func() *Config{
-		"no src/kc-hook.sh and the overlay plan does not install it: required-fix": func() *Config {
+		"no src/kc-hook.sh and the schema3 plan does not install it: required-fix": func() *Config {
 			return c.with("hooks", append(slices.Clone(c.raw.List("hooks")), pyjson.New().Set("name", "required-fix").Set("kc_hook", nil)))
 		},
 		"cache rebuild hook must appear exactly once":               func() *Config { return c.with("cache_rebuild_hook", "absent") },

@@ -15,13 +15,13 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/cryptex/seal"
 	"github.com/lythka/hao/image/kit/files"
 	"github.com/lythka/hao/patcher/delta"
-	"github.com/lythka/hao/patcher/overlay"
 	"github.com/lythka/hao/patcher/patch"
-	"github.com/lythka/hao/core/pyjson"
-	"github.com/lythka/hao/cryptex/seal"
+	"github.com/lythka/hao/patcher/schema3"
 )
 
 // Layer is one layer of the image: a step of the build with a fixed place.
@@ -87,6 +87,10 @@ type Build struct {
 	// BaseCacheDir optionally holds content-addressed APFS clonefile snapshots of the post-hardware raw base image.
 	// Only used for fresh image-file builds (never physical disks or resumed runs).
 	BaseCacheDir string
+	// Schema3Source optionally overrides the source resolver used when applying schema: 3 patches.
+	Schema3Source schema3.SourceResolver
+	// StockManifests optionally provides per-part pristine stock manifests for Zero Unexplained Diffs checkpoints.
+	StockManifests map[delta.Part]*delta.StockManifest
 
 	now     func() time.Time
 	pause   func(context.Context, time.Duration) error
@@ -140,8 +144,9 @@ type assembler struct {
 	owners         map[string]*pyjson.Object
 	ownersOrder    []string
 	manifests      *pyjson.Object
-	overlays       *overlay.Plan // the checked install plan; nil without one
-	deltas         *delta.Ledger // per-part 7-part delta ledger written to work/deltas/
+	schema3Plan    *schema3.PlanResult     // verified schema: 3 patch plan (primary overlay-free path)
+	schema3ByID    map[string]*schema3.Patch
+	deltas         *delta.Ledger           // per-part 7-part delta ledger written to work/deltas/
 	pack           *patch.Pack   // verified kit/patches.haop opened after CheckKit; nil when absent
 	packFile       *os.File
 	finish         []string
@@ -281,10 +286,15 @@ func (b *Build) prepare() (*assembler, int, error) {
 		a.environment[k] = v
 	}
 	a.environment["OCLP_PYTHON"] = config.Python
-	if config.Overlays != nil {
-		if a.overlays, err = overlay.ReadPlan(config.Overlays.Plan); err != nil { // every entry checked, before anything is touched
+	if config.Schema3 != nil {
+		if a.schema3Plan, err = loadSchema3Plan(config.Schema3); err != nil { // every schema: 3 patch & digest checked before touching a volume
 			return nil, 0, err
 		}
+		a.schema3ByID = make(map[string]*schema3.Patch, len(a.schema3Plan.Selected))
+		for _, entry := range a.schema3Plan.Selected {
+			a.schema3ByID[entry.Patch.ID] = entry.Patch
+		}
+		a.deltas = delta.NewLedger(a.schema3Plan.Env.OS, a.schema3Plan.Env.Donor, config.Name)
 	}
 	if a.items, err = a.recipeItems(); err != nil {
 		return nil, 0, err
@@ -543,25 +553,13 @@ func (a *assembler) preflight(ctx context.Context) error {
 		}
 		checked = append(checked, "cryptex-tools")
 	}
-	if a.config.CacheHook != "" && a.overlays != nil && a.config.Overlays != nil {
-		before, cache, _, err := a.cacheHooks()
+	if a.config.CacheHook != "" && a.config.Overlays != nil && a.config.Overlays.Files != "" {
+		_, cache, _, err := a.cacheHooks()
 		if err != nil {
 			return err
 		}
 		if cache != nil {
-			var planned []cryptex.PlannedFile
-			for _, h := range before {
-				step := a.overlays.Step(h.Name)
-				if step == nil || step.Mode != "overlay" {
-					continue
-				}
-				for _, f := range step.Files {
-					if f.Volume == overlay.System {
-						planned = append(planned, cryptex.PlannedFile{Recipe: h.Name, Path: f.Path, SHA256: f.SHA256})
-					}
-				}
-			}
-			if err := cryptex.PreflightKit(ctx, hookPath(*cache), a.config.Overlays.Files, planned); err != nil {
+			if err := cryptex.PreflightKit(ctx, hookPath(*cache), a.config.Overlays.Files, nil); err != nil {
 				return err
 			}
 			checked = append(checked, "shared-cache")
@@ -720,22 +718,14 @@ func (a *assembler) closePack() {
 	}
 }
 
-// fromOverlays reports whether the overlay plan installs NAME's files instead of running its hook.
-func (a *assembler) fromOverlays(name string) bool {
-	if a.overlays == nil {
-		return false
-	}
-	step := a.overlays.Step(name)
-	return step != nil && step.Mode == "overlay"
+// fromSchema3 reports whether the schema: 3 plan installs NAME's Group 1 files/edits directly (no overlay).
+func (a *assembler) fromSchema3(name string) bool {
+	return schema3HasDirectOps(a.schema3Patch(name))
 }
 
-// thenStep reports whether NAME's target step runs after its overlay files.
-func (a *assembler) thenStep(name string) bool {
-	if a.overlays == nil {
-		return false
-	}
-	step := a.overlays.Step(name)
-	return step != nil && step.Then
+// hasSchema3Late reports whether NAME declares Group 2 typed late ops in the schema: 3 plan.
+func (a *assembler) hasSchema3Late(name string) bool {
+	return schema3HasLateOps(a.schema3Patch(name))
 }
 
 // cacheHooks splits the set's hooks at the cache rebuild: the recipes before it, itself, and the rest.
@@ -756,7 +746,7 @@ func (a *assembler) cacheHooks() (before []Hook, hook *Hook, rest []Hook, err er
 	if at < 0 {
 		return nil, nil, nil, errors.New("cache rebuild hook must appear exactly once")
 	}
-	if at < 2 || (a.fromOverlays(name) && !a.thenStep(name)) {
+	if at < 2 || (a.fromSchema3(name) && !a.hasSchema3Late(name) && hooks[at].Script == "" && nativeHooks[name] == nil) {
 		return nil, nil, nil, errors.New("cache rebuild must follow source recipes and run its hook")
 	}
 	return hooks[:at], &hooks[at], hooks[at+1:], nil
@@ -766,13 +756,44 @@ func (a *assembler) cacheHooks() (before []Hook, hook *Hook, rest []Hook, err er
 // list. A recipe nothing would install is refused here, before anything is touched.
 func (a *assembler) recipeItems() (map[string][]item, error) {
 	items := map[string][]item{}
-	for _, h := range a.config.Hooks {
-		hasStep := h.Script != "" || (a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != "")
-		if !hasStep && !a.fromOverlays(h.Name) {
-			return nil, fmt.Errorf("set entry has no src/kc-hook.sh and the overlay plan does not install it: %s", h.Name)
+
+	// Pure schema: 3 mode: when a schema3 plan is configured and no legacy Hook/Post lists are supplied,
+	// build the entire recipe + post schedule directly from the topologically sorted schema3 plan.
+	if a.schema3Plan != nil && len(a.config.Hooks) == 0 && len(a.config.Posts) == 0 {
+		for _, entry := range a.schema3Plan.Selected {
+			p := entry.Patch
+			switch p.Stage {
+			case schema3.StageOCLPHook:
+				if schema3HasDirectOps(p) {
+					items["recipes"] = append(items["recipes"], item{step: "schema3 " + p.ID, recipe: p.ID, kind: "schema3"})
+				}
+				if schema3HasLateOps(p) {
+					layer := "recipes"
+					phase := ""
+					for _, op := range p.Late {
+						if op.Op == schema3.LateCryptexRebuild {
+							layer = "cache-install"
+							phase = "install"
+						}
+					}
+					items[layer] = append(items[layer], item{step: "recipe " + p.ID, recipe: p.ID, kind: "schema3-late", phase: phase})
+				}
+			case schema3.StagePost, schema3.StageEFI:
+				if schema3HasDirectOps(p) {
+					items["posts"] = append(items["posts"], item{step: "schema3 " + p.ID, recipe: p.ID, kind: "schema3"})
+				}
+				if schema3HasLateOps(p) {
+					items["posts"] = append(items["posts"], item{step: "post " + p.ID, recipe: p.ID, kind: "schema3-late"})
+				}
+			}
 		}
-		if !hasStep && a.thenStep(h.Name) {
-			return nil, fmt.Errorf("the overlay plan keeps a target step for %s, which has no src/kc-hook.sh", h.Name)
+		return items, nil
+	}
+
+	for _, h := range a.config.Hooks {
+		hasStep := h.Script != "" || (a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != "") || a.hasSchema3Late(h.Name)
+		if !hasStep && !a.fromSchema3(h.Name) {
+			return nil, fmt.Errorf("set entry has no src/kc-hook.sh and the schema3 plan does not install it: %s", h.Name)
 		}
 	}
 	before, cache, rest, err := a.cacheHooks()
@@ -781,13 +802,17 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 	}
 	hooks := func(layer string, list []Hook) {
 		for _, h := range list {
-			if a.fromOverlays(h.Name) {
-				items[layer] = append(items[layer], item{step: "overlay " + h.Name, recipe: h.Name, kind: "overlay"})
-				if !a.thenStep(h.Name) {
+			if a.fromSchema3(h.Name) {
+				items[layer] = append(items[layer], item{step: "schema3 " + h.Name, recipe: h.Name, kind: "schema3"})
+				if !a.hasSchema3Late(h.Name) && h.Script == "" && !(a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != "") {
 					continue
 				}
 			}
-			items[layer] = append(items[layer], item{step: "recipe " + h.Name, recipe: h.Name, kind: "recipe", script: h.Script, folder: h.Folder})
+			kind := "recipe"
+			if a.hasSchema3Late(h.Name) && h.Script == "" {
+				kind = "schema3-late"
+			}
+			items[layer] = append(items[layer], item{step: "recipe " + h.Name, recipe: h.Name, kind: kind, script: h.Script, folder: h.Folder})
 		}
 	}
 	hooks("recipes", before)
@@ -810,17 +835,21 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 		items[last] = append(items[last], item{step: stepAOT, recipe: "AOT caches", kind: "aot"})
 	}
 	for _, p := range a.config.Posts {
-		if a.fromOverlays(p.Name) {
-			items["posts"] = append(items["posts"], item{step: "overlay " + p.Name, recipe: p.Name, kind: "overlay"})
-			if !a.thenStep(p.Name) {
+		if a.fromSchema3(p.Name) {
+			items["posts"] = append(items["posts"], item{step: "schema3 " + p.Name, recipe: p.Name, kind: "schema3"})
+			if !a.hasSchema3Late(p.Name) && p.Script == "" && !(a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "") {
 				continue
 			}
 		}
-		hasPost := p.Script != "" || (a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "")
+		hasPost := p.Script != "" || (a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "") || a.hasSchema3Late(p.Name)
 		if !hasPost {
-			return nil, fmt.Errorf("post recipe has no apply.sh and the overlay plan does not install it: %s", p.Name)
+			return nil, fmt.Errorf("post recipe has no apply.sh and the schema3 plan does not install it: %s", p.Name)
 		}
-		items["posts"] = append(items["posts"], item{step: "post " + p.Name, recipe: p.Name, kind: "post", script: p.Script, folder: p.Folder})
+		kind := "post"
+		if a.hasSchema3Late(p.Name) && p.Script == "" {
+			kind = "schema3-late"
+		}
+		items["posts"] = append(items["posts"], item{step: "post " + p.Name, recipe: p.Name, kind: kind, script: p.Script, folder: p.Folder})
 	}
 	seen := map[string]bool{}
 	for _, list := range items {

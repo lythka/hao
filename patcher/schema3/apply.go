@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/lythka/hao/core/vol"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/patcher/delta"
 	mk "github.com/lythka/hao/patcher/make"
@@ -71,15 +71,34 @@ func ApplyEditTarget(ctx context.Context, patchID string, target EditTarget, inp
 }
 
 // ApplyToRoot executes a schema: 3 patch's Group 1 operations (mkdir, install, edit, remove)
-// directly against root and records every file change into ledger (if non-nil) using stock
-// (if non-nil) to distinguish added vs replaced and track stock_sha256.
+// directly against root using confined core/vol atomic writes and records every file change into
+// ledger (if non-nil) using stock (if non-nil) to distinguish added vs replaced and track stock_sha256.
 //
 // Group 2 Late ops are validated and returned in ApplyReport.LateOps for the stage pipeline
 // (kernel, cryptex, aot, efi) to run in order.
 func ApplyToRoot(ctx context.Context, p *Patch, root string, src SourceResolver, ledger *delta.Ledger, stock *delta.StockManifest) (*ApplyReport, error) {
+	return ApplyToRootWithOptions(ctx, p, root, src, ledger, stock, nil)
+}
+
+// ApplyToRootWithOptions applies p directly onto root with explicit target attribute/privilege options.
+// Every directory traversal, read, atomic replace, and unlink is confined inside root via os.OpenRoot +
+// core/vol (refusing symlinks along paths) and preserves macOS mode, owner, and BSD chflags semantics.
+func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src SourceResolver, ledger *delta.Ledger, stock *delta.StockManifest, opts *ApplyOptions) (*ApplyReport, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
+	rootHandle, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("%s: open root %s: %w", p.ID, root, err)
+	}
+	defer rootHandle.Close()
+	top, err := vol.Top(rootHandle)
+	if err != nil {
+		return nil, fmt.Errorf("%s: enter root %s: %w", p.ID, root, err)
+	}
+	defer top.Close()
+
+	attrs := newTargetAttrs(top, opts)
 	report := &ApplyReport{PatchID: p.ID, LateOps: append([]LateOp(nil), p.Late...)}
 
 	partOf := func(relPath string) delta.Part {
@@ -104,17 +123,16 @@ func ApplyToRoot(ctx context.Context, p *Patch, root string, src SourceResolver,
 		}
 	}
 
-	// 1. Group 1 mkdir ops.
+	// 1. Group 1 mkdir ops (confined, symlink-refusing).
 	for _, m := range p.Mkdir {
-		abs := filepath.Join(root, filepath.FromSlash(m.Path))
-		mode := parseMode(m.Mode, 0o755)
-		if err := os.MkdirAll(abs, mode); err != nil {
+		mode := uint32(parseMode(m.Mode, 0o755))
+		if err := mkdirInside(top, m.Path, mode, attrs, m.Owner); err != nil {
 			return nil, fmt.Errorf("%s: mkdir %s: %w", p.ID, m.Path, err)
 		}
 		report.Mkdirs = append(report.Mkdirs, m.Path)
 	}
 
-	// 2. Group 1 install ops (whole files).
+	// 2. Group 1 install ops (whole files, atomic replace with BSD flags & owners).
 	for _, item := range p.Install {
 		if src == nil {
 			return nil, fmt.Errorf("%s: install %s requires a SourceResolver", p.ID, item.To)
@@ -123,13 +141,9 @@ func ApplyToRoot(ctx context.Context, p *Patch, root string, src SourceResolver,
 		if err != nil {
 			return nil, fmt.Errorf("%s: install %s: %w", p.ID, item.To, err)
 		}
-		abs := filepath.Join(root, filepath.FromSlash(item.To))
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			return nil, fmt.Errorf("%s: mkdir parent for %s: %w", p.ID, item.To, err)
-		}
-		mode := parseMode(item.Mode, 0o644)
-		if err := os.WriteFile(abs, data, mode); err != nil {
-			return nil, fmt.Errorf("%s: write %s: %w", p.ID, item.To, err)
+		mode := uint32(parseMode(item.Mode, 0o644))
+		if err := writeFileAtomic(ctx, top, item.To, data, mode, item.Owner, item.Flags, attrs); err != nil {
+			return nil, fmt.Errorf("%s: install %s: %w", p.ID, item.To, err)
 		}
 		report.Installed = append(report.Installed, item.To)
 
@@ -180,10 +194,10 @@ func ApplyToRoot(ctx context.Context, p *Patch, root string, src SourceResolver,
 		}
 	}
 
-	// 3. Group 1 edit ops.
+	// 3. Group 1 edit ops (confined read, apply, atomic replace with BSD flags & owners).
+	const maxEditInput = 512 << 20
 	for _, ed := range p.Edit {
-		abs := filepath.Join(root, filepath.FromSlash(ed.Path))
-		input, err := os.ReadFile(abs)
+		input, err := readFileInside(top, ed.Path, maxEditInput)
 		if err != nil {
 			return nil, fmt.Errorf("%s: read edit target %s: %w", p.ID, ed.Path, err)
 		}
@@ -191,14 +205,22 @@ func ApplyToRoot(ctx context.Context, p *Patch, root string, src SourceResolver,
 		if err != nil {
 			return nil, fmt.Errorf("%s: edit %s: %w", p.ID, ed.Path, err)
 		}
-		mode := os.FileMode(0o644)
-		if st, err := os.Stat(abs); err == nil {
-			mode = st.Mode().Perm()
+		mode := uint32(0o644)
+		if n, nerr := vol.Inside(top, ed.Path); nerr == nil {
+			if st, serr := n.Lstat(); serr == nil {
+				mode = uint32(st.Mode) & 0o7777
+			}
+			n.Close()
 		}
-		if ed.Install != nil && ed.Install.Mode != "" {
-			mode = parseMode(ed.Install.Mode, mode)
+		var modeStr, ownerStr string
+		var flags []string
+		if ed.Install != nil {
+			if ed.Install.Mode != "" {
+				mode = uint32(parseMode(ed.Install.Mode, os.FileMode(mode)))
+			}
+			modeStr, ownerStr, flags = ed.Install.Mode, ed.Install.Owner, ed.Install.Flags
 		}
-		if err := os.WriteFile(abs, output, mode); err != nil {
+		if err := writeFileAtomic(ctx, top, ed.Path, output, mode, ownerStr, flags, attrs); err != nil {
 			return nil, fmt.Errorf("%s: write edited %s: %w", p.ID, ed.Path, err)
 		}
 		report.Edited = append(report.Edited, ed.Path)
@@ -213,11 +235,6 @@ func ApplyToRoot(ctx context.Context, p *Patch, root string, src SourceResolver,
 			for _, op := range ed.Ops {
 				opLabels = append(opLabels, op.Op+":"+op.ID)
 				reasons = append(reasons, op.Reason)
-			}
-			var modeStr, ownerStr string
-			var flags []string
-			if ed.Install != nil {
-				modeStr, ownerStr, flags = ed.Install.Mode, ed.Install.Owner, ed.Install.Flags
 			}
 			entry := delta.Entry{
 				Path:        ed.Path,
@@ -240,14 +257,13 @@ func ApplyToRoot(ctx context.Context, p *Patch, root string, src SourceResolver,
 		}
 	}
 
-	// 4. Group 1 remove ops.
+	// 4. Group 1 remove ops (confined unlink, clearing lock flags if needed).
 	for _, rm := range p.Remove {
-		abs := filepath.Join(root, filepath.FromSlash(rm.Path))
 		var beforeSHA string
-		if data, err := os.ReadFile(abs); err == nil {
+		if data, err := readFileInside(top, rm.Path, maxEditInput); err == nil {
 			beforeSHA = work.SHA256(data)
 		}
-		if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
+		if _, err := removeInside(top, rm.Path, attrs); err != nil {
 			return nil, fmt.Errorf("%s: remove %s: %w", p.ID, rm.Path, err)
 		}
 		report.Removed = append(report.Removed, rm.Path)

@@ -36,7 +36,6 @@ var m1LegacyEdges = map[string]bool{
 	"core/priv -> image/assemble":               true,
 	"core/priv -> image/kit/files":              true,
 	"core/priv -> installer/usb":                true,
-	"core/priv -> patcher/overlay":              true,
 	"cryptex/seal -> image/donors/tahoe":        true,
 	"cryptex/seal -> image/step/identity":       true,
 	"cryptex/seal -> image/step/programs":       true,
@@ -75,7 +74,6 @@ var m1LegacyEdges = map[string]bool{
 	"installer/target -> image/assemble":        true,
 	"installer/target -> image/kit/files":       true,
 	"installer/usb -> image/kit":                true,
-	"patcher/overlay -> image/assemble":         true,
 	"patcher/recipe -> image/donors/apple27":    true,
 	"patcher/recipe -> image/place":             true,
 }
