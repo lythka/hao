@@ -29,16 +29,10 @@ class BuilderKitTests(unittest.TestCase):
                         destination.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(path, destination)
             (kit/'pipeline/SOURCE_COMMIT').write_text('fixture\n')
-            binary = root/'bin'
-            binary.mkdir()
-            (binary/'python3').symlink_to(sys.executable)
-            env = dict(os.environ, PATH=str(binary)+':/usr/bin:/bin:/usr/sbin:/sbin',
-                       DEVELOPER_DIR=str(root/'no-xcode'))
-            for recipe in ('golden-gate-userspace', 'golden-gate-shared-cache-install',
-                           'hao-opencore', 'hao-command'):
-                result = subprocess.run(['sh', str(kit/'patches'/recipe/'make.sh'), str(root/recipe)],
-                                        env=env, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, recipe+': '+result.stderr)
+            for rel in ('patches/metal/hd4000-planes.patch.json', 'patches/efi/hao-opencore.patch.json',
+                        'cryptex/rebuild/providers.txt', 'cryptex/seal/cachefix/data/compat-locators.json',
+                        'installer/efi/opencore/data/config-reasons.json', 'installer/efi/opencore/data/early-kexts.txt'):
+                self.assertTrue((kit/rel).is_file(), rel)
 
     def test_frozen_commit_and_archive_metadata(self):
         with tempfile.TemporaryDirectory() as folder:

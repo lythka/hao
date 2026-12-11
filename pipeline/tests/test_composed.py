@@ -12,7 +12,6 @@ import unittest
 TOP = Path(__file__).resolve().parents[2]
 P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
 G = runpy.run_path(str(TOP / 'pipeline' / 'golden-run'))
-L = runpy.run_path(str(TOP / 'pipeline' / 'ledger.py'))
 
 
 def folder(root, name='macbookpro15-1', patchsets=(), board='Mac-937A206F2EE63C01', copy_of=None):
@@ -62,8 +61,6 @@ class Composed(unittest.TestCase):
         packs = P['load_packs']()
         nine = P['detect_packs'](TOP / 'pipeline/targets/mbp92.json', packs)
         self.assertEqual(P['detect_packs'](t, packs), [n for n in nine if n != 'mbp92'])
-        oclp, _ = L['layers'](str(t))
-        self.assertEqual(oclp, L['layers'](str(TOP / 'pipeline/targets/mbp92.json'))[0])
 
     def test_golden_run_reads_the_assembly_relative_to_its_folder(self):
         path = self.root / 'assemblies' / 'macbookpro15-1-26B131.json'
@@ -96,8 +93,6 @@ class Composed(unittest.TestCase):
                   'NVRAM': {'Add': {}, 'Delete': {}, 'WriteFlash': True}}
         (esp / 'EFI/OC/config.plist').write_bytes(plistlib.dumps(config))
         data = G['unreviewed_base'](recipe, esp)
-        R = runpy.run_path(str(TOP / 'patches/hao-opencore/src/config_reasons.py'))
-        self.assertEqual(R['missing'](config, R['load_reasons'](data=data), data), [])
         self.assertIn('OCLP\'s OpenCore build for MacBookPro15,1', data['opencore_reasons']['kext:USB-Map.kext'])
         self.assertEqual(data['kext_provenance']['USB-Map.kext']['files']['Contents/Info.plist'],
                          __import__('hashlib').sha256(b'map').hexdigest())

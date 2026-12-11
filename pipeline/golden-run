@@ -448,8 +448,30 @@ def efi_build_of(recipe):
     raise ValueError('target %s has no "efi_build": stages/build-efi.py cannot make its ESP' % recipe['target'])
 
 
+def _oc_elements(c):
+    """Config keys checked by opencore.Audit (matches installer/efi/opencore/audit.go)."""
+    out = set()
+    for k in c.get('Kernel', {}).get('Add', []):
+        if isinstance(k, dict) and k.get('Enabled') and k.get('BundlePath'):
+            out.add('kext:' + k['BundlePath'])
+    for k, v in c.get('Kernel', {}).get('Quirks', {}).items():
+        if v:
+            out.add('kernel-quirk:%s=%s' % (k, v))
+    for p in c.get('Kernel', {}).get('Patch', []):
+        if isinstance(p, dict) and p.get('Enabled') and p.get('Comment'):
+            out.add('kernel-patch:' + p['Comment'])
+    for p in c.get('DeviceProperties', {}).get('Add', {}):
+        out.add('device-property:' + p)
+    for k, v in c.get('Misc', {}).get('Security', {}).items():
+        out.add('security:%s=%s' % (k, v))
+    nv = c.get('NVRAM', {})
+    if 'WriteFlash' in nv:
+        out.add('nvram:WriteFlash=%s' % nv['WriteFlash'])
+    return sorted(out)
+
+
 def unreviewed_base(recipe, esp):
-    """For a composed target (docs/layout.md, Composed targets), what hao-opencore's check (config_reasons.py: every
+    """For a composed target (docs/layout.md, Composed targets), what hao-opencore's check (every
     element of the image's OpenCore has a recorded reason, every enabled kext a pinned source) needs about the base ESP
     build-efi made in ESP, which no one has reviewed: OCLP's OpenCore build for a model hao has no proof on, or the
     user's own OpenCore. Each element without a reason gets one naming that source, each enabled kext without
@@ -460,16 +482,16 @@ def unreviewed_base(recipe, esp):
     if not t.get('composed') or not config.is_file():
         return {}
     import plistlib
-    reasons=runpy.run_path(str(TOP/'patches/hao-opencore/src/config_reasons.py'))
+    oc_data=TOP/'installer/efi/opencore/data'
     data=t.get('platform_data',{})
     with open(config,'rb') as f:
         c=plistlib.load(f)
     user=t.get('efi_build',{}).get('base')=='user'
     source=('your own OpenCore (create-installer --opencore), kept as it is' if user else
             'OCLP\'s OpenCore build for %s (pinned OCLP source)'%t['model'])
-    known=reasons['load_reasons'](data=data)
-    added={e:'%s: composed target, not reviewed'%source for e in reasons['elements'](c) if e not in known}
-    pinned=dict(json.loads((TOP/'patches/hao-opencore/src/kext-provenance.json').read_text()),
+    known=dict(json.loads((oc_data/'config-reasons.json').read_text()),**data.get('opencore_reasons',{}))
+    added={e:'%s: composed target, not reviewed'%source for e in _oc_elements(c) if e not in known}
+    pinned=dict(json.loads((oc_data/'kext-provenance.json').read_text()),
                 **data.get('kext_provenance',{}))
     kexts={}
     for k in c.get('Kernel',{}).get('Add',[]):

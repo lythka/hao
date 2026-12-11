@@ -1,2 +1,0 @@
-# read where it is in the kit, never written: hao-install.py makes its own checked copies of the payload
-hao_runtime

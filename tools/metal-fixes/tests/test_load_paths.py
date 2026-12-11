@@ -94,45 +94,6 @@ def problems(files):
     return relative, rpath
 
 
-def installed_files():
-    """{installed path: bytes} of the Metal-stack files of the release assembly, or None without the store."""
-    materialize = runpy.run_path(str(TOP/'pipeline/materialize.py'))
-    rows = materialize['repo_rows'](ASSEMBLY['donor'], ASSEMBLY['golden'])
-    art = rows.get('oclp_hardware')
-    if not art or not (Path(art)/'install-map.json').is_file() or not (Path(art)/'payload').is_dir():
-        return None
-    sources = materialize['Sources'].from_repo(rows)
-    files = {}
-    for dest, _, rel in sources.oclp_map:              # map order: a later entry overwrites an earlier one
-        root = Path(sources.oclp_payload, rel)
-        if not (in_scope(dest + '/') or any(s.startswith(dest.rstrip('/') + '/') for s in SCOPE)):
-            continue
-        walk = [root] if root.is_file() else sorted(root.rglob('*')) if root.is_dir() else []
-        for p in walk:
-            if p.is_symlink() or not p.is_file():
-                continue
-            path = dest if p == root else '%s/%s' % (dest, p.relative_to(root))
-            if in_scope(path):
-                files[path] = p.read_bytes()
-    with tempfile.TemporaryDirectory() as out:
-        ledger = runpy.run_path(str(TOP/'pipeline/ledger.py'))['build'](
-            str(TOP/'pipeline/sets'/(ASSEMBLY['set'] + '.txt')), str(TOP/'pipeline/targets'/(ASSEMBLY['target'] + '.json')),
-            '%s/%s' % (ASSEMBLY['golden'], ASSEMBLY['donor']))
-        declared = [p for p in ledger if in_scope(p) or any(s.startswith(p.rstrip('/') + '/') for s in SCOPE)]
-        report, _ = materialize['run'](
-            str(TOP/'pipeline/sets'/(ASSEMBLY['set'] + '.txt')), str(TOP/'pipeline/targets'/(ASSEMBLY['target'] + '.json')),
-            ASSEMBLY['donor'], out, golden=ASSEMBLY['golden'], only=declared)
-        unmade = [(r['path'], r['outcome'], r.get('reason')) for r in report if r['outcome'] not in ('made',)]
-        for pack in Path(out).iterdir():
-            made = pack/'files'
-            if made.is_dir():
-                for p in made.rglob('*'):
-                    rel = str(p.relative_to(made))
-                    if p.is_file() and not p.is_symlink() and in_scope(rel):
-                        files[rel] = p.read_bytes()
-    return files, unmade
-
-
 def macho(commands, size=0x400):
     body = b''.join(struct.pack('<II', cmd, 8 + len(payload)) + payload for cmd, payload in commands)
     return (struct.pack('<IiIIIIII', 0xfeedfacf, 0x01000007, 3, 6, len(commands), len(body), 0, 0) + body).ljust(size, b'\0')
@@ -165,30 +126,6 @@ class Scanner(unittest.TestCase):
         self.assertTrue(in_scope('System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib'))
         self.assertTrue(in_scope('System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService'))
         self.assertFalse(in_scope('System/Library/Extensions/AppleHDA.kext/Contents/MacOS/AppleHDA'))
-
-
-class ReleaseImage(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        got = installed_files()
-        if got is None:
-            raise unittest.SkipTest('the oclp_hardware row is not in the store')
-        cls.files, cls.unmade = got
-
-    def test_scans_the_stack(self):
-        machos = [p for p, d in self.files.items() if slices(d)]
-        for need in ('System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService',
-                     'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler',
-                     'System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib',
-                     'System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver'):
-            self.assertIn(need, machos)
-        self.assertEqual(self.unmade, [], 'declared Metal-stack paths materialize could not make')
-
-    def test_no_relative_load_paths(self):
-        relative, rpath = problems(self.files)
-        if rpath:
-            print('\n@rpath links (with their LC_RPATHs):\n  ' + '\n  '.join(rpath), file=sys.stderr)
-        self.assertEqual(relative, [], 'load paths dyld refuses in a restricted, hardened program')
 
 
 if __name__ == '__main__':

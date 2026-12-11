@@ -76,9 +76,13 @@ def run(tree, *cmd, extra_env=None):
     return p.returncode, p.stdout + p.stderr
 
 
-def check_layout(tree, ctx):
-    rc, out = run(tree, PY, '-I', 'pipeline/patches.py', 'check')
-    return rc == 0, out
+def check_schema3(tree, ctx):
+    rc1, o1 = run(tree, 'go', 'run', './app/cmd/hao-patch', 'v3', 'check', '--dir', 'patches',
+                  extra_env={'CGO_ENABLED': '0'})
+    rc2, o2 = run(tree, 'go', 'run', './app/cmd/hao-patch', 'v3', 'plan', '--dir', 'patches',
+                  '--os', '26B131', '--donor', '25G342', '--gpu', 'intel-ivb', '--firmware', 'none', '--release',
+                  extra_env={'CGO_ENABLED': '0'})
+    return rc1 == 0 and rc2 == 0, o1 + o2
 
 
 def check_matrix(tree, ctx):
@@ -139,7 +143,7 @@ def check_outputs(tree, ctx):
 
 
 def suites(tree):
-    pats = ['pipeline/tests', 'tools/*/tests', 'tools/*/*/tests', 'patches/*/tests', 'patches/*/build/tests',
+    pats = ['pipeline/tests', 'tools/*/tests', 'tools/*/*/tests',
             'src/tests', 'src/*/*/tests', 'src/*/*/*/tests', 'cache/*/tests',
             'cryptex/*/tests', 'cryptex/*/*/*/tests', 'metal/*/tests', 'metal/*/*/tests',
             'intel/*/*/tests', 'gen/*/tests', 'gen/shaders/metallib/lib',
@@ -229,7 +233,7 @@ def check_go_test(tree, ctx):
     return rc == 0, ('%d packages tested\n' % tested) + out
 
 
-CHECKS = [('layout', check_layout), ('sets', check_sets), ('edit-specs', check_edit_specs),
+CHECKS = [('schema3', check_schema3), ('sets', check_sets),
           ('matrix', check_matrix), ('hygiene', check_hygiene), ('outputs', check_outputs),
           ('provider-abi', check_provider_abi), ('go-build', check_go_build), ('go-test', check_go_test)]
 

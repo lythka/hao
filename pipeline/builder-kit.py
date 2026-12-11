@@ -13,9 +13,10 @@ import subprocess
 import tarfile
 
 ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
-         'tools/hao-contract/', 'src/host-tools/edit-engine/', 'intel/kernel/foundation/',
+         'tools/hao-contract/', 'intel/kernel/foundation/',
          'src/host-tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
          'intel/kernel/kc-binder/', 'metal/live-text/', 'cryptex/rebuild/',
+         'cryptex/seal/cachefix/data/', 'installer/efi/opencore/data/', 'legacy/',
          'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'gen/shaders/metallib/',
          'installer/recovery/installer-boot/')
 ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/', 'metal/adapter/')

@@ -22,7 +22,7 @@ from macho import add_load_dylib, section_ranges
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]  # repository root: patches/, cache/, tools/
 # The display sources whose hashes the build record lists.
-SOURCES = ('tools/display-fixes', 'src/shims/display-state', 'src/shims/windowserver-filter', 'patches/golden-gate-windowserver-filter')
+SOURCES = ('tools/display-fixes', 'intel/display/display-state', 'intel/display/windowserver-filter')
 WINDOWSERVER = 'System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer'
 LIBRARIES = ('usr/lib/dss_shim.dylib', 'usr/lib/windowserver_filter.dylib')
 
@@ -124,7 +124,7 @@ def prepare(artifact, windowserver, donor, output):
         libraries = output / 'payload/usr/lib'
         libraries.mkdir(parents=True, mode=0o755)
         dss = libraries / 'dss_shim.dylib'
-        loader = load('filter_load_command', REPO / 'patches/golden-gate-windowserver-filter/src/load_shim.py')
+        loader = load('filter_load_command', ROOT / 'lib/load_shim.py')
         data = bytearray((artifact / dss.name).read_bytes())
         loader.add(data)
         dss.write_bytes(data)
@@ -188,8 +188,7 @@ def main(argv=None):
         return 0
     if args.command == 'test':
         suites = unittest.TestSuite(unittest.TestLoader().discover(str(path)) for path in
-                                   (ROOT / 'tests', REPO / 'src/shims/display-state/tests',
-                                    REPO / 'patches/golden-gate-windowserver-filter/tests'))
+                                   (ROOT / 'tests', REPO / 'intel/display/display-state/tests'))
         return int(not unittest.TextTestRunner(verbosity=2).run(suites).wasSuccessful())
     try:
         if args.command == 'build':

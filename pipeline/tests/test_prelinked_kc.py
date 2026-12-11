@@ -12,7 +12,6 @@ import unittest
 
 TOP = Path(__file__).resolve().parents[2]
 P = runpy.run_path(str(TOP / 'pipeline' / 'prelinked_kc.py'))
-HOOK = TOP / 'patches' / 'darwin27-kernel' / 'src'
 FILES = P['FILES']
 
 
@@ -97,77 +96,6 @@ class Store(unittest.TestCase):
         P['store_entry'](self.store, 'last', ['x'], self.built, 'k')
         self.assertEqual(P['KEEP'], len(list(self.store.glob('*/entry.json'))))
         self.assertTrue((self.store / 'last').is_dir())
-
-
-class HookInstallsPrelinked(unittest.TestCase):
-    """darwin27-kernel's kc-hook.sh with prelinked/: checks, installs into System and Preboot, runs no kmutil."""
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        d = Path(self.tmp.name)
-        self.h = d / 'hook'; shutil.copytree(HOOK, self.h)
-        (self.h / 'inputs').mkdir(); (self.h / 'inputs/darwin27_kernel').write_bytes(b'kernel')
-        (self.h / 'inputs/tahoe_kmutil').write_text('#!/bin/sh\necho kmutil ran >&2; exit 9\n')
-        self.sys = d / 'sys'; (self.sys / 'System/Library/Kernels').mkdir(parents=True)
-        (self.sys / 'System/Library/Kernels/kernel').write_bytes(b'kernel')
-        self.pre = d / 'preboot'; self.pre.mkdir()
-        pl = self.h / 'prelinked'; pl.mkdir()
-        files = {}
-        for n in FILES:
-            (pl / n).write_bytes(n.encode()); files[n] = sha(n.encode())
-        self.files = files
-        self.write_json(files)
-        stubs = d / 'bin'; stubs.mkdir()
-        (stubs / 'diskutil').write_text('#!/bin/sh\ncase "$1" in info) printf \'<?xml version="1.0"?><plist version="1.0">'
-                                        '<dict><key>DeviceIdentifier</key><string>disk9s3</string><key>MountPoint</key>'
-                                        '<string>%s</string></dict></plist>\' ;; esac\n' % self.pre)
-        (stubs / 'install').write_text('#!/bin/sh\nargs=; while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; '
-                                       '*) args="$args $1"; shift ;; esac; done\nexec /usr/bin/install $args\n')
-        for s in stubs.iterdir():
-            s.chmod(0o755)
-        self.env = dict(os.environ, PATH='%s:/usr/bin:/bin:/usr/sbin:/sbin' % stubs, OCLP_PYTHON=sys.executable,
-                        PBU='PB-UUID', GRP='GROUP')
-
-    def write_json(self, files, kernel=sha(b'kernel')):
-        (self.h / 'prelinked/prelinked.json').write_text(json.dumps(dict(key='k123', files=files, kernel_sha256=kernel,
-                                                                        record='/r')))
-
-    def hook(self):
-        return subprocess.run(['sh', '-eu', str(self.h / 'kc-hook.sh'), str(self.sys)], env=self.env,
-                              capture_output=True, text=True)
-
-    def test_installs_the_checked_files_without_kmutil(self):
-        r = self.hook()
-        self.assertEqual(0, r.returncode, r.stderr)
-        self.assertNotIn('kmutil ran', r.stderr)
-        self.assertIn('installed the prelinked collections (key k123)', r.stdout)
-        for n in FILES:
-            self.assertEqual((self.sys / 'System/Library/KernelCollections' / n).read_bytes(), n.encode())
-        for n in FILES[:2]:
-            self.assertEqual((self.pre / 'GROUP/boot/System/Library/KernelCollections' / n).read_bytes(), n.encode())
-        self.assertFalse((self.sys / '.darwin27-kc-build').exists())
-
-    def test_a_changed_file_stops_the_hook(self):
-        (self.h / 'prelinked/SystemKernelExtensions.kc').write_bytes(b'other')
-        r = self.hook()
-        self.assertNotEqual(0, r.returncode)
-        self.assertIn('prelinked SystemKernelExtensions.kc is', r.stderr)
-        self.assertFalse((self.sys / 'System/Library/KernelCollections').exists())
-
-    def test_a_json_without_one_of_the_three_files_stops_the_hook(self):
-        files = dict(self.files); del files['SystemKernelExtensions.kc']; self.write_json(files)
-        r = self.hook()
-        self.assertNotEqual(0, r.returncode); self.assertIn('not exactly', r.stderr)
-
-    def test_collections_linked_around_another_kernel_stop_the_hook(self):
-        self.write_json(self.files, kernel=sha(b'another kernel'))
-        r = self.hook()
-        self.assertNotEqual(0, r.returncode); self.assertIn('linked around kernel', r.stderr)
-
-    def test_a_left_over_build_folder_is_replaced(self):
-        (self.sys / '.darwin27-kc-build').mkdir(); (self.sys / '.darwin27-kc-build/old').write_text('from a failed run')
-        r = self.hook()
-        self.assertEqual(0, r.returncode, r.stderr)
-        self.assertFalse((self.sys / '.darwin27-kc-build').exists())
 
 
 if __name__ == '__main__':

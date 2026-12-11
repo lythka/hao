@@ -112,11 +112,12 @@ def sets_of(root=TOP / 'patches'):
 
 
 def patch_info(root=TOP / 'patches'):
+    P = _patches()
     out = {}
-    for n in sorted(os.listdir(root)):
-        pj = root / n / 'patch.json'
-        if pj.is_file():
-            out[n] = json.loads(pj.read_text())
+    for n in P['patch_names'](str(root)):
+        rf = P['recipe_file'](n, str(root))
+        if os.path.isfile(rf):
+            out[n] = P['load_recipe'](n, str(root))
     return out
 
 

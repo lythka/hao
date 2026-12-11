@@ -26,10 +26,7 @@ METAL = ('golden-gate-metal-*', 'golden-gate-metal27', 'golden-gate-hello', 'gol
          'golden-gate-shader-caches', 'metal-compiler-compat', 'metalold-selectors')
 PENDING_METAL = set()
 # Deliberate splits: (script, token) -> why the expansion is unquoted.
-INTENTIONAL = {
-    ('patches/golden-gate-userspace/src/kc-hook.sh', '${GOLDEN_CRYPTEX_CACHE:+--cryptex-cache "$GOLDEN_CRYPTEX_CACHE"}'):
-        'two words or none: the flag and its (quoted) value when the cache is set',
-}
+INTENTIONAL = {}
 
 
 def scripts():
@@ -70,57 +67,6 @@ class Quoting(unittest.TestCase):
         # an allowance that no longer matches anything is dropped
         self.assertEqual(set(INTENTIONAL) - found, set())
         self.assertEqual(PENDING_METAL - found, set())
-
-
-STUBS = {
-    # install(1) stand-in: same arguments (-d DIR..., or SRC... DEST), no owners
-    'install': '#!/bin/sh\n'
-               'd=0; while [ $# -gt 0 ]; do case "$1" in -d) d=1; shift;; -o|-g|-m) shift 2;; *) break;; esac; done\n'
-               'if [ $d = 1 ]; then for x in "$@"; do mkdir -p "$x"; done; exit 0; fi\n'
-               '[ $# -ge 2 ] || { echo "install: $# args" >&2; exit 1; }\n'
-               'eval "dest=\\${$#}"\n'
-               'if [ $# -gt 2 ] && [ ! -d "$dest" ]; then echo "install: $dest is not a folder" >&2; exit 1; fi\n'
-               'while [ $# -gt 1 ]; do cp "$1" "$dest"; shift; done\n',
-    'chown': '#!/bin/sh\nexit 0\n',
-}
-
-
-class SpacesInPaths(unittest.TestCase):
-    """Posts run from a folder named "HAO 1" (the installer volume's name), into a target folder with a space too."""
-
-    def run_apply(self, recipe, env, tmp):
-        bin_ = tmp / 'bin'
-        bin_.mkdir()
-        for name, text in STUBS.items():
-            (bin_ / name).write_text(text)
-            (bin_ / name).chmod(0o755)
-        env = dict(os.environ, PATH='%s:/usr/bin:/bin:/usr/sbin' % bin_, **{k: str(v) for k, v in env.items()})
-        r = subprocess.run(['sh', '-eu', str(TOP / 'patches' / recipe / 'apply.sh')], env=env, capture_output=True,
-                           text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-
-    def kit(self, top, recipe):
-        p = top / 'kit' / recipe
-        if (TOP / 'patches' / recipe / 'src').is_dir():
-            shutil.copytree(TOP / 'patches' / recipe / 'src', p / 'src')
-        (p / 'inputs').mkdir(parents=True)
-        (p / 'build').mkdir()
-        return p
-
-    def declared(self, recipe):
-        return [f['path'] for f in json.loads((TOP / 'patches' / recipe / 'patch.json').read_text())['files']]
-
-    def test_hao_command(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            p = self.kit(tmp / 'HAO 1', 'hao-command')
-            data = tmp / 'HAO 1' / 'Data volume'
-            # its declared files are in (the overlays); the step checks the folders on the way
-            (data / 'usr/local/lib/hao/hao/tools/hao').mkdir(parents=True)
-            (data / 'usr/local/bin').mkdir(parents=True)
-            (data / 'usr/local/bin/hao').write_text('#!/bin/sh\n')
-            self.run_apply('hao-command', {'P': p, 'DATA': data}, tmp)
-            self.assertTrue((data / 'usr/local/bin/hao').is_file())
 
 
 if __name__ == '__main__':

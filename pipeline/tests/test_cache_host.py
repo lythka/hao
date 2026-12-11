@@ -169,26 +169,5 @@ class HostThread(unittest.TestCase):
             self.assertFalse((self.share/'cache-family/in/K').exists())
 
 
-class GuestWait(unittest.TestCase):
-    def test_the_build_phase_waits_for_the_host_then_builds_if_it_never_comes(self):
-        sys.path.insert(0, str(TOP/'patches/golden-gate-shared-cache-install/src'))
-        import family_store as F
-        with tempfile.TemporaryDirectory() as folder:
-            store = F.Store(Path(folder), 'K', say=lambda t: None); (Path(folder)/'in').mkdir()
-            self.assertIsNone(store.wait_for_host())
-            marker = Path(folder)/'in'/F.PENDING
-            # the host finishes after two polls
-            marker.write_text('x'); now = [0]; polls = []
-            def sleep(seconds):
-                now[0] += seconds; polls.append(seconds)
-                if len(polls) == 2: marker.unlink()
-            self.assertEqual(store.wait_for_host(poll=15, sleep=sleep, clock=lambda: now[0]), 30)
-            # the host never finishes: the wait ends at the limit and the family is built (a miss)
-            marker.write_text('x'); now = [0]
-            def tick(seconds): now[0] += seconds
-            self.assertGreaterEqual(store.wait_for_host(limit=600, sleep=tick, clock=lambda: now[0]), 600)
-            self.assertTrue(marker.exists())
-
-
 if __name__ == '__main__':
     unittest.main()

@@ -40,10 +40,13 @@ def rules(path=RULES):
 
 
 def hao_boot_args(r=None, top=TOP):
-    """hao's boot arguments, from the edit spec that sets them in hao's own image (one source for both)."""
+    """hao's boot arguments, from the patch declaration that sets them in hao's own image (one source for both)."""
     r = r or rules()
     spec = json.loads((Path(top) / r['boot_args_from']).read_text())
-    for e in spec['edits']:
+    ops = list(spec.get('edits', []))
+    for target in spec.get('edit', []):
+        ops.extend(target.get('ops', []))
+    for e in ops:
         if e.get('id') == 'boot-args':
             return e['args']['value'].split(), e.get('arg_reasons', {})
     raise MergeError('%s has no boot-args edit' % r['boot_args_from'])

@@ -1,3 +1,0 @@
-com.apple.driver.AppleIntelFramebufferCapri
-com.apple.driver.AppleIntelHD4000Graphics
-com.apple.iokit.AppleBCM5701Ethernet

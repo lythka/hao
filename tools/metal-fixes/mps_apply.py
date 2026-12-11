@@ -9,8 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[1]  # repository root: patches/, cache/, tools/
-sys.path.insert(0, str(REPO / 'patches/golden-gate-userspace/src'))
-sys.path.insert(0, str(ROOT / 'lib'))  # dyld_cache, mps_matrix_initializer
+sys.path.insert(0, str(ROOT / 'lib'))  # cache_pages, dyld_cache, mps_matrix_initializer
 from cache_pages import resign_file
 from dyld_cache import apply_edits
 from mps_matrix_initializer import plan_cache_family
@@ -52,7 +51,7 @@ def apply(source, output):
                   inputs=inputs, outputs=outputs, actions=actions,
                   source_sha256={str(p.relative_to(REPO)): digest(p) for p in [
                       Path(__file__).resolve(), ROOT / 'lib/dyld_cache.py',
-                      REPO / 'patches/golden-gate-userspace/src/cache_pages.py',
+                      ROOT / 'lib/cache_pages.py',
                       ROOT / 'lib/mps_matrix_initializer.py']})
     (output / 'build.json').write_text(json.dumps(record, indent=2) + '\n')
     return record

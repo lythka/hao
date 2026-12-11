@@ -13,8 +13,7 @@ REPO = ROOT.parents[1]  # repository root: patches/, cache/, tools/
 spec = importlib.util.spec_from_file_location('mps_apply', ROOT / 'mps_apply.py')
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-sys.path.insert(0, str(REPO / 'patches/golden-gate-userspace/src'))
-sys.path.insert(0, str(ROOT / 'lib'))  # dyld_cache, mps_matrix_initializer
+sys.path.insert(0, str(ROOT / 'lib'))  # cache_pages, dyld_cache, mps_matrix_initializer
 import mps_matrix_initializer as mps
 
 

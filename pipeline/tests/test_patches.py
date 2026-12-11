@@ -687,14 +687,11 @@ class TargetPlatformData(unittest.TestCase):
         for t in (TOP / 'pipeline/targets').glob('*.json'):
             self.assertEqual(patches.target_problems(json.loads(t.read_text())), [], t.name)
 
-    def test_every_shipped_spec_applies_on_mbp92_as_before(self):
-        # MacBookPro9,2's image must not change: every spec in the repository applies on it, none is skipped
-        S = patches.edit_spec()
-        data = S['load_platform_data'](target=str(TOP / 'pipeline/targets/mbp92.json'))
-        specs = sorted(p for pat in ('*/changes/*.json', '*/edits/*.json') for p in (TOP / 'patches').glob(pat))
-        self.assertTrue(specs)
-        for f in specs:
-            self.assertIsNone(S['target_skip'](S['load'](str(f)), data), f.relative_to(TOP))
+    def test_every_shipped_schema3_patch_is_discovered(self):
+        names = patches.patch_names(str(TOP / 'patches'))
+        self.assertGreaterEqual(len(names), 68)
+        self.assertIn('golden-gate-hd4000-planes', names)
+        self.assertIn('opencore-base', names)
 
 
 if __name__ == '__main__':

@@ -41,18 +41,18 @@ class Planted(unittest.TestCase):
         p.write_text(edit(saved.decode()))
         self.addCleanup(p.write_bytes, saved)
 
-    def test_clean_tree_passes_layout_and_sets(self):
-        for check in (CI['check_layout'], CI['check_sets']):
+    def test_clean_tree_passes_schema3_and_sets(self):
+        for check in (CI['check_schema3'], CI['check_sets']):
             ok, out = check(self.tree, {})
             self.assertTrue(ok, out)
 
-    def test_recipe_without_a_pack_fails_layout(self):
+    def test_patch_without_a_pack_fails_schema3(self):
         def drop_pack(text):
             j = json.loads(text)
             del j['pack']
             return json.dumps(j)
-        self.planted('patches/golden-gate-hello/patch.json', drop_pack)
-        ok, out = CI['check_layout'](self.tree, {})
+        self.planted('patches/metal/golden-gate-hello.patch.json', drop_pack)
+        ok, out = CI['check_schema3'](self.tree, {})
         self.assertFalse(ok)
         self.assertIn('golden-gate-hello', out)
 
@@ -63,13 +63,10 @@ class Planted(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('golden-gate-26B131', out)
 
-    def test_bad_edit_spec_fails_edit_specs(self):
-        ok, out = CI['check_edit_specs'](self.tree, {})
-        self.assertTrue(ok, out)
-        self.assertIn('specs valid', out)
-        spec = sorted(p for pat in ('patches/*/changes/*.json', 'patches/*/edits/*.json') for p in self.tree.glob(pat))[0]
-        self.planted(str(spec.relative_to(self.tree)), lambda t: json.dumps(dict(json.loads(t), surprise=1)))
-        ok, out = CI['check_edit_specs'](self.tree, {})
+    def test_bad_schema3_field_fails_schema3(self):
+        self.planted('patches/metal/hd4000-planes.patch.json',
+                     lambda t: json.dumps(dict(json.loads(t), surprise=1)))
+        ok, out = CI['check_schema3'](self.tree, {})
         self.assertFalse(ok, out)
 
     def test_go_build_passes_and_catches_broken_go(self):
@@ -90,7 +87,7 @@ class Planted(unittest.TestCase):
 
     def test_suites_cover_every_test_folder_and_no_store(self):
         found = CI['suites'](self.tree)
-        for d in ('pipeline/tests', 'src/host-tools/edit-engine/tests', 'gen/shaders/metallib/lib'):
+        for d in ('pipeline/tests', 'gen/shaders/metallib/lib'):
             self.assertIn(d, found)
         self.assertFalse([d for d in found if d.startswith('store')])
 

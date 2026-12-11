@@ -288,12 +288,20 @@ def fold_record(path):
 
 def compare(family, config, record_path):
     """[(field, family value, record value, equal)] for the fold's fields the record has, after the spec check."""
+    import uuid
     config = Path(config)
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'patches/golden-gate-shared-cache-install/src'))
-    import family_store
+    family = Path(family)
     spec = json.loads((config/'config.json').read_text())
-    files = {p.name: dict(sha256=sha256(p), size=p.stat().st_size) for p in Path(family).iterdir() if p.is_file()}
-    family_store.check_family(files, spec, family)
+    files = {p.name: dict(sha256=sha256(p), size=p.stat().st_size) for p in family.iterdir() if p.is_file()}
+    for name, want in (spec.get('files') or {}).items():
+        if name not in files or files[name]['sha256'] != want:
+            raise ValueError('family file %s does not match spec' % name)
+    if spec.get('cache_uuid'):
+        main = family/'dyld_shared_cache_x86_64'
+        if main.is_file():
+            got_uuid = str(uuid.UUID(bytes=main.read_bytes()[88:104]))
+            if got_uuid.lower() != spec['cache_uuid'].lower():
+                raise ValueError('cache UUID %s != %s' % (got_uuid, spec['cache_uuid']))
     ours, theirs = fold_fields(family), fold_record(record_path)
     if 'installed' in theirs:
         theirs = dict(theirs, installed=sorted(theirs['installed']))

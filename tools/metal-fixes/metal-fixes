@@ -81,8 +81,7 @@ def main():
         run(sys.executable, '-I', REPO / 'metal/shims/metal-framebuffer/metal-framebuffer',
             'build', args.output.resolve())
     elif args.command == 'mps-plan':
-        sys.path.insert(0, str(REPO / 'patches/golden-gate-userspace/src'))
-        sys.path.insert(0, str(ROOT / 'lib'))  # dyld_cache, mps_matrix_initializer
+        sys.path.insert(0, str(ROOT / 'lib'))  # cache_pages, dyld_cache, mps_matrix_initializer
         from mps_matrix_initializer import plan_cache_family
         plan = plan_cache_family(args.cache)
         print(json.dumps({str(path): [(offset, before.hex(), after.hex(), why)

@@ -438,7 +438,7 @@ class HarvestedAssets(unittest.TestCase):
                 recipe = line.split('#')[0].strip()
                 if not recipe:
                     continue
-                patch = json.loads((TOP / 'patches' / recipe / 'patch.json').read_text())
+                patch = runpy.run_path(str(TOP / 'pipeline/patches.py'))['load_recipe'](recipe, str(TOP / 'patches'))
                 if harvested & set(patch.get('inputs', [])):
                     self.assertTrue(patch.get('optional'), '%s in %s' % (recipe, name))
 
@@ -468,7 +468,7 @@ class PrivateInputs(unittest.TestCase):
         e = R['classes']()['swift_guest_region_26B131']
         self.assertEqual((e['class'], e['publish']), ('harvested', 'file'))
         self.assertTrue(e['check'].startswith('pipeline/guest-region --check'))
-        recipe = json.loads((TOP / 'patches/golden-gate-guest-region/patch.json').read_text())
+        recipe = json.loads((TOP / 'patches/system/golden-gate-guest-region.patch.json').read_text())
         self.assertTrue(recipe.get('optional'))         # a cut that does not ship it still builds
 
     def test_a_failing_check_names_the_row(self):

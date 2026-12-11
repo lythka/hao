@@ -15,7 +15,7 @@ class StandaloneTests(unittest.TestCase):
         self.assertIn('install', text)
 
     def test_mps_module_imports_local_cache_reader_and_exact_fix(self):
-        for path in (REPO / 'patches/golden-gate-userspace/src', ROOT / 'lib'):
+        for path in (ROOT / 'lib',):
             sys.path.insert(0, str(path))
             self.addCleanup(sys.path.remove, str(path))
         import mps_matrix_initializer as mps

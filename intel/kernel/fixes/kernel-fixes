@@ -281,7 +281,7 @@ def main(argv=None):
                 raise ValueError('MISSING/unsupported: unfinished definitions '+', '.join(pending))
             print(args.out)
         elif args.command == 'install-kernel':
-            apply = module('kernel_repair_install', REPO/'patches/hao-opencore/src/repairs.py').apply
+            apply = module('kernel_repair_install', REPO/'legacy/repairs.py').apply
             apply(args.esp_root/'EFI/OC/config.plist', args.artifact, args.boot_kc)
             target = args.esp_root/'EFI/OC/Kexts/IntelCommpage.kext'
             if target.exists():
