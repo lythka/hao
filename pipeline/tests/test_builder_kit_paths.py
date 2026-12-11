@@ -32,8 +32,6 @@ DEVELOPER = {
     ('pipeline/qemu-first-boot', 'tools/bin/ssdimg'): 'a developer QEMU first boot',
     ('pipeline/golden-run', 'tools/bin/ssdimg'): 'commit_image: the builder VM commits to an image repository; '
                                                  'build-image --here makes a bundle with src/installer/ssdimg',
-    ('tools/hao/src/builder.py', 'tools/bin'): 'build-image REPO --export: a developer image repository',
-    ('tools/hao/src/builder.py', 'tools/bin/ssdimg'): 'build-image REPO --export: a developer image repository',
     ('installer/recovery/installer-boot/installer-boot', 'third_party/fetch'): 'the producer of row installer_boot '
                                                                          '(the user\'s Mac runs prepare)',
     ('intel/kernel/fixes/kernel-fixes', 'third_party/fetch'): 'its build commands (kernel-foundation\'s package '

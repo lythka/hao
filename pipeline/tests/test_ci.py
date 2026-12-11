@@ -90,7 +90,7 @@ class Planted(unittest.TestCase):
 
     def test_suites_cover_every_test_folder_and_no_store(self):
         found = CI['suites'](self.tree)
-        for d in ('pipeline/tests', 'tools/hao/tests', 'src/host-tools/edit-engine/tests', 'gen/shaders/metallib/lib'):
+        for d in ('pipeline/tests', 'src/host-tools/edit-engine/tests', 'gen/shaders/metallib/lib'):
             self.assertIn(d, found)
         self.assertFalse([d for d in found if d.startswith('store')])
 
@@ -161,9 +161,9 @@ class Planted(unittest.TestCase):
     def test_an_only_selector_that_matches_nothing_fails(self):
         calls = self.exported_here()
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(CI['main'](['HEAD', '--only', 'suite:tools/hao/test', '--only', 'layuot']), 2)
+            self.assertEqual(CI['main'](['HEAD', '--only', 'suite:pipeline/test', '--only', 'layuot']), 2)
         self.assertIn('layuot', err.getvalue())
-        self.assertNotIn('suite:tools/hao/test,', err.getvalue())   # a prefix that matches is fine
+        self.assertNotIn('suite:pipeline/test,', err.getvalue())   # a prefix that matches is fine
         self.assertNotIn('PASS', out.getvalue())
         self.assertEqual(len(calls), 1)                               # its worktree is removed
 

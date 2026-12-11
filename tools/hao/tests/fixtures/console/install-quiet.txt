@@ -1,8 +1,0 @@
-[1/8] Partitioned the disk  0s ✓
-[2/8] Copied macOS 27  0s ✓
-[3/8] Added support for this Mac  0s ✓
-[4/8] Prepared the kernel  0s ✓
-[5/8] Applied fixes  0s ✓
-[6/8] Prepared system libraries  0s ✓
-[7/8] Finished the system  0s ✓
-[8/8] Made the disk bootable  0s ✓

@@ -119,7 +119,6 @@ raise SystemExit(cachebuild.command(args,console,sys.argv[2]))
             tools = data / 'usr/local/lib/hao/hao/tools/hao'
             self.assertTrue((tools / 'hao').is_file())
             self.assertEqual(oct((tools / 'hao').stat().st_mode & 0o777), '0o755')           # the staged mode
-            self.assertTrue((tools / 'vendor/rich/LICENSE').is_file())
             self.assertFalse((tools / 'tests').exists())
             # hao's log folder exists 755 before first boot, so launchd never creates it 744
             self.assertEqual(oct((data / 'private/var/log/hao').stat().st_mode & 0o777), '0o755')

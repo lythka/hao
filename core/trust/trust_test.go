@@ -29,7 +29,7 @@ const top = "../.."
 // fixture is a file of the Python tests: signatures ssh-keygen itself made.
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(top, "tools/hao/tests/fixtures/signing", name))
+	b, err := os.ReadFile(filepath.Join("testdata/signing", name))
 	if err != nil {
 		t.Fatal(err)
 	}

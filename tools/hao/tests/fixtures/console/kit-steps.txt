@@ -1,2 +1,0 @@
-  stage each recipe's inputs, every one checked against its sha256  ✓
-  OpenCore for this Mac                                       ✓
