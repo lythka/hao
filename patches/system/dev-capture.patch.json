@@ -16,10 +16,10 @@
   "install": [
     {
       "to": "Library/Preferences/Logging/Subsystems/com.hao.plist",
-      "from": "file:patches/dev-capture/src/com.hao.plist",
+      "from": "file:patches/system/files/dev-capture/com.hao.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-capture/src/com.hao.plist",
+        "source": "patches/system/files/dev-capture/com.hao.plist",
         "note": "Data volume; the com.hao subsystem's messages persist at Info; root:wheel 0644"
       },
       "mode": "0644",
@@ -41,7 +41,7 @@
       "origin": {
         "kind": "hao",
         "row": "hao_capture_job",
-        "note": "Data volume; the recorder job: each run dumps every process's Swift metadata with inventory.sh into /private/var/db/hao-capture/\u003cboot\u003e/ (capped at 1 GB); root:wheel 0755"
+        "note": "Data volume; the recorder job: each run dumps every process's Swift metadata with inventory.sh into /private/var/db/hao-capture/<boot>/ (capped at 1 GB); root:wheel 0755"
       },
       "mode": "0755",
       "owner": "root:wheel"

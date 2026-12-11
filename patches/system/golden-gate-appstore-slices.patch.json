@@ -27,10 +27,10 @@
     },
     {
       "to": "Library/LaunchDaemons/org.hao.slice-guard.plist",
-      "from": "file:patches/golden-gate-appstore-slices/src/org.hao.slice-guard.plist",
+      "from": "file:patches/system/files/golden-gate-appstore-slices/org.hao.slice-guard.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/golden-gate-appstore-slices/src/org.hao.slice-guard.plist",
+        "source": "patches/system/files/golden-gate-appstore-slices/org.hao.slice-guard.plist",
         "note": "Data volume; src/org.hao.slice-guard.plist: runs the guard when /Applications changes and every 10 minutes, background priority; root:wheel 0644"
       },
       "mode": "0644",

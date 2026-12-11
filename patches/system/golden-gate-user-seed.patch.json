@@ -22,10 +22,10 @@
   "install": [
     {
       "to": "Library/LaunchDaemons/local.peruser-seed.plist",
-      "from": "file:patches/golden-gate-user-seed/src/local.peruser-seed.plist",
+      "from": "file:patches/system/files/golden-gate-user-seed/local.peruser-seed.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/golden-gate-user-seed/src/local.peruser-seed.plist",
+        "source": "patches/system/files/golden-gate-user-seed/local.peruser-seed.plist",
         "note": "launchd daemon (root 644), made from src/seed.zsh by src/plist.sh, which escapes the script into the plist: places the seeded caches into each new account"
       },
       "mode": "0644",
@@ -33,10 +33,10 @@
     },
     {
       "to": "Library/Application Support/PerUserSeed/build",
-      "from": "file:patches/golden-gate-user-seed/src/build",
+      "from": "file:patches/system/files/golden-gate-user-seed/build",
       "origin": {
         "kind": "hao",
-        "source": "patches/golden-gate-user-seed/src/build",
+        "source": "patches/system/files/golden-gate-user-seed/build",
         "note": "the System's ProductBuildVersion, 26B131 (the one build in requires; root 644): seed.zsh places nothing on another build"
       },
       "mode": "0644",

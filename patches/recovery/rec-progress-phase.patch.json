@@ -20,10 +20,10 @@
   "install": [
     {
       "to": "usr/local/ssdtools/iasphase.sh",
-      "from": "file:patches/rec-progress-phase/src/iasphase.sh",
+      "from": "file:patches/recovery/files/rec-progress-phase/iasphase.sh",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-progress-phase/src/iasphase.sh",
+        "source": "patches/recovery/files/rec-progress-phase/iasphase.sh",
         "note": "new file, copied from src/iasphase.sh: moves the install phase from Boot 1 to Language Chooser"
       },
       "mode": "0755",
@@ -31,10 +31,10 @@
     },
     {
       "to": "System/Library/LaunchDaemons/local.iasphase.plist",
-      "from": "file:patches/rec-progress-phase/src/local.iasphase.plist",
+      "from": "file:patches/recovery/files/rec-progress-phase/local.iasphase.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-progress-phase/src/local.iasphase.plist",
+        "source": "patches/recovery/files/rec-progress-phase/local.iasphase.plist",
         "note": "new file, copied from src/local.iasphase.plist: runs iasphase.sh once at boot"
       },
       "mode": "0644",

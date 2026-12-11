@@ -42,10 +42,10 @@
     },
     {
       "to": "usr/local/hao-dev-ssh/sshd_config",
-      "from": "file:patches/rec-dev-ssh/src/sshd_config",
+      "from": "file:patches/recovery/files/rec-dev-ssh/sshd_config",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-dev-ssh/src/sshd_config",
+        "source": "patches/recovery/files/rec-dev-ssh/sshd_config",
         "note": "src/sshd_config: root by key only, no passwords, UsePAM no, StrictModes no"
       },
       "mode": "0644",
@@ -53,10 +53,10 @@
     },
     {
       "to": "System/Library/LaunchDaemons/local.hao.dev-ssh.plist",
-      "from": "file:patches/rec-dev-ssh/src/local.hao.dev-ssh.plist",
+      "from": "file:patches/recovery/files/rec-dev-ssh/local.hao.dev-ssh.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-dev-ssh/src/local.hao.dev-ssh.plist",
+        "source": "patches/recovery/files/rec-dev-ssh/local.hao.dev-ssh.plist",
         "note": "src/local.hao.dev-ssh.plist: launchd runs sshd -D at boot on port 22"
       },
       "mode": "0644",

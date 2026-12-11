@@ -66,6 +66,9 @@ func (m *maker) configuration() error {
 		"environment", obj("TMPDIR", local+"/tmp", "S", kit, "HAO_TARGET_MODEL", m.target.Model, "HAO_TARGET_DATA", kit+"/target-data.json"),
 		"overlays", overlaysObj,
 	)
+	if exists(m.at("schema3-plan.json")) {
+		config.Set("schema3", obj("plan", kit+"/schema3-plan.json"))
+	}
 	if exists(m.at("assembly-source", "volgroup")) {
 		config.Set("volgroup", local+"/source/volgroup")
 	}

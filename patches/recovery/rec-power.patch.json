@@ -20,10 +20,10 @@
   "install": [
     {
       "to": "usr/local/ssdtools/power.sh",
-      "from": "file:patches/rec-power/src/power.sh",
+      "from": "file:patches/recovery/files/rec-power/power.sh",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-power/src/power.sh",
+        "source": "patches/recovery/files/rec-power/power.sh",
         "note": "new file, copied from src/power.sh: sets the sleep policy at every boot"
       },
       "mode": "0755",
@@ -31,10 +31,10 @@
     },
     {
       "to": "System/Library/LaunchDaemons/local.power.plist",
-      "from": "file:patches/rec-power/src/local.power.plist",
+      "from": "file:patches/recovery/files/rec-power/local.power.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-power/src/local.power.plist",
+        "source": "patches/recovery/files/rec-power/local.power.plist",
         "note": "new file, copied from src/local.power.plist: runs power.sh at load"
       },
       "mode": "0644",

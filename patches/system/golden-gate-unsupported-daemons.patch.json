@@ -18,10 +18,10 @@
   "install": [
     {
       "to": "private/var/db/com.apple.xpc.launchd/disabled.plist",
-      "from": "file:patches/golden-gate-unsupported-daemons/src/disabled.plist",
+      "from": "file:patches/system/files/golden-gate-unsupported-daemons/disabled.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/golden-gate-unsupported-daemons/src/disabled.plist",
+        "source": "patches/system/files/golden-gate-unsupported-daemons/disabled.plist",
         "note": "Data volume; launchd's disable override with each label of src/disabled-daemons.txt set to true (the file launchctl disable writes; the build's Data volume has none before this recipe); root:wheel 0644"
       },
       "content": "seed",

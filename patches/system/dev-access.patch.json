@@ -48,10 +48,10 @@
     },
     {
       "to": "private/var/root/.testssh/sshd_config",
-      "from": "file:patches/dev-access/src/sshd_config",
+      "from": "file:patches/system/files/dev-access/sshd_config",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-access/src/sshd_config",
+        "source": "patches/system/files/dev-access/sshd_config",
         "note": "Data volume; src/sshd_config: root by key only, no passwords, UsePAM no; root:wheel 0644"
       },
       "mode": "0644",
@@ -59,10 +59,10 @@
     },
     {
       "to": "Library/LaunchDaemons/local.testssh.plist",
-      "from": "file:patches/dev-access/src/local.testssh.plist",
+      "from": "file:patches/system/files/dev-access/local.testssh.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-access/src/local.testssh.plist",
+        "source": "patches/system/files/dev-access/local.testssh.plist",
         "note": "Data volume; src/local.testssh.plist: launchd runs sshd -i per connection on port 22; root:wheel 0644"
       },
       "mode": "0644",
@@ -81,10 +81,10 @@
     },
     {
       "to": "Library/LaunchDaemons/dev.hao.screensharing.plist",
-      "from": "file:patches/dev-access/src/dev.hao.screensharing.plist",
+      "from": "file:patches/system/files/dev-access/dev.hao.screensharing.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-access/src/dev.hao.screensharing.plist",
+        "source": "patches/system/files/dev-access/dev.hao.screensharing.plist",
         "note": "Data volume; src/dev.hao.screensharing.plist: at every boot, the accounts in screensharing-users join com.apple.access_screensharing and Apple's Screen Sharing service is enabled and loaded (LAN, port 5900); root:wheel 0644; dev images only"
       },
       "mode": "0644",

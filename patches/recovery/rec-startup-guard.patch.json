@@ -31,10 +31,10 @@
     },
     {
       "to": "usr/local/ssdtools/bootguard.sh",
-      "from": "file:patches/rec-startup-guard/src/bootguard.sh",
+      "from": "file:patches/recovery/files/rec-startup-guard/bootguard.sh",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-startup-guard/src/bootguard.sh",
+        "source": "patches/recovery/files/rec-startup-guard/bootguard.sh",
         "note": "new file, copied from src/bootguard.sh: finds the internal OpenCore and runs bootguard"
       },
       "mode": "0755",
@@ -42,10 +42,10 @@
     },
     {
       "to": "usr/local/ssdtools/internal-esp",
-      "from": "file:patches/rec-startup-guard/src/internal-esp",
+      "from": "file:patches/recovery/files/rec-startup-guard/internal-esp",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-startup-guard/src/internal-esp",
+        "source": "patches/recovery/files/rec-startup-guard/internal-esp",
         "note": "new file, copied from src/internal-esp: finds the internal disks' ESP (also used by rec-reinstall)"
       },
       "mode": "0755",
@@ -53,10 +53,10 @@
     },
     {
       "to": "System/Library/LaunchDaemons/local.bootguard.plist",
-      "from": "file:patches/rec-startup-guard/src/local.bootguard.plist",
+      "from": "file:patches/recovery/files/rec-startup-guard/local.bootguard.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-startup-guard/src/local.bootguard.plist",
+        "source": "patches/recovery/files/rec-startup-guard/local.bootguard.plist",
         "note": "new file, copied from src/local.bootguard.plist: runs bootguard.sh at boot"
       },
       "mode": "0644",

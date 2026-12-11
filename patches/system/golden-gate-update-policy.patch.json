@@ -18,10 +18,10 @@
   "install": [
     {
       "to": "Library/Preferences/com.apple.SoftwareUpdate.plist",
-      "from": "file:patches/golden-gate-update-policy/src/com.apple.SoftwareUpdate.plist",
+      "from": "file:patches/system/files/golden-gate-update-policy/com.apple.SoftwareUpdate.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/golden-gate-update-policy/src/com.apple.SoftwareUpdate.plist",
+        "source": "patches/system/files/golden-gate-update-policy/com.apple.SoftwareUpdate.plist",
         "note": "Data volume; SplatEnabled and AutomaticallyInstallMacOSUpdates false and nothing else (no AutoInstallProductKeys or FirstInstallTonightDateDictionary): the build's Data volume has no such file before this recipe; root:wheel 0644"
       },
       "content": "seed",

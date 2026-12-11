@@ -18,10 +18,10 @@
   "install": [
     {
       "to": "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
-      "from": "file:patches/golden-gate-deep-sleep-off/src/local.hao.deep-sleep-off.plist",
+      "from": "file:patches/system/files/golden-gate-deep-sleep-off/local.hao.deep-sleep-off.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/golden-gate-deep-sleep-off/src/local.hao.deep-sleep-off.plist",
+        "source": "patches/system/files/golden-gate-deep-sleep-off/local.hao.deep-sleep-off.plist",
         "note": "launchd daemon (root 644, Data volume): runs pmset -a standby 0 autopoweroff 0 hibernatemode 0 once, retrying until it succeeds, then leaves the marker /private/var/db/.hao-deep-sleep-off"
       },
       "mode": "0644",

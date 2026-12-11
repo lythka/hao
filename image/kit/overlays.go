@@ -18,12 +18,14 @@ import (
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/image/donors/apple27"
 	"github.com/lythka/hao/image/kit/files"
+	"github.com/lythka/hao/patcher/delta"
 	"github.com/lythka/hao/patcher/patch"
-	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/patcher/recipe"
+	"github.com/lythka/hao/patcher/schema3"
 	"howett.net/plist"
 )
 
@@ -266,7 +268,63 @@ func (m *maker) overlayFiles(ctx context.Context, system string) error {
 			}
 		}
 	}
+	if err := m.emitSchema3Plan(m.at("schema3-plan.json")); err != nil {
+		if m.rep != nil {
+			m.rep.Log(work.Warn, "schema3-plan.json skipped: "+err.Error())
+		}
+	}
 	return nil
+}
+
+// emitSchema3Plan discovers categorized patches/{system,kernel,...}/*.patch.json under m.Top,
+// selects the patches active for this kit's steps, and writes a digest-verified schema3-plan.json.
+func (m *maker) emitSchema3Plan(dst string) error {
+	patchesRoot := filepath.Join(m.Top, "patches")
+	all, err := schema3.Discover(patchesRoot)
+	if err != nil || len(all) == 0 {
+		return err
+	}
+	wanted := map[string]bool{}
+	for _, s := range m.plan.Steps {
+		wanted[s.Name] = true
+		if s.Name == "golden-gate-hd4000-planes" {
+			wanted["hd4000-planes"] = true
+		}
+	}
+	var subset []*schema3.Patch
+	var exp, dev []string
+	for _, p := range all {
+		if !wanted[p.ID] {
+			continue
+		}
+		subset = append(subset, p)
+		switch p.Status {
+		case delta.StatusExperimental:
+			exp = append(exp, p.ID)
+		case delta.StatusDev:
+			dev = append(dev, p.ID)
+		}
+	}
+	if len(subset) == 0 {
+		return nil
+	}
+	env := schema3.TargetEnv{
+		OS:       m.a.Golden,
+		Donor:    m.a.Donor,
+		CPU:      "x86_64",
+		Firmware: m.target.Facts.Firmware,
+	}
+	if len(m.target.Facts.GPU) > 0 {
+		env.GPU = m.target.Facts.GPU[0]
+	}
+	plan, err := schema3.Plan(subset, env, schema3.SelectOptions{
+		EnableExperimental: exp,
+		IncludeDev:         dev,
+	})
+	if err != nil {
+		return err
+	}
+	return schema3.WritePlanFile(dst, plan)
 }
 
 // emitPatchPack writes kit/patches.haop (copying a pre-built --pack or compiling via recipe.BuildPack)

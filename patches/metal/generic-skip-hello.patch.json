@@ -18,10 +18,10 @@
   "install": [
     {
       "to": "Library/LaunchDaemons/local.hao.skip-hello.plist",
-      "from": "file:patches/generic-skip-hello/src/local.hao.skip-hello.plist",
+      "from": "file:patches/metal/files/generic-skip-hello/local.hao.skip-hello.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/generic-skip-hello/src/local.hao.skip-hello.plist",
+        "source": "patches/metal/files/generic-skip-hello/local.hao.skip-hello.plist",
         "note": "launchd daemon (root 644, Data volume): touches /private/tmp/.skipHello at every boot, so Language Chooser shows its language list without the Metal hello"
       },
       "mode": "0644",

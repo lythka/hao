@@ -26,10 +26,10 @@
     },
     {
       "to": "usr/local/libexec/dev-session",
-      "from": "file:patches/dev-session/src/dev-session.zsh",
+      "from": "file:patches/system/files/dev-session/dev-session.zsh",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-session/src/dev-session.zsh",
+        "source": "patches/system/files/dev-session/dev-session.zsh",
         "note": "Data volume; src/dev-session.zsh, root:wheel 0755: makes the test account (random password, root-only), automatic login, Setup panes seen, screen lock off, GUI helper TCC grants"
       },
       "mode": "0755",
@@ -37,10 +37,10 @@
     },
     {
       "to": "Library/LaunchDaemons/dev.hao.session.plist",
-      "from": "file:patches/dev-session/src/dev.hao.session.plist",
+      "from": "file:patches/system/files/dev-session/dev.hao.session.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-session/src/dev.hao.session.plist",
+        "source": "patches/system/files/dev-session/dev.hao.session.plist",
         "note": "Data volume; runs dev-session at every boot (idempotent); root:wheel 0644"
       },
       "mode": "0644",
@@ -59,10 +59,10 @@
     },
     {
       "to": "private/var/db/.AppleSetupDone",
-      "from": "file:patches/dev-session/src/AppleSetupDone",
+      "from": "file:patches/system/files/dev-session/AppleSetupDone",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-session/src/AppleSetupDone",
+        "source": "patches/system/files/dev-session/AppleSetupDone",
         "note": "Data volume; empty marker, root:wheel 0644: the dev image skips Setup Assistant (the script makes the account)"
       },
       "mode": "0644",

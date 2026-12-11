@@ -445,10 +445,10 @@
     },
     {
       "to": "usr/local/ssdtools/startup-internal",
-      "from": "file:patches/rec-reinstall/src/startup-internal",
+      "from": "file:patches/recovery/files/rec-reinstall/startup-internal",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-reinstall/src/startup-internal",
+        "source": "patches/recovery/files/rec-reinstall/startup-internal",
         "note": "new file, copied from src/startup-internal"
       },
       "mode": "0755",
@@ -555,7 +555,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "تثبيت macOS Golden Gate"
+            "value": "\u062a\u062b\u0628\u064a\u062a macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in ar names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -566,7 +566,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "تثبيت macOS Golden Gate"
+            "value": "\u062a\u062b\u0628\u064a\u062a macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in ar names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -577,7 +577,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "تثبيت macOS Golden Gate،‏\n‏Copyright © 2007–2026 Apple Inc.‎\nجميع الحقوق محفوظة."
+            "value": "\u062a\u062b\u0628\u064a\u062a macOS\u00a0Golden Gate\u060c\u200f\n\u200fCopyright \u00a9 2007\u20132026 Apple Inc.\u200e\n\u062c\u0645\u064a\u0639 \u0627\u0644\u062d\u0642\u0648\u0642 \u0645\u062d\u0641\u0648\u0638\u0629."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in ar names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -598,7 +598,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Instal·lació del macOS Golden Gate"
+            "value": "Instal\u00b7laci\u00f3 del macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in ca names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -609,7 +609,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Instal·lació del macOS Golden Gate"
+            "value": "Instal\u00b7laci\u00f3 del macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in ca names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -620,7 +620,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instal·lació del macOS Golden Gate, Copyright © 2007‑2026 Apple Inc. Tots els drets reservats."
+            "value": "Instal\u00b7laci\u00f3 del macOS\u00a0Golden Gate, Copyright \u00a9 2007\u20112026 Apple Inc. Tots els drets reservats."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in ca names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -663,7 +663,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instalace macOS Golden Gate, copyright © 2007–2026 Apple Inc. Všechna práva vyhrazena."
+            "value": "Instalace macOS Golden Gate, copyright \u00a9 2007\u20132026 Apple\u00a0Inc. V\u0161echna pr\u00e1va vyhrazena."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in cs names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -706,7 +706,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Installer macOS Golden Gate. Copyright © 2007-2026 Apple Inc. Alle rettigheder forbeholdes."
+            "value": "Installer macOS Golden Gate. Copyright \u00a9 2007-2026 Apple Inc. Alle rettigheder forbeholdes."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in da names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -727,7 +727,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "macOS Golden Gate installieren"
+            "value": "macOS\u00a0Golden Gate installieren"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in de names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -738,7 +738,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "macOS Golden Gate installieren"
+            "value": "macOS\u00a0Golden Gate installieren"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in de names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -749,7 +749,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "macOS Golden Gate installieren, Copyright © 2007–2026 Apple Inc. Alle Rechte vorbehalten."
+            "value": "macOS\u00a0Golden Gate installieren, Copyright \u00a9 2007\u20132026 Apple Inc. Alle Rechte vorbehalten."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in de names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -770,7 +770,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Εγκατάσταση macOS Golden Gate"
+            "value": "\u0395\u03b3\u03ba\u03b1\u03c4\u03ac\u03c3\u03c4\u03b1\u03c3\u03b7 macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in el names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -781,7 +781,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Εγκατάσταση macOS Golden Gate"
+            "value": "\u0395\u03b3\u03ba\u03b1\u03c4\u03ac\u03c3\u03c4\u03b1\u03c3\u03b7 macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in el names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -792,7 +792,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Εγκατάσταση macOS Golden Gate, Πνευματικά δικαιώματα © 2007-2026 Apple Inc. Με επιφύλαξη κάθε δικαιώματος."
+            "value": "\u0395\u03b3\u03ba\u03b1\u03c4\u03ac\u03c3\u03c4\u03b1\u03c3\u03b7 macOS Golden Gate, \u03a0\u03bd\u03b5\u03c5\u03bc\u03b1\u03c4\u03b9\u03ba\u03ac \u03b4\u03b9\u03ba\u03b1\u03b9\u03ce\u03bc\u03b1\u03c4\u03b1 \u00a9 2007-2026 Apple Inc. \u039c\u03b5 \u03b5\u03c0\u03b9\u03c6\u03cd\u03bb\u03b1\u03be\u03b7 \u03ba\u03ac\u03b8\u03b5 \u03b4\u03b9\u03ba\u03b1\u03b9\u03ce\u03bc\u03b1\u03c4\u03bf\u03c2."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in el names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -835,7 +835,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Install macOS Golden Gate, Copyright © 2007–2026 Apple Inc. All rights reserved."
+            "value": "Install macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. All rights reserved."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in en names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -878,7 +878,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Install macOS Golden Gate, Copyright © 2007–2026 Apple Inc. All rights reserved."
+            "value": "Install macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. All rights reserved."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in en_AU names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -921,7 +921,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Install macOS Golden Gate, Copyright © 2007–2026 Apple Inc. All rights reserved."
+            "value": "Install macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. All rights reserved."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in en_GB names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -942,7 +942,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Instalar macOS Golden Gate"
+            "value": "Instalar macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in es names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -953,7 +953,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Instalar macOS Golden Gate"
+            "value": "Instalar macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in es names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -964,7 +964,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instalar macOS Golden Gate. Copyright © 2007–2026 Apple Inc. Todos los derechos reservados."
+            "value": "Instalar macOS\u00a0Golden Gate. Copyright \u00a9 2007\u20132026 Apple Inc. Todos los derechos reservados."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in es names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1007,7 +1007,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instalar macOS Golden Gate, Copyright © 2007–2026 Apple Inc.\nTodos los derechos reservados."
+            "value": "Instalar macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple\u00a0Inc.\nTodos los derechos reservados."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in es_419 names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1050,7 +1050,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Asenna macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Kaikki oikeudet pidätetään."
+            "value": "Asenna macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. Kaikki oikeudet pid\u00e4tet\u00e4\u00e4n."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in fi names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1071,7 +1071,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Installer macOS Golden Gate"
+            "value": "Installer macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in fr names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1082,7 +1082,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Installer macOS Golden Gate"
+            "value": "Installer macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in fr names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1093,7 +1093,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Installer macOS Golden Gate, copyright © 2007–2026 Apple Inc. Tous droits réservés."
+            "value": "Installer macOS\u00a0Golden Gate, copyright\u00a0\u00a9 2007\u20132026 Apple\u00a0Inc. Tous droits r\u00e9serv\u00e9s."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in fr names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1114,7 +1114,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Installer macOS Golden Gate"
+            "value": "Installer macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in fr_CA names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1125,7 +1125,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Installer macOS Golden Gate"
+            "value": "Installer macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in fr_CA names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1136,7 +1136,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Installer macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Tous droits réservés."
+            "value": "Installer macOS\u00a0Golden Gate, Copyright \u00a9\u00a02007\u20132026 Apple\u00a0Inc. Tous droits r\u00e9serv\u00e9s."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in fr_CA names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1157,7 +1157,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "התקנת macOS Golden Gate"
+            "value": "\u05d4\u05ea\u05e7\u05e0\u05ea macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in he names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1168,7 +1168,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "התקנת macOS Golden Gate"
+            "value": "\u05d4\u05ea\u05e7\u05e0\u05ea macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in he names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1179,7 +1179,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "התקנת macOS Golden Gate, ‏© ‏2007–‏2026 ‏⁨Apple Inc.⁩. כל הזכויות שמורות."
+            "value": "\u05d4\u05ea\u05e7\u05e0\u05ea macOS\u00a0Golden Gate, \u200f\u00a9 \u200f2007\u2013\u200f2026 \u200f\u2068Apple Inc.\u2069. \u05db\u05dc \u05d4\u05d6\u05db\u05d5\u05d9\u05d5\u05ea \u05e9\u05de\u05d5\u05e8\u05d5\u05ea."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in he names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1200,7 +1200,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "macOS Golden Gate इंस्टॉल करें"
+            "value": "macOS Golden Gate \u0907\u0902\u0938\u094d\u091f\u0949\u0932 \u0915\u0930\u0947\u0902"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in hi names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1211,7 +1211,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "macOS Golden Gate इंस्टॉल करें"
+            "value": "macOS Golden Gate \u0907\u0902\u0938\u094d\u091f\u0949\u0932 \u0915\u0930\u0947\u0902"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in hi names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1222,7 +1222,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "macOS Golden Gate इंस्टॉल करें, कॉपीराइट © 2007–2026 Apple Inc. सर्वाधिकार सुरक्षित।"
+            "value": "macOS Golden Gate \u0907\u0902\u0938\u094d\u091f\u0949\u0932 \u0915\u0930\u0947\u0902, \u0915\u0949\u092a\u0940\u0930\u093e\u0907\u091f \u00a9 2007\u20132026 Apple Inc. \u0938\u0930\u094d\u0935\u093e\u0927\u093f\u0915\u093e\u0930 \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924\u0964"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in hi names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1265,7 +1265,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instaliranje sustava macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Sva prava pridržana."
+            "value": "Instaliranje sustava macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. Sva prava pridr\u017eana."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in hr names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1286,7 +1286,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "A macOS Golden Gate telepítése"
+            "value": "A macOS Golden Gate telep\u00edt\u00e9se"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in hu names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1297,7 +1297,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "A macOS Golden Gate telepítése"
+            "value": "A macOS Golden Gate telep\u00edt\u00e9se"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in hu names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1308,7 +1308,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "A macOS Golden Gate telepítése, Copyright © 2007–2026 Apple Inc. Minden jog fenntartva."
+            "value": "A macOS Golden Gate telep\u00edt\u00e9se, Copyright \u00a9 2007\u20132026 Apple Inc. Minden jog fenntartva."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in hu names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1351,7 +1351,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instal macOS Golden Gate, Hak Cipta © 2007–2026 Apple Inc. Semua hak cipta dilindungi undang-undang."
+            "value": "Instal macOS Golden Gate, Hak Cipta \u00a9 2007\u20132026 Apple Inc. Semua hak cipta dilindungi undang-undang."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in id names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1394,7 +1394,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Installer di macOS Golden Gate, Copyright © 2007-2026 Apple Inc. Tutti i diritti riservati."
+            "value": "Installer di macOS Golden Gate, Copyright \u00a9 2007-2026 Apple Inc. Tutti i diritti riservati."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in it names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1415,7 +1415,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "macOS Golden Gateインストール"
+            "value": "macOS Golden Gate\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in ja names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1426,7 +1426,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "macOS Golden Gateインストール"
+            "value": "macOS Golden Gate\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in ja names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1437,7 +1437,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "macOS Golden Gateインストール、Copyright © 2007–2026 Apple Inc. All rights reserved."
+            "value": "macOS Golden Gate\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u3001Copyright \u00a9 2007\u20132026 Apple Inc. All rights reserved."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in ja names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1458,7 +1458,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "macOS Golden Gate 설치"
+            "value": "macOS\u00a0Golden Gate \uc124\uce58"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in ko names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1469,7 +1469,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "macOS Golden Gate 설치"
+            "value": "macOS\u00a0Golden Gate \uc124\uce58"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in ko names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1480,7 +1480,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "macOS Golden Gate 설치, Copyright © 2007-2026 Apple Inc. 모든 권리 보유."
+            "value": "macOS\u00a0Golden Gate \uc124\uce58, Copyright \u00a9 2007-2026 Apple\u00a0Inc. \ubaa8\ub4e0 \uad8c\ub9ac \ubcf4\uc720."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in ko names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1523,7 +1523,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Pasang macOS Golden Gate, Hak Cipta © 2007–2026 Apple Inc. Hak cipta terpelihara."
+            "value": "Pasang macOS Golden Gate, Hak Cipta \u00a9 2007\u20132026 Apple Inc. Hak cipta terpelihara."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in ms names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1566,7 +1566,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "macOS Golden Gate-installatie, Copyright © 2007-2026 Apple Inc. Alle rechten voorbehouden."
+            "value": "macOS Golden Gate-installatie, Copyright \u00a9 2007-2026 Apple Inc. Alle rechten voorbehouden."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in nl names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1609,7 +1609,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Installer macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Alle rettigheter forbeholdes."
+            "value": "Installer macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. Alle rettigheter forbeholdes."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in no names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1652,7 +1652,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instalacja macOS Golden Gate, Copyright © 2007-2026 Apple Inc. Wszystkie prawa zastrzeżone."
+            "value": "Instalacja macOS\u00a0Golden Gate, Copyright \u00a9 2007-2026 Apple Inc. Wszystkie prawa zastrze\u017cone."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in pl names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1673,7 +1673,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Instalação do macOS Golden Gate"
+            "value": "Instala\u00e7\u00e3o do macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in pt names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1684,7 +1684,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Instalação do macOS Golden Gate"
+            "value": "Instala\u00e7\u00e3o do macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in pt names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1695,7 +1695,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instalação do macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Todos os direitos reservados."
+            "value": "Instala\u00e7\u00e3o do macOS\u00a0Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. Todos os direitos reservados."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in pt names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1716,7 +1716,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Instalar o macOS Golden Gate"
+            "value": "Instalar o macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in pt_PT names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1727,7 +1727,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Instalar o macOS Golden Gate"
+            "value": "Instalar o macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in pt_PT names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1738,7 +1738,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instalar o macOS Golden Gate, Copyright © 2007-2026 Apple Inc. Todos os direitos reservados."
+            "value": "Instalar o macOS\u00a0Golden Gate, Copyright \u00a9 2007-2026 Apple Inc. Todos os direitos reservados."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in pt_PT names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1781,7 +1781,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Instalare macOS Golden Gate, copyright © 2007–2026 Apple Inc. Toate drepturile rezervate."
+            "value": "Instalare macOS Golden Gate, copyright \u00a9 2007\u20132026 Apple Inc. Toate drepturile rezervate."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in ro names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1802,7 +1802,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Установка macOS Golden Gate"
+            "value": "\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430 macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in ru names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1813,7 +1813,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Установка macOS Golden Gate"
+            "value": "\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430 macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in ru names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1824,7 +1824,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Установка macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Все права защищены."
+            "value": "\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430 macOS\u00a0Golden Gate, Copyright \u00a9\u00a02007\u20132026 Apple\u00a0Inc. \u0412\u0441\u0435 \u043f\u0440\u0430\u0432\u0430 \u0437\u0430\u0449\u0438\u0449\u0435\u043d\u044b."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in ru names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1845,7 +1845,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Inštalátor macOS Golden Gate"
+            "value": "In\u0161tal\u00e1tor macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in sk names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1856,7 +1856,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Inštalátor macOS Golden Gate"
+            "value": "In\u0161tal\u00e1tor macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in sk names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1867,7 +1867,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Inštalátor macOS Golden Gate, Copyright © 2007 – 2026 Apple Inc. Všetky práva vyhradené."
+            "value": "In\u0161tal\u00e1tor macOS\u00a0Golden Gate, Copyright \u00a9 2007\u00a0\u2013\u00a02026 Apple Inc. V\u0161etky pr\u00e1va vyhraden\u00e9."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in sk names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1910,7 +1910,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Namestitev sistema macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Vse pravice pridržane."
+            "value": "Namestitev sistema macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. Vse pravice pridr\u017eane."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in sl names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1953,7 +1953,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Installera macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Alla rättigheter förbehålls."
+            "value": "Installera macOS\u00a0Golden Gate, Copyright \u00a9 2007\u20132026 Apple\u00a0Inc. Alla r\u00e4ttigheter f\u00f6rbeh\u00e5lls."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in sv names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -1974,7 +1974,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "ติดตั้ง macOS Golden Gate"
+            "value": "\u0e15\u0e34\u0e14\u0e15\u0e31\u0e49\u0e07 macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in th names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1985,7 +1985,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "ติดตั้ง macOS Golden Gate"
+            "value": "\u0e15\u0e34\u0e14\u0e15\u0e31\u0e49\u0e07 macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in th names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -1996,7 +1996,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "ติดตั้ง macOS Golden Gate, Copyright © 2007–2026 Apple Inc. สงวนสิทธิ์ทุกประการ"
+            "value": "\u0e15\u0e34\u0e14\u0e15\u0e31\u0e49\u0e07 macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. \u0e2a\u0e07\u0e27\u0e19\u0e2a\u0e34\u0e17\u0e18\u0e34\u0e4c\u0e17\u0e38\u0e01\u0e1b\u0e23\u0e30\u0e01\u0e32\u0e23"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in th names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -2017,7 +2017,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "macOS Golden Gate Yükle"
+            "value": "macOS Golden Gate Y\u00fckle"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in tr names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2028,7 +2028,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "macOS Golden Gate Yükle"
+            "value": "macOS Golden Gate Y\u00fckle"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in tr names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2039,7 +2039,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "macOS Golden Gate Yükle, Copyright © 2007–2026 Apple Inc. Tüm hakları saklıdır."
+            "value": "macOS Golden Gate Y\u00fckle, Copyright \u00a9 2007\u20132026 Apple Inc. T\u00fcm haklar\u0131 sakl\u0131d\u0131r."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in tr names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -2060,7 +2060,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Інсталювання macOS Golden Gate"
+            "value": "\u0406\u043d\u0441\u0442\u0430\u043b\u044e\u0432\u0430\u043d\u043d\u044f macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in uk names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2071,7 +2071,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Інсталювання macOS Golden Gate"
+            "value": "\u0406\u043d\u0441\u0442\u0430\u043b\u044e\u0432\u0430\u043d\u043d\u044f macOS\u00a0Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in uk names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2082,7 +2082,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Інсталювання macOS Golden Gate, © 2007–2026 Apple Inc. Усі права захищено."
+            "value": "\u0406\u043d\u0441\u0442\u0430\u043b\u044e\u0432\u0430\u043d\u043d\u044f macOS\u00a0Golden Gate, \u00a9 2007\u20132026 Apple\u00a0Inc. \u0423\u0441\u0456 \u043f\u0440\u0430\u0432\u0430 \u0437\u0430\u0445\u0438\u0449\u0435\u043d\u043e."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in uk names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -2103,7 +2103,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "Cài đặt macOS Golden Gate"
+            "value": "C\u00e0i \u0111\u1eb7t macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in vi names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2114,7 +2114,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "Cài đặt macOS Golden Gate"
+            "value": "C\u00e0i \u0111\u1eb7t macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in vi names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2125,7 +2125,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "Cài đặt macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Mọi quyền được bảo lưu."
+            "value": "C\u00e0i \u0111\u1eb7t macOS Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. M\u1ecdi quy\u1ec1n \u0111\u01b0\u1ee3c b\u1ea3o l\u01b0u."
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in vi names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -2146,7 +2146,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "安装macOS Golden Gate"
+            "value": "\u5b89\u88c5macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in zh_CN names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2157,7 +2157,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "安装macOS Golden Gate"
+            "value": "\u5b89\u88c5macOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in zh_CN names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2168,7 +2168,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "安装macOS Golden Gate, Copyright © 2007–2026 Apple Inc. 保留一切权利。"
+            "value": "\u5b89\u88c5macOS\u00a0Golden Gate, Copyright \u00a9 2007\u20132026 Apple Inc. \u4fdd\u7559\u4e00\u5207\u6743\u5229\u3002"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in zh_CN names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -2189,7 +2189,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "安裝macOS Golden Gate"
+            "value": "\u5b89\u88ddmacOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in zh_HK names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2200,7 +2200,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "安裝macOS Golden Gate"
+            "value": "\u5b89\u88ddmacOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in zh_HK names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2211,7 +2211,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "安裝macOS Golden Gate，Copyright © 2007–2026 Apple Inc. 保留一切權利。"
+            "value": "\u5b89\u88ddmacOS Golden Gate\uff0cCopyright \u00a9 2007\u20132026 Apple Inc. \u4fdd\u7559\u4e00\u5207\u6b0a\u5229\u3002"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in zh_HK names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }
@@ -2232,7 +2232,7 @@
             "key": [
               "CFBundleName"
             ],
-            "value": "安裝macOS Golden Gate"
+            "value": "\u5b89\u88ddmacOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in zh_TW names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2243,7 +2243,7 @@
             "key": [
               "CFBundleDisplayName"
             ],
-            "value": "安裝macOS Golden Gate"
+            "value": "\u5b89\u88ddmacOS Golden Gate"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in zh_TW names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
         },
@@ -2254,7 +2254,7 @@
             "key": [
               "NSHumanReadableCopyright"
             ],
-            "value": "安裝macOS Golden Gate，Copyright © 2007–2026 Apple Inc. 保留一切權利。"
+            "value": "\u5b89\u88ddmacOS Golden Gate\uff0cCopyright \u00a9 2007\u20132026 Apple Inc. \u4fdd\u7559\u4e00\u5207\u6b0a\u5229\u3002"
           },
           "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in zh_TW names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
         }

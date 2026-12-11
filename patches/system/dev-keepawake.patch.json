@@ -16,10 +16,10 @@
   "install": [
     {
       "to": "Library/LaunchDaemons/dev.hao.keepawake.plist",
-      "from": "file:patches/dev-keepawake/src/dev.hao.keepawake.plist",
+      "from": "file:patches/system/files/dev-keepawake/dev.hao.keepawake.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-keepawake/src/dev.hao.keepawake.plist",
+        "source": "patches/system/files/dev-keepawake/dev.hao.keepawake.plist",
         "note": "Data volume; launchd keeps caffeinate -dimsu running from boot on; root:wheel 0644"
       },
       "mode": "0644",
@@ -27,10 +27,10 @@
     },
     {
       "to": "Library/LaunchDaemons/dev.hao.power.plist",
-      "from": "file:patches/dev-keepawake/src/dev.hao.power.plist",
+      "from": "file:patches/system/files/dev-keepawake/dev.hao.power.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/dev-keepawake/src/dev.hao.power.plist",
+        "source": "patches/system/files/dev-keepawake/dev.hao.power.plist",
         "note": "Data volume; at every boot, pmset sleep/displaysleep/disksleep/standby/autopoweroff/powernap 0, womp 1 and disablesleep 1, and the login window's screensaver idle time 0; root:wheel 0644"
       },
       "mode": "0644",

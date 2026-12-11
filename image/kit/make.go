@@ -57,6 +57,10 @@ type target struct {
 	Model    string
 	Composed bool
 	EFI      map[string]any `json:"efi_build"`
+	Facts    struct {
+		GPU      []string `json:"gpu"`
+		Firmware string   `json:"firmware"`
+	} `json:"facts"`
 }
 type rowFlight struct {
 	done chan struct{}

@@ -91,10 +91,10 @@
     },
     {
       "to": "System/Library/LaunchDaemons/local.btpower.plist",
-      "from": "file:patches/rec-bluetooth-input/src/local.btpower.plist",
+      "from": "file:patches/recovery/files/rec-bluetooth-input/local.btpower.plist",
       "origin": {
         "kind": "hao",
-        "source": "patches/rec-bluetooth-input/src/local.btpower.plist",
+        "source": "patches/recovery/files/rec-bluetooth-input/local.btpower.plist",
         "note": "src/local.btpower.plist: starts btpower once at boot"
       },
       "mode": "0644",
