@@ -21,10 +21,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/patch"
-	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/disk/vol"
 )
 
 // Config is one application of the overlay.
@@ -472,7 +471,7 @@ func (in *installer) entry(op, src, parent string) error {
 // own gives NAME (not followed when it is a link) mode 0755 and the owner.
 func (in *installer) own(name string, link bool) error {
 	if link {
-		n, err := vol.At(in.sys, name)
+		n, err := nodeAt(in.sys, name)
 		if err != nil {
 			return err
 		}
@@ -518,7 +517,7 @@ func (in *installer) write(r *os.File, dst string, finish func(*os.File) error) 
 
 // copyXattrs gives W the extended attributes R has, as cp and ditto copy them.
 func copyXattrs(r, w *os.File) error {
-	xs, err := vol.FdXattrs(int(r.Fd()))
+	xs, err := fdXattrs(int(r.Fd()))
 	if err != nil {
 		return err
 	}
@@ -600,7 +599,7 @@ func (in *installer) sync(src, dst string, top bool) error {
 	if err := context.Cause(in.ctx); err != nil {
 		return err
 	}
-	sn, err := vol.At(in.art, src)
+	sn, err := nodeAt(in.art, src)
 	if err != nil {
 		return fmt.Errorf("rsync: %s: %w", src, err)
 	}
@@ -609,7 +608,7 @@ func (in *installer) sync(src, dst string, top bool) error {
 	if err != nil {
 		return fmt.Errorf("rsync: %s: %w", src, err)
 	}
-	dn, err := vol.At(in.sys, dst)
+	dn, err := nodeAt(in.sys, dst)
 	if err != nil {
 		return err
 	}
@@ -706,7 +705,7 @@ func (in *installer) repair(data *os.Root) (string, error) {
 	if err := data.MkdirAll(path.Dir(repairPath), 0o755); err != nil {
 		return "", err
 	}
-	sn, err := vol.At(in.art, "payload/RSRRepair")
+	sn, err := nodeAt(in.art, "payload/RSRRepair")
 	if err != nil {
 		return "", err
 	}
@@ -734,7 +733,7 @@ func (in *installer) repair(data *os.Root) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	n, err := vol.At(data, repairPath)
+	n, err := nodeAt(data, repairPath)
 	if err != nil {
 		return "", err
 	}
@@ -742,7 +741,7 @@ func (in *installer) repair(data *os.Root) (string, error) {
 	if err := n.SetTimes(st, path.Join(data.Name(), repairPath)); err != nil {
 		return "", err
 	}
-	if flags := st.Flags &^ vol.UFCompressed; flags != 0 {
+	if flags := st.Flags &^ flagUFCompressed; flags != 0 {
 		if err := n.Chflags(flags); err != nil {
 			return "", err
 		}

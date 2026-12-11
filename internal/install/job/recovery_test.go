@@ -12,7 +12,7 @@ import (
 
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/disk/usb"
 	"github.com/lythka/hao/internal/plan/fetch"
 	"github.com/lythka/hao/internal/plan/jobs"
 	"github.com/lythka/hao/internal/plan/sys"

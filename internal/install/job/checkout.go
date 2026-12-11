@@ -16,7 +16,7 @@ import (
 	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/engine/recipe"
 	"github.com/lythka/hao/internal/disk/priv"
-	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/disk/usb"
 )
 
 // CheckoutOrder is an image built from a hao checkout's own files, with no release: a developer's build on this Mac (hao-app

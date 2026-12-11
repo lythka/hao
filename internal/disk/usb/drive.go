@@ -34,9 +34,8 @@ import (
 	"golang.org/x/sys/unix"
 	"howett.net/plist"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
 )
 
 const (
@@ -53,7 +52,7 @@ var again = []string{"Make the installer again. The downloads are kept."}
 // Drive is the installer drive while it is written. Everything goes through folders opened once, so a volume that takes
 // the drive's mount point later is never written to.
 type Drive struct {
-	host   engine.Host
+	host   diskio.Host
 	disk   string
 	vols   [3]*volume
 	record map[string]any // stick.json, filled part by part
@@ -62,11 +61,11 @@ type Drive struct {
 }
 
 // Open checks that VOLS are DISK's volumes and opens them. Close it before the drive is ejected.
-func Open(ctx context.Context, h engine.Host, disk string, vols jobs.Volumes) (*Drive, error) {
+func Open(ctx context.Context, h diskio.Host, disk string, vols diskio.Volumes) (*Drive, error) {
 	d := &Drive{host: h, disk: disk, record: map[string]any{}}
 	for i, v := range []struct {
 		name string
-		at   jobs.Volume
+		at   diskio.Volume
 		fat  bool
 	}{{"EFI", vols.EFI, true}, {"HAOBOOT", vols.Boot, true}, {"HAO", vols.Kit, false}} {
 		root, err := os.OpenRoot(v.at.Mount)
@@ -168,7 +167,7 @@ func (d *Drive) stop(ctx context.Context, what string, err error) error {
 
 // volume is one mounted volume, written only through root.
 type volume struct {
-	jobs.Volume
+	diskio.Volume
 	name string
 	fat  bool // no owners, modes or links, and times nobody reads
 	root *os.Root

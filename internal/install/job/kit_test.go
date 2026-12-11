@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/plan/fetch"
@@ -157,7 +158,7 @@ func TestMakePlansLooseAssetsBeforeTheDrive(t *testing.T) {
 	}
 	mock := &stopBeforeDisk{}
 	o := Order{Hao: Hao{Top: dir, Fetch: fetch.Options{Cache: cache, Strict: true}}, Release: &release, set: set,
-		admin: func(*jobs.Run, string) (jobs.Privileged, error) { return mock, nil }}
+		admin: func(diskio.Session, string) (jobs.Privileged, error) { return mock, nil }}
 	task := jobs.Begin(t.Context(), o.Plan(), o.Make(jobs.Target{}))
 	for range task.Events() {
 	}

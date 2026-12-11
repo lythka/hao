@@ -18,8 +18,8 @@ import (
 
 	"howett.net/plist"
 
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
 )
 
 const (
@@ -475,7 +475,7 @@ func openCoreFiles(ctx context.Context, b Boot) (e *esp, c map[string]any, sum s
 			return nil, nil, "", err
 		}
 	}
-	data, err := patch.WritePlist(c, false)
+	data, err := coreplist.WritePlist(c, false)
 	if err != nil {
 		return nil, nil, "", err
 	}

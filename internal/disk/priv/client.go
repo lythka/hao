@@ -13,9 +13,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // patience is how long a helper that was told to stop may take to put everything back: a partition map written to its end,
@@ -24,7 +23,7 @@ const patience = 40 * time.Second
 
 // client is the app's side: work.Privileged.
 type client struct {
-	run   *jobs.Run
+	run   diskio.Session
 	proc  *process
 	wire  *wire
 	tools runner
@@ -43,7 +42,7 @@ type answer struct {
 	data []byte
 }
 
-func newClient(run *jobs.Run, s *process, c *wire) *client {
+func newClient(run diskio.Session, s *process, c *wire) *client {
 	log := func(t string) { run.Log(work.Info, plain(t)) }
 	p := &client{run: run, proc: s, wire: c, tools: system(log), answers: make(chan answer)}
 	s.mu.Lock()
@@ -181,9 +180,9 @@ func (f *failure) stop(cause error) *work.Stop {
 }
 
 // Erase implements work.Privileged.
-func (p *client) Erase(ctx context.Context, t jobs.Target, bootMB int) (jobs.Volumes, error) {
-	var none jobs.Volumes
-	if t.Policy != engine.External {
+func (p *client) Erase(ctx context.Context, t diskio.Target, bootMB int) (diskio.Volumes, error) {
+	var none diskio.Volumes
+	if t.Policy != diskio.External {
 		return none, notErased("hao erases only an external drive here", nil)
 	}
 	q := &eraseRequest{Disk: t.Disk, Expect: t.Expect, Minimum: t.Minimum, Sources: []string{}, BootMB: bootMB}
@@ -194,7 +193,7 @@ func (p *client) Erase(ctx context.Context, t jobs.Target, bootMB int) (jobs.Vol
 		}
 		q.Sources = append(q.Sources, abs)
 	}
-	var vols jobs.Volumes
+	var vols diskio.Volumes
 	if t.Image != "" {
 		p.one.Lock()
 		defer p.one.Unlock()
@@ -220,7 +219,7 @@ func (p *client) Erase(ctx context.Context, t jobs.Target, bootMB int) (jobs.Vol
 		}
 		vols = *r.Volumes
 	}
-	for _, v := range []jobs.Volume{vols.EFI, vols.Boot, vols.Kit} {
+	for _, v := range []diskio.Volume{vols.EFI, vols.Boot, vols.Kit} {
 		if err := unix.Access(v.Mount, unix.W_OK); err != nil {
 			return none, &work.Stop{What: "the erased USB drive cannot be written to", Why: v.Device + " does not belong to this account",
 				Left: "the drive is erased and holds no installer", Do: []string{"Make the installer again. The downloads are kept."}, Err: err}
@@ -244,7 +243,7 @@ func unsure(ctx context.Context, err error, what, left string) error {
 }
 
 // Eject implements work.Privileged.
-func (p *client) Eject(ctx context.Context, t jobs.Target) error {
+func (p *client) Eject(ctx context.Context, t diskio.Target) error {
 	if t.Image != "" {
 		p.one.Lock()
 		defer p.one.Unlock()
@@ -262,7 +261,7 @@ func (p *client) Eject(ctx context.Context, t jobs.Target) error {
 
 // Recovery implements work.Privileged. The files are read here, with this user's rights, and their bytes sent: the helper
 // opens no path of the user. The result comes back the same way, into a file this process makes.
-func (p *client) Recovery(ctx context.Context, req jobs.RecoveryRequest, rep *work.Report) (err error) {
+func (p *client) Recovery(ctx context.Context, req diskio.RecoveryRequest, rep *work.Report) (err error) {
 	const left = "the Recovery is not on the drive"
 	fail := func(why string, err error) error {
 		return &work.Stop{What: "the installer's Recovery could not be prepared", Why: why, Left: left, Err: err,
@@ -330,7 +329,7 @@ type localFile struct {
 }
 
 // collect lists what the Recovery is made of. Overlays hold files and folders; a link in one is a fault, or somebody's trap.
-func (p *client) collect(req jobs.RecoveryRequest) ([]localFile, error) {
+func (p *client) collect(req diskio.RecoveryRequest) ([]localFile, error) {
 	var list []localFile
 	add := func(name, file string) error {
 		info, err := os.Stat(file)
@@ -407,7 +406,7 @@ func (p *client) feed(ctx context.Context, id int, list []localFile) error {
 }
 
 // Assemble implements work.Assembler: asks the root helper to assemble a staged kit into an image file LOCAL/target.img.
-func (p *client) Assemble(ctx context.Context, req jobs.AssembleRequest, rep *work.Report) error {
+func (p *client) Assemble(ctx context.Context, req diskio.AssembleRequest, rep *work.Report) error {
 	kitAbs, err1 := filepath.Abs(req.KitDir)
 	localAbs, err2 := filepath.Abs(req.LocalDir)
 	vgAbs, err3 := filepath.Abs(req.VolGroup)

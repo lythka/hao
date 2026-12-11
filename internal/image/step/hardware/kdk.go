@@ -17,7 +17,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/disk/vol"
 )
 
 const (
@@ -216,7 +215,7 @@ func (c *kdkCopy) file(rel string) error {
 
 // stat gives REL the source's times, mode and flags, in shutil.copystat's order; a link is not followed.
 func (c *kdkCopy) stat(rel string) error {
-	sn, err := vol.At(c.from, rel)
+	sn, err := nodeAt(c.from, rel)
 	if err != nil {
 		return err
 	}
@@ -225,7 +224,7 @@ func (c *kdkCopy) stat(rel string) error {
 	if err != nil {
 		return err
 	}
-	n, err := vol.At(c.to, rel)
+	n, err := nodeAt(c.to, rel)
 	if err != nil {
 		return err
 	}

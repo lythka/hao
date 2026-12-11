@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lythka/hao/internal/core/diskio"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/disk/probe"
 )
 
 const home, kit = "/person", "/person/hao"
@@ -24,11 +25,11 @@ type mac struct {
 	t       *testing.T
 	ran     []string
 	before  func(command string) // a chance to pull the drive out
-	changes map[string]engine.Dict
+	changes map[string]coreplist.Dict
 	on      map[string]string // folder -> device, for df
 	fails   map[string]error
 	erased  bool
-	parts   []engine.Dict // after the erase
+	parts   []coreplist.Dict // after the erase
 	mounts  map[string]string
 	gone    bool // the disk that was opened does not answer any more
 	open    bool
@@ -36,11 +37,11 @@ type mac struct {
 }
 
 func newMac(t *testing.T) *mac {
-	part := func(n int, content, name string) engine.Dict {
-		return engine.Dict{"DeviceIdentifier": fmt.Sprintf("disk4s%d", n), "Content": content, "VolumeName": name, "DiskUUID": fmt.Sprintf("NEW-%d", n)}
+	part := func(n int, content, name string) coreplist.Dict {
+		return coreplist.Dict{"DeviceIdentifier": fmt.Sprintf("disk4s%d", n), "Content": content, "VolumeName": name, "DiskUUID": fmt.Sprintf("NEW-%d", n)}
 	}
-	return &mac{t: t, changes: map[string]engine.Dict{}, fails: map[string]error{}, on: map[string]string{home: "/dev/disk1s1", kit: "/dev/disk1s1"},
-		parts:  []engine.Dict{part(1, "EFI", "EFI"), part(2, "Microsoft Basic Data", "HAOBOOT"), part(3, "Apple_HFS", "HAO")},
+	return &mac{t: t, changes: map[string]coreplist.Dict{}, fails: map[string]error{}, on: map[string]string{home: "/dev/disk1s1", kit: "/dev/disk1s1"},
+		parts:  []coreplist.Dict{part(1, "EFI", "EFI"), part(2, "Microsoft Basic Data", "HAOBOOT"), part(3, "Apple_HFS", "HAO")},
 		mounts: map[string]string{"disk4s2": "/Volumes/HAOBOOT", "disk4s3": "/Volumes/HAO"}}
 }
 
@@ -54,10 +55,10 @@ func (m *mac) run(ctx context.Context, c call) ([]byte, error) {
 	}
 	m.ran = append(m.ran, j)
 	if err := m.fails[j]; err != nil {
-		return nil, &engine.CommandError{Argv: c.argv, Stderr: "hdiutil: x is deprecated.\n" + err.Error(), Err: errors.New("exit status 1")}
+		return nil, &diskio.CommandError{Argv: c.argv, Stderr: "hdiutil: x is deprecated.\n" + err.Error(), Err: errors.New("exit status 1")}
 	}
-	plist := func(d map[string]any) ([]byte, error) { return engine.EncodePlist(d), nil }
-	slice := func(dev string) engine.Dict {
+	plist := func(d map[string]any) ([]byte, error) { return coreplist.Encode(d), nil }
+	slice := func(dev string) coreplist.Dict {
 		for _, p := range m.parts {
 			if p.Str("DeviceIdentifier") == dev {
 				return p
@@ -104,10 +105,10 @@ func (m *mac) run(ctx context.Context, c call) ([]byte, error) {
 		maps.Copy(p, m.changes[c.argv[3]])
 		return plist(p)
 	}
-	out, err := engine.FakeMac().Run(ctx, c.argv...)
+	out, err := probe.FakeMac().Run(ctx, c.argv...)
 	if add := m.changes[c.argv[len(c.argv)-1]]; err == nil && add != nil && c.argv[1] == "info" {
-		v, _ := engine.DecodePlist(out)
-		d := engine.AsDict(v)
+		v, _ := coreplist.Decode(out)
+		d := coreplist.AsDict(v)
 		maps.Copy(d, add)
 		return plist(d)
 	}
@@ -126,7 +127,7 @@ func (d macDisk) Close() error { d.m.open = false; return nil }
 
 type macFolder struct {
 	m *mac
-	v jobs.Volume
+	v diskio.Volume
 }
 
 func (f macFolder) Chown(uid, _ int) error {
@@ -144,16 +145,16 @@ func (f macFolder) Close() error    { return nil }
 func (m *mac) drives() *drives {
 	return &drives{run: m.run, owner: 501, root: true, refuse: confirmed(m.run, home),
 		hold:  func(string) (held, error) { m.open = true; return macDisk{m}, nil },
-		enter: func(v jobs.Volume) (folder, error) { return macFolder{m, v}, nil },
+		enter: func(v diskio.Volume) (folder, error) { return macFolder{m, v}, nil },
 		pause: func(ctx context.Context, _ time.Duration) error { return context.Cause(ctx) }}
 }
 
 // confirm is the request for disk4 as the person confirmed it.
 func (m *mac) confirm() *eraseRequest {
-	id, err := engine.IdentityOf(m.t.Context(), runner(m.run), "disk4")
+	id, err := probe.IdentityOf(m.t.Context(), runner(m.run), "disk4")
 	must(m.t, err)
 	m.ran = nil
-	return &eraseRequest{Disk: "disk4", Expect: id, Minimum: 60 * engine.GB, Sources: []string{kit}, BootMB: 2000}
+	return &eraseRequest{Disk: "disk4", Expect: id, Minimum: 60 * probe.GB, Sources: []string{kit}, BootMB: 2000}
 }
 
 func (m *mac) writes() []string {
@@ -165,8 +166,8 @@ func TestEraseLaysTheDriveOutAndHandsItOver(t *testing.T) {
 	q, d := m.confirm(), m.drives()
 	vols, err := d.erase(t.Context(), q)
 	must(t, err)
-	want := jobs.Volumes{EFI: jobs.Volume{Device: "disk4s1", Mount: "/Volumes/EFI", UUID: "NEW-1"},
-		Boot: jobs.Volume{Device: "disk4s2", Mount: "/Volumes/HAOBOOT", UUID: "NEW-2"}, Kit: jobs.Volume{Device: "disk4s3", Mount: "/Volumes/HAO", UUID: "NEW-3"}}
+	want := diskio.Volumes{EFI: diskio.Volume{Device: "disk4s1", Mount: "/Volumes/EFI", UUID: "NEW-1"},
+		Boot: diskio.Volume{Device: "disk4s2", Mount: "/Volumes/HAOBOOT", UUID: "NEW-2"}, Kit: diskio.Volume{Device: "disk4s3", Mount: "/Volumes/HAO", UUID: "NEW-3"}}
 	if vols != want {
 		t.Errorf("%+v", vols)
 	}
@@ -192,31 +193,31 @@ diskutil enableOwnership disk4s3` {
 // Nothing is written to a drive that is not the confirmed one, and the person is told so.
 func TestEraseRefusesAndTouchesNothing(t *testing.T) {
 	sw := func(key string, v any) func(*mac, *eraseRequest) {
-		return func(m *mac, _ *eraseRequest) { m.changes["disk4"] = engine.Dict{key: v} }
+		return func(m *mac, _ *eraseRequest) { m.changes["disk4"] = coreplist.Dict{key: v} }
 	}
 	for name, c := range map[string]struct {
 		change func(*mac, *eraseRequest)
 		why    string
 	}{
 		"another model":        {sw("MediaName", "Another \"Stick\"\n$(rm)"), "media changed"},
-		"another size":         {sw("TotalSize", int64(64*engine.GB)), "size changed"},
+		"another size":         {sw("TotalSize", int64(64*probe.GB)), "size changed"},
 		"another bus":          {sw("BusProtocol", "Thunderbolt"), "bus changed"},
 		"another port":         {sw("DeviceTreePath", "IODeviceTree:/other"), "path changed"},
 		"another volume":       {sw("VolumeUUID", "OTHER"), "partitions changed"},
 		"other partitions":     {func(m *mac, q *eraseRequest) { q.Expect.Partitions = []string{"WAS"} }, "partitions changed"},
-		"smaller":              {sw("TotalSize", int64(8*engine.GB)), "too small"},
+		"smaller":              {sw("TotalSize", int64(8*probe.GB)), "too small"},
 		"a disk image":         {sw("VirtualOrPhysical", "Virtual"), "virtual"},
 		"this Mac's":           {func(_ *mac, q *eraseRequest) { q.Disk = "disk0" }, "internal"},
 		"synthesized":          {func(_ *mac, q *eraseRequest) { q.Disk = "disk1" }, "virtual"},
 		"someone's image":      {func(_ *mac, q *eraseRequest) { q.Disk = "disk3" }, "virtual"},
 		"a partition":          {func(_ *mac, q *eraseRequest) { q.Disk = "disk4s1" }, "whole disk"},
-		"the running system":   {func(m *mac, _ *eraseRequest) { m.changes["/"] = engine.Dict{"DeviceIdentifier": "disk4s2"} }, "running system"},
+		"the running system":   {func(m *mac, _ *eraseRequest) { m.changes["/"] = coreplist.Dict{"DeviceIdentifier": "disk4s2"} }, "running system"},
 		"holds the kit":        {func(m *mac, _ *eraseRequest) { m.on[kit] = "/dev/disk4s2" }, "running from"},
 		"holds the home":       {func(m *mac, _ *eraseRequest) { m.on[home] = "/dev/disk4s1" }, "running from"},
 		"kit is nowhere":       {func(m *mac, _ *eraseRequest) { delete(m.on, kit) }, "did not say"},
 		"apfs list fails":      {func(m *mac, _ *eraseRequest) { m.fails["diskutil apfs list -plist"] = errors.New("x") }, "could not be read"},
 		"list fails":           {func(m *mac, _ *eraseRequest) { m.fails["diskutil list -plist disk4"] = errors.New("x") }, "could not be read"},
-		"nothing about itself": {func(_ *mac, q *eraseRequest) { q.Expect = engine.Identity{} }, "not described"},
+		"nothing about itself": {func(_ *mac, q *eraseRequest) { q.Expect = diskio.Identity{} }, "not described"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMac(t)
@@ -283,12 +284,12 @@ func TestStoppingAnErase(t *testing.T) {
 func TestALayoutThatIsNotTheInstallersIsRefused(t *testing.T) {
 	for name, spoil := range map[string]func(*mac){
 		"partition missing":   func(m *mac) { m.parts = m.parts[:2] },
-		"one more":            func(m *mac) { m.parts = append(m.parts, engine.Dict{"DeviceIdentifier": "disk4s4"}) },
+		"one more":            func(m *mac) { m.parts = append(m.parts, coreplist.Dict{"DeviceIdentifier": "disk4s4"}) },
 		"other name":          func(m *mac) { m.parts[2]["VolumeName"] = "HAO 1" },
 		"other order":         func(m *mac) { m.parts[1], m.parts[2] = m.parts[2], m.parts[1] },
 		"other disk":          func(m *mac) { m.parts[2]["DeviceIdentifier"] = "disk5s3" },
-		"no UUID":             func(m *mac) { m.changes["disk4s2"] = engine.Dict{"DiskUUID": ""} },
-		"moved to other disk": func(m *mac) { m.changes["disk4s3"] = engine.Dict{"ParentWholeDisk": "disk9"} },
+		"no UUID":             func(m *mac) { m.changes["disk4s2"] = coreplist.Dict{"DiskUUID": ""} },
+		"moved to other disk": func(m *mac) { m.changes["disk4s3"] = coreplist.Dict{"ParentWholeDisk": "disk9"} },
 		"does not mount":      func(m *mac) { m.mounts["disk4s1"] = "" },
 		"mount fails": func(m *mac) {
 			m.fails["diskutil mount -mountOptions noowners disk4s1"] = errors.New("Volume on disk4s1 failed to mount")
@@ -333,12 +334,12 @@ func TestAVolumeThatMountsElsewhereIsUsedThere(t *testing.T) {
 }
 
 func TestOpenVolumeAsksWhatItOpened(t *testing.T) {
-	if _, err := openVolume(jobs.Volume{Device: "disk4s3", Mount: "/private/tmp"}); err == nil || !strings.Contains(err.Error(), "another volume") {
+	if _, err := openVolume(diskio.Volume{Device: "disk4s3", Mount: "/private/tmp"}); err == nil || !strings.Contains(err.Error(), "another volume") {
 		t.Error(err)
 	}
 	link := t.TempDir() + "/link"
 	must(t, os.Symlink("/", link))
-	if _, err := openVolume(jobs.Volume{Device: "disk4s3", Mount: link}); err == nil {
+	if _, err := openVolume(diskio.Volume{Device: "disk4s3", Mount: link}); err == nil {
 		t.Error("followed a link")
 	}
 }

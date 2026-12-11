@@ -13,9 +13,9 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/disk/probe"
 )
 
 // The one test with the real sudo, which a person runs in a terminal: HAO_ROOT_TEST=1 and the files below. The helper is
@@ -30,7 +30,7 @@ func onlyTheTestImage(run runner, _ ...string) func(context.Context, *eraseReque
 		if why := notThisImage(ctx, run, q, filepath.Join(filepath.Dir(resolved(self)), "usb.img")); why != "" {
 			return why
 		}
-		now, err := engine.IdentityOf(ctx, run, q.Disk)
+		now, err := probe.IdentityOf(ctx, run, q.Disk)
 		if err != nil || now.Path != q.Expect.Path || now.Size != q.Expect.Size || !slices.Equal(now.Partitions, q.Expect.Partitions) {
 			return "it is not the image that was attached"
 		}
@@ -55,7 +55,7 @@ func TestWithRealRoot(t *testing.T) {
 		must(t, os.Symlink(self, filepath.Join(dir, "sudo")))
 		must(t, os.Mkdir(filepath.Join(dir, "tmp"), 0o700))
 		must(t, os.WriteFile(filepath.Join(dir, "mode"), []byte("allowed"), 0o600))
-		begin = func(run *jobs.Run, why string) (jobs.Privileged, error) {
+		begin = func(run diskio.Session, why string) (diskio.Privileged, error) {
 			return start(run, why, filepath.Join(dir, "sudo"), self)
 		}
 	}
@@ -64,8 +64,7 @@ func TestWithRealRoot(t *testing.T) {
 	ok := func(format string, a ...any) { fmt.Printf("  ok   "+format+"\n", a...) }
 
 	p := &person{}
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l", Weight: 1}}}
-	j := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error {
+	j := beginTestJob(t.Context(), func(r *testRun) error {
 		return r.Step(step, func(ctx context.Context, rep *work.Report) error {
 			target, err := AttachImage(r, usb, imageSize)
 			if err != nil {
@@ -95,7 +94,7 @@ func TestWithRealRoot(t *testing.T) {
 				return err
 			}
 			ok("the helper erased %s", usb)
-			for _, v := range []jobs.Volume{a.Volumes.EFI, a.Volumes.Boot, a.Volumes.Kit} {
+			for _, v := range []diskio.Volume{a.Volumes.EFI, a.Volumes.Boot, a.Volumes.Kit} {
 				if err := os.WriteFile(filepath.Join(v.Mount, "hao"), []byte("x"), 0o644); err != nil {
 					return fmt.Errorf("this account cannot write to %s: %w", v.Mount, err)
 				}
@@ -125,12 +124,12 @@ func TestWithRealRoot(t *testing.T) {
 			ok("ejected")
 
 			tool := makeOverlay(t, dir, owner, map[string]any{"usr/local/hao-link": map[string]any{"target": "ssdtools/a tool", "owner": owner}})
-			if err := h.Recovery(ctx, jobs.RecoveryRequest{BaseSystem: base, Overlays: []string{tool}, Out: out}, rep); err != nil {
+			if err := h.Recovery(ctx, diskio.RecoveryRequest{BaseSystem: base, Overlays: []string{tool}, Out: out}, rep); err != nil {
 				return err
 			}
 			ok("prepared %s", out)
 			if dry && os.Getenv("HAO_BASESYSTEM") != "" { // the real one, as far as it goes without root: nothing installed in it
-				if err := h.Recovery(ctx, jobs.RecoveryRequest{BaseSystem: os.Getenv("HAO_BASESYSTEM"), Out: filepath.Join(dir, "plain.dmg")}, rep); err != nil {
+				if err := h.Recovery(ctx, diskio.RecoveryRequest{BaseSystem: os.Getenv("HAO_BASESYSTEM"), Out: filepath.Join(dir, "plain.dmg")}, rep); err != nil {
 					return err
 				}
 				ok("the real BaseSystem unpacked, grown, mounted and compressed again")

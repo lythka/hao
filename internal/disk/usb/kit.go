@@ -17,7 +17,7 @@ import (
 
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/install/usb/kitlayout"
+	"github.com/lythka/hao/internal/disk/usb/kitlayout"
 )
 
 // Record is what the drive says about itself in stick.json, besides what the writer finds out.

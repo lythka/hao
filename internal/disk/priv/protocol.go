@@ -12,9 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // protocol changes with every change of the messages: an app and a helper from two versions of hao do not talk.
@@ -46,7 +45,7 @@ const (
 
 type eraseRequest struct {
 	Disk    string          `json:"disk"`
-	Expect  engine.Identity `json:"expect"`
+	Expect  diskio.Identity `json:"expect"`
 	Minimum int64           `json:"minimum"`
 	Sources []string        `json:"sources"`
 	BootMB  int             `json:"boot_mb"`
@@ -78,7 +77,7 @@ type reply struct {
 	Done    int64         `json:"done,omitempty"`
 	Total   int64         `json:"total,omitempty"`
 	Size    int           `json:"size,omitempty"`
-	Volumes *jobs.Volumes `json:"volumes,omitempty"`
+	Volumes *diskio.Volumes `json:"volumes,omitempty"`
 	Failed  *failure      `json:"failed,omitempty"`
 	Span    *spanReply    `json:"span,omitempty"`
 }

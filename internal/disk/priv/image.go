@@ -9,9 +9,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/disk/probe"
 )
 
 // onImage is drives for an image file this user attached. It runs in the app, without root, and can reach nothing else:
@@ -48,20 +48,20 @@ func notThisImage(ctx context.Context, run runner, q *eraseRequest, image string
 
 // WithoutHelper is what needs no administrator: an installer in an image file, without its Recovery. The test of a whole job
 // uses it where nobody can type a password.
-func WithoutHelper(run *jobs.Run) jobs.Privileged {
+func WithoutHelper(run diskio.Session) diskio.Privileged {
 	return alone{&client{run: run, tools: system(func(s string) { run.Log(work.Info, s) })}}
 }
 
 type alone struct{ *client }
 
-func (a alone) Erase(ctx context.Context, t jobs.Target, bootMB int) (jobs.Volumes, error) {
+func (a alone) Erase(ctx context.Context, t diskio.Target, bootMB int) (diskio.Volumes, error) {
 	if t.Image == "" {
-		return jobs.Volumes{}, notErased("an administrator has to allow it", nil)
+		return diskio.Volumes{}, notErased("an administrator has to allow it", nil)
 	}
 	return a.client.Erase(ctx, t, bootMB)
 }
 
-func (alone) Recovery(context.Context, jobs.RecoveryRequest, *work.Report) error {
+func (alone) Recovery(context.Context, diskio.RecoveryRequest, *work.Report) error {
 	return errors.New("the Recovery needs an administrator")
 }
 
@@ -70,9 +70,9 @@ func (alone) Close() error { return nil }
 // AttachImage makes the new image file IMAGE, SIZE bytes long and taking no space yet, and attaches it: the target for an
 // installer in a file instead of on a drive. If it is still attached when the job ends, the job did not finish it: it is
 // then detached and the file removed.
-func AttachImage(run *jobs.Run, image string, size int64) (jobs.Target, error) {
-	fail := func(err error) (jobs.Target, error) {
-		return jobs.Target{}, &work.Stop{What: "the image file could not be made", Why: reason(err), Left: "nothing was written", Err: err,
+func AttachImage(run diskio.Session, image string, size int64) (diskio.Target, error) {
+	fail := func(err error) (diskio.Target, error) {
+		return diskio.Target{}, &work.Stop{What: "the image file could not be made", Why: reason(err), Left: "nothing was written", Err: err,
 			Do: []string{"Name a new file in a folder of yours."}}
 	}
 	image, err := filepath.Abs(image)
@@ -94,7 +94,7 @@ func AttachImage(run *jobs.Run, image string, size int64) (jobs.Target, error) {
 		return fail(err)
 	}
 	attached = true
-	target := jobs.Target{Policy: engine.External, Image: image}
+	target := diskio.Target{Policy: diskio.External, Image: image}
 	err = settled(ctx, sleep, func() error {
 		info, err := plistOf(ctx, tools, "hdiutil", "info", "-plist")
 		if err != nil {
@@ -106,7 +106,7 @@ func AttachImage(run *jobs.Run, image string, size int64) (jobs.Target, error) {
 			return errors.New("macOS attached it as no disk")
 		}
 		target.Disk = devs[i]
-		target.Expect, err = engine.IdentityOf(ctx, tools, target.Disk)
+		target.Expect, err = probe.IdentityOf(ctx, tools, target.Disk)
 		return err
 	})
 	if err != nil {

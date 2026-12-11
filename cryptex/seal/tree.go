@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
-
-	"github.com/lythka/hao/internal/disk/vol"
 )
 
 // copyTree replaces the ordinary contents of a freshly mounted cryptex, leaving APFS's own folders in place.
@@ -102,11 +100,11 @@ func (c copier) path(ctx context.Context, rel string, isLink bool) error {
 		if uint32(got.Sys().(*syscall.Stat_t).Mode)&07777 == want {
 			return nil
 		}
-		node, err := vol.At(c.target, p)
+		f, err := c.target.Open(p)
 		if err != nil {
 			return err
 		}
-		defer node.Close()
-		return node.Chmod(want)
+		defer f.Close()
+		return syscall.Fchmod(int(f.Fd()), want)
 	})
 }

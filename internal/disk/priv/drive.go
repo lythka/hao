@@ -13,9 +13,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/diskio"
+	"github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/disk/probe"
 )
 
 // The installer's volumes, as tools/hao/src/stick.py names them.
@@ -46,7 +47,7 @@ type drives struct {
 	root   bool                                              // this process is root, and the drive is a real one
 	refuse func(ctx context.Context, q *eraseRequest) string // why the drive may not be erased now
 	hold   func(disk string) (held, error)                   // openDisk
-	enter  func(v jobs.Volume) (folder, error)               // openVolume
+	enter  func(v diskio.Volume) (folder, error)             // openVolume
 	pause  func(ctx context.Context, d time.Duration) error  // sleep
 	made   *made
 }
@@ -54,7 +55,7 @@ type drives struct {
 // made is the drive this process erased: the only one it ejects.
 type made struct {
 	disk string
-	id   engine.Identity
+	id   diskio.Identity
 }
 
 // held is a disk kept open. One that was pulled out never answers again, even when its number belongs to another disk.
@@ -82,7 +83,7 @@ func (d openedDisk) answers() error {
 // never one that holds ALSO.
 func confirmed(run runner, also ...string) func(context.Context, *eraseRequest) string {
 	return func(ctx context.Context, q *eraseRequest) string {
-		return engine.Recheck(ctx, run, q.Disk, q.Expect, engine.External, q.Minimum, append(slices.Clone(q.Sources), also...)...)
+		return probe.Recheck(ctx, run, q.Disk, q.Expect, diskio.External, q.Minimum, append(slices.Clone(q.Sources), also...)...)
 	}
 }
 
@@ -92,8 +93,8 @@ func notErased(why string, err error) error {
 }
 
 // erase checks the drive, erases it and returns its three volumes, mounted.
-func (d *drives) erase(ctx context.Context, q *eraseRequest) (jobs.Volumes, error) {
-	var none jobs.Volumes
+func (d *drives) erase(ctx context.Context, q *eraseRequest) (diskio.Volumes, error) {
+	var none diskio.Volumes
 	if err := q.check(); err != nil {
 		return none, notErased(err.Error(), err)
 	}
@@ -124,17 +125,17 @@ func (d *drives) erase(ctx context.Context, q *eraseRequest) (jobs.Volumes, erro
 	if err != nil {
 		return none, broken(ctx, "the USB drive could not be erased", err)
 	}
-	id, err := engine.IdentityOf(context.WithoutCancel(ctx), d.run, q.Disk) // also after a cancel: release needs it
+	id, err := probe.IdentityOf(context.WithoutCancel(ctx), d.run, q.Disk) // also after a cancel: release needs it
 	if err != nil {
 		return none, broken(ctx, "the erased USB drive could not be read", err)
 	}
 	d.made = &made{disk: q.Disk, id: id}
-	var vols jobs.Volumes
+	var vols diskio.Volumes
 	err = settled(ctx, d.pause, func() (err error) { vols, err = d.volumes(ctx, q.Disk); return err })
 	if err != nil {
 		return none, broken(ctx, "the erased USB drive could not be opened", err)
 	}
-	if d.made.id, err = engine.IdentityOf(ctx, d.run, q.Disk); err != nil { // now that every partition is listed
+	if d.made.id, err = probe.IdentityOf(ctx, d.run, q.Disk); err != nil { // now that every partition is listed
 		return none, broken(ctx, "the erased USB drive could not be read", err)
 	}
 	return vols, nil
@@ -152,7 +153,7 @@ func broken(ctx context.Context, what string, err error) error {
 
 // reason is what a tool said, without its command line.
 func reason(err error) string {
-	var c *engine.CommandError
+	var c *diskio.CommandError
 	if errors.As(err, &c) {
 		said := strings.Split(c.Stderr, "\n")
 		for _, line := range slices.Backward(said) {
@@ -167,25 +168,25 @@ func reason(err error) string {
 
 // volumes finds EFI, HAOBOOT and HAO on DISK, exactly those and in this order, mounts what is not mounted and hands them to
 // their owner.
-func (d *drives) volumes(ctx context.Context, disk string) (jobs.Volumes, error) {
-	var vols jobs.Volumes
+func (d *drives) volumes(ctx context.Context, disk string) (diskio.Volumes, error) {
+	var vols diskio.Volumes
 	list, err := d.plist(ctx, "diskutil", "list", "-plist", disk)
 	if err != nil {
 		return vols, err
 	}
 	var parts []any
 	if all := list.List("AllDisksAndPartitions"); len(all) == 1 {
-		parts = engine.AsDict(all[0]).List("Partitions")
+		parts = plist.AsDict(all[0]).List("Partitions")
 	}
 	into := []struct {
 		name string
-		vol  *jobs.Volume
+		vol  *diskio.Volume
 	}{{efiName, &vols.EFI}, {bootName, &vols.Boot}, {kitName, &vols.Kit}}
 	if len(parts) != len(into) {
 		return vols, fmt.Errorf("the drive has %d partitions and not three", len(parts))
 	}
 	for i, p := range into {
-		part := engine.AsDict(parts[i])
+		part := plist.AsDict(parts[i])
 		name := part.Str("VolumeName")
 		if part.Str("Content") == "EFI" {
 			name = efiName
@@ -201,8 +202,8 @@ func (d *drives) volumes(ctx context.Context, disk string) (jobs.Volumes, error)
 	return vols, nil
 }
 
-func (d *drives) mounted(ctx context.Context, disk, dev, name string) (jobs.Volume, error) {
-	v := jobs.Volume{Device: dev}
+func (d *drives) mounted(ctx context.Context, disk, dev, name string) (diskio.Volume, error) {
+	v := diskio.Volume{Device: dev}
 	for mount := true; ; mount = false {
 		info, err := d.plist(ctx, "diskutil", "info", "-plist", dev)
 		if err != nil {
@@ -268,7 +269,7 @@ type openedFolder struct {
 
 // openVolume opens V's mount point. What was opened is asked which device it is on, and not the path: another volume can
 // take the path at any time.
-func openVolume(v jobs.Volume) (folder, error) {
+func openVolume(v diskio.Volume) (folder, error) {
 	f, err := os.OpenFile(v.Mount, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
@@ -318,7 +319,7 @@ func (d *drives) eject(ctx context.Context) error {
 }
 
 func (d *drives) same(ctx context.Context) error {
-	now, err := engine.IdentityOf(ctx, d.run, d.made.disk)
+	now, err := probe.IdentityOf(ctx, d.run, d.made.disk)
 	if err == nil && (now.Size != d.made.id.Size || !slices.Equal(now.Partitions, d.made.id.Partitions)) {
 		err = errors.New("another disk has its number")
 	}
@@ -334,11 +335,11 @@ func (d *drives) release() {
 	}
 }
 
-func (d *drives) plist(ctx context.Context, argv ...string) (engine.Dict, error) {
+func (d *drives) plist(ctx context.Context, argv ...string) (plist.Dict, error) {
 	return plistOf(ctx, d.run, argv...)
 }
 
-func plistOf(ctx context.Context, run runner, argv ...string) (engine.Dict, error) {
+func plistOf(ctx context.Context, run runner, argv ...string) (plist.Dict, error) {
 	out, err := run.Run(ctx, argv...)
 	if err != nil {
 		return nil, err
@@ -346,12 +347,12 @@ func plistOf(ctx context.Context, run runner, argv ...string) (engine.Dict, erro
 	return dict(out)
 }
 
-func dict(out []byte) (engine.Dict, error) {
-	v, err := engine.DecodePlist(out)
+func dict(out []byte) (plist.Dict, error) {
+	v, err := plist.Decode(out)
 	if err != nil {
 		return nil, err
 	}
-	return engine.AsDict(v), nil
+	return plist.AsDict(v), nil
 }
 
 // settled does FN again until it succeeds, for some seconds.
@@ -374,7 +375,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 // devicesOf are the devices hdiutil lists for the image file IMAGE, none when it is not attached (engine.ImageDevices).
-func devicesOf(info engine.Dict, image string) []string { return engine.ImageDevices(info, image) }
+func devicesOf(info plist.Dict, image string) []string { return probe.ImageDevices(info, image) }
 
 func resolved(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {

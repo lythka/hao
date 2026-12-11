@@ -20,8 +20,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 const (
@@ -242,7 +242,7 @@ func (h *helper) start(q request) {
 	}()
 }
 
-func (h *helper) work(ctx context.Context, n *running, q request) (vols jobs.Volumes, err error) {
+func (h *helper) work(ctx context.Context, n *running, q request) (vols diskio.Volumes, err error) {
 	defer func() { // what was attached and mounted has been let go of by the time this runs
 		if p := recover(); p != nil {
 			err = fmt.Errorf("a fault in hao: %v\n%s", p, debug.Stack())

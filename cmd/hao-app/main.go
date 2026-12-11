@@ -23,16 +23,17 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/disk/priv"
+	"github.com/lythka/hao/internal/image/assemble"
+	"github.com/lythka/hao/internal/install/job"
+	"github.com/lythka/hao/internal/plan/fetch"
 	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/plan/trust"
+	_ "github.com/lythka/hao/internal/producers/register"
 	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/ui/theme"
 	"github.com/lythka/hao/internal/ui/tui"
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/fetch"
-	"github.com/lythka/hao/internal/install/job"
-	"github.com/lythka/hao/internal/disk/priv"
-	"github.com/lythka/hao/internal/plan/trust"
-	_ "github.com/lythka/hao/internal/producers/register"
 )
 
 // Exit codes, as hao documents them (docs/commands.md).
@@ -51,6 +52,7 @@ var licences string
 var exitCode int
 
 func main() {
+	root.SetAssembleHandler(assemble.RunPrivileged)
 	if code, ok := root.Handle(); ok { // this process is the administrator helper of another one
 		os.Exit(code)
 	}

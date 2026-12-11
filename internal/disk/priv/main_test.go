@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // The test binary is also every other process: run as "sudo" it is a false sudo, as "app" a false app, with the argument
@@ -156,7 +155,131 @@ type person struct {
 	wait    chan struct{}
 }
 
-func (p *person) follow(j *jobs.Job) {
+// testJob is a minimal in-package job runner implementing diskio.Session for root helper tests,
+// keeping internal/disk/priv free of internal/plan/jobs imports.
+type testJob struct {
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	events chan []work.Event
+	done   chan struct{}
+	err    error
+}
+
+type testRun struct {
+	ctx   context.Context
+	mu    sync.Mutex
+	queue []work.Event
+	undos []func(context.Context) error
+}
+
+func beginTestJob(parent context.Context, fn func(*testRun) error) *testJob {
+	ctx, cancel := context.WithCancelCause(parent)
+	j := &testJob{
+		ctx:    ctx,
+		cancel: cancel,
+		events: make(chan []work.Event, 64),
+		done:   make(chan struct{}),
+	}
+	r := &testRun{ctx: ctx}
+	stopFlush := make(chan struct{})
+	flushed := make(chan struct{})
+	flush := func() {
+		r.mu.Lock()
+		q := r.queue
+		r.queue = nil
+		r.mu.Unlock()
+		if len(q) > 0 {
+			j.events <- q
+		}
+	}
+	go func() {
+		defer close(flushed)
+		tick := time.NewTicker(25 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				flush()
+			case <-stopFlush:
+				flush()
+				return
+			}
+		}
+	}()
+	go func() {
+		defer close(j.done)
+		j.err = fn(r)
+		r.runUndos()
+		close(stopFlush)
+		<-flushed
+		close(j.events)
+	}()
+	return j
+}
+
+func (j *testJob) Events() <-chan []work.Event { return j.events }
+func (j *testJob) Done() <-chan struct{}       { return j.done }
+func (j *testJob) Stop()                       { j.cancel(work.ErrStopped) }
+func (j *testJob) Wait() error                 { <-j.done; return j.err }
+
+func (r *testRun) Put(e work.Event) {
+	r.mu.Lock()
+	r.queue = append(r.queue, e)
+	r.mu.Unlock()
+}
+func (r *testRun) Now() time.Time             { return time.Now() }
+func (r *testRun) Context() context.Context   { return r.ctx }
+func (r *testRun) UndoAt(_ int, what string, fn func(context.Context) error) {
+	r.Undo(what, fn)
+}
+func (r *testRun) OpenSpan(time.Time) func(time.Time, int64) *work.Metrics {
+	return func(time.Time, int64) *work.Metrics { return nil }
+}
+
+func (r *testRun) Log(level work.Level, text string) {
+	r.Put(work.Line{Level: level, Text: text, At: time.Now()})
+}
+
+func (r *testRun) Undo(_ string, fn func(context.Context) error) {
+	r.mu.Lock()
+	r.undos = append(r.undos, fn)
+	r.mu.Unlock()
+}
+
+func (r *testRun) runUndos() {
+	r.mu.Lock()
+	list := r.undos
+	r.undos = nil
+	r.mu.Unlock()
+	for i := len(list) - 1; i >= 0; i-- {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		_ = list[i](ctx)
+		cancel()
+	}
+}
+
+func (r *testRun) Password(ctx context.Context, why, wrong string) ([]byte, error) {
+	a := &work.Ask{Kind: work.AskPassword, Title: "Administrator password", Text: why, Wrong: wrong}
+	b, _, err := work.AskWait(ctx, a, func(ask *work.Ask) { r.Put(ask) })
+	return b, err
+}
+
+func (r *testRun) Accepted() {
+	r.Put(work.Accepted{At: time.Now()})
+}
+
+func (r *testRun) Step(id work.StepID, fn func(context.Context, *work.Report) error) error {
+	rep := work.NewReport(id, r)
+	err := fn(r.ctx, rep)
+	if err != nil {
+		r.Put(work.End{Step: id, State: work.Failed, Err: err, At: time.Now()})
+	} else {
+		r.Put(work.End{Step: id, State: work.Done, At: time.Now()})
+	}
+	return err
+}
+
+func (p *person) follow(j *testJob) {
 	p.wait = make(chan struct{})
 	go func() {
 		defer close(p.wait)
@@ -206,10 +329,9 @@ func everything(err error) string {
 const step = work.StepID("step")
 
 // job runs FN as the only step of a job, with the person's ANSWERS, and returns how it ended and what was said.
-func job(t *testing.T, p *person, fn func(*jobs.Run, context.Context, *work.Report) error) error {
+func job(t *testing.T, p *person, fn func(*testRun, context.Context, *work.Report) error) error {
 	t.Helper()
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l", Weight: 1}}}
-	j := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error {
+	j := beginTestJob(t.Context(), func(r *testRun) error {
 		return r.Step(step, func(ctx context.Context, rep *work.Report) error { return fn(r, ctx, rep) })
 	})
 	p.follow(j)

@@ -10,10 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/disk/bundle"
 	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/disk/usb"
 	"github.com/lythka/hao/internal/plan/jobs"
 	"github.com/lythka/hao/internal/plan/sys"
 )
@@ -105,7 +106,7 @@ func TestBuildImageGoNoPython(t *testing.T) {
 		Data:    engine.Data{MacOS: map[string]string{"26B131": "27.2.1"}},
 		record:  write.Record{Model: "MacBookPro9,2", Target: "mbp92", GoldenBuild: "26B131"},
 		// the root helper takes no files since 1B: no Python or livepatch.py can be passed to it
-		admin: func(_ *jobs.Run, _ string) (jobs.Privileged, error) { return fake, nil },
+		admin: func(_ diskio.Session, _ string) (jobs.Privileged, error) { return fake, nil },
 	}
 
 	outDir := filepath.Join(t.TempDir(), "macOS-27-26B131-MacBookPro9-2")
@@ -197,7 +198,7 @@ func TestBuildImageResolvesSymlinkedStoreTmp(t *testing.T) {
 		Release: &engine.Release{Version: "v0.0.1-test", GoldenBuild: "26B131", OCLP: "2.4.1"},
 		Data:    engine.Data{MacOS: map[string]string{"26B131": "27.2.1"}},
 		record:  write.Record{Model: "MacBookPro9,2", Target: "mbp92", GoldenBuild: "26B131"},
-		admin:   func(_ *jobs.Run, _ string) (jobs.Privileged, error) { return fake, nil },
+		admin:   func(_ diskio.Session, _ string) (jobs.Privileged, error) { return fake, nil },
 	}
 	outDir := filepath.Join(base, "out", "symlink-store-test")
 	plan := o.ImagePlan("symlink-store-test", true)
@@ -240,7 +241,7 @@ func TestBuildImagePreflightChecksAPFSToolsAndLogsOK(t *testing.T) {
 	imageCheckCryptexTools = func() error { return nil }
 	o.Host = &engine.Fake{}
 	fake := &fakeAssemblerRoot{onMake: func(jobs.AssembleRequest) error { return errors.New("stop after preflight") }}
-	o.admin = func(_ *jobs.Run, _ string) (jobs.Privileged, error) { return fake, nil }
+	o.admin = func(_ diskio.Session, _ string) (jobs.Privileged, error) { return fake, nil }
 	vg := filepath.Join(t.TempDir(), "volgroup")
 	if err := os.WriteFile(vg, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)

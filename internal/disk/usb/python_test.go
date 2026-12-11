@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/internal/engine/patch"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 )
 
 // TestDriveLayoutAndManifest verifies the Go drive writer emits stick.json, OpenCore config,
@@ -65,7 +65,7 @@ print(plistlib.dumps(plistlib.loads(b)) == b, plistlib.loads(b)['data'] == b'012
 	if strings.TrimSpace(out) != "True True" {
 		t.Errorf("not plistlib's bytes: %s", out)
 	}
-	if _, err := patch.WritePlist("\x01", false); err == nil {
+	if _, err := coreplist.WritePlist("\x01", false); err == nil {
 		t.Error("a control character was written")
 	}
 }

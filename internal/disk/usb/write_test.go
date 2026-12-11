@@ -16,36 +16,38 @@ import (
 
 	"howett.net/plist"
 
+	"github.com/lythka/hao/internal/core/diskio"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
 )
 
 const testStep work.StepID = "test"
 
+type stepStats struct{ Done, Total int64 }
+
+type stepBoard struct {
+	stats stepStats
+}
+
+func (b *stepBoard) Step(work.StepID) stepStats { return b.stats }
+
 // step runs FN as the one step of a job and returns its error and what the job said.
-func step(t *testing.T, fn func(context.Context, *work.Report) error) (error, *jobs.Board) {
+func step(t *testing.T, fn func(context.Context, *work.Report) error) (error, *stepBoard) {
 	t.Helper()
 	return stepIn(t, context.Background(), fn)
 }
 
-func stepIn(t *testing.T, ctx context.Context, fn func(context.Context, *work.Report) error) (error, *jobs.Board) {
+func stepIn(t *testing.T, ctx context.Context, fn func(context.Context, *work.Report) error) (error, *stepBoard) {
 	t.Helper()
-	var got error
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: testStep, Layer: "l", Weight: 1}}}
-	j := jobs.Begin(ctx, plan, func(r *jobs.Run) error {
-		got = r.Step(testStep, fn)
-		return got
-	})
-	b := &jobs.Board{}
-	for events := range j.Events() {
-		for _, e := range events {
-			b.Apply(e)
+	cap, err := work.RunStep(ctx, testStep, fn)
+	b := &stepBoard{}
+	for _, e := range cap.Events {
+		if p, ok := e.(work.Progress); ok {
+			b.stats.Done = p.Done
+			b.stats.Total = p.Total
 		}
 	}
-	_ = j.Wait()
-	return got, b
+	return err, b
 }
 
 func must(t *testing.T, err error) {
@@ -63,10 +65,10 @@ func get[T any](t *testing.T) func(T, error) T {
 type fixture struct {
 	t                            *testing.T
 	dir, recovery, esp, kit, hao string
-	vols                         jobs.Volumes
+	vols                         diskio.Volumes
 	info                         map[string]map[string]string // mount → what diskutil says
 	asked                        int
-	engine.System                // git
+	diskio.System                // git
 }
 
 func (f *fixture) Run(ctx context.Context, argv ...string) ([]byte, error) {
@@ -135,7 +137,7 @@ func tarOf(t *testing.T, p string, files ...string) string {
 
 func xml(t *testing.T, v any) string {
 	t.Helper()
-	return string(get[[]byte](t)(patch.WritePlist(v, false)))
+	return string(get[[]byte](t)(coreplist.WritePlist(v, false)))
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -171,14 +173,14 @@ func newFixture(t *testing.T) *fixture {
 }
 
 // volumes are three empty folders that answer as the mounted volumes of disk4.
-func (f *fixture) volumes(top string) jobs.Volumes {
-	at := func(name, dev string) jobs.Volume {
-		v := jobs.Volume{Device: dev, Mount: f.path(top, name), UUID: "UUID-" + dev}
+func (f *fixture) volumes(top string) diskio.Volumes {
+	at := func(name, dev string) diskio.Volume {
+		v := diskio.Volume{Device: dev, Mount: f.path(top, name), UUID: "UUID-" + dev}
 		must(f.t, os.MkdirAll(v.Mount, 0o755))
 		f.info[v.Mount] = map[string]string{"DeviceIdentifier": dev, "ParentWholeDisk": "disk4", "VolumeUUID": v.UUID}
 		return v
 	}
-	return jobs.Volumes{EFI: at("EFI", "disk4s1"), Boot: at("HAOBOOT", "disk4s2"), Kit: at("HAO", "disk4s3")}
+	return diskio.Volumes{EFI: at("EFI", "disk4s1"), Boot: at("HAOBOOT", "disk4s2"), Kit: at("HAO", "disk4s3")}
 }
 
 func (f *fixture) open() *Drive {
@@ -425,7 +427,7 @@ func TestAVolumeThatChangedIsNotWritten(t *testing.T) {
 					t.Errorf("%s: %+v", name, s)
 				}
 			}
-			for _, v := range []jobs.Volume{f.vols.EFI, f.vols.Boot, f.vols.Kit} {
+			for _, v := range []diskio.Volume{f.vols.EFI, f.vols.Boot, f.vols.Kit} {
 				if names := get[[]os.DirEntry](t)(os.ReadDir(v.Mount)); len(names) > 0 {
 					t.Errorf("%s was written: %v", v.Mount, names)
 				}

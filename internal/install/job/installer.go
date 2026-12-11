@@ -13,10 +13,11 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/disk/priv"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/disk/usb"
 	"github.com/lythka/hao/internal/plan/detect"
 	"github.com/lythka/hao/internal/plan/fetch"
 	"github.com/lythka/hao/internal/plan/jobs"
@@ -50,7 +51,7 @@ type Order struct {
 	chosen   *detect.Chosen
 	checkout *place.Tree // the checkout's rows (CheckoutOrder); nil for a release's order
 
-	admin func(*jobs.Run, string) (jobs.Privileged, error) // root.Start; a test has no administrator
+	admin func(diskio.Session, string) (jobs.Privileged, error) // root.Start; a test has no administrator
 }
 
 const untouched = "nothing was downloaded or erased"

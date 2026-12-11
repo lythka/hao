@@ -10,11 +10,12 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/codesig"
-	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/disk/vol"
 )
+
+const flagsLocked = 0x00020000 | 0x00000002 | 0x00080000
 
 // The launchers of the programs in the App and OS cryptexes (patches/golden-gate-userspace/src/cryptex_stubs.py).
 // hao-image-payload scans a root that has the cryptexes where the running system grafts them, so their arm64-only
@@ -185,8 +186,8 @@ func (l *Launchers) embed(entry *pyjson.Object, name, mount string) (why string,
 	if err := unix.Fstat(int(f.Fd()), &st); err != nil {
 		return "", false, err
 	}
-	if st.Flags&vol.FlagsLocked != 0 {
-		if err := unix.Fchflags(int(f.Fd()), int(st.Flags&^vol.FlagsLocked)); err != nil {
+	if st.Flags&flagsLocked != 0 {
+		if err := unix.Fchflags(int(f.Fd()), int(st.Flags&^flagsLocked)); err != nil {
 			return "", false, err
 		}
 		defer func() { err = errors.Join(err, unix.Fchflags(int(f.Fd()), int(st.Flags))) }()

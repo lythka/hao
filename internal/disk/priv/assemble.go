@@ -10,14 +10,46 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
-	"time"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/image/kit/files"
-	"github.com/lythka/hao/internal/plan/jobs"
 )
+
+// AssembleFinishKinds lists the allowed deferred finish operations for root image assembly.
+var AssembleFinishKinds = []string{"firmlinks", "snapshot"}
+
+// AssembleHooks delivers streaming log, progress, and span telemetry from an AssembleHandler
+// back to the privileged helper's wire protocol.
+type AssembleHooks struct {
+	Say      func(string)
+	Progress func(phase string, done, total int64)
+	Span     func(work.Span)
+}
+
+// AssembleHandler executes a validated image-file assembly request inside the root helper.
+// cmd/hao-app registers the plan-layer handler before calling Handle().
+type AssembleHandler func(ctx context.Context, req diskio.AssembleRequest, hooks AssembleHooks) error
+
+var (
+	assembleHandlerMu sync.RWMutex
+	assembleHandler   AssembleHandler
+)
+
+// SetAssembleHandler registers the plan-layer image assembly callback used by Handle().
+func SetAssembleHandler(fn AssembleHandler) {
+	assembleHandlerMu.Lock()
+	assembleHandler = fn
+	assembleHandlerMu.Unlock()
+}
+
+func currentAssembleHandler() AssembleHandler {
+	assembleHandlerMu.RLock()
+	fn := assembleHandler
+	assembleHandlerMu.RUnlock()
+	return fn
+}
 
 func (q *assembleRequest) check() error {
 	if q == nil {
@@ -34,7 +66,7 @@ func (q *assembleRequest) check() error {
 		}
 	}
 	for _, k := range q.Finish {
-		if !slices.Contains(assemble.FinishKinds, k) {
+		if !slices.Contains(AssembleFinishKinds, k) {
 			return fmt.Errorf("unknown finish kind %q", k)
 		}
 	}
@@ -44,22 +76,19 @@ func (q *assembleRequest) check() error {
 	return nil
 }
 
-// assembler runs work/assemble into an image file LOCAL/target.img inside the root helper.
+// assembler runs image assembly into LOCAL/target.img inside the root helper.
 // It never renders a Disk target; only an image file can be written.
 type assembler struct {
 	owner    int
 	gid      int
-	runner   assemble.Runner
+	handler  AssembleHandler
 	log      func(string)
 	progress func(phase string, done, total int64)
 	span     func(work.Span)
 }
 
-func newAssembler(owner, gid int, runner assemble.Runner) *assembler {
-	if runner == nil {
-		runner = assemble.System{}
-	}
-	return &assembler{owner: owner, gid: gid, runner: runner}
+func newAssembler(owner, gid int, handler AssembleHandler) *assembler {
+	return &assembler{owner: owner, gid: gid, handler: handler}
 }
 
 func (a *assembler) say(s string) {
@@ -92,94 +121,26 @@ func (a *assembler) make(ctx context.Context, q *assembleRequest) error {
 			defer chownTree(q.BaseCacheDir, a.owner, a.gid, os.Lchown)
 		}
 	}
-	// Check that volgroup (and optional base-image cache) cannot be altered by another user before root uses them.
-	if err := files.OthersCanChange(ctx, q.VolGroup, true); err != nil {
+	fn := a.handler
+	if fn == nil {
+		fn = currentAssembleHandler()
+	}
+	if fn == nil {
+		err := errors.New("no image assembly handler registered")
 		return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
 	}
-	if q.BaseCacheDir != "" {
-		if err := files.OthersCanChange(ctx, q.BaseCacheDir, true); err != nil {
-			return &work.Stop{What: "the image could not be assembled", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
-		}
-	}
-	kit, err := assemble.ReadKit(q.KitDir)
-	if err != nil {
-		return &work.Stop{What: "the installation files could not be read", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
-	}
-
-	var made *assemble.Local
-	stagePlan := work.Plan{Title: "Preparing installation files", Steps: []work.Step{{ID: "stage", Name: "Preparing installation files"}}}
-	stageJob := jobs.Begin(ctx, stagePlan, func(r *jobs.Run) error {
-		return r.Step("stage", func(sctx context.Context, rep *work.Report) (err error) {
-			made, err = assemble.Staging{Kit: kit, Local: q.LocalDir, Runner: a.runner}.Stage(context.WithoutCancel(sctx), rep)
-			return err
-		})
-	})
-	var stageStart time.Time
-	for batch := range stageJob.Events() {
-		for _, ev := range batch {
-			switch e := ev.(type) {
-			case work.Start:
-				stageStart = e.At
-			case work.End:
-				a.recordSpan(work.Span{Substep: "stage", State: e.State, Start: stageStart, At: e.At, Metrics: e.Metrics})
-			case work.Line:
-				a.say(e.Text)
-			}
-		}
-	}
-	if err := stageJob.Wait(); err != nil {
-		return err
-	}
-
-	// Render strictly for an image target (never a physical disk).
-	cfg, err := kit.Render(assemble.Rendering{
-		Local:          made.Dir,
-		Finish:         q.Finish,
-		NoCryptexCache: true,
-	})
-	if err != nil {
-		return &work.Stop{What: "the image configuration could not be prepared", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
-	}
-	if err := cfg.WriteConfig(filepath.Join(made.Dir, "config.json")); err != nil {
-		return &work.Stop{What: "the image configuration could not be written", Why: err.Error(), Left: "nothing on any disk was changed", Err: err}
-	}
-
-	b := &assemble.Build{
-		Config:       cfg,
-		Runner:       a.runner,
-		CheckKit:     made.CheckKit,
-		Environ:      made.Environ,
+	req := diskio.AssembleRequest{
+		KitDir:       q.KitDir,
+		LocalDir:     q.LocalDir,
 		VolGroup:     q.VolGroup,
+		Finish:       append([]string(nil), q.Finish...),
 		BaseCacheDir: q.BaseCacheDir,
 	}
-	plan, err := b.Plan()
-	if err != nil {
-		return err
-	}
-	totalSteps := int64(len(plan.Steps))
-	var doneSteps int64
-	starts := map[work.StepID]time.Time{}
-	job := jobs.Begin(ctx, plan, b.Run)
-	for batch := range job.Events() {
-		for _, ev := range batch {
-			switch e := ev.(type) {
-			case work.Start:
-				starts[e.Step] = e.At
-				a.stepProgress(string(e.Step), doneSteps, totalSteps)
-				a.say("step: " + string(e.Step))
-			case work.End:
-				doneSteps++
-				a.stepProgress(string(e.Step), doneSteps, totalSteps)
-				a.recordSpan(work.Span{Substep: string(e.Step), State: e.State, Start: starts[e.Step], At: e.At, Metrics: e.Metrics})
-			case work.Line:
-				a.say(e.Text)
-			}
-		}
-	}
-	if err := job.Wait(); err != nil {
-		return err
-	}
-	return nil
+	return fn(ctx, req, AssembleHooks{
+		Say:      a.say,
+		Progress: a.stepProgress,
+		Span:     a.recordSpan,
+	})
 }
 
 // chownTree sets UID:GID on ROOT and every entry below it on the same filesystem device, without following symlinks or

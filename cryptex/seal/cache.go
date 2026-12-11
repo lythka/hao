@@ -17,8 +17,26 @@ import (
 
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/disk/vol"
 )
+
+func openPlainFile(root *os.Root, name string) (*os.File, error) {
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is no plain file", name)
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if after, err := f.Stat(); err != nil || !os.SameFile(before, after) {
+		f.Close()
+		return nil, fmt.Errorf("%s changed while it was opened", name)
+	}
+	return f, nil
+}
 
 const prefix = "dyld_shared_cache_x86_64"
 
@@ -66,7 +84,7 @@ func CacheManifest(ctx context.Context, dir *os.Root, spec []byte) ([]byte, erro
 	g.SetLimit(min(runtime.GOMAXPROCS(0), 8))
 	for i, n := range names {
 		g.Go(func() error {
-			f, err := vol.OpenPlain(dir, n)
+			f, err := openPlainFile(dir, n)
 			if err != nil {
 				return err
 			}

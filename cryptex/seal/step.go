@@ -203,7 +203,7 @@ func (s *Step) Prepare(ctx context.Context) (err error) {
 		return err
 	}
 	// copies keep owners only with ownership on; an earlier step or the builder's history is not relied on
-	if _, err := s.apple()(ctx, diskutil, "enableOwnership", s.PrebootDevice); err != nil {
+	if err := s.enableOwnership(ctx, s.PrebootDevice); err != nil {
 		return err
 	}
 	corewifi := "not installed: the overlays installed no CoreWiFiTahoe.dylib (27.x cached CoreWiFi kept)"
@@ -298,7 +298,7 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 	}
 	run := s.apple()
 	for _, device := range []string{s.PrebootDevice, s.DataDevice} {
-		if _, err := run(ctx, diskutil, "enableOwnership", device); err != nil {
+		if err := s.enableOwnership(ctx, device); err != nil {
 			return err
 		}
 	}
@@ -686,7 +686,7 @@ func (s *Step) buildOS(ctx context.Context, rep *work.Report, work, goldenOS, ro
 		return nil, err
 	}
 	counts.Set("image_size", pyjson.New().Set("used", used).Set("size", size))
-	line, err := seal(ctx, work, run)
+	line, err := s.sealImage(ctx, work)
 	if err != nil {
 		return nil, err
 	}
@@ -991,7 +991,7 @@ func (s *Step) buildApp(ctx context.Context, rep *work.Report, payload, source, 
 	if err = errors.Join(err, v.close()); err != nil {
 		return nil, err
 	}
-	line, err := seal(ctx, work, run)
+	line, err := s.sealImage(ctx, work)
 	if err != nil {
 		return nil, err
 	}

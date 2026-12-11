@@ -29,13 +29,13 @@ func domainOf(pkg string) string {
 // allowedDomain defines the target dependency boundaries between architectural domains.
 var allowedDomain = map[string]map[string]bool{
 	"cmd":                {"internal/ui": true, "internal/plan": true, "internal/disk": true, "internal/core": true, "internal/engine": true, "internal/image": true, "internal/install": true, "internal/producers": true, "cryptex": true, "metal": true},
-	"internal/ui":        {"internal/core": true, "internal/plan": true, "internal/engine": true, "internal/image": true, "internal/install": true, "cryptex": true, "metal": true},
+	"internal/ui":        {"internal/core": true, "internal/plan": true},
 	"internal/plan":      {"internal/core": true, "internal/disk": true},
 	"internal/disk":      {"internal/core": true},
 	"internal/image":     {"internal/core": true, "internal/engine": true, "cryptex": true, "metal": true},
 	"internal/install":   {"internal/core": true, "internal/engine": true},
 	"internal/engine":    {"internal/core": true},
-	"internal/producers": {"internal/core": true, "internal/engine": true, "internal/image": true, "internal/install": true, "cryptex": true, "metal": true},
+	"internal/producers": {"internal/core": true, "internal/disk": true, "internal/engine": true, "internal/image": true, "internal/install": true, "cryptex": true, "metal": true},
 	"cryptex":            {"internal/core": true},
 	"metal":              {"internal/core": true},
 	"internal/core":      {},
@@ -50,52 +50,42 @@ var walkRoots = []string{"cmd", "internal", "cryptex", "metal", "ci"}
 // test; retiring a legacy edge requires deleting its entry here so boundaries ratchet
 // strictly tighter over time.
 var m1LegacyEdges = map[string]bool{
-	"internal/plan/detect -> internal/engine/recipe":             true,
-	"internal/disk/priv -> internal/image/assemble":              true,
-	"internal/disk/priv -> internal/image/kit/files":             true,
-	"internal/disk/priv -> internal/install/usb":                 true,
-	"internal/disk/priv -> internal/plan/jobs":                   true,
-	"internal/disk/priv -> internal/plan/sys":                    true,
-	"internal/image/kit/files -> internal/install/usb/kitlayout": true,
-	"internal/install/job -> internal/image/assemble":            true,
-	"internal/install/job -> internal/image/kit":                 true,
-	"internal/install/job -> internal/image/place":               true,
-	"internal/install/target -> internal/image/assemble":         true,
-	"internal/install/target -> internal/image/kit/files":        true,
-	"internal/install/usb -> internal/image/kit":                 true,
-	"internal/engine/recipe -> internal/image/place":             true,
-	// Transitional A1->A3/A4 edges: packages slated to move into plan/ or disk/ in Steps 3-4,
-	// plus the 5 producer vol imports replaced by core views in Step 3.
-	"cryptex/seal -> internal/disk/vol":                     true,
-	"internal/engine/recipe -> internal/plan/jobs":          true,
-	"internal/engine/schema3 -> internal/disk/vol":          true,
-	"internal/image/assemble -> internal/disk/vol":          true,
-	"internal/image/assemble -> internal/plan/detect":       true,
-	"internal/image/assemble -> internal/plan/jobs":         true,
-	"internal/image/assemble -> internal/plan/sys":          true,
-	"internal/image/donors/tahoe -> internal/disk/vol":      true,
-	"internal/image/kit -> internal/plan/jobs":              true,
-	"internal/image/place -> internal/plan/fetch":           true,
-	"internal/image/place -> internal/plan/jobs":            true,
-	"internal/image/step/folders -> internal/disk/vol":      true,
-	"internal/image/step/hardware -> internal/disk/vol":     true,
-	"internal/image/step/runtime -> internal/disk/vol":      true,
-	"internal/install/job -> internal/disk/bundle":          true,
-	"internal/install/job -> internal/disk/priv":            true,
-	"internal/install/job -> internal/plan/detect":          true,
-	"internal/install/job -> internal/plan/fetch":           true,
-	"internal/install/job -> internal/plan/jobs":            true,
-	"internal/install/job -> internal/plan/sys":             true,
-	"internal/install/job -> internal/plan/trust":           true,
-	"internal/install/netboot/server -> internal/disk/bundle": true,
-	"internal/install/target -> internal/disk/bundle":       true,
-	"internal/install/target -> internal/plan/detect":       true,
-	"internal/install/target -> internal/plan/jobs":         true,
-	"internal/install/target -> internal/plan/report":       true,
-	"internal/install/target -> internal/plan/sys":          true,
-	"internal/install/target -> internal/plan/trust":        true,
-	"internal/install/usb -> internal/plan/jobs":            true,
-	"internal/install/usb -> internal/plan/sys":             true,
+	"internal/plan/detect -> internal/engine/recipe":       true,
+	"internal/install/job -> internal/image/assemble":      true,
+	"internal/install/job -> internal/image/kit":           true,
+	"internal/install/job -> internal/image/place":         true,
+	"internal/install/target -> internal/image/assemble":   true,
+	"internal/install/target -> internal/image/kit/files":  true,
+	"internal/engine/recipe -> internal/image/place":       true,
+	// Transitional A3->A4 edges: packages slated to move into plan/ in Step 4 (where plan -> disk is allowed).
+	"internal/engine/recipe -> internal/plan/jobs":            true,
+	"internal/engine/schema3 -> internal/disk/vol":            true,
+	"internal/image/assemble -> internal/disk/image":          true,
+	"internal/image/assemble -> internal/disk/priv":           true,
+	"internal/image/assemble -> internal/disk/vol":            true,
+	"internal/image/assemble -> internal/plan/detect":         true,
+	"internal/image/assemble -> internal/plan/jobs":           true,
+	"internal/image/assemble -> internal/plan/sys":            true,
+	"internal/image/kit -> internal/disk/usb":                 true,
+	"internal/image/kit -> internal/plan/jobs":                true,
+	"internal/image/kit/files -> internal/disk/usb/kitlayout": true,
+	"internal/image/place -> internal/plan/fetch":             true,
+	"internal/image/place -> internal/plan/jobs":              true,
+	"internal/install/job -> internal/disk/bundle":            true,
+	"internal/install/job -> internal/disk/priv":              true,
+	"internal/install/job -> internal/disk/usb":               true,
+	"internal/install/job -> internal/plan/detect":            true,
+	"internal/install/job -> internal/plan/fetch":             true,
+	"internal/install/job -> internal/plan/jobs":              true,
+	"internal/install/job -> internal/plan/sys":               true,
+	"internal/install/job -> internal/plan/trust":             true,
+	"internal/install/target -> internal/disk/bundle":         true,
+	"internal/install/target -> internal/disk/usb":            true,
+	"internal/install/target -> internal/plan/detect":         true,
+	"internal/install/target -> internal/plan/jobs":           true,
+	"internal/install/target -> internal/plan/report":         true,
+	"internal/install/target -> internal/plan/sys":            true,
+	"internal/install/target -> internal/plan/trust":          true,
 }
 
 func TestPackageBoundaries(t *testing.T) {
@@ -225,9 +215,11 @@ var producerPackages = map[string]bool{
 	"metal/shaders/requests":              true,
 }
 
-// TestThinCoreAndProducerBoundaries enforces the Step 1 (A1) invariants with zero exceptions:
+// TestThinCoreAndProducerBoundaries enforces the Steps 1-3 (A1, A2, A3) layer invariants with zero exceptions:
 //  1. Every package under internal/core/ imports nothing outside internal/core/ (stdlib + core only).
-//  2. No producer package imports any package under internal/plan/.
+//  2. No producer package imports any package under internal/plan/ or internal/disk/.
+//  3. Every package under internal/disk/ imports only internal/core/ and internal/disk/ (zero plan/producers/screens).
+//  4. Every package under internal/ui/ (screens) imports only internal/core/, internal/plan/, and internal/ui/.
 func TestThinCoreAndProducerBoundaries(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
@@ -255,8 +247,10 @@ func TestThinCoreAndProducerBoundaries(t *testing.T) {
 			}
 			srcPkg := filepath.ToSlash(relDir)
 			inCore := strings.HasPrefix(srcPkg, "internal/core/")
+			inDisk := strings.HasPrefix(srcPkg, "internal/disk/")
+			inUI := strings.HasPrefix(srcPkg, "internal/ui/")
 			isProducer := producerPackages[srcPkg]
-			if !inCore && !isProducer {
+			if !inCore && !inDisk && !inUI && !isProducer {
 				return nil
 			}
 			f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
@@ -279,9 +273,21 @@ func TestThinCoreAndProducerBoundaries(t *testing.T) {
 						t.Errorf("%s: thin core package %s imports third-party package %s", filepath.ToSlash(relFile), srcPkg, unquoted)
 					}
 				}
-				if isProducer && strings.HasPrefix(unquoted, modulePrefix+"internal/plan/") {
+				if isProducer && (strings.HasPrefix(unquoted, modulePrefix+"internal/plan/") || strings.HasPrefix(unquoted, modulePrefix+"internal/disk/")) {
 					dst := strings.TrimPrefix(unquoted, modulePrefix)
-					t.Errorf("%s: producer package %s imports plan package %s", filepath.ToSlash(relFile), srcPkg, dst)
+					t.Errorf("%s: producer package %s imports %s", filepath.ToSlash(relFile), srcPkg, dst)
+				}
+				if inDisk && strings.HasPrefix(unquoted, modulePrefix) {
+					dst := strings.TrimPrefix(unquoted, modulePrefix)
+					if !strings.HasPrefix(dst, "internal/core/") && !strings.HasPrefix(dst, "internal/disk/") {
+						t.Errorf("%s: disk package %s imports non-core/disk package %s", filepath.ToSlash(relFile), srcPkg, dst)
+					}
+				}
+				if inUI && strings.HasPrefix(unquoted, modulePrefix) {
+					dst := strings.TrimPrefix(unquoted, modulePrefix)
+					if !strings.HasPrefix(dst, "internal/core/") && !strings.HasPrefix(dst, "internal/plan/") && !strings.HasPrefix(dst, "internal/ui/") {
+						t.Errorf("%s: screens package %s imports forbidden package %s", filepath.ToSlash(relFile), srcPkg, dst)
+					}
 				}
 			}
 			return nil

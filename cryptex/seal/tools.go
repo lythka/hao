@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/plist"
 )
 
@@ -24,6 +25,9 @@ var (
 
 // Tools are the programs a step starts and the place it reports to.
 type Tools struct {
+	// DMG owns disk image attach, detach, ownership, and APFS cryptex sealing (internal/disk/dmg).
+	// When nil, Tools falls back to invoking Apple (for isolated unit tests with fake Apple runners).
+	DMG diskio.DMG
 	// Apple runs one of macOS's own tools and returns its output. Nil is the tools of this Mac.
 	Apple func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// Say gets a line for the build's log.
@@ -63,9 +67,27 @@ const (
 	detachLimit = 10 * time.Minute
 )
 
+func (t *Tools) enableOwnership(ctx context.Context, device string) error {
+	if t.DMG != nil {
+		return t.DMG.EnableOwnership(ctx, device)
+	}
+	_, err := t.apple()(ctx, diskutil, "enableOwnership", device)
+	return err
+}
+
+func (t *Tools) sealImage(ctx context.Context, image string) (string, error) {
+	if t.DMG != nil {
+		return t.DMG.SealCryptex(ctx, image)
+	}
+	return seal(ctx, image, t.apple())
+}
+
 // attach mounts the image file IMAGE at the new folder DIR, with owners, and returns what detaches it. The device is
 // taken only when macOS lists it for this image.
 func (t *Tools) attach(ctx context.Context, image, dir string, writable bool) (detach func() error, err error) {
+	if t.DMG != nil {
+		return t.DMG.Attach(ctx, image, dir, writable)
+	}
 	run := t.apple()
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return nil, err

@@ -15,7 +15,7 @@ import (
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/disk/bundle"
 	"github.com/lythka/hao/internal/install/job"
-	"github.com/lythka/hao/internal/install/netboot/server"
+	"github.com/lythka/hao/internal/disk/netboot"
 	"github.com/lythka/hao/internal/plan/jobs"
 	"github.com/lythka/hao/internal/plan/report"
 	"github.com/lythka/hao/internal/plan/sys"

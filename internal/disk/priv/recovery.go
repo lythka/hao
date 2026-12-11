@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/work"
 )
 
@@ -266,7 +266,7 @@ func (r *recovery) install(ctx context.Context, dir, image string, overlays int)
 		return err
 	}
 	attached = true
-	store, err := r.one(ctx, image, "its container", func(i engine.Dict) bool { return i.Str("Content") == "Apple_APFS" })
+	store, err := r.one(ctx, image, "its container", func(i plist.Dict) bool { return i.Str("Content") == "Apple_APFS" })
 	if err != nil {
 		return err
 	}
@@ -278,7 +278,7 @@ func (r *recovery) install(ctx context.Context, dir, image string, overlays int)
 	if err != nil {
 		return err
 	}
-	system, err := r.one(ctx, image, "its system volume", func(i engine.Dict) bool { return i.Str("VolumeName") == recoveryVolume })
+	system, err := r.one(ctx, image, "its system volume", func(i plist.Dict) bool { return i.Str("VolumeName") == recoveryVolume })
 	if err != nil {
 		return err
 	}
@@ -363,7 +363,7 @@ func (r *recovery) applyOverlays(ctx context.Context, dir, mount string, overlay
 }
 
 // attached is every image attached to this Mac. Cleaning up asks this too, so a cancel does not stop it.
-func (r *recovery) attached(ctx context.Context) (engine.Dict, error) {
+func (r *recovery) attached(ctx context.Context) (plist.Dict, error) {
 	out, err := r.run.clean(ctx, "hdiutil", "info", "-plist")
 	if err != nil {
 		return nil, err
@@ -385,12 +385,12 @@ func (r *recovery) devices(ctx context.Context, image string) ([]string, error) 
 }
 
 // one is the only device of IMAGE that IS.
-func (r *recovery) one(ctx context.Context, image, what string, is func(engine.Dict) bool) (dev string, err error) {
+func (r *recovery) one(ctx context.Context, image, what string, is func(plist.Dict) bool) (dev string, err error) {
 	err = settled(ctx, sleep, func() (err error) { dev, err = r.oneNow(ctx, image, what, is); return err })
 	return dev, err
 }
 
-func (r *recovery) oneNow(ctx context.Context, image, what string, is func(engine.Dict) bool) (string, error) {
+func (r *recovery) oneNow(ctx context.Context, image, what string, is func(plist.Dict) bool) (string, error) {
 	devs, err := r.devices(ctx, image)
 	if err != nil {
 		return "", err
@@ -427,7 +427,7 @@ func (r *recovery) clear(ctx context.Context, dir string) error {
 		info, err := r.attached(ctx)
 		err = errors.Join(err, r.unsure) // what hdiutil leaves out now does not make up for a detach that failed
 		for _, i := range info.List("images") {
-			if p := resolved(engine.AsDict(i).Str("image-path")); p == dir || strings.HasPrefix(p, dir+"/") {
+			if p := resolved(plist.AsDict(i).Str("image-path")); p == dir || strings.HasPrefix(p, dir+"/") {
 				err = errors.New(p + " is still attached")
 			}
 		}

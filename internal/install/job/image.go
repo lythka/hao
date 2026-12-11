@@ -23,7 +23,7 @@ import (
 	"github.com/lythka/hao/internal/image/kit"
 	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/install/target"
-	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/disk/usb"
 	"github.com/lythka/hao/internal/plan/detect"
 	"github.com/lythka/hao/internal/plan/fetch"
 	"github.com/lythka/hao/internal/plan/jobs"

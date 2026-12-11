@@ -11,11 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
 )
 
-func startIn(dir string, run *jobs.Run) (jobs.Privileged, error) {
+func startIn(dir string, run diskio.Session) (diskio.Privileged, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -44,7 +44,7 @@ func TestThePassword(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir, p := stage(t, c.mode), &person{answers: c.answers}
-			err := job(t, p, func(run *jobs.Run, _ context.Context, _ *work.Report) error {
+			err := job(t, p, func(run *testRun, _ context.Context, _ *work.Report) error {
 				h, err := startIn(dir, run)
 				if err == nil {
 					err = h.Close()
@@ -94,7 +94,7 @@ func TestAnAnswerAfterSudoGaveUpGoesToANewSudo(t *testing.T) {
 	p.before = func(int) {
 		until(t, "sudo gives up", func() bool { return exists(filepath.Join(dir, "gave-up")) })
 	}
-	must(t, job(t, p, func(run *jobs.Run, _ context.Context, _ *work.Report) error {
+	must(t, job(t, p, func(run *testRun, _ context.Context, _ *work.Report) error {
 		_, err := startIn(dir, run)
 		return err // the end of the job closes it
 	}))
@@ -108,8 +108,7 @@ func TestAnAnswerAfterSudoGaveUpGoesToANewSudo(t *testing.T) {
 
 func TestStoppingTheJobClosesTheQuestion(t *testing.T) {
 	dir, p := stage(t, ""), &person{}
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l"}}}
-	j := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error {
+	j := beginTestJob(t.Context(), func(r *testRun) error {
 		return r.Step(step, func(context.Context, *work.Report) error { _, err := startIn(dir, r); return err })
 	})
 	p.before = func(int) { j.Stop() }

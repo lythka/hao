@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lythka/hao/internal/core/diskio"
+	"github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/install/usb"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/disk/usb"
 )
 
 // These tests use the real hdiutil and diskutil, on image files made here. They need no root.
@@ -40,7 +40,7 @@ func attachedIn(t *testing.T, dir string) (found []string) {
 	info, err := plistOf(context.Background(), quiet, "hdiutil", "info", "-plist")
 	must(t, err)
 	for _, i := range info.List("images") {
-		if p := engine.AsDict(i).Str("image-path"); strings.HasPrefix(resolved(p), dir+"/") {
+		if p := plist.AsDict(i).Str("image-path"); strings.HasPrefix(resolved(p), dir+"/") {
 			found = append(found, p)
 		}
 	}
@@ -82,7 +82,7 @@ func TestEraseAnImageFile(t *testing.T) {
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	image := filepath.Join(dir, "installer.img")
-	err := job(t, &person{}, func(run *jobs.Run, ctx context.Context, _ *work.Report) error {
+	err := job(t, &person{}, func(run *testRun, ctx context.Context, _ *work.Report) error {
 		p, err := startIn(dir, run)
 		if err != nil {
 			return err
@@ -120,14 +120,14 @@ func TestEraseAnImageFile(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		d, err := write.Open(ctx, engine.System{}, target.Disk, vols) // the next part of the engine takes them
+		d, err := write.Open(ctx, diskio.System{}, target.Disk, vols) // the next part of the engine takes them
 		if err != nil {
 			return err
 		}
 		if err := d.Close(); err != nil {
 			return err
 		}
-		for _, v := range []jobs.Volume{vols.EFI, vols.Boot, vols.Kit} {
+		for _, v := range []diskio.Volume{vols.EFI, vols.Boot, vols.Kit} {
 			if err := os.WriteFile(filepath.Join(v.Mount, "hao"), []byte(v.Device), 0o644); err != nil {
 				return err
 			}
@@ -162,9 +162,8 @@ func TestAnUnfinishedImageFileIsRemoved(t *testing.T) {
 	dir := stage(t, "allowed")
 	letGo(t, dir)
 	image := filepath.Join(dir, "installer.img")
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l"}}}
 	erasing := make(chan struct{})
-	j := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error {
+	j := beginTestJob(t.Context(), func(r *testRun) error {
 		return r.Step(step, func(ctx context.Context, rep *work.Report) error {
 			p, err := startIn(dir, r)
 			if err != nil {
@@ -232,10 +231,10 @@ func makeOverlay(t *testing.T, dir, owner string, links map[string]any) string {
 }
 
 // recoverIn runs a whole Recovery with the helper of DIR.
-func recoverIn(t *testing.T, dir string, req jobs.RecoveryRequest) (*person, error) {
+func recoverIn(t *testing.T, dir string, req diskio.RecoveryRequest) (*person, error) {
 	t.Helper()
 	p := &person{}
-	err := job(t, p, func(run *jobs.Run, ctx context.Context, rep *work.Report) error {
+	err := job(t, p, func(run *testRun, ctx context.Context, rep *work.Report) error {
 		self, err := os.Executable()
 		if err != nil {
 			return err
@@ -270,7 +269,7 @@ func TestPrepareARecovery(t *testing.T) {
 	letGo(t, dir)
 	out := filepath.Join(dir, "prepared.dmg")
 	me := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()) // without root nobody else's files can be made
-	req := jobs.RecoveryRequest{BaseSystem: makeBase(t, dir), Out: out,
+	req := diskio.RecoveryRequest{BaseSystem: makeBase(t, dir), Out: out,
 		Overlays: []string{makeOverlay(t, dir, me, map[string]any{"usr/local/link": map[string]any{"target": "ssdtools/a tool", "owner": me}})}}
 	was := sum(t, req.BaseSystem)
 	p, err := recoverIn(t, dir, req)
@@ -302,22 +301,22 @@ func TestARecoveryThatMustNotBeMade(t *testing.T) {
 	for name, c := range map[string]struct {
 		owner string
 		links map[string]any
-		spoil func(dir string, req *jobs.RecoveryRequest)
+		spoil func(dir string, req *diskio.RecoveryRequest)
 		why   string
 	}{
 		"owners cannot be set":       {owner: "0:0", why: "owners or flags were not set"},
 		"a link out of the image":    {owner: me, links: map[string]any{"../../escaped": map[string]any{"target": "/etc"}}, why: "outside the Recovery"},
 		"a link at the top of a Mac": {owner: me, links: map[string]any{"/private/tmp/hao-escaped": map[string]any{"target": "/etc"}}, why: "outside the Recovery"},
-		"a link in the overlay": {owner: me, why: "could not be read", spoil: func(dir string, _ *jobs.RecoveryRequest) {
+		"a link in the overlay": {owner: me, why: "could not be read", spoil: func(dir string, _ *diskio.RecoveryRequest) {
 			must(t, os.Symlink("/etc/master.passwd", filepath.Join(dir, "overlay/files/secret")))
 		}},
-		"tampered overlay file": {owner: me, why: "sha256", spoil: func(dir string, _ *jobs.RecoveryRequest) {
+		"tampered overlay file": {owner: me, why: "sha256", spoil: func(dir string, _ *diskio.RecoveryRequest) {
 			must(t, os.WriteFile(filepath.Join(dir, "overlay/files/usr/local/ssdtools/a tool"), []byte("evil\n"), 0o644))
 		}},
-		"no system in the image": {owner: me, why: "0 of its system volume", spoil: func(dir string, req *jobs.RecoveryRequest) {
+		"no system in the image": {owner: me, why: "0 of its system volume", spoil: func(dir string, req *diskio.RecoveryRequest) {
 			req.BaseSystem = makeVolume(t, filepath.Join(dir, "other.dmg"), "Another")
 		}},
-		"no image": {owner: me, why: "hdiutil", spoil: func(dir string, req *jobs.RecoveryRequest) {
+		"no image": {owner: me, why: "hdiutil", spoil: func(dir string, req *diskio.RecoveryRequest) {
 			req.BaseSystem = filepath.Join(dir, "junk.dmg")
 			must(t, os.WriteFile(req.BaseSystem, []byte(strings.Repeat("junk", 4096)), 0o600))
 		}},
@@ -326,11 +325,11 @@ func TestARecoveryThatMustNotBeMade(t *testing.T) {
 			dir := stage(t, "allowed")
 			letGo(t, dir)
 			out := filepath.Join(dir, "prepared.dmg")
-			req := jobs.RecoveryRequest{BaseSystem: makeBase(t, dir), Out: out, Overlays: []string{makeOverlay(t, dir, c.owner, c.links)}}
+			req := diskio.RecoveryRequest{BaseSystem: makeBase(t, dir), Out: out, Overlays: []string{makeOverlay(t, dir, c.owner, c.links)}}
 			if c.spoil != nil {
 				c.spoil(dir, &req)
 			}
-			err := job(t, &person{}, func(run *jobs.Run, ctx context.Context, rep *work.Report) error {
+			err := job(t, &person{}, func(run *testRun, ctx context.Context, rep *work.Report) error {
 				self, _ := os.Executable()
 				h, err := start(run, "", filepath.Join(dir, "sudo"), self)
 				if err != nil {
@@ -353,15 +352,14 @@ func TestARecoveryThatMustNotBeMade(t *testing.T) {
 
 // fakeApp is the app in a process of its own, with a Recovery that hangs. Its test hook writes "child" in DIR.
 func fakeApp(dir string) {
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l"}}}
-	err := jobs.Begin(context.Background(), plan, func(r *jobs.Run) error {
+	err := beginTestJob(context.Background(), func(r *testRun) error {
 		return r.Step(step, func(ctx context.Context, rep *work.Report) error {
 			self, _ := os.Executable()
 			h, err := start(r, "", filepath.Join(dir, "sudo"), self)
 			if err != nil {
 				return err
 			}
-			return h.Recovery(ctx, jobs.RecoveryRequest{BaseSystem: filepath.Join(dir, "BaseSystem.dmg"), Overlays: []string{filepath.Join(dir, "overlay")},
+			return h.Recovery(ctx, diskio.RecoveryRequest{BaseSystem: filepath.Join(dir, "BaseSystem.dmg"), Overlays: []string{filepath.Join(dir, "overlay")},
 				Out: filepath.Join(dir, "prepared.dmg")}, rep)
 		})
 	}).Wait()
@@ -425,15 +423,14 @@ func checkGone(t *testing.T, dir string) {
 func TestStoppingARecovery(t *testing.T) {
 	requireImageTests(t)
 	dir := hanging(t)
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: step, Layer: "l"}}}
-	j := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error {
+	j := beginTestJob(t.Context(), func(r *testRun) error {
 		return r.Step(step, func(ctx context.Context, rep *work.Report) error {
 			self, _ := os.Executable()
 			h, err := start(r, "", filepath.Join(dir, "sudo"), self)
 			if err != nil {
 				return err
 			}
-			err = h.Recovery(ctx, jobs.RecoveryRequest{BaseSystem: filepath.Join(dir, "BaseSystem.dmg"), Overlays: []string{filepath.Join(dir, "overlay")},
+			err = h.Recovery(ctx, diskio.RecoveryRequest{BaseSystem: filepath.Join(dir, "BaseSystem.dmg"), Overlays: []string{filepath.Join(dir, "overlay")},
 				Out: filepath.Join(dir, "prepared.dmg")}, rep)
 			if attached := waitDetached(t, func() []string { return attachedIn(t, dir) }); len(attached) > 0 { // the answer comes after the cleanup
 				return fmt.Errorf("answered with %v attached: %w", attached, err)

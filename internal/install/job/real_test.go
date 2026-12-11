@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/disk/priv"
 	"github.com/lythka/hao/internal/plan/fetch"
@@ -67,7 +68,7 @@ func TestAWholeInstaller(t *testing.T) {
 	files, bytes := o.Missing()
 	need, free, problems := o.Space()
 	t.Logf("%d files to download, %s; %s needed, %s free; problems %v", files, engine.HumanSize(bytes), engine.HumanSize(need), engine.HumanSize(free), problems)
-	o.admin = func(r *jobs.Run, _ string) (jobs.Privileged, error) {
+	o.admin = func(r diskio.Session, _ string) (jobs.Privileged, error) {
 		return stand{root.WithoutHelper(r), os.Getenv("HAO_INSTALLER_BASE")}, nil
 	}
 	j := jobs.Begin(t.Context(), o.Plan(), o.Make(jobs.Target{Policy: engine.External, Minimum: 60 * engine.GB, Image: image, Expect: engine.Identity{Size: 64 * engine.GB}}))

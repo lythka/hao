@@ -16,14 +16,14 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/diskio"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // Start asks for the administrator password with Run.Password, if macOS wants one, and starts the root helper. WHY is the
 // line that says what it is for. The helper is there until Close, the end of the job or the end of the app, so one password
 // is enough for the whole job. Nothing has been erased when Start fails.
-func Start(run *jobs.Run, why string) (jobs.Privileged, error) {
+func Start(run diskio.Session, why string) (diskio.Privileged, error) {
 	self, err := os.Executable()
 	if err == nil {
 		self, err = filepath.EvalSymlinks(self)
@@ -42,7 +42,7 @@ func Start(run *jobs.Run, why string) (jobs.Privileged, error) {
 // ask at all would go on for ever.
 const sudoTries = 10
 
-func start(run *jobs.Run, why, sudo, self string) (jobs.Privileged, error) {
+func start(run diskio.Session, why, sudo, self string) (diskio.Privileged, error) {
 	// A crash of this process must not write its memory to a file while it holds the password.
 	var core unix.Rlimit
 	if unix.Getrlimit(unix.RLIMIT_CORE, &core) == nil {
@@ -194,7 +194,7 @@ func (s *process) drop() { s.in.Close() }
 
 // allow waits until the helper is there, and answers sudo when it asks. AGAIN: sudo gave up after some minutes while the
 // person had not answered yet. The answer is in TYPED now and goes to a new sudo.
-func (s *process) allow(run *jobs.Run, why string, typed *[]byte) (c *wire, again bool, err error) {
+func (s *process) allow(run diskio.Session, why string, typed *[]byte) (c *wire, again bool, err error) {
 	ctx, wrong, given := run.Context(), "", false
 	for {
 		select {

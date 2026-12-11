@@ -28,6 +28,7 @@ type PristineConfig struct {
 	Size     int64  // raw image size in bytes (default 80 GiB)
 	Runner   Runner // nil uses System{}
 	Say      func(string)
+	enter    func(mount, device string) (*os.Root, error) // nil verifies real mount device; tests override
 }
 
 // AssemblePristine creates a zero-modification macOS 27 image through the exact same assembler
@@ -66,6 +67,7 @@ func AssemblePristine(ctx context.Context, cfg PristineConfig) (err error) {
 		Runner:   cfg.Runner,
 		CheckKit: Unchecked("zero-modification pristine parity build"),
 		VolGroup: cfg.VolGroup,
+		enter:    cfg.enter,
 	}
 	a, _, err := b.prepare()
 	if err != nil {

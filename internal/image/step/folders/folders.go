@@ -7,11 +7,44 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/disk/vol"
 )
+
+// openDirNoFollow opens rel inside data without traversing any symlink component.
+func openDirNoFollow(data *os.Root, rel string) (*os.File, error) {
+	parts := strings.Split(rel, "/")
+	cur := ""
+	for _, p := range parts {
+		if cur == "" {
+			cur = p
+		} else {
+			cur += "/" + p
+		}
+		info, err := data.Lstat(cur)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%s is not a directory", cur)
+		}
+	}
+	f, err := data.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil || !st.IsDir() {
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%s is not a directory", rel)
+	}
+	return f, nil
+}
 
 var required = []string{"usr", "usr/local", "usr/local/bin"}
 var legacyRequired = []string{"usr/local/lib", "usr/local/lib/hao"}
@@ -23,11 +56,6 @@ func Secure(ctx context.Context, rep *work.Report, data *os.Root) error {
 }
 
 func secure(ctx context.Context, rep *work.Report, data *os.Root, privileged bool, owner uint32) error {
-	top, err := vol.Top(data)
-	if err != nil {
-		return err
-	}
-	defer top.Close()
 	checkList := append([]string(nil), required...)
 	hasLegacyLib := false
 	if _, serr := os.Lstat(filepath.Join(data.Name(), "usr/local/lib/hao")); serr == nil {
@@ -44,7 +72,7 @@ func secure(ctx context.Context, rep *work.Report, data *os.Root, privileged boo
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
-		dir, err := vol.Enter(top, name)
+		dir, err := openDirNoFollow(data, name)
 		if err != nil {
 			return fmt.Errorf("hao-command: %s is not a folder: %w", name, err)
 		}

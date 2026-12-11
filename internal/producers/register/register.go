@@ -17,6 +17,7 @@ import (
 	cryptex "github.com/lythka/hao/cryptex/seal"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
 	"github.com/lythka/hao/internal/core/producer"
+	"github.com/lythka/hao/internal/disk/dmg"
 	"github.com/lythka/hao/internal/engine/codesig"
 	"github.com/lythka/hao/internal/image/aot"
 	"github.com/lythka/hao/internal/image/donors/apple27"
@@ -119,7 +120,7 @@ func registerInto(reg *producer.Registry) {
 			return producer.Result{}, fmt.Errorf("cryptex.seal: expected HookContext, got %T", req.Settings)
 		}
 		step := &cryptex.Step{
-			Tools:           cryptex.Tools{Apple: hc.RunApple, Say: req.Say},
+			Tools:           cryptex.Tools{DMG: dmg.Engine{Run: hc.RunApple}, Apple: hc.RunApple, Say: req.Say},
 			System:          hc.SystemPath,
 			Preboot:         hc.PrebootPath,
 			PrebootRoot:     hc.PrebootRoot,

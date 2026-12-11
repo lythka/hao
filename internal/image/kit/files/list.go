@@ -18,7 +18,7 @@ import (
 	"syscall"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/install/usb/kitlayout"
+	"github.com/lythka/hao/internal/disk/usb/kitlayout"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 )

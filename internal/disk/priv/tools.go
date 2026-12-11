@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/core/diskio"
 )
 
 // macOS's tools, where macOS keeps them: no PATH decides what runs as root.
@@ -81,7 +81,7 @@ func system(log func(string)) runner {
 			err = nil
 		}
 		if err != nil {
-			return out.Bytes(), &engine.CommandError{Argv: c.argv, Stderr: strings.TrimSpace(errs.String()), Err: err}
+			return out.Bytes(), &diskio.CommandError{Argv: c.argv, Stderr: strings.TrimSpace(errs.String()), Err: err}
 		}
 		return out.Bytes(), nil
 	}

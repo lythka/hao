@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/core/plist"
 )
 
 // census is a Mac that only lists and detaches images: IMAGES are the paths and their disks.
@@ -38,7 +38,7 @@ func (c *census) run(_ context.Context, q call) ([]byte, error) {
 	if list == nil {
 		list = []any{}
 	}
-	return engine.EncodePlist(map[string]any{"images": list}), nil
+	return plist.Encode(map[string]any{"images": list}), nil
 }
 
 func recoveryOn(c *census) *recovery {
