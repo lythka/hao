@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/pyjson"
 )
 
 // appleApp is the record of an App cryptex that is Apple's image as it is.

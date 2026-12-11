@@ -30,7 +30,7 @@ import detector as detector_tool  # noqa: E402
 import runtime as runtime_tool  # noqa: E402
 
 # src/cache/metallib's ad hoc signer, loaded by path (its folder also has a `runtime` package).
-_spec = importlib.util.spec_from_file_location('adhoc_sign', REPO/'gen/shaders/metallib/lib/adhoc_sign.py')
+_spec = importlib.util.spec_from_file_location('adhoc_sign', REPO/'metal/shaders/metallib/lib/adhoc_sign.py')
 adhoc_sign = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(adhoc_sign)
 
@@ -81,7 +81,7 @@ def runtime(row, system):
         tmp = Path(tmp)
         target = row/'runtime/MPSNDArray.metallib'
         if not (target.is_file() and sha(target) == files['MPSNDArray.metallib']):
-            lib = REPO/'gen/shaders/metallib/lib'
+            lib = REPO/'metal/shaders/metallib/lib'
             code = ('import runpy,sys;sys.path.insert(0,sys.argv[1]);sys.argv=sys.argv[2:];'
                     'runpy.run_path(sys.argv[0],run_name="__main__")')
             run(sys.executable, '-I', '-c', code, lib, lib/'build_metallib.py', source, tmp/'mpsndarray',

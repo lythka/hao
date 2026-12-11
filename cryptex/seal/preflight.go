@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/pyjson"
 )
 
 // PlannedFile is one System file a recipe's overlay will install before the cache rebuild runs.

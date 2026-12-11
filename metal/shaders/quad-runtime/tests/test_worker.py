@@ -12,7 +12,7 @@ import unittest
 
 TOP = Path(__file__).resolve().parents[4]
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(TOP / 'gen/shaders/metallib/shader-runtime-helpers'))
+sys.path.insert(0, str(TOP / 'metal/shaders/metallib/shader-runtime-helpers'))
 import build as split  # noqa: E402  (build.py's decode and encode of the split runtime)
 
 LLVM = '13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib'

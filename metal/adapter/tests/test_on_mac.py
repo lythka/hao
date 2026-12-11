@@ -55,7 +55,7 @@ class Offline(unittest.TestCase):
     def test_the_builder_kit_carries_the_producer(self):
         kit = runpy.run_path(str(TOP / 'release/builder-kit.py'))
         for f in ('metal/adapter/on-mac', 'metal/adapter/make.py', 'metal/adapter/inputs.json',
-                  'metal/adapter/src/add_reexport.py', 'gen/shaders/metallib/lib/adhoc_sign.py',
+                  'metal/adapter/src/add_reexport.py', 'metal/shaders/metallib/lib/adhoc_sign.py',
                   *('release/host-tools/cache-dylib/' + n for n in INPUTS['cache_dylib']['files'])):
             self.assertTrue(kit['selected'](f), f)
             self.assertTrue((TOP / f).is_file(), f)

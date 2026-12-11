@@ -136,7 +136,7 @@ def macho_uuid(path):
 def adhoc_sign(path):
     """codesign -f -s - PATH, with the signature's reserved space made macOS 27 codesign's on any macOS
     (src/cache/metallib/lib/adhoc_sign.py), so the bytes do not depend on the Mac. codesign is part of macOS."""
-    spec = importlib.util.spec_from_file_location('adhoc_sign', REPO / 'gen/shaders/metallib/lib/adhoc_sign.py')
+    spec = importlib.util.spec_from_file_location('adhoc_sign', REPO / 'metal/shaders/metallib/lib/adhoc_sign.py')
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
     tool.sign(path, lambda cmd: run(*cmd))

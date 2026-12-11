@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/internal/core/work"
 )
 
 func makePreflightCacheDir(t *testing.T, inputPath, inputSHA string) string {

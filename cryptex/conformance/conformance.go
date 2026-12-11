@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/worker"
-	"github.com/lythka/hao/core/worker/workertest"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/worker"
+	"github.com/lythka/hao/internal/core/worker/workertest"
 )
 
 // Subject is the worker to check.

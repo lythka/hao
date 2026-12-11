@@ -15,19 +15,19 @@ import tarfile
 ROOTS = ('release/', 'patches/',
          'ci/contract/', 'intel/kernel/foundation/',
          'intel/kernel/kc-binder/', 'metal/live-text/', 'cryptex/rebuild/',
-         'cryptex/seal/cachefix/data/', 'installer/efi/opencore/data/', 'legacy/',
-         'gen/seeds/first-boot-seeds/', 'installer/recovery/gg-recovery/', 'gen/shaders/metallib/',
-         'installer/recovery/installer-boot/')
+         'cryptex/seal/cachefix/data/', 'internal/install/efi/opencore/data/', 'legacy/',
+         'release/seeds/first-boot-seeds/', 'internal/install/recovery/gg-recovery/', 'metal/shaders/metallib/',
+         'internal/install/recovery/installer-boot/')
 ROOTS += ('intel/audio/audiomxd-fix/', 'metal/fixes/', 'metal/adapter/')
 # what the user's Mac runs from src/: the userspace producer (make-on-mac, unpack/ipsw-stream), the bundle format
 # (build-image's ssdimg bundle), the kernel fixes kernel-foundation and kc-binder load, release/build/build for the rows
 # make-on-mac builds (its table, lock and compiler record), and the NetBoot server (create-installer --netboot)
-ROOTS += ('installer/ssd/ssdimg/', 'intel/kernel/fixes/')
+ROOTS += ('internal/install/ssd/ssdimg/', 'intel/kernel/fixes/')
 FILES = ('LICENSE', 'NOTICE.md', 'release/build/build', 'release/build/targets.json', 'release/build/outputs.lock',
-         'third_party/llvm-toolchain/compilers.py', 'netboot/booter/netboot-server.py')
+         'third_party/llvm-toolchain/compilers.py', 'internal/install/netboot/booter/netboot-server.py')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
 # documents the build reads: metallib's and the shared cache's revision (their Revisions list), the adapter's copy
-READ_DOCS = ('gen/shaders/metallib/README.md', 'cryptex/rebuild/README.md', 'metal/adapter/README.md')
+READ_DOCS = ('metal/shaders/metallib/README.md', 'cryptex/rebuild/README.md', 'metal/adapter/README.md')
 
 
 def selected(name):
@@ -40,7 +40,7 @@ def selected(name):
         return True
     if name.endswith('.md') and not LICENCE.match(parts[-1]):
         return False   # a document: nothing the build runs reads one (but READ_DOCS)
-    if name == 'gen/shaders/metallib/shader-runtime-helpers/assemble.c':
+    if name == 'metal/shaders/metallib/shader-runtime-helpers/assemble.c':
         return True  # runtime-build records its prebuilt assembler's source hash
     if name.startswith(('cryptex/rebuild/client/', 'cryptex/rebuild/native/', 'cryptex/rebuild/worker/',
                         'release/asset-build/', 'release/host-tools/oclp-source/', 'release/host-tools/ripatch/')):

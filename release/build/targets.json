@@ -448,8 +448,8 @@
    "function": "metal/shims/metal-framebuffer/metal-framebuffer:build"
   },
   "ssdpush-agent": {
-   "group": "installer",
-   "dir": "installer/ssd/ssdpush",
+   "group": "internal",
+   "dir": "internal/install/ssd/ssdpush",
    "arch": "x86_64 and the build Mac's",
    "note": "the image writer's agent: x86_64 (SSSE3 BLAKE2b) for the target's Recovery, and one for this Mac (tests, ssdimg push)",
    "sources": [
@@ -472,8 +472,8 @@
    ]
   },
   "ssdinstall": {
-   "group": "installer",
-   "dir": "installer/ssd/ssdpush",
+   "group": "internal",
+   "dir": "internal/install/ssd/ssdpush",
    "arch": "x86_64",
    "note": "installs an image bundle from a USB disk or a NetBoot server in the Recovery (recipe rec-reinstall)",
    "sources": [
@@ -507,8 +507,8 @@
    }
   },
   "installer-boot": {
-   "group": "installer",
-   "dir": "installer/recovery/installer-boot",
+   "group": "internal",
+   "dir": "internal/install/recovery/installer-boot",
    "arch": "x86_64 (EFI, macOS)",
    "note": "the installer's startup: HaoLoading.efi (EDK II headers, clang + lld-link for x86_64 EFI), the session script and its launch agent",
    "sources": [
@@ -525,11 +525,11 @@
     "clang": "a clang that targets x86_64-pc-windows-msvc: the llvm_toolchain row's bin/llvm named clang (LLVM 21.1.8 made the row)",
     "lld-link": "LLVM's lld-link: the llvm_toolchain row's bin/llvm named lld-link (21.1.8)"
    },
-   "function": "installer/recovery/installer-boot/installer-boot:build"
+   "function": "internal/install/recovery/installer-boot/installer-boot:build"
   },
   "netboot-booter": {
-   "group": "netboot",
-   "dir": "netboot/booter",
+   "group": "internal",
+   "dir": "internal/install/netboot/booter",
    "arch": "x86_64 (EFI)",
    "note": "the NetBoot booter snponly.efi: iPXE v2.0.0 (cloned at its tag, commit checked) with our embedded script and patches; Homebrew's x86_64-elf-gcc; the build timestamp and id are fixed",
    "sources": [
@@ -550,8 +550,8 @@
    ]
   },
   "netboot-booter-source": {
-   "group": "netboot",
-   "dir": "netboot/booter",
+   "group": "internal",
+   "dir": "internal/install/netboot/booter",
    "arch": "source (tar)",
    "note": "the NetBoot booter's corresponding source (GPL-2.0): every file of iPXE at the commit build-ipxe.sh pins, with NOTICE.md and ipxe/ (patches, embedded script, build script); a deterministic tar a release publishes beside the booter",
    "sources": [
@@ -574,8 +574,8 @@
    ]
   },
   "btpower": {
-   "group": "installer",
-   "dir": "installer/recovery/btpower",
+   "group": "internal",
+   "dir": "internal/install/recovery/btpower",
    "arch": "x86_64",
    "note": "btpower: powers the Bluetooth controller for keyboards and mice in the Recovery (recipe rec-bluetooth-input, made by its make.sh)",
    "sources": [
@@ -609,8 +609,8 @@
    }
   },
   "brightkeys": {
-   "group": "installer",
-   "dir": "installer/recovery/brightkeys",
+   "group": "internal",
+   "dir": "internal/install/recovery/brightkeys",
    "arch": "x86_64",
    "note": "brightkeys: brightness and volume keys in the Recovery (recipe rec-brightness-keys, made by its make.sh)",
    "sources": [
@@ -654,8 +654,8 @@
    }
   },
   "language-list": {
-   "group": "installer",
-   "dir": "installer/recovery/language-list",
+   "group": "internal",
+   "dir": "internal/install/recovery/language-list",
    "arch": "x86_64",
    "note": "lcwrap and lcfast.dylib: a fast language list in the Recovery's Language Chooser (recipe rec-language-list, made by its make.sh)",
    "sources": [
@@ -705,8 +705,8 @@
    }
   },
   "bootguard": {
-   "group": "installer",
-   "dir": "installer/recovery/bootguard",
+   "group": "internal",
+   "dir": "internal/install/recovery/bootguard",
    "arch": "x86_64",
    "note": "bootguard: the Recovery's start-up disk guard (recipe rec-startup-guard, made by its make.sh)",
    "sources": [
@@ -740,8 +740,8 @@
    }
   },
   "wifijoin": {
-   "group": "installer",
-   "dir": "installer/recovery/wifijoin",
+   "group": "internal",
+   "dir": "internal/install/recovery/wifijoin",
    "arch": "x86_64",
    "note": "wifijoin.dylib: the Recovery joins known Wi-Fi at boot (recipe rec-wifi-autojoin, made by its make.sh)",
    "sources": [
@@ -777,8 +777,8 @@
    }
   },
   "install-assistant": {
-   "group": "installer",
-   "dir": "installer/recovery/install-assistant",
+   "group": "internal",
+   "dir": "internal/install/recovery/install-assistant",
    "arch": "x86_64",
    "note": "the Recovery's Install macOS (InstallAssistant): Apple's installer pages around the image pulled from a drive or the NetBoot server (recipe rec-reinstall, made by its make.sh)",
    "sources": [
@@ -849,8 +849,8 @@
    }
   },
   "fl": {
-   "group": "image",
-   "dir": "image/volgroup",
+   "group": "internal",
+   "dir": "internal/image/volgroup",
    "arch": "arm64 and x86_64",
    "note": "the builder VM's firmlink tool, signed with ent.plist's com.apple.private.apfs.set-firmlink; compiled from the checkout by relative path",
    "sources": [
@@ -875,7 +875,7 @@
      "-mmacosx-version-min=27.0",
      "-o",
      "{out}/fl",
-     "image/volgroup/fl.c"
+     "internal/image/volgroup/fl.c"
     ]
    ],
    "sign": {
@@ -887,8 +887,8 @@
    }
   },
   "volgroup": {
-   "group": "image",
-   "dir": "image/volgroup",
+   "group": "internal",
+   "dir": "internal/image/volgroup",
    "arch": "arm64 and x86_64",
    "note": "puts System and Data into one volume group for the Go assembler (work/assemble), which diskutil cannot",
    "sources": [
@@ -913,7 +913,7 @@
      "CoreFoundation",
      "-o",
      "{out}/volgroup",
-     "image/volgroup/volgroup.c"
+     "internal/image/volgroup/volgroup.c"
     ]
    ],
    "sign": {
@@ -927,8 +927,8 @@
    ]
   },
   "autool": {
-   "group": "image",
-   "dir": "image/volgroup",
+   "group": "internal",
+   "dir": "internal/image/volgroup",
    "arch": "arm64 and x86_64",
    "note": "the builder VM's pristine-stage tool",
    "sources": [
@@ -952,7 +952,7 @@
      "-mmacosx-version-min=27.0",
      "-o",
      "{out}/autool",
-     "image/volgroup/autool.c"
+     "internal/image/volgroup/autool.c"
     ]
    ],
    "sign": {
@@ -963,8 +963,8 @@
    }
   },
   "hmeta": {
-   "group": "image",
-   "dir": "image/volgroup",
+   "group": "internal",
+   "dir": "internal/image/volgroup",
    "arch": "arm64 and x86_64",
    "note": "the builder VM's metadata lister (hmeta lists of an unpack)",
    "sources": [
@@ -988,7 +988,7 @@
      "-mmacosx-version-min=27.0",
      "-o",
      "{out}/hmeta",
-     "image/volgroup/hmeta.c"
+     "internal/image/volgroup/hmeta.c"
     ]
    ],
    "sign": {
@@ -999,8 +999,8 @@
    }
   },
   "fl-noent": {
-   "group": "image",
-   "dir": "image/volgroup",
+   "group": "internal",
+   "dir": "internal/image/volgroup",
    "arch": "arm64 and x86_64",
    "note": "the builder VM's firmlink tool without the entitlement (fl.c, signed ad hoc only)",
    "sources": [
@@ -1024,7 +1024,7 @@
      "-mmacosx-version-min=27.0",
      "-o",
      "{out}/fl-noent",
-     "image/volgroup/fl.c"
+     "internal/image/volgroup/fl.c"
     ]
    ],
    "sign": {
@@ -1060,7 +1060,7 @@
    "sources": [
     "metal-llvm",
     "/third_party/llvm-project-15.sparse",
-    "/gen/shaders/metallib/shader-runtime-helpers/assemble.c"
+    "/metal/shaders/metallib/shader-runtime-helpers/assemble.c"
    ],
    "outputs": [
     "payload/llvm-as",
@@ -1480,8 +1480,8 @@
     "live-text",
     "lib",
     "src",
-    "/gen/shaders/metallib/metallib",
-    "/gen/shaders/metallib/lib"
+    "/metal/shaders/metallib/metallib",
+    "/metal/shaders/metallib/lib"
    ],
    "outputs": [
     "compiler-service/build.json",
@@ -1514,8 +1514,8 @@
    "function": "metal/live-text/live-text:target"
   },
   "metallib-repairs": {
-   "group": "gen",
-   "dir": "gen/shaders/metallib",
+   "group": "metal",
+   "dir": "metal/shaders/metallib",
    "arch": "none (AIR libraries)",
    "note": "Golden Gate's metallibs rewritten for the HD 4000 compiler from the golden_gate_userspace System (attached read-only) with the metal_llvm row's LLVM 15 tools; payload/ is the row's folder",
    "sources": [
@@ -1552,11 +1552,11 @@
     "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); release/make-on-mac passes its checked copy",
     "metal-llvm": "the metal_llvm row folder (default: the row's); release/make-on-mac passes its checked copy"
    },
-   "function": "gen/shaders/metallib/metallib:repairs_target"
+   "function": "metal/shaders/metallib/metallib:repairs_target"
   },
   "metallib-hello": {
-   "group": "gen",
-   "dir": "gen/shaders/metallib",
+   "group": "metal",
+   "dir": "metal/shaders/metallib",
    "arch": "none (AIR libraries)",
    "note": "Golden Gate's first-boot hello library rewritten for the HD 4000 compiler, as metallib-repairs; payload/ is the row's folder",
    "sources": [
@@ -1583,7 +1583,7 @@
     "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); release/make-on-mac passes its checked copy",
     "metal-llvm": "the metal_llvm row folder (default: the row's); release/make-on-mac passes its checked copy"
    },
-   "function": "gen/shaders/metallib/metallib:hello_target"
+   "function": "metal/shaders/metallib/metallib:hello_target"
   },
   "quad-runtime": {
    "group": "metal",
@@ -1595,8 +1595,8 @@
     "helpers.py",
     "/cryptex/rebuild/worker/lib/hao_worker.h",
     "/cryptex/rebuild/worker/lib/hao_worker.c",
-    "/gen/shaders/metallib/lib/collective_runtime.py",
-    "/gen/shaders/metallib/quad-shuffle"
+    "/metal/shaders/metallib/lib/collective_runtime.py",
+    "/metal/shaders/metallib/quad-shuffle"
    ],
    "outputs": [
     "quad-runtime"
@@ -1640,8 +1640,8 @@
    }
   },
   "metal-quad-runtime": {
-   "group": "gen",
-   "dir": "gen/shaders/metallib",
+   "group": "metal",
+   "dir": "metal/shaders/metallib",
    "arch": "none (AIR bitcode and an x86_64 Apple binary, repaired)",
    "note": "OCLP's legacy Intel runtime.igil64.split extended with the quad and collective helpers, and its iCBE.dylib's active-mask emitter repaired: metallib runtime-build with the metal_llvm row's prebuilt assembler; payload/ is the row's folder",
    "sources": [
@@ -1669,11 +1669,11 @@
     "oclp-hardware": "the oclp_hardware row folder (default: the row's); release/make-on-mac passes its checked copy",
     "metal-llvm": "the metal_llvm row folder (default: the row's); release/make-on-mac passes its checked copy"
    },
-   "function": "gen/shaders/metallib/metallib:quad_target"
+   "function": "metal/shaders/metallib/metallib:quad_target"
   },
   "seeds": {
-   "group": "gen",
-   "dir": "gen/seeds",
+   "group": "release",
+   "dir": "release/seeds",
    "arch": "none (caches)",
    "note": "shader, icon and font seeds of one laptop harvest by src/cache/seeds/seeds with the pinned python3.14 and SQLite (targets.py); each folder is its row's",
    "sources": [
@@ -1705,11 +1705,11 @@
    "needs": {
     "harvest": "a collect.sh laptop harvest (the rows: harvest-26B131-4d1c48c-20261111-1627.tar, sha256 7967e64a23f995e81d69baea02d596cce6db58b6994c3941574b0c4683ced6d5)"
    },
-   "function": "gen/seeds/targets.py:seeds"
+   "function": "release/seeds/targets.py:seeds"
   },
   "user-template": {
-   "group": "gen",
-   "dir": "gen/seeds",
+   "group": "release",
+   "dir": "release/seeds",
    "arch": "none (an archive)",
    "note": "the User Template of a first-login harvest by src/cache/seeds/template with the pinned python3.14 and SQLite (targets.py); payload/ is the row's folder, whose build.json the recipe reads",
    "sources": [
@@ -1730,11 +1730,11 @@
    "needs": {
     "template-harvest": "a collect-template.sh harvest (the row: template-harvest-26B131-3b2291a-20261113-105926.cpio, sha256 fe0cb1df637d8aadaf55174bb0d524b8869dfe4e4ca735e8fe3e1046ece5b946)"
    },
-   "function": "gen/seeds/targets.py:user_template"
+   "function": "release/seeds/targets.py:user_template"
   },
   "swift-static-toolchain": {
-   "group": "gen",
-   "dir": "gen/swift",
+   "group": "cryptex",
+   "dir": "cryptex/swift-analysis",
    "arch": "arm64 and x86_64",
    "note": "Swift Static Mirror, Remote Inspection and the demangler (third_party/swift with third_party/patches/swift), universal, linked against the static LLVM 21 libraries of the llvm-disasm build (no LLVM is loaded at run time); consumer-helpers and swift-demangle compile against this folder (--with swift-toolchain=OUT/swift-static-toolchain), whose llvm/ holds the LLVM headers",
    "sources": [
@@ -1756,7 +1756,7 @@
     "build/include/swift/Config.h",
     "build/include/swift/Runtime/CMakeConfig.h"
    ],
-   "function": "gen/swift/swift-toolchain:build",
+   "function": "cryptex/swift-analysis/swift-toolchain:build",
    "needs": {
     "llvm-disasm": "a release/build/build llvm-disasm folder (its work/ holds the LLVM build)"
    }
@@ -1942,24 +1942,17 @@
    "function": "cryptex/rebuild/package-user-inputs:target"
   },
   "hao-app": {
-   "group": "app",
-   "dir": "app",
+   "group": "cmd",
+   "dir": "cmd",
    "arch": "arm64 and x86_64",
-   "note": "the hao app (Go, Bubble Tea): the installer's job and its screens, one program; the release's bootstrap starts it. Go 1.27.4 exactly; the modules are checked against go.sum; licenses.txt is made by app/licenses",
+   "note": "the hao app (Go, Bubble Tea): the installer's job and its screens, one program; the release's bootstrap starts it. Go 1.27.4 exactly; the modules are checked against go.sum; licenses.txt is made by cmd/licenses",
    "sources": [
     "/go.mod",
     "/go.sum",
-    "cmd",
-    "style",
-    "theme",
-    "tui",
-    "/core",
-    "/patcher",
-    "/image",
+    "/cmd",
+    "/internal",
     "/cryptex",
-    "/gen",
-    "/installer",
-    "/netboot"
+    "/metal/shaders"
    ],
    "outputs": [
     "hao-app"
@@ -1985,7 +1978,7 @@
      "-s -w -buildid=",
      "-o",
      "{out}/hao-app.arm64",
-     "./app/cmd/hao-app"
+     "./cmd/hao-app"
     ],
     [
      "env",
@@ -2004,7 +1997,7 @@
      "-s -w -buildid=",
      "-o",
      "{out}/hao-app.x86_64",
-     "./app/cmd/hao-app"
+     "./cmd/hao-app"
     ],
     [
      "lipo",

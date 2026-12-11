@@ -15,11 +15,11 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/patcher/patch"
-	"github.com/lythka/hao/core/pyjson"
-	"github.com/lythka/hao/image/step/programs"
-	"github.com/lythka/hao/core/vol"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/pyjson"
+	"github.com/lythka/hao/internal/image/step/programs"
+	"github.com/lythka/hao/internal/core/vol"
 )
 
 const prefix = "dyld_shared_cache_x86_64"

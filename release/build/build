@@ -49,7 +49,7 @@ TOP = Path(__file__).resolve().parents[2]
 TABLE = Path(__file__).resolve().parent / 'targets.json'
 LOCK = Path(__file__).resolve().parent / 'outputs.lock'
 GROUPS = ('shims', 'metal', 'kernel', 'cache', 'recovery', 'installer', 'host-tools', 'vm', 'worker', 'workers',
-          'app', 'cryptex', 'intel', 'gen', 'netboot', 'image', 'third_party', 'ci', 'release')
+          'app', 'cmd', 'internal', 'cryptex', 'intel', 'gen', 'netboot', 'image', 'third_party', 'ci', 'release')
 KEYS = {'group', 'dir', 'sources', 'arch', 'outputs', 'records', 'sign', 'rows', 'needs', 'steps', 'function', 'cwd', 'note'}
 LINE = re.compile(r'([0-9a-f]{64}) (\d+) ([a-z0-9][a-z0-9-]*)/(\S+)$')
 

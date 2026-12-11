@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/pyjson"
 )
 
 // families is a developer build's store of built families, which saves that build the rebuild (the recipe's

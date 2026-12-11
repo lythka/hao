@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/lythka/hao/core/vol"
+	"github.com/lythka/hao/internal/core/vol"
 )
 
 // copyTree replaces the ordinary contents of a freshly mounted cryptex, leaving APFS's own folders in place.

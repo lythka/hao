@@ -19,11 +19,11 @@ PATTERNS = [
 ALLOWED = {
     'ci/vm/qemu-vm': ({'private evidence folder'},
                               "the repository's own git-ignored store/ folder, where QEMU runs keep their evidence"),
-    'gen/seeds/tests/test_seeds.py': ({'home folder'}, 'fixture paths of the harvest account'),
-    'gen/seeds/tests/test_template.py': ({'home folder'}, 'fixture paths of the harvest account, which the template rule must strip'),
+    'release/seeds/tests/test_seeds.py': ({'home folder'}, 'fixture paths of the harvest account'),
+    'release/seeds/tests/test_template.py': ({'home folder'}, 'fixture paths of the harvest account, which the template rule must strip'),
     'runtime/tests/aot/policy.c': ({'home folder'}, 'policy path fixture'),
-    'gen/seeds/first-boot-seeds/rootls': ({'home folder'}, 'the /Users/ pattern rootls refuses in a root store'),
-    'gen/seeds/first-boot-seeds/tests/test_rootls.py': ({'home folder'}, 'fixture strings rootls must refuse'),
+    'release/seeds/first-boot-seeds/rootls': ({'home folder'}, 'the /Users/ pattern rootls refuses in a root store'),
+    'release/seeds/first-boot-seeds/tests/test_rootls.py': ({'home folder'}, 'fixture strings rootls must refuse'),
 }
 
 

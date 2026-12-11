@@ -17,8 +17,8 @@ help:
 
 build:
 	@mkdir -p build/bin/arm64 build/bin/amd64
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o build/bin/arm64/ ./app/cmd/...
-	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o build/bin/amd64/ ./app/cmd/...
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o build/bin/arm64/ ./cmd/...
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o build/bin/amd64/ ./cmd/...
 
 test:
 	GOFLAGS=-mod=readonly $(GO) test -race -count=1 ./...
@@ -27,7 +27,7 @@ boundaries:
 	GOFLAGS=-mod=readonly $(GO) test -v -count=1 ./ci/...
 
 check-specs:
-	CGO_ENABLED=0 GOFLAGS=-mod=readonly $(GO) run ./app/cmd/hao-patch check-specs --top .
+	CGO_ENABLED=0 GOFLAGS=-mod=readonly $(GO) run ./cmd/hao-patch check-specs --top .
 
 ci:
 	$(PYTHON) -I ci/ci --here

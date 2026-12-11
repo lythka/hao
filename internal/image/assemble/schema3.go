@@ -1,0 +1,310 @@
+package assemble
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/image/step/folders"
+	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/engine/schema3"
+)
+
+// Schema3Config configures direct, overlay-free schema: 3 patch execution and 7-part delta
+// verification inside the assembler.
+type Schema3Config struct {
+	// Plan points to a pre-resolved, digest-verified schema3-plan.json file.
+	Plan string `json:"plan,omitempty"`
+	// PatchesDir points to a directory of categorized patches/{system,kernel,...}/*.patch.json files
+	// used to compute a plan on the fly when Plan is empty.
+	PatchesDir string `json:"patches_dir,omitempty"`
+	// RepoRoot resolves "file:<path>" install sources.
+	RepoRoot string `json:"repo_root,omitempty"`
+	// Artifacts maps input row names to staged files or directories for "artifact:<row>..." sources.
+	Artifacts map[string]string `json:"artifacts,omitempty"`
+	// Generated maps generator/patch IDs to output directories for "generated:<id>..." sources.
+	Generated map[string]string `json:"generated,omitempty"`
+	// StockDir optionally holds per-part pristine stock manifests (<part>.json) for checkpoint verification.
+	StockDir string `json:"stock_dir,omitempty"`
+	// Env specifies the target OS/donor/hardware axes when planning from PatchesDir.
+	Env schema3.TargetEnv `json:"env,omitempty"`
+	// Options controls status toggles (--experimental, --disable, release gating) when planning from PatchesDir.
+	Options schema3.SelectOptions `json:"options,omitempty"`
+}
+
+// Schema3ApplyResult summarizes direct overlay-free application of a schema: 3 plan stage
+// onto a target part root, with checkpoint verification against pristine stock.
+type Schema3ApplyResult struct {
+	Applied    []*schema3.ApplyReport
+	LateOps    []schema3.LateOp
+	Checkpoint *delta.CheckpointReport
+}
+
+// ApplySchema3Stage applies every patch in plan whose Stage matches stage directly onto
+// partRoot (with zero intermediate overlay staging directories), records every file change
+// into led, and immediately enforces the "Zero Unexplained Diffs From Stock" checkpoint
+// against stock via VerifyPartCheckpoint.
+//
+// Group 2 typed late ops (kc.link, hao.embed-stubs, hao.record-identities, hao.stamp,
+// oc.bind-kernel-repairs, cryptex.rebuild, aot.build) are collected in execution order and
+// returned for the stage's native Go handler to run.
+func ApplySchema3Stage(
+	ctx context.Context,
+	plan *schema3.PlanResult,
+	stage string,
+	partRoot string,
+	stock *delta.StockManifest,
+	led *delta.Ledger,
+	src schema3.SourceResolver,
+) (*Schema3ApplyResult, error) {
+	if plan == nil {
+		return nil, fmt.Errorf("schema3 plan is required")
+	}
+	if stock == nil {
+		return nil, fmt.Errorf("stock manifest is required for direct schema3 stage %q", stage)
+	}
+	if led == nil {
+		return nil, fmt.Errorf("delta ledger is required for direct schema3 stage %q", stage)
+	}
+	led.AttachStock(stock)
+
+	out := &Schema3ApplyResult{}
+	for _, entry := range plan.Selected {
+		if entry.Patch.Stage != stage {
+			continue
+		}
+		rep, err := schema3.ApplyToRoot(ctx, entry.Patch, partRoot, src, led, stock)
+		if err != nil {
+			return nil, fmt.Errorf("apply schema3 patch %s: %w", entry.Patch.ID, err)
+		}
+		out.Applied = append(out.Applied, rep)
+		out.LateOps = append(out.LateOps, rep.LateOps...)
+	}
+
+	cp, err := VerifyPartCheckpoint(ctx, stock, partRoot, led)
+	if err != nil {
+		return nil, err
+	}
+	out.Checkpoint = cp
+	return out, nil
+}
+
+func loadSchema3Plan(cfg *Schema3Config) (*schema3.PlanResult, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	if cfg.Plan != "" {
+		return schema3.ReadPlanFile(cfg.Plan)
+	}
+	if cfg.PatchesDir != "" {
+		patches, err := schema3.Discover(cfg.PatchesDir)
+		if err != nil {
+			return nil, err
+		}
+		return schema3.Plan(patches, cfg.Env, cfg.Options)
+	}
+	return nil, fmt.Errorf("schema3 config must name either plan or patches_dir")
+}
+
+func schema3HasDirectOps(p *schema3.Patch) bool {
+	return p != nil && (len(p.Mkdir) > 0 || len(p.Install) > 0 || len(p.Edit) > 0 || len(p.Remove) > 0)
+}
+
+func schema3HasLateOps(p *schema3.Patch) bool {
+	return p != nil && len(p.Late) > 0
+}
+
+func (a *assembler) schema3Patch(id string) *schema3.Patch {
+	if a.schema3ByID == nil {
+		return nil
+	}
+	return a.schema3ByID[id]
+}
+
+func (a *assembler) schema3Source() schema3.SourceResolver {
+	if a.build != nil && a.build.Schema3Source != nil {
+		return a.build.Schema3Source
+	}
+	ks := &schema3.KitSource{
+		Donors: a.config.Donors,
+		Pack:   a.pack,
+	}
+	if a.config.Schema3 != nil {
+		ks.RepoRoot = a.config.Schema3.RepoRoot
+		ks.Artifacts = a.config.Schema3.Artifacts
+		ks.Generated = a.config.Schema3.Generated
+	}
+	return ks
+}
+
+func (a *assembler) schema3Stock(part delta.Part) *delta.StockManifest {
+	if a.build != nil && a.build.StockManifests != nil {
+		if sm, ok := a.build.StockManifests[part]; ok && sm != nil {
+			return sm
+		}
+	}
+	if a.config.Schema3 != nil && a.config.Schema3.StockDir != "" {
+		p := filepath.Join(a.config.Schema3.StockDir, string(part)+".json")
+		if sm, err := delta.ReadStockFile(p); err == nil {
+			return sm
+		}
+	}
+	return nil
+}
+
+// volumeKeyForPatch chooses the mounted target volume for a schema3 patch.
+func volumeKeyForPatch(p *schema3.Patch) string {
+	switch p.Part {
+	case delta.PartEFI:
+		return "esp"
+	case delta.PartData:
+		return "data"
+	case delta.PartPreboot:
+		return "preboot"
+	case delta.PartRecovery:
+		return "recovery"
+	case delta.PartSystem, delta.PartKernel, delta.PartCryptex:
+		return "system"
+	}
+	switch p.Stage {
+	case schema3.StageEFI:
+		return "esp"
+	case schema3.StageRecovery:
+		return "recovery"
+	case schema3.StagePost:
+		return "data"
+	default:
+		return "system"
+	}
+}
+
+func partForVolumeKey(volKey string, p *schema3.Patch) delta.Part {
+	if p != nil && delta.ValidPart(p.Part) {
+		return p.Part
+	}
+	return PartForVolumePath(volKey, "")
+}
+
+// applySchema3Patch executes a schema3 patch's Group 1 operations directly onto the mounted target
+// volume (zero intermediate overlay staging trees) and records every change in a.deltas.
+func (a *assembler) applySchema3Patch(ctx context.Context, _ *work.Report, p *schema3.Patch) error {
+	if p == nil {
+		return fmt.Errorf("schema3 patch is nil")
+	}
+	volKey := volumeKeyForPatch(p)
+	mountPath := a.mounts[volKey]
+	if mountPath == "" {
+		return fmt.Errorf("schema3 patch %s: no mount point for volume %q", p.ID, volKey)
+	}
+	part := partForVolumeKey(volKey, p)
+	stock := a.schema3Stock(part)
+	if stock != nil && a.deltas != nil {
+		a.deltas.AttachStock(stock)
+	}
+	var dataRoot *os.Root
+	if r, err := a.root(ctx, "data"); err == nil {
+		dataRoot = r
+	}
+	opts := &schema3.ApplyOptions{
+		Privileged: os.Geteuid() == 0,
+		DataRoot:   dataRoot,
+	}
+	rep, err := schema3.ApplyToRootWithOptions(ctx, p, mountPath, a.schema3Source(), a.deltas, stock, opts)
+	if err != nil {
+		return err
+	}
+	if err := a.writeDeltas(); err != nil {
+		return err
+	}
+	a.cmd.say(fmt.Sprintf("schema3: %s: %d installed, %d edited, %d removed, %d dirs",
+		p.ID, len(rep.Installed), len(rep.Edited), len(rep.Removed), len(rep.Mkdirs)))
+	return nil
+}
+
+// dispatchSchema3Late runs Group 2 typed late ops declared by a schema3 patch through native Go handlers.
+func (a *assembler) dispatchSchema3Late(ctx context.Context, rep *work.Report, it item, env map[string]string) error {
+	p := a.schema3Patch(it.recipe)
+	if p == nil || len(p.Late) == 0 {
+		if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
+			return native(a, ctx, rep, it)
+		}
+		if native := nativePosts[it.recipe]; native != nil && a.config.kitDir != "" {
+			return native(a, ctx, rep, it, env)
+		}
+		if it.script != "" {
+			return a.hookScript(ctx, it)
+		}
+		return fmt.Errorf("schema3 patch %s has no late ops or native handler", it.recipe)
+	}
+	for _, op := range p.Late {
+		switch op.Op {
+		case schema3.LateKCLink:
+			if err := a.linkCollections(ctx, rep, it); err != nil {
+				return err
+			}
+		case schema3.LateHaoEmbedStubs:
+			if err := a.embedRuntime(ctx, rep, it); err != nil {
+				return err
+			}
+		case schema3.LateHaoRecordIdentities:
+			if err := a.listNativeIdentities(ctx, rep, it); err != nil {
+				return err
+			}
+		case schema3.LateHaoStamp:
+			data, err := a.root(ctx, "data")
+			if err != nil {
+				return err
+			}
+			if err := folders.Secure(ctx, rep, data); err != nil {
+				return err
+			}
+		case schema3.LateOCBindKernelRepairs:
+			if err := a.bindRepairs(ctx, rep, it, env); err != nil {
+				return err
+			}
+		case schema3.LateCryptexRebuild:
+			if err := a.rebuildCache(ctx, rep, it); err != nil {
+				return err
+			}
+		case schema3.LateAOTBuild:
+			if err := a.refreshAOT(ctx, rep); err != nil {
+				return err
+			}
+		default:
+			if native := nativeHooks[p.ID]; native != nil {
+				if err := native(a, ctx, rep, it); err != nil {
+					return err
+				}
+			} else if native := nativePosts[p.ID]; native != nil {
+				if err := native(a, ctx, rep, it, env); err != nil {
+					return err
+				}
+			} else {
+				return fmt.Errorf("schema3 patch %s: unhandled late op %q", p.ID, op.Op)
+			}
+		}
+	}
+	return nil
+}
+
+// verifyStageCheckpoint enforces the Zero Unexplained Diffs From Stock invariant on volKey
+// whenever a pristine stock manifest has been attached for its part.
+func (a *assembler) verifyStageCheckpoint(ctx context.Context, volKey string, part delta.Part) error {
+	stock := a.schema3Stock(part)
+	if stock == nil {
+		return nil
+	}
+	mountPath := a.mounts[volKey]
+	if mountPath == "" {
+		return nil
+	}
+	rep, err := VerifyPartCheckpoint(ctx, stock, mountPath, a.deltas)
+	if err != nil {
+		return err
+	}
+	a.cmd.say(fmt.Sprintf("delta checkpoint %s: ok (%d added, %d modified, %d replaced, %d removed, 0 unexplained)",
+		part, rep.Declared.Added, rep.Declared.Modified, rep.Declared.Replaced, rep.Declared.Removed))
+	return nil
+}

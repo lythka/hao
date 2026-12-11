@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-METALLIB = Path(__file__).resolve().parents[3] / 'gen' / 'shaders' / 'metallib'
+METALLIB = Path(__file__).resolve().parents[3] / 'metal' / 'shaders' / 'metallib'
 sys.path.insert(0, str(METALLIB / 'lib'))
 import collective_runtime  # noqa: E402
 

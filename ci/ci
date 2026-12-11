@@ -16,7 +16,7 @@ Checks (each prints one line, ok or FAIL, and the run exits 1 if any failed):
   sets        every release/profiles/NAME.json generates release/sets/NAME.txt line for line
   edit-specs  release/host-tools/edit-engine check, signing lint, and Go hao-patch check-specs on every
               patches/*/{changes,edits}/*.json
-  go-build    CGO_ENABLED=0 go build of app/cmd/... for darwin/arm64 and darwin/amd64
+  go-build    CGO_ENABLED=0 go build of cmd/... for darwin/arm64 and darwin/amd64
   go-test     go test -race across every Go package in the root module (without real disk-image tests)
   matrix      release/patches.py matrix --check (a "release": true profile plans cleanly on its own target
               and its assemblies' build pairs)
@@ -77,9 +77,9 @@ def run(tree, *cmd, extra_env=None):
 
 
 def check_schema3(tree, ctx):
-    rc1, o1 = run(tree, 'go', 'run', './app/cmd/hao-patch', 'v3', 'check', '--dir', 'patches',
+    rc1, o1 = run(tree, 'go', 'run', './cmd/hao-patch', 'v3', 'check', '--dir', 'patches',
                   extra_env={'CGO_ENABLED': '0'})
-    rc2, o2 = run(tree, 'go', 'run', './app/cmd/hao-patch', 'v3', 'plan', '--dir', 'patches',
+    rc2, o2 = run(tree, 'go', 'run', './cmd/hao-patch', 'v3', 'plan', '--dir', 'patches',
                   '--os', '26B131', '--donor', '25G342', '--gpu', 'intel-ivb', '--firmware', 'none', '--release',
                   extra_env={'CGO_ENABLED': '0'})
     return rc1 == 0 and rc2 == 0, o1 + o2
@@ -116,7 +116,7 @@ def check_edit_specs(tree, ctx):
     out = '%d specs in %d recipes\n' % (len(specs), len(recipes))
     ok = True
     if specs:
-        rc, o = run(tree, 'go', 'run', './app/cmd/hao-patch',
+        rc, o = run(tree, 'go', 'run', './cmd/hao-patch',
                     'check-specs', '--top', str(tree), extra_env={'CGO_ENABLED': '0'})
         ok &= rc == 0; out += o
     return ok, out
@@ -143,11 +143,13 @@ def check_outputs(tree, ctx):
 
 
 def suites(tree):
-    pats = ['release/tests', 'release/*/tests', 'release/host-tools/*/tests', 'release/host-tools/*/*/tests',
-            'cache/*/tests',
-            'cryptex/*/tests', 'cryptex/*/*/*/tests', 'metal/*/tests', 'metal/*/*/tests',
-            'intel/*/*/tests', 'gen/*/tests', 'gen/*/*/tests', 'gen/shaders/metallib/lib',
-            'installer/*/*/tests', 'netboot/*/tests', 'ci/tests', 'ci/*/tests']
+    pats = ['release/tests', 'release/*/tests', 'release/seeds/*/tests',
+            'release/host-tools/*/tests', 'release/host-tools/*/*/tests',
+            'cryptex/*/tests', 'cryptex/*/*/*/tests',
+            'metal/*/tests', 'metal/*/*/tests', 'metal/shaders/metallib/lib',
+            'intel/*/*/tests',
+            'internal/install/*/*/tests',
+            'ci/tests', 'ci/*/tests']
     found = []
     for p in pats:
         found += sorted(d for d in tree.glob(p) if d.is_dir() and any(d.glob('test*.py')))
@@ -168,7 +170,7 @@ def check_doctor(tree):
     """hao-app doctor --for ci in TREE: (ok, its checks one per line). Its warnings are shown; only a failure stops."""
     with tempfile.TemporaryDirectory(prefix='hao-ci-doctor-') as d:
         exe = Path(d) / 'hao-app'
-        brc, bout = run(tree, 'go', 'build', '-o', str(exe), './app/cmd/hao-app', extra_env={'CGO_ENABLED': '0'})
+        brc, bout = run(tree, 'go', 'build', '-o', str(exe), './cmd/hao-app', extra_env={'CGO_ENABLED': '0'})
         if brc != 0:
             return False, 'hao doctor --for ci: build failed\n' + bout
         rc, out = run(tree, str(exe), 'doctor', '--for', 'ci', '--log', 'json', '--top', str(tree))
@@ -205,7 +207,7 @@ def check_provider_abi(tree, ctx):
 
 
 def check_go_build(tree, ctx):
-    cmds_dir = tree / 'app/cmd'
+    cmds_dir = tree / 'cmd'
     cmds = sorted(p.name for p in cmds_dir.iterdir() if p.is_dir()) if cmds_dir.is_dir() else []
     if not cmds:
         return False, 'no Go commands under app/cmd\n'
@@ -216,7 +218,7 @@ def check_go_build(tree, ctx):
             dest = Path(d) / arch
             dest.mkdir()
             rc, o = run(tree, 'go', 'build', '-trimpath', '-buildvcs=false',
-                        '-o', str(dest) + os.sep, './app/cmd/...',
+                        '-o', str(dest) + os.sep, './cmd/...',
                         extra_env={'CGO_ENABLED': '0', 'GOOS': 'darwin', 'GOARCH': arch})
             ok &= rc == 0
             if o:

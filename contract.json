@@ -8,19 +8,19 @@
     "ci/vm/qemu-vm": [
      "private evidence folder"
     ],
-    "gen/seeds/tests/test_seeds.py": [
+    "release/seeds/tests/test_seeds.py": [
      "home folder"
     ],
-    "gen/seeds/tests/test_template.py": [
+    "release/seeds/tests/test_template.py": [
      "home folder"
     ],
     "patches/golden-gate-font-registry/README.md": [
      "home folder"
     ],
-    "gen/seeds/first-boot-seeds/rootls": [
+    "release/seeds/first-boot-seeds/rootls": [
      "home folder"
     ],
-    "gen/seeds/first-boot-seeds/tests/test_rootls.py": [
+    "release/seeds/first-boot-seeds/tests/test_rootls.py": [
      "home folder"
     ],
     "runtime/tests/aot/policy.c": [

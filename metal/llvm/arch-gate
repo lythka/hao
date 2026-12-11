@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 TOP = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(TOP/'gen/shaders/metallib/lib'))
+sys.path.insert(0, str(TOP/'metal/shaders/metallib/lib'))
 import mtlb
 from build_metallib import md_blob, same_metadata
 
@@ -73,7 +73,7 @@ def main():
         parser.error('--oclp and --runtime-reference are used together')
     args.out.mkdir(parents=True, exist_ok=False)
     source = args.out/'source'
-    shutil.copytree(TOP/'gen/shaders/metallib', source/'src/cache/metallib',
+    shutil.copytree(TOP/'metal/shaders/metallib', source/'src/cache/metallib',
                     ignore=shutil.ignore_patterns('__pycache__', '.DS_Store'))
     commit = subprocess.check_output(['git','-C',str(TOP),'rev-parse','HEAD'],text=True).strip()
     (source/'.hao-source').write_text(json.dumps({'commit':commit}))

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/worker"
-	"github.com/lythka/hao/core/worker/workertest"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/worker"
+	"github.com/lythka/hao/internal/core/worker/workertest"
 )
 
 // TestRealRebuild rebuilds a real family through the worker API. It runs only when asked: HAO_CACHE_REBUILD names a

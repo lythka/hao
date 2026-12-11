@@ -43,7 +43,7 @@
       "origin": {
         "kind": "hao",
         "row": "hao_app",
-        "source": "app/cmd/hao-app",
+        "source": "cmd/hao-app",
         "note": "Universal/x86_64 Go hao single binary (status, aot, run, verify, update, upgrade, doctor, make); zero Python runtime needed on target Mac"
       },
       "mode": "0755",

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/worker"
-	"github.com/lythka/hao/core/worker/workertest"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/worker"
+	"github.com/lythka/hao/internal/core/worker/workertest"
 )
 
 func TestTheRebuildsStopsInTheAppsWords(t *testing.T) {

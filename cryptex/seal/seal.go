@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lythka/hao/core/sys"
+	"github.com/lythka/hao/internal/core/sys"
 )
 
 type command func(context.Context, string, ...string) ([]byte, error)

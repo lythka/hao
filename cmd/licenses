@@ -1,0 +1,53 @@
+#!/usr/bin/env python3.14
+"""licenses: the licence texts of everything linked into the hao app, for both architectures, as one file.
+
+  licenses          rewrite cmd/hao-app/licenses.txt (the app prints it: hao-app licenses)
+  licenses --check  exit 1 when it is not what go.mod's modules give
+
+Needs Go and the module cache (go mod download); run it after a change of dependencies. A module without a licence
+file stops it."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parents[1]
+OUT = HERE / 'cmd/hao-app/licenses.txt'
+NAME = re.compile(r'(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)', re.I)
+
+
+def go(*args, arch='arm64'):
+    env = dict(os.environ, GOOS='darwin', GOARCH=arch, CGO_ENABLED='0', GOFLAGS='-mod=readonly')
+    return subprocess.run(['go', *args], cwd=HERE, env=env, check=True, capture_output=True, text=True).stdout
+
+
+def text():
+    if not OUT.exists():
+        OUT.touch()                    # the app embeds it: Go lists nothing while it is missing
+    modules = set()
+    for arch in ('arm64', 'x86_64'):
+        out = go('list', '-deps', '-f', '{{with .Module}}{{if not .Main}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}{{end}}',
+                 './cmd/hao-app', arch={'x86_64': 'amd64'}.get(arch, arch))
+        modules |= {tuple(l.split('\t')) for l in out.splitlines() if l}
+    root = Path(go('env', 'GOROOT').strip())
+    root = root if (root / 'LICENSE').is_file() else root.parent     # Homebrew keeps Go's own beside libexec
+    parts = [('The Go programming language (runtime and standard library)', go('env', 'GOVERSION').strip(), root)]
+    parts += [(p, v, Path(d)) for p, v, d in sorted(modules)]
+    blocks = ['The hao app is linked with the software below. Each part keeps its own licence.\n\n' +
+              ''.join('  %s %s\n' % (p, v) for p, v, _ in parts)]
+    for path, version, folder in parts:
+        files = sorted(f for f in folder.iterdir() if f.is_file() and NAME.match(f.name) and f.suffix != '.go')
+        if not files:
+            raise SystemExit('licenses: %s %s has no licence file' % (path, version))
+        blocks.append(''.join('%s\n%s %s: %s\n%s\n\n%s\n' % ('=' * 78, path, version, f.name, '=' * 78,
+                                                          f.read_text(errors='replace').strip()) for f in files))
+    return '\n'.join(blocks)
+
+
+if __name__ == '__main__':
+    made = text()
+    if sys.argv[1:] == ['--check']:
+        sys.exit(0 if OUT.is_file() and OUT.read_text() == made else 'licenses: licenses.txt is out of date: run licenses')
+    OUT.write_text(made)
+    print('licenses: %s, %d kB' % (OUT.relative_to(HERE), len(made) // 1000))

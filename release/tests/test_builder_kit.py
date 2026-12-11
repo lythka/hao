@@ -31,7 +31,7 @@ class BuilderKitTests(unittest.TestCase):
             (kit/'release/SOURCE_COMMIT').write_text('fixture\n')
             for rel in ('patches/metal/hd4000-planes.patch.json', 'patches/efi/hao-opencore.patch.json',
                         'cryptex/rebuild/providers.txt', 'cryptex/seal/cachefix/data/compat-locators.json',
-                        'installer/efi/opencore/data/config-reasons.json', 'installer/efi/opencore/data/early-kexts.txt'):
+                        'internal/install/efi/opencore/data/config-reasons.json', 'internal/install/efi/opencore/data/early-kexts.txt'):
                 self.assertTrue((kit/rel).is_file(), rel)
 
     def test_frozen_commit_and_archive_metadata(self):

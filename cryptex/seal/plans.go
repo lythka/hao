@@ -3,9 +3,9 @@ package cryptex
 import (
 	"os"
 
-	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
-	"github.com/lythka/hao/image/step/identity"
+	"github.com/lythka/hao/internal/image/step/identity"
 )
 
 // carrierPlan is the code identity carrier's edits for the x86_64 family in DYLD and its record, from the row

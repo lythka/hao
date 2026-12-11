@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/patcher/patch"
-	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
 	"github.com/lythka/hao/cryptex/rebuild/client"
 	"golang.org/x/sync/errgroup"

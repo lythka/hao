@@ -35,5 +35,5 @@ def clang(output, *args):
 
 def adapters(folder):
     """src/cache/metallib's compiler and GPU-client adapters (translation-build), built into the new FOLDER."""
-    run(sys.executable, '-I', REPO/'gen/shaders/metallib/metallib', 'translation-build', folder)
+    run(sys.executable, '-I', REPO/'metal/shaders/metallib/metallib', 'translation-build', folder)
     return Path(folder)

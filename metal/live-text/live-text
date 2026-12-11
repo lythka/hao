@@ -99,7 +99,7 @@ def check_inputs(folder):
 
 def legacy_sync(source, output):
     """src/cache/metallib's legacy barrier/atomic ABI pass only (build_metallib.py --legacy-sync-only)."""
-    lib = REPO/'gen/shaders/metallib/lib'
+    lib = REPO/'metal/shaders/metallib/lib'
     code = ('import runpy,sys;sys.path.insert(0,sys.argv[1]);sys.argv=sys.argv[2:];'
             'runpy.run_path(sys.argv[0],run_name="__main__")')
     run(sys.executable, '-I', '-c', code, lib, lib/'build_metallib.py', source, output, '--legacy-sync-only')
@@ -111,7 +111,7 @@ def build(inputs, startup, output, install_root):
     output.mkdir(parents=True, exist_ok=False)
     pieces = output/'components'
     pieces.mkdir()
-    run(sys.executable, '-I', REPO/'gen/shaders/metallib/metallib', 'translation-build', pieces/'compiler-adapters')
+    run(sys.executable, '-I', REPO/'metal/shaders/metallib/metallib', 'translation-build', pieces/'compiler-adapters')
     legacy_sync(inputs/'MPSNDArray.metallib', pieces/'mpsndarray')
     runtime.build(pieces/'runtime', install_root, pieces/'compiler-adapters',
                   pieces/'mpsndarray/default.metallib', inputs/'detector', inputs/'MPSNDArray.metallib')
@@ -119,7 +119,7 @@ def build(inputs, startup, output, install_root):
     framework.build(startup, pieces/'runtime', output/'framework')
     manifest = dict(unit='src/metal/live-text', operation='build', system_build=record['system_build'],
                     commit=git('rev-parse', 'HEAD'),
-                    dirty=bool(git('status', '--porcelain', '--', str(UNIT), str(REPO/'gen/shaders/metallib'))),
+                    dirty=bool(git('status', '--porcelain', '--', str(UNIT), str(REPO/'metal/shaders/metallib'))),
                     date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     inputs={'inputs': repo_path(inputs), 'inputs_build_json': sha(inputs/'build.json'),
                             'startup_library': repo_path(startup), 'startup_library_sha256': sha(startup)},

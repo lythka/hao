@@ -50,7 +50,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 | golden-gate-userspace | 987b9430d054 | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | golden_gate_userspace 060bd378 payload; display_state_shim 187c53cd dss_shim.dylib; corewifi_compat ce944f71 corewifi_compat.dylib; display_install_helper - install_dss.py; codeid_carrier 16120d97 codeid-carrier-20261117-002baf5f2e03-ae09c83d (hao-patcher 0ff4a9ae); hao_runtime 2c44ef8d payload |
 | golden-gate-wifi-compat | 5b24877e63a5 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-golden-bootstrap, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | io80211_compat c0558983 io80211_compat.dylib (hao-patcher e20a3c31); wifip2p_compat 20822cf1 wifip2p_compat.dylib (hao-patcher 9e30dace) |
 | golden-gate-windowserver-filter | 4709ed810980 | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | windowserver_filter_shim 7c43ca4e windowserver_filter.dylib |
-| hao-command | c02daae771dc | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_app b77c8a9c hao-app |
+| hao-command | f7ebb54fb000 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_app b77c8a9c hao-app |
 | hao-opencore | 1774c2a5ebdb | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime 2c44ef8d payload; kernel_repair_efi 6536d493 kernel-repairs-26B131-r45; kernel_repair_binding dbee7b9b binding (hao-patcher 4889d829); intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 2999237642af | product | oclp-hook | yes | blank, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime 2c44ef8d payload |
 | hao-runtime-fold | 4004f6632889 | product | oclp-hook | yes | - | hao_runtime_fold ecb04933 payload |
@@ -323,8 +323,8 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 - **golden-gate-windowserver-filter** 4709ed810980
   - `usr/lib/windowserver_filter.dylib`: from hao (row windowserver_filter_shim)
   - `usr/lib/dss_shim.dylib`: edited (1 edit) from hao (row display_state_shim)
-- **hao-command** c02daae771dc
-  - `usr/local/bin/hao`: from hao (row hao_app, app/cmd/hao-app)
+- **hao-command** f7ebb54fb000
+  - `usr/local/bin/hao`: from hao (row hao_app, cmd/hao-app)
 - **hao-opencore** 1774c2a5ebdb
   - `EFI/OC/Kexts/IntelCommpage.kext`/ (folder): from every file under it from hao (IntelCommpage.kext)
   - `EFI/OC/Kexts/HaoExec.kext`/ (folder): from every file under it from hao (row hao_runtime, HaoExec.kext)

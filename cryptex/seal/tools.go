@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lythka/hao/core/sys"
+	"github.com/lythka/hao/internal/core/sys"
 )
 
 var (

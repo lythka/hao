@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/worker"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/worker"
 )
 
 // Row is the native worker's input row: the universal binary itself, its sha256 the row's.

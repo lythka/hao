@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
 )
 

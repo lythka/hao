@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/lythka/hao/patcher/codesig"
-	"github.com/lythka/hao/patcher/patch"
+	"github.com/lythka/hao/internal/engine/codesig"
+	"github.com/lythka/hao/internal/engine/patch"
 )
 
 // A signed Mach-O's identity without the layout of its signature (the edit engine's signing.py code_identity): the

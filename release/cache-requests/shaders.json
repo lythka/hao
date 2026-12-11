@@ -3,7 +3,7 @@
   "kind": "shaders",
   "summary": "Declarative Metal shader cache request list compiled locally against the assembled System volume (replaces harvested shader_caches_golden_gate).",
   "gpu_profiles": [
-    "gen/shaders/profiles/ivybridge.json"
+    "metal/shaders/profiles/ivybridge.json"
   ],
   "libraries": [
     {

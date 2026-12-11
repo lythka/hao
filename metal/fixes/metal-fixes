@@ -67,15 +67,15 @@ def main():
     args = parser.parse_args()
     if args.command in ('metallibs', 'hello'):
         profile = 'metallib-repairs-golden-gate.txt' if args.command == 'metallibs' else 'hello-golden-gate.txt'
-        run(sys.executable, '-I', REPO / 'gen/shaders/metallib/metallib', args.system.resolve(),
+        run(sys.executable, '-I', REPO / 'metal/shaders/metallib/metallib', args.system.resolve(),
             args.output.resolve(), '--work', args.work.resolve(), '--paths',
-            REPO / 'gen/shaders/metallib/profiles' / profile)
+            REPO / 'metal/shaders/metallib/profiles' / profile)
     elif args.command == 'runtime':
-        run(sys.executable, '-I', REPO / 'gen/shaders/metallib/metallib', 'runtime-build',
+        run(sys.executable, '-I', REPO / 'metal/shaders/metallib/metallib', 'runtime-build',
             args.input.resolve(), args.output.resolve(), '--llvm', args.llvm.resolve(),
             '--compiler', args.compiler.resolve())
     elif args.command == 'compiler-runtime':
-        run(sys.executable, '-I', REPO / 'gen/shaders/metallib/metallib', 'translation-build',
+        run(sys.executable, '-I', REPO / 'metal/shaders/metallib/metallib', 'translation-build',
             args.output.resolve(), *(['--llvm', args.llvm.resolve()] if args.llvm else []))
     elif args.command == 'framebuffer':
         run(sys.executable, '-I', REPO / 'metal/shims/metal-framebuffer/metal-framebuffer',
@@ -94,7 +94,7 @@ def main():
         from mps_apply import apply
         print(json.dumps(apply(args.cache, args.output), indent=2))
     elif args.command == 'test':
-        run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'gen/shaders/metallib/lib')
+        run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'metal/shaders/metallib/lib')
         run(sys.executable, '-I', '-m', 'unittest', 'discover',
             '-s', 'metal/shims/metal-framebuffer/tests', '-p', 'test_lower.py')
         run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'metal/fixes/tests')

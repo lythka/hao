@@ -69,7 +69,7 @@ def build(out, jobs=8):
         run('codesign', '--force', '--sign', '-', '--timestamp=none', '--identifier', 'org.hao.'+name, dest)
         if set(capture('lipo', '-archs', str(dest)).split()) != {'arm64', 'x86_64'}:
             raise SystemExit('missing architecture: '+name)
-    assembler = TOP/'gen/shaders/metallib/shader-runtime-helpers/assemble.c'
+    assembler = TOP/'metal/shaders/metallib/shader-runtime-helpers/assemble.c'
     run('xcrun', 'clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra', '-Werror', assembler, '-o', payload/'assemble')
     run('codesign', '--force', '--sign', '-', '--timestamp=none', '--identifier', 'org.hao.assemble', payload/'assemble')
     shutil.copyfile(source/'llvm/LICENSE.TXT', payload/'LICENSE.TXT')

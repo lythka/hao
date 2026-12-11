@@ -449,7 +449,7 @@ def efi_build_of(recipe):
 
 
 def _oc_elements(c):
-    """Config keys checked by opencore.Audit (matches installer/efi/opencore/audit.go)."""
+    """Config keys checked by opencore.Audit (matches internal/install/efi/opencore/audit.go)."""
     out = set()
     for k in c.get('Kernel', {}).get('Add', []):
         if isinstance(k, dict) and k.get('Enabled') and k.get('BundlePath'):
@@ -482,7 +482,7 @@ def unreviewed_base(recipe, esp):
     if not t.get('composed') or not config.is_file():
         return {}
     import plistlib
-    oc_data=TOP/'installer/efi/opencore/data'
+    oc_data=TOP/'internal/install/efi/opencore/data'
     data=t.get('platform_data',{})
     with open(config,'rb') as f:
         c=plistlib.load(f)

@@ -73,7 +73,7 @@ class Planted(unittest.TestCase):
         ok, out = CI['check_go_build'](self.tree, {})
         self.assertTrue(ok, out)
         self.assertIn('darwin/arm64, darwin/amd64', out)
-        self.planted('app/cmd/hao-patch/main.go', lambda t: t + '\nthis is not valid go\n')
+        self.planted('cmd/hao-patch/main.go', lambda t: t + '\nthis is not valid go\n')
         ok, out = CI['check_go_build'](self.tree, {})
         self.assertFalse(ok, out)
 
@@ -87,7 +87,7 @@ class Planted(unittest.TestCase):
 
     def test_suites_cover_every_test_folder_and_no_store(self):
         found = CI['suites'](self.tree)
-        for d in ('release/tests', 'gen/shaders/metallib/lib'):
+        for d in ('release/tests', 'metal/shaders/metallib/lib'):
             self.assertIn(d, found)
         self.assertFalse([d for d in found if d.startswith('store')])
 

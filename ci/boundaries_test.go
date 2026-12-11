@@ -14,68 +14,82 @@ import (
 
 const modulePrefix = "github.com/lythka/hao/"
 
-// allowedTLD defines the target dependency boundaries between top-level Go directories.
-var allowedTLD = map[string]map[string]bool{
-	"app":       {"core": true, "patcher": true, "image": true, "installer": true, "netboot": true, "cryptex": true, "gen": true},
-	"image":     {"core": true, "patcher": true, "cryptex": true, "gen": true},
-	"installer": {"core": true, "patcher": true},
-	"netboot":   {"core": true},
-	"patcher":   {"core": true},
-	"cryptex":   {"core": true},
-	"gen":       {"core": true},
-	"core":      {},
-	"ci":        {},
+// domainOf returns the architectural domain for a Go package path relative to module root.
+// Top-level directories (cmd, cryptex, metal, ci) are their own domains; packages under
+// internal/ are partitioned by their second path segment (internal/core, internal/engine,
+// internal/image, internal/install, internal/ui).
+func domainOf(pkg string) string {
+	parts := strings.Split(pkg, "/")
+	if parts[0] == "internal" && len(parts) >= 2 {
+		return "internal/" + parts[1]
+	}
+	return parts[0]
 }
 
-// m1LegacyEdges records exact pre-existing cross-TLD imports preserved verbatim
-// during the Milestone 1 mechanical Go lift. Adding any new cross-boundary edge
-// fails this test; retiring a legacy edge in Milestone 2+ requires deleting its
-// entry here so boundaries ratchet strictly tighter over time.
+// allowedDomain defines the target dependency boundaries between architectural domains.
+var allowedDomain = map[string]map[string]bool{
+	"cmd":              {"internal/ui": true, "internal/core": true, "internal/engine": true, "internal/image": true, "internal/install": true, "cryptex": true, "metal": true},
+	"internal/ui":      {"internal/core": true, "internal/engine": true, "internal/image": true, "internal/install": true, "cryptex": true, "metal": true},
+	"internal/image":   {"internal/core": true, "internal/engine": true, "cryptex": true, "metal": true},
+	"internal/install": {"internal/core": true, "internal/engine": true},
+	"internal/engine":  {"internal/core": true},
+	"cryptex":          {"internal/core": true},
+	"metal":            {"internal/core": true},
+	"internal/core":    {},
+	"ci":               {},
+}
+
+// walkRoots are the repository roots scanned for Go packages.
+var walkRoots = []string{"cmd", "internal", "cryptex", "metal", "ci"}
+
+// m1LegacyEdges records exact pre-existing cross-domain imports preserved verbatim
+// during the monorepo consolidation. Adding any new cross-boundary edge fails this
+// test; retiring a legacy edge requires deleting its entry here so boundaries ratchet
+// strictly tighter over time.
 var m1LegacyEdges = map[string]bool{
-	"core/detect -> patcher/recipe":             true,
-	"core/priv -> image/assemble":               true,
-	"core/priv -> image/kit/files":              true,
-	"core/priv -> installer/usb":                true,
-	"cryptex/seal -> image/donors/tahoe":        true,
-	"cryptex/seal -> image/step/identity":       true,
-	"cryptex/seal -> image/step/programs":       true,
-	"cryptex/seal -> image/step/runtime":        true,
-	"cryptex/seal -> patcher/codesig":           true,
-	"cryptex/seal -> patcher/patch":             true,
-	"gen/aot -> patcher/codesig":                true,
-	"gen/shaders/metallib -> image/donors/apple27": true,
-	"gen/shaders/metallib -> image/place":       true,
-	"gen/shaders/quad -> image/donors/apple27":  true,
-	"gen/shaders/quad -> image/place":           true,
-	"gen/shaders/quad -> image/place/placetest": true,
-	"gen/shaders/quad -> patcher/codesig":       true,
-	"gen/shaders/repair -> image/place":         true,
-	"image/assemble -> installer/efi/opencore":  true,
-	"image/kit -> installer/efi":                true,
-	"image/kit/files -> installer/usb/kitlayout": true,
-	"installer/efi -> image/donors/apple27":     true,
-	"installer/efi/opencore -> image/step/kernel":  true,
-	"installer/efi/opencore -> image/step/runtime": true,
-	"installer/job -> gen/shaders/metallib":     true,
-	"installer/job -> gen/shaders/quad":         true,
-	"installer/job -> gen/shaders/repair":       true,
-	"installer/job -> image/assemble":           true,
-	"installer/job -> image/donors/apple27":     true,
-	"installer/job -> image/donors/compilerservice": true,
-	"installer/job -> image/donors/kcbuilder":   true,
-	"installer/job -> image/donors/kdk":         true,
-	"installer/job -> image/donors/livetext":    true,
-	"installer/job -> image/donors/metal27":     true,
-	"installer/job -> image/donors/oclp":        true,
-	"installer/job -> image/donors/tahoe":       true,
-	"installer/job -> image/kit":                true,
-	"installer/job -> image/place":              true,
-	"installer/job -> image/runtime":            true,
-	"installer/target -> image/assemble":        true,
-	"installer/target -> image/kit/files":       true,
-	"installer/usb -> image/kit":                true,
-	"patcher/recipe -> image/donors/apple27":    true,
-	"patcher/recipe -> image/place":             true,
+	"internal/core/detect -> internal/engine/recipe":                       true,
+	"internal/core/priv -> internal/image/assemble":                        true,
+	"internal/core/priv -> internal/image/kit/files":                       true,
+	"internal/core/priv -> internal/install/usb":                           true,
+	"cryptex/seal -> internal/image/donors/tahoe":                          true,
+	"cryptex/seal -> internal/image/step/identity":                         true,
+	"cryptex/seal -> internal/image/step/programs":                         true,
+	"cryptex/seal -> internal/image/step/runtime":                          true,
+	"cryptex/seal -> internal/engine/codesig":                              true,
+	"cryptex/seal -> internal/engine/patch":                                true,
+	"metal/shaders/metallib -> internal/image/donors/apple27":              true,
+	"metal/shaders/metallib -> internal/image/place":                       true,
+	"metal/shaders/quad -> internal/image/donors/apple27":                  true,
+	"metal/shaders/quad -> internal/image/place":                           true,
+	"metal/shaders/quad -> internal/image/place/placetest":                 true,
+	"metal/shaders/quad -> internal/engine/codesig":                        true,
+	"metal/shaders/repair -> internal/image/place":                         true,
+	"internal/image/assemble -> internal/install/efi/opencore":             true,
+	"internal/image/kit -> internal/install/efi":                           true,
+	"internal/image/kit/files -> internal/install/usb/kitlayout":           true,
+	"internal/install/efi -> internal/image/donors/apple27":                true,
+	"internal/install/efi/opencore -> internal/image/step/kernel":          true,
+	"internal/install/efi/opencore -> internal/image/step/runtime":         true,
+	"internal/install/job -> metal/shaders/metallib":                       true,
+	"internal/install/job -> metal/shaders/quad":                           true,
+	"internal/install/job -> metal/shaders/repair":                         true,
+	"internal/install/job -> internal/image/assemble":                      true,
+	"internal/install/job -> internal/image/donors/apple27":                true,
+	"internal/install/job -> internal/image/donors/compilerservice":        true,
+	"internal/install/job -> internal/image/donors/kcbuilder":              true,
+	"internal/install/job -> internal/image/donors/kdk":                    true,
+	"internal/install/job -> internal/image/donors/livetext":               true,
+	"internal/install/job -> internal/image/donors/metal27":                true,
+	"internal/install/job -> internal/image/donors/oclp":                   true,
+	"internal/install/job -> internal/image/donors/tahoe":                  true,
+	"internal/install/job -> internal/image/kit":                           true,
+	"internal/install/job -> internal/image/place":                         true,
+	"internal/install/job -> internal/image/runtime":                       true,
+	"internal/install/target -> internal/image/assemble":                   true,
+	"internal/install/target -> internal/image/kit/files":                  true,
+	"internal/install/usb -> internal/image/kit":                           true,
+	"internal/engine/recipe -> internal/image/donors/apple27":              true,
+	"internal/engine/recipe -> internal/image/place":                       true,
 }
 
 func TestPackageBoundaries(t *testing.T) {
@@ -88,11 +102,11 @@ func TestPackageBoundaries(t *testing.T) {
 	seenLegacy := map[string]bool{}
 	var violations []string
 
-	for tld := range allowedTLD {
-		dir := filepath.Join(root, tld)
+	for _, walkRoot := range walkRoots {
+		dir := filepath.Join(root, walkRoot)
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
-				if tld == "ci" && d == nil {
+				if walkRoot == "ci" && d == nil {
 					return nil
 				}
 				return walkErr
@@ -111,7 +125,7 @@ func TestPackageBoundaries(t *testing.T) {
 				return err
 			}
 			srcPkg := filepath.ToSlash(relDir)
-			srcTLD := strings.SplitN(srcPkg, "/", 2)[0]
+			srcDom := domainOf(srcPkg)
 
 			f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
 			if err != nil {
@@ -123,11 +137,11 @@ func TestPackageBoundaries(t *testing.T) {
 					continue
 				}
 				dstPkg := strings.TrimPrefix(unquoted, modulePrefix)
-				dstTLD := strings.SplitN(dstPkg, "/", 2)[0]
-				if srcTLD == dstTLD {
+				dstDom := domainOf(dstPkg)
+				if srcDom == dstDom {
 					continue
 				}
-				if allowedTLD[srcTLD][dstTLD] {
+				if allowedDomain[srcDom][dstDom] {
 					continue
 				}
 				edge := srcPkg + " -> " + dstPkg
@@ -136,12 +150,12 @@ func TestPackageBoundaries(t *testing.T) {
 					continue
 				}
 				relFile, _ := filepath.Rel(root, path)
-				violations = append(violations, fmt.Sprintf("%s: forbidden cross-TLD import %s", filepath.ToSlash(relFile), edge))
+				violations = append(violations, fmt.Sprintf("%s: forbidden cross-domain import %s", filepath.ToSlash(relFile), edge))
 			}
 			return nil
 		})
 		if err != nil {
-			t.Fatalf("walk %s: %v", tld, err)
+			t.Fatalf("walk %s: %v", walkRoot, err)
 		}
 	}
 
@@ -158,6 +172,6 @@ func TestPackageBoundaries(t *testing.T) {
 	}
 	sort.Strings(stale)
 	for _, edge := range stale {
-		t.Errorf("stale m1LegacyEdges entry (remove it!): %s", edge)
+		t.Errorf("stale legacy edge (remove from m1LegacyEdges): %s", edge)
 	}
 }

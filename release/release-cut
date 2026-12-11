@@ -422,7 +422,7 @@ def release_rows(assembly):
     names = list(FIXED_ASSETS) + ['opencore_' + a.get('opencore', 'release')]
     if any('efi_record' in rows for _, rows in tables):
         names += ['efi_record', 'efi_record_license']
-    names.append('hao_app')                        # the app the bootstrap starts (app/cmd/hao-app)
+    names.append('hao_app')                        # the app the bootstrap starts (cmd/hao-app)
     names += installer_rows(assembly)
     cache_rebuild = cache_rebuild_config(assembly)
     if cache_rebuild:

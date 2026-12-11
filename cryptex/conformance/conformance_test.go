@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/core/worker/workertest"
+	"github.com/lythka/hao/internal/core/worker/workertest"
 )
 
 var (

@@ -15,13 +15,13 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/lythka/hao/core/sys"
-	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/detect"
-	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/detect"
+	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
-	haoruntime "github.com/lythka/hao/image/step/runtime"
-	"github.com/lythka/hao/image/donors/tahoe"
+	haoruntime "github.com/lythka/hao/internal/image/step/runtime"
+	"github.com/lythka/hao/internal/image/donors/tahoe"
 	"github.com/lythka/hao/cryptex/rebuild/client"
 )
 

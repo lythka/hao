@@ -23,12 +23,14 @@ python3.14 -I release/build/build --check-table       # what ci/ci checks: the t
 | `vm/` | the builder VM's launcher (ssdvm) and the QEMU boot tool (qemu-vm) |
 | `worker/` | the one API between the hao app and its heavy programs: the C library every worker is built with (lib), the test worker and the worker that breaks the contract (test-worker), the layer that gives the Python cache rebuild the same messages (cache-rebuild) |
 | `workers/` | the heavy programs themselves, one folder each: the Metal library repairs on LLVM 15's library (shader-repair), the native shared-cache rebuild (cache-rebuild), OCLP's Intel GPU runtime with hao's helpers and its compiler repaired (quad-runtime) |
-| `app/` | the hao Go CLI and TUI front ends (`app/cmd/hao-app`, `app/cmd/hao-patch`, `app/tui`, `app/style`, `app/theme`) |
+| `app/` | the hao Go CLI and TUI front ends (`cmd/hao-app`, `cmd/hao-patch`, `internal/ui/tui`, `internal/ui/style`, `internal/ui/theme`) |
 | `cryptex/` | OS/App cryptex sealing, shared-cache rebuild worker/tools, and shared Swift metadata ABI (`cryptex/swift/`) |
 | `intel/` | Intel kernel fixes/foundation/binder, Wi-Fi/display compatibility, and system shims |
 | `gen/` | independent build/install generators (`aot/`, `shaders/`, `swift/`, `seeds/`) |
 | `netboot/` | NetBoot HTTP bundle server and iPXE booter |
 | `image/` | OS image assembly, donors, and pristine volume tools (`volgroup/`) |
 | `third_party/` | pinned upstream patches, devkits, host `llvm-toolchain/`, and licences |
-| `release/` | build driver (`release/build/`), acquisition, asset-build, and host tools (`release/host-tools/`) |
+| `cmd/` | Go executables (`hao-app`, `hao-assemble`, `hao-next`, `hao-patch`, `hao-volumes`) |
+| `internal/` | Go internal libraries (`core/`, `engine/`, `image/`, `install/`, `ui/`) and installer/recovery/volume helpers |
+| `release/` | build driver (`release/build/`), acquisition, asset-build, seeds, and host tools (`release/host-tools/`) |
 | `ci/` | architecture boundary checks and VM test tooling (`ci/vm/`) |
