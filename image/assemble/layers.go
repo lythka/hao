@@ -17,6 +17,7 @@ import (
 
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/image/kit/files"
+	"github.com/lythka/hao/patcher/delta"
 	"github.com/lythka/hao/patcher/overlay"
 	"github.com/lythka/hao/patcher/patch"
 	"github.com/lythka/hao/core/pyjson"
@@ -140,6 +141,7 @@ type assembler struct {
 	ownersOrder    []string
 	manifests      *pyjson.Object
 	overlays       *overlay.Plan // the checked install plan; nil without one
+	deltas         *delta.Ledger // per-part 7-part delta ledger written to work/deltas/
 	pack           *patch.Pack   // verified kit/patches.haop opened after CheckKit; nil when absent
 	packFile       *os.File
 	finish         []string
@@ -254,7 +256,7 @@ func (b *Build) prepare() (*assembler, int, error) {
 	}
 	a := &assembler{checkKit: check, build: b, config: config, target: target, work: config.Work, mounts: map[string]string{}, devices: map[string]string{},
 		uuids: map[string]string{}, roots: map[string]*os.Root{}, owners: map[string]*pyjson.Object{}, manifests: pyjson.New(), kept: map[string]bool{},
-		after: b.AfterSnapshot}
+		deltas: delta.NewLedger("", "", config.Name), after: b.AfterSnapshot}
 	for _, k := range volumeKeys {
 		a.mounts[k] = filepath.Join(config.Work, "mnt", k)
 	}

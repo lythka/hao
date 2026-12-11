@@ -115,6 +115,12 @@ func (a *assembler) installOverlay(ctx context.Context, rep *work.Report, recipe
 	if err := f.Close(); err != nil {
 		return err
 	}
+	if err := RecordOverlayDelta(a.deltas, a.overlays.Step(recipe), done); err != nil {
+		return err
+	}
+	if err := a.writeDeltas(); err != nil {
+		return err
+	}
 	a.cmd.say(fmt.Sprintf("overlays: %s: %d files from the overlays, %d folders made", recipe, len(done.Files), len(done.Folders)))
 	return nil
 }
