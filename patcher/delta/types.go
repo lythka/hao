@@ -74,6 +74,11 @@ const (
 	StatusDev          Status = "dev"
 )
 
+// ValidStatus reports whether s is one of the 3 defined patch maturity statuses.
+func ValidStatus(s Status) bool {
+	return s == StatusTested || s == StatusExperimental || s == StatusDev
+}
+
 // EntryKind is "file" (regular file) or "symlink".
 type EntryKind string
 

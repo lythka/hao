@@ -15,6 +15,7 @@ import (
 	mk "github.com/lythka/hao/patcher/make"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/patcher/recipe"
+	"github.com/lythka/hao/patcher/schema3"
 )
 
 // checkSpecsCmd validates Format 1 (edits/*.json) and Format 2 (changes/*.json) specs with work/patch/make.ReadSpec.
@@ -123,6 +124,15 @@ func checkSpecsCmd() *cobra.Command {
 						}
 					}
 					problems = append(problems, mk.LintSigning(rdir)...)
+				}
+				// Also validate any unified *.patch.json (schema: 3) files under patches/.
+				v3Patches, err := schema3.Discover(patchesDir)
+				if err != nil {
+					problems = append(problems, fmt.Sprintf("schema3: %v", err))
+				} else {
+					for _, vp := range v3Patches {
+						specs = append(specs, filepath.Join(patchesDir, vp.ID+".patch.json"))
+					}
 				}
 			}
 			for _, arg := range args {

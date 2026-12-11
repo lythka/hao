@@ -1,0 +1,78 @@
+{
+  "schema": 3,
+  "id": "hd4000-planes",
+  "version": 7,
+  "summary": "Fix planar IOSurface row pitch on the Intel HD 4000 Metal driver.",
+  "status": "tested",
+  "pack": "intel-hd4000",
+  "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-userspace",
+      "reason": "Driver binary comes from the OCLP Ivy Bridge files"
+    }
+  ],
+  "requires": {
+    "os": ["26B131"],
+    "donor": ["25G342"],
+    "cpu": "any",
+    "gpu": ["intel-ivb"],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/lib/libhd4000-planes.dylib",
+      "from": "artifact:hd4000_planes",
+      "origin": {
+        "kind": "hao",
+        "source": "metal/shims/hd4000-planes/hd4000_planes.m",
+        "note": "x86_64 dylib, ad-hoc signed: plane textures of planar IOSurfaces with their own row pitch"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": ["restricted"]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "oclp",
+        "name": "OCLP Intel Ivy Bridge Metal driver"
+      },
+      "ops": [
+        {
+          "id": "load-hd4000-planes",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/libhd4000-planes.dylib",
+            "weak": true
+          },
+          "reason": "Interpose planar IOSurface texture row pitch"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": ["identifier", "entitlements", "flags", "runtime"]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": ["restricted"]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "version": 7,
+      "digest": "2bd3214434878e02d3a320228a895002ed4158550c3b0f479bdc461abd57df9b",
+      "output": "6cf9427e228476b0aa855c87b2da8bdf9f3baa24eb32556c074ef9f88a15c490",
+      "evidence": "laptop boot 2026-11-19, release-EFI image 8acc07f"
+    }
+  ]
+}
