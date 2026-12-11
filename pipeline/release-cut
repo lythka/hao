@@ -294,28 +294,40 @@ def cache_rebuild_config(assembly):
     return config
 
 
-def installer_hao():
-    """hao create-installer's installer module, whose Recovery rules the release follows (recovery_packs,
-    recovery_set)."""
-    sys.path.insert(0, str(TOP / 'tools' / 'hao' / 'src'))
-    try:
-        import installer
-        return installer
-    finally:
-        sys.path.remove(str(TOP / 'tools' / 'hao' / 'src'))
+RECOVERY_PACKS = ('recovery', 'recovery-mbp92')
+
+FIXED_ASSETS = ('kdk', 'python_arm64', 'python_x86_64', 'python_site', 'fl', 'tahoe_basesystem', 'oclp_source',
+                'installer_boot', 'netboot_booter', 'ssdinstall', 'ssdpush_agent_x86_64')
+
+
+def recovery_packs_for(target):
+    """The recovery packs TARGET (pipeline/targets/NAME.json) takes, by each pack's detect rule."""
+    board = json.loads(Path(target).read_text()).get('board_id')
+    out = []
+    for name in RECOVERY_PACKS:
+        d = json.loads((TOP / 'packs' / (name + '.json')).read_text()).get('detect', {})
+        if d.get('any_intel') or board in d.get('board_ids', []):
+            out.append(name)
+    return out
+
+
+def oclp_psp(store, commit):
+    """The PatcherSupportPkg version OCLP at COMMIT expects, from the repository at that commit."""
+    text = subprocess.run(['git', '-C', str(Path(store) / 'oclp'), 'show',
+                           commit + ':opencore_legacy_patcher/constants.py'],
+                          capture_output=True, text=True, check=True).stdout
+    return re.search(r'patcher_support_pkg_version:\s*str\s*=\s*"([^"]+)"', text).group(1)
 
 
 def installer_names(assembly):
-    """The Recovery recipes of the assembly's installer set that its target takes, in set order: what hao
-    create-installer builds on the user's Mac (installer.recovery_set over installer.recovery_packs), so the release
+    """The Recovery recipes of the assembly's installer set that its target takes, in set order: so the release
     lists no other model's drivers. [] when the assembly names no installer."""
     a = json.loads(Path(assembly).read_text())
     inst = a.get('installer')
     if not inst:
         return []
-    hao = installer_hao()
     patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
-    taken = hao.recovery_packs(TOP / 'pipeline/targets' / (a['target'] + '.json')).split(',')
+    taken = recovery_packs_for(TOP / 'pipeline/targets' / (a['target'] + '.json'))
     of = {r: pn for pn, pd in patches['load_packs']().items() for r in pd.get('recipes', [])}
     return [n for n in patches['names'](str(TOP / 'pipeline' / 'sets' / (inst['patch_set'] + '.txt')))
             if of.get(n) in taken]
@@ -399,26 +411,24 @@ def installer_esp(target):
 
 def release_rows(assembly):
     """[(row, hit)] for everything a release of ASSEMBLY involves: the rows release-cut always classified (the set
-    and the donors), the rows golden-run reads besides the set (tools/hao/src/assets.py: KDK, both CPythons, site
-    packages, the firmlink tool, OpenCore, PatcherSupportPkg), and the Apple inputs the made-on-mac rows are made
-    from (release-classes.json), first lock folder wins."""
-    assets = runpy.run_path(str(TOP / 'tools' / 'hao' / 'src' / 'assets.py'))
+    and the donors), the fixed builder/installer rows (KDK, both CPythons, site packages, the firmlink tool, OpenCore,
+    PatcherSupportPkg), and the Apple inputs the made-on-mac rows are made from (release-classes.json)."""
     lock = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))
     a = json.loads(Path(assembly).read_text())
     folders = [TOP / 'pipeline/inputs/golden' / a['golden_build'], TOP / 'pipeline/inputs' / a['donor_build'],
                TOP / 'pipeline/inputs/common']
     tables = [(f, lock['rows'](str(f))) for f in folders if f.is_dir()]
     out = list(rows_for(assembly))
-    names = list(assets['FIXED']) + ['opencore_' + a.get('opencore', 'release')]
+    names = list(FIXED_ASSETS) + ['opencore_' + a.get('opencore', 'release')]
     if any('efi_record' in rows for _, rows in tables):
         names += ['efi_record', 'efi_record_license']
-    names.append('hao_app')                        # the app the bootstrap starts (src/installer/hao-tui)
+    names.append('hao_app')                        # the app the bootstrap starts (app/cmd/hao-app)
     names += installer_rows(assembly)
     cache_rebuild = cache_rebuild_config(assembly)
     if cache_rebuild:
         names += list(cache_rebuild['rows'].values())
     if (TOP / 'store' / 'oclp').exists():
-        names.append('psp_' + assets['oclp_psp'](TOP / 'store', a['oclp']))
+        names.append('psp_' + oclp_psp(TOP / 'store', a['oclp']))
     data = classes()
     seen = {r for r, _ in out}
     while names:
