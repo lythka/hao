@@ -56,7 +56,7 @@ func checkMacOS(ctx context.Context, h Host, top string) Check {
 	}
 	have := strings.TrimSpace(string(out))
 	tested := "26.0"
-	if b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "host.json")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(top, "release", "data", "host.json")); err == nil {
 		var host struct {
 			Tested string `json:"host_macos_tested"`
 		}
@@ -151,7 +151,7 @@ func OnDrive(r *Release, top string) int64 {
 		Images float64            `json:"images_gb"`
 		Boot   float64            `json:"boot_partition_gb"`
 	}
-	b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "space-plan.json"))
+	b, err := os.ReadFile(filepath.Join(top, "release", "data", "space-plan.json"))
 	if r == nil || err != nil || json.Unmarshal(b, &d) != nil || d.M == nil {
 		return 0
 	}
@@ -170,7 +170,7 @@ func PlanSpace(r *Release, cache, top string) (SpacePlan, bool) {
 	if r == nil {
 		return p, false
 	}
-	b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "space-plan.json"))
+	b, err := os.ReadFile(filepath.Join(top, "release", "data", "space-plan.json"))
 	if err != nil {
 		return p, false
 	}

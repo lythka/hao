@@ -998,7 +998,7 @@ def merge_releases(cuts):
     return rel, problems
 
 
-WAIVERS = 'tools/hao/data/unsigned-releases.json'
+WAIVERS = 'release/data/unsigned-releases.json'
 
 
 def own_waiver(listed, version):
@@ -1063,7 +1063,7 @@ def add_builder_assets(rel, stage):
     if app:
         pins['app'] = dict({k: app[k] for k in ('url', 'sha256', 'size')}, file=app['file'])
     rel['bootstrap'] = pins
-    key = show('tools/hao/data/release-keys.pub').strip()
+    key = show('release/data/release-keys.pub').strip()
     if '\n' in key:
         raise ValueError('bootstrap expects one owner public key')
     if unsigned:

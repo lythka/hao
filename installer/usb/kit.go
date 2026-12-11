@@ -265,7 +265,7 @@ func (d *Drive) openHao(ctx context.Context, top string) (*source, error) {
 	names := strings.Split(strings.TrimRight(string(out), "\x00"), "\x00")
 	// The key a candidate build was signed with, so the hao on the drive accepts its release, and the targets composed for
 	// Macs without a reviewed one: git tracks neither.
-	names = append(names, "tools/hao/data/candidate-keys.pub")
+	names = append(names, "release/data/candidate-keys.pub")
 	root, err := os.OpenRoot(top)
 	if err != nil {
 		return nil, err

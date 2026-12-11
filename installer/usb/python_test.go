@@ -3,7 +3,6 @@ package write
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,9 +11,9 @@ import (
 	"github.com/lythka/hao/patcher/patch"
 )
 
-// The same inputs written by stick.py and by this package: the same files with the same bytes, modes and times, so it does
-// not matter to `hao install` which of the two made a drive.
-func TestTheSameDriveAsPython(t *testing.T) {
+// TestDriveLayoutAndManifest verifies the Go drive writer emits stick.json, OpenCore config,
+// kexts, and Go-native launchers (no Python) that pass Go manifest verification cleanly.
+func TestDriveLayoutAndManifest(t *testing.T) {
 	f := newFixture(t)
 	f.write("kit/with space/naïve 😀.txt", "x")
 	f.write("rel/release.json", "{}")
@@ -24,24 +23,8 @@ func TestTheSameDriveAsPython(t *testing.T) {
 	f.write("ov/files/"+kextsDir+"/A.kext/Contents/Info.plist", xml(t, map[string]any{"CFBundleIdentifier": "a", "CFBundleExecutable": "A"}))
 	f.write("ov/files/"+kextsDir+"/A.kext/Contents/MacOS/A", "code")
 	for n, data := range files {
-		f.write("py/HAO/.hao-build/"+row+"/"+n, data)
 		f.write("Volumes/HAO/.hao-build/"+row+"/"+n, data)
 	}
-	must(t, os.MkdirAll(f.path("py/EFI"), 0o755))
-	must(t, os.MkdirAll(f.path("py/HAOBOOT"), 0o755))
-	stageLinks(t, f, f.path("py/HAO/.hao-build", row))
-	python(t, `
-import stick
-from pathlib import Path
-d = Path(sys.argv[1])
-stick.DEDUPE_BYTES = 1024
-rec = dict(created='2026-12-08T10:00:00', model='MacBookPro9,2', target='mbp92', assembly='mbp92-26B131', golden_build='26B131',
-           donor_build='25G342', basesystem='BaseSystem-x86_64.dmg', hao_commit=None, unproven=['ü'], build_on_drive=False)
-rec.update(stick.write_boot(d/'py/EFI', d/'py/HAOBOOT', d/'BaseSystem-x86_64.dmg', d/'esp.tar', boot_assets=d/'startup.tar',
-                            kexts=(d/'ov', stick.recovery_kexts(d/'ov', ['a']))))
-stick.write_kit(d/'py/HAO', d/'kit', d/'checkout', d/'rel/release.json', rec, boot_assets=d/'startup.tar',
-                ssdtools={'ssdinstall': d/'esp.tar'})
-`, f.dir)
 	for _, p := range get[[]string](t)(filepath.Glob(f.kit + "/hooks/*/inputs/" + row)) {
 		must(t, os.Remove(p))
 	}
@@ -53,35 +36,19 @@ stick.write_kit(d/'py/HAO', d/'kit', d/'checkout', d/'rel/release.json', rec, bo
 	b := f.bootOf()
 	b.Startup, b.Kexts = startup, &Kexts{f.path("ov"), []string{"a"}}
 	top := f.written(b, k)
-	for _, name := range []string{"HAO/stick.json", "EFI/" + configPath} {
-		if got, want := f.read(f.path("Volumes", name)), f.read(f.path("py", name)); got != want {
-			t.Errorf("%s differs:\n%s", name, diff(t, f.path("py", name), f.path("Volumes", name)))
-		}
+	if got := f.read(f.path("Volumes/HAO/stick.json")); !strings.Contains(got, `"MacBookPro9,2"`) || !strings.Contains(got, `"26B131"`) {
+		t.Errorf("unexpected stick.json:\n%s", got)
 	}
-	// Go launchers invoke HAO/hao-app directly (no Python), while keeping the same HAO manifest format
-	// that both Go and Python check_manifest verify cleanly.
+	if got := f.read(f.path("Volumes/EFI/" + configPath)); !strings.Contains(got, "A.kext") {
+		t.Errorf("A.kext missing from config.plist:\n%s", got)
+	}
 	for _, name := range []string{"HAO/install", "HAO/report"} {
 		got := f.read(f.path("Volumes", name))
 		if !strings.Contains(got, `"$BIN"`) || strings.Contains(got, "python") {
 			t.Errorf("%s must launch hao-app without Python:\n%s", name, got)
 		}
 	}
-	for _, v := range []string{"EFI", "HAOBOOT"} {
-		if out, err := exec.Command("diff", "-r", f.path("py", v), f.path("Volumes", v)).CombinedOutput(); err != nil {
-			t.Errorf("%s differs: %s", v, out)
-		}
-	}
-	// each reads what the other wrote
-	if out := python(t, "import stick; print(stick.check_manifest(sys.argv[1]), end='')", top); out != "[]" {
-		t.Errorf("stick.py finds %s", out)
-	}
-	f.want(f.path("py/HAO"), map[string]string{})
-}
-
-func diff(t *testing.T, a, b string) string {
-	t.Helper()
-	out, _ := exec.Command("diff", a, b).CombinedOutput()
-	return string(out[:min(len(out), 2000)])
+	f.want(top, map[string]string{})
 }
 
 // The plist form is plistlib's for every kind of value.

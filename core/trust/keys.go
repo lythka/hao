@@ -36,7 +36,7 @@ type Trust struct {
 
 // Load reads the trust of the hao tree at TOP.
 func Load(top string) (*Trust, error) {
-	data := filepath.Join(top, "tools", "hao", "data")
+	data := filepath.Join(top, "release", "data")
 	t := &Trust{Keys: Keys{}}
 	for _, f := range []struct {
 		name      string

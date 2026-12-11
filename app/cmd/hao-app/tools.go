@@ -18,8 +18,8 @@ import (
 	"github.com/lythka/hao/core/bundle"
 	"github.com/lythka/hao/installer/job"
 	"github.com/lythka/hao/netboot/server"
-	"github.com/lythka/hao/core/program"
 	"github.com/lythka/hao/core/report"
+	"github.com/lythka/hao/core/trust"
 )
 
 // latest answers with the newest release's address. It is the one thing the app asks a server about besides the downloads.
@@ -42,20 +42,6 @@ func newTools(m *maker, home string) *tools {
 func one(title, name, doing, leaves string, done tui.Result, fn func(context.Context, *work.Report) error) tui.Task {
 	plan := work.Plan{Title: title, Layers: []work.Layer{{ID: "one", Name: name, Source: work.Hao}}, Steps: []work.Step{{ID: "one", Layer: "one", Name: name, Doing: doing, Weight: 1}}}
 	return tui.Task{Plan: plan, Leaves: func(*work.Board) string { return leaves }, Done: done, Work: func(r *work.Run) error { return r.Step("one", fn) }}
-}
-
-// command runs hao's Python command for paths that still use it (release verify).
-func (t *tools) command(ctx context.Context, rep *work.Report, what string, args ...string) error {
-	if t.hao.Python == "" {
-		return &work.Stop{What: what, Why: "Python is not installed beside " + t.hao.Top, Left: "nothing was changed"}
-	}
-	argv := append([]string{t.hao.Python, "-I", "-B", filepath.Join(t.hao.Top, "tools", "hao", "hao")}, args...)
-	err := program.Run(ctx, rep, program.Command{Argv: append(argv, "--log", "json"), Dir: t.home, Events: true})
-	var f *program.Failed
-	if errors.As(err, &f) && ctx.Err() == nil {
-		return &work.Stop{What: what, Why: f.Line, Err: err, Do: []string{"try again; if it fails again, make a report in Update"}}
-	}
-	return err
 }
 
 // typed is a job hao cannot do behind the app yet: it needs the terminal for the administrator password. It says what to type.
@@ -294,8 +280,22 @@ func (t release) Update(n tui.Newer) tui.Task {
 
 func (t release) Verify() tui.Task {
 	return one("Verifying the release", "Release "+t.maker.release.Version, "checking its files", "The release stays as it is.", tui.Result{Title: "Every file of the release is right"},
-		func(ctx context.Context, rep *work.Report) error {
-			return t.command(ctx, rep, "the release could not be verified", "verify-release", filepath.Join(t.hao.Top, "tools", "hao"), "--cache", t.hao.Fetch.Cache)
+		func(_ context.Context, _ *work.Report) error {
+			tr, err := trust.Load(t.hao.Top)
+			if err != nil {
+				return &work.Stop{What: "the release could not be verified", Why: err.Error(), Left: "nothing was changed", Err: err}
+			}
+			relPath := ""
+			if t.hao.Signed != nil {
+				relPath = t.hao.Signed.Path
+			}
+			if relPath == "" {
+				return &work.Stop{What: "the release could not be verified", Why: "no release.json path configured", Left: "nothing was changed"}
+			}
+			if _, err := tr.Release(relPath); err != nil {
+				return &work.Stop{What: "the release could not be verified", Why: err.Error(), Left: "nothing was changed", Err: err}
+			}
+			return nil
 		})
 }
 

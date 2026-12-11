@@ -212,7 +212,7 @@ func LoadData(top string) Data {
 		Models map[string]string `json:"models"`
 		MacOS  map[string]string `json:"macos"`
 	}
-	if b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "names.json")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(top, "release", "data", "names.json")); err == nil {
 		_ = json.Unmarshal(b, &names)
 	}
 	d.Models, d.MacOS = names.Models, names.MacOS
@@ -222,11 +222,11 @@ func LoadData(top string) Data {
 	var steps struct {
 		Steps []BuildStep `json:"steps"`
 	}
-	if b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "build-steps.json")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(top, "release", "data", "build-steps.json")); err == nil {
 		_ = json.Unmarshal(b, &steps)
 	}
 	d.Steps = steps.Steps
-	if b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "security-statement.txt")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(top, "release", "data", "security-statement.txt")); err == nil {
 		d.Statement = string(b)
 	}
 	d.Images = readImages(top)

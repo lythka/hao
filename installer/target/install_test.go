@@ -28,7 +28,7 @@ func repoTop(t *testing.T) string {
 	}
 	dir := wd
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "tools", "hao", "data", "security-statement.txt")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "release", "data", "security-statement.txt")); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)

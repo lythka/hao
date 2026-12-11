@@ -244,12 +244,11 @@ func python(t *testing.T, code string, args ...string) string {
 	if err != nil {
 		t.Skip("no python3.14")
 	}
-	if _, err := os.Stat(repo + "/tools/hao/src/stick.py"); err != nil {
+	if _, err := os.Stat(repo + "/pipeline/lock.py"); err != nil {
 		t.Skip("not in hao's repository")
 	}
 	top := get[string](t)(filepath.Abs(repo))
-	cmd := exec.Command(py, append([]string{"-I", "-B", "-c", "import sys\nsys.path[:0] = [" +
-		"'" + top + "/tools/hao/src', '" + top + "/pipeline']\n" + code}, args...)...)
+	cmd := exec.Command(py, append([]string{"-I", "-B", "-c", "import sys\nsys.path[:0] = ['" + top + "/pipeline']\n" + code}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("python: %v\n%s", err, out)

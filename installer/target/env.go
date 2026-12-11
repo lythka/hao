@@ -63,7 +63,7 @@ func CheckInstallEnvironment(ctx context.Context, host engine.Host, euid int, in
 // SecurityStatement reads tools/hao/data/security-statement.txt verbatim (whitespace-normalized).
 // Stops with ExitIntegrity (4) if missing or empty.
 func SecurityStatement(top string) (string, error) {
-	p := filepath.Join(top, "tools", "hao", "data", "security-statement.txt")
+	p := filepath.Join(top, "release", "data", "security-statement.txt")
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return "", stopErr(ExitIntegrity, fmt.Sprintf("the reduced-security statement is missing (%s)", p),

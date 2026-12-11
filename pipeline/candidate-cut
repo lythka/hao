@@ -319,7 +319,7 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
         # the candidate key's public line goes into this cut's hao (tools/hao/data/candidate-keys.pub, never tracked)
         # so the USB installer's hao accepts the candidate signature; final builds never carry it
         pub = Path(a.sign_key + '.pub').read_text().strip()
-        (tree / 'tools/hao/data/candidate-keys.pub').write_text(pub + '\n')
+        (tree / 'release/data/candidate-keys.pub').write_text(pub + '\n')
         record['candidate_key'] = pub.split()[-1] if ' ' in pub else pub
     current = {'rec': record, 'out': out}
 

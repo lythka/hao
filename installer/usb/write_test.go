@@ -158,7 +158,7 @@ func newFixture(t *testing.T) *fixture {
 	must(t, os.Chmod(f.path("kit/py-x86_64/bin/python3.12"), 0o775))
 	must(t, os.Symlink("python3.12", f.path("kit/py-x86_64/bin/python3")))
 	for _, name := range []string{"tools/hao/hao", "pipeline/lock.py", "store/inputs/huge", "tools/hao/src/__pycache__/x.pyc", "notes.md",
-		"pipeline/composed/mini/targets/mini.json", "pipeline/composed/mini/note.txt", "tools/hao/data/candidate-keys.pub"} {
+		"pipeline/composed/mini/targets/mini.json", "pipeline/composed/mini/note.txt", "release/data/candidate-keys.pub"} {
 		f.write("checkout/"+name, name)
 	}
 	f.write("checkout/.gitignore", "store\nnotes.md\n__pycache__\npipeline/composed\ncandidate-keys.pub\n")
@@ -278,7 +278,7 @@ func TestWritesTheVolumes(t *testing.T) {
 		efi + "/EFI/OC/OpenCore.efi": "MZ opencore", efi + "/EFI/OC/.contentFlavour": "OCLP", boot + "/" + recoveryDir + "/.contentDetails": "hao Installer",
 		boot + "/" + recoveryDir + "/BaseSystem.dmg": f.read(f.recovery), top + "/hao/tools/hao/hao": "tools/hao/hao",
 		top + "/hao/pipeline/lock.py": "pipeline/lock.py", top + "/hao/pipeline/composed/mini/targets/mini.json": "pipeline/composed/mini/targets/mini.json",
-		top + "/hao/tools/hao/data/candidate-keys.pub": "tools/hao/data/candidate-keys.pub", top + "/kit/cryptex-cache/key.json": "{}"} {
+		top + "/hao/release/data/candidate-keys.pub": "release/data/candidate-keys.pub", top + "/kit/cryptex-cache/key.json": "{}"} {
 		if got := f.read(p); got != want {
 			t.Errorf("%s has %.40q, want %.40q", p, got, want)
 		}

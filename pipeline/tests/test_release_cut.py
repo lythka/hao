@@ -717,8 +717,8 @@ class ReleaseFiles(unittest.TestCase):
         import hashlib
         with tempfile.TemporaryDirectory() as folder:
             top = Path(folder) / 'repo'
-            files = {n: (TOP / n).read_bytes() for n in ('pipeline/bootstrap.sh', 'tools/hao/data/release-keys.pub')}
-            files['tools/hao/data/unsigned-releases.json'] = json.dumps(
+            files = {n: (TOP / n).read_bytes() for n in ('pipeline/bootstrap.sh', 'release/data/release-keys.pub')}
+            files['release/data/unsigned-releases.json'] = json.dumps(
                 {'releases': {'v0.0.1-beta.9': 'owner: fixture', 'v0.0.1-beta.8': 'owner: older'}}).encode()
             downloads = []
             for arch in ('arm64', 'x86_64'):
@@ -754,7 +754,7 @@ class ReleaseFiles(unittest.TestCase):
                     with tarfile.open(stage / 'hao-v0.0.1-beta.9.tar') as bundle:
                         kit = bundle.extractfile('hao-kit-v0.0.1-beta.9.tar.gz').read()
                     with tarfile.open(fileobj=io.BytesIO(kit)) as kit:
-                        carried = json.load(kit.extractfile('tools/hao/data/unsigned-releases.json'))
+                        carried = json.load(kit.extractfile('release/data/unsigned-releases.json'))
                     self.assertEqual(carried['releases'], {'v0.0.1-beta.9': 'owner: fixture'})   # its own only
                     hao = (stage / 'hao').read_text()
                     self.assertIn("version='v0.0.1-beta.9'", hao)

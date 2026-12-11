@@ -50,8 +50,8 @@ import urllib.request
 from console import Stopped
 import frontdoor as FD
 
-HERE = Path(__file__).resolve().parent
-HOST = HERE.parent / 'data' / 'host.json'
+TOP = Path(__file__).resolve().parents[1]
+HOST = TOP / 'release' / 'data' / 'host.json'
 LAUNCHER = '/usr/libexec/hao'
 DEFINITIONS = Path('/Library/Application Support/hao/definitions')
 BASELINE = Path('/usr/lib/hao/definitions')    # the runtime payload's own definitions, on the System volume (if any)

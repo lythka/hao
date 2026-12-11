@@ -54,4 +54,4 @@ __pycache__/
 AGENTS.md
 CLAUDE.md
 # a candidate cut writes it into its own copy of hao; never in the repository (a final cut trusts release-keys.pub only)
-tools/hao/data/candidate-keys.pub
+release/data/candidate-keys.pub

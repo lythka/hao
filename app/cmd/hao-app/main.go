@@ -332,7 +332,7 @@ func (f *flags) plain(ctx context.Context, w io.Writer, disk string) error {
 }
 
 func isHaoTop(d string) bool {
-	_, err := os.Stat(filepath.Join(d, "tools", "hao", "data", "names.json"))
+	_, err := os.Stat(filepath.Join(d, "release", "data", "names.json"))
 	return err == nil
 }
 

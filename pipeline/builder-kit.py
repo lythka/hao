@@ -12,7 +12,7 @@ import re
 import subprocess
 import tarfile
 
-ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
+ROOTS = ('pipeline/', 'packs/', 'patches/', 'release/data/', 'tools/acquire/',
          'tools/hao-contract/', 'intel/kernel/foundation/',
          'src/host-tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
          'intel/kernel/kc-binder/', 'metal/live-text/', 'cryptex/rebuild/',

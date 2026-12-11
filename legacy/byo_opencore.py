@@ -24,9 +24,8 @@ import json
 from pathlib import Path
 import plistlib
 
-HERE = Path(__file__).resolve().parents[1]
-TOP = HERE.parents[1]
-RULES = HERE / 'data' / 'opencore-merge.json'
+TOP = Path(__file__).resolve().parents[1]
+RULES = TOP / 'release' / 'data' / 'opencore-merge.json'
 BOOT_GUID = '7C436110-AB2A-4BBB-A880-FE41995C9F82'
 SIP_BITS = 0x803
 

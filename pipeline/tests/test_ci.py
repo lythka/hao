@@ -116,7 +116,7 @@ class Planted(unittest.TestCase):
             j = json.loads(t)
             j['python']['build'] = '3.99'
             return json.dumps(j)
-        self.planted('tools/hao/data/host.json', pin_missing_python)
+        self.planted('release/data/host.json', pin_missing_python)
 
     def test_doctor_runs_in_the_tree(self):
         ok, out = CI['check_doctor'](self.tree)

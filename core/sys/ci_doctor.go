@@ -42,7 +42,7 @@ func defaultHostPins() HostPins {
 // LoadHostPins loads host.json from the checkout (falling back to built-in pins if absent).
 func LoadHostPins(top string) HostPins {
 	p := defaultHostPins()
-	for _, rel := range []string{filepath.Join("ci", "host.json"), filepath.Join("tools", "hao", "data", "host.json")} {
+	for _, rel := range []string{filepath.Join("ci", "host.json"), filepath.Join("release", "data", "host.json")} {
 		if b, err := os.ReadFile(filepath.Join(top, rel)); err == nil {
 			var parsed HostPins
 			if json.Unmarshal(b, &parsed) == nil {

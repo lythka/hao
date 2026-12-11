@@ -33,7 +33,7 @@ func sourceWords(s Source) string {
 	case "table":
 		return "OCLP's model table (src/host-tools/oclp-hardware/models.json)"
 	}
-	return "device rules (tools/hao/data/detect-rules.json)"
+	return "device rules (release/data/detect-rules.json)"
 }
 
 func noteNoRecorded(model string) string {

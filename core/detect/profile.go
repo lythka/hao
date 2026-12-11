@@ -57,13 +57,13 @@ type rule struct {
 }
 
 func (t *Tree) rules() ([]rule, error) {
-	data, err := os.ReadFile(t.path("tools", "hao", "data", "detect-rules.json"))
+	data, err := os.ReadFile(t.path("release", "data", "detect-rules.json"))
 	if err != nil {
 		return nil, err
 	}
 	var f struct{ Rules []rule }
 	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, damaged("tools/hao/data/detect-rules.json", err)
+		return nil, damaged("release/data/detect-rules.json", err)
 	}
 	return f.Rules, nil
 }

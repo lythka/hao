@@ -28,14 +28,14 @@ import os
 from pathlib import Path
 import tempfile
 
-HERE = Path(__file__).resolve().parent
-KEYS = HERE.parent / 'data' / 'release-keys.pub'
+TOP = Path(__file__).resolve().parents[1]
+KEYS = TOP / 'release' / 'data' / 'release-keys.pub'
 # a candidate cut's hao (release-cut --candidate) also carries this: the "hao-candidate (not a release key)" key, so
 # benches can test a cut before the owner signs it. It is never in the repository; a final cut has release-keys.pub only.
-CANDIDATE_KEYS = HERE.parent / 'data' / 'candidate-keys.pub'
+CANDIDATE_KEYS = TOP / 'release' / 'data' / 'candidate-keys.pub'
 CANDIDATE = ' (CANDIDATE key, not a release key)'
-# owner waivers: releases accepted without a signature (data/unsigned-releases.json), by version
-UNSIGNED_LIST = HERE.parent / 'data' / 'unsigned-releases.json'
+# owner waivers: releases accepted without a signature (release/data/unsigned-releases.json), by version
+UNSIGNED_LIST = TOP / 'release' / 'data' / 'unsigned-releases.json'
 UNSIGNED = 'UNSIGNED'
 SIG_LIMIT = 4096
 RELEASE_LIMIT = 16 << 20

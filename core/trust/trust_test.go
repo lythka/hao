@@ -377,7 +377,7 @@ func TestTheTreesOwnTrust(t *testing.T) {
 	if _, err := Load(d); err == nil {
 		t.Error("a tree without keys was accepted")
 	}
-	data := filepath.Join(d, "tools/hao/data")
+	data := filepath.Join(d, "release/data")
 	write(t, filepath.Join(data, "release-keys.pub"), []byte(plain(1).line()))
 	write(t, filepath.Join(data, "candidate-keys.pub"), []byte(plain(1).line()+plain(2).line()))
 	tr, err = Load(d)

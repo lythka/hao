@@ -703,8 +703,6 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
     shutil.copy2(out/'report.json',record/'overlay-report.json');shutil.copy2(out/'deferred.json',record/'overlay-deferred.json')
     staged=overlays['stage_files'](plan,out,share/'overlay-files')
     for files in out.glob('*/files'):shutil.rmtree(files)   # staged files are links; the manifests and report stay
-    shutil.copy2(TOP/'pipeline/stages/golden-overlays.py',source/'golden-overlays.py')
-    shutil.copy2(TOP/'tools/hao/src/livepatch.py',source/'livepatch.py')
     print(overlays['render'](plan),flush=True)
     counts={}
     for r in report:counts[r['outcome']]=counts.get(r['outcome'],0)+1

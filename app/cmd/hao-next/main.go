@@ -202,7 +202,7 @@ func (f *flags) plain(ctx context.Context, w io.Writer, disk string) error {
 func findTop() string {
 	d, _ := os.Getwd()
 	for ; d != "/" && d != "."; d = filepath.Dir(d) {
-		if _, err := os.Stat(filepath.Join(d, "tools", "hao", "data", "names.json")); err == nil {
+		if _, err := os.Stat(filepath.Join(d, "release", "data", "names.json")); err == nil {
 			return d
 		}
 	}

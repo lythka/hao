@@ -71,7 +71,7 @@ class BuilderKitTests(unittest.TestCase):
                 return git('rev-parse', 'HEAD')
             git('init')
             for name, text in (('pipeline/tool', 'v1\n'), ('patches/r/README.md', '# r\n'), ('NOTICE.md', 'notice\n'),
-                               ('tools/hao/LICENSE.md', 'licence\n'), ('docs/x.md', 'doc\n')):
+                               ('release/data/LICENSE.md', 'licence\n'), ('docs/x.md', 'doc\n')):
                 (top / name).parent.mkdir(parents=True, exist_ok=True)
                 (top / name).write_text(text)
             first = commit('first')
@@ -90,7 +90,7 @@ class BuilderKitTests(unittest.TestCase):
                 names = archive.getnames()
                 self.assertNotIn('patches/r/README.md', names)
                 self.assertIn('NOTICE.md', names)                       # licence and notice files stay
-                self.assertIn('tools/hao/LICENSE.md', names)
+                self.assertIn('release/data/LICENSE.md', names)
                 self.assertEqual(archive.extractfile('pipeline/SOURCE_COMMIT').read().decode().strip(), first)
             with tarfile.open(kits['code']) as archive:
                 self.assertEqual(archive.extractfile('pipeline/SOURCE_COMMIT').read().decode().strip(), code)

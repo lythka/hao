@@ -22,7 +22,7 @@ from pathlib import Path
 import sys
 
 TOP = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(TOP / 'tools' / 'hao' / 'src'))
+sys.path.insert(0, str(TOP / 'legacy'))
 import definitions as DEFS  # noqa: E402
 import signing as SIGN      # noqa: E402
 

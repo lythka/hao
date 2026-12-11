@@ -130,7 +130,7 @@ func readImages(top string) []ImageSizes {
 	var f struct {
 		Images []ImageSizes `json:"images"`
 	}
-	if b, err := os.ReadFile(filepath.Join(top, "tools", "hao", "data", "image-layers.json")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(top, "release", "data", "image-layers.json")); err == nil {
 		if json.Unmarshal(b, &f) != nil {
 			return nil
 		}
