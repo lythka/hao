@@ -66,15 +66,11 @@ type InstallOptions struct {
 }
 
 func isSchema3(p *pyjson.Object) bool {
-	switch v := get(p, "schema").(type) {
-	case int64:
-		return v == 3
-	case int:
-		return v == 3
-	case float64:
-		return v == 3
+	if p == nil {
+		return false
 	}
-	return false
+	n, ok := p.Int("schema")
+	return ok && n == 3
 }
 
 // kinds says of each recipe whether it has a target step, whether that step does everything itself ("whole"), and whether

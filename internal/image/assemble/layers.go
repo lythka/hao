@@ -802,14 +802,15 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 	}
 	hooks := func(layer string, list []Hook) {
 		for _, h := range list {
-			if a.fromSchema3(h.Name) {
+			hasNative := a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != ""
+			if a.fromSchema3(h.Name) && !hasNative {
 				items[layer] = append(items[layer], item{step: "schema3 " + h.Name, recipe: h.Name, kind: "schema3"})
-				if !a.hasSchema3Late(h.Name) && h.Script == "" && !(a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != "") {
+				if !a.hasSchema3Late(h.Name) && h.Script == "" {
 					continue
 				}
 			}
 			kind := "recipe"
-			if a.hasSchema3Late(h.Name) && h.Script == "" {
+			if !hasNative && a.hasSchema3Late(h.Name) && h.Script == "" {
 				kind = "schema3-late"
 			}
 			items[layer] = append(items[layer], item{step: "recipe " + h.Name, recipe: h.Name, kind: kind, script: h.Script, folder: h.Folder})
@@ -835,7 +836,8 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 		items[last] = append(items[last], item{step: stepAOT, recipe: "AOT caches", kind: "aot"})
 	}
 	for _, p := range a.config.Posts {
-		if a.fromSchema3(p.Name) {
+		hasNative := a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "" && p.Name != "hao-command"
+		if a.fromSchema3(p.Name) && !hasNative {
 			items["posts"] = append(items["posts"], item{step: "schema3 " + p.Name, recipe: p.Name, kind: "schema3"})
 			if !a.hasSchema3Late(p.Name) && p.Script == "" && !(a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "") {
 				continue
@@ -846,7 +848,7 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 			return nil, fmt.Errorf("post recipe has no apply.sh and the schema3 plan does not install it: %s", p.Name)
 		}
 		kind := "post"
-		if a.hasSchema3Late(p.Name) && p.Script == "" {
+		if !hasNative && p.Name != "hao-command" && a.hasSchema3Late(p.Name) && p.Script == "" {
 			kind = "schema3-late"
 		}
 		items["posts"] = append(items["posts"], item{step: "post " + p.Name, recipe: p.Name, kind: kind, script: p.Script, folder: p.Folder})

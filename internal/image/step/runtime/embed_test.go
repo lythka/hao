@@ -601,6 +601,26 @@ func TestReplacementsComeFromTheOverlays(t *testing.T) {
 	}
 }
 
+func TestInstallFilesThenEmbed(t *testing.T) {
+	f := newFixture(t)
+	fresh := []byte("fixed tool")
+	put(t, f.payload+"/replace/new", fresh)
+	put(t, f.system+"/usr/bin/tool", []byte("old tool"))
+	f.replace = map[string]any{"files": []any{map[string]any{"path": "usr/bin/tool", "file": "new", "source_sha256": work.SHA256([]byte("old tool")), "result_sha256": work.SHA256(fresh)}}}
+	f.after = func() {
+		if err := InstallFiles(context.Background(), nil, f.system, f.payload); err != nil {
+			t.Fatalf("InstallFiles: %v", err)
+		}
+	}
+	out, err := f.run()
+	if err != nil {
+		t.Fatalf("Embed after InstallFiles: %v (errors=%v)", err, out.Errors)
+	}
+	if got, _ := os.ReadFile(f.system + "/usr/bin/tool"); string(got) != string(fresh) {
+		t.Fatalf("replaced file = %q, want %q", got, fresh)
+	}
+}
+
 func TestContainsASCIIFold(t *testing.T) {
 	cases := []struct {
 		data []byte

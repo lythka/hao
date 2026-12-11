@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/engine/schema3"
 	"github.com/lythka/hao/internal/image/step/controlcenter"
 	"github.com/lythka/hao/cryptex/seal"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
@@ -53,6 +55,9 @@ func hookPath(h Hook) string {
 // payload is the recipe's row beside its script (inputs/hao_runtime, inputs/hao_runtime_fold, ...).
 func (a *assembler) embedRuntime(ctx context.Context, rep *work.Report, it item) error {
 	payload := filepath.Join(hookDir(it), "inputs", strings.ReplaceAll(it.recipe, "-", "_"))
+	if err := hrt.InstallFiles(ctx, rep, a.mounts["system"], payload); err != nil {
+		return err
+	}
 	done, err := hrt.Embed(ctx, rep, a.mounts["system"], payload)
 	if done.Line != "" {
 		a.cmd.say(done.Line)
@@ -298,9 +303,85 @@ func (a *assembler) cryptexStep(ctx context.Context, it item) (*cryptex.Step, er
 	return step, nil
 }
 
+// applyUserspaceFiles applies golden-gate-userspace's System-volume Group 1 installs (display_state_shim,
+// corewifi_compat) and edits (CoreWiFiTahoe.dylib, WindowServer, hybridsearchd, launchd.plist) before
+// buildCryptexes seals the OS and App cryptexes.
+func (a *assembler) applyUserspaceFiles(ctx context.Context, it item) error {
+	p := a.schema3Patch(it.recipe)
+	if p == nil {
+		return nil
+	}
+	direct := *p
+	direct.Late = nil
+	direct.Install = nil
+	artifacts := map[string]string{}
+	inputsDir := filepath.Join(hookDir(it), "inputs")
+	for _, ins := range p.Install {
+		if row, ok := strings.CutPrefix(ins.From, "artifact:"); ok {
+			row, _, _ = strings.Cut(row, "/")
+			direct.Install = append(direct.Install, ins)
+			if row != "" {
+				artifacts[row] = filepath.Join(inputsDir, row)
+			}
+		}
+	}
+	direct.Edit = nil
+	for _, ed := range p.Edit {
+		isDSC := false
+		for _, op := range ed.Ops {
+			if op.Op == "dsc.replace" {
+				isDSC = true
+				break
+			}
+		}
+		if !isDSC {
+			direct.Edit = append(direct.Edit, ed)
+		}
+	}
+	if len(direct.Install) == 0 && len(direct.Edit) == 0 && len(direct.Mkdir) == 0 && len(direct.Remove) == 0 {
+		return nil
+	}
+	return a.withPristine(ctx, it, func(pristine *os.Root) error {
+		donors := map[string]string{
+			"apple": pristine.Name(),
+		}
+		if a.config.Donors["native"] != "" {
+			donors["tahoe"] = filepath.Join(a.config.Donors["native"], "payload/system")
+		}
+		src := &schema3.KitSource{
+			Artifacts: artifacts,
+			Donors:    donors,
+		}
+		var dataRoot *os.Root
+		if r, err := a.root(ctx, "data"); err == nil {
+			dataRoot = r
+		}
+		stock := a.schema3Stock(delta.PartSystem)
+		if stock != nil && a.deltas != nil {
+			a.deltas.AttachStock(stock)
+		}
+		opts := &schema3.ApplyOptions{
+			Privileged: os.Geteuid() == 0,
+			DataRoot:   dataRoot,
+		}
+		rep, err := schema3.ApplyToRootWithOptions(ctx, &direct, a.mounts["system"], src, a.deltas, stock, opts)
+		if err != nil {
+			return err
+		}
+		if err := a.writeDeltas(); err != nil {
+			return err
+		}
+		a.cmd.say(fmt.Sprintf("schema3: %s: %d installed, %d edited", direct.ID, len(rep.Installed), len(rep.Edited)))
+		return nil
+	})
+}
+
 // buildCryptexes is golden-gate-userspace's turn: the step's first part, and the images at once when the set has no
 // cache recipe to wait for.
 func (a *assembler) buildCryptexes(ctx context.Context, rep *work.Report, it item) error {
+	if err := a.applyUserspaceFiles(ctx, it); err != nil {
+		return err
+	}
 	step, err := a.cryptexStep(ctx, it)
 	if err != nil {
 		return err

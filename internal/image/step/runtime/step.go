@@ -235,6 +235,165 @@ func realpath(p string) string {
 	}
 }
 
+// InstallFiles copies the verified payload's root/ files and replace/ fixes (usr/lib/dyld) into SYSTEM
+// when not already installed by overlays, preserving every payload-manifest and source-hash invariant.
+func InstallFiles(ctx context.Context, rep *work.Report, system, payload string) error {
+	system, payload = realpath(system), realpath(payload)
+	admitted, err := payloadInventory(payload)
+	if err != nil {
+		return err
+	}
+	staged, err := newStaging()
+	if err != nil {
+		return err
+	}
+	defer staged.close()
+	_, replace, hasReplace, _, err := loadPayload(ctx, system, payload, admitted, staged)
+	if err != nil {
+		return err
+	}
+	topFD, err := unix.Open(system, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return oserr(err, system)
+	}
+	top := os.NewFile(uintptr(topFD), system)
+	defer top.Close()
+
+	ensureDirAt := func(parts []string) (*os.File, error) {
+		curFD, err := unix.FcntlInt(top.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+		if err != nil {
+			return nil, err
+		}
+		cur := os.NewFile(uintptr(curFD), system)
+		for _, seg := range parts {
+			fd, err := unix.Openat(int(cur.Fd()), seg, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			if errors.Is(err, unix.ENOENT) {
+				if merr := unix.Mkdirat(int(cur.Fd()), seg, 0o755); merr != nil && !errors.Is(merr, unix.EEXIST) {
+					cur.Close()
+					return nil, oserr(merr, seg)
+				}
+				fd, err = unix.Openat(int(cur.Fd()), seg, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+				if err == nil && os.Geteuid() == 0 {
+					_ = unix.Fchown(fd, 0, 0)
+				}
+			}
+			cur.Close()
+			if err != nil {
+				return nil, oserr(err, seg)
+			}
+			cur = os.NewFile(uintptr(fd), seg)
+		}
+		return cur, nil
+	}
+
+	const sfRestricted = 0x00080000
+	installOne := func(rel string, data []byte, mode uint32, restrict bool) error {
+		parts, err := relative(rel)
+		if err != nil {
+			return err
+		}
+		dir, err := ensureDirAt(parts[:len(parts)-1])
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		leaf := parts[len(parts)-1]
+		dstPath := filepath.Join(system, filepath.FromSlash(rel))
+		if os.Geteuid() == 0 {
+			_ = unix.Chflags(dstPath, 0)
+		}
+		if err := publish(dir, leaf, data, mode&0o777); err != nil {
+			return err
+		}
+		if restrict && os.Geteuid() == 0 {
+			_ = unix.Chflags(dstPath, sfRestricted)
+		}
+		return nil
+	}
+
+	roots := []string{}
+	for _, r := range staged.order {
+		if strings.HasPrefix(r, "root/") {
+			roots = append(roots, r)
+		}
+	}
+	slices.Sort(roots)
+	for _, r := range roots {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		rel := r[len("root/"):]
+		wantSHA := admitted[r].sha256
+		if p, ierr := inside(system, rel, false); ierr == nil {
+			if have, rerr := readNoFollow(p); rerr == nil && work.SHA256(have) == wantSHA {
+				continue
+			}
+		}
+		data, err := staged.read(r)
+		if err != nil {
+			return err
+		}
+		mode := admitted[r].mode & 0o777
+		if mode == 0 {
+			mode = 0o644
+		}
+		if rel == "usr/libexec/hao" || strings.HasSuffix(rel, ".dylib") {
+			mode = 0o755
+		}
+		if err := installOne(rel, data, mode, rel == "usr/libexec/hao"); err != nil {
+			return fmt.Errorf("hao-runtime install %s: %w", rel, err)
+		}
+	}
+
+	if hasReplace {
+		list, err := entries(replace)
+		if err != nil {
+			return err
+		}
+		for _, e := range list {
+			p, err := text(e, "path")
+			if err != nil {
+				return err
+			}
+			file, err := text(e, "file")
+			if err != nil {
+				return err
+			}
+			fresh, err := staged.read(path.Join("replace", file))
+			if err != nil {
+				return err
+			}
+			result, source := get(e, "result_sha256"), get(e, "source_sha256")
+			if work.SHA256(fresh) != result {
+				return fmt.Errorf("hao-runtime replace %s: replacement file corrupt", p)
+			}
+			if f := openTarget(system, p, false); f != nil {
+				var st unix.Stat_t
+				_ = unix.Fstat(int(f.Fd()), &st)
+				var buf []byte
+				buf, err = os.ReadFile(filepath.Join(system, filepath.FromSlash(p)))
+				f.Close()
+				if err != nil {
+					return err
+				}
+				if work.SHA256(buf) == result {
+					continue
+				}
+				if work.SHA256(buf) != source {
+					continue // let Embed report source hash mismatch
+				}
+				if st.Nlink != 1 {
+					continue // let Embed report hard link refusal
+				}
+			}
+			if err := installOne(p, fresh, 0o755, true); err != nil {
+				return fmt.Errorf("hao-runtime replace %s: %w", p, err)
+			}
+		}
+	}
+	return nil
+}
+
 // writeRecord writes install.json in its folder under SYSTEM, replaced by rename.
 func writeRecord(system, recordPath string, text []byte) error {
 	rel, err := filepath.Rel(system, filepath.Dir(recordPath))

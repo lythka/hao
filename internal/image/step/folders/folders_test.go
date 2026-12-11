@@ -10,7 +10,7 @@ import (
 
 func TestFolderControlAndInheritedACL(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range required {
+	for _, name := range append(append([]string(nil), required...), legacyRequired...) {
 		if err := os.MkdirAll(filepath.Join(dir, name), 0755); err != nil {
 			t.Fatal(err)
 		}

@@ -341,6 +341,11 @@ func (m *maker) stageSchema3Sources(plan *schema3.PlanResult) error {
 		m.schema3Generated = map[string]string{}
 	}
 	for _, entry := range plan.Selected {
+		id := entry.Patch.ID
+		if nativeStageRecipes[id] || id == "golden-gate-control-center-guards" || id == "golden-gate-native-identities" || id == "opencore-user" || id == "golden-gate-live-text-service" {
+			// Native Go steps read their inputs from hooks/<step>/inputs and post/<step>/inputs staged by steps.go.
+			continue
+		}
 		for _, ins := range entry.Patch.Install {
 			scheme, rest, ok := strings.Cut(ins.From, ":")
 			if !ok || rest == "" {

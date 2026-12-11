@@ -344,7 +344,10 @@ func (s Step) Apply(ctx context.Context) error {
 	if err := copyData(bound, commpageKext, s.ESP, commpageKext); err != nil {
 		return err
 	}
-	// HaoExec.kext's other files come from the overlays.
+	// Copy HaoExec.kext's bundle metadata (Info.plist, etc.) from hao_runtime before writing the stamped binary.
+	if err := copyData(runtime, "HaoExec.kext", s.ESP, haoExec); err != nil {
+		return err
+	}
 	if err := s.ESP.MkdirAll(path.Join(haoExec, "Contents/MacOS"), 0o755); err != nil {
 		return err
 	}

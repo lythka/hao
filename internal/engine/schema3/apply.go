@@ -197,11 +197,37 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 	// 3. Group 1 edit ops (confined read, apply, atomic replace with BSD flags & owners).
 	const maxEditInput = 512 << 20
 	for _, ed := range p.Edit {
-		input, err := readFileInside(top, ed.Path, maxEditInput)
-		if err != nil {
-			return nil, fmt.Errorf("%s: read edit target %s: %w", p.ID, ed.Path, err)
+		var input []byte
+		var err error
+		if ed.InputFrom != "" {
+			if src == nil {
+				return nil, fmt.Errorf("%s: edit %s input_from %q requires a SourceResolver", p.ID, ed.Path, ed.InputFrom)
+			}
+			input, err = src.Resolve(ed.InputFrom)
+			if err != nil {
+				return nil, fmt.Errorf("%s: resolve edit input %s (%s): %w", p.ID, ed.Path, ed.InputFrom, err)
+			}
+		} else {
+			input, err = readFileInside(top, ed.Path, maxEditInput)
+			if err != nil {
+				return nil, fmt.Errorf("%s: read edit target %s: %w", p.ID, ed.Path, err)
+			}
 		}
-		_, output, _, err := ApplyEditTarget(ctx, p.ID, ed, input, nil)
+		var entitlements []byte
+		if ed.Sign != nil && len(ed.Sign.EntitlementsFrom) > 0 {
+			kind := ed.Sign.EntitlementsFrom["kind"]
+			refPath := ed.Sign.EntitlementsFrom["path"]
+			if kind != "" && refPath != "" {
+				if src == nil {
+					return nil, fmt.Errorf("%s: edit %s entitlements_from requires a SourceResolver", p.ID, ed.Path)
+				}
+				entitlements, err = src.Resolve(kind + ":" + refPath)
+				if err != nil {
+					return nil, fmt.Errorf("%s: resolve entitlements %s:%s for %s: %w", p.ID, kind, refPath, ed.Path, err)
+				}
+			}
+		}
+		_, output, _, err := ApplyEditTarget(ctx, p.ID, ed, input, entitlements)
 		if err != nil {
 			return nil, fmt.Errorf("%s: edit %s: %w", p.ID, ed.Path, err)
 		}

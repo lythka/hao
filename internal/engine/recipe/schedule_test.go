@@ -157,3 +157,15 @@ func TestADeferredPathMustComeAfterWhatItWaitsFor(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+func TestInstallPlanAcceptsDecodedSchema3Patch(t *testing.T) {
+	f := newFixture(t)
+	f.write("patches/system/s3-only.patch.json", `{"schema": 3, "id": "s3-only", "stage": "oclp-hook", "pack": "base", "requires": {"os": "any", "donor": "any", "cpu": "any", "gpu": "any", "firmware": "any"}}`)
+	steps, _, err := f.installPlan(Config{}, InstallOptions{}, "s3-only")
+	if err != nil {
+		t.Fatalf("InstallPlan rejected decoded schema 3 patch: %v", err)
+	}
+	if steps["s3-only"] == nil {
+		t.Fatalf("expected s3-only in install plan: %v", steps)
+	}
+}
