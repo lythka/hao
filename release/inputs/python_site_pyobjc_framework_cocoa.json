@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_pyobjc_framework_cocoa",
+  "class": "download",
+  "reason": "PyPI wheel pyobjc-framework-Cocoa 12.2.2 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "e106f395531e67694376b0f1184612cbeea3ec8b9bf56b55ef41d026171d2a2d",
+      "path": "store/packages/pypi/pyobjc_framework_cocoa-12.2.2-cp312-cp312-macosx_10_13_universal2.whl"
+    }
+  }
+}

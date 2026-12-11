@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "shared_cache_generator",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build helpers",
+  "reason": "Universal dyld prebuilt-loader serializer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries.",
+  "pins": {
+    "common": {
+      "sha256": "cda94cedbffeb1bbfc720fe43dd35b4c04c625f144679dc64424f9945685e8fc",
+      "size": 1107872,
+      "path": "store/artifacts/helpers-20261201-a1d48e56f145/generator"
+    }
+  }
+}

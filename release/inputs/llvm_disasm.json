@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "llvm_disasm",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build llvm-disasm",
+  "reason": "X86-only LLVM MC decoder built from pinned llvm-project 21.1.8 (Apache 2.0 with LLVM Exceptions), ad-hoc signed; license in the producer output and src/cache/shared-cache/llvm-disasm/LICENSE.TXT",
+  "pins": {
+    "common": {
+      "sha256": "746a99146d5b7c54f801bd72af5c32794a6ca5a7edc52ed26aec39d8511e7cba",
+      "size": 11622928,
+      "path": "store/artifacts/llvm-disasm-20261130-a6fee5cabd82/libhao-x86-disasm.dylib"
+    }
+  }
+}

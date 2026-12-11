@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_urllib3",
+  "class": "download",
+  "reason": "PyPI wheel urllib3 2.8.0 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+      "path": "store/packages/pypi/urllib3-2.8.0-py3-none-any.whl"
+    }
+  }
+}

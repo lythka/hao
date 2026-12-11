@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "shared_cache_relocate",
+  "class": "pending",
+  "reason": "Universal x86_64 instruction relocator helper links GLib (LGPL) from the Frida devkit; held back from publishing until built on the user's Mac",
+  "pins": {
+    "common": {
+      "sha256": "179b1a0eb221a0cc0c19102ed0637c6a4d96b6db1619e6e11bd5df9f25863628",
+      "size": 18013040,
+      "path": "store/artifacts/runtime-helpers-20261130-f86d0b15b82e/relocate"
+    }
+  }
+}

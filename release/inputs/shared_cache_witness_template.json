@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "shared_cache_witness_template",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build witness-template",
+  "reason": "JSON relocation template (witness-template.json) describing where the linked witness runtime object holds code and data addresses. No Apple binaries.",
+  "pins": {
+    "common": {
+      "sha256": "83ad5ba83abdbb44a8209c6fadc0ddca10f2d1838e5c52381f860c25de19d87f",
+      "size": 19239,
+      "path": "store/artifacts/witness-template-20261208-a724f05c264a/witness-template.json"
+    }
+  }
+}

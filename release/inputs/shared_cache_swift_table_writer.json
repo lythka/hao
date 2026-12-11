@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "shared_cache_swift_table_writer",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build helpers",
+  "reason": "Universal Swift metadata lookup-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries.",
+  "pins": {
+    "common": {
+      "sha256": "2156e5d8f74e911937580dd39e7d9408eb3491582fb875e0742d88b9802ef8d2",
+      "size": 234512,
+      "path": "store/artifacts/helpers-20261201-a1d48e56f145/swift-table-writer"
+    }
+  }
+}

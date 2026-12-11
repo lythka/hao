@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "corespotlight_compat_shim",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "x86_64 dylib compiled from patches/golden-gate-corespotlight-compat (our source), ad hoc signed; no Apple strings",
+  "pins": {
+    "25G332": {
+      "sha256": "7f7f5fcc7a732a7bcc04401ce8adf8361f15d6d41c64ab7b078ccbdb8e509200",
+      "size": 13920,
+      "path": "store/artifacts/corespotlight-compat-26A428-20261106-7f7f5fcc7a73/corespotlight_compat.dylib"
+    },
+    "25G342": {
+      "sha256": "7f7f5fcc7a732a7bcc04401ce8adf8361f15d6d41c64ab7b078ccbdb8e509200",
+      "size": 13920,
+      "path": "store/artifacts/corespotlight-compat-26A428-20261106-7f7f5fcc7a73/corespotlight_compat.dylib"
+    }
+  }
+}

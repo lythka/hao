@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "tahoe_extensions_donors",
+  "class": "made-on-mac",
+  "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
+  "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+  ],
+  "reason": "Tahoe Intel kexts extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by pipeline/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+  "pins": {
+    "25G332": {
+      "sha256": "1a9eac2b5c21ce319993c861a10bea06a5f4dcb79f83d0e939b7aa5276802210",
+      "path": "store/artifacts/tahoe-extensions-donors-25G332-20261109-r5-e7d52c10b58b"
+    },
+    "25G342": {
+      "sha256": "e4e1b1cb20ae224208288f1240143303b58620cc8e994385000b95e7786eede9",
+      "path": "store/artifacts/di-extensions-donors-25G342-20261110"
+    },
+    "golden/26B131": {
+      "sha256": "e0b2c6cf2180a8614d914114d4413ee4a8e0ebf6b19850a1d01ce922fb0a8595",
+      "path": "store/artifacts/minimal-extensions-25G342-26B131-r15",
+      "hash_scope": "without"
+    }
+  }
+}

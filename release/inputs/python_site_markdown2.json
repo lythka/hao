@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_markdown2",
+  "class": "download",
+  "reason": "PyPI wheel markdown2 2.5.5 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "be798587e09d1f52d2e4d96a649c4b82a778c75f9929aad52a2c95747fa26941",
+      "path": "store/packages/pypi/markdown2-2.5.5-py3-none-any.whl"
+    }
+  }
+}

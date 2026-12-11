@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "metal_compiler_compat",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-payloads",
+  "include": [
+    "build.json",
+    "replace/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib"
+  ],
+  "reason": "src/metal/live-text build at fa444101: libhaoMetalCompilerCompat.dylib (src/cache/metallib's compat.dylib, our source) and build.json (install.py reads it: the source service's hashes, the result's, both signatures' cdhashes; inputs as store/... paths)",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "f6ce28993feb0291963d064a6f1859b74fa44ccf4f684688da0e6dd18edbfa39",
+      "path": "store/artifacts/live-text-26B131-20261127-0360c10e/compiler-service",
+      "hash_scope": "release-files"
+    }
+  }
+}

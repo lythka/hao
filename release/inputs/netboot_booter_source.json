@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "netboot_booter_source",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build netboot-booter-source",
+  "reason": "The NetBoot booter's corresponding source (GPL-2.0): every file of iPXE v2.0.0 at its pinned commit, with our patches, embedded script, build script and notice (src/installer/netboot/ipxe/source-tar.py); published beside the booter in release.json \"sources\", never fetched by hao",
+  "pins": {
+    "common": {
+      "sha256": "9a8f85ac8a9da3e9e354150f0af6b21d813855c02218310d38a7e63aaccdf353",
+      "size": 23429120,
+      "path": "store/artifacts/netboot-booter-source-20261130-4583e8de2202/ipxe-v2.0.0-source.tar"
+    }
+  }
+}

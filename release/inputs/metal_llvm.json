@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "metal_llvm",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-payloads",
+  "reason": "LLVM 15.0.7 universal AIR tools and the legacy runtime assembler, built by src/metal/llvm/metal-llvm",
+  "pins": {
+    "common": {
+      "sha256": "46f9ce38f5bb5fb82902b6bc06d3edc10671b07e6c5d3f1ea184e5b0543319c9",
+      "path": "store/artifacts/metal-llvm-15.0.7-1071611f/payload"
+    }
+  }
+}

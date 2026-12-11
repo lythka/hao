@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "cache_rebuild_worker",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build cache-rebuild",
+  "reason": "The standalone universal shared-cache rebuild worker compiled from src/workers/cache-rebuild (our C++ source, dyld-1378 cache format header under APSL 2.0, LLVM 15.0.7 Support under Apache 2.0 with LLVM Exceptions), ad hoc signed; licence notices accompany the build output and NOTICE.md. No Apple system binaries.",
+  "pins": {
+    "common": {
+      "sha256": "6a6e953f9ec6e307cb17d489e93fbe8dd163d96eb961e900412e0b6d7d057d85",
+      "size": 8255760,
+      "path": "store/artifacts/cache-rebuild-20261209-295c2a0126e6/cache-rebuild"
+    }
+  }
+}

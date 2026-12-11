@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "kind": "seeds",
+  "summary": "Declarative font registry and User Template container stub request list compiled locally against the assembled System volume (replaces harvested font_registry_golden_gate and user_template_golden_gate).",
+  "font_dirs": [
+    "System/Library/Fonts",
+    "System/Library/Fonts/Supplemental"
+  ],
+  "user_template_root": "Library/User Template/Non_localized/Library",
+  "excluded_containers": [
+    "com.apple.mail",
+    "com.apple.mail.DiagnosticExtension",
+    "com.apple.mail.MailNotificationContentExtension",
+    "com.apple.mail.SpotlightIndexExtension",
+    "com.apple.MailCacheDelete",
+    "com.apple.MailShareExtension",
+    "com.apple.share.Mail.compose",
+    "com.apple.share.Mail.compose-back-to-sender"
+  ],
+  "containers": [
+    {
+      "identifier": "com.apple.chronod",
+      "group": false,
+      "personality": "default",
+      "reason": "Pre-seed chronod widget descriptor container stub"
+    },
+    {
+      "identifier": "com.apple.reminders",
+      "group": false,
+      "personality": "default",
+      "reason": "Pre-seed Reminders local container stub"
+    },
+    {
+      "identifier": "com.apple.weather",
+      "group": false,
+      "personality": "default",
+      "reason": "Pre-seed Weather container stub"
+    },
+    {
+      "identifier": "group.com.apple.chronod",
+      "group": true,
+      "personality": "default",
+      "reason": "Pre-seed chronod shared group container stub"
+    },
+    {
+      "identifier": "group.com.apple.reminders",
+      "group": true,
+      "personality": "default",
+      "reason": "Pre-seed Reminders shared group container stub"
+    }
+  ]
+}

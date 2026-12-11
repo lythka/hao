@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "python_site",
+  "class": "made-on-mac",
+  "producer": "pipeline/python-site make",
+  "inputs": [
+    "python_site_certifi",
+    "python_site_charset_normalizer",
+    "python_site_idna",
+    "python_site_markdown2",
+    "python_site_packaging",
+    "python_site_py_applescript",
+    "python_site_py_sip_xnu",
+    "python_site_pyobjc_core",
+    "python_site_pyobjc_framework_applescriptkit",
+    "python_site_pyobjc_framework_applescriptobjc",
+    "python_site_pyobjc_framework_cocoa",
+    "python_site_requests",
+    "python_site_urllib3"
+  ],
+  "reason": "the site-packages OCLP imports in the builder: the pinned PyPI wheels (pyobjc 12.2.2, requests, urllib3, certifi, idna, charset_normalizer, packaging, markdown2, py_sip_xnu, py_applescript) unpacked by pipeline/python-site; third-party, never published",
+  "pins": {
+    "common": {
+      "sha256": "caf664fc41345fe3a1a711d01da97bc312a982a1890a313b614692c1059ef81f",
+      "path": "store/artifacts/python-site-85b7269c/site"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_charset_normalizer",
+  "class": "download",
+  "reason": "PyPI wheel charset-normalizer 3.5.2 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "ed2a239c0ea213acc1908150a3037257083c7c083128f1a4cec2ec4b97dca491",
+      "path": "store/packages/pypi/charset_normalizer-3.5.2-cp312-cp312-macosx_10_13_universal2.whl"
+    }
+  }
+}

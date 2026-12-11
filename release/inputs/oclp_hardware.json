@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "name": "oclp_hardware",
+  "class": "made-on-mac",
+  "producer": "src/host-tools/oclp-hardware (OCLP at the assembly's commit)",
+  "inputs": [
+    "psp_2.0.5",
+    "oclp_source"
+  ],
+  "reason": "OCLP's legacy hardware overlay: Apple's older Intel GPU, Wi-Fi and audio binaries from PatcherSupportPkg",
+  "pins": {
+    "25G332": {
+      "sha256": "0d947b4aacd7334afc16d3b6ffb12423d409a0c6d3eb997ff66575eb44f41108",
+      "path": "store/artifacts/oclp-hardware-mbp92-psp2.0.5-20261109-157bf4246bcc"
+    },
+    "25G342": {
+      "sha256": "8598a8f52f4a1091413fb7bad2ca027b600a1a6bc1b2063d1476c63335376c88",
+      "path": "store/artifacts/oclp-hardware-20261201",
+      "hash_scope": "without"
+    }
+  }
+}

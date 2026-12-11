@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_certifi",
+  "class": "download",
+  "reason": "PyPI wheel certifi 2026.10.18 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62",
+      "path": "store/packages/pypi/certifi-2026.10.18-py3-none-any.whl"
+    }
+  }
+}

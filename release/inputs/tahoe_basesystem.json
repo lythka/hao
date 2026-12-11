@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "tahoe_basesystem",
+  "class": "made-on-mac",
+  "producer": "pipeline/unpack/donor-inputs",
+  "inputs": [
+    "installer"
+  ],
+  "reason": "Tahoe's x86_64 BaseSystem for the USB installer's Recovery, rebuilt from the installer's basesystem patch and checked against Apple's chunklist",
+  "pins": {
+    "25G342": {
+      "sha256": "a50b68cc5e3880a598dccc0dec09d2adc9ba00e2934acff85d8d380faf1b035b",
+      "path": "store/inputs/25G342/basesystem/BaseSystem-x86_64.dmg"
+    }
+  }
+}

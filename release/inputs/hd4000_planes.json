@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "hd4000_planes",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-payloads",
+  "include": [
+    "libhd4000-planes.dylib"
+  ],
+  "reason": "libhd4000-planes.dylib compiled from src/shims/hd4000-planes/hd4000_planes.m (our source) by build/make, which reproduces it byte for byte, the only file the recipe installs; build.json is left out",
+  "pins": {
+    "25G342": {
+      "sha256": "bae5502e9beb38650adb983f12dac79c4d514fbcfb274335a5d815e5abc325ec",
+      "path": "store/artifacts/hd4000-planes-20261114-3030c66cd852",
+      "hash_scope": "release-files"
+    }
+  }
+}

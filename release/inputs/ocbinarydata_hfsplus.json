@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "ocbinarydata_hfsplus",
+  "class": "download",
+  "reason": "Apple's HFS+ UEFI driver as acidanthera OcBinaryData distributes it, at commit c2a98980 (third-party; size checked), for qemu_reference_efi",
+  "pins": {
+    "common": {
+      "sha256": "a55b5fff36578864ba6792c4c6369c71f6f35b61dd5a853ddf8583cd36c31d8f",
+      "path": "store/inputs/ocbinarydata-c2a98980/HfsPlus.efi"
+    }
+  }
+}

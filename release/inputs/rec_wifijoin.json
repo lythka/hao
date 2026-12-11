@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "rec_wifijoin",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build wifijoin",
+  "reason": "x86_64 tool compiled from src/recovery/wifijoin (our source), ad hoc signed: installed in the installer's Recovery",
+  "pins": {
+    "common": {
+      "sha256": "f610d58f2cd40779c8bded6a37a87d925f5db098aaf06f7af9d7e941f35f58b1",
+      "size": 14864,
+      "path": "store/artifacts/rec_wifijoin-20261130-f610d58f2cd4/wifijoin.dylib"
+    }
+  }
+}

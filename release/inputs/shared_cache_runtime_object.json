@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "shared_cache_runtime_object",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build runtime-helpers",
+  "reason": "x86_64 witness runtime object (runtime.o) compiled from src/cache/shared-cache (our source) for linking into the rebuilt shared cache's metadata subcache. No Apple system binaries.",
+  "pins": {
+    "common": {
+      "sha256": "69fdde3f809844b21d4c0aab1ac1fb4630465542d91459adfdab033020adaac6",
+      "size": 8200,
+      "path": "store/artifacts/runtime-helpers-20261208-7392eec616ef/runtime.o"
+    }
+  }
+}

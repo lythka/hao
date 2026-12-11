@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "rec_bootguard",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build bootguard",
+  "reason": "x86_64 tool compiled from src/recovery/bootguard (our source), ad hoc signed: installed in the installer's Recovery",
+  "pins": {
+    "common": {
+      "sha256": "468306252d8f89222ab23a50acee3ee79df8bf05f1fa535ba77636a38957c2c3",
+      "size": 15648,
+      "path": "store/artifacts/rec_bootguard-20261130-468306252d8f/bootguard"
+    }
+  }
+}

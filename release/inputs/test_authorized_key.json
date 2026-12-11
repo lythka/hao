@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "test_authorized_key",
+  "class": "dev-local",
+  "reason": "dev-access (pack dev): the bench host's SSH public key; private, never published; a dev candidate uses the store copy of the Mac that makes it",
+  "pins": {
+    "common": {
+      "sha256": "8522212b1eb5a63f3b5903502e76d1374dadd3504a6224399af4fe0f8938ce63",
+      "path": "~/.ssh/mbp92_test.pub"
+    }
+  }
+}

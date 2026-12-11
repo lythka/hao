@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "shared_cache_swift_conformance_writer",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build helpers",
+  "reason": "Universal Swift conformance hash-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries.",
+  "pins": {
+    "common": {
+      "sha256": "623d9f064a65072cf713cb453f75f061edfde50adbe839ad7c036631c5c4f90e",
+      "size": 296000,
+      "path": "store/artifacts/helpers-20261201-a1d48e56f145/swift-conformance-writer"
+    }
+  }
+}

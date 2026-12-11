@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "hao_app",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao",
+  "producer": "src/build hao-app",
+  "reason": "The hao app, compiled from src/installer/hao-tui (our source) with the Go modules go.sum pins, for both architectures, ad hoc signed; `hao-app licenses` prints the licences of what is linked in. No Apple files.",
+  "pins": {
+    "common": {
+      "sha256": "b77c8a9ca8af765de0c7710e477a88423f88ec999075c0b7abfb5b1f8a29a4e5",
+      "size": 61021408,
+      "path": "store/artifacts/hao-app-20261209-0b5847ac0c2a/hao-app"
+    }
+  }
+}

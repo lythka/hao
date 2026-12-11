@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "kernel_repair_binding",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-payloads",
+  "include": [
+    "metadata-review.json",
+    "profile.json"
+  ],
+  "reason": "profile.json (src/kernel/fixes binding profile: hashes, offsets and the repairs' find/replace byte patterns) and metadata-review.json; build.json is left out (home-folder paths; no recipe reads it)",
+  "pins": {
+    "25G332": {
+      "sha256": "1f13e4fcae40ab72522421afcb3694ac4f1c2eb98cd6c8359aa0f5bfe7e42289",
+      "path": "store/artifacts/kernel-repair-binding-26A428-20261110-schema2"
+    },
+    "25G342": {
+      "sha256": "1f13e4fcae40ab72522421afcb3694ac4f1c2eb98cd6c8359aa0f5bfe7e42289",
+      "path": "store/artifacts/kernel-repair-binding-26A428-20261110-schema2"
+    },
+    "golden/26B131": {
+      "sha256": "dbee7b9bc8a3a9433754d7a43ad74b375b6850ab6cdb5c23589cd4566c391604",
+      "path": "store/artifacts/kernel-repair-binding-20261201-796203b853e0/binding",
+      "hash_scope": "release-files"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "windowserver_filter_shim",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "x86_64 dylib compiled from patches/golden-gate-windowserver-filter (our source), ad hoc signed",
+  "pins": {
+    "25G332": {
+      "sha256": "599bccc71c56eeed51b0a864e6c0feccb9a2cfdb412b15b6639643bf7dfff759",
+      "path": "store/artifacts/windowserver-filter-26A428-20261108-599bccc71c56/windowserver_filter.dylib"
+    },
+    "25G342": {
+      "sha256": "599bccc71c56eeed51b0a864e6c0feccb9a2cfdb412b15b6639643bf7dfff759",
+      "path": "store/artifacts/windowserver-filter-26A428-20261108-599bccc71c56/windowserver_filter.dylib"
+    },
+    "golden/26B131": {
+      "sha256": "7c43ca4e1f8f39261d220076b0a33c241327f6c807e788e39e75a22a6f219314",
+      "size": 19264,
+      "path": "store/artifacts/windowserver-filter-20261208-397eb3e804fc/windowserver_filter.dylib"
+    }
+  }
+}

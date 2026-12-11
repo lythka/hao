@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_pyobjc_core",
+  "class": "download",
+  "reason": "PyPI wheel pyobjc-core 12.2.2 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "122e6ad302a2abf5d4d4adb0156db751600ddf2768441696cba17b31323085e7",
+      "path": "store/packages/pypi/pyobjc_core-12.2.2-cp312-cp312-macosx_10_13_universal2.whl"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "swift_guest_catalog_dock",
+  "class": "private-input",
+  "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+  "reason": "JSON of the Swift metadata Dock built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published.",
+  "pins": {
+    "common": {
+      "sha256": "f7568c8ddc9df9185e41dc689cf81179b5a11db705364339ff2a14400d4a1d6f",
+      "path": "store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/Dock.json"
+    }
+  }
+}

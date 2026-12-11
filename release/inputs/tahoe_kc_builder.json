@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "tahoe_kc_builder",
+  "class": "made-on-mac",
+  "producer": "pipeline/unpack/kc-builder",
+  "inputs": [
+    "tahoe_os_cache_x86_64h"
+  ],
+  "reason": "Tahoe's x86_64 libKernelCollectionBuilder cut out of Apple's Tahoe OS cache by a private cache-dylib extractor; kmutil loads it on an Intel host, where Golden Gate's own builder refuses x86_64",
+  "pins": {
+    "25G342": {
+      "sha256": "a8653d9b46c5fb90bca8625565558406549f3097d171c566ccb23ff0ba3c69ef",
+      "size": 1050688,
+      "path": "store/artifacts/tahoe-kc-builder-25G342-93a3b5bc/libKernelCollectionBuilder.dylib"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "ssdinstall",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build ssdinstall",
+  "reason": "x86_64 tool compiled from src/installer/ssdpush/ssdinstall.c (our source), ad hoc signed: the installer's disk writer",
+  "pins": {
+    "common": {
+      "sha256": "dfc191bcc314865bbcfc71602ab95b49da732573113e551995027be8e992b2ce",
+      "size": 132576,
+      "path": "store/artifacts/ssdinstall-20261130-dfc191bcc314/ssdinstall"
+    }
+  }
+}

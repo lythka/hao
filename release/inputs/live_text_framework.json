@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "name": "live_text_framework",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-payloads",
+  "include": [
+    "build.json",
+    "original/libhelloblur.dylib",
+    "replace/usr/lib/libhelloblur.dylib",
+    "runtime/build.json",
+    "runtime/LiveText.dylib",
+    "runtime/gpu-client.dylib",
+    "runtime/libLiveTextConfig.dylib",
+    "runtime/libLiveTextLibrary.dylib",
+    "runtime/libLiveTextPolicy.dylib",
+    "runtime/libhao_input_coherence.dylib"
+  ],
+  "inputs": [
+    "shader_repair"
+  ],
+  "reason": "src/metal/live-text build at fa444101: LiveText.dylib, libLiveText{Config,Library,Policy}.dylib and libhao_input_coherence.dylib (src/metal/live-text/src), gpu-client.dylib (src/cache/metallib), libhelloblur (ours) and its copy with the runtime's load command, and the two build.json files (install.py reads them; they name inputs as store/... paths). runtime/build.json lists every runtime file's sha256, so the Mac can check the two Apple-derived parts it makes",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "ad6b038ff179974febeb038e4f1fd9cd81b75ea8b617b26d76618792d3442f8d",
+      "path": "store/artifacts/live-text-26B131-20261127-0360c10e/framework",
+      "hash_scope": "release-files"
+    }
+  }
+}

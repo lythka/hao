@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "hao_runtime_fold_catalog",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-runtime",
+  "reason": "The c5d0510 runtime public archive for the E3E1E2C9 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "afca0220c2cf1a30d03277d9c9454ba07fd461a31aa951f04c2948b079079de8",
+      "path": "store/artifacts/hao-runtime-26B131-20261208-c5d0510-fold-oclp-e3e1e2c9/payload",
+      "hash_scope": "without"
+    }
+  }
+}

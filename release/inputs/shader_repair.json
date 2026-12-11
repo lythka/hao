@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "shader_repair",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build shader-repair",
+  "reason": "the worker that repairs Golden Gate's Metal libraries for the HD 4000 compiler, compiled from src/workers/shader-repair (our source) and the static LLVM 15.0.7 libraries of the metal-llvm build (Apache 2.0 with LLVM Exceptions), universal, ad hoc signed; licence in the producer output and NOTICE.md",
+  "pins": {
+    "common": {
+      "sha256": "5203bad2f109727bc537713c63f6505316d5e1871a3d6539d61a74021ffd6c6c",
+      "size": 22284640,
+      "path": "store/artifacts/shader-repair-20261209-6efe9881661e/shader-repair"
+    }
+  }
+}

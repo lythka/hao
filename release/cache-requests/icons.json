@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "kind": "icons",
+  "summary": "Declarative IconServices pre-warm request list compiled locally into macOS 27 172-byte store.index + .isdata records from the assembled System volume (replaces harvested icon_caches_golden_gate).",
+  "store_record_bytes": 172,
+  "entries": [
+    {
+      "id": "finder",
+      "bundle": "com.apple.finder",
+      "path": "System/Library/CoreServices/Finder.app/Contents/Resources/Finder.icns",
+      "sizes": [16, 32, 64, 128, 256],
+      "required": false
+    },
+    {
+      "id": "dock",
+      "bundle": "com.apple.dock",
+      "path": "System/Library/CoreServices/Dock.app/Contents/Resources/Dock.icns",
+      "sizes": [32, 64, 128],
+      "required": false
+    },
+    {
+      "id": "coretypes",
+      "bundle": "com.apple.CoreTypes",
+      "path": "System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns",
+      "sizes": [16, 32, 64, 128, 256],
+      "required": false
+    },
+    {
+      "id": "system-settings",
+      "bundle": "com.apple.systempreferences",
+      "path": "System/Applications/System Settings.app/Contents/Resources/AppIcon.icns",
+      "sizes": [32, 64, 128],
+      "required": false
+    },
+    {
+      "id": "terminal",
+      "bundle": "com.apple.Terminal",
+      "path": "System/Applications/Utilities/Terminal.app/Contents/Resources/Terminal.icns",
+      "sizes": [32, 64, 128],
+      "required": false
+    }
+  ]
+}

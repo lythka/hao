@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "name": "metal_framebuffer",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-payloads",
+  "include": [
+    "libmetal-framebuffer.dylib"
+  ],
+  "reason": "libmetal-framebuffer.dylib compiled from src/shims/metal-framebuffer/src (our source), the only file the recipe installs; the folder's build intermediates and build.json are left out (they hold the builder's home-folder paths)",
+  "pins": {
+    "25G332": {
+      "sha256": "2c2f48b9d2989abc02e3d50089045d18141a055a40566a51667563271cc9e5b1",
+      "path": "store/artifacts/metal-framebuffer-20261208-53f1c0cf6529"
+    },
+    "25G342": {
+      "sha256": "4c99539d8329131ffde2c423ff21f16f81d48ea8b1b57c0c346141e958b050f0",
+      "path": "store/artifacts/metal-framebuffer-20261208-53f1c0cf6529",
+      "hash_scope": "release-files"
+    }
+  }
+}

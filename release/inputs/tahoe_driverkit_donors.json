@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "tahoe_driverkit_donors",
+  "class": "made-on-mac",
+  "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
+  "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+  ],
+  "reason": "Tahoe DriverKit extensions extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by pipeline/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+  "pins": {
+    "25G332": {
+      "sha256": "74259905591f5f797fbc545049ff48c3c9ccc19d0d7505189fb0e9d0fa592726",
+      "path": "store/artifacts/tahoe-driverkit-donors-25G332-20261109-r9-e7d52c10b58b"
+    },
+    "25G342": {
+      "sha256": "78e6ddde1f7af91626fc88ba3ad0eeef6dc0e82ba189d90bea31b246beba9819",
+      "path": "store/artifacts/di-driverkit-donors-25G342-20261110"
+    },
+    "golden/26B131": {
+      "sha256": "2d8f0993f870a0d6594e1fbd53d8dd045e99911051e79dbf2392614e7764e31f",
+      "path": "store/artifacts/minimal-driverkit-25G342-26B131-r15",
+      "hash_scope": "without"
+    }
+  }
+}

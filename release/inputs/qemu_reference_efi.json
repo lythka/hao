@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "qemu_reference_efi",
+  "class": "made-on-mac",
+  "producer": "pipeline/unpack/qemu-reference",
+  "inputs": [
+    "opencore_release",
+    "oclp_source",
+    "ocbinarydata_hfsplus",
+    "virtualsmc_release"
+  ],
+  "reason": "the OpenCore tree tested on OVMF (base qemu_reference): OpenCore, OCLP and Acidanthera binaries (Apple's HFS+ driver and power-management kexts among them) with our identity-free config (pipeline/unpack/qemu-reference.plist)",
+  "pins": {
+    "25G332": {
+      "sha256": "57e3f1c3c1dc590b514abe2fdcda7e57773c5b46dbcc6d03f0f6817e30891c98",
+      "path": "store/artifacts/qemu-reference-efi-20261117",
+      "hash_scope": "without"
+    },
+    "25G342": {
+      "sha256": "57e3f1c3c1dc590b514abe2fdcda7e57773c5b46dbcc6d03f0f6817e30891c98",
+      "path": "store/artifacts/qemu-reference-efi-20261117",
+      "hash_scope": "without"
+    }
+  }
+}

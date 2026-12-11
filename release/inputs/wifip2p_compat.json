@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "wifip2p_compat",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "x86_64 dylib compiled from src/shims/wifip2p (our source), ad hoc signed",
+  "pins": {
+    "25G332": {
+      "sha256": "73c170321022de15ae7ec11e8b70566dc61e96d93f12677eea1e82f8fbe904f5",
+      "path": "store/artifacts/wifip2p-compat-26A428-20261111-73c170321022/wifip2p_compat.dylib"
+    },
+    "25G342": {
+      "sha256": "73c170321022de15ae7ec11e8b70566dc61e96d93f12677eea1e82f8fbe904f5",
+      "path": "store/artifacts/wifip2p-compat-26A428-20261111-73c170321022/wifip2p_compat.dylib"
+    },
+    "golden/26B131": {
+      "sha256": "20822cf11958a422cc682177bb214410ccd196ad6973a92667d7a04833a7a9e6",
+      "size": 33568,
+      "path": "store/artifacts/wifip2p-compat-26B131-20261113-20822cf11958/wifip2p_compat.dylib"
+    }
+  }
+}

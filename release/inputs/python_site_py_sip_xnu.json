@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_py_sip_xnu",
+  "class": "download",
+  "reason": "PyPI wheel py-sip-xnu 1.0.4 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "2db9f1697bf737e1d6b1b2d59e8fce6cecbe3d701133f929cdd06dd33221c904",
+      "path": "store/packages/pypi/py_sip_xnu-1.0.4-py3-none-any.whl"
+    }
+  }
+}

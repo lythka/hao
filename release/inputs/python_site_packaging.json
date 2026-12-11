@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_packaging",
+  "class": "download",
+  "reason": "PyPI wheel packaging 26.3 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+      "path": "store/packages/pypi/packaging-26.3-py3-none-any.whl"
+    }
+  }
+}

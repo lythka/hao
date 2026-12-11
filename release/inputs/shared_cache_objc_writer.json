@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "shared_cache_objc_writer",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build helpers",
+  "reason": "Universal ObjC perfect-hash lookup-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries.",
+  "pins": {
+    "common": {
+      "sha256": "3ee631fb9d488849bbaff1cc1c67673d945a65fb3d7ee9d49b02152c8db227cc",
+      "size": 298224,
+      "path": "store/artifacts/helpers-20261201-a1d48e56f145/objc-writer"
+    }
+  }
+}

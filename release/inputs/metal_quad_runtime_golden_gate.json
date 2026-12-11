@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "name": "metal_quad_runtime_golden_gate",
+  "class": "made-on-mac",
+  "producer": "the hao app (work/quad): the quad_runtime worker on OCLP's Intel runtime, compiler and 3802 LLVM",
+  "inputs": [
+    "oclp_hardware",
+    "quad_runtime"
+  ],
+  "reason": "Apple's Intel runtime.igil64.split extended with our bitcode and Apple's iCBE.dylib repaired (both from the legacy Intel GPU drivers OCLP installs)",
+  "pins": {
+    "25G332": {
+      "sha256": "a10d663eee841085859440331f530bd54a0ad5a22eb1494f577a129d9d0f39aa",
+      "path": "store/artifacts/metal-ballot-runtime-26A428-20261106-e22a06e77430"
+    },
+    "25G342": {
+      "sha256": "d0f0f4e31f5795b8e069fb63c28b47b56781c47cf2accf1f9b316f862d46c3b3",
+      "path": "store/artifacts/metal-ballot-runtime-26A428-20261106-e22a06e77430",
+      "hash_scope": "without"
+    }
+  }
+}

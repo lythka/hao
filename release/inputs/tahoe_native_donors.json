@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "tahoe_native_donors",
+  "class": "made-on-mac",
+  "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
+  "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+  ],
+  "reason": "Tahoe (25G342) userspace donor files extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by pipeline/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+  "pins": {
+    "25G332": {
+      "sha256": "953dcc25ae929fc351d1376c7fb68cbde16ed3f29aed0957aece03ba16a81e37",
+      "path": "store/artifacts/tahoe-native-donors-25G332-20261109-r9-e7d52c10b58b"
+    },
+    "25G342": {
+      "sha256": "ebac412fb36b40fdd93a04b1b09426160a89a3f3bdb914a4dd63206d23b11cf9",
+      "path": "store/artifacts/di-native-donors-25G342-20261110"
+    },
+    "golden/26B131": {
+      "sha256": "b29646a7bd3ece9ae72213911848a7012f5eae72fa7e05b1c3454c74619b547b",
+      "path": "store/artifacts/minimal-native-25G342-26B131-corewifi-awdl-r15",
+      "hash_scope": "without"
+    }
+  }
+}

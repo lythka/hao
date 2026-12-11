@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "rec_lcwrap",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build language-list",
+  "reason": "x86_64 tool compiled from src/recovery/language-list (our source), ad hoc signed: installed in the installer's Recovery",
+  "pins": {
+    "common": {
+      "sha256": "f3122d83aa8c11df9132adb251f19a572b416386c2f2622d71390282c3ac3aa3",
+      "size": 9248,
+      "path": "store/artifacts/rec_lcwrap-20261130-f3122d83aa8c/lcwrap"
+    }
+  }
+}

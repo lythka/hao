@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "appstore_slice_guard",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-payloads",
+  "include": [
+    "hao-slice-guard"
+  ],
+  "reason": "hao-slice-guard compiled from src/shims/slice-guard/slice_guard.c (our source) by src/build slice-guard, the only file the recipe installs; build.json is left out",
+  "pins": {
+    "common": {
+      "sha256": "f61a65eed8f7ae378224697489ef791c4c7abe0b790e59b0e88c75007890b529",
+      "path": "store/artifacts/appstore-slices-20261114-5b3f353e7405",
+      "hash_scope": "release-files"
+    }
+  }
+}

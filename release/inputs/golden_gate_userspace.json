@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "name": "golden_gate_userspace",
+  "class": "made-on-mac",
+  "producer": "src/host-tools/userspace-payload",
+  "inputs": [
+    "ipsw_27_0",
+    "ipsw_tool"
+  ],
+  "reason": "Golden Gate System/Data and cryptex payload unpacked from Apple's IPSW",
+  "pins": {
+    "25G332": {
+      "sha256": "2c1bf7a969478111d036cd81919f180956d78b62bc649ae4d6cf21f3ab9b170f",
+      "path": "store/artifacts/golden-gate-userspace-26A428-20261103-2a5d3c695d50/payload"
+    },
+    "25G342": {
+      "sha256": "2c1bf7a969478111d036cd81919f180956d78b62bc649ae4d6cf21f3ab9b170f",
+      "path": "store/artifacts/golden-gate-userspace-26A428-20261103-2a5d3c695d50/payload"
+    },
+    "golden/26B131": {
+      "sha256": "060bd378064461f4778fb3c312dffc7f181a1a0d3f534bdf76fefb4ba7798038",
+      "path": "store/artifacts/golden-gate-userspace-26B131-20261111-233e85a09887/payload",
+      "hash_scope": "without"
+    }
+  }
+}

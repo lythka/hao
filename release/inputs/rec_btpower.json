@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "rec_btpower",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build btpower",
+  "reason": "x86_64 tool compiled from src/recovery/btpower (our source), ad hoc signed: installed in the installer's Recovery",
+  "pins": {
+    "common": {
+      "sha256": "461e3044d34c6273efd1feaa777bd64cd5216c7f1d7f3870e33e3693983b620b",
+      "size": 9712,
+      "path": "store/artifacts/rec_btpower-20261130-461e3044d34c/btpower"
+    }
+  }
+}

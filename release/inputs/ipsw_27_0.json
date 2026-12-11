@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "ipsw_27_0",
+  "class": "download",
+  "reason": "Apple's macOS 27.2.1 (26B131) restore IPSW (Apple's IPSW catalog; size checked against the server)",
+  "pins": {
+    "25G332": {
+      "sha256": "2a5d3c695d501022b7fad9adaffcf2627bcb867d993fb5662dcd41bac99a2836",
+      "path": "store/inputs/macos-27.0/UniversalMac_27.0_26A428_Restore.ipsw"
+    },
+    "25G342": {
+      "sha256": "2a5d3c695d501022b7fad9adaffcf2627bcb867d993fb5662dcd41bac99a2836",
+      "path": "store/inputs/macos-27.0/UniversalMac_27.0_26A428_Restore.ipsw"
+    },
+    "golden/26B131": {
+      "sha256": "233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f",
+      "path": "store/inputs/ipsw-27.2.1-26B131/UniversalMac_27.2.1_26B131_Restore.ipsw"
+    }
+  }
+}

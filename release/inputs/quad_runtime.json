@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "quad_runtime",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build quad-runtime",
+  "reason": "the worker that adds hao's quad and SIMD helpers to OCLP's Intel GPU runtime and repairs its compiler's active-mask emitter (row metal_quad_runtime_golden_gate), compiled from src/workers/quad-runtime (our source, the helpers' IR from src/cache/metallib), x86_64, ad hoc signed; it links nothing of a third party",
+  "pins": {
+    "common": {
+      "sha256": "41973cd3d74f0dbf1f4d883971a20bbd847ae7bc5ae6de048830100d1dab18b5",
+      "size": 109088,
+      "path": "store/artifacts/quad-runtime-20261209-25c85c0fcba3/quad-runtime"
+    }
+  }
+}

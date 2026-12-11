@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "name": "metal27_installed",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-payloads",
+  "producer": "src/build metal27-installed",
+  "include": [
+    "root/usr/lib/libHaoMetalShim.dylib",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+    "work/Metal27.check.json"
+  ],
+  "reason": "golden-gate-metal27: src/build metal27-installed (src/metal/adapter make.py installed) at af53c87b: libHaoMetalShim.dylib (shim.c, with its descriptor layout table generated from OCLP's MetalOld and the Metal cut) and the MTLCompiler 32023/32024 stand-in (standin.c), our source, ad hoc signed, and check.py's record of the Metal cut (counts, 0 errors; its decoding artifacts as a count, no disassembly); build.json is left out (the row's sha256 does not cover it). Metal27, Apple's Metal cut from the 26B131 x86_64 cache, is made on the user's Mac: see made_on_mac_files",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "83a18c544be314e428a35c2382400fe14ea14d515152340c77285d0130b8691c",
+      "path": "store/artifacts/metal27-installed-20261201-0c000aac7677",
+      "hash_scope": "without"
+    }
+  }
+}

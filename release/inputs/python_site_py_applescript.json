@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_py_applescript",
+  "class": "download",
+  "reason": "PyPI wheel py-applescript 1.0.3 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "eb21dfc6e845a40be602372a5c3d6317f7ad3c999c2c355a00d1a19bdb1d57c0",
+      "path": "store/packages/pypi/py_applescript-1.0.3-py3-none-any.whl"
+    }
+  }
+}

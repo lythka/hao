@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "name": "tahoe_kmutil",
+  "class": "made-on-mac",
+  "producer": "pipeline/unpack/donor-inputs",
+  "inputs": [
+    "installer",
+    "ripatch"
+  ],
+  "reason": "Apple's Tahoe kmutil binary extracted from the installer (release-cut's store path calls it a download; it is not one)",
+  "pins": {
+    "25G332": {
+      "sha256": "721227e9188109532c55c35e71e68b88323ef2f04db741645549457d6fc6ae8d",
+      "path": "store/inputs/25G332/unpack/tree/usr/bin/kmutil"
+    },
+    "25G342": {
+      "sha256": "8117f0996bd735792bac41c5a4233e41d12562a7e81170e5ef81e93a352179f9",
+      "path": "store/inputs/25G342/donor-inputs/tree/usr/bin/kmutil"
+    }
+  }
+}

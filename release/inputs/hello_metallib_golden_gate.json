@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "name": "hello_metallib_golden_gate",
+  "class": "made-on-mac",
+  "producer": "the hao app (work/metallib): the shader_repair worker on the libraries of src/cache/metallib/profiles/hello-golden-gate.txt",
+  "inputs": [
+    "ipsw_27_0",
+    "shader_repair"
+  ],
+  "reason": "Apple's SetupAssistantSupportUI default.metallib rewritten for the HD 4000 compiler",
+  "pins": {
+    "25G332": {
+      "sha256": "9a7bad637b7f56fc75d59df601cbf1577558bdded6db978c2a1e22612c93c817",
+      "path": "store/artifacts/hello-metallib-26A428-20261111-e8e751157886"
+    },
+    "25G342": {
+      "sha256": "9a7bad637b7f56fc75d59df601cbf1577558bdded6db978c2a1e22612c93c817",
+      "path": "store/artifacts/hello-metallib-26A428-20261111-e8e751157886"
+    },
+    "golden/26B131": {
+      "sha256": "df65c1dde9534220874d55c39af2cace4c3ff0cc401181c5033eb35bb16147d8",
+      "path": "store/artifacts/hello-metallib-llvm15-20261122",
+      "hash_scope": "without"
+    }
+  }
+}

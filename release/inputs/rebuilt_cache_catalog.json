@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "rebuilt_cache_catalog",
+  "class": "pending",
+  "reason": "shared-cache fold-in family B+catalog: Apple's x86_64 cache rebuilt with the image's providers and runtime-perf's Swift record catalog (Apple-derived, never published); dev fold sets only, until the fold-in has a user-side producer",
+  "pins": {
+    "25G342": {
+      "sha256": "bdc9174458d82fe7c0ded47e52a7d3684cf62c1d5a048254213de6951c1ba00b",
+      "path": "store/artifacts/rebuilt-cache-fold-in-witness-26B131-20261120",
+      "hash_scope": "without"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "rec_brightkeys",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build brightkeys",
+  "reason": "x86_64 tool compiled from src/recovery/brightkeys (our source), ad hoc signed: installed in the installer's Recovery",
+  "pins": {
+    "common": {
+      "sha256": "d87ba003eb16e682e6a9400bc42745edc3337bb04e7280574a9101071a863217",
+      "size": 46640,
+      "path": "store/artifacts/rec_brightkeys-20261130-d87ba003eb16/brightkeys"
+    }
+  }
+}

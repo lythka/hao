@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "kdk",
+  "class": "download",
+  "reason": "Apple's Kernel Debug Kit 25G342 as mirrored by KdkSupportPkg (size checked)",
+  "pins": {
+    "25G332": {
+      "sha256": "621eb51de4e5b48f1e5db0708297f8b9491a4cd171a4d55c4506f525fce86ab1",
+      "path": "store/kdk/Kernel_Debug_Kit_26.7.2_build_25G330.dmg"
+    },
+    "25G342": {
+      "sha256": "219f27c7e039b6ab3426496e0d5852d55a31d00b3d3984d855cba04377c5dba0",
+      "path": "store/inputs/kdk-25G342/Kernel_Debug_Kit_26.7.3_build_25G342.dmg"
+    }
+  }
+}

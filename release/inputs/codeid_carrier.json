@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "codeid_carrier",
+  "class": "ours",
+  "publish": "tar",
+  "bundle": "hao-runtime",
+  "reason": "carrier.o and libhao_codeid.a compiled from hao-runtime's code-identity sources by src/shims/codeid/codeid, plus its build.json; no Apple code, no private paths",
+  "pins": {
+    "common": {
+      "sha256": "16120d970182b199587ceb963fe718d907eca038826126097e18a30db7e7cb7d",
+      "path": "store/artifacts/codeid-carrier-20261117-002baf5f2e03-ae09c83d",
+      "hash_scope": "without"
+    }
+  }
+}

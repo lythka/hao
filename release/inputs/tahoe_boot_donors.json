@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "tahoe_boot_donors",
+  "class": "made-on-mac",
+  "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
+  "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+  ],
+  "reason": "Tahoe Intel boot files (boot.efi, BuildManifests) extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by pipeline/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+  "pins": {
+    "25G332": {
+      "sha256": "2ad9a21bfd3812dfb8f89d5f812d3acb05e5555eac3709fec786a3bc62a203b2",
+      "path": "store/artifacts/tahoe-boot-donors-25G332-20261109-e7d52c10b58b"
+    },
+    "25G342": {
+      "sha256": "d22c0ca2f7d12982a3201bd7403a85b6b61a1ea54bd45bf5e7f2e081d0ae842f",
+      "path": "store/artifacts/di-boot-donors-25G342-20261110"
+    },
+    "golden/26B131": {
+      "sha256": "cc52dedc2341adffe61164d15a35fb826b99f5587d7d15ccf09f67e5f26432a1",
+      "path": "store/artifacts/minimal-boot-25G342-26B131-r17",
+      "hash_scope": "without"
+    }
+  }
+}

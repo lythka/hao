@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "rec_install_assistant",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build install-assistant",
+  "reason": "x86_64 tool compiled from src/recovery/install-assistant (our source), ad hoc signed: installed in the installer's Recovery",
+  "pins": {
+    "common": {
+      "sha256": "63298204d50fe06999a6a8826a60b9c65d0c81115620693bbb4cad9dc4bb9a41",
+      "size": 140144,
+      "path": "store/artifacts/install-assistant-20261130-e2a9f0a19327/InstallAssistant"
+    }
+  }
+}

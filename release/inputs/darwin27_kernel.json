@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "name": "darwin27_kernel",
+  "class": "made-on-mac",
+  "producer": "src/kernel/foundation/kernel-foundation kernel",
+  "inputs": [
+    "ipsw_27_0"
+  ],
+  "reason": "Apple's x86_64 Darwin 27 kernel taken from the 27.2.1 IPSW",
+  "pins": {
+    "25G332": {
+      "sha256": "ce09da26bf61813cee503e40872c3b901e2ed3f146ca50ced8a077d344b492e9",
+      "path": "store/artifacts/kernel-foundation-26A428-20261103-init-ce09da26bf61/payload/kernel"
+    },
+    "25G342": {
+      "sha256": "ce09da26bf61813cee503e40872c3b901e2ed3f146ca50ced8a077d344b492e9",
+      "path": "store/artifacts/kernel-foundation-26A428-20261103-init-ce09da26bf61/payload/kernel"
+    },
+    "golden/26B131": {
+      "sha256": "3c9317518535791503970fbec322b9bba70e91f3a233536205ccd77b047ffc83",
+      "path": "store/artifacts/kernel-foundation-26B131-20261111-3c9317518535/payload/kernel"
+    }
+  }
+}

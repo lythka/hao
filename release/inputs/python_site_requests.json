@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_requests",
+  "class": "download",
+  "reason": "PyPI wheel requests 2.34.2 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+      "path": "store/packages/pypi/requests-2.34.2-py3-none-any.whl"
+    }
+  }
+}

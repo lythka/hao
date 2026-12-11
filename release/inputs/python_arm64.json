@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_arm64",
+  "class": "download",
+  "reason": "python-build-standalone CPython 3.12.14 arm64 (third-party; size checked)",
+  "pins": {
+    "common": {
+      "sha256": "9763f43db2481a6af36af82ec40302aab7a73632f880129d07a6e81aec846277",
+      "path": "store/cache/python/cpython-3.12.14+20260924-aarch64-apple-darwin-install_only.tar.gz"
+    }
+  }
+}

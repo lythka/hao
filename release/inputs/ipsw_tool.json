@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "ipsw_tool",
+  "class": "download",
+  "reason": "blacktop/ipsw 3.1.737 (third-party, MIT): decodes the IPSW's AEA disk images for golden_gate_userspace",
+  "pins": {
+    "common": {
+      "sha256": "a871dfbd55fef19dd433bb46964460c97fa9eeb4ee7ec8c5c29934209dc79c6e",
+      "path": "store/inputs/ipsw-tool-3.1.737/ipsw_3.1.737_macOS_universal.tar.gz"
+    }
+  }
+}

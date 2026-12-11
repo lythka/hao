@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "test_host_key",
+  "class": "dev-local",
+  "reason": "dev-access (pack dev): the test laptop's SSH host key; private, never published; a dev candidate uses the store copy of the Mac that makes it",
+  "pins": {
+    "common": {
+      "sha256": "474bf917fa13edb56ea2e807159dd0cfcb61c6959172fe1dfc94cbabe422dd26",
+      "path": "store/inputs/dev-access/ssh_host_ed25519_key"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "display_state_shim",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "x86_64 dylib compiled from src/shims/display-state (our source), ad hoc signed",
+  "pins": {
+    "25G332": {
+      "sha256": "b5067e614e765427c1524f02dfa397472891e274d06a36cd779506a20649b2d1",
+      "path": "store/artifacts/dss-shim-26A428-20261105-b5067e614e76/dss_shim.dylib"
+    },
+    "25G342": {
+      "sha256": "b5067e614e765427c1524f02dfa397472891e274d06a36cd779506a20649b2d1",
+      "path": "store/artifacts/dss-shim-26A428-20261105-b5067e614e76/dss_shim.dylib"
+    },
+    "golden/26B131": {
+      "sha256": "187c53cd08ac6ab27ece99fb1fdd8d154e7153b5d85f7e0dffdc0ba876c8d636",
+      "size": 14320,
+      "path": "store/artifacts/dss-shim-26B131-20261111-187c53cd08ac/dss_shim.dylib"
+    }
+  }
+}

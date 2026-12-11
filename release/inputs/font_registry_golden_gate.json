@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "font_registry_golden_gate",
+  "class": "harvested",
+  "reason": "fontd registries harvested from the running laptop",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "5bf6a3d356f875a7b4ed338510c0aa872c22c8afaceea6bf8980dfac7941688d",
+      "path": "store/artifacts/font-registry-26B131-20261115-e09b952363a1"
+    }
+  }
+}

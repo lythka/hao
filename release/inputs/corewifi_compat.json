@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "corewifi_compat",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "x86_64 dylib compiled from src/shims/corewifi (our source), ad hoc signed",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "ce944f715e31d8eec567f811c2b903be3bdb99b8a870bccb63b5a3b5b67c708b",
+      "size": 20688,
+      "path": "store/artifacts/corewifi-compat-26B131-20261111-ce944f715e31/corewifi_compat.dylib"
+    }
+  }
+}

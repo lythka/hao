@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "installer_boot",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build installer-boot",
+  "reason": "Our installer startup driver, scripts, Terminal profile and icon. OpenCore protocol ABI is BSD-3-Clause; NOTICE included. No Apple files.",
+  "pins": {
+    "common": {
+      "sha256": "132f49bd9a56eb4974bf6ff91370619fca70f74edc9dde9965258d5ecc302f7d",
+      "size": 20480,
+      "path": "store/artifacts/installer-boot-20261130-1d2b4a2731be/installer-boot.tar"
+    }
+  }
+}

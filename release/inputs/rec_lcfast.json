@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "rec_lcfast",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build language-list",
+  "reason": "x86_64 tool compiled from src/recovery/language-list (our source), ad hoc signed: installed in the installer's Recovery",
+  "pins": {
+    "common": {
+      "sha256": "28dae2ac818c55f75a1419726fa9265b4a4b6dcf9b487d099683a773d1ecadc8",
+      "size": 19392,
+      "path": "store/artifacts/rec_lcfast-20261130-28dae2ac818c/lcfast.dylib"
+    }
+  }
+}

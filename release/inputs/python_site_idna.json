@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_idna",
+  "class": "download",
+  "reason": "PyPI wheel idna 3.20 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+      "path": "store/packages/pypi/idna-3.20-py3-none-any.whl"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "name": "metallib_repairs_golden_gate",
+  "class": "made-on-mac",
+  "producer": "the hao app (work/metallib): the shader_repair worker on the libraries of src/cache/metallib/profiles/metallib-repairs-golden-gate.txt",
+  "inputs": [
+    "ipsw_27_0",
+    "shader_repair"
+  ],
+  "reason": "Apple's framework metallibs rewritten AIR module by AIR module",
+  "pins": {
+    "25G332": {
+      "sha256": "b21c0f407e9b4f58583c416dc87e97d78e4ae2ba0ec0fa70abaca14109a23e05",
+      "path": "store/artifacts/metallib-repairs-26A428-20261111-cba35649865e"
+    },
+    "25G342": {
+      "sha256": "b21c0f407e9b4f58583c416dc87e97d78e4ae2ba0ec0fa70abaca14109a23e05",
+      "path": "store/artifacts/metallib-repairs-26A428-20261111-cba35649865e"
+    },
+    "golden/26B131": {
+      "sha256": "f69528ea42e4f5de1e733d34ec375f361da17446d4a274f4b0d007c4cc47554d",
+      "path": "store/artifacts/metallib-repairs-20261207-f401c6db951b/payload",
+      "hash_scope": "without"
+    }
+  }
+}

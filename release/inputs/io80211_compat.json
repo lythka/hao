@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "io80211_compat",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "x86_64 dylib compiled from src/shims/io80211 (our source), ad hoc signed",
+  "pins": {
+    "25G332": {
+      "sha256": "c0558983229bde97959ad9053e995480dda2af36045e714070715c1116fe8bc1",
+      "size": 17824,
+      "path": "store/artifacts/io80211-compat-26A428-20261111-c0558983229b/io80211_compat.dylib"
+    },
+    "25G342": {
+      "sha256": "c0558983229bde97959ad9053e995480dda2af36045e714070715c1116fe8bc1",
+      "size": 17824,
+      "path": "store/artifacts/io80211-compat-26A428-20261111-c0558983229b/io80211_compat.dylib"
+    },
+    "golden/26B131": {
+      "sha256": "c0558983229bde97959ad9053e995480dda2af36045e714070715c1116fe8bc1",
+      "size": 17824,
+      "path": "store/artifacts/io80211-compat-26B131-20261111-c0558983229b/io80211_compat.dylib"
+    }
+  }
+}

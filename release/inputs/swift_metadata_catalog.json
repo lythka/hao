@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "swift_metadata_catalog",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build cache-builder",
+  "reason": "The binary Swift metadata catalog (src/cache/shared-cache/CATALOG-FORMAT.md), converted deterministically from the private JSON catalog: 26B131 image UUID/section/offset references and runtime-built metadata with pointers removed; no executable code. The JSON form is never published.",
+  "pins": {
+    "common": {
+      "sha256": "40da1057d38d39ea59ae1d07730ef8e54361d2bd0d837c144cf0fd248ed0fdd1",
+      "size": 17863731,
+      "path": "store/artifacts/cache-builder-20261208-4a9ae396dc4b/swift-catalog.bin"
+    }
+  }
+}

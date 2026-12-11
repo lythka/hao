@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "libhelloblur",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "x86_64 dylib compiled from src/shims/helloblur (our source; identifier local.libhelloblur); make.sh with Xcode 27.2 (27B52) gives these bytes",
+  "pins": {
+    "common": {
+      "sha256": "9c273f39a1429a1ef02ae5cae74ba97df73027c91c8eecb99924ba0107adae72",
+      "size": 19744,
+      "path": "store/artifacts/libhelloblur-9c273f39/libhelloblur.dylib"
+    }
+  }
+}

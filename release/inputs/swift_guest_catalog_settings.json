@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "swift_guest_catalog_settings",
+  "class": "private-input",
+  "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+  "reason": "JSON of the Swift metadata System Settings built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published.",
+  "pins": {
+    "common": {
+      "sha256": "633e0aaf9fe290829b3b96b7c6d702fd66088cd61cff81411243ed67d911a69d",
+      "path": "store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/SystemSettings.json"
+    }
+  }
+}

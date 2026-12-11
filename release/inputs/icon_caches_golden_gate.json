@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "icon_caches_golden_gate",
+  "class": "harvested",
+  "reason": "icon caches harvested from the running laptop",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "788ba7d62bf960b41ea5ca8979cf5d9ecfcfbb33d222be8e9aef4e742f41d2d0",
+      "path": "store/artifacts/icon-caches-26B131-20261111-de36690716f3"
+    }
+  }
+}

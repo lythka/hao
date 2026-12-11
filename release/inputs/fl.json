@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "fl",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "the builder's firmlink tool, compiled by src/build fl from src/host-tools/pristine-tools/fl.c with ent.plist (our source) at 53815151, ad hoc signed with com.apple.private.apfs.set-firmlink; code and data identical to the earlier stored binary (only the UUID, the ld and SDK stamps, libSystem's recorded version and the signature differ)",
+  "pins": {
+    "common": {
+      "sha256": "b4fb876f0d60f5f63c274fa9115be1196575b0f5f1037fa94b23f53ca8f7140e",
+      "size": 67520,
+      "path": "store/artifacts/fl-53815151/fl"
+    }
+  }
+}

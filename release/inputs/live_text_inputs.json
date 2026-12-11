@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "live_text_inputs",
+  "class": "made-on-mac",
+  "producer": "src/metal/live-text/live-text inputs",
+  "inputs": [
+    "ipsw_27_0",
+    "oclp_hardware"
+  ],
+  "reason": "Apple's MPSNDArray default.metallib and TextRecognition text detector (27.2.1 System) and OCLP's legacy MTLCompilerService bundle files, copied unchanged; read only by src/build live-text, never published",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "73512229847deaa3833d5651678d429608b4c81354719172998206f59adae5c3",
+      "path": "store/artifacts/live-text-inputs-26B131-20261111-5aaa286dfe6f",
+      "hash_scope": "without"
+    }
+  }
+}

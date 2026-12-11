@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "user_template_golden_gate",
+  "class": "harvested",
+  "reason": "user template harvested from the running laptop",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "7db2a7628b4fc7360bdce76b8f4e56ee5e0d5a6591ba577e9bdeeec9a86b0667",
+      "path": "store/artifacts/user-template-20261127-45710db53aee/payload",
+      "hash_scope": "without"
+    }
+  }
+}

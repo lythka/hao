@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_site_pyobjc_framework_applescriptkit",
+  "class": "download",
+  "reason": "PyPI wheel pyobjc-framework-AppleScriptKit 12.2.2 (third-party; size checked), unpacked into python_site",
+  "pins": {
+    "common": {
+      "sha256": "73bf591f02c33d50ee72e876de9afe767c5a35776ac0777e567bb24a0fb08d26",
+      "path": "store/packages/pypi/pyobjc_framework_applescriptkit-12.2.2-py2.py3-none-any.whl"
+    }
+  }
+}

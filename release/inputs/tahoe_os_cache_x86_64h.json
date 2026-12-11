@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "tahoe_os_cache_x86_64h",
+  "class": "made-on-mac",
+  "producer": "pipeline/unpack/unpack-installer",
+  "inputs": [
+    "installer",
+    "ripatch"
+  ],
+  "reason": "Tahoe's x86_64h OS cryptex shared cache, rebuilt by ripatch (src/host-tools/ripatch) from Apple's installer; read only by the producers that cut libraries out of it (kc-builder)",
+  "pins": {
+    "25G342": {
+      "sha256": "70f759a58b6ada3ebeef6ab40c22a50100a534d01b67439f4feca18fd1098e8b",
+      "path": "store/inputs/25G342/os-cryptex-x86_64h/dyld_shared_cache_x86_64h"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "virtualsmc_release",
+  "class": "download",
+  "reason": "acidanthera VirtualSMC 1.3.8 RELEASE (third-party; size checked), its kext for qemu_reference_efi",
+  "pins": {
+    "common": {
+      "sha256": "2e29a8aaf91b4eb0bcdf5913ed17e70f5cf76531122acd4132eff7813a54de8b",
+      "path": "store/inputs/virtualsmc-1.3.8/VirtualSMC-1.3.8-RELEASE.zip"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "swift_guest_catalog_weather",
+  "class": "private-input",
+  "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+  "reason": "JSON of the Swift metadata Weather built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published.",
+  "pins": {
+    "common": {
+      "sha256": "5d52fefb369a0b0022818b4e87ef7dfb0fd1039f13f393f5065ed46b93455d1d",
+      "path": "store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/Weather.json"
+    }
+  }
+}

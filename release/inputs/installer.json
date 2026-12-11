@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "installer",
+  "class": "download",
+  "reason": "Apple's macOS 26.7.3 (25G342) InstallAssistant.pkg, catalog product 142-54128 (Apple's software update catalog; size checked)",
+  "pins": {
+    "25G332": {
+      "sha256": "e7d52c10b58b199ea0060e14ad5c74417514d3a2b19cb9ca39422bc53103196b",
+      "path": "store/installers/25G332/InstallAssistant.pkg"
+    },
+    "25G342": {
+      "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",
+      "path": "store/installers/25G342/InstallAssistant.pkg"
+    }
+  }
+}

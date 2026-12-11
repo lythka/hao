@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "python_x86_64",
+  "class": "download",
+  "reason": "python-build-standalone CPython 3.12.14 x86_64 (third-party; size checked)",
+  "pins": {
+    "common": {
+      "sha256": "0d6a4a299908123f00bc844df737603f047ff9eba14fda6cad83f3cf3cb3a2af",
+      "path": "store/artifacts/python-x86_64-3.12.14-20261109-0d6a4a299908/cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz"
+    }
+  }
+}

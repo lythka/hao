@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "ripatch",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "our RIDIFF10 image patcher (src/host-tools/ripatch/ripatch.c), one universal binary built by src/build ripatch from a clean commit; it dlopens the host's libParallelCompression, no Apple code in it",
+  "pins": {
+    "common": {
+      "sha256": "58442e9f6f6bf209514070ebaa39a395c664339f1577a677b588a5d23b58da4a",
+      "size": 66432,
+      "path": "store/artifacts/ripatch-9d111ed9/ripatch"
+    }
+  }
+}

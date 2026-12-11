@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "shared_cache_builder",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-cryptex-tools",
+  "producer": "src/build cache-builder",
+  "reason": "Pinned prelinked offline cache builder and Python producer source; dyld APSL 2.0, Frida Gum wxWindows Library Licence 3.1, LLVM Apache 2.0 with LLVM Exceptions; licences included. No Apple system binaries.",
+  "pins": {
+    "common": {
+      "sha256": "b7c4b47275cfbdbfb7db1a68aa4702a9b9694c8ff3a3e41b2d38699c518aace6",
+      "size": 7306874,
+      "path": "store/artifacts/cache-builder-20261208-4a9ae396dc4b/cache-builder.tar.gz"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "hao_runtime_fold",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-runtime",
+  "reason": "hao-runtime's public archive of the 497f126 fold-in payload for family B 31C0215A (its make-public-archive.py, deterministic), as hao_runtime's: hao's own binaries, install helpers, interface units and thunk libraries, the async provider, trusted cdhashes and stub identities (hashes), the stub skeletons (Apple bytes zeroed), the generators and GENERATE.md; dev fold sets only. What is made from Apple binaries is not in it: see made_on_mac_files",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "ecb04933b4d3948ab16167dd6b1d6841f0d76ad2c932fcf9d6ef0ccee30cb928",
+      "path": "store/artifacts/hao-runtime-26B131-20261127-497f126-fold/payload",
+      "hash_scope": "without"
+    }
+  }
+}

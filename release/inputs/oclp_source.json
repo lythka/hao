@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "oclp_source",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "reason": "OpenCore Legacy Patcher's own source at the assembly's commit (git archive, BSD 4-Clause, LICENSE.txt beside it in the artifact): third-party, redistributed with its licence",
+  "pins": {
+    "common": {
+      "sha256": "ff509df01f179a2d4281372115d6e637a11fa76e2fb7cdb1c643b30f9fc91e08",
+      "size": 140574720,
+      "path": "store/artifacts/oclp-source-fd83bda09-9d111ed9/oclp-source.tar"
+    }
+  }
+}

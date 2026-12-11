@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "shader_caches_golden_gate",
+  "class": "harvested",
+  "reason": "Metal shader caches harvested from the running laptop",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "44d28f4f108ed2228cb667a000aa83d9cf89443f97719b427ee672d36e7a1da6",
+      "path": "store/artifacts/shader-caches-26B131-20261208-d86022099da9"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "rebuilt_cache",
+  "class": "pending",
+  "reason": "shared-cache fold-in family B: Apple's x86_64 cache rebuilt with the image's providers (Apple-derived, never published); dev fold sets only, until the fold-in has a user-side producer",
+  "pins": {
+    "25G342": {
+      "sha256": "22489f4abe08c0fc37ff5805223cb393881b751ea29912fc01bdf61d6d64e3ab",
+      "path": "store/artifacts/rebuilt-cache-fold-in-26B131-20261118-5aacad92",
+      "hash_scope": "without"
+    }
+  }
+}

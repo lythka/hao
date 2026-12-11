@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "opencore_release",
+  "class": "download",
+  "reason": "acidanthera OpenCore 1.0.5 RELEASE (third-party; size checked)",
+  "pins": {
+    "25G332": {
+      "sha256": "2608743afe81001114a85b6fba6555edbc43813b82538e1f70220aeb0662d8be",
+      "path": "store/inputs/opencore-release-1.0.5/OpenCore-1.0.5-RELEASE.zip"
+    },
+    "25G342": {
+      "sha256": "2608743afe81001114a85b6fba6555edbc43813b82538e1f70220aeb0662d8be",
+      "path": "store/inputs/opencore-release-1.0.5/OpenCore-1.0.5-RELEASE.zip"
+    }
+  }
+}

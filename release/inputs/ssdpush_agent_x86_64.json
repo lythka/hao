@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "ssdpush_agent_x86_64",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build ssdpush-agent",
+  "reason": "x86_64 tool compiled from src/installer/ssdpush (our source) with zstd 1.5.7's decompressor (BSD), ad hoc signed: the disk writer's agent",
+  "pins": {
+    "common": {
+      "sha256": "8c0d128ab641d04a79f097fb0840b9e5e31bbe2ea143d5261f640ba3e7598b14",
+      "size": 653344,
+      "path": "store/artifacts/ssdpush-agent-x86_64-20261130-8c0d128ab641/ssdpush-agent-macos-x86_64"
+    }
+  }
+}

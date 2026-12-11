@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "psp_2.0.5",
+  "class": "download",
+  "reason": "dortania PatcherSupportPkg 2.0.5 (Apple's legacy binaries as OCLP distributes them; size checked)",
+  "pins": {
+    "common": {
+      "sha256": "1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3",
+      "path": "store/inputs/psp-2.0.5/Universal-Binaries.dmg"
+    }
+  }
+}

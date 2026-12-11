@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "swift_guest_catalog_finder",
+  "class": "private-input",
+  "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+  "reason": "JSON of the Swift metadata Finder built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published.",
+  "pins": {
+    "common": {
+      "sha256": "b5912e87733874d383b8dddb00be21a90f6b16f2581f928519780f03d3bb7a4b",
+      "path": "store/artifacts/swift-guest-catalogs-26B131-20261208-closurerelease/Finder.json"
+    }
+  }
+}

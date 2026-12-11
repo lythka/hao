@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "volgroup",
+  "class": "ours",
+  "publish": "file",
+  "bundle": "hao-payloads",
+  "producer": "src/build volgroup",
+  "reason": "The volume-group tool the Go assembler uses to put System and Data into one volume group, compiled from src/host-tools/pristine-tools/volgroup.c (our source) for arm64 and x86_64, ad hoc signed. No Apple binaries.",
+  "pins": {
+    "common": {
+      "sha256": "a407d1fad63f09ccd11a32ec311a5f5b9b30172a8bc36067690d7ee6aa15220b",
+      "size": 66992,
+      "path": "store/artifacts/volgroup-20261209-a99c70f452d5/volgroup"
+    }
+  }
+}

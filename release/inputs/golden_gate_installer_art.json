@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "golden_gate_installer_art",
+  "class": "made-on-mac",
+  "producer": "pipeline/unpack/installer-art",
+  "inputs": [
+    "golden_gate_basesystem"
+  ],
+  "reason": "Apple's macOS 27 installer icon and licence files, copied unchanged from the user's own 27.2.1 BaseSystem; installed into the installer's Recovery by rec-reinstall, never published",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "2d0b0bde2669764b6edb00b65525227b1c54af1ba4dba7fe8464276290f71c3d",
+      "path": "store/inputs/basesystem-26B131/installer-art/golden-gate-installer-art.tar"
+    }
+  }
+}

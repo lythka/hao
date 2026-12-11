@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "tahoe_recovery_donors",
+  "class": "made-on-mac",
+  "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
+  "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+  ],
+  "reason": "Tahoe Recovery donor files extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by pipeline/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+  "pins": {
+    "25G332": {
+      "sha256": "b2d0a56f14321aa4eb8a73cb0e3c8d110ddbbb7f6f890babb1926f17bbd77508",
+      "path": "store/artifacts/tahoe-recovery-donors-25G332-20261109-e7d52c10b58b"
+    },
+    "25G342": {
+      "sha256": "ad894c31b6765ff8789d1b154a88c758010c5f8cd5cb378dc6d88323d2f6993d",
+      "path": "store/artifacts/di-recovery-donors-25G342-20261110"
+    },
+    "golden/26B131": {
+      "sha256": "7e0517e90b972d1d60267359901092082cf43e53e4e54ac07c27b30fb6e330a8",
+      "path": "store/artifacts/minimal-recovery-25G342-26B131-r16",
+      "hash_scope": "without"
+    }
+  }
+}

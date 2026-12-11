@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "swift_guest_region_26B131",
+  "class": "harvested",
+  "publish": "file",
+  "producer": "pipeline/guest-region (the cache producer's guest-region writer)",
+  "check": "pipeline/guest-region --check --build 26B131",
+  "reason": "Region file of prebuilt Swift metadata for apps' own generic types (type layouts and references by image UUID, offset or catalog identity; no executable code, no Apple binary bytes), made from metadata recorded while those apps ran on a MacBookPro9,2. Its inputs are private (class private-input), so users can check it against SHA256SUMS but not make it again; release-cut makes it again from them and compares before shipping it.",
+  "pins": {
+    "common": {
+      "sha256": "fd3ddf7135fc3b644335512ce59a50044ef8a92fb7641cd2bb5f565adbf4b0d4",
+      "path": "store/artifacts/guest-region-26B131-20261208-fd3ddf7135fc/e3e1e2c9baab33fcb38edf50d11a34a2.region"
+    }
+  }
+}
