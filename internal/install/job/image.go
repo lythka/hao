@@ -306,8 +306,83 @@ func (ij *imageJob) preflightImage(tmp string) error {
 		}
 		notes = append(notes, "permissions")
 	}
+	if err := ij.checkRowClosure(); err != nil {
+		return err
+	}
 	if ij.run != nil && len(notes) > 0 {
 		ij.run.Log(work.Info, "preflight: ok ("+strings.Join(notes, ", ")+")")
+	}
+	return nil
+}
+
+// checkRowClosure verifies before downloading or prompting for sudo that every input row
+// kit.Make + assemble will read is satisfied by the checkout store (checkout mode) or by
+// the release manifest / local store (release mode).
+func (ij *imageJob) checkRowClosure() error {
+	if ij.opts.KitDir != "" || ij.assembly == "" || ij.Top == "" {
+		return nil
+	}
+	asmPath := ij.assembly
+	if !filepath.IsAbs(asmPath) {
+		asmPath = filepath.Join(ij.Top, "release", "assemblies", asmPath+".json")
+	}
+	if _, err := os.Stat(asmPath); err != nil {
+		return nil // fake/synthetic unit tests without an assembly file on disk
+	}
+	rows, err := kit.RequiredRows(context.Background(), ij.Top, asmPath)
+	if err != nil {
+		return nil // non-standard test fixtures fall through to stageKit's own validation
+	}
+	var missing []string
+	if ij.checkout != nil {
+		for _, row := range rows {
+			r, ok := ij.checkout.Find(row)
+			if !ok {
+				missing = append(missing, row+" (not in release/inputs)")
+				continue
+			}
+			if _, err := os.Stat(r.Path); err != nil {
+				missing = append(missing, fmt.Sprintf("%s (%s missing)", row, r.Path))
+			}
+		}
+		if len(missing) > 0 {
+			return &work.Stop{
+				What: "required build inputs are missing from this checkout's store",
+				Why:  fmt.Sprintf("%d missing row(s): %s", len(missing), strings.Join(missing, ", ")),
+				Left: "nothing was built",
+				Do:   []string{"Restore or build the missing rows in store/, then run build-image again."},
+			}
+		}
+		return nil
+	}
+	if ij.Release == nil {
+		return nil
+	}
+	provided := ij.Release.ProvidedRows()
+	if ij.opts.VolGroup != "" {
+		provided["volgroup"] = true
+	}
+	localTree, _ := place.OpenTree(ij.Top, ij.Release.Assembly)
+	for _, row := range rows {
+		if provided[row] {
+			continue
+		}
+		if localTree != nil {
+			if r, ok := localTree.Find(row); ok {
+				if _, err := os.Stat(r.Path); err == nil {
+					continue
+				}
+			}
+		}
+		missing = append(missing, row)
+	}
+	if len(missing) > 0 {
+		return &work.Stop{
+			What: "this release is missing inputs required to build the image",
+			Why:  fmt.Sprintf("%d required row(s) absent from release.json and store: %s", len(missing), strings.Join(missing, ", ")),
+			Left: "nothing was built",
+			Do:   []string{"Cut a complete release that includes these rows, or stage them in store/ before building."},
+		}
 	}
 	return nil
 }

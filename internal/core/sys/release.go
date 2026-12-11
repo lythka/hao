@@ -41,8 +41,12 @@ type Release struct {
 	Assets      []Asset         `json:"assets"`
 	Sources     []Asset         `json:"sources"`
 	Archives    []Asset         `json:"hao_runtime_archives"`
-	Bundle      *Asset          `json:"bundle"`
-	Harvested   []string        `json:"harvested"`
+	Bundle     *Asset `json:"bundle"`
+	InCheckout []struct {
+		Row  string `json:"row"`
+		Path string `json:"path"`
+	} `json:"in_checkout"`
+	Harvested []string `json:"harvested"`
 	DevOnly     []string        `json:"dev_only_recipes"`
 	Unvalidated []string        `json:"unvalidated"`
 	Notes       []string        `json:"notes"`
@@ -116,6 +120,46 @@ func LoadRelease(path string) (*Release, error) {
 
 // Signed reports a release that carries a signature. The app shows it; hao is what checks it.
 func (r *Release) Signed() bool { return r.SigFile && !r.Unsigned }
+
+// ProvidedRows returns the set of input row names supplied by this release
+// (downloads, assets, sources, runtime archives, made-on-mac producers, and in-checkout files).
+func (r *Release) ProvidedRows() map[string]bool {
+	out := map[string]bool{}
+	if r == nil {
+		return out
+	}
+	for _, d := range r.Downloads {
+		if d.Row != "" {
+			out[d.Row] = true
+		}
+	}
+	for _, a := range r.Assets {
+		if a.Row != "" {
+			out[a.Row] = true
+		}
+	}
+	for _, s := range r.Sources {
+		if s.Row != "" {
+			out[s.Row] = true
+		}
+	}
+	for _, a := range r.Archives {
+		if a.Row != "" {
+			out[a.Row] = true
+		}
+	}
+	for _, m := range r.MadeOnMac {
+		if m.Row != "" {
+			out[m.Row] = true
+		}
+	}
+	for _, c := range r.InCheckout {
+		if c.Row != "" {
+			out[c.Row] = true
+		}
+	}
+	return out
+}
 
 // Made is every row this Mac makes: the parts made whole, and the release's own parts it completes from Apple's files, as
 // release/make-on-mac counts them.

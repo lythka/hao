@@ -265,3 +265,39 @@ func TestBuildImagePreflightChecksAPFSToolsAndLogsOK(t *testing.T) {
 		t.Fatalf("expected preflight ok log line, got %v", lines)
 	}
 }
+
+func TestPreflightRowClosureFailsFast(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Use a clean top directory with no local store/ so only release.json rows satisfy closure.
+	top := t.TempDir()
+	for _, dir := range []string{"patches", "release"} {
+		if err := os.Symlink(filepath.Join(repo, dir), filepath.Join(top, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ij := &imageJob{
+		job: &job{
+			Order: &Order{
+				Hao:      Hao{Top: top},
+				Release:  &engine.Release{Version: "v0.0.1-test", Assembly: "generic-26B131"},
+				assembly: filepath.Join(top, "release", "assemblies", "generic-26B131.json"),
+			},
+		},
+	}
+	err = ij.checkRowClosure()
+	if err == nil {
+		t.Fatal("expected checkRowClosure to fail on empty release")
+	}
+	var stop *work.Stop
+	if !errors.As(err, &stop) {
+		t.Fatalf("expected *work.Stop, got %T: %v", err, err)
+	}
+	for _, want := range []string{"volgroup", "efi_record", "hao_app"} {
+		if !strings.Contains(stop.Why, want) {
+			t.Errorf("expected missing row %q in stop.Why, got: %s", want, stop.Why)
+		}
+	}
+}
