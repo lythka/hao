@@ -1,2 +1,2 @@
 # Display-state installation helper, taken from this checkout.
-- patches/golden-gate-windowserver-filter/src/install_dss.py
+- intel/display/display-state/install_dss.py

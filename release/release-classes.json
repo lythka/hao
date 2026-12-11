@@ -130,7 +130,7 @@
   },
   "display_install_helper": {
    "class": "in-checkout",
-   "reason": "patches/golden-gate-windowserver-filter/src/install_dss.py, a tracked file of hao-patcher at the release commit"
+   "reason": "intel/display/display-state/install_dss.py, a tracked file of hao-patcher at the release commit"
   },
   "kernel_repair_efi": {
    "class": "ours",

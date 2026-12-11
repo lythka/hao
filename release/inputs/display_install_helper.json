@@ -2,15 +2,15 @@
   "schema": 1,
   "name": "display_install_helper",
   "class": "in-checkout",
-  "reason": "patches/golden-gate-windowserver-filter/src/install_dss.py, a tracked file of hao-patcher at the release commit",
+  "reason": "intel/display/display-state/install_dss.py, a tracked file of hao-patcher at the release commit",
   "pins": {
     "25G332": {
       "sha256": "",
-      "path": "patches/golden-gate-windowserver-filter/src/install_dss.py"
+      "path": "intel/display/display-state/install_dss.py"
     },
     "25G342": {
       "sha256": "",
-      "path": "patches/golden-gate-windowserver-filter/src/install_dss.py"
+      "path": "intel/display/display-state/install_dss.py"
     }
   }
 }

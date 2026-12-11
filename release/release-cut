@@ -85,7 +85,7 @@ import sys
 TOP = Path(__file__).resolve().parents[1]
 # Repositories a reader can see: an asset's producing commit is cited only from these. Anything else (a predecessor
 # or a private repository) leaves the asset with its sha256 alone, and release.json names no repository but these.
-PUBLIC_REPOS = ('hao-patcher', 'hao-runtime')
+PUBLIC_REPOS = ('hao', 'hao-patcher', 'hao-runtime')
 
 DOWNLOAD_ROOTS = ('store/installers', 'store/kdk', 'store/oclp', 'store/inputs', 'store/packages')
 
@@ -863,7 +863,7 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
         problems += inventory_problems(inventory, [(row, where[row]) for row in installed])
     for _, n, inputs in plan:
         left_out = sorted(set(harvested) & set(inputs))
-        if left_out and not json.loads((TOP / 'patches' / n / 'patch.json').read_text()).get('optional'):
+        if left_out and not patches['load_recipe'](n, str(TOP / 'patches')).get('optional'):
             problems.append('%s: needs %s, harvested and not shipped, but is not optional: a build from this release '
                             'would stop there' % (n, ', '.join(left_out)))
     rel = {'contract_version': 3, 'release': name, 'version': version, 'channel': channel, 'prerelease': prerelease,
@@ -1187,6 +1187,8 @@ def public_provenance(row, repo, commit, notes):
     """(repo, commit) as release.json may cite them: unchanged from a public repository, else (None, '') with a note
     that the asset stands on its sha256 alone."""
     if repo in PUBLIC_REPOS:
+        if commit and len(commit) < 40:
+            commit = rewritten(commit) or commit
         return repo, commit
     notes.append('%s: no public producing commit; published by its sha256 alone' % row)
     return None, ''

@@ -135,7 +135,7 @@ def pin_catalog(build, ident, source, date):
 
 def pinned_family(spec):
     """The family store's folder (store/cache/shared-cache/KEY) holding the family SPEC pins, by its entry record."""
-    sys.path.insert(0, str(TOP/'patches/golden-gate-shared-cache-install/src'))
+    sys.path.insert(0, str(TOP/'release'))
     import family_store
     for entry in sorted((TOP/'store/cache/shared-cache').glob('*/entry.json')):
         try:
