@@ -1025,4 +1025,28 @@ func registerInto(reg *producer.Registry) {
 			Work:    rb.WorkDir,
 		})
 	}))
+
+	// 15. External worker helpers (KindHelper, Standard C):
+	// Only non-Go (C++/LLVM) or cross-architecture (Rosetta x86_64) operations run as separate helpers;
+	// pure Go producers (including OpCryptexSeal and OpRuntimeEmbed) stay in process.
+	reg.RegisterOrReplace(producer.NewHelper(producer.Spec{
+		Name:   producer.OpHelperCacheRebuild,
+		Family: "cryptex",
+		Reads:  []string{"system", "os", "app", "data"},
+		Writes: []string{"cache-family"},
+	}))
+
+	reg.RegisterOrReplace(producer.NewHelper(producer.Spec{
+		Name:   producer.OpHelperShaderRepair,
+		Family: "metal",
+		Reads:  []string{"metallib"},
+		Writes: []string{"metallib"},
+	}))
+
+	reg.RegisterOrReplace(producer.NewHelper(producer.Spec{
+		Name:   producer.OpHelperAOT,
+		Family: "runtime",
+		Reads:  []string{"system", "aot-tool"},
+		Writes: []string{"aot-cache"},
+	}))
 }

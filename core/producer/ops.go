@@ -57,6 +57,11 @@ const (
 	OpRuntimeStamp        = "runtime.stamp"
 	OpCodesigReserve      = "codesig.reserve"
 	OpApple27Mount        = "donor.apple27.mount"
+
+	// External worker helpers (KindHelper, verified against cryptex/conformance)
+	OpHelperCacheRebuild = "helper.cache_rebuild"
+	OpHelperShaderRepair = "helper.shader_repair"
+	OpHelperAOT          = "helper.aot"
 )
 
 // OpenCoreConfigRel is the EFI-relative path to OpenCore's config.plist.

@@ -96,7 +96,8 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	}
 	if c.run == nil {
 		c.run = func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error) {
-			return w.Run(ctx, rep, req, out)
+			wres, _, err := producer.RunHelper(ctx, producer.Default(), producer.OpHelperShaderRepair, rep, w, req, out)
+			return wres, err
 		}
 	}
 	var parts []part

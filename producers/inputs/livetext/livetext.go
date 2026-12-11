@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/worker"
 	"github.com/lythka/hao/producers/inputs/apple27"
@@ -159,7 +160,7 @@ func (c Config) run(ctx context.Context, rep *work.Report, source, out, want str
 	w := c.Repair
 	w.Want = map[string]string{"MPSNDArray.metallib": want}
 	lib := repairLibrary{Source: source, Path: "MPSNDArray.metallib", Profile: "legacy-sync"}
-	_, err := w.Run(ctx, rep, repairRequest{Libraries: []repairLibrary{lib}}, out)
+	_, _, err := producer.RunHelper(ctx, producer.Default(), producer.OpHelperShaderRepair, rep, w, repairRequest{Libraries: []repairLibrary{lib}}, out)
 	return err
 }
 

@@ -155,3 +155,36 @@ func (p *HelperProducer) Run(ctx context.Context, req Request) (Result, error) {
 		Output:    wres,
 	}, nil
 }
+
+// RunHelper executes an external worker helper through reg under op (when registered)
+// or directly via a HelperProducer fallback (in standalone unit tests without wiring).
+func RunHelper(ctx context.Context, reg *Registry, op string, rep *work.Report, w worker.Worker, payload any, outDir string) (*worker.Result, Result, error) {
+	req := Request{
+		Operation: op,
+		Report:    rep,
+		StageDir:  outDir,
+		Settings: HelperRequest{
+			Worker:  w,
+			Payload: payload,
+			OutDir:  outDir,
+		},
+	}
+	var (
+		res Result
+		err error
+	)
+	if reg != nil {
+		if _, ok := reg.Get(op); ok {
+			res, err = reg.Run(ctx, op, req)
+		} else {
+			res, err = NewHelper(Spec{Name: op}).Run(ctx, req)
+		}
+	} else {
+		res, err = NewHelper(Spec{Name: op}).Run(ctx, req)
+	}
+	if err != nil {
+		return nil, Result{}, err
+	}
+	wres, _ := res.Output.(*worker.Result)
+	return wres, res, nil
+}

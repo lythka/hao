@@ -203,9 +203,12 @@ func TestPoisonedIdentity_CoreProtocol(t *testing.T) {
 		t.Fatalf("Tree canonical digest depends on entry order: %s != %s", treeA.Digest, treeB.Digest)
 	}
 
-	// 3. Producer registry build-time stamps are invariant under poisoned env vars.
+	// 3. In-process producer registry build-time stamps are invariant under poisoned env vars.
 	baselineStamps := map[string]artifact.Digest{}
 	for _, sp := range producer.Default().All() {
+		if sp.Kind != producer.KindInProcess {
+			continue
+		}
 		d, ok := producer.Default().Identity(sp.Name)
 		if !ok || !d.Valid() {
 			t.Fatalf("producer %q missing valid build-time stamp", sp.Name)
@@ -214,6 +217,9 @@ func TestPoisonedIdentity_CoreProtocol(t *testing.T) {
 	}
 	setPoisonEnv(t)
 	for _, sp := range producer.Default().All() {
+		if sp.Kind != producer.KindInProcess {
+			continue
+		}
 		d, ok := producer.Default().Identity(sp.Name)
 		if !ok || d != baselineStamps[sp.Name] {
 			t.Fatalf("producer %q stamp drifted under poisoned env: %s != %s", sp.Name, d, baselineStamps[sp.Name])

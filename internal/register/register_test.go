@@ -31,6 +31,30 @@ func TestAllRegisteredProducersHaveValidStamps(t *testing.T) {
 			t.Errorf("in-process producer %q (pkg %s) missing valid build-time stamp", sp.Name, sp.Package)
 		}
 	}
+
+	// Verify Standard C helper decisions:
+	// - cache-rebuild, shader-repair, and aot are registered as KindHelper.
+	// - cryptex.seal and runtime.embed remain KindInProcess.
+	for _, op := range []string{producer.OpHelperCacheRebuild, producer.OpHelperShaderRepair, producer.OpHelperAOT} {
+		p, ok := reg.Get(op)
+		if !ok {
+			t.Errorf("external helper %q is not registered", op)
+			continue
+		}
+		if p.Spec().Kind != producer.KindHelper {
+			t.Errorf("external helper %q has kind %q, want %q", op, p.Spec().Kind, producer.KindHelper)
+		}
+	}
+	for _, op := range []string{producer.OpCryptexSeal, producer.OpRuntimeEmbed} {
+		p, ok := reg.Get(op)
+		if !ok {
+			t.Errorf("in-process producer %q is not registered", op)
+			continue
+		}
+		if p.Spec().Kind != producer.KindInProcess {
+			t.Errorf("producer %q has kind %q, want %q (pure Go stays in process)", op, p.Spec().Kind, producer.KindInProcess)
+		}
+	}
 }
 
 func TestProducerStampsCurrent(t *testing.T) {
