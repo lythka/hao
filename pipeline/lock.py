@@ -110,7 +110,7 @@ def check_row(lock, name, p):
             bad.append('%s: %s is not %s' % (name, manifest, kv['manifest_sha256']))
             continue
         import runpy   # the vendored checker, as pipeline/tests/test_contract.py loads it
-        contract = runpy.run_path(os.path.join(TOP, 'tools', 'hao-contract', 'hao_contract.py'))
+        contract = runpy.run_path(os.path.join(TOP, 'ci', 'contract', 'hao_contract.py'))
         # a listed file under the row's `# hash: without` paths may be absent (made later on the user's Mac);
         # when it is there its sha256 is still checked
         absent_ok = without(lock, name)

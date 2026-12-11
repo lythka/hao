@@ -17,10 +17,10 @@
     "patches/golden-gate-font-registry/README.md": [
      "home folder"
     ],
-    "tools/first-boot-seeds/rootls": [
+    "gen/seeds/first-boot-seeds/rootls": [
      "home folder"
     ],
-    "tools/first-boot-seeds/tests/test_rootls.py": [
+    "gen/seeds/first-boot-seeds/tests/test_rootls.py": [
      "home folder"
     ],
     "runtime/tests/aot/policy.c": [

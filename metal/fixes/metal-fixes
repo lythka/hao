@@ -97,7 +97,7 @@ def main():
         run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'gen/shaders/metallib/lib')
         run(sys.executable, '-I', '-m', 'unittest', 'discover',
             '-s', 'metal/shims/metal-framebuffer/tests', '-p', 'test_lower.py')
-        run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'tools/metal-fixes/tests')
+        run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'metal/fixes/tests')
     else:
         parser.print_help()
 

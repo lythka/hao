@@ -2,7 +2,7 @@ import json, os, runpy, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 TOP = Path(__file__).resolve().parents[3]
-TOOL = TOP/'tools/asset-build/asset-build'
+TOOL = TOP/'release/asset-build/asset-build'
 AB = runpy.run_path(str(TOOL))
 BT = runpy.run_path(str(TOP/'src/host-tools/oclp-source/oclp-source'))
 

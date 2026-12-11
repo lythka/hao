@@ -19,7 +19,7 @@ import argparse, datetime, hashlib, json, os, plistlib, runpy, shutil, subproces
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TOP = HERE.parents[1]
+TOP = HERE.parents[2]
 P = TOP / 'pipeline'
 STORE = (TOP / 'store').resolve()
 GUEST = '/private/var/ssdshare'

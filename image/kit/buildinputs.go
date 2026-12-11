@@ -26,8 +26,11 @@ func (m *maker) buildInputs(name, script, out string) error {
 		if err := os.Mkdir(out, 0755); err != nil {
 			return err
 		}
-		for _, tool := range []string{"audiomxd-fix", "metal-fixes"} {
-			if err := copyTools(m.ctx, root, "tools/"+tool, filepath.Join(out, tool), nil); err != nil {
+		for dst, src := range map[string]string{
+			"audiomxd-fix": "intel/audio/audiomxd-fix",
+			"metal-fixes":  "metal/fixes",
+		} {
+			if err := copyTools(m.ctx, root, src, filepath.Join(out, dst), nil); err != nil {
 				return err
 			}
 		}

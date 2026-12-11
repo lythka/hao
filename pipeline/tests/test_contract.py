@@ -5,7 +5,7 @@ import runpy
 import unittest
 
 TOP = Path(__file__).resolve().parents[2]
-CHECKER = TOP / 'tools/hao-contract/hao_contract.py'
+CHECKER = TOP / 'ci/contract/hao_contract.py'
 
 
 class Contract(unittest.TestCase):

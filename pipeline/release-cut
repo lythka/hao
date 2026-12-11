@@ -305,7 +305,7 @@ def recovery_packs_for(target):
     board = json.loads(Path(target).read_text()).get('board_id')
     out = []
     for name in RECOVERY_PACKS:
-        d = json.loads((TOP / 'packs' / (name + '.json')).read_text()).get('detect', {})
+        d = json.loads((TOP / 'patches' / 'packs' / (name + '.json')).read_text()).get('detect', {})
         if d.get('any_intel') or board in d.get('board_ids', []):
             out.append(name)
     return out
@@ -490,7 +490,7 @@ def private_refs(data, upstream=False):
     """Private references in DATA (bytes), by the contract's patterns (home folders, private repositories).
     UPSTREAM (a row's "upstream": third-party source redistributed unmodified) skips the home-folder pattern only:
     the paths in it are its authors' own, already public in the upstream repository; our private names still count."""
-    contract = runpy.run_path(str(TOP / 'tools' / 'hao-contract' / 'hao_contract.py'))
+    contract = runpy.run_path(str(TOP / 'ci' / 'contract' / 'hao_contract.py'))
     text = data.decode('latin-1')
     # home folders always; private names from the local list (tools/hao-contract: $HAO_CONTRACT_PRIVATE or
     # ~/.config/hao-contract/private-names), which the checker no longer carries in its code
@@ -1396,7 +1396,7 @@ def main(argv):
             write_docs(stage)
             if not rel.get('dev'):
                 # the release page as the contract reads it: what is published is checked before it is tested
-                contract = runpy.run_path(str(TOP / 'tools' / 'hao-contract' / 'hao_contract.py'))
+                contract = runpy.run_path(str(TOP / 'ci' / 'contract' / 'hao_contract.py'))
                 bad = contract['check_release_file'](out_path, stage)
         for b in bad:
             print('release-cut: ' + b, file=sys.stderr)

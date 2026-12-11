@@ -123,13 +123,13 @@ def check_edit_specs(tree, ctx):
 
 
 def check_hygiene(tree, ctx):
-    rc, out = run(tree, PY, '-I', 'tools/hao-contract/hao_contract.py', 'check', '.')
+    rc, out = run(tree, PY, '-I', 'ci/contract/hao_contract.py', 'check', '.')
     ok = rc == 0
     if ctx.get('message') is not None:
         with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as f:
             f.write(ctx['message'])
         try:
-            rc, o = run(tree, PY, '-I', 'tools/hao-contract/hao_contract.py', 'message', f.name)
+            rc, o = run(tree, PY, '-I', 'ci/contract/hao_contract.py', 'message', f.name)
         finally:
             os.unlink(f.name)
         ok &= rc == 0
@@ -143,10 +143,10 @@ def check_outputs(tree, ctx):
 
 
 def suites(tree):
-    pats = ['pipeline/tests', 'tools/*/tests', 'tools/*/*/tests',
+    pats = ['pipeline/tests', 'release/*/tests',
             'src/tests', 'src/*/*/tests', 'src/*/*/*/tests', 'cache/*/tests',
             'cryptex/*/tests', 'cryptex/*/*/*/tests', 'metal/*/tests', 'metal/*/*/tests',
-            'intel/*/*/tests', 'gen/*/tests', 'gen/shaders/metallib/lib',
+            'intel/*/*/tests', 'gen/*/tests', 'gen/*/*/tests', 'gen/shaders/metallib/lib',
             'installer/*/*/tests', 'netboot/*/tests', 'ci/*/tests']
     found = []
     for p in pats:

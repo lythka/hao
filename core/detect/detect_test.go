@@ -426,7 +426,7 @@ func TestRefusals(t *testing.T) {
 func broken(t *testing.T, file, content string) *Tree {
 	t.Helper()
 	real, top := realTree(t), realpath(t.TempDir())
-	for _, pattern := range []string{"packs/*.json", "pipeline/order.txt", "pipeline/targets/*.json", "pipeline/profiles/*.json",
+	for _, pattern := range []string{"patches/packs/*.json", "pipeline/order.txt", "pipeline/targets/*.json", "pipeline/profiles/*.json",
 		"pipeline/assemblies/*.json", "src/host-tools/oclp-hardware/models.json", "src/host-tools/oclp-hardware/profiles/*.json",
 		"release/data/detect-rules.json", "patches/*/*.patch.json"} {
 		found, _ := filepath.Glob(filepath.Join(real.Top, pattern))
@@ -466,7 +466,7 @@ func TestADamagedTable(t *testing.T) {
 		"not a table":            {table, `["models"]`, table + " cannot be read"},
 		"no models":              {table, `{"patchsets": {}}`, "it has no models"},
 		"a patch set is missing": {table, lost, `needs the patch set "Modern Audio", which the table does not describe`},
-		"a damaged pack":         {"packs/base.json", "{", "base.json"},
+		"a damaged pack":         {"patches/packs/base.json", "{", "base.json"},
 		"damaged rules":          {"release/data/detect-rules.json", "[]", "detect-rules.json"},
 	} {
 		tree := broken(t, c.file, c.content)

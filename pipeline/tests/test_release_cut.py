@@ -786,7 +786,7 @@ class OwnWaiver(unittest.TestCase):
 
 class Versions(unittest.TestCase):
     def test_a_release_version_may_carry_an_alpha_or_beta_number(self):
-        C = runpy.run_path(str(TOP / 'tools/hao-contract/hao_contract.py'))
+        C = runpy.run_path(str(TOP / 'ci/contract/hao_contract.py'))
         for pattern in (R['VERSION'], C['RELEASE_VERSION']):
             for ok in ('v0.1.0', 'v0.1.0-alpha.1', 'v1.2.3-beta.12'):
                 self.assertTrue(pattern.match(ok), ok)
@@ -882,7 +882,7 @@ class Profiles(unittest.TestCase):
         self.assertEqual(rel['profiles']['alpha-v0.1.0']['rows'], ['caches', 'esp_mbp92', 'kdk', 'runtime'])
         # the top level is the first profile's image, as a reader without "profiles" knows it
         self.assertEqual((rel['assembly'], rel['target'], rel['patch_set']), ('mbp92-26B131', 'mbp92', 'alpha-v0.1.0'))
-        C = runpy.run_path(str(TOP / 'tools/hao-contract/hao_contract.py'))
+        C = runpy.run_path(str(TOP / 'ci/contract/hao_contract.py'))
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'release.json').write_text(json.dumps(rel))
             self.assertEqual(C['check_release_file'](Path(d) / 'release.json'), [])

@@ -20,9 +20,9 @@ from macho import add_load_dylib, section_ranges
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = ROOT.parents[1]  # repository root: patches/, cache/, tools/
+REPO = ROOT.parents[2]
 # The display sources whose hashes the build record lists.
-SOURCES = ('tools/display-fixes', 'intel/display/display-state', 'intel/display/windowserver-filter')
+SOURCES = ('intel/display/fixes', 'intel/display/display-state', 'intel/display/windowserver-filter')
 WINDOWSERVER = 'System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer'
 LIBRARIES = ('usr/lib/dss_shim.dylib', 'usr/lib/windowserver_filter.dylib')
 

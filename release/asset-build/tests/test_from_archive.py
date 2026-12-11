@@ -48,7 +48,7 @@ class FromArchive(unittest.TestCase):
     def test_assets_equal_their_rows(self):
         for row in ('display_state_shim', 'io80211_compat', 'fl', 'ripatch'):
             out = Path(self.tmp.name)/('asset-' + row)
-            line = self.run_tool(self.src/'tools/asset-build/asset-build', row, out).split()
+            line = self.run_tool(self.src/'release/asset-build/asset-build', row, out).split()
             self.assertEqual(line[1], row)   # asset-build exits 1 unless the sha256 is the row's
 
     @unittest.skipUnless(all(DONORS), 'set TAHOE_DONOR_INPUTS, TAHOE_DONOR_TREE and TAHOE_DONOR_CACHE')

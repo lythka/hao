@@ -245,9 +245,11 @@ def make(args):
     out = Path(args.out)
     if out.exists():
         raise Failed('%s exists' % out)
-    compose = runpy.run_path(str(TOP/'tools/hao/src/compose.py'))
+    EFI_SETTINGS = {'sip_status': False, 'secure_status': False, 'serial_settings': 'None', 'opencore_debug': False,
+                    'showpicker': False, 'oc_timeout': 0, 'disable_mediaanalysisd': True, 'boot_efi': False}
+    EFI_SOURCE = 'pinned OCLP source and payloads; no installed OCLP application'
     base_of = runpy.run_path(str(BUILDER))['base_of']
-    table = compose['table']()
+    table = json.loads((TOP/'src/host-tools/oclp-hardware/models.json').read_text())
     archives = {'oclp_source': args.source, 'opencore': args.opencore}
     if args.reference:
         if not (args.hfsplus and args.virtualsmc):
@@ -282,9 +284,9 @@ def make(args):
                 continue
             if model not in table['models']:
                 raise Failed('%s is not in OCLP\'s model table' % model)
-            settings = dict(compose['EFI_SETTINGS'])
+            settings = dict(EFI_SETTINGS)
             target = work/('target-%d.json' % len(jobs))
-            target.write_text(json.dumps({'model': model, 'efi_build': {'source': compose['EFI_SOURCE'], 'settings': settings}}))
+            target.write_text(json.dumps({'model': model, 'efi_build': {'source': EFI_SOURCE, 'settings': settings}}))
             key = 'oclp/' + model
             trees[key] = dict(base='oclp', model=model, settings=settings)
             jobs.append((key, target, work/('t%d' % len(jobs)), common, None))

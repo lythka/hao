@@ -12,14 +12,14 @@ import re
 import subprocess
 import tarfile
 
-ROOTS = ('pipeline/', 'packs/', 'patches/', 'release/data/', 'tools/acquire/',
-         'tools/hao-contract/', 'intel/kernel/foundation/',
+ROOTS = ('pipeline/', 'patches/', 'release/data/', 'release/acquire/',
+         'ci/contract/', 'intel/kernel/foundation/',
          'src/host-tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
          'intel/kernel/kc-binder/', 'metal/live-text/', 'cryptex/rebuild/',
          'cryptex/seal/cachefix/data/', 'installer/efi/opencore/data/', 'legacy/',
-         'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'gen/shaders/metallib/',
+         'gen/seeds/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'installer/recovery/gg-recovery/', 'gen/shaders/metallib/',
          'installer/recovery/installer-boot/')
-ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/', 'metal/adapter/')
+ROOTS += ('intel/audio/audiomxd-fix/', 'metal/fixes/', 'metal/adapter/')
 # what the user's Mac runs from src/: the userspace producer (make-on-mac, unpack/ipsw-stream), the bundle format
 # (build-image's ssdimg bundle), the kernel fixes kernel-foundation and kc-binder load, src/build for the rows
 # make-on-mac builds (its table, lock and compiler record), and the NetBoot server (create-installer --netboot)

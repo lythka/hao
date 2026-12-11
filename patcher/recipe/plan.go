@@ -151,18 +151,27 @@ func (p Pack) OptIn() bool { return truthy(get(p.Def, "opt_in")) }
 // Phase is the pack's "phase", which its overlay's manifest repeats.
 func (p Pack) Phase() any { return get(p.Def, "phase") }
 
+// packsDir returns patches/packs when present, falling back to packs (synthetic test fixtures).
+func (t *Tree) packsDir() string {
+	if p := filepath.Join(t.Patches, "packs"); isDir(p) {
+		return p
+	}
+	return t.path("packs")
+}
+
 // Packs are the packs in the order Python reads them: by file name.
 func (t *Tree) Packs() ([]Pack, error) {
 	if t.packs != nil {
 		return t.packs, nil
 	}
 	out := []Pack{}
-	names, _ := os.ReadDir(t.path("packs"))
+	pdir := t.packsDir()
+	names, _ := os.ReadDir(pdir)
 	for _, n := range names { // sorted by file name, ".json" included
 		if !strings.HasSuffix(n.Name(), ".json") {
 			continue
 		}
-		def, err := readObject(t.path("packs", n.Name()))
+		def, err := readObject(filepath.Join(pdir, n.Name()))
 		if err != nil {
 			return nil, err
 		}

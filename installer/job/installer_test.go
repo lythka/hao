@@ -54,7 +54,7 @@ func hao(t *testing.T) (Hao, *[][]string) {
 		t.Fatal(err)
 	}
 	const tree = "../.."
-	for _, pattern := range []string{"packs/*.json", "pipeline/order.txt", "pipeline/targets/*.json", "pipeline/profiles/*.json",
+	for _, pattern := range []string{"patches/packs/*.json", "pipeline/order.txt", "pipeline/targets/*.json", "pipeline/profiles/*.json",
 		"pipeline/assemblies/*.json", "src/host-tools/oclp-hardware/models.json", "src/host-tools/oclp-hardware/profiles/*.json",
 		"release/data/detect-rules.json", "patches/*/*.patch.json"} {
 		found, _ := filepath.Glob(filepath.Join(tree, pattern))

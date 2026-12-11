@@ -46,7 +46,7 @@ class RealTree(unittest.TestCase):
         packs = P['load_packs']()
         self.assertIn('golden-gate-metal-argbuf', packs['intel-hd4000']['recipes'])
         self.assertIn('golden-gate-userspace', packs['base']['recipes'])
-        self.assertTrue(all('recipes' not in json.loads(f.read_text()) for f in (TOP / 'packs').glob('*.json')))
+        self.assertTrue(all('recipes' not in json.loads(f.read_text()) for f in (TOP / 'patches' / 'packs').glob('*.json')))
 
     def test_real_waivers_are_well_formed(self):
         # here, not in Fixture: Fixture's setUp makes every Mac detect only the base pack

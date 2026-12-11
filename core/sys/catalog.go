@@ -71,7 +71,10 @@ func (p *PackInfo) Origins() (o [5]int) {
 // release's own pack list.
 func LoadCatalog(top string, r *Release) *Catalog {
 	c := &Catalog{ByID: map[string]*PackInfo{}}
-	files, _ := filepath.Glob(filepath.Join(top, "packs", "*.json"))
+	files, _ := filepath.Glob(filepath.Join(top, "patches", "packs", "*.json"))
+	if len(files) == 0 {
+		files, _ = filepath.Glob(filepath.Join(top, "packs", "*.json"))
+	}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {

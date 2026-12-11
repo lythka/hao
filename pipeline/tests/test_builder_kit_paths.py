@@ -49,10 +49,10 @@ DEVELOPER = {
     ('cryptex/rebuild/llvm-disasm/llvm-disasm', 'third_party/fetch'): 'the producer of row llvm_disasm',
     ('src/host-tools/oclp-integration/oclp-integration',
      'third_party/patches/OpenCore-Legacy-Patcher/target.patch'): 'reconstructs the OCLP source (row oclp_source)',
-    ('tools/metal-fixes/metal-fixes', 'metal/shims/metal-framebuffer/metal-framebuffer'): 'its framebuffer command '
+    ('metal/fixes/metal-fixes', 'metal/shims/metal-framebuffer/metal-framebuffer'): 'its framebuffer command '
                                                                                         'builds row metal_framebuffer',
-    ('tools/metal-fixes/metal-fixes', 'metal/shims/metal-framebuffer/tests'): 'its test command',
-    ('tools/metal-fixes/metal-fixes', 'tools/metal-fixes/tests'): 'its test command',
+    ('metal/fixes/metal-fixes', 'metal/shims/metal-framebuffer/tests'): 'its test command',
+    ('metal/fixes/metal-fixes', 'metal/fixes/tests'): 'its test command',
 }
 
 

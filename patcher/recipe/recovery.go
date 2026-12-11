@@ -25,7 +25,7 @@ func (t *Tree) RecoveryPacks(target string) ([]string, error) {
 	board, isBoard := get(tg, "board_id").(string)
 	out := []string{}
 	for _, name := range strings.Split(recoveryPacks, ",") {
-		def, err := readObject(t.path("packs", name+".json"))
+		def, err := readObject(filepath.Join(t.packsDir(), name+".json"))
 		if err != nil {
 			return nil, err
 		}

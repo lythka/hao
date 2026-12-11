@@ -145,6 +145,8 @@ def patch_names(root):
     found = set()
     for n in os.listdir(root):
         if os.path.isdir(os.path.join(root, n)):
+            if n == 'packs':
+                continue
             if n in SCHEMA3_DIRS and not os.path.isfile(os.path.join(root, n, 'patch.json')):
                 for f in os.listdir(os.path.join(root, n)):
                     if f.endswith('.patch.json'):
@@ -345,7 +347,7 @@ def missing_row(row, locks):
     return 'no row %s in %s' % (row, ', '.join(os.path.relpath(d, TOP) if d.startswith(TOP) else d for d in locks))
 
 
-PACKS = os.path.join(TOP, 'packs')
+PACKS = os.path.join(TOP, 'patches', 'packs')
 PHASES = ('installer', 'live-capable')
 
 

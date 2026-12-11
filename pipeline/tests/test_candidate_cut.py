@@ -28,7 +28,7 @@ class Cut(unittest.TestCase):
     def fake_checkout(self, dev=True):
         def make(sha, tree):
             (tree / 'pipeline/assemblies').mkdir(parents=True)
-            (tree / 'tools/hao/data').mkdir(parents=True)
+            (tree / 'release/data').mkdir(parents=True)
             (tree / 'pipeline/release-cut').write_text("--version\n" + ("'--dev'\n" if dev else ''))
             for name in ('mbp92-26B131-beta-v0.0.1', 'dev-mbp92-26B131-beta-v0.0.1'):
                 (tree / 'pipeline/assemblies' / (name + '.json')).write_text('{}')
