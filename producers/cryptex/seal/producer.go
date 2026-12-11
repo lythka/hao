@@ -1,0 +1,99 @@
+package cryptex
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/lythka/hao/core/diskio"
+	"github.com/lythka/hao/core/producer"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/core/worker"
+	"github.com/lythka/hao/producers/cryptex/seal/cachefix"
+)
+
+// Wiring holds host-injected dependencies for cryptex/seal producers so the
+// producer package never reaches into disk/ or other producer families.
+type Wiring struct {
+	NewDMG           func(run func(context.Context, string, ...string) ([]byte, error)) diskio.DMG
+	EmbedLaunchers   func(ctx context.Context, payloadDir, cryptexName, mountDir string) (int, int, error)
+	InstallDriverKit func(ctx context.Context, rep *work.Report, artifactDir string, targetRoot *os.Root) error
+	PlanCarrier      func(cache, row *os.Root) (*producer.IdentityCarrierResult, error)
+	RunRebuild       func(ctx context.Context, rep *work.Report, w worker.Worker, payload any, outDir string) (*worker.Result, error)
+}
+
+// Producers returns the stamped B2 Producers owned by producers/cryptex/seal.
+func Producers(w Wiring) []producer.Producer {
+	return []producer.Producer{
+		producer.NewFunc(producer.Spec{
+			Name:         producer.OpCryptexSeal,
+			Family:       "cryptex",
+			Package:      "producers/cryptex/seal",
+			Reads:        []string{"system", "preboot", "data", "recipe", "cache", "driverkit"},
+			Writes:       []string{"preboot", "data"},
+			HookRecipes:  []string{"golden-gate-userspace", "golden-gate-shared-cache-install"},
+			StageRecipes: []string{"golden-gate-userspace", "golden-gate-shared-cache", "golden-gate-shared-cache-catalog", "golden-gate-shared-cache-install"},
+			BuildRecipes: []string{"golden-gate-userspace", "golden-gate-shared-cache-install"},
+			ReadFromShare: map[string]string{
+				"golden-gate-userspace": "golden_gate_userspace\nhao_runtime\n",
+			},
+			StageAssets: map[string][]producer.StageAsset{
+				"golden-gate-userspace": {
+					{Src: "cryptex/seal/cachefix/data/compat-locators.json", Dst: "compat-locators.json"},
+					{Src: "cryptex/seal/cachefix/data/model-gates.json", Dst: "model-gates.json"},
+					{Src: "cryptex/seal/cachefix/data/prespecialization-26B131.json", Dst: "prespecialization-26B131.json"},
+				},
+			},
+		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
+			hc, ok := req.Settings.(producer.HookContext)
+			if !ok {
+				return producer.Result{}, fmt.Errorf("cryptex.seal: expected HookContext, got %T", req.Settings)
+			}
+			var dmgHandle diskio.DMG
+			if w.NewDMG != nil {
+				dmgHandle = w.NewDMG(hc.RunApple)
+			}
+			step := &Step{
+				Tools:            Tools{DMG: dmgHandle, Apple: hc.RunApple, Say: req.Say},
+				System:           hc.SystemPath,
+				Preboot:          hc.PrebootPath,
+				PrebootRoot:      hc.PrebootRoot,
+				PrebootDevice:    hc.PrebootDevice,
+				Data:             hc.DataPath,
+				DataDevice:       hc.DataDevice,
+				Group:            hc.Group,
+				Recipe:           hc.UserspaceDir,
+				Cache:            hc.CacheRecipeDir,
+				Families:         hc.CacheFamilyDir,
+				DriverKit:        hc.DriverKitDir,
+				Target:           cachefix.Target{Model: hc.TargetModel, Data: hc.TargetData},
+				SealedCacheDir:   hc.SealedCacheDir,
+				KitInputsDigest:  hc.KitInputsDigest,
+				CheckPrivate:     hc.CheckPrivate,
+				EmbedLaunchers:   w.EmbedLaunchers,
+				InstallDriverKit: w.InstallDriverKit,
+				PlanCarrier:      w.PlanCarrier,
+				RunRebuild:       w.RunRebuild,
+			}
+			if hc.Phase == "prepare" || hc.Recipe == "golden-gate-userspace" {
+				if err := step.Prepare(ctx); err != nil || step.Cache != "" {
+					return producer.Result{}, err
+				}
+				return producer.Result{}, step.Apply(ctx, req.Report)
+			}
+			return producer.Result{}, step.Apply(ctx, req.Report)
+		}),
+		producer.NewFunc(producer.Spec{
+			Name:    producer.OpCryptexPreflight,
+			Family:  "cryptex",
+			Package: "producers/cryptex/seal",
+			Reads:   []string{"cache", "overlays"},
+		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
+			pr, ok := req.Settings.(producer.CryptexPreflightRequest)
+			if !ok {
+				return producer.Result{}, fmt.Errorf("cryptex.preflight: expected CryptexPreflightRequest, got %T", req.Settings)
+			}
+			return producer.Result{}, PreflightKit(ctx, pr.CacheDir, pr.OverlayFiles, nil)
+		}),
+	}
+}

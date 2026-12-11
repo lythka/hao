@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/core/artifact"
-	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/worker"
 	"github.com/lythka/hao/producers/inputs/apple27"
@@ -50,7 +49,8 @@ type Config struct {
 	Store  artifact.RowStore // where the row is and what it must be
 	System string            // macOS 27's System image: filesystem.dmg of golden_gate_userspace
 	Repair worker.Worker     // the shader-repair worker: shaderrepair.New; what it must make is set here
-	Work   string            // a folder of this user's on the row's volume
+	Work      string // a folder of this user's on the row's volume
+	RunWorker func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error)
 
 	mount  func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error // tests
 	repair func(ctx context.Context, rep *work.Report, source, out, want string) error
@@ -160,7 +160,12 @@ func (c Config) run(ctx context.Context, rep *work.Report, source, out, want str
 	w := c.Repair
 	w.Want = map[string]string{"MPSNDArray.metallib": want}
 	lib := repairLibrary{Source: source, Path: "MPSNDArray.metallib", Profile: "legacy-sync"}
-	_, _, err := producer.RunHelper(ctx, producer.Default(), producer.OpHelperShaderRepair, rep, w, repairRequest{Libraries: []repairLibrary{lib}}, out)
+	req := repairRequest{Libraries: []repairLibrary{lib}}
+	if c.RunWorker != nil {
+		_, err := c.RunWorker(ctx, rep, w, req, out)
+		return err
+	}
+	_, err := w.Run(ctx, rep, req, out)
 	return err
 }
 

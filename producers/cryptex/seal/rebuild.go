@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/lythka/hao/core/plist"
-	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/producers/cryptex/seal/cachefix"
@@ -431,7 +430,11 @@ func (s *Step) buildFamily(ctx context.Context, rep *work.Report, c *rebuild, os
 	}
 	w := cacherebuild.Native(path("worker"), sum["worker"], c.spec.Files)
 	run := func(r *work.Report) error {
-		_, _, err := producer.RunHelper(ctx, producer.Default(), producer.OpHelperCacheRebuild, r, w, req, familyDir)
+		if s.RunRebuild != nil {
+			_, err := s.RunRebuild(ctx, r, w, req, familyDir)
+			return err
+		}
+		_, err := w.Run(ctx, r, req, familyDir)
 		return err
 	}
 	if rep != nil {

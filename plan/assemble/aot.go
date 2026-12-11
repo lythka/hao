@@ -15,6 +15,7 @@ import (
 
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/core/worker"
 )
 
 // stepAOT is the build's own step after the last recipe: the AOT caches made again for the programs recipes signed again.
@@ -69,36 +70,55 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 	}
 	defer os.RemoveAll(toolDir)
 	mount := a.mounts["system"]
-	env := map[string]string{"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "DYLD_LIBRARY_PATH": toolDir}
-	// one generator per core at a time, each its own program's cache; a failure stops none of the others
-	rep.PhaseOf("translating", "programs", int64(len(todo)))
-	ok := make([]bool, len(todo))
-	var g errgroup.Group
-	g.SetLimit(runtime.GOMAXPROCS(0))
-	for i, p := range todo {
-		g.Go(func() error {
-			argv := []string{tool, "--aot", "--cache", scratch, "--cpu=baseline", "--", filepath.Join(mount, p.Path)}
-			_, err := a.cmd.call(ctx, Call{Argv: argv, Env: env})
-			ok[i] = err == nil
-			rep.Add(1)
-			return nil
-		})
-	}
-	_ = g.Wait()
-	if err := context.Cause(ctx); err != nil {
-		return err
-	}
 	var made []producer.AOTProgram
-	var failed []string
-	for i, p := range todo {
-		if ok[i] {
-			made = append(made, p)
-		} else {
-			failed = append(failed, p.Path)
+	if a.config.AOTWorkerPath != "" {
+		var progs, uuids []string
+		for _, p := range todo {
+			progs = append(progs, filepath.Join(mount, p.Path))
+			uuids = append(uuids, p.UUID)
 		}
-	}
-	if len(failed) > 0 {
-		return fmt.Errorf("the System's hao --aot failed for %d programs: %s", len(failed), strings.Join(failed, ", "))
+		if err := DispatchAOTHelper(ctx, producer.Default(), rep, a.config.AOTWorkerPath, a.config.AOTWorkerSHA256, producer.AOTHelperRequest{
+			Tool:     tool,
+			LibDir:   toolDir,
+			CPU:      "baseline",
+			Programs: progs,
+			UUIDs:    uuids,
+			Threads:  runtime.GOMAXPROCS(0),
+		}, scratch); err != nil {
+			return err
+		}
+		made = todo
+	} else {
+		env := map[string]string{"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "DYLD_LIBRARY_PATH": toolDir}
+		// one generator per core at a time, each its own program's cache; a failure stops none of the others
+		rep.PhaseOf("translating", "programs", int64(len(todo)))
+		ok := make([]bool, len(todo))
+		var g errgroup.Group
+		g.SetLimit(runtime.GOMAXPROCS(0))
+		for i, p := range todo {
+			g.Go(func() error {
+				argv := []string{tool, "--aot", "--cache", scratch, "--cpu=baseline", "--", filepath.Join(mount, p.Path)}
+				_, err := a.cmd.call(ctx, Call{Argv: argv, Env: env})
+				ok[i] = err == nil
+				rep.Add(1)
+				return nil
+			})
+		}
+		_ = g.Wait()
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		var failed []string
+		for i, p := range todo {
+			if ok[i] {
+				made = append(made, p)
+			} else {
+				failed = append(failed, p.Path)
+			}
+		}
+		if len(failed) > 0 {
+			return fmt.Errorf("the System's hao --aot failed for %d programs: %s", len(failed), strings.Join(failed, ", "))
+		}
 	}
 	if _, err := producer.Default().Run(ctx, producer.OpAOTInstall, producer.Request{
 		Report:   rep,
@@ -234,4 +254,41 @@ func (a *assembler) preflightAOT(ctx context.Context) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// DispatchAOTHelper runs the external aot-worker helper through the B2
+// producer registry (OpHelperAOT) with its verified SHA-256 and phase/stop contract.
+func DispatchAOTHelper(ctx context.Context, reg *producer.Registry, rep *work.Report, workerPath, workerSHA string, payload producer.AOTHelperRequest, outDir string) error {
+	w := worker.Worker{
+		Path:   workerPath,
+		SHA256: workerSHA,
+		Phases: []worker.Phase{
+			{ID: "translate", Doing: "translating programs for Intel", Unit: "programs"},
+		},
+		Stops: map[string]func(facts map[string]string) *work.Stop{
+			"rosetta-missing": func(map[string]string) *work.Stop {
+				return &work.Stop{
+					What: "the AOT caches cannot be made on this Mac",
+					Why:  "x86_64 programs do not run here: on a Mac with Apple silicon, Rosetta is not installed",
+					Left: "nothing was written",
+					Do:   []string{"Install Rosetta (softwareupdate --install-rosetta --agree-to-license), then build again."},
+				}
+			},
+			"generator-failed": func(f map[string]string) *work.Stop {
+				why := "the System's hao --aot failed"
+				if prog := f["program"]; prog != "" {
+					why = "the System's hao --aot failed for " + prog
+				}
+				return &work.Stop{
+					What: "the AOT caches could not be generated",
+					Why:  why,
+					Left: "partial caches were removed",
+					Do:   []string{"Start again. If it happens again, send a report: it is a fault in hao."},
+				}
+			},
+		},
+		CheckShare: 0.05,
+	}
+	_, _, err := producer.RunHelper(ctx, reg, producer.OpHelperAOT, rep, w, payload, outDir)
+	return err
 }

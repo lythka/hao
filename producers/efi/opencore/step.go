@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/lythka/hao/core/plist"
-	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 )
 
@@ -28,20 +27,8 @@ type Run func(ctx context.Context, argv ...string) error
 // The two parts that read the collection's kernel and AMFI (hao-runtime's stamp_identity.py and src/amfi_dyld.py). The
 // step's tests replace them: their synthetic collection has neither.
 var (
-	stampHaoExec = func(kc, exe []byte, kext string) ([]byte, string, error) {
-		res, err := producer.Default().Run(context.Background(), producer.OpRuntimeStamp, producer.Request{
-			Settings: producer.RuntimeStampRequest{KC: kc, Exe: exe, Kext: kext},
-		})
-		if err != nil {
-			return nil, "", err
-		}
-		out, ok := res.Output.(producer.RuntimeStampResult)
-		if !ok {
-			return nil, "", fmt.Errorf("runtime stamp producer returned unexpected output %T", res.Output)
-		}
-		return out.Stamped, out.Line, nil
-	}
-	amfiDyld = amfiDyldSum
+	stampHaoExec func(kc, exe []byte, kext string) ([]byte, string, error)
+	amfiDyld     = amfiDyldSum
 )
 
 // Step is one run of the recipe's step.
@@ -57,9 +44,10 @@ type Step struct {
 	Scratch string
 	// Target is the target's platform_data as JSON, or nil.
 	Target []byte
-	Run    Run
-	Say    func(string)
-	Now    func() time.Time
+	Run   Run
+	Say   func(string)
+	Now   func() time.Time
+	Stamp func(kc, exe []byte, kext string) ([]byte, string, error)
 }
 
 const (
@@ -336,7 +324,14 @@ func (s Step) Apply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	stamped, stampLine, err := stampHaoExec(collection, exe, filepath.Join(s.ESPPath, haoExec))
+	stampFn := s.Stamp
+	if stampFn == nil {
+		stampFn = stampHaoExec
+	}
+	if stampFn == nil {
+		return fmt.Errorf("hao-opencore: Stamp callback is required")
+	}
+	stamped, stampLine, err := stampFn(collection, exe, filepath.Join(s.ESPPath, haoExec))
 	if err != nil {
 		return err
 	}

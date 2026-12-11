@@ -20,9 +20,14 @@ build:
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o build/bin/arm64/ ./cmd/...
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o build/bin/amd64/ ./cmd/...
 
+WORKSPACE_MODS := $(shell awk '/^use \(/{u=1;next} u && /^\)/{u=0;next} u{print $$1} /^use /{print $$2}' go.work)
+WORKSPACE_PKGS := $(foreach m,$(WORKSPACE_MODS),$(if $(filter .,$(m)),./...,$(m)/...))
+
 test:
-	GOFLAGS=-mod=readonly $(GO) vet ./core/... ./disk/... ./producers/... ./plan/... ./screens/... ./...
-	GOFLAGS=-mod=readonly $(GO) test -race -count=1 ./core/... ./disk/... ./producers/... ./plan/... ./screens/... ./...
+	@for m in $(WORKSPACE_MODS); do \
+		(cd "$$m" && GOWORK=off GOFLAGS=-mod=readonly $(GO) vet ./...) || exit 1; \
+	done
+	GOFLAGS=-mod=readonly $(GO) test -race -count=1 $(WORKSPACE_PKGS)
 
 boundaries:
 	GOFLAGS=-mod=readonly $(GO) test -v -count=1 ./ci/...

@@ -37,39 +37,36 @@ type goPkg struct {
 	} `json:"Module"`
 }
 
-// producerPackages is the canonical list of in-process producer packages stamped at build time.
-var producerPackages = []string{
-	"producers/caches/icons",
-	"producers/caches/seeds",
-	"producers/cryptex/conformance",
-	"producers/cryptex/rebuild/client",
-	"producers/cryptex/seal",
-	"producers/cryptex/seal/cachefix",
-	"producers/cryptex/swift",
-	"producers/edit/codesig",
-	"producers/efi",
-	"producers/efi/opencore",
-	"producers/inputs/apple27",
-	"producers/inputs/compilerservice",
-	"producers/inputs/dsc",
-	"producers/inputs/hardware",
-	"producers/inputs/kcbuilder",
-	"producers/inputs/kdk",
-	"producers/inputs/livetext",
-	"producers/inputs/metal27",
-	"producers/inputs/oclp",
-	"producers/inputs/tahoe",
-	"producers/kernel",
-	"producers/metal/metallib",
-	"producers/metal/quad",
-	"producers/metal/repair",
-	"producers/metal/requests",
-	"producers/runtime/aot",
-	"producers/runtime/archive",
-	"producers/runtime/controlcenter",
-	"producers/runtime/folders",
-	"producers/runtime/identity",
-	"producers/runtime/step",
+// discoverProducerPackages auto-discovers every Go package under producers/
+// so newly added producer packages automatically inherit build-time stamping.
+func discoverProducerPackages(root string) ([]string, error) {
+	cmd := exec.Command("go", "list", "./producers/...")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return nil, fmt.Errorf("go list ./producers/...: %w: %s", err, strings.TrimSpace(string(ee.Stderr)))
+		}
+		return nil, fmt.Errorf("go list ./producers/...: %w", err)
+	}
+	prefix := modulePath + "/"
+	var pkgs []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, prefix) {
+			return nil, fmt.Errorf("unexpected producer package %q outside %s", line, modulePath)
+		}
+		pkgs = append(pkgs, strings.TrimPrefix(line, prefix))
+	}
+	slices.Sort(pkgs)
+	pkgs = slices.Compact(pkgs)
+	if len(pkgs) == 0 {
+		return nil, fmt.Errorf("no producer packages discovered under %s/producers", root)
+	}
+	return pkgs, nil
 }
 
 func main() {
@@ -86,6 +83,12 @@ func main() {
 			fmt.Fprintf(os.Stderr, "genstamp: %v\n", err)
 			os.Exit(1)
 		}
+	}
+
+	producerPackages, err := discoverProducerPackages(root)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "genstamp: %v\n", err)
+		os.Exit(1)
 	}
 
 	stamps, err := computeStamps(root, producerPackages)

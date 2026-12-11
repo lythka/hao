@@ -20,6 +20,7 @@ import (
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/core/worker"
 )
 
 // Step builds the OS and App cryptexes once and puts them on Preboot. The OS cryptex is Golden Gate's SystemOS,
@@ -59,10 +60,14 @@ type Step struct {
 	repairs func(ctx context.Context, dyld, arm64e string, counts *pyjson.Object) error
 	// rebuilds stands in for the cache-rebuild worker in a test: REQ as the worker gets it, the family into OUT
 	rebuilds func(ctx context.Context, req cacherebuild.NativeRequest, out string) error
-	// EmbedLaunchers optionally overrides OpRuntimeCryptexEmbed (defaults to producer.Default()).
+	// EmbedLaunchers injects runtime launcher embedding (supplied by wiring).
 	EmbedLaunchers func(ctx context.Context, payloadDir, cryptexName, mountDir string) (embedded, already int, err error)
-	// InstallDriverKit optionally overrides OpTahoeInstall for driverkit-cache (defaults to producer.Default()).
+	// InstallDriverKit injects Tahoe driverkit-cache installation (supplied by wiring).
 	InstallDriverKit func(ctx context.Context, rep *work.Report, artifactDir string, targetRoot *os.Root) error
+	// PlanCarrier injects code identity carrier planning (supplied by wiring).
+	PlanCarrier func(cache, row *os.Root) (*producer.IdentityCarrierResult, error)
+	// RunRebuild optionally overrides external helper dispatch for cache-rebuild.
+	RunRebuild func(ctx context.Context, rep *work.Report, w worker.Worker, req any, outDir string) (*worker.Result, error)
 }
 
 // What only root may do to a file of the image; a test that is not root stands in for them.
@@ -574,27 +579,10 @@ func (s *Step) cryptexPrograms(name string) ([]*pyjson.Object, error) {
 // embed gives the programs of cryptex NAME, mounted at MOUNT, their launchers, and returns the record.
 func (s *Step) embed(name, mount string) (*pyjson.Object, error) {
 	payloadDir := filepath.Join(s.Recipe, "inputs/hao_runtime")
-	var n, already int
-	var err error
-	if s.EmbedLaunchers != nil {
-		n, already, err = s.EmbedLaunchers(context.Background(), payloadDir, name, mount)
-	} else {
-		res, rerr := producer.Default().Run(context.Background(), producer.OpRuntimeCryptexEmbed, producer.Request{
-			Settings: producer.RuntimeCryptexEmbedRequest{
-				PayloadDir:  payloadDir,
-				CryptexName: name,
-				MountDir:    mount,
-			},
-		})
-		if rerr != nil {
-			return nil, rerr
-		}
-		out, ok := res.Output.(producer.RuntimeCryptexEmbedResult)
-		if !ok {
-			return nil, fmt.Errorf("runtime cryptex embed producer returned unexpected output %T", res.Output)
-		}
-		n, already = out.Embedded, out.Already
+	if s.EmbedLaunchers == nil {
+		return nil, fmt.Errorf("cryptex/seal: EmbedLaunchers callback is required")
 	}
+	n, already, err := s.EmbedLaunchers(context.Background(), payloadDir, name, mount)
 	if err != nil {
 		return nil, err
 	}
@@ -798,18 +786,10 @@ func (s *Step) installDriverKit(ctx context.Context, rep *work.Report, artifact,
 		return err
 	}
 	defer root.Close()
-	if s.InstallDriverKit != nil {
-		return s.InstallDriverKit(ctx, rep, artifact, root)
+	if s.InstallDriverKit == nil {
+		return fmt.Errorf("cryptex/seal: InstallDriverKit callback is required")
 	}
-	_, err = producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
-		Report: rep,
-		Settings: producer.TahoeInstallRequest{
-			ArtifactDir: artifact,
-			TargetRoot:  root,
-			Role:        "driverkit-cache",
-		},
-	})
-	return err
+	return s.InstallDriverKit(ctx, rep, artifact, root)
 }
 
 // sealedFamily reads the family back from the sealed image WORK and returns the list of its installed files.
@@ -871,7 +851,7 @@ func (s *Step) repair(ctx context.Context, dyld, arm64e string, counts *pyjson.O
 		counts.Set(p.key, reasons(plan))
 		all.Merge(plan)
 	}
-	carrier, record, err := carrierPlan(dyld, filepath.Join(s.Recipe, "inputs/codeid_carrier"))
+	carrier, record, err := s.carrierPlan(dyld, filepath.Join(s.Recipe, "inputs/codeid_carrier"))
 	if err != nil {
 		return err
 	}

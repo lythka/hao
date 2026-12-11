@@ -81,7 +81,8 @@ class Planted(unittest.TestCase):
         files = subprocess.run(['git', 'ls-files'], cwd=TOP, capture_output=True, text=True, check=True).stdout.split()
         go_tests = [f for f in files if f.endswith('_test.go')]
         self.assertTrue(go_tests)
-        roots = ('ci/', 'cmd/', 'core/', 'disk/', 'internal/', 'plan/', 'producers/', 'screens/')
+        mods = CI['workspace_modules'](TOP)
+        roots = tuple(sorted({'ci/', 'cmd/', 'internal/'} | {m.lstrip('./').rstrip('/') + '/' for m in mods if m != '.'}))
         outside = [f for f in go_tests if not f.startswith(roots)]
         self.assertEqual(outside, [])
 

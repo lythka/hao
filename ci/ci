@@ -227,18 +227,48 @@ def check_go_build(tree, ctx):
     return ok, head + out
 
 
-WORKSPACE_PATTERNS = ('./core/...', './disk/...', './producers/...', './plan/...', './screens/...', './...')
+def workspace_modules(tree):
+    """Discover all Go modules declared in go.work (returns relative paths like '.', './core', ...)."""
+    work = tree / 'go.work'
+    if not work.is_file():
+        return ['.']
+    mods = []
+    in_use = False
+    for raw in work.read_text().splitlines():
+        line = raw.split('//', 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith('use ('):
+            in_use = True
+            continue
+        if in_use and line == ')':
+            in_use = False
+            continue
+        if line.startswith('use '):
+            mods.append(line[4:].strip().strip('"'))
+        elif in_use:
+            mods.append(line.strip('"'))
+    return mods or ['.']
 
 
 def check_go_test(tree, ctx):
-    vrc, vout = run(tree, 'go', 'vet', *WORKSPACE_PATTERNS)
-    if vrc != 0:
-        return False, 'go vet failed\n' + vout
-    rc, out = run(tree, 'go', 'test', '-race', '-count=1', *WORKSPACE_PATTERNS)
+    mods = workspace_modules(tree)
+    patterns = [('./...' if m == '.' else m.rstrip('/') + '/...') for m in mods]
+    # Verify every module builds and vets independently with GOWORK=off so go.work
+    # never masks a missing or forbidden cross-module dependency.
+    standalone_out = []
+    for m in mods:
+        mod_dir = tree if m == '.' else (tree / m)
+        vrc, vout = run(mod_dir, 'go', 'vet', './...', extra_env={'GOWORK': 'off'})
+        if vrc != 0:
+            return False, f'standalone GOWORK=off go vet failed in {m}\n' + vout
+        if vout:
+            standalone_out.append(f'[{m}] {vout}')
+    rc, out = run(tree, 'go', 'test', '-race', '-count=1', *patterns)
     tested = len(re.findall(r'^ok\s+', out, re.M))
     if rc == 0 and tested == 0:
         return False, 'no Go packages tested\n' + out
-    return rc == 0, ('%d packages tested\n' % tested) + vout + out
+    return rc == 0, ('%d modules standalone-vet, %d packages tested\n' % (len(mods), tested)) + ''.join(standalone_out) + out
 
 
 CHECKS = [('schema3', check_schema3), ('sets', check_sets),

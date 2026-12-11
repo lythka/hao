@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -133,6 +134,32 @@ func (m *MapView) Name() string   { return m.name }
 func (m *MapView) Path() string   { return "" }
 func (m *MapView) Root() *os.Root { return nil }
 func (m *MapView) Close() error   { return nil }
+
+// ContentDigest returns a deterministic SHA-256 digest over all paths, targets,
+// modes, and file bytes in m (strictly ignoring ModTime).
+func (m *MapView) ContentDigest() (Digest, error) {
+	type entry struct {
+		Path   string `json:"path"`
+		Mode   uint32 `json:"mode"`
+		Target string `json:"target,omitempty"`
+		Hash   Digest `json:"hash,omitempty"`
+	}
+	keys := make([]string, 0, len(m.files))
+	for k := range m.files {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	list := make([]entry, 0, len(keys))
+	for _, k := range keys {
+		mf := m.files[k]
+		e := entry{Path: k, Mode: uint32(mf.Mode.Perm()), Target: mf.Target}
+		if mf.Target == "" {
+			e.Hash = DigestBytes(mf.Data)
+		}
+		list = append(list, e)
+	}
+	return DigestJSON(list)
+}
 
 func (m *MapView) Open(rel string) (fs.File, error) {
 	clean := strings.TrimPrefix(rel, "/")

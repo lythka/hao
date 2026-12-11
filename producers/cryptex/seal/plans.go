@@ -1,18 +1,19 @@
 package cryptex
 
 import (
-	"context"
 	"fmt"
 	"os"
 
-	"github.com/lythka/hao/producers/cryptex/seal/cachefix"
-	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/producers/cryptex/seal/cachefix"
 )
 
 // carrierPlan is the code identity carrier's edits for the x86_64 family in DYLD and its record, from the row
 // codeid_carrier in CARRIER (codeid_carrier.py plan_cache_family, in Go).
-func carrierPlan(dyld, carrier string) (*cachefix.Plan, *pyjson.Object, error) {
+func (s *Step) carrierPlan(dyld, carrier string) (*cachefix.Plan, *pyjson.Object, error) {
+	if s.PlanCarrier == nil {
+		return nil, nil, fmt.Errorf("cryptex/seal: PlanCarrier callback is required")
+	}
 	cache, err := os.OpenRoot(dyld)
 	if err != nil {
 		return nil, nil, err
@@ -23,15 +24,12 @@ func carrierPlan(dyld, carrier string) (*cachefix.Plan, *pyjson.Object, error) {
 		return nil, nil, err
 	}
 	defer row.Close()
-	res, err := producer.Default().Run(context.Background(), producer.OpIdentityCarrier, producer.Request{
-		Settings: producer.IdentityCarrierRequest{Cache: cache, Row: row},
-	})
+	planned, err := s.PlanCarrier(cache, row)
 	if err != nil {
 		return nil, nil, err
 	}
-	planned, ok := res.Output.(*producer.IdentityCarrierResult)
-	if !ok || planned == nil {
-		return nil, nil, fmt.Errorf("identity carrier producer returned unexpected output %T", res.Output)
+	if planned == nil {
+		return nil, nil, fmt.Errorf("identity carrier planner returned nil result")
 	}
 	plan := &cachefix.Plan{}
 	for _, f := range planned.Files {

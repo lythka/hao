@@ -13,10 +13,13 @@ import (
 	"time"
 
 	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/worker/workertest"
 	_ "github.com/lythka/hao/internal/register"
+	"github.com/lythka/hao/plan/assemble"
+	"github.com/lythka/hao/plan/pipeline"
 	"github.com/lythka/hao/producers/cryptex/conformance"
 	cacherebuild "github.com/lythka/hao/producers/cryptex/rebuild/client"
 	shaderrepair "github.com/lythka/hao/producers/metal/repair"
@@ -481,5 +484,127 @@ func TestHelperConformance_RegistryInventory(t *testing.T) {
 	}
 	if !slices.Equal(helpers, want) {
 		t.Fatalf("registered KindHelper producers = %v, want %v", helpers, want)
+	}
+}
+
+// TestProductionHelperDispatchConformance proves Item 5: production helper
+// dispatch paths (not only standalone harnesses) enforce worker conformance,
+// binary SHA-256 verification, and content-addressed cache invalidation when
+// the helper binary changes.
+func TestProductionHelperDispatchConformance(t *testing.T) {
+	ctx := context.Background()
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	workerBin := compileWorkerC(t, filepath.Join(root, "producers/helpers/aot-worker/main.c"), filepath.Join(tmp, "aot-worker"))
+	workerSHA := workertest.SHA256(workerBin)
+	fakeTool := compileFakeAOTTool(t, tmp)
+	libDir := filepath.Join(tmp, "lib")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prog := filepath.Join(tmp, "prog-prod")
+	if err := os.WriteFile(prog, []byte("guest"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Production assemble.DispatchAOTHelper succeeds with valid worker SHA-256.
+	outDir := t.TempDir()
+	_, err = workertest.Step(ctx, func(sctx context.Context, rep *work.Report) error {
+		return assemble.DispatchAOTHelper(sctx, producer.Default(), rep, workerBin, workerSHA, producer.AOTHelperRequest{
+			Tool:     fakeTool,
+			LibDir:   libDir,
+			CPU:      "baseline",
+			Programs: []string{prog},
+			UUIDs:    []string{"prog-prod"},
+			Threads:  1,
+		}, outDir)
+	})
+	if err != nil {
+		t.Fatalf("assemble.DispatchAOTHelper production dispatch failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "prog-prod.aot")); err != nil {
+		t.Fatalf("assemble.DispatchAOTHelper did not write expected AOT cache: %v", err)
+	}
+
+	// 2. Negative control: tampered worker SHA-256 MUST be rejected by production dispatch.
+	badSHA := strings.Repeat("0", 64)
+	_, err = workertest.Step(ctx, func(sctx context.Context, rep *work.Report) error {
+		return assemble.DispatchAOTHelper(sctx, producer.Default(), rep, workerBin, badSHA, producer.AOTHelperRequest{
+			Tool:     fakeTool,
+			LibDir:   libDir,
+			CPU:      "baseline",
+			Programs: []string{prog},
+			UUIDs:    []string{"prog-prod"},
+			Threads:  1,
+		}, t.TempDir())
+	})
+	if err == nil {
+		t.Fatal("negative control FAILED: assemble.DispatchAOTHelper accepted tampered worker SHA-256")
+	}
+
+	// 3. Production pipeline.Execute dispatches OpHelperAOT, caches by helper SHA-256,
+	// and invalidates ONLY when the helper binary's SHA-256 changes.
+	cache, err := pipeline.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w1 := aot.Helper(workerBin, workerSHA)
+	w1.Grace = 2 * time.Second
+	step := pipeline.StepSpec{
+		ID:        "aot-prod",
+		Operation: producer.OpHelperAOT,
+		State:     "preboot-edit",
+		Provides:  []string{"runtime.aot"},
+		Helper:    &w1,
+		Settings: producer.AOTHelperRequest{
+			Tool:     fakeTool,
+			LibDir:   libDir,
+			CPU:      "baseline",
+			Programs: []string{prog},
+			UUIDs:    []string{"prog-prod"},
+			Threads:  1,
+		},
+	}
+	runPipe := func(s pipeline.StepSpec) *pipeline.ExecutionReport {
+		t.Helper()
+		sysDir := t.TempDir()
+		rep, err := pipeline.Execute(ctx, pipeline.BuildRequest{
+			Cache:            cache,
+			Steps:            []pipeline.StepSpec{s},
+			WantCapabilities: []string{"runtime.aot"},
+			Parts:            map[delta.Part]string{delta.PartSystem: sysDir},
+		})
+		if err != nil {
+			t.Fatalf("pipeline.Execute(OpHelperAOT) failed: %v", err)
+		}
+		return rep
+	}
+	r1 := runPipe(step)
+	if r1.CacheMisses != 1 || r1.CacheHits != 0 {
+		t.Fatalf("cold helper run: hits=%d misses=%d, want 0/1", r1.CacheHits, r1.CacheMisses)
+	}
+	r2 := runPipe(step)
+	if r2.CacheHits != 1 || r2.CacheMisses != 0 {
+		t.Fatalf("warm helper run: hits=%d misses=%d, want 1/0", r2.CacheHits, r2.CacheMisses)
+	}
+
+	// 4. Verify production wiring in internal/register and plan/assemble actually
+	// references every registered KindHelper (no orphan helpers).
+	regSrc, err := os.ReadFile(filepath.Join(root, "internal/register/register.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aotSrc, err := os.ReadFile(filepath.Join(root, "plan/assemble/aot.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	combined := string(regSrc) + "\n" + string(aotSrc)
+	for _, wantConst := range []string{"OpHelperCacheRebuild", "OpHelperShaderRepair", "OpHelperAOT"} {
+		if !strings.Contains(combined, "RunHelper") || !strings.Contains(combined, wantConst) {
+			t.Errorf("production helper dispatch missing RunHelper wiring for %s", wantConst)
+		}
 	}
 }

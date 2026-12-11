@@ -33,14 +33,21 @@ type StageAsset struct {
 	Dst string // staged-recipe-relative destination path
 }
 
-// Spec declares a producer's identity, family, inputs/outputs, and plan integration metadata.
+// Spec declares a producer's identity, family, inputs/outputs, capability scheduling
+// metadata, and plan integration metadata.
 type Spec struct {
 	Name          string                  // canonical operation name, e.g. "kernel.link"
 	Family        string                  // producer family: "edit", "inputs", "kernel", "cryptex", "runtime", "efi", "metal", "caches"
 	Kind          Kind                    // KindInProcess or KindHelper
 	Package       string                  // repo-relative Go package path for build-time stamping (in-process)
+	Pure          bool                    // true when producer strictly accepts read-only Views + typed Settings + private StageDir and returns Artifacts/Delta only
+	Provides      []string                // capabilities satisfied by this producer
+	Requires      []string                // capabilities required before this producer runs
+	States        []string                // image states this producer may contribute to (e.g. "system-edit", "data-cache")
 	Reads         []string                // declared view/input names
-	Writes        []string                // declared output artifact names
+	Writes        []string                // declared output artifact/path/part names
+	Effects       []string                // declared side-effect categories (e.g. "delta:system", "delta:data", "artifact")
+	Toolchain     []string                // external toolchain identifiers whose versions participate in result keys
 	HookRecipes   []string                // assemble oclp-hook recipe names handled by this producer
 	PostRecipes   []string                // assemble post recipe names handled by this producer
 	StageRecipes  []string                // recipes requiring full kit staging
@@ -51,14 +58,18 @@ type Spec struct {
 }
 
 // Request is the uniform input passed to any Producer.Run invocation.
+// Pure producers (Spec.Pure == true) receive ONLY Views, StageDir, Settings,
+// InputDigests, and Report; Exec must be nil and Settings must carry no mutable
+// mounted roots or target/model strings.
 type Request struct {
-	Operation string
-	Views     map[string]artifact.View
-	StageDir  string
-	Settings  any
-	Report    *work.Report
-	Say       func(string)
-	Exec      func(ctx context.Context, name string, args ...string) ([]byte, error)
+	Operation    string
+	Views        map[string]artifact.View
+	InputDigests map[string]artifact.Digest
+	StageDir     string
+	Settings     any
+	Report       *work.Report
+	Say          func(string)
+	Exec         func(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
 // Result is the uniform output returned by any Producer.Run invocation.
@@ -94,6 +105,14 @@ func (p *FuncProducer) Spec() Spec { return p.spec }
 func (p *FuncProducer) Run(ctx context.Context, req Request) (Result, error) {
 	if p.fn == nil {
 		return Result{}, fmt.Errorf("producer %q has nil runner", p.spec.Name)
+	}
+	if p.spec.Pure {
+		if req.Exec != nil {
+			return Result{}, fmt.Errorf("pure producer %q forbids unrestricted Exec callback", p.spec.Name)
+		}
+		if _, isHook := req.Settings.(HookContext); isHook {
+			return Result{}, fmt.Errorf("pure producer %q forbids mutable HookContext settings", p.spec.Name)
+		}
 	}
 	if req.Operation == "" {
 		req.Operation = p.spec.Name

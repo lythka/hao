@@ -14,9 +14,9 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/core/artifact"
-	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/worker"
+	"github.com/lythka/hao/producers/edit/codesig"
 )
 
 const (
@@ -120,16 +120,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		if c.reserve != nil {
 			b, err = c.reserve(b)
 		} else {
-			res, rerr := producer.Default().Run(ctx, producer.OpCodesigReserve, producer.Request{
-				Settings: producer.CodesigReserveRequest{Bytes: b},
-			})
-			if rerr != nil {
-				err = rerr
-			} else if out, ok := res.Output.(producer.CodesigReserveResult); !ok {
-				err = fmt.Errorf("codesig reserve returned unexpected output %T", res.Output)
-			} else {
-				b = out.Bytes
-			}
+			b, err = codesig.Reserve(b)
 		}
 	}
 	if err == nil {

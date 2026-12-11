@@ -164,8 +164,19 @@ type TahoeInstallRequest struct {
 // AOTProgram describes one program checked or refreshed by AOT producers.
 type AOTProgram struct {
 	Path string
+	UUID string
 	Why  string
 	Raw  any // opaque producer program record passed back to OpAOTInstall
+}
+
+// AOTHelperRequest is the typed JSON request dispatched to OpHelperAOT (aot-worker).
+type AOTHelperRequest struct {
+	Tool     string   `json:"tool"`
+	LibDir   string   `json:"lib_dir"`
+	CPU      string   `json:"cpu,omitempty"`
+	Programs []string `json:"programs"`
+	UUIDs    []string `json:"uuids"`
+	Threads  int      `json:"threads,omitempty"`
 }
 
 // AOTLookRequest holds inputs for OpAOTLook.

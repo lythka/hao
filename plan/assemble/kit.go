@@ -242,10 +242,12 @@ type Config struct {
 	Environment    map[string]string `json:"environment"`
 	Overlays       *Overlays         `json:"overlays"`
 	Schema3        *Schema3Config    `json:"schema3,omitempty"`
-	CryptexCache   string            `json:"cryptex_cache"`
-	CacheFamily    string            `json:"cache_family"`
-	CacheHook      string            `json:"cache_rebuild_hook"`
-	Declared       string            `json:"declared"`
+	CryptexCache    string            `json:"cryptex_cache"`
+	CacheFamily     string            `json:"cache_family"`
+	CacheHook       string            `json:"cache_rebuild_hook"`
+	AOTWorkerPath   string            `json:"aot_worker,omitempty"`
+	AOTWorkerSHA256 string            `json:"aot_worker_sha256,omitempty"`
+	Declared        string            `json:"declared"`
 	CopyInventory  string            `json:"copy_inventory"`
 	CopySHA256     string            `json:"copy_image_sha256"`
 	Finish         []string          `json:"finish"`

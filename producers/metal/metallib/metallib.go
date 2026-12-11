@@ -21,7 +21,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/core/artifact"
-	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/worker"
 	"github.com/lythka/hao/producers/metal/repair"
@@ -55,7 +54,9 @@ type Config struct {
 	Image   string            // macOS 27's System image: filesystem.dmg of the row golden_gate_userspace
 	Work    string            // a folder of this user's on the rows' volume; about 100 MB are used until the rows are in place
 	Commit  string            // hao's commit, for the rows' records
-	Threads int               // modules repaired at once, 1 to 16; 0: this Mac's processors
+	Threads   int // modules repaired at once, 1 to 16; 0: this Mac's processors
+	Mount     func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error
+	RunWorker func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error)
 
 	mount func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error // tests
 	run   func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error)
@@ -81,23 +82,19 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		}
 	}()
 	if c.mount == nil {
-		c.mount = func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error {
-			_, err := producer.Default().Run(ctx, producer.OpApple27Mount, producer.Request{
-				Report: rep,
-				Settings: producer.MountRequest{
-					WorkDir:   dir,
-					ImagePath: image,
-					Options:   options,
-					Use:       fn,
-				},
-			})
-			return err
+		if c.Mount != nil {
+			c.mount = c.Mount
+		} else {
+			return fmt.Errorf("metallib: Mount callback is required")
 		}
 	}
 	if c.run == nil {
-		c.run = func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error) {
-			wres, _, err := producer.RunHelper(ctx, producer.Default(), producer.OpHelperShaderRepair, rep, w, req, out)
-			return wres, err
+		if c.RunWorker != nil {
+			c.run = c.RunWorker
+		} else {
+			c.run = func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error) {
+				return w.Run(ctx, rep, req, out)
+			}
 		}
 	}
 	var parts []part
