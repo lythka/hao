@@ -68,7 +68,7 @@ func (f *fixture) folderRow(name string, files map[string]string, comment string
 // sealRow writes the row NAME for what DIR holds now.
 func (f *fixture) sealRow(name, dir, comment string) {
 	f.t.Helper()
-	file := f.write("pipeline/inputs/common/"+name, comment+strings.Repeat("0", 64)+" "+dir+"\n")
+	file := f.write("release/inputs/common/"+name, comment+strings.Repeat("0", 64)+" "+dir+"\n")
 	rows, err := f.tree.lock(filepath.Dir(file))
 	if err != nil {
 		f.t.Fatal(err)
@@ -77,7 +77,7 @@ func (f *fixture) sealRow(name, dir, comment string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.write("pipeline/inputs/common/"+name, comment+sum+" "+dir+"\n")
+	f.write("release/inputs/common/"+name, comment+sum+" "+dir+"\n")
 }
 
 type made_ struct {
@@ -101,7 +101,7 @@ func (f *fixture) tryMake(c Config, set ...string) (made_, error) {
 	if !isFile(f.path("packs/base.json")) {
 		f.pack("base", map[string]any{"detect": map[string]any{"any_intel": true}})
 	}
-	c.Tree, c.Set, c.Target, c.Donor = f.tree, f.write("set.txt", strings.Join(set, "\n")+"\n"), f.path("pipeline/targets/m.json"), "25G342"
+	c.Tree, c.Set, c.Target, c.Donor = f.tree, f.write("set.txt", strings.Join(set, "\n")+"\n"), f.path("release/targets/m.json"), "25G342"
 	if c.Out == "" {
 		c.Out = filepath.Join(f.t.TempDir(), "out")
 	}
@@ -675,7 +675,7 @@ func TestTheLastWriterDecidesThePackAndARecipeInNoSelectedPackIsLeftOut(t *testi
 func TestARowIsReadFromItsCheckedCopy(t *testing.T) {
 	f := newFixture(t)
 	f.row("spec", "row bytes", "")
-	f.write("pipeline/inputs/common/missing", strings.Repeat("0", 64)+" "+f.path("store/not-there")+"\n")
+	f.write("release/inputs/common/missing", strings.Repeat("0", 64)+" "+f.path("store/not-there")+"\n")
 	f.files("a", []any{map[string]any{"path": "usr/lib/x", "origin": rowOrigin("spec")}, map[string]any{"path": "usr/lib/y", "origin": rowOrigin("missing")}}, nil, base(nil))
 	m := f.make(Config{}, "a")
 	if m.file("base", "usr/lib/x") != "row bytes" || m.outcome("usr/lib/y").Reason != "row missing is not resolved" {
@@ -705,7 +705,7 @@ func TestMakeReturnsWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	cancel(work.ErrStopped)
 	out := filepath.Join(t.TempDir(), "out")
-	_, err := Make(ctx, nil, Config{Tree: f.tree, Set: f.write("set.txt", "a\n"), Target: f.path("pipeline/targets/m.json"), Donor: "25G342", Out: out})
+	_, err := Make(ctx, nil, Config{Tree: f.tree, Set: f.write("set.txt", "a\n"), Target: f.path("release/targets/m.json"), Donor: "25G342", Out: out})
 	if !errors.Is(err, work.ErrStopped) {
 		t.Fatalf("%v", err)
 	}

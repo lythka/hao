@@ -31,16 +31,16 @@ installer installs macOS 27 on the Intel Mac. Development images are still built
 |---|---|---|
 | Edit specs and engine | Declared edits (find/replace near a symbol, matcher sites, Mach-O, plist and text operations), checked before and after every write; output signed once | [`src/host-tools/edit-engine`](../src/host-tools/edit-engine/README.md) |
 | Artifact store | Every apply kept by content, with original and patched files side by side; a build reuses a result when spec, input and engine hash the same | `edit-engine apply --store`, `edit-engine inspect` |
-| Declarations | Every recipe's `patch.json` `files`: origin, edits, source inside its row, install attributes | `pipeline/patches.py explain`, `catalog` (made at cut time) |
+| Declarations | Every recipe's `patch.json` `files`: origin, edits, source inside its row, install attributes | `release/patches.py explain`, `catalog` (made at cut time) |
 | Acceptance check | Refuses a declaration that changes anything but declarations, whose specs don't write the same bytes as the recipe's own code on real inputs, or whose signatures lack what the hook signs with (identifier, entitlements, kept metadata) | `src/host-tools/edit-engine/verify-declaration`, [`DECLARING.md`](../src/host-tools/edit-engine/DECLARING.md) |
-| Ledger | One origin and ordered writes per declared file; known chains in `pipeline/ledger-expected.json`, one list for every set (a chain is expected by its path and writers) | `pipeline/ledger.py` |
+| Ledger | One origin and ordered writes per declared file; known chains in `release/ledger-expected.json`, one list for every set (a chain is expected by its path and writers) | `release/ledger.py` |
 | Packs | Hardware packs with detection and phase (installer only, or live) | [`packs/`](../packs/README.md), `patches.py packs`, `plan --packs` |
-| Materialiser | Makes each declared file once into pack overlays (files + manifest with mode, owner, flags, extended attributes, folders and links; rows' archives unpacked as tar or ditto would, a universal file's x86_64 slice signed alone when its spec says so); what only the target can make is deferred, in dependency order (`deferred.json`) | `pipeline/materialize.py` |
+| Materialiser | Makes each declared file once into pack overlays (files + manifest with mode, owner, flags, extended attributes, folders and links; rows' archives unpacked as tar or ditto would, a universal file's x86_64 slice signed alone when its spec says so); what only the target can make is deferred, in dependency order (`deferred.json`) | `release/materialize.py` |
 | Live patch | Applies overlays to a folder or the running Mac (System volume written directly, booted as a new snapshot, reverted to the one booted before): only changed files, checked, locked, rolled back on failure, revertible | [`tools/hao`](../tools/hao/README.md) |
 | Kernel binder | Computes the OpenCore kernel repairs and IntelCommpage table from a recipe and the kernel collection just linked, with no compiler on the target. The image build runs it (hao-opencore `kc.bind`) and requires the recorded repairs' bytes where those bind. Elsewhere it writes the table into IntelCommpage, which reads it at load (kernel-foundation r42), so a moved layout needs no rebuilt kext | [`src/kernel/kc-binder`](../src/kernel/kc-binder/README.md) |
-| Assembler targets | One assembler over a raw image or a whole internal disk, the disk gated by the installer's safety checks | `pipeline/stages/golden-image.py` |
+| Assembler targets | One assembler over a raw image or a whole internal disk, the disk gated by the installer's safety checks | `release/stages/golden-image.py` |
 | Downloads | Pinned, resumable, content-addressed downloads; a host capability matrix | [`tools/acquire`](../tools/acquire/README.md) |
-| Release cut | Classifies every input by content (ours, made on the Mac, download, harvested; `pipeline/release-classes.json`, a reason per row) and by build record; writes `release.json` (the contract's release schema) and stages our assets (files as they are, folders as one deterministic tar each) as the members of one archive, `hao-vX.Y.Z.tar`, beside the bootstrap `hao` | `pipeline/release-cut` |
+| Release cut | Classifies every input by content (ours, made on the Mac, download, harvested; `release/release-classes.json`, a reason per row) and by build record; writes `release.json` (the contract's release schema) and stages our assets (files as they are, folders as one deterministic tar each) as the members of one archive, `hao-vX.Y.Z.tar`, beside the bootstrap `hao` | `release/release-cut` |
 | Contract | Shared checker for the interfaces between the hao repositories, including `release.json`; other repositories vendor a pinned copy | [`tools/hao-contract`](../tools/hao-contract/README.md) |
 | Metal | OCLP's Metal wrapper path on the HD 4000, with our fixes on it; 27.2.1's own Metal (Metal27) is experimental and opt-in, for v0.0.2 | [`src/metal/wrapper`](../src/metal/wrapper/README.md), [`src/metal/adapter`](../src/metal/adapter/README.md), `patches/golden-gate-metal27` |
 
@@ -91,7 +91,7 @@ Every command shows its work at five levels, from progress bars (`--quiet`) thro
 (`--show`) and edits (`--show-edits`) to a JSON trace (`--log json`), and a failed check stops with what happened,
 why it matters, what was left untouched and what to do next.
 
-**The release.** `pipeline/release-cut` cuts a release once, complete: pinned downloads, our assets with the commit
+**The release.** `release/release-cut` cuts a release once, complete: pinned downloads, our assets with the commit
 that made each, and what the user's Mac makes from Apple's files with our public tools (hao-runtime's included).
 Apart from four harvested caches for the MacBook Pro (Mid 2012), nothing Apple-derived ships: recipes that install
 other harvested Apple files (the wallpaper export, MobileAssets) are in dev profiles only. Recipes not yet proven (no `proven_on` entry
@@ -123,8 +123,8 @@ This currently saves a verified artifact only; cache/runtime activation and reve
 ## Verify
 
 ```sh
-python3.14 -I -B -m unittest discover -s pipeline/tests
-python3.14 -I pipeline/patches.py check
-python3.14 -I pipeline/ledger.py pipeline/sets/golden-gate-26B131.txt pipeline/targets/mbp92.json 25G342
-python3.14 -I pipeline/release-cut --dry-run pipeline/assemblies/mbp92-26B131.json
+python3.14 -I -B -m unittest discover -s release/tests
+python3.14 -I release/patches.py check
+python3.14 -I release/ledger.py release/sets/golden-gate-26B131.txt release/targets/mbp92.json 25G342
+python3.14 -I release/release-cut --dry-run release/assemblies/mbp92-26B131.json
 ```

@@ -364,7 +364,7 @@ def main():
     donor = donor_identity(kext)
     layout = op_layout(target['names'], donor['names'], donor['operation_count'])
     layout['mig'] = mig_layout(target_mig(cache, args.image), donor_mig(kext), donor['names'])
-    source = runpy.run_path(str(HERE.parents[2]/'pipeline'/'source_commit.py'))
+    source = runpy.run_path(str(HERE.parents[2]/'release'/'source_commit.py'))
     revision = runpy.run_path(str(HERE/'unit.py'))['REVISION']
     record = dict(unit='src/kernel/foundation', revision=revision, operation='sandbox-layout',
         date=datetime.datetime.now(datetime.timezone.utc).isoformat(), commit=source['commit'](HERE.parents[2]),

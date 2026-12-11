@@ -17,7 +17,7 @@ order and a profile. A new Mac or GPU adds a pack and its recipes; no hand-made 
   `requires` ([requires.md](requires.md)) states the builds, GPU, CPU features and firmware it is valid for, and
   `patches.py plan` stops on an unmet one (it replaces `applies`).
 - `packs/PACK.json` has `"layer"` (`os`, `platform`, `dev`); a platform pack also `"kind"` and `"platform"`
-  (`apple-intel`). A pack lists no recipes: `pipeline/patches.py` collects them from the recipes' `pack`.
+  (`apple-intel`). A pack lists no recipes: `release/patches.py` collects them from the recipes' `pack`.
 - A variant recipe has `"variant": NAME` and may have `"replaces": RECIPE` of the same pack (e.g. `hao-runtime-fold`
   replaces `hao-runtime` in variant `cache-fold`).
 - `patches/` stays flat: the layer is declared, not encoded in the path.
@@ -25,7 +25,7 @@ order and a profile. A new Mac or GPU adds a pack and its recipes; no hand-made 
 ## Target platform data
 
 Data that belongs to one machine, not to the OS layer (a model name to rename in a list, a board-specific value),
-goes in the target, `pipeline/targets/NAME.json`, as `"platform_data": {KEY: VALUE, ...}`: each KEY lower-case
+goes in the target, `release/targets/NAME.json`, as `"platform_data": {KEY: VALUE, ...}`: each KEY lower-case
 letters, digits and `_`, each VALUE any JSON. An OS-layer recipe stays model-neutral and reads it:
 
 - Every hook and post (`src/hook.sh`, `src/kc-hook.sh`, `apply.sh`; in the builder VM and wherever a kit is assembled,
@@ -43,7 +43,7 @@ provenance of the model's own OpenCore elements, merged by hao-opencore's `confi
 
 ## Target ESP base
 
-The target's `"efi_build"` says what the image's base ESP is built from (`pipeline/stages/build-efi.py`, with the
+The target's `"efi_build"` says what the image's base ESP is built from (`release/stages/build-efi.py`, with the
 assembly's pinned OpenCore release; the set's post recipes then complete it). golden-run refuses a target without
 one, or with another `base`, before staging anything.
 
@@ -55,27 +55,27 @@ one, or with another `base`, before staging anything.
 
 ## Sets are generated
 
-- `pipeline/order.txt` lists every image recipe once, in build order, each with the reason for its position.
-- `pipeline/profiles/NAME.json` says what an image is: `target` (a `pipeline/targets/*.json`), opt-in `packs` and
+- `release/order.txt` lists every image recipe once, in build order, each with the reason for its position.
+- `release/profiles/NAME.json` says what an image is: `target` (a `release/targets/*.json`), opt-in `packs` and
   single opt-in `recipes` by name, and `variants`.
 - A profile marked `"release": true` is one that ships to people. `release-cut` cuts only those, and `patches.py
-  check` (so `pipeline/ci`) refuses one that holds a dev-layer pack's recipe or a recipe with status `dev` or
+  check` (so `ci/ci`) refuses one that holds a dev-layer pack's recipe or a recipe with status `dev` or
   `diagnostic` (`release_problems`). `patches.py release-gate [PROFILE...]` also refuses a recipe that is unproven
   (no `proven_on` entry names its digest) or has status `experiment` (`release-cut` lists those in `release.json`
   `"unvalidated"` and goes on: a release's proof is its walkthrough, docs/versioning.md), unless the owner waived it:
-  `pipeline/release-waivers.json` = `{"waivers": [{"profile", "recipe", "digest", "reason", "decided"}]}`, the reason
+  `release/release-waivers.json` = `{"waivers": [{"profile", "recipe", "digest", "reason", "decided"}]}`, the reason
   saying `owner DATE: ...` with `decided` that date. A waiver covers only that recipe with that digest in that
   profile; other bytes need a new waiver, and `check` refuses one that names an unknown or non-release profile, a
   recipe not in it, a digest other than the current one, or a recipe that no longer needs it.
 - The set = `order.txt` filtered to the packs the target detects, the profile's named packs and recipes, and its
-  variants (each replacing the recipe it names). `pipeline/patches.py set PROFILE` prints it. golden-run,
+  variants (each replacing the recipe it names). `release/patches.py set PROFILE` prints it. golden-run,
   `hao build-image`, release-cut and `patches.py plan` take a set name and read its profile when there is one; the
-  hand sets that remain (`pipeline/sets/`: the `recovery` set and the bootstrap set) are read as files.
-- Each profile generates exactly its former set file (`pipeline/tests/test_layout.py`).
+  hand sets that remain (`release/sets/`: the `recovery` set and the bootstrap set) are read as files.
+- Each profile generates exactly its former set file (`release/tests/test_layout.py`).
 
 ## Checks
 
-`pipeline/patches.py check` refuses a recipe without a pack, a pack without a layer (a platform pack without its kind
+`release/patches.py check` refuses a recipe without a pack, a pack without a layer (a platform pack without its kind
 and platform), a pack that lists recipes, an image recipe missing from `order.txt` or listed twice, a variant that
 replaces a recipe of another pack, a profile that does not generate, and a target whose `platform_data` is malformed. The tracker and the catalog
 (`patches.py tracker`, `catalog`) are made from the declarations at cut time.
@@ -92,7 +92,7 @@ between them; see [building](building.md#choosing-a-profile).
 
 ## Blank image
 
-**Blank** (`pipeline/profiles/blank.json`, set `blank`, assembly `blank-26B131`; experimental in v0.0.1:
+**Blank** (`release/profiles/blank.json`, set `blank`, assembly `blank-26B131`; experimental in v0.0.1:
 never built or booted, listed in the release as unproven) is the OS layer alone: Golden Gate's System and Data,
 the Tahoe donors (every Intel kext and native root Tahoe has, the same for every machine), the Darwin
 27 kernel with the collections linked over them, and the recipes of pack `base`. It has no platform pack, no OCLP
@@ -105,7 +105,7 @@ hardware overlay and no model OpenCore. Every image is blank plus one platform:
 | a Mac with no OCLP patch set (Tahoe-native, 2017 and later) | OCLP's OpenCore build for the model | ESP only | composed |
 | a Mac with OCLP patch sets | OCLP's hardware overlay for them, the packs they detect, and OCLP's OpenCore for the model | System, linked into the kernel collections | `mbp92` |
 
-Why this is the line (each point is a test in `pipeline/tests/test_blank.py`):
+Why this is the line (each point is a test in `release/tests/test_blank.py`):
 
 - Every image profile's OS-layer recipes are blank's, with its own variants: no target changes the OS layer.
 - Posts run after the System snapshot with System read-only (`golden-image.py` `LAYERS`), and the generic platform is
@@ -123,7 +123,7 @@ How a machine's platform is chosen: [Composed targets](#composed-targets).
 
 ## Composed targets
 
-A Mac without a reviewed target (`pipeline/targets/*.json`) gets one composed from OCLP's model table
+A Mac without a reviewed target (`release/targets/*.json`) gets one composed from OCLP's model table
 (`src/host-tools/oclp-hardware/models.json`) by `tools/hao/src/compose.py`; the MacBookPro9,2 always keeps its reviewed
 target byte for byte (`tools/hao/tests/test_compose.py`, class `Golden`).
 
@@ -137,11 +137,11 @@ target byte for byte (`tools/hao/tests/test_compose.py`, class `Golden`).
 3. **Refuse** (exit 5, before anything is erased): a CPU without SSSE3, SSE4.1, SSE4.2 and POPCNT (the hao runtime's
    minimum; probed when hao runs on that Mac, else what its CPU generation guarantees). A machine whose firmware is not
    Apple's, or a model OCLP does not know, gets the choice of the generic image or its own OpenCore.
-4. **Write** (`compose.materialize`) into `pipeline/composed/NAME/` (git-ignored, copied with hao onto the USB
+4. **Write** (`compose.materialize`) into `release/composed/NAME/` (git-ignored, copied with hao onto the USB
    installer): `targets/NAME.json`, `oclp/NAME.json` beside it, `profiles/NAME.json` (its set: blank plus what it
    detects) and `assemblies/NAME-GOLDEN.json`, the base assembly (`blank-GOLDEN`, or the reviewed target's whose
    overlay it shares) with `"target_file"`, `"patch_set"` as paths relative to that folder and `"composed"` saying
-   what it came from. patches.py, the ledger and golden-run read it as they read `pipeline/targets`.
+   what it came from. patches.py, the ledger and golden-run read it as they read `release/targets`.
 
 **Its own OpenCore** (`create-installer --opencore EFI`, `compose.compose_own`): a PC, or a Mac with a hand-made
 OpenCore, is composed as `own-MODEL` (MODEL from its SMBIOS): blank, `efi_build` base `user` (their EFI folder, the
@@ -161,13 +161,13 @@ and stops when it differs from the platform the installer was made for.
 
 ## What a new Mac or GPU adds
 
-- **Another Intel Mac with a supported GPU**: `pipeline/targets/NAME.json`, its OCLP hardware profile
+- **Another Intel Mac with a supported GPU**: `release/targets/NAME.json`, its OCLP hardware profile
   (`src/host-tools/oclp-hardware/profiles/NAME.json`) and a model pack (`packs/NAME.json`, kind `model`: board id, its OpenCore
   config recipe, early kexts). The OS layer comes unchanged; GPU, Wi-Fi and audio packs come from detection. What
   an OS recipe needs to know about the model goes in the target's `platform_data`.
 - **Another GPU**: a platform pack of kind `gpu` with its `detect` and its recipes, each with `"pack"` and a line in
   `order.txt`.
-- **Another macOS build**: rows under `pipeline/inputs/golden/BUILD`, `applies.builds` widened on the recipes that
+- **Another macOS build**: rows under `release/inputs/golden/BUILD`, `applies.builds` widened on the recipes that
   carry over, and the per-build data (caches, seeds, metallib repairs) remade as rows.
 
 ## Source tree
@@ -189,7 +189,7 @@ in `src/`, one folder per program or library, grouped by what it is ([src/README
 
 `src/build NAME | all | --list` is the one build driver. `src/targets.json` declares each target (its folder, sources,
 architecture, outputs, signing, the input rows it pins, and the commands or the one script that builds it);
-`src/outputs.lock` lists every output as `SHA256 SIZE TARGET/FILE`. `pipeline/ci` checks that every target's outputs
+`src/outputs.lock` lists every output as `SHA256 SIZE TARGET/FILE`. `ci/ci` checks that every target's outputs
 have lock lines and the lock names nothing else (`src/build --check-table`). A folder whose program starts from
 Apple's files (the shared-cache rebuild, metallib, seeds, the kernel tools, Tahoe donors) keeps its own tool, named
 for it; only what builds from our source, the SDK and `third_party/` is a table target.

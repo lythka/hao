@@ -1,0 +1,337 @@
+#!/usr/bin/env python3.14
+"""ci: every check a push must pass, in one command, with no store and no network (PROTOCOL S8).
+
+  ci/ci [COMMIT] [--here] [--only NAME ...] [--list] [--log FILE] [--jobs N]
+
+By default COMMIT (HEAD) is checked out detached in a temporary worktree, so the run sees exactly the committed
+tree: no store/, no ignored files, no uncommitted change. --here runs in this working tree instead (for a
+quick look before committing; a push needs the exported run). Proxies are pointed at a closed port, so a check
+that reaches for the network fails instead of passing on this machine only.
+
+First, hao doctor --for ci (tools/hao/src/doctor.py: the pinned Python, Xcode, host macOS, script shebangs) runs in
+the tree; if it fails, nothing else runs and the run exits 1 with one check, doctor, failed (PROTOCOL S14).
+
+Checks (each prints one line, ok or FAIL, and the run exits 1 if any failed):
+  layout      release/patches.py check (recipes, packs, order.txt, profiles, make_reads, proof by digest)
+  sets        every release/profiles/NAME.json generates release/sets/NAME.txt line for line
+  edit-specs  release/host-tools/edit-engine check, signing lint, and Go hao-patch check-specs on every
+              patches/*/{changes,edits}/*.json
+  go-build    CGO_ENABLED=0 go build of app/cmd/... for darwin/arm64 and darwin/amd64
+  go-test     go test -race across every Go package in the root module (without real disk-image tests)
+  matrix      release/patches.py matrix --check (a "release": true profile plans cleanly on its own target
+              and its assemblies' build pairs)
+  hygiene     tools/hao-contract check (contract.json: home folders and private names in tracked files) and
+              the commit message of COMMIT
+  provider-abi src/cache/shared-cache/make provider-abi: the vendored provider ABI (tools/hao/swmd_provider.{h,c}) and
+              guest_region.py's region, file, graph-entry and sidecar layouts equal hao-runtime's as recorded in
+              tools/hao/runtime-abi.json; names every differing field. With HAO_RUNTIME_CHECKOUT set (a hao-runtime
+              checkout; HAO_RUNTIME_REF, default HEAD), the record is also compared with that runtime
+  outputs     release/build/build --check-table (release/build/targets.json is well formed, every target's outputs have a line in
+              release/build/outputs.lock, `SHA256 SIZE NAME/FILE`, and the lock lists nothing else); nothing is built
+  suite:DIR   every unittest suite: release/tests, tools/*/tests, tools/*/*/tests, patches/*/tests,
+              patches/*/build/tests, src/tests, src/*/*/tests, src/*/*/*/tests, cache/*/tests, src/cache/metallib/lib
+A later check registers itself by adding a function to CHECKS (requires, boundary, proof gating).
+--log FILE writes the run as JSON (commit, each check's result and output tail): what the push gate records.
+"""
+import argparse
+import concurrent.futures
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parents[1]
+PY = sys.executable
+CLOSED = 'http://127.0.0.1:9'          # discard port: nothing listens, a network call fails at once
+
+
+def env():
+    e = dict(os.environ)
+    for k in ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY'):
+        e[k] = CLOSED
+    e['no_proxy'] = e['NO_PROXY'] = '127.0.0.1,localhost,::1'   # tests' own local servers still work
+    e['HAO_CI'] = '1'
+    e['PYTHONDONTWRITEBYTECODE'] = '1'
+    e['GOPROXY'] = 'off'
+    e['GOTOOLCHAIN'] = 'local'
+    e['GOFLAGS'] = '-mod=readonly'
+    for k in ('HAO_IMAGE_TESTS', 'HAO_ROOT_TEST', 'HAO_ASSEMBLE_IMAGE'):
+        e.pop(k, None)                                          # never attach disk images or invoke sudo in CI
+    return e
+
+
+def run(tree, *cmd, extra_env=None):
+    """(returncode, combined output) of CMD in TREE."""
+    e = env()
+    if extra_env:
+        e.update(extra_env)
+    p = subprocess.run([str(c) for c in cmd], cwd=tree, env=e, capture_output=True, text=True,
+                       errors='replace', stdin=subprocess.DEVNULL)
+    return p.returncode, p.stdout + p.stderr
+
+
+def check_schema3(tree, ctx):
+    rc1, o1 = run(tree, 'go', 'run', './app/cmd/hao-patch', 'v3', 'check', '--dir', 'patches',
+                  extra_env={'CGO_ENABLED': '0'})
+    rc2, o2 = run(tree, 'go', 'run', './app/cmd/hao-patch', 'v3', 'plan', '--dir', 'patches',
+                  '--os', '26B131', '--donor', '25G342', '--gpu', 'intel-ivb', '--firmware', 'none', '--release',
+                  extra_env={'CGO_ENABLED': '0'})
+    return rc1 == 0 and rc2 == 0, o1 + o2
+
+
+def check_matrix(tree, ctx):
+    rc, out = run(tree, PY, '-I', 'release/patches.py', 'matrix', '--check')
+    return rc == 0, out
+
+
+def check_sets(tree, ctx):
+    bad, n = [], 0
+    for prof in sorted((tree / 'release/profiles').glob('*.json')):
+        n += 1
+        rc, out = run(tree, PY, '-I', 'release/patches.py', 'set', prof.relative_to(tree))
+        want = tree / 'release/sets' / (prof.stem + '.txt')
+        names = lambda t: [l.split('#')[0].strip() for l in t.splitlines() if l.split('#')[0].strip()]
+        if rc != 0:
+            bad.append('%s: patches.py set failed: %s' % (prof.stem, out.strip()[-300:]))
+        elif not want.exists():
+            bad.append('%s: no release/sets/%s.txt' % (prof.stem, prof.stem))
+        elif names(out) != names(want.read_text()):
+            bad.append('%s: generated set differs from release/sets/%s.txt' % (prof.stem, prof.stem))
+    return not bad, '%d profiles\n' % n + '\n'.join(bad)
+
+
+def check_edit_specs(tree, ctx):
+    specs = sorted(
+        str(p.relative_to(tree))
+        for pat in ('patches/*/changes/*.json', 'patches/*/edits/*.json')
+        for p in tree.glob(pat)
+    )
+    recipes = sorted({str(Path(s).parents[1]) for s in specs})
+    out = '%d specs in %d recipes\n' % (len(specs), len(recipes))
+    ok = True
+    if specs:
+        rc, o = run(tree, 'go', 'run', './app/cmd/hao-patch',
+                    'check-specs', '--top', str(tree), extra_env={'CGO_ENABLED': '0'})
+        ok &= rc == 0; out += o
+    return ok, out
+
+
+def check_hygiene(tree, ctx):
+    rc, out = run(tree, PY, '-I', 'ci/contract/hao_contract.py', 'check', '.')
+    ok = rc == 0
+    if ctx.get('message') is not None:
+        with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as f:
+            f.write(ctx['message'])
+        try:
+            rc, o = run(tree, PY, '-I', 'ci/contract/hao_contract.py', 'message', f.name)
+        finally:
+            os.unlink(f.name)
+        ok &= rc == 0
+        out += o.replace(f.name, 'commit message')
+    return ok, out
+
+
+def check_outputs(tree, ctx):
+    rc, out = run(tree, PY, '-I', 'release/build/build', '--check-table')
+    return rc == 0, out
+
+
+def suites(tree):
+    pats = ['release/tests', 'release/*/tests', 'release/host-tools/*/tests', 'release/host-tools/*/*/tests',
+            'cache/*/tests',
+            'cryptex/*/tests', 'cryptex/*/*/*/tests', 'metal/*/tests', 'metal/*/*/tests',
+            'intel/*/*/tests', 'gen/*/tests', 'gen/*/*/tests', 'gen/shaders/metallib/lib',
+            'installer/*/*/tests', 'netboot/*/tests', 'ci/tests', 'ci/*/tests']
+    found = []
+    for p in pats:
+        found += sorted(d for d in tree.glob(p) if d.is_dir() and any(d.glob('test*.py')))
+    return [str(d.relative_to(tree)) for d in found]
+
+
+def run_suite(tree, d):
+    rc, out = run(tree, PY, '-I', '-B', '-m', 'unittest', 'discover', '-s', d)
+    ran = re.findall(r'^Ran (\d+) tests?', out, re.M)
+    skipped = re.findall(r'skipped=(\d+)', out)
+    note = '%s tests' % (ran[-1] if ran else '?') + (', %s skipped' % skipped[-1] if skipped else '')
+    if rc == 0 and not ran:
+        return False, 'no test summary\n' + out
+    return rc == 0, note + '\n' + out
+
+
+def check_doctor(tree):
+    """hao-app doctor --for ci in TREE: (ok, its checks one per line). Its warnings are shown; only a failure stops."""
+    with tempfile.TemporaryDirectory(prefix='hao-ci-doctor-') as d:
+        exe = Path(d) / 'hao-app'
+        brc, bout = run(tree, 'go', 'build', '-o', str(exe), './app/cmd/hao-app', extra_env={'CGO_ENABLED': '0'})
+        if brc != 0:
+            return False, 'hao doctor --for ci: build failed\n' + bout
+        rc, out = run(tree, str(exe), 'doctor', '--for', 'ci', '--log', 'json', '--top', str(tree))
+    lines = []
+    for line in out.splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            lines.append(line)
+            continue
+        if isinstance(e, dict) and e.get('ev') == 'doctor.check':
+            lines.append('%-4s %-9s %s%s' % (dict(ok='ok', warn='warn').get(e['state'], 'FAIL'), e['name'],
+                                            e['detail'], '  (%s)' % e['fix'] if e.get('fix') and e['state'] != 'ok' else ''))
+        elif isinstance(e, dict) and e.get('ev') == 'run.end':
+            if not e.get('ok'):
+                lines.append('stopped: %s' % e.get('what'))
+        elif not isinstance(e, dict) or e.get('ev') != 'run.start':
+            lines.append(line)
+    head = 'hao doctor --for ci: %s' % ('ready' if rc == 0 else 'exit %d' % rc)
+    return rc == 0, '\n'.join([head] + lines) + '\n'
+
+
+def check_provider_abi(tree, ctx):
+    tool = 'cryptex/rebuild/make'
+    rc, out = run(tree, PY, '-I', '-B', tool, 'provider-abi')
+    ok = rc == 0
+    checkout = os.environ.get('HAO_RUNTIME_CHECKOUT')
+    if checkout:
+        rc, o = run(tree, PY, '-I', '-B', tool, 'provider-abi', '--runtime', checkout, '--ref',
+                    os.environ.get('HAO_RUNTIME_REF', 'HEAD'))
+        ok &= rc == 0
+        out += o
+    return ok, out
+
+
+def check_go_build(tree, ctx):
+    cmds_dir = tree / 'app/cmd'
+    cmds = sorted(p.name for p in cmds_dir.iterdir() if p.is_dir()) if cmds_dir.is_dir() else []
+    if not cmds:
+        return False, 'no Go commands under app/cmd\n'
+    out = ''
+    ok = True
+    with tempfile.TemporaryDirectory(prefix='hao-ci-gobuild-') as d:
+        for arch in ('arm64', 'amd64'):
+            dest = Path(d) / arch
+            dest.mkdir()
+            rc, o = run(tree, 'go', 'build', '-trimpath', '-buildvcs=false',
+                        '-o', str(dest) + os.sep, './app/cmd/...',
+                        extra_env={'CGO_ENABLED': '0', 'GOOS': 'darwin', 'GOARCH': arch})
+            ok &= rc == 0
+            if o:
+                out += f'[{arch}] {o}'
+    head = '%d commands (darwin/arm64, darwin/amd64)\n' % len(cmds)
+    return ok, head + out
+
+
+def check_go_test(tree, ctx):
+    rc, out = run(tree, 'go', 'test', '-race', '-count=1', './...')
+    tested = len(re.findall(r'^ok\s+', out, re.M))
+    if rc == 0 and tested == 0:
+        return False, 'no Go packages tested\n' + out
+    return rc == 0, ('%d packages tested\n' % tested) + out
+
+
+CHECKS = [('schema3', check_schema3), ('sets', check_sets),
+          ('matrix', check_matrix), ('hygiene', check_hygiene), ('outputs', check_outputs),
+          ('provider-abi', check_provider_abi), ('go-build', check_go_build), ('go-test', check_go_test)]
+
+
+def export(commit, where):
+    """COMMIT checked out, detached, in a temporary worktree at WHERE/tree (git works there; nothing ignored is in it)."""
+    tree = Path(where) / 'tree'
+    subprocess.run(['git', 'worktree', 'add', '-q', '--detach', str(tree), commit], cwd=HERE, check=True)
+    return tree
+
+
+def unexport(where):
+    subprocess.run(['git', 'worktree', 'remove', '--force', str(Path(where) / 'tree')], cwd=HERE, capture_output=True)
+    shutil.rmtree(where, ignore_errors=True)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('commit', nargs='?', default='HEAD')
+    ap.add_argument('--here', action='store_true', help='run in this working tree, not an export of COMMIT')
+    ap.add_argument('--only', action='append', default=[], help='a check name or a prefix (suite:tools/hao)')
+    ap.add_argument('--list', action='store_true')
+    ap.add_argument('--log')
+    ap.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 2))
+    a = ap.parse_args(argv)
+    sha = subprocess.run(['git', 'rev-parse', '--verify', a.commit + '^{commit}'], cwd=HERE, capture_output=True,
+                         text=True, check=True).stdout.strip()
+    work = None
+    if a.here:
+        tree = HERE
+        dirty = subprocess.run(['git', 'status', '--porcelain'], cwd=HERE, capture_output=True, text=True).stdout
+        message = None
+    else:
+        work = tempfile.mkdtemp(prefix='hao-ci-')
+        tree = export(sha, work)
+        dirty = ''
+        message = subprocess.run(['git', 'log', '-1', '--format=%B', sha], cwd=HERE, capture_output=True,
+                                 text=True, check=True).stdout
+    todo = [(n, (lambda f: lambda: f(tree, {'message': message}))(f)) for n, f in CHECKS]
+    todo += [('suite:' + d, (lambda d: lambda: run_suite(tree, d))(d)) for d in suites(tree)]
+    if a.only:
+        # a selector that matches no check is a mistake (a typo would otherwise run nothing and pass)
+        unmatched = [o for o in a.only if not any(n == o or n.startswith(o) for n, _ in todo)]
+        if unmatched:
+            if work:
+                unexport(work)
+            print('ci: --only %s matches no check (ci/ci --list shows them)' % ', '.join(unmatched),
+                  file=sys.stderr)
+            return 2
+        todo = [t for t in todo if any(t[0] == o or t[0].startswith(o) for o in a.only)]
+    if a.list:
+        print('\n'.join(n for n, _ in todo))
+        if work:
+            unexport(work)          # --list exports COMMIT too: leave no worktree behind
+        return 0
+    print('ci: %s %s (%d checks%s)' % ('working tree at' if a.here else 'commit', sha[:12], len(todo),
+                                       ', uncommitted changes' if dirty else ''), flush=True)
+    results = {}
+    t0 = time.time()
+    try:
+        start = time.time()
+        ok, out = check_doctor(tree)
+        results['doctor'] = dict(ok=ok, seconds=round(time.time() - start, 1), tail=out[-20000:])
+        print('%-4s %-48s %s (%.0f s)' % ('ok' if ok else 'FAIL', 'doctor', out.splitlines()[0][:60],
+                                          time.time() - start), flush=True)
+        if not ok:
+            print('ci: this Mac is not ready (hao doctor --for ci failed); no other check ran', flush=True)
+            todo = []
+        with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+            futs = {}
+            for name, fn in todo:
+                futs[pool.submit(lambda fn=fn: (time.time(), fn()))] = name
+            for fut in concurrent.futures.as_completed(futs):
+                name = futs[fut]
+                try:
+                    start, (ok, out) = fut.result()
+                except Exception as x:            # a check that crashes is a failed check
+                    start, ok, out = time.time(), False, '%s: %s' % (type(x).__name__, x)
+                secs = time.time() - start
+                first = out.strip().splitlines()[0] if out.strip() else ''
+                results[name] = dict(ok=ok, seconds=round(secs, 1), tail=out[-20000:])
+                print('%-4s %-48s %s (%.0f s)' % ('ok' if ok else 'FAIL', name, first[:60], secs), flush=True)
+    finally:
+        if work:
+            unexport(work)
+    failed = sorted(n for n, r in results.items() if not r['ok'])
+    for n in failed:
+        print('\n==== %s\n%s' % (n, results[n]['tail'].rstrip()[-2500:]))
+    print('\nci: %s %s: %d checks, %d failed%s (%.0f s)' % (sha[:12], 'PASS' if not failed else 'FAIL', len(results),
+                                                          len(failed), ': ' + ', '.join(failed) if failed else '',
+                                                          time.time() - t0))
+    if a.log:
+        Path(a.log).write_text(json.dumps(dict(
+            commit=sha, exported=not a.here, uncommitted=bool(dirty), passed=not failed, failed=failed,
+            finished=datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
+            checks=dict(sorted(results.items()))), indent=1) + '\n')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

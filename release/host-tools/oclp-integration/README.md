@@ -5,7 +5,7 @@ Reconstructs the OpenCore Legacy Patcher source tree that the image builder runs
 the pinned upstream submodule `third_party/OpenCore-Legacy-Patcher`) extends upstream OCLP with offline target-volume patching from an
 Apple silicon host, recorded hardware profiles and Intel KDK thinning. Builds name
 the resulting commit as their OCLP revision (`oclp` in the
-[assembly recipe](../../../pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json)).
+[assembly recipe](../../../release/assemblies/mbp92-26B131-beta-v0.0.1.json)).
 
 ## Usage
 

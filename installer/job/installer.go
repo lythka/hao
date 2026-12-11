@@ -25,7 +25,7 @@ import (
 
 // Hao is the hao this program belongs to: an unpacked release.
 type Hao struct {
-	Top    string         // the folder with tools/, pipeline/ and store/
+	Top    string         // the folder with tools/, release/ and store/
 	Signed *trust.Release // its release, checked; the installer carries it
 	Python string         // the Python that runs hao's tools
 	Fetch  fetch.Options  // where downloads are kept and where they come from
@@ -42,7 +42,7 @@ type Order struct {
 	view     []byte // Release's bytes, for the parts that read them
 	set      *fetch.Set
 	assembly string // the files that say how the image is put together
-	mac      string // its Mac's, from pipeline/targets
+	mac      string // its Mac's, from release/targets
 	recipes  string
 	skip     []string
 	record   write.Record
@@ -85,9 +85,9 @@ func (h Hao) Order(ctx context.Context, c engine.Choice) (*Order, error) {
 func (h Hao) own() error {
 	store := filepath.Join(h.Top, "store")
 	to, err := os.Readlink(store)
-	if err == nil && to != "../store" { // pipeline/bootstrap.sh keeps a release's store beside its folder
+	if err == nil && to != "../store" { // release/bootstrap.sh keeps a release's store beside its folder
 		return &work.Stop{What: "this hao shares its files with others", Why: store + " leads to " + to, Left: untouched,
-			Do: []string{"Make the installer with a release's hao: pipeline/release-test makes a local one."}}
+			Do: []string{"Make the installer with a release's hao: release/release-test makes a local one."}}
 	}
 	return nil
 }

@@ -72,7 +72,7 @@ func fixtureRecipes(n int) map[string]Ref {
 	return m
 }
 
-// A release as pipeline/release-cut writes it (trimmed: three recipes, two of each list) loads, and its plan counts
+// A release as release/release-cut writes it (trimmed: three recipes, two of each list) loads, and its plan counts
 // one fix per recipe, as builder.recipes_by_pack does.
 func TestARealReleaseLoads(t *testing.T) {
 	r, err := LoadRelease(filepath.Join("testdata", "release.json"))

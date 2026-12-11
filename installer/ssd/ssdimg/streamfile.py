@@ -24,7 +24,7 @@ Integrity chain: IMAGE (not signed) -> sha256 of index.bin -> per-frame BLAKE2b-
 before writing, and again on the disk by the verify pass) + offset/length/size of every frame header (checked by
 ssdinstall against the index before it is forwarded). Served by src/installer/netboot, the sha256 of IMAGE itself is part of
 the handshake code the build Mac's user confirms, and ssdinstall refuses any other IMAGE.
-The IMAGE keys are settable because pipeline/run images carry no probed facts.
+The IMAGE keys are settable because release/run images carry no probed facts.
 """
 import hashlib
 import os

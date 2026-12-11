@@ -298,7 +298,7 @@ def template(args):
             raise SystemExit('template: %s exists; not overwritten' % final)
         os.rename(work, final)
     print(json.dumps(stats, sort_keys=True))
-    print('pipeline/inputs/golden/%s/user_template_golden_gate:' % build)
+    print('release/inputs/golden/%s/user_template_golden_gate:' % build)
     print('  # User Template of %s made by %s r%d from %s' % (build, UNIT, REVISION, harvest.name))
     print('  -  %s' % final)
     return 0

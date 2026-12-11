@@ -22,7 +22,7 @@ func (f *fixture) stepped(name string, whole bool, files []any, specs map[string
 func (f *fixture) installPlan(c Config, o InstallOptions, set ...string) (map[string]map[string]any, map[string]any, error) {
 	f.t.Helper()
 	m := f.make(c, set...)
-	plan, err := f.tree.Plan(f.t.Context(), f.path("set.txt"), f.path("pipeline/targets/m.json"), "25G342", PlanOptions{})
+	plan, err := f.tree.Plan(f.t.Context(), f.path("set.txt"), f.path("release/targets/m.json"), "25G342", PlanOptions{})
 	if err != nil {
 		f.t.Fatal(err)
 	}

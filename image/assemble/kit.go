@@ -15,7 +15,7 @@ import (
 	"github.com/lythka/hao/core/vol"
 )
 
-// The relocatable kit (pipeline/kit.py): KIT/kit.json holds the assembler's configuration with two placeholders instead
+// The relocatable kit (release/kit.py): KIT/kit.json holds the assembler's configuration with two placeholders instead
 // of absolute paths, and names no target. Render adds either the raw image LOCAL/target.img or the whole disk to erase.
 const (
 	Schema   = 1

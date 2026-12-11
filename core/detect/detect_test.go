@@ -306,7 +306,7 @@ func TestChoose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Assembly != filepath.Join(top, "pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json") || got.Target != filepath.Join(top, "pipeline/targets/mbp92.json") ||
+	if got.Assembly != filepath.Join(top, "release/assemblies/mbp92-26B131-beta-v0.0.1.json") || got.Target != filepath.Join(top, "release/targets/mbp92.json") ||
 		!isFile(got.Set) || got.View != "beta-v0.0.1" || len(got.Wrote) != 0 || got.Composed != nil {
 		t.Errorf("the proven Mac: %s %s %s %s", got.Assembly, got.Target, got.Set, got.View)
 	}
@@ -426,8 +426,8 @@ func TestRefusals(t *testing.T) {
 func broken(t *testing.T, file, content string) *Tree {
 	t.Helper()
 	real, top := realTree(t), realpath(t.TempDir())
-	for _, pattern := range []string{"patches/packs/*.json", "pipeline/order.txt", "pipeline/targets/*.json", "pipeline/profiles/*.json",
-		"pipeline/assemblies/*.json", "release/host-tools/oclp-hardware/models.json", "release/host-tools/oclp-hardware/profiles/*.json",
+	for _, pattern := range []string{"patches/packs/*.json", "release/order.txt", "release/targets/*.json", "release/profiles/*.json",
+		"release/assemblies/*.json", "release/host-tools/oclp-hardware/models.json", "release/host-tools/oclp-hardware/profiles/*.json",
 		"release/data/detect-rules.json", "patches/*/*.patch.json"} {
 		found, _ := filepath.Glob(filepath.Join(real.Top, pattern))
 		for _, f := range found {

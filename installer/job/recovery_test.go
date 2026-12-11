@@ -103,7 +103,7 @@ func TestRealRecoveryFiles(t *testing.T) {
 			}
 			rec := &recoveryRecorder{}
 			j := job{Order: &Order{Hao: Hao{Top: c.Top, Host: engine.System{}, Fetch: fetch.Options{Cache: c.Cache}}, set: set,
-				mac: filepath.Join(c.Top, "pipeline", "targets", profile+".json"), record: write.Record{DonorBuild: "25G342", HaoCommit: meta.Commit}},
+				mac: filepath.Join(c.Top, "release", "targets", profile+".json"), record: write.Record{DonorBuild: "25G342", HaoCommit: meta.Commit}},
 				tree: rows, root: rec, dir: filepath.Join(c.Out, profile), kdk: c.KDK}
 			if err := os.Mkdir(j.dir, 0700); err != nil {
 				t.Fatal(err)

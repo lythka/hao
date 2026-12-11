@@ -90,7 +90,7 @@ func (t *Tree) kinds(names []string) (noHook, split, layered []string, err error
 }
 
 // InstallPlan says, for each recipe of STEPS in run order, whether its files install from the overlays in OUT (what Make
-// wrote there; RES is its result) or it stays on its own step, as pipeline/overlays.py schedule() does, with each recipe's
+// wrote there; RES is its result) or it stays on its own step, as release/overlays.py schedule() does, with each recipe's
 // declared preconditions. The plan is the build's overlay-plan.json: {"format", "steps", "deferred", "counts"}. It refuses a
 // set where a recipe without a step cannot install from the overlays, and one where a deferred path would be made before
 // what it waits for.

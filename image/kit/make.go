@@ -299,7 +299,7 @@ func (m *maker) prepare() error {
 			return err
 		}
 	}
-	locks := filepath.Join(m.Top, "pipeline", "inputs")
+	locks := filepath.Join(m.Top, "release", "inputs")
 	slices.Sort(m.a.Skip)
 	m.a.Skip = slices.Compact(m.a.Skip)
 	p, err := tree.Plan(m.ctx, m.setPath, m.targetPath, a.Golden+"/"+a.Donor, recipe.PlanOptions{Locks: []string{filepath.Join(locks, "golden", a.Golden), filepath.Join(locks, a.Donor), filepath.Join(locks, "common")}, Skip: m.a.Skip, Count: m.count})

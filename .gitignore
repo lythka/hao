@@ -3,7 +3,7 @@ store/
 store
 
 # Targets hao composes for a user's Mac (tools/hao/src/compose.py materialize): made per Mac, never committed.
-/pipeline/composed/
+/release/composed/
 
 # Build outputs. A patch's build/ folder is source; its own build/ output is not.
 build/

@@ -33,12 +33,12 @@ def digest(path):
 
 def ipsw_tool(given, top, scratch):
     """The ipsw program to run: --ipsw-tool (the release archive or the program), else the ipsw_tool input row, whose
-    sha256 pipeline/lock.py checks; it must be version IPSW_VERSION. A row that is missing or fails its check stops the
+    sha256 release/lock.py checks; it must be version IPSW_VERSION. A row that is missing or fails its check stops the
     build: `ipsw` on PATH is used only when it is passed as --ipsw-tool (this runs as root during create-installer)."""
     path = given
     if path is None:
-        lock = subprocess.run([sys.executable, '-I', str(top / 'pipeline/lock.py'), 'path',
-                               str(top / 'pipeline/inputs/common'), 'ipsw_tool'], capture_output=True, text=True)
+        lock = subprocess.run([sys.executable, '-I', str(top / 'release/lock.py'), 'path',
+                               str(top / 'release/inputs/common'), 'ipsw_tool'], capture_output=True, text=True)
         if lock.returncode != 0 or not lock.stdout.strip():
             raise SystemExit('golden-gate-userspace: %s; %s' % (lock.stderr.strip() or 'input row ipsw_tool failed',
                                                                IPSW_HELP))
@@ -80,7 +80,7 @@ def main():
     payload.mkdir(mode=0o755)
     sources.mkdir(mode=0o755)
     top = Path(__file__).resolve().parents[3]
-    sys.path.insert(0, str(top / 'pipeline'))
+    sys.path.insert(0, str(top / 'release'))
     import source_commit
     ipsw, ipsw_version = ipsw_tool(args.ipsw_tool, top, sources / 'ipsw-tool')
     record = dict(unit=UNIT, revision=REVISION,

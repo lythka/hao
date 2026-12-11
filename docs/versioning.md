@@ -51,13 +51,13 @@ curl -fsSL https://github.com/lythka/hao-patcher/releases/download/vX.Y.Z/hao | 
 ## Cut once, test, publish
 
 1. **Choose the version first.** A version is used once. One that fails is never cut again: the fix is the next
-   version. `pipeline/release-cut` refuses a version whose record says it was withdrawn or was cut from another commit,
+   version. `release/release-cut` refuses a version whose record says it was withdrawn or was cut from another commit,
    or whose tag names another commit.
-2. **Cut it once.** `pipeline/candidate-cut COMMIT --version vX.Y.Z` (or `pipeline/release-cut --write ... --version
+2. **Cut it once.** `release/candidate-cut COMMIT --version vX.Y.Z` (or `release/release-cut --write ... --version
    vX.Y.Z --stage DIR`) writes the release page's files. There is no candidate cut and no second, final cut: the
    `release.json` that is tested is the one published, byte for byte. A cut from the same commit gives the same bytes.
    Recipes not yet validated are listed in `release.json` (`"unvalidated"`); the cut does not refuse them.
-3. **Test it the user's way before it is public.** `pipeline/release-test local DIR --image stick.img` serves the staged
+3. **Test it the user's way before it is public.** `release/release-test local DIR --image stick.img` serves the staged
    folder on 127.0.0.1 and runs the README's line against it, ending in `create-installer --image`. The bootstrap takes
    the staged address from `HAO_RELEASE_BASE`, which it accepts only for a loopback address and which nothing else
    reads.
@@ -66,7 +66,7 @@ curl -fsSL https://github.com/lythka/hao-patcher/releases/download/vX.Y.Z/hao | 
 5. **Publish it** as an immutable prerelease titled "testing, not yet recommended": first as a draft, which the
    publish checks read, then published from that draft. GitHub's `latest` skips a prerelease, so the README's line
    keeps giving the last announced release.
-6. **Check what was published.** `pipeline/release-test published vX.Y.Z DIR`: the published `SHA256SUMS` is the staged
+6. **Check what was published.** `release/release-test published vX.Y.Z DIR`: the published `SHA256SUMS` is the staged
    one, byte for byte. It lists every other file.
 7. **Walk it through on hardware.** The owner installs it on the target Mac from the published page. The record is
    `docs/releases/vX.Y.Z.md` ([format](releases/README.md)): that walkthrough, not a recipe flag, is the release's proof.
@@ -104,7 +104,7 @@ title and notes stay editable.
 
 Newer runtime definitions (`hao update`, `hao upgrade`) are published between releases, signed with the same key in
 their own namespace, `hao-definitions`, so a release signature never passes for definitions or the other way round.
-`pipeline/definitions-index OUT FILE.haodefs... [--index CURRENT]` writes the index (`definitions.json`) and the files
+`release/definitions-index OUT FILE.haodefs... [--index CURRENT]` writes the index (`definitions.json`) and the files
 under their header names, refuses a changed file under a published version, and prints the signing command. Publish
 `definitions.json`, its `.sig` and each new file with its `.sig` where `tools/hao/data/host.json`
 `"definitions_index"` points.

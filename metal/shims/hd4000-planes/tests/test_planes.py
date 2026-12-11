@@ -44,7 +44,7 @@ class Build(unittest.TestCase):
         self.assertEqual(make.sha256(again), make.sha256(self.lib))
 
     def test_matches_the_row(self):
-        row = (TOP / 'pipeline/inputs/25G342/hd4000_planes').read_text().split('\n')
+        row = (TOP / 'release/inputs/25G342/hd4000_planes').read_text().split('\n')
         path = [l for l in row if l and not l.startswith('#')][0].split()[1]
         art = TOP / path / 'libhd4000-planes.dylib'
         if not art.exists():

@@ -14,7 +14,7 @@ No recipe installs the artifact: golden-gate-root-launchservices was retired (it
 image, which an image built on the user's Mac does not have).
 
 ## Making the artifact (builder VM and QEMU; not run yet)
-1. Build the image as usual (`pipeline/golden-run`).
+1. Build the image as usual (`release/golden-run`).
 2. Boot it once: `src/vm/qemu-vm start --image IMAGE --esp ESP`; wait for lsd's "set seeding complete" (and
    "_LSSessionSave: saved database") in the guest log; stop before Setup makes an account. The schema N is lsd's
    "lsd starting with schema version N" (`bootcost` prints it).

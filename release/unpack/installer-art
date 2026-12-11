@@ -1,0 +1,66 @@
+#!/usr/bin/env python3.14
+"""installer-art BASESYSTEM.dmg OUT.tar: the look of Apple's installer for the macOS a BaseSystem belongs to, as a
+tar for row golden_gate_installer_art (rec-reinstall installs its members over the Recovery's installer bundle):
+
+  Resources/InstallAssistant.icns, Resources/Assets.car   the installer's icon (CFBundleIconFile, CFBundleIconName)
+  Resources/LANG.lproj/License.rtf                        its software licence, every language it has
+
+The BaseSystem (row golden_gate_basesystem) is attached read-only; its installer bundle is the BundlePath of its
+Recovery's installer button (Utilities.plist, IsInstallAssistant). The tar is deterministic: members sorted, root:wheel,
+0644, mtime 0, folders not stored, so the same BaseSystem gives the same sha256. Runs on any Mac (hdiutil).
+python3.14 -I release/unpack/installer-art BASESYSTEM.dmg OUT.tar"""
+import io
+import os
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+UTILITIES = 'System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist'
+
+
+def members(root):
+    """[(name in the tar, path)] of the installer bundle's icon and licences under the mounted BaseSystem ROOT."""
+    u = plistlib.loads(Path(root, UTILITIES).read_bytes())
+    found = [b for b in u.get('Buttons', []) if isinstance(b, dict) and b.get('IsInstallAssistant')]
+    if len(found) != 1:
+        raise SystemExit('installer-art: %d installer buttons in %s, expected 1' % (len(found), UTILITIES))
+    res = Path(root, found[0]['BundlePath'].lstrip('/'), 'Contents/Resources')
+    out = [('Resources/' + n, res / n) for n in ('InstallAssistant.icns', 'Assets.car')]
+    out += [('Resources/%s/License.rtf' % d.name, d / 'License.rtf')
+            for d in sorted(res.iterdir()) if d.suffix == '.lproj' and (d / 'License.rtf').is_file()]
+    missing = [str(p) for _, p in out if not p.is_file() or p.is_symlink()]
+    if missing:
+        raise SystemExit('installer-art: not in the installer bundle: %s' % ', '.join(missing))
+    return out
+
+
+def write(pairs, out):
+    with open(out, 'wb') as f, tarfile.open(fileobj=f, mode='w', format=tarfile.PAX_FORMAT) as t:
+        for name, path in sorted(pairs):
+            data = path.read_bytes()
+            info = tarfile.TarInfo(name)
+            info.size, info.mode, info.mtime, info.uid, info.gid = len(data), 0o644, 0, 0, 0
+            info.uname, info.gname = 'root', 'wheel'
+            t.addfile(info, io.BytesIO(data))
+
+
+def main(argv):
+    if len(argv) != 2:
+        sys.exit(__doc__)
+    dmg, out = argv
+    with tempfile.TemporaryDirectory(prefix='installer-art.') as mnt:
+        subprocess.run(['hdiutil', 'attach', '-quiet', '-readonly', '-nobrowse', '-noverify', '-noautoopen',
+                        '-mountpoint', mnt, dmg], check=True)
+        try:
+            pairs = members(mnt)
+            write(pairs, out)
+        finally:
+            subprocess.run(['hdiutil', 'detach', '-quiet', mnt], check=False)
+    print('installer-art: %d files -> %s' % (len(pairs), out))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

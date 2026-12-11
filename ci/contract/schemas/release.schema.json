@@ -78,9 +78,9 @@
     "producer": {"type": "string", "minLength": 1},
     "inputs": {"type": "array", "items": {"type": "string"}}}}},
   "harvested": {"type": "array", "items": {"type": "string"}, "description": "harvested rows this release does not ship"},
-  "target": {"type": "string", "description": "the assembly's target (pipeline/targets/<target>.json), e.g. mbp92"},
+  "target": {"type": "string", "description": "the assembly's target (release/targets/<target>.json), e.g. mbp92"},
   "profiles": {"type": "object", "minProperties": 1,
-   "description": "the image profiles cut into this release (pipeline/profiles/<name>.json), e.g. alpha-v0.1.0 and generic; the top-level assembly, target, patch_set and recipes are the first one's",
+   "description": "the image profiles cut into this release (release/profiles/<name>.json), e.g. alpha-v0.1.0 and generic; the top-level assembly, target, patch_set and recipes are the first one's",
    "additionalProperties": {
     "type": "object", "required": ["assembly", "target", "patch_set", "rows"],
     "properties": {
@@ -90,13 +90,13 @@
      "rows": {"type": "array", "items": {"type": "string"}, "description": "the downloads, assets and made_on_mac rows this profile uses"},
      "harvested": {"type": "array", "items": {"type": "string"}, "description": "harvested rows this profile does not ship"}}}},
   "installer": {"type": "object", "required": ["patch_set", "build", "recipes", "inputs"],
-   "description": "the USB installer's Recovery, part of this release: hao create-installer applies the patch set (pipeline/sets/<patch_set>.txt) to the user's own Tahoe BaseSystem of build",
+   "description": "the USB installer's Recovery, part of this release: hao create-installer applies the patch set (release/sets/<patch_set>.txt) to the user's own Tahoe BaseSystem of build",
    "properties": {
     "patch_set": {"type": "string"}, "build": {"type": "string"}, "target": {"type": "string"},
     "producer": {"type": "string"}, "base": {"type": "string"},
     "recipes": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "inputs": {"type": "array", "items": {"type": "string"}, "description": "rows the Recovery is built from, each placed by the release"},
-    "esp": {"type": "object", "required": ["lock", "name", "sha256"], "description": "the target's OpenCore ESP the installer's EFI partition starts from: lock.py path LOCK NAME (pipeline/targets/<target>.json \"esp\")",
+    "esp": {"type": "object", "required": ["lock", "name", "sha256"], "description": "the target's OpenCore ESP the installer's EFI partition starts from: lock.py path LOCK NAME (release/targets/<target>.json \"esp\")",
      "properties": {"lock": {"type": "string"}, "name": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
     "unvalidated": {"type": "array", "items": {"type": "string"}}}},
   "expected": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}

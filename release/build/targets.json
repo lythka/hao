@@ -816,7 +816,7 @@
    "group": "release",
    "dir": "release/host-tools/ripatch",
    "arch": "arm64 and x86_64",
-   "note": "the RIDIFF10 image patcher the user's Mac runs to make donor rows (donor-inputs --ripatch); pipeline/unpack compiles it for this Mac when no prebuilt is given",
+   "note": "the RIDIFF10 image patcher the user's Mac runs to make donor rows (donor-inputs --ripatch); release/unpack compiles it for this Mac when no prebuilt is given",
    "sources": [
     "ripatch.c"
    ],
@@ -1302,7 +1302,7 @@
     "tahoe_boot_donors"
    ],
    "needs": {
-    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+    "selection": "release/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
    },
    "function": "release/host-tools/tahoe-donors/make:build_boot"
   },
@@ -1322,7 +1322,7 @@
     "tahoe_recovery_donors"
    ],
    "needs": {
-    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+    "selection": "release/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
    },
    "function": "release/host-tools/tahoe-donors/make:build_recovery"
   },
@@ -1342,7 +1342,7 @@
     "tahoe_driverkit_donors"
    ],
    "needs": {
-    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+    "selection": "release/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
    },
    "function": "release/host-tools/tahoe-donors/make:build_driverkit"
   },
@@ -1362,8 +1362,8 @@
     "tahoe_extensions_donors"
    ],
    "needs": {
-    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)",
-    "unpack": "the full 25G342 installer unpack (pipeline/unpack/unpack-installer; its tree/)"
+    "selection": "release/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)",
+    "unpack": "the full 25G342 installer unpack (release/unpack/unpack-installer; its tree/)"
    },
    "function": "release/host-tools/tahoe-donors/make:build_extensions"
   },
@@ -1386,8 +1386,8 @@
     "tahoe_native_donors"
    ],
    "needs": {
-    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)",
-    "unpack": "the full 25G342 installer unpack (pipeline/unpack/unpack-installer; its tree/)"
+    "selection": "release/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)",
+    "unpack": "the full 25G342 installer unpack (release/unpack/unpack-installer; its tree/)"
    },
    "function": "release/host-tools/tahoe-donors/make:build_native"
   },
@@ -1395,12 +1395,12 @@
    "group": "release",
    "dir": "release/host-tools/cache-dylib",
    "arch": "x86_64h (Apple binary, cut)",
-   "note": "Tahoe 25G342's /usr/lib/libKernelCollectionBuilder.dylib cut out of the row tahoe_os_cache_x86_64h by pipeline/unpack/kc-builder",
+   "note": "Tahoe 25G342's /usr/lib/libKernelCollectionBuilder.dylib cut out of the row tahoe_os_cache_x86_64h by release/unpack/kc-builder",
    "sources": [
     "cache_dylib.py",
     "check.py",
     "dsc.py",
-    "/pipeline/unpack/kc-builder",
+    "/release/unpack/kc-builder",
     "/release/host-tools/tahoe-donors/adhoc_signature.py"
    ],
    "outputs": [
@@ -1410,7 +1410,7 @@
    "rows": [
     "tahoe_kc_builder"
    ],
-   "function": "pipeline/unpack/kc-builder:target"
+   "function": "release/unpack/kc-builder:target"
   },
   "metal27-installed": {
    "group": "metal",
@@ -1549,8 +1549,8 @@
     "metallib_repairs_golden_gate"
    ],
    "needs": {
-    "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); pipeline/make-on-mac passes its checked copy",
-    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+    "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); release/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); release/make-on-mac passes its checked copy"
    },
    "function": "gen/shaders/metallib/metallib:repairs_target"
   },
@@ -1580,8 +1580,8 @@
     "hello_metallib_golden_gate"
    ],
    "needs": {
-    "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); pipeline/make-on-mac passes its checked copy",
-    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+    "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); release/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); release/make-on-mac passes its checked copy"
    },
    "function": "gen/shaders/metallib/metallib:hello_target"
   },
@@ -1666,8 +1666,8 @@
     "metal_quad_runtime_golden_gate"
    ],
    "needs": {
-    "oclp-hardware": "the oclp_hardware row folder (default: the row's); pipeline/make-on-mac passes its checked copy",
-    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+    "oclp-hardware": "the oclp_hardware row folder (default: the row's); release/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); release/make-on-mac passes its checked copy"
    },
    "function": "gen/shaders/metallib/metallib:quad_target"
   },

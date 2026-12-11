@@ -17,7 +17,7 @@ show it.
 ## Requirements
 
 - A Mac with Apple silicon or an Intel Mac, and Python 3.14 (`python3.14` on the `PATH`).
-- The artifacts pinned by `llvm_disasm` and `shared_cache_*` in `pipeline/inputs/common`. The decoder and host
+- The artifacts pinned by `llvm_disasm` and `shared_cache_*` in `release/inputs/common`. The decoder and host
   serializers are universal; target probes are x86_64. Rebuilding a cache needs no Xcode or SDK.
 - To produce those helper artifacts: CMake, make, the published dyld/Swift/LLVM sources, the row `llvm_toolchain`
   (clang and lld 21, universal) and the build Mac's macOS 27.2 SDK, checked against the row `macos_sdk`
@@ -38,7 +38,7 @@ python3.14 -I -B src/cache/shared-cache/make \
 ```
 
 `features/fold-in-26B131.json` is the fold of a release image (OCLP's Metal: its wrapper, MetalOld, the two
-GPUCompiler 31001 libraries and libhelloblur); the release's `pipeline/cache-rebuild/26B131.json` names it.
+GPUCompiler 31001 libraries and libhelloblur); the release's `release/cache-rebuild/26B131.json` names it.
 `features/fold-in-metal27-26B131.json` is the same fold for an image with the opt-in pack `metal27`
 (golden-gate-metal27): Metal27, its shim and the MTLCompiler 32023/32024 stand-ins instead of OCLP's wrapper, MetalOld
 and libhelloblur (25 providers).
@@ -110,7 +110,7 @@ and the runtime probes (`runtime-probes`, `summarize-runtime`, `verify-capture`)
 `tools/hao/swmd_provider.{h,c}` (compiled into the witness runtime) and the region, region file, graph-entry header
 and sidecar layouts `dyld_rebuild/guest_region.py` writes must equal the runtime's, as recorded field by field
 (offsets, sizes, macros, prototypes, function bodies; comments are not ABI) in `tools/hao/runtime-abi.json`.
-`pipeline/ci` runs it (check `provider-abi`) and fails naming each differing field. When hao-runtime changes one of
+`ci/ci` runs it (check `provider-abi`) and fails naming each differing field. When hao-runtime changes one of
 those files, compare with `make provider-abi --runtime CHECKOUT --ref REF`, update the vendored copy or
 guest_region.py, then record the new runtime with `--write` in the same commit.
 
@@ -128,12 +128,12 @@ rows `swift_catalog_allocation_maccatalyst` and `swift_catalog_replay_maccatalys
 Guest catalogs may carry parameter-pack records (`metadata-pack`, `witness-pack`; hao-runtime docs/swift-metadata.md,
 "Parameter packs"): a pack generic's key keeps Swift's argument layout, its shape-class lengths as `count` words and
 each pack argument as the pack record. Only `make guest-region --pack-records` (spec key `guest_pack_records` for
-`pipeline/guest-region`) carries them, for a runtime that reads version 3: a pack only for a record that names it,
+`release/guest-region`) carries them, for a runtime that reads version 3: a pack only for a record that names it,
 the entry as graph version 3, the region as record version 3. Otherwise packs and what names them are left out and
 the region stays version 2, byte for byte. Native (cache) pack records are not produced: Swift's pack uniquing table
 lives in each process.
 
-`make guest-region` prints its report on stdout (`pipeline/guest-region` keeps it as `report.json` beside the region
+`make guest-region` prints its report on stdout (`release/guest-region` keeps it as `report.json` beside the region
 file). Version 2 keeps the counts of version 1 (`records`, `selected`, `left_out`, `classes`, `bytes`,
 `native_images`) and adds, per catalog (`dyld_rebuild/guest_records.left_out_report`):
 

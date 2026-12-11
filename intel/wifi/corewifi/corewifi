@@ -229,7 +229,7 @@ def main(args):
         if errors:
             sys.exit('\n'.join(errors))
         digest = sha256(binary)
-        source = runpy.run_path(str(TOP/'pipeline'/'source_commit.py'))
+        source = runpy.run_path(str(TOP/'release'/'source_commit.py'))
         inside = DSC.resolve().is_relative_to(TOP.resolve())
         now = datetime.datetime.now(datetime.timezone.utc)
         out = root/f'corewifi-compat-{macos_build}-{now:%Y%m%d}-{digest[:12]}'

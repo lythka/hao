@@ -125,7 +125,7 @@ def main():
     args = parser.parse_args()
     donor = args.donor_iosurface.read_bytes()
     result = capture(donor, args.boot_kc.read_bytes())
-    source = runpy.run_path(str(HERE.parents[2]/'pipeline'/'source_commit.py'))
+    source = runpy.run_path(str(HERE.parents[2]/'release'/'source_commit.py'))
     result.update(unit='src/kernel/foundation', revision=runpy.run_path(str(HERE/'unit.py'))['REVISION'],
                   operation='iosurface-layout', date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   commit=source['commit'](HERE.parents[2]), dirty=source['dirty'](HERE.parents[2]),

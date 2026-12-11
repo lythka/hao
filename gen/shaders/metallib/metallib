@@ -277,7 +277,7 @@ def main():
 
 
 # release/build/build targets (release/build/targets.json). Each input is the pinned row unless the caller passes a checked copy of it
-# (pipeline/make-on-mac: release/build/build NAME --with KEY=PATH).
+# (release/make-on-mac: release/build/build NAME --with KEY=PATH).
 QUAD_SPLIT = '11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
 QUAD_LLVM = '13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib'
 QUAD_COMPILER = '11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib'

@@ -90,11 +90,11 @@ func newConfig(t *testing.T, sum string) *fixture {
 	if sum == "" {
 		sum = strings.Repeat("0", 64)
 	}
-	put(t, at("pipeline/release-classes.json"), []byte("{}"), 0o644)
-	put(t, at("pipeline/assemblies/a.json"), []byte(`{"golden_build": "27G", "donor_build": "26T"}`), 0o644)
-	put(t, at("pipeline/inputs/golden/27G/none"), []byte("- none\n"), 0o644)
-	put(t, at("pipeline/inputs/common/none"), []byte("- none\n"), 0o644)
-	put(t, at("pipeline/inputs/26T/"+Row), []byte("# hash: without build.json  # the record\n"+sum+" store/rows/hardware\n"), 0o644)
+	put(t, at("release/release-classes.json"), []byte("{}"), 0o644)
+	put(t, at("release/assemblies/a.json"), []byte(`{"golden_build": "27G", "donor_build": "26T"}`), 0o644)
+	put(t, at("release/inputs/golden/27G/none"), []byte("- none\n"), 0o644)
+	put(t, at("release/inputs/common/none"), []byte("- none\n"), 0o644)
+	put(t, at("release/inputs/26T/"+Row), []byte("# hash: without build.json  # the record\n"+sum+" store/rows/hardware\n"), 0o644)
 
 	put(t, at(unit+"/oclp-hardware"), []byte("#!/usr/bin/env python3\n"), 0o700)
 	put(t, at(unit+"/LICENSE.txt"), []byte("a licence\n"), 0o600)
@@ -181,7 +181,7 @@ func rowSum(t *testing.T, p string) string {
 	return strings.TrimSpace(python(t, `import sys
 sys.path.insert(0, sys.argv[1])
 import lock
-print(lock.row_sha256(sys.argv[2], None, ('build.json',)))`, filepath.Join(repository, "pipeline"), p))
+print(lock.row_sha256(sys.argv[2], None, ('build.json',)))`, filepath.Join(repository, "release"), p))
 }
 
 var (

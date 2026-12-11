@@ -127,7 +127,7 @@ func Missing(r *Release, cache string) (files int, bytes int64) {
 }
 
 // givenBundle reports the release's archive that the install command has downloaded and checked already (HAO_BUNDLE,
-// pipeline/bootstrap.sh): hao takes the release's files out of it, so they are not a download any more.
+// release/bootstrap.sh): hao takes the release's files out of it, so they are not a download any more.
 func givenBundle(r *Release) bool {
 	p := os.Getenv("HAO_BUNDLE")
 	if p == "" || filepath.Base(p) != r.Bundle.SHA256 { // the bootstrap names it by its sha256

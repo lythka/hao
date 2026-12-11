@@ -90,7 +90,7 @@ environment.
 
 `tests/test_load_paths.py` scans every Mach-O of the HD 4000 Metal stack that the release assembly installs (OCLP's
 Metal, MTLCompiler and GPUCompiler frameworks with the compiler service, and the HD 4000 driver bundles; the recipes'
-files composed by `pipeline/materialize.py`) and fails on a load path that does not start with `/`,
+files composed by `release/materialize.py`) and fails on a load path that does not start with `/`,
 `@loader_path/` or `@executable_path/`: dyld refuses relative paths in the restricted, hardened MTLCompilerService.
 It lists `@rpath` links with their `LC_RPATH`s, and skips without the `oclp_hardware` row in the store:
 

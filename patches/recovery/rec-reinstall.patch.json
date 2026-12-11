@@ -39,7 +39,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the installer icon (CFBundleIconName: Assets.car, CFBundleIconFile: InstallAssistant.icns) from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the installer icon (CFBundleIconName: Assets.car, CFBundleIconFile: InstallAssistant.icns) from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -48,7 +48,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the installer icon (CFBundleIconName: Assets.car, CFBundleIconFile: InstallAssistant.icns) from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the installer icon (CFBundleIconName: Assets.car, CFBundleIconFile: InstallAssistant.icns) from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -57,7 +57,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in ar from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in ar from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -66,7 +66,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in bg from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in bg from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -75,7 +75,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in ca from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in ca from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -84,7 +84,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in cs from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in cs from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -93,7 +93,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in da from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in da from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -102,7 +102,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in de from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in de from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -111,7 +111,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in el from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in el from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -120,7 +120,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in en from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in en from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -129,7 +129,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in en_AU from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in en_AU from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -138,7 +138,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in en_GB from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in en_GB from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -147,7 +147,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in es from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in es from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -156,7 +156,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in es_419 from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in es_419 from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -165,7 +165,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in fi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in fi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -174,7 +174,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in fr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in fr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -183,7 +183,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in fr_CA from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in fr_CA from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -192,7 +192,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in he from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in he from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -201,7 +201,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in hi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in hi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -210,7 +210,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in hr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in hr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -219,7 +219,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in hu from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in hu from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -228,7 +228,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in id from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in id from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -237,7 +237,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in it from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in it from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -246,7 +246,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in ja from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in ja from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -255,7 +255,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in kk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in kk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -264,7 +264,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in ko from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in ko from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -273,7 +273,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in lt from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in lt from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -282,7 +282,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in ms from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in ms from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -291,7 +291,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in nl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in nl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -300,7 +300,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in no from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in no from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -309,7 +309,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in pl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in pl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -318,7 +318,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in pt from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in pt from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -327,7 +327,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in pt_PT from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in pt_PT from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -336,7 +336,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in ro from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in ro from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -345,7 +345,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in ru from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in ru from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -354,7 +354,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in sk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in sk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -363,7 +363,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in sl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in sl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -372,7 +372,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in sv from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in sv from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -381,7 +381,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in th from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in th from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -390,7 +390,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in tr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in tr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -399,7 +399,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in uk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in uk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -408,7 +408,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in vi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in vi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -417,7 +417,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in zh_CN from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in zh_CN from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -426,7 +426,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in zh_HK from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in zh_HK from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {
@@ -435,7 +435,7 @@
       "origin": {
         "kind": "apple",
         "row": "golden_gate_installer_art",
-        "note": "macOS 27 Golden Gate's the software licence in zh_TW from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+        "note": "macOS 27 Golden Gate's the software licence in zh_TW from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by release/unpack/installer-art), over Tahoe's; owner and mode kept"
       }
     },
     {

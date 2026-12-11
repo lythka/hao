@@ -58,7 +58,7 @@ file operations. `oclp-models` makes it with OCLP's Python on the pinned source;
 ```sh
 PY -I release/host-tools/oclp-hardware/oclp-models --source OCLP_SOURCE --site SITE \
   --revision fd83bda09bdebc6d128287f5c599b5e0d679b8de --out release/host-tools/oclp-hardware/models.json \
-  --check-profile pipeline/targets/mbp92.json
+  --check-profile release/targets/mbp92.json
 ```
 
 `--check-profile` also runs the detection on the MacBookPro9,2's recorded hardware (its target's

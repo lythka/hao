@@ -1,0 +1,196 @@
+#!/usr/bin/env python3.14
+"""release-test: test a staged release the user's way before it is published, and check it after.
+
+  release/release-test local STAGE --image FILE [--work DIR] [--cache DIR] [--model MODEL | --opencore EFI] [--port N]
+        Serves STAGE (what `release-cut --stage` wrote: hao, release.json, SHA256SUMS, hao-VERSION.tar and the .sig
+        files when signed) read-only on 127.0.0.1, and in WORK (new; default STAGE/../user) runs the README's command
+        against it, on a terminal (script(1); its typescript is WORK/terminal.log):
+          curl -fsSL http://127.0.0.1:PORT/hao | HAO_RELEASE_BASE=http://127.0.0.1:PORT sh -s -- \\
+              create-installer --model MODEL --image FILE [--cache DIR]
+        Only the address differs from the published command: the bootstrap reads every file of the release from
+        here (HAO_RELEASE_BASE, which it accepts only for a loopback address) and everything else (Python, Apple's
+        files) from its publisher, by sha256. Run it in Terminal: create-installer asks for the administrator
+        password once, and the terminal is passed through. MODEL defaults to MacBookPro9,2. --opencore EFI tests
+        the own-OpenCore path instead (a PC): create-installer --opencore EFI --unproven, with no --model (the
+        machine's model is its OpenCore's SMBIOS). --cache is passed to
+        create-installer (default: its own, ~/Library/Caches/hao). WORK/served.log lists every file served;
+        WORK/release-test.json records the command, its exit code and seconds, the files served, the staged
+        SHA256SUMS and release.json sha256 and, when it was written, the image's size and sha256.
+        Exit: the command's.
+  release/release-test published VERSION STAGE
+        After publishing, the one check left: the SHA256SUMS of hao-patcher's GitHub release VERSION is byte for byte
+        STAGE/SHA256SUMS (which lists every other file of the release). Exit 0 the same, 1 different, 2 not reached.
+"""
+import argparse
+import datetime
+import functools
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import shlex
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+RELEASES = 'https://github.com/lythka/hao-patcher/releases/download/%s/%s'
+RELEASE_FILES = ('hao', 'release.json', 'SHA256SUMS', 'release.json.sig', 'SHA256SUMS.sig')
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 22), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def stage_files(stage):
+    """The files a release page holds, from STAGE: the fixed names plus the bundle release.json names."""
+    rel = json.loads((Path(stage) / 'release.json').read_text())
+    names = [n for n in RELEASE_FILES if (Path(stage) / n).is_file()]
+    if rel.get('bundle'):
+        names.append(rel['bundle']['file'])
+    return rel, names
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    """GET and HEAD of the release's own files, and nothing else (no listings, no other paths)."""
+    allowed = ()
+    log = None
+
+    def send_head(self):
+        name = self.path.split('?', 1)[0].lstrip('/')
+        if name not in self.allowed:
+            self.send_error(404)
+            return None
+        return super().send_head()
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
+    def log_message(self, fmt, *args):
+        if self.log is not None:
+            with open(self.log, 'a') as f:
+                f.write('%s %s\n' % (datetime.datetime.now().isoformat(timespec='seconds'), fmt % args))
+
+
+def serve(stage, names, log, port=0):
+    """(server, base URL): STAGE's NAMES served on 127.0.0.1 in a thread."""
+    handler = type('StageHandler', (Handler,), {'allowed': tuple(names), 'log': str(log)})
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', port),
+                                             functools.partial(handler, directory=str(Path(stage).resolve())))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, 'http://127.0.0.1:%d' % server.server_address[1]
+
+
+def readme_command(base, args):
+    """The README's line, with the staged release's address."""
+    return 'curl -fsSL %s/hao | HAO_RELEASE_BASE=%s sh -s -- %s' % (base, base, ' '.join(shlex.quote(a) for a in args))
+
+
+def served(log):
+    """The paths the server answered with 200, in order."""
+    out = []
+    if Path(log).is_file():
+        for line in Path(log).read_text().splitlines():
+            parts = line.split('"')
+            if len(parts) >= 3 and parts[2].split()[:1] == ['200']:
+                out.append(parts[1].split()[1].lstrip('/'))
+    return out
+
+
+def local(a, run=subprocess.run):
+    stage = Path(a.stage).resolve()
+    work = Path(a.work or stage.parent / 'user').resolve()
+    image = Path(a.image).expanduser().resolve()
+    if work.exists():
+        sys.exit('release-test: %s exists; give a new --work' % work)
+    if image.exists():
+        sys.exit('release-test: %s exists' % image)
+    rel, names = stage_files(stage)
+    work.mkdir(parents=True)
+    log = work / 'served.log'
+    server, base = serve(stage, names, log, a.port)
+    if getattr(a, 'opencore', None):
+        if a.model:
+            sys.exit('release-test: --opencore names the machine by its OpenCore SMBIOS: no --model with it')
+        args = ['create-installer', '--opencore', str(Path(a.opencore).expanduser().resolve()), '--unproven']
+    else:
+        args = ['create-installer', '--model', a.model or 'MacBookPro9,2']
+    args += ['--image', str(image)]
+    if a.cache:
+        args += ['--cache', str(Path(a.cache).expanduser().resolve())]
+    command = readme_command(base, args)
+    record = dict(version=rel.get('version'), stage=str(stage), work=str(work), command=command,
+                  sha256sums_sha256=sha256(stage / 'SHA256SUMS'), release_json_sha256=sha256(stage / 'release.json'),
+                  started=datetime.datetime.now().astimezone().isoformat(timespec='seconds'))
+    print('release-test: %s' % command, flush=True)
+    t0 = time.time()
+    try:
+        # script(1) gives the command a terminal, as Terminal does; this terminal's keys reach it (the password)
+        rc = run(['/usr/bin/script', '-q', str(work / 'terminal.log'), '/bin/sh', '-c', command], cwd=work).returncode
+    finally:
+        server.shutdown()
+        server.server_close()
+    record.update(rc=rc, seconds=round(time.time() - t0), served=served(log),
+                  finished=datetime.datetime.now().astimezone().isoformat(timespec='seconds'))
+    if rc == 0 and image.is_file():
+        record['image'] = dict(path=str(image), size=image.stat().st_size, sha256=sha256(image))
+        (image.parent / (image.name + '.sha256')).write_text('%s  %s\n' % (record['image']['sha256'], image.name))
+    (work / 'release-test.json').write_text(json.dumps(record, indent=1) + '\n')
+    print('release-test: %s in %d s%s; %s' % ('PASS' if rc == 0 else 'FAIL (exit %d)' % rc, record['seconds'],
+          ', image sha256 %s' % record['image']['sha256'] if 'image' in record else '', work / 'release-test.json'))
+    return rc
+
+
+def opener_default(url, limit=1 << 20):
+    context = ssl.create_default_context()
+    if not context.get_ca_certs() and Path('/etc/ssl/cert.pem').is_file():
+        context.load_verify_locations('/etc/ssl/cert.pem')
+    with urllib.request.urlopen(url, timeout=30, context=context) as r:
+        return r.read(limit + 1)
+
+
+def published(a, opener=opener_default):
+    staged = (Path(a.stage) / 'SHA256SUMS').read_bytes()
+    url = RELEASES % (a.version, 'SHA256SUMS')
+    try:
+        data = opener(url)
+    except OSError as x:
+        print('release-test: %s not reached: %s' % (url, x), file=sys.stderr)
+        return 2
+    if data == staged:
+        print('release-test: PASS: the published SHA256SUMS of %s is the staged one (sha256 %s)' % (
+            a.version, hashlib.sha256(data).hexdigest()))
+        return 0
+    print('release-test: FAIL: the published SHA256SUMS of %s (sha256 %s) is not the staged one (sha256 %s)' % (
+        a.version, hashlib.sha256(data).hexdigest(), hashlib.sha256(staged).hexdigest()), file=sys.stderr)
+    return 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    sub = ap.add_subparsers(dest='what', required=True)
+    q = sub.add_parser('local')
+    q.add_argument('stage')
+    q.add_argument('--image', required=True)
+    q.add_argument('--work')
+    q.add_argument('--cache')
+    q.add_argument('--model')
+    q.add_argument('--opencore')
+    q.add_argument('--port', type=int, default=0)
+    q = sub.add_parser('published')
+    q.add_argument('version')
+    q.add_argument('stage')
+    a = ap.parse_args(argv)
+    return local(a) if a.what == 'local' else published(a)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

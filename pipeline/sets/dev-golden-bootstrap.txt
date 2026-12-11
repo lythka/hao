@@ -1,7 +1,0 @@
-# dev-golden-bootstrap: build the kernel collection before its kernel repairs exist; the image is not bootable.
-# Selected by pipeline/assemblies/dev-26B131-bootstrap.json. The runner keeps the BootKC exactly as darwin27-kernel
-# linked it (build record guest-output/guest/BootKernelExtensions.kc); row darwin27_boot_kc and the kernel repair
-# binding are derived from it. Run order is this file's order.
-darwin27-kernel                   # Boot/System kernel collections around the 27 x86_64 kernel and the Intel kexts: the collection the repairs are bound to
-golden-gate-userspace             # required second entry of every golden set; the collection above does not depend on it
-golden-gate-wifi-compat

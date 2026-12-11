@@ -230,7 +230,7 @@ ASSET_FIELDS = ('row', 'file', 'url', 'size', 'sha256', 'commit', 'format')
 ASSET_FORMATS = ('file', 'tar')
 # Targets whose release may publish a harvested row (caches made on a running laptop of that model) as an asset marked
 # "harvested": true. Owner, 2026-11-14: "Ship the caches for 9,2." Every other target still refuses one; release-cut
-# publishes them only while pipeline/release-classes.json's harvested_assets turns it on for the target.
+# publishes them only while release/release-classes.json's harvested_assets turns it on for the target.
 HARVESTED_ASSET_TARGETS = ('mbp92',)
 # Rows no release or candidate ever names, in any list (asset, source, download, made on the Mac, harvested, ...): the
 # apps' capture catalogs (owner, 2026-12-07: never published). The producer reads them from its own store to check the

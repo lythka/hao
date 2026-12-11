@@ -29,7 +29,7 @@ from those facts and from each kext's own pinned source (third_party/), or is th
 1. **Own OpenCore first** (already in this line: `hao create-installer --opencore EFI`, target `own-MODEL`). A
    Surface Book owner with a working OpenCore gets blank plus their EFI with only what macOS 27 needs merged in. Its
    graphics are software rendering until step 3; Wi-Fi needs an adapter; both are named on screen.
-2. **A reviewed target** `pipeline/targets/surfacebook1.json`: model and board data recorded from a real machine
+2. **A reviewed target** `release/targets/surfacebook1.json`: model and board data recorded from a real machine
    (`hao report` from it), `efi_build` for our own OpenCore build with pinned kexts, `platform_data` for the OS-layer
    recipes. A platform pack `surface-book` detected by board/vendor id, never by the Mac model it pretends to be.
 3. **Graphics:** HD 520 on macOS 27. Open question: which Skylake graphics stack can serve Golden Gate's userspace.

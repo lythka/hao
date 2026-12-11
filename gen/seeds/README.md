@@ -5,7 +5,7 @@ the MacBookPro9,2 that is minutes of CPU at first boot and first login (bf10de4,
 iconservicesagent 1:24 at Setup + 9 min, load 476). These two tools take what one running image made and turn it into
 the inputs the seed patches install, so the next image starts with them:
 
-| Artifact (row in `pipeline/inputs/golden/<build>/`) | Installed by |
+| Artifact (row in `release/inputs/golden/<build>/`) | Installed by |
 |---|---|
 | `shader-caches-<build>-*` (`shader_caches_golden_gate`) | `patches/golden-gate-shader-caches` |
 | `icon-caches-<build>-*` (`icon_caches_golden_gate`) | `patches/golden-gate-icon-caches` |

@@ -6,7 +6,7 @@ python3.14 -I -B -m unittest discover -s tools/metal-fixes/tests -p test_load_pa
 The files are the installed bytes of the release's Apple-cache assembly (mbp92-26B131, set golden-gate-26B131): OCLP's
 hardware overlay row (oclp_hardware, its install map) under the Metal, MTLCompiler and GPUCompiler frameworks (the
 compiler service included) and the HD 4000 driver bundles, with every path a recipe of the set declares there made by
-pipeline/materialize.py (whole files from rows, edit specs applied). Each LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB,
+release/materialize.py (whole files from rows, edit specs applied). Each LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB,
 LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB and LC_LOAD_UPWARD_DYLIB path must start with /, @loader_path/ or
 @executable_path/; @rpath paths are listed with the file's LC_RPATHs. Skips when the overlay row's payload is not in
 the store (CI has no store)."""

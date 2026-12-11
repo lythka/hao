@@ -32,7 +32,7 @@ func (f *fixture) files(name string, files []any, specs map[string]any, more ...
 
 func (f *fixture) ledger(set ...string) *Ledger {
 	f.t.Helper()
-	l, err := f.tree.Ledger(context.Background(), f.write("set.txt", strings.Join(set, "\n")+"\n"), f.path("pipeline/targets/m.json"), "25G342")
+	l, err := f.tree.Ledger(context.Background(), f.write("set.txt", strings.Join(set, "\n")+"\n"), f.path("release/targets/m.json"), "25G342")
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func (f *fixture) ledger(set ...string) *Ledger {
 
 func (f *fixture) lint(l *Ledger, expected map[string]any) []string {
 	f.t.Helper()
-	f.json("pipeline/ledger-expected.json", map[string]any{"chains": expected})
+	f.json("release/ledger-expected.json", map[string]any{"chains": expected})
 	bad, err := f.tree.Lint(l)
 	if err != nil {
 		f.t.Fatal(err)
@@ -68,7 +68,7 @@ func hao(path string, more ...string) map[string]any {
 
 func TestBases(t *testing.T) {
 	f := newFixture(t)
-	oclp, tahoe, err := f.tree.layers(f.path("pipeline/targets/m.json"))
+	oclp, tahoe, err := f.tree.layers(f.path("release/targets/m.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

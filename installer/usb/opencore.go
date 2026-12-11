@@ -134,7 +134,7 @@ func readESP(ctx context.Context, from string) (*esp, string, error) {
 	}
 }
 
-// Kexts are the kernel extensions OpenCore adds to the Recovery: an overlay folder (pipeline/materialize.py) and the order
+// Kexts are the kernel extensions OpenCore adds to the Recovery: an overlay folder (release/materialize.py) and the order
 // to add them in (the recipes' kexts.txt: what others depend on comes first).
 type Kexts struct {
 	Overlay string

@@ -12,11 +12,11 @@ import (
 	"github.com/lythka/hao/core/work"
 )
 
-// inputRow is the sha256 and the path of an input row (pipeline/inputs).
+// inputRow is the sha256 and the path of an input row (release/inputs).
 func inputRow(t *testing.T, top, row string) (Pin, string) {
 	t.Helper()
 	for _, dir := range []string{"golden/26B131", "common"} {
-		b, err := os.ReadFile(filepath.Join(top, "pipeline/inputs", dir, row))
+		b, err := os.ReadFile(filepath.Join(top, "release/inputs", dir, row))
 		if err != nil {
 			continue
 		}

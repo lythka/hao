@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Release is the part of release.json the installer reads (pipeline/release-cut writes it).
+// Release is the part of release.json the installer reads (release/release-cut writes it).
 type Release struct {
 	Contract     int                       `json:"contract_version"`
 	Release      string                    `json:"release"`
@@ -118,7 +118,7 @@ func LoadRelease(path string) (*Release, error) {
 func (r *Release) Signed() bool { return r.SigFile && !r.Unsigned }
 
 // Made is every row this Mac makes: the parts made whole, and the release's own parts it completes from Apple's files, as
-// pipeline/make-on-mac counts them.
+// release/make-on-mac counts them.
 func (r *Release) Made() []string {
 	var out []string
 	for _, m := range r.MadeOnMac {
@@ -158,7 +158,7 @@ func (r *Release) GenericProfiles() []string {
 }
 
 // Data is what hao shows that is not code: Apple's model names, macOS versions and the build-time weights
-// (tools/hao/data/names.json, pipeline/build-weights.json). A missing file leaves identifiers shown as they are.
+// (tools/hao/data/names.json, release/build-weights.json). A missing file leaves identifiers shown as they are.
 type Data struct {
 	Models  map[string]string
 	MacOS   map[string]string
@@ -193,7 +193,7 @@ func (d Data) Step(rows []string) BuildStep {
 	return BuildStep{Rows: rows, Label: strings.ReplaceAll(strings.Join(rows[:min(1, len(rows))], ""), "_", " ")}
 }
 
-// Cost is how long making ROWS takes on the reference Mac, in minutes (pipeline/build-weights.json).
+// Cost is how long making ROWS takes on the reference Mac, in minutes (release/build-weights.json).
 func (d Data) Cost(rows []string) (n float64) {
 	for _, r := range rows {
 		if v, ok := d.Weights.Rows[r]; ok {
@@ -216,7 +216,7 @@ func LoadData(top string) Data {
 		_ = json.Unmarshal(b, &names)
 	}
 	d.Models, d.MacOS = names.Models, names.MacOS
-	if b, err := os.ReadFile(filepath.Join(top, "pipeline", "build-weights.json")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(top, "release", "build-weights.json")); err == nil {
 		_ = json.Unmarshal(b, &d.Weights)
 	}
 	var steps struct {

@@ -9,7 +9,7 @@ BT = runpy.run_path(str(TOP/'release/host-tools/oclp-source/oclp-source'))
 
 class Table(unittest.TestCase):
     def test_every_asset_is_an_ours_row_with_a_row_file(self):
-        classes = json.loads((TOP/'pipeline/release-classes.json').read_text())['rows']
+        classes = json.loads((TOP/'release/release-classes.json').read_text())['rows']
         for row in AB['ASSETS']:
             self.assertEqual(classes[row]['class'], 'ours', row)
             self.assertTrue(any((TOP/lock/row).is_file() for lock in AB['LOCKS']), row)

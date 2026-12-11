@@ -1,5 +1,5 @@
 // Package assemble puts macOS 27 together from a staged kit, into an image file or onto a whole disk: the layers of
-// pipeline/stages/golden-image.py in its order, with its refusals, its record and its rules for going on after a failure.
+// release/stages/golden-image.py in its order, with its refusals, its record and its rules for going on after a failure.
 // Everything outside this program is started through one Runner, so a test records it and nothing in a test touches a
 // disk.
 package assemble

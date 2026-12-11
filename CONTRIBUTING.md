@@ -16,8 +16,8 @@ without Apple silicon or a virtual machine ([the builder path](docs/builder-path
 Host tests use fixtures and never start a VM or touch a disk:
 
 ```sh
-python3.14 -I -B -m unittest discover -s pipeline/tests
-python3.14 -I pipeline/patches.py check
+python3.14 -I -B -m unittest discover -s release/tests
+python3.14 -I release/patches.py check
 ```
 
 Each tool and patch with a `tests/` folder (or a `test.sh`) documents its own
@@ -29,7 +29,7 @@ and boot it in [QEMU](src/vm/qemu-vm/README.md) before you test it on hardware.
 A fix is a recipe in `patches/` plus the source that builds its inputs.
 [patches/README.md](patches/README.md) describes the format. In short:
 
-- A recipe is identified by the digest of what it installs (`pipeline/patches.py digest NAME`): there is no
+- A recipe is identified by the digest of what it installs (`release/patches.py digest NAME`): there is no
   revision to bump, and a README or test change changes nothing.
 - A change to what it installs drops its proof: the `proven_on` entries name the old digest. A maintainer adds an
   entry with the new digest after a boot test.
@@ -50,27 +50,27 @@ and its reason, with the evidence), and a sentence in the README saying why the 
 
 ```sh
 python3.14 -I -B -m unittest discover -s patches/golden-gate-unsupported-daemons/tests
-python3.14 -I pipeline/patches.py check
-python3.14 -I pipeline/patches.py manifest    # docs/MANIFEST.md shows each recipe's digest; the tests compare it
+python3.14 -I release/patches.py check
+python3.14 -I release/patches.py manifest    # docs/MANIFEST.md shows each recipe's digest; the tests compare it
 ```
 
-If you add a recipe to a profile (`pipeline/profiles/NAME.json`) or remove one from it, also regenerate that profile's set:
-`python3.14 -I pipeline/patches.py set pipeline/profiles/NAME.json pipeline/sets/NAME.txt`.
+If you add a recipe to a profile (`release/profiles/NAME.json`) or remove one from it, also regenerate that profile's set:
+`python3.14 -I release/patches.py set release/profiles/NAME.json release/sets/NAME.txt`.
 
-**3. Check what needs testing again.** After you commit, `python3.14 -I pipeline/patches.py diff HEAD~1 HEAD` lists
+**3. Check what needs testing again.** After you commit, `python3.14 -I release/patches.py diff HEAD~1 HEAD` lists
 the recipes whose digest changed: here only `golden-gate-unsupported-daemons`. Another recipe in the list means your
 clone was stale or you changed something else. A README-only commit lists nothing.
 
-**5. Commit, then run CI.** `pipeline/ci` runs every check a push must pass: the format, sets, edit specs, the release
+**5. Commit, then run CI.** `ci/ci` runs every check a push must pass: the format, sets, edit specs, the release
 matrix, hygiene and every test suite. It checks out the committed tree in a temporary worktree, so commit first:
 
 ```sh
 git commit -am "golden-gate-unsupported-daemons: disable prngseedd (no SEP)
 
-Tested: unsupported-daemons tests; patches.py check; pipeline/ci"
-python3.14 -I pipeline/ci                  # about 80 s; ends "ci: COMMIT PASS: N checks, 0 failed"
-python3.14 -I pipeline/ci --list           # the checks it runs
-python3.14 -I pipeline/ci --only layout    # one check while you iterate (--here: uncommitted tree)
+Tested: unsupported-daemons tests; patches.py check; ci/ci"
+python3.14 -I ci/ci                  # about 80 s; ends "ci: COMMIT PASS: N checks, 0 failed"
+python3.14 -I ci/ci --list           # the checks it runs
+python3.14 -I ci/ci --only layout    # one check while you iterate (--here: uncommitted tree)
 ```
 
 Maintainers run the same command on your pull request.
@@ -90,7 +90,7 @@ and macOS build it targets adds a `proven_on` entry with the new digest.
 - Third-party source is a `third_party/` submodule pinned by commit (shallow, with a `NAME.sparse`), or a small
   vendored folder; each has a row in `third_party/components.tsv`, from which `third_party/notice` writes
   `NOTICE.md`'s table. Changes against upstream go in `third_party/patches/NAME`.
-- The repository is public: `pipeline/tests/test_private_references.py` fails on paths into private repositories or home folders.
+- The repository is public: `release/tests/test_private_references.py` fails on paths into private repositories or home folders.
 
 ## Commit messages
 

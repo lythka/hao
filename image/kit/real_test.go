@@ -55,7 +55,7 @@ func TestRealKitRecords(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			path := filepath.Join(top, "pipeline", "assemblies", name+".json")
+			path := filepath.Join(top, "release", "assemblies", name+".json")
 			m := maker{Config: Config{Top: top, Assembly: path, Rows: rows}, temp: workDir, share: share, ctx: t.Context(), kdk: "KDK_26.7.3_25G342.kdk", checked: map[string]string{}}
 			if err := read(path, &m.a); err != nil {
 				t.Fatal(err)

@@ -468,7 +468,7 @@ def make(args):
     store = (Path(__file__).resolve().parents[2] / 'store').resolve()   # rows name store/..., the store is a symlink
     for row, path, single in made:
         rel = Path('store') / path.relative_to(store) if path.is_relative_to(store) else path
-        print('pipeline/inputs/golden/%s/%s:' % (h.build, row))
+        print('release/inputs/golden/%s/%s:' % (h.build, row))
         print('  # made by %s r%d from %s' % (UNIT, REVISION, h.path.name))
         print('  %s %s/%s' % (sha_file(path / single), rel, single) if single else '  - %s' % rel)
 
@@ -517,7 +517,7 @@ def launchservices(args):
         final = finish(w, out_dir, 'launchservices', h, record)
     store = (top / 'store').resolve()
     rel = Path('store') / final.relative_to(store) if final.is_relative_to(store) else final
-    print('pipeline/inputs/golden/%s/launchservices_seed_golden_gate:' % h.build)
+    print('release/inputs/golden/%s/launchservices_seed_golden_gate:' % h.build)
     print('  # made by %s r%d from %s' % (UNIT, REVISION, h.path.name))
     print('  - %s' % rel)
 

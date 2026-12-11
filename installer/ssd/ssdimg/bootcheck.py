@@ -21,7 +21,7 @@ import tempfile
 
 from . import disk, refcheck
 
-APFSIOC_FIRMLINK_CTL = 0xC4084A3C          # same call and struct as Apple's UpdateBrainLibrary (see pipeline/unpack/pristine-tools/fl.c)
+APFSIOC_FIRMLINK_CTL = 0xC4084A3C          # same call and struct as Apple's UpdateBrainLibrary (see release/unpack/pristine-tools/fl.c)
 
 
 class _FirmlinkCtl(ctypes.Structure):

@@ -367,7 +367,7 @@ func (t *Tree) resolve(a *answer) (*Profile, []string, *assembly, error) {
 	if a.image != "" {
 		img, err := readObject(filepath.Join(t.images(), a.image+".json"))
 		if err != nil {
-			return nil, nil, nil, damaged("pipeline/profiles/"+a.image+".json", err)
+			return nil, nil, nil, damaged("release/profiles/"+a.image+".json", err)
 		}
 		target := str(get(img, "target"))
 		model := str(get(t.target(target), "model"))
@@ -416,7 +416,7 @@ func (t *Tree) resolve(a *answer) (*Profile, []string, *assembly, error) {
 	for _, n := range named(t.assemblies()) {
 		doc, err := readObject(filepath.Join(t.assemblies(), n+".json"))
 		if err != nil {
-			return nil, nil, nil, damaged("pipeline/assemblies/"+n+".json", err)
+			return nil, nil, nil, damaged("release/assemblies/"+n+".json", err)
 		}
 		runner, _ := get(doc, "runner").(string)
 		if runner != "" && runner != "golden" {

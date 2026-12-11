@@ -126,10 +126,10 @@ func TestFormat2ChangesInLedgerAndSpecEdits(t *testing.T) {
 	header := strings.Repeat("# sample configuration comment line\n", 6)
 	orig := header + "line1\nanchor\nline3\n"
 	want := header + "line1\nanchor\ninserted\nline3\n"
-	write("pipeline/order.txt", "r-doc\nr-late\n")
-	write("pipeline/sets/demo.txt", "r-doc\nr-late\n")
+	write("release/order.txt", "r-doc\nr-late\n")
+	write("release/sets/demo.txt", "r-doc\nr-late\n")
 	write("release/host-tools/tahoe-donors/recipes/intel-donors.json", `{"entries":[]}`)
-	write("pipeline/targets/t.json", `{"model":"MacBookPro9,2","facts":{"gpu":["intel-ivb"],"cpu":[],"firmware":"none"},"oclp_hardware_profile":{}}`)
+	write("release/targets/t.json", `{"model":"MacBookPro9,2","facts":{"gpu":["intel-ivb"],"cpu":[],"firmware":"none"},"oclp_hardware_profile":{}}`)
 	write("packs/base.json", `{"phase":"base","recipes":["r-doc","r-late"]}`)
 	write("patches/r-doc/patch.json", `{
 		"pack":"base","stage":"oclp-hook","status":"product",

@@ -32,7 +32,7 @@
   },
   "a8653d9b46c5fb90bca8625565558406549f3097d171c566ccb23ff0ba3c69ef": {
    "image": "/usr/lib/libKernelCollectionBuilder.dylib",
-   "row": "tahoe_kc_builder (tahoe-kc-builder-25G342-93a3b5bc), made by pipeline/unpack/kc-builder",
+   "row": "tahoe_kc_builder (tahoe-kc-builder-25G342-93a3b5bc), made by release/unpack/kc-builder",
    "verification": {
     "rip_operands": 2566,
     "got_slots_used": 107,

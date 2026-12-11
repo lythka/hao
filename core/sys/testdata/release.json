@@ -5,8 +5,8 @@
  "channel": "beta",
  "prerelease": true,
  "unvalidated": [
-  "profile generic: golden-gate-userspace 6dd1613c1a48 is unproven (no owner waiver in pipeline/release-waivers.json)",
-  "profile generic: hao-runtime 5089a0e9ef21 is unproven (no owner waiver in pipeline/release-waivers.json)"
+  "profile generic: golden-gate-userspace 6dd1613c1a48 is unproven (no owner waiver in release/release-waivers.json)",
+  "profile generic: hao-runtime 5089a0e9ef21 is unproven (no owner waiver in release/release-waivers.json)"
  ],
  "proven_models": [
   "MacBookPro9,2"
@@ -111,7 +111,7 @@
   },
   {
    "row": "tahoe_kmutil",
-   "producer": "pipeline/unpack/donor-inputs",
+   "producer": "release/unpack/donor-inputs",
    "inputs": [
     "installer",
     "ripatch"

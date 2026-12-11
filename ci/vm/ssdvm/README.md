@@ -2,8 +2,8 @@
 
 Launcher for the builder VM: a headless arm64 macOS virtual machine on Apple's
 Virtualization framework, with a shared folder, USB and disk images, a fixed MAC
-address and a loopback-only VNC server for scripted control (`pipeline/vm/vmctl`).
-`pipeline/vm/start.sh` runs `$VMBIN/ssdvm run VM --mac MAC --share SHARE --usb target.img`;
+address and a loopback-only VNC server for scripted control (`release/vm/vmctl`).
+`release/vm/start.sh` runs `$VMBIN/ssdvm run VM --mac MAC --share SHARE --usb target.img`;
 `VMBIN` defaults to `store/vm/bin`.
 
 ## Usage

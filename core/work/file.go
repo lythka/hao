@@ -122,7 +122,7 @@ func WriteNew(path string, data []byte, perm os.FileMode) error {
 	return errors.Join(err, f.Chmod(perm), f.Close())
 }
 
-// TreeHashLine writes one entry line in pipeline/lock.py's content_sha256 format.
+// TreeHashLine writes one entry line in release/lock.py's content_sha256 format.
 func TreeHashLine(w io.Writer, rel string, mode uint32, body string) {
 	fmt.Fprintf(w, "%s %04o %s\n", rel, mode&0o7777, body)
 }

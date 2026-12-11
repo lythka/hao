@@ -3,7 +3,7 @@
   "origin": {
     "build": "25G332",
     "installer_sha256": "e7d52c10b58b199ea0060e14ad5c74417514d3a2b19cb9ca39422bc53103196b",
-    "declaration": "pipeline/inputs/25G332/installer; extraction tree from pipeline/stages/unpack.sh; installer hash declared here, selected donor file bytes hashed during extraction"
+    "declaration": "release/inputs/25G332/installer; extraction tree from release/stages/unpack.sh; installer hash declared here, selected donor file bytes hashed during extraction"
   },
   "system_roots": [
     "System/DriverKit",

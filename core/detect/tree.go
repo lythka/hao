@@ -14,7 +14,7 @@ import (
 // packs, the image profiles and the assemblies.
 type Tree struct {
 	Top      string
-	Composed string // where composed targets are written: $HAO_COMPOSED, else Top/pipeline/composed
+	Composed string // where composed targets are written: $HAO_COMPOSED, else Top/release/composed
 	EUID     int    // whose files count as one's own when a folder is checked
 	rec      *recipe.Tree
 }
@@ -32,7 +32,7 @@ func Open(top string) (*Tree, error) {
 	}
 	t := &Tree{Top: rec.Top, Composed: os.Getenv("HAO_COMPOSED"), EUID: os.Geteuid(), rec: rec}
 	if t.Composed == "" {
-		t.Composed = t.path("pipeline", "composed")
+		t.Composed = t.path("release", "composed")
 	}
 	return t, nil
 }
@@ -41,10 +41,10 @@ func (t *Tree) path(parts ...string) string {
 	return filepath.Join(append([]string{t.Top}, parts...)...)
 }
 
-func (t *Tree) targets() string    { return t.path("pipeline", "targets") }
+func (t *Tree) targets() string    { return t.path("release", "targets") }
 func (t *Tree) recorded() string   { return t.path("release", "host-tools", "oclp-hardware", "profiles") }
-func (t *Tree) images() string     { return t.path("pipeline", "profiles") }
-func (t *Tree) assemblies() string { return t.path("pipeline", "assemblies") }
+func (t *Tree) images() string     { return t.path("release", "profiles") }
+func (t *Tree) assemblies() string { return t.path("release", "assemblies") }
 
 // named is every NAME.json of FOLDER, by name, as Python's sorted glob gives them.
 func named(folder string) []string {
@@ -73,7 +73,7 @@ func forModel(folder, model string, keep func(*pyjson.Object) bool) (string, *py
 	return "", nil, nil
 }
 
-// target is pipeline/targets/NAME.json, or nil when there is none that reads.
+// target is release/targets/NAME.json, or nil when there is none that reads.
 func (t *Tree) target(name string) *pyjson.Object {
 	if name == "" {
 		return nil

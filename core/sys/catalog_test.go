@@ -31,7 +31,7 @@ func TestCatalogForTheProvenMac(t *testing.T) {
 			detected = append(detected, p.Name)
 		}
 	}
-	// The packs the proven Mac's target detects (pipeline/sets/golden-gate-26B131 is built from these).
+	// The packs the proven Mac's target detects (release/sets/golden-gate-26B131 is built from these).
 	want := map[string]bool{"base": true, "mbp92": true, "intel-hd4000": true, "metal-3802": true, "wifi-broadcom-modern": true, "audio-modern": true}
 	for _, d := range detected {
 		if !want[d] {

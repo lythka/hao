@@ -172,7 +172,7 @@ func (j *job) place(ctx context.Context, rep *work.Report) (err error) {
 	if j.tree, err = place.OpenTree(j.Top, j.Release.Assembly); err != nil {
 		return broken("hao's list of parts could not be read", err)
 	}
-	if j.row, err = write.ReadRow(filepath.Join(j.Top, "pipeline/inputs/golden", j.record.GoldenBuild, userspace)); err != nil {
+	if j.row, err = write.ReadRow(filepath.Join(j.Top, "release/inputs/golden", j.record.GoldenBuild, userspace)); err != nil {
 		return broken("hao's list of parts could not be read", err)
 	}
 	ipsw, ipswPin, err := j.input("ipsw_27_0")
@@ -379,7 +379,7 @@ func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin a
 	if err != nil {
 		return failed(ctx, "the installer's parts could not be listed", err)
 	}
-	inputs := filepath.Join(j.Top, "pipeline/inputs")
+	inputs := filepath.Join(j.Top, "release/inputs")
 	plan, err := tree.Plan(ctx, j.recipes, j.mac, j.record.GoldenBuild+"/"+j.record.DonorBuild, recipe.PlanOptions{Skip: j.skip,
 		Locks: []string{filepath.Join(inputs, "golden", j.record.GoldenBuild), filepath.Join(inputs, j.record.DonorBuild), filepath.Join(inputs, "common")}})
 	if err != nil {
@@ -444,7 +444,7 @@ func (j *job) makeOnMac(ctx context.Context, rep *work.Report, rows []string) er
 		return failed(ctx, "a part could not be made", err)
 	}
 	dir := filepath.Join(j.dir, "make-"+rows[0])
-	argv := []string{"pipeline/make-on-mac", release, "--cache", j.Fetch.Cache, "--work", dir}
+	argv := []string{"release/make-on-mac", release, "--cache", j.Fetch.Cache, "--work", dir}
 	for _, r := range rows {
 		argv = append(argv, "--only", r)
 	}
@@ -505,7 +505,7 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 	}
 	j.kdk = out
 	rep.Phase("collecting", 0)
-	return j.tool(ctx, rep, "the installation files could not be put together", "pipeline/golden-run", j.assembly, "--stage-kit", "--link-on-target",
+	return j.tool(ctx, rep, "the installation files could not be put together", "release/golden-run", j.assembly, "--stage-kit", "--link-on-target",
 		"--no-cryptex-cache", "--work", filepath.Join(j.dir, "stage"), "--record", filepath.Join(j.dir, "record"))
 }
 

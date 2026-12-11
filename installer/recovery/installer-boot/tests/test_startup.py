@@ -283,6 +283,6 @@ class SessionSearch(unittest.TestCase):
         for need in ('find-servers', '/files/$f', 'hao-$version.tar', '/usr/local/hao/python/bin/python3.12',
                      '/private/var/tmp/hao/server'):
             self.assertIn(need, text)
-        self.assertNotIn('ssh-keygen', body)                        # the Recovery has none (pipeline/stages list)
+        self.assertNotIn('ssh-keygen', body)                        # the Recovery has none (release/stages list)
         r = subprocess.run(['sh', '-n', str(ROOT/'src'/'session.sh')], capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr)

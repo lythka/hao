@@ -43,7 +43,7 @@ class FromArchive(unittest.TestCase):
 
     def test_the_archive_has_no_git_and_names_its_commit(self):
         self.assertFalse((self.src/'.git').exists())
-        self.assertEqual((self.src/'pipeline/SOURCE_COMMIT').read_text().strip(), self.commit)
+        self.assertEqual((self.src/'release/SOURCE_COMMIT').read_text().strip(), self.commit)
 
     def test_assets_equal_their_rows(self):
         for row in ('display_state_shim', 'io80211_compat', 'fl', 'ripatch'):
@@ -59,9 +59,9 @@ class FromArchive(unittest.TestCase):
                                         '--tree', tree, '--cache', cache, *common],
                 'tahoe_extensions_donors': ['extensions', '--recipe', inputs/'recipe.json', '--tree', inputs/'tree',
                                             *common]}
-        sys.path.insert(0, str(self.src/'pipeline'))
+        sys.path.insert(0, str(self.src/'release'))
         import lock
-        locks = str(self.src/'pipeline/inputs/golden/26B131')
+        locks = str(self.src/'release/inputs/golden/26B131')
         for row, args in runs.items():
             out = Path(self.tmp.name)/row
             self.run_tool(self.src/'release/host-tools/tahoe-donors/make', *args[:1], '--output', out, *args[1:])

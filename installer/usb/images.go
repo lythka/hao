@@ -31,14 +31,14 @@ import (
 // buildDir is where a producer that does not know the kit's layout yet (make-on-mac --userspace-on) puts them instead.
 const buildDir = ".hao-build"
 
-// Row is a folder row of pipeline/inputs: its name, the sha256 lock.py gives its content, and what that leaves out.
+// Row is a folder row of release/inputs: its name, the sha256 lock.py gives its content, and what that leaves out.
 type Row struct {
 	Name    string
 	SHA256  string
 	Without []string
 }
 
-// ReadRow reads a row's file (pipeline/inputs/golden/26B131/golden_gate_userspace).
+// ReadRow reads a row's file (release/inputs/golden/26B131/golden_gate_userspace).
 func ReadRow(file string) (Row, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {

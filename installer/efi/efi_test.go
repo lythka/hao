@@ -285,13 +285,13 @@ func TestTheTestedTree(t *testing.T) {
 	}
 }
 
-// TestAgreesWithPython: pipeline/efi-record makes the same tree from the same record, and its compare finds no difference.
+// TestAgreesWithPython: release/efi-record makes the same tree from the same record, and its compare finds no difference.
 func TestAgreesWithPython(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("no python3")
 	}
-	tool, _ := filepath.Abs(filepath.Join(repository, "pipeline/efi-record"))
+	tool, _ := filepath.Abs(filepath.Join(repository, "release/efi-record"))
 	f := newFixture(t)
 	if end, err := run(t, f.Config, nil); err != nil || end.State != work.Done {
 		t.Fatalf("%v %v", end.State, err)

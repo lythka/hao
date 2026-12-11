@@ -69,7 +69,7 @@ The report lists every library the dylib binds and the symbols it binds there, s
 another OS build. hao-patcher's `src/shims/corewifi/corewifi` checks them against 27.x.
 
 One row is a cut made through the build driver (`release/build/build`, outputs locked in `release/build/outputs.lock`):
-`release/build/build tahoe-kc-builder` (Tahoe's `libKernelCollectionBuilder.dylib`, by `pipeline/unpack/kc-builder`). The
+`release/build/build tahoe-kc-builder` (Tahoe's `libKernelCollectionBuilder.dylib`, by `release/unpack/kc-builder`). The
 13.2.1 MetalOld cut (`release/build/build metalold`) was retired with its recipe metal-metalold.
 
 ## Limits
@@ -98,7 +98,7 @@ CACHE_DYLIB_TAHOE_CACHE=store/inputs/25G342/os-cryptex-x86_64h python3.14 -I -B 
 
 ## Revisions
 - r9 2026-11-15 Ships in hao-patcher as `release/host-tools/cache-dylib`, so a hao checkout runs it without a second checkout
-  (`release/host-tools/tahoe-donors` and `pipeline/unpack/kc-builder` find it here unless `CACHE_DYLIB` names another copy).
+  (`release/host-tools/tahoe-donors` and `release/unpack/kc-builder` find it here unless `CACHE_DYLIB` names another copy).
   `cache_dylib.py`, `check.py` and `dsc.py` are byte for byte r8's; no code change.
 - r8 2026-11-13 Null uniqued-GOT candidates, for a GPUCompiler cut-out (27.2.1 26B131 x86_64 GPUCompiler 32023).
   A candidate slot holding 0 is no longer bound: libLLVM.dylib failed with "0x7ffb400000d0 is outside the new image"

@@ -16,7 +16,7 @@ func TestTheRecoverysEFIFilesGetAnOverlayOfTheirOwn(t *testing.T) {
 		map[string]any{"path": "usr/local/bin/tool", "origin": rowOrigin("tool")}}, nil, map[string]any{"stage": "recovery", "pack": "recovery"})
 	f.write("patches/rec-net/kexts.txt", "# what OpenCore adds, in order\ncom.example.Net\n\n  com.example.Second  \n")
 	f.files("rec-other", []any{map[string]any{"path": "usr/local/bin/other", "origin": rowOrigin("tool")}}, nil, map[string]any{"stage": "recovery", "pack": "recovery"})
-	f.write("pipeline/sets/recovery.txt", "rec-other\nrec-net\n")
+	f.write("release/sets/recovery.txt", "rec-other\nrec-net\n")
 	m := f.make(Config{Packs: []string{"recovery"}}, "rec-other", "rec-net")
 	split, err := f.tree.SplitEFI(m.out)
 	if err != nil {

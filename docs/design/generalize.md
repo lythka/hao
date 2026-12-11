@@ -12,7 +12,7 @@ improves the next release.
 **The MacBookPro9,2 (13-inch, Mid 2012) is the golden target.** Everything is proven on it first. Generalization
 never changes its target, its sets, its behaviour or its release gating:
 
-- `compose()` returns the reviewed `pipeline/targets/mbp92.json` and `src/host-tools/oclp-hardware/profiles/mbp92.json`
+- `compose()` returns the reviewed `release/targets/mbp92.json` and `src/host-tools/oclp-hardware/profiles/mbp92.json`
   byte for byte for a MacBookPro9,2 (`tools/hao/tests/test_compose.py`, class `Golden`).
 - The same test composes the 9,2 again with the golden rule switched off, from OCLP's table alone, and requires the
   same OCLP patch sets (in order, with their file operations), board id, GPU family, EFI settings, packs and the
@@ -132,7 +132,7 @@ my-pack/
   edits/NAME.json    edit specs (tools/edit-engine: expected bytes, new bytes, reason)
 ```
 
-- `hao patch --pack DIR [--live | --root R]` materialises it with `pipeline/materialize.py` into an overlay and applies
+- `hao patch --pack DIR [--live | --root R]` materialises it with `release/materialize.py` into an overlay and applies
   it like any other; `--revert` restores the snapshot or the recorded originals. Live only for `live-capable`.
 - A user pack may not edit a file another pack declares unless that pack is named in `requires` (the ledger rule),
   and may not name a `dev` layer or a release profile.
@@ -174,12 +174,12 @@ Each default is said once on screen by `hao detect` and the installer, and is in
 
 | Piece | Files | Tests |
 |---|---|---|
-| Blank: the OS layer alone | `pipeline/profiles/blank.json`, `pipeline/sets/blank.txt`, `pipeline/assemblies/blank-26B131.json` | `pipeline/tests/test_blank.py` |
+| Blank: the OS layer alone | `release/profiles/blank.json`, `release/sets/blank.txt`, `release/assemblies/blank-26B131.json` | `release/tests/test_blank.py` |
 | OCLP model table | `src/host-tools/oclp-hardware/oclp-models`, `models.json` | `src/host-tools/oclp-hardware/tests/test_models.py` |
-| Compose, fit to the release's overlays, write | `tools/hao/src/compose.py` (`compose`, `fit`, `materialize`, `verdict`), `pipeline/composed/` (git-ignored) | `tools/hao/tests/test_compose.py` |
-| Composed targets in the pipeline | `pipeline/patches.py` (`target_file`, `oclp_profile`, `set_path`), `pipeline/ledger.py`, `pipeline/golden-run` (`composed_paths`, `unreviewed_base`) | `pipeline/tests/test_composed.py` |
+| Compose, fit to the release's overlays, write | `tools/hao/src/compose.py` (`compose`, `fit`, `materialize`, `verdict`), `release/composed/` (git-ignored) | `tools/hao/tests/test_compose.py` |
+| Composed targets in the pipeline | `release/patches.py` (`target_file`, `oclp_profile`, `set_path`), `release/ledger.py`, `release/golden-run` (`composed_paths`, `unreviewed_base`) | `release/tests/test_composed.py` |
 | The user path | `tools/hao/src/builder.py` (`composed`, `mac`), `installer.py` (`ask_mac`, `own_opencore`), `hao detect` (verdict) | `tools/hao/tests/test_compose.py` `UserPath`, `test_installer.py` |
-| Own OpenCore | `pipeline/stages/build-efi.py` base `user`, `compose.compose_own`, pack `user-opencore`, `patches/opencore-user` | `tools/hao/tests/test_byo_opencore.py`, `patches/opencore-user/tests` |
+| Own OpenCore | `release/stages/build-efi.py` base `user`, `compose.compose_own`, pack `user-opencore`, `patches/opencore-user` | `tools/hao/tests/test_byo_opencore.py`, `patches/opencore-user/tests` |
 
 Not done: a build or boot of any composed target; hardware overlays for patch-set lists no reviewed target has
 (they are deferred instead); OCLP's detection on the Mac's own hardware (upgraded cards are classified as stock);

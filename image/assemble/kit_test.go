@@ -10,7 +10,7 @@ import (
 	"github.com/lythka/hao/core/sys"
 )
 
-// testdata/kit is made by pipeline/kit.py (testdata/record_kit.py): a kit.json from golden-run's own configuration, and
+// testdata/kit is made by release/kit.py (testdata/record_kit.py): a kit.json from golden-run's own configuration, and
 // what kit.py renders from it. This renderer has to write the same bytes.
 
 const (

@@ -132,7 +132,7 @@ def load(manifest, assets_from=None):
     for a in m.get('assets') or []:
         if a.get('role') == 'bootstrap':
             # the bootstrap `hao` is the file that started hao: nothing reads it again, and before the release is
-            # published (pipeline/release-test) its URL does not answer yet
+            # published (release/release-test) its URL does not answer yet
             continue
         row = {'name': a.get('file'), 'url': a.get('url'), 'size': a.get('size'), 'sha256': a.get('sha256'),
                'mirrors': list(a.get('mirrors', [])), 'kind': 'asset', 'row': a.get('row')}

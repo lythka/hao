@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[4]
 
 def row_library(repo=REPO):
     """Resolve the optional shipped decoder, verifying the input row before loading."""
-    row = repo / 'pipeline/inputs/common/llvm_disasm'
+    row = repo / 'release/inputs/common/llvm_disasm'
     if not row.exists():
         return None
     lines = [line.split('#', 1)[0].split() for line in row.read_text().splitlines()]

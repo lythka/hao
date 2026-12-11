@@ -285,7 +285,7 @@ var doFor = map[string]string{
 	"hao report writes what this Mac has, for a GitHub issue":                                                       doReport,
 	"or a file: --profile mac.json (hao detect --out mac.json on that Mac)":                                         "",
 	"or add --unproven to make it anyway (kept in the install record)":                                              "",
-	"name one: --assembly NAME (pipeline/assemblies)":                                                               doAgain,
+	"name one: --assembly NAME (release/assemblies)":                                                               doAgain,
 	"run the command from a folder on this Mac's own disk":                                                          doOwnDisk,
 	"make that folder yours and not writable by others (chmod go-w), or use another":                                doOwnFolder,
 	"a virtual machine, or a PC without its own OpenCore: the generic image, software graphics (--profile generic)": doGeneric,

@@ -3,7 +3,7 @@
 
   third_party/notice           rewrite the section in NOTICE.md
   third_party/notice --check   exit 1 if NOTICE.md's section is not what the table generates, or the table and
-                               third_party/ disagree (pipeline/tests/test_third_party.py runs this)
+                               third_party/ disagree (release/tests/test_third_party.py runs this)
 
 Every submodule in .gitmodules has a row, a NAME.sparse and nothing else under third_party/; every other row names a
 path and a licence text that exist in this repository. A submodule row links its project at the pinned commit (the

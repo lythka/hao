@@ -280,7 +280,7 @@ OCLP's MetalOld taken from the row `oclp_hardware`; its outputs are locked in `r
 
 **On the user's Mac.** A release publishes the row's compiled files (the shim, the stand-ins) and the cut's
 `check.json` (check.py's counts and errors; its lines of Apple's disassembly are kept as a count, the full record
-stays in the build's `work/Metal27.check-full.json`); Metal27 and the cut's report are Apple-derived and are made by `pipeline/make-on-mac` with
+stays in the build's `work/Metal27.check-full.json`); Metal27 and the cut's report are Apple-derived and are made by `release/make-on-mac` with
 
 ```sh
 python3 -I src/metal/adapter/on-mac metal ROW --cache ROSETTA/System/Library/dyld   # ROW: the placed asset folder

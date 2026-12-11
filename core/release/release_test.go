@@ -16,7 +16,7 @@ func TestMigrateLegacyInputsAndPlan4Bundles(t *testing.T) {
 		t.Fatalf("MigrateLegacyInputs: %v", err)
 	}
 	if len(rows) != 121 {
-		t.Fatalf("expected 121 migrated rows matching pipeline/release-classes.json, got %d", len(rows))
+		t.Fatalf("expected 121 migrated rows matching release/release-classes.json, got %d", len(rows))
 	}
 
 	// Verify all 8 content classes are represented.

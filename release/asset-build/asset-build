@@ -5,7 +5,7 @@
   asset-build ROW OUT [--hao-runtime CHECKOUT] [--oclp-upstream URL_OR_CLONE] [--with KEY=PATH]
 
 Writes the asset to OUT (a new folder; a file asset is OUT/NAME), then prints `SHA256 ROW` with the sha256 the row
-defines (pipeline/lock.py, so a `# hash:` line applies) and exits 1 when it is not the row's. Needs Xcode
+defines (release/lock.py, so a `# hash:` line applies) and exits 1 when it is not the row's. Needs Xcode
 (xcrun clang, codesign). metal27_installed also needs --rosetta-cache DIR. codeid_carrier also needs a clean hao-runtime checkout at the commit below; oclp_source
 clones upstream OCLP from the third_party/OpenCore-Legacy-Patcher submodule unless --oclp-upstream names a clone.
 """
@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 TOP = Path(__file__).resolve().parents[2]
-LOCKS = ('pipeline/inputs/golden/26B131', 'pipeline/inputs/25G342', 'pipeline/inputs/common')
+LOCKS = ('release/inputs/golden/26B131', 'release/inputs/25G342', 'release/inputs/common')
 HAO_RUNTIME_CODEID = '33a0a0404d3f5c3008c79e295026ea99bee563eb'
 PY = [sys.executable, '-I']
 NOT_COMPARED = 3     # built, but nothing here to compare it with (a made-on-Mac row without the store)
@@ -68,7 +68,7 @@ def installer_boot(tmp, out, args):
     binary: release/build/build llvm-toolchain makes it) unless --with clang=PATH --with lld-link=PATH name others."""
     w = given(args)
     if not ('clang' in w and 'lld-link' in w):
-        L = runpy.run_path(str(TOP/'pipeline/lock.py'))
+        L = runpy.run_path(str(TOP/'release/lock.py'))
         llvm = TOP/L['rows'](lock_of('llvm_toolchain'))['llvm_toolchain'][1]/'bin'/'llvm'
         if not llvm.is_file():
             sys.exit('asset-build: installer_boot needs the llvm_toolchain row (release/build/build llvm-toolchain) or '
@@ -115,7 +115,7 @@ def metal27(tmp, out, args):
     if not args.rosetta_cache:
         sys.exit('asset-build: metal27_installed needs --rosetta-cache DIR (System/Library/dyld of the 26B131 Rosetta cryptex)')
     made = runpy.run_path(str(TOP/'release'/'build'/'build'))['make']('metal27-installed', tmp, {'rosetta-cache': args.rosetta_cache})
-    entry = json.load(open(TOP/'pipeline/release-classes.json'))['rows']['metal27_installed']
+    entry = json.load(open(TOP/'release/release-classes.json'))['rows']['metal27_installed']
     for f in entry['include']:
         (out/f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(made/f, out/f)
@@ -225,7 +225,7 @@ def main(argv=None):
     if out.exists():
         p.error('%s exists' % out)
     lock = lock_of(args.row)
-    L = runpy.run_path(str(TOP/'pipeline/lock.py'))
+    L = runpy.run_path(str(TOP/'release/lock.py'))
     want, path = L['rows'](lock)[args.row]
     with tempfile.TemporaryDirectory(prefix='asset-build-') as tmp:
         built = ASSETS[args.row](tmp, out, args)
@@ -233,7 +233,7 @@ def main(argv=None):
             out.mkdir(parents=True)
             shutil.copyfile(built, out/os.path.basename(path))
             built = out/os.path.basename(path)
-    entry = json.load(open(TOP/'pipeline/release-classes.json'))['rows'].get(args.row) or {}
+    entry = json.load(open(TOP/'release/release-classes.json'))['rows'].get(args.row) or {}
     if entry.get('made_on_mac_files'):
         # The row's hash also covers files a user's Mac makes from Apple's (not built here): compare the published
         # files with the row's copies when the store has them; otherwise the release asset is the comparison.

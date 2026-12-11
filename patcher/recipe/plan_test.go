@@ -36,8 +36,8 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, top: top}
-	f.write("pipeline/release-classes.json", `{"rows": {}}`)
-	f.json("pipeline/targets/m.json", map[string]any{"model": "MacBookPro9,2", "board_id": "Mac-6F01561E16C75D06",
+	f.write("release/release-classes.json", `{"rows": {}}`)
+	f.json("release/targets/m.json", map[string]any{"model": "MacBookPro9,2", "board_id": "Mac-6F01561E16C75D06",
 		"facts":                 map[string]any{"gpu": []string{"intel-ivb"}, "firmware": "none"},
 		"oclp_hardware_profile": map[string]any{"cpu": map[string]any{"flags": []string{"AVX1.0"}, "leafs": []string{"RDRAND"}}},
 		"platform_data":         map[string]any{"model_gates": true}})
@@ -104,12 +104,12 @@ func (f *fixture) row(name string, body string, sha string) string {
 		sum := sha256.Sum256([]byte(body))
 		sha = hex.EncodeToString(sum[:])
 	}
-	f.write("pipeline/inputs/common/"+name, "# fixture\n"+sha+" "+file+"\n")
-	return f.path("pipeline/inputs/common")
+	f.write("release/inputs/common/"+name, "# fixture\n"+sha+" "+file+"\n")
+	return f.path("release/inputs/common")
 }
 
 func (f *fixture) plan(set, build string, o PlanOptions) (*Plan, error) {
-	return f.tree.Plan(context.Background(), f.write("set.txt", set), f.path("pipeline/targets/m.json"), build, o)
+	return f.tree.Plan(context.Background(), f.write("set.txt", set), f.path("release/targets/m.json"), build, o)
 }
 
 func why(err error) string {
@@ -244,7 +244,7 @@ func TestOptionalRecipes(t *testing.T) {
 			t.Fatalf("%v %v", p, err)
 		}
 		want := []string{
-			"patches: optional icons skipped: no row icons_row in pipeline/inputs/common",
+			"patches: optional icons skipped: no row icons_row in release/inputs/common",
 			"patches: optional fonts skipped: row fonts_row: " + f.path("store/fonts_row") + " is not there",
 			"patches: optional seed skipped: no provider of optional group caches runs",
 		}
@@ -284,7 +284,7 @@ func TestOptionalRecipes(t *testing.T) {
 	})
 	t.Run("without rows nothing is looked at", func(t *testing.T) {
 		f, _ := optionalFixture(t)
-		os.RemoveAll(f.path("pipeline/inputs"))
+		os.RemoveAll(f.path("release/inputs"))
 		if p, err := f.plan(set, "25G342", PlanOptions{}); err != nil || len(p.Steps) != 4 {
 			t.Fatalf("%v %v", p, err)
 		}
@@ -301,7 +301,7 @@ func TestOptionalFolderRowIsCheckedByContent(t *testing.T) {
 	for _, line := range []string{"a 0644 file " + sum("a"), "sub 0755 dir", "sub/b 0644 file " + sum("b")} {
 		h.Write([]byte(line + "\n"))
 	}
-	lock := filepath.Dir(f.write("pipeline/inputs/common/folder_row", hex.EncodeToString(h.Sum(nil))+" "+f.path("store/art")+"\n"))
+	lock := filepath.Dir(f.write("release/inputs/common/folder_row", hex.EncodeToString(h.Sum(nil))+" "+f.path("store/art")+"\n"))
 	if p, err := f.plan("art\n", "25G342", PlanOptions{Locks: []string{lock}}); err != nil || len(p.Steps) != 1 {
 		t.Fatalf("%v %v", p, err)
 	}
@@ -327,13 +327,13 @@ func packFixture(t *testing.T) *fixture {
 		f.recipe(name, map[string]any{"stage": "post", "pack": pack})
 	}
 	f.recipe("d", map[string]any{"stage": "post"})
-	f.write("pipeline/order.txt", "# build order\nx  # first\na\nb\nc\nd\ne\n")
+	f.write("release/order.txt", "# build order\nx  # first\na\nb\nc\nd\ne\n")
 	return f
 }
 
 func TestPacks(t *testing.T) {
 	f := packFixture(t)
-	target := f.path("pipeline/targets/m.json")
+	target := f.path("release/targets/m.json")
 	got, err := f.tree.DetectPacks(target)
 	// in the order of the pack files' names: "gpu-extras.json" sorts before "gpu.json"
 	if want := []string{"base", "gpu-extras", "gpu"}; err != nil || !reflect.DeepEqual(got, want) {
@@ -363,9 +363,9 @@ func TestGenerate(t *testing.T) {
 	f := packFixture(t)
 	f.recipe("b-fold", map[string]any{"stage": "post", "pack": "gpu", "variant": "fold", "replaces": "b"})
 	f.recipe("rec", map[string]any{"stage": "recovery", "pack": "base"})
-	f.write("pipeline/order.txt", "x\na\nb-fold\nb\nc\nd\ne\nrec\n")
+	f.write("release/order.txt", "x\na\nb-fold\nb\nc\nd\ne\nrec\n")
 	gen := func(prof map[string]any) ([]string, error) {
-		return f.tree.Names(f.json("pipeline/profiles/p.json", prof))
+		return f.tree.Names(f.json("release/profiles/p.json", prof))
 	}
 	for _, c := range []struct {
 		prof map[string]any
@@ -382,20 +382,20 @@ func TestGenerate(t *testing.T) {
 	if _, err := gen(map[string]any{"target": "m", "packs": []string{"nope"}}); err == nil || err.Error() != "profile names unknown packs: nope" {
 		t.Errorf("an unknown pack: %v", err)
 	}
-	if _, err := gen(map[string]any{"target": "nosuchmac"}); err == nil || err.Error() != "profile names unknown target nosuchmac (no pipeline/targets/nosuchmac.json)" {
+	if _, err := gen(map[string]any{"target": "nosuchmac"}); err == nil || err.Error() != "profile names unknown target nosuchmac (no release/targets/nosuchmac.json)" {
 		t.Errorf("an unknown target: %v", err)
 	}
-	if got := f.tree.SetPath("p"); got != f.path("pipeline/profiles/p.json") {
+	if got := f.tree.SetPath("p"); got != f.path("release/profiles/p.json") {
 		t.Errorf("the set p is %s", got)
 	}
-	if got := f.tree.SetPath("hand"); got != f.path("pipeline/sets/hand.txt") {
+	if got := f.tree.SetPath("hand"); got != f.path("release/sets/hand.txt") {
 		t.Errorf("the set hand is %s", got)
 	}
 }
 
 func TestATargetWithoutItsOCLPProfileStops(t *testing.T) {
 	f := packFixture(t)
-	target := f.json("pipeline/targets/nosuchmac.json", map[string]any{"model": "X", "board_id": "Mac-0"})
+	target := f.json("release/targets/nosuchmac.json", map[string]any{"model": "X", "board_id": "Mac-0"})
 	_, err := f.tree.DetectPacks(target)
 	want := "target nosuchmac.json has no OCLP hardware profile (release/host-tools/oclp-hardware/profiles/nosuchmac.json): make it with release/host-tools/oclp-hardware before building"
 	if err == nil || err.Error() != want {
@@ -413,9 +413,9 @@ func TestRecoverySetTakesThePacksOfTheTarget(t *testing.T) {
 	f.pack("recovery-mbp92", map[string]any{"detect": map[string]any{"board_ids": []string{"Mac-6F01561E16C75D06"}}, "opt_in": true})
 	f.recipe("rec-a", map[string]any{"stage": "recovery", "pack": "recovery"})
 	f.recipe("rec-wifi", map[string]any{"stage": "recovery", "pack": "recovery-mbp92"})
-	f.write("pipeline/sets/recovery.txt", "# the Recovery\nrec-wifi\nrec-a\n")
-	other := f.json("pipeline/targets/other.json", map[string]any{"model": "X"})
-	for target, want := range map[string]string{f.path("pipeline/targets/m.json"): "rec-wifi\nrec-a\n", other: "rec-a\n"} {
+	f.write("release/sets/recovery.txt", "# the Recovery\nrec-wifi\nrec-a\n")
+	other := f.json("release/targets/other.json", map[string]any{"model": "X"})
+	for target, want := range map[string]string{f.path("release/targets/m.json"): "rec-wifi\nrec-a\n", other: "rec-a\n"} {
 		packs, err := f.tree.RecoveryPacks(target)
 		if err != nil {
 			t.Fatal(err)

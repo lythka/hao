@@ -39,11 +39,11 @@ func newConfig(t *testing.T, sum string) Config {
 	t.Helper()
 	top := t.TempDir()
 	at := func(p string) string { return filepath.Join(top, p) }
-	put(t, at("pipeline/release-classes.json"), "{}")
-	put(t, at("pipeline/assemblies/a.json"), `{"golden_build": "27G", "donor_build": "26T"}`)
-	put(t, at("pipeline/inputs/golden/27G/none"), "- none\n")
-	put(t, at("pipeline/inputs/common/none"), "- none\n")
-	put(t, at("pipeline/inputs/26T/"+Row), sum+" "+rowPath+"\n")
+	put(t, at("release/release-classes.json"), "{}")
+	put(t, at("release/assemblies/a.json"), `{"golden_build": "27G", "donor_build": "26T"}`)
+	put(t, at("release/inputs/golden/27G/none"), "- none\n")
+	put(t, at("release/inputs/common/none"), "- none\n")
+	put(t, at("release/inputs/26T/"+Row), sum+" "+rowPath+"\n")
 	// the signed library was checked when its row was pinned: no developer tools are asked for
 	put(t, at(verified), `{"images": {"`+sumOf(signedCut)+`": {"verification": {"errors": [], "decoding_artifacts": [], "fixups": 3, "rip_operands": 9}}}}`)
 	if err := os.Mkdir(at("work"), 0o755); err != nil {
@@ -152,11 +152,11 @@ func TestWhatIsRefused(t *testing.T) {
 			c.sign = func(context.Context, string) error { return nil }
 		}, "a checksum is different"},
 		"a row without a checksum": {func(t *testing.T, c *Config) {
-			put(t, filepath.Join(c.Top, "pipeline/inputs/26T", Row), "- "+rowPath+"\n")
+			put(t, filepath.Join(c.Top, "release/inputs/26T", Row), "- "+rowPath+"\n")
 			c.Tree, _ = place.OpenTree(c.Top, "a")
 		}, "no checksum"},
 		"a row under another name": {func(t *testing.T, c *Config) {
-			put(t, filepath.Join(c.Top, "pipeline/inputs/26T", Row), sumOf(signedCut)+" store/rows/kc/builder.dylib\n")
+			put(t, filepath.Join(c.Top, "release/inputs/26T", Row), sumOf(signedCut)+" store/rows/kc/builder.dylib\n")
 			c.Tree, _ = place.OpenTree(c.Top, "a")
 		}, "names the signature after the file"},
 	} {

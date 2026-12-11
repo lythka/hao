@@ -14,22 +14,22 @@ import (
 // path below TOP, pinned to WANT, the folder as it must be when it is whole. It opens the tree.
 func Tree(t testing.TB, top string, rows map[string]Row) *place.Tree {
 	t.Helper()
-	inputs := filepath.Join(top, "pipeline", "inputs")
+	inputs := filepath.Join(top, "release", "inputs")
 	for _, d := range []string{"golden/g", "d", "common"} {
 		if err := os.MkdirAll(filepath.Join(inputs, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	files := map[string]string{
-		"pipeline/assemblies/test.json": `{"golden_build": "g", "donor_build": "d"}`,
-		"pipeline/release-classes.json": `{"rows": {}}`,
+		"release/assemblies/test.json": `{"golden_build": "g", "donor_build": "d"}`,
+		"release/release-classes.json": `{"rows": {}}`,
 	}
 	for name, r := range rows {
 		sum, err := place.Row{}.Hash(context.Background(), r.Want, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		files["pipeline/inputs/golden/g/"+name] = sum + " " + r.Path + "\n"
+		files["release/inputs/golden/g/"+name] = sum + " " + r.Path + "\n"
 	}
 	for name, text := range files {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(top, name)), 0o755); err != nil {

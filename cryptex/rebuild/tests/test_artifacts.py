@@ -20,7 +20,7 @@ class ArtifactTests(unittest.TestCase):
                     artifacts.helper('probe')
                 with patch.dict(os.environ, {'SHARED_CACHE_DEVELOPER_BUILD': '1'}):
                     self.assertIsNone(artifacts.helper('probe'))
-                    rows = root/'pipeline/inputs/common';rows.mkdir(parents=True)
+                    rows = root/'release/inputs/common';rows.mkdir(parents=True)
                     binary = root/'probe';binary.write_bytes(b'expected');binary.chmod(0o755)
                     (rows/'shared_cache_probe').write_text(hashlib.sha256(b'expected').hexdigest()+' probe\n')
                     copy = artifacts.helper('probe', root/'copy/probe')

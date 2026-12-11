@@ -20,7 +20,7 @@ import (
 	"github.com/lythka/hao/core/vol"
 )
 
-// LOCAL prepared for one run, as pipeline/stages/golden-assemble.sh prepares it: while the recipes are still scripts they
+// LOCAL prepared for one run, as release/stages/golden-assemble.sh prepares it: while the recipes are still scripts they
 // need this Mac's copy of the kit's Python, the assembly's own programs, and each recipe's folder. The copies are made
 // fresh from the kit each run: nothing left in them from before is ever run. The resume records (the work folders) and
 // tmp stay.

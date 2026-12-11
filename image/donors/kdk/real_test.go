@@ -186,7 +186,7 @@ func TestApplesKit(t *testing.T) {
 	}
 	t.Logf("%d entries, %d files, %.2f GB", len(got), files, float64(size)/1e9)
 	if top := os.Getenv("HAO_KDK_TOP"); top != "" { // a hao tree: its Python takes the folder as KDK_EXPANDED
-		b, err := exec.Command("python3.14", "-I", filepath.Join(top, "pipeline/lock.py"), "expanded-kdk", c.Out, realName).CombinedOutput()
+		b, err := exec.Command("python3.14", "-I", filepath.Join(top, "release/lock.py"), "expanded-kdk", c.Out, realName).CombinedOutput()
 		if err != nil || strings.TrimSpace(string(b)) != c.Out {
 			t.Errorf("lock.py expanded-kdk: %v: %s", err, b)
 		}

@@ -87,7 +87,7 @@ type Ledger struct {
 	Entries map[string]*Entry
 }
 
-// JSON is the ledger as pipeline/ledger.py holds it, for a comparison.
+// JSON is the ledger as release/ledger.py holds it, for a comparison.
 func (l *Ledger) JSON() map[string]any {
 	out := map[string]any{}
 	for p, e := range l.Entries {
@@ -413,16 +413,16 @@ func writerNames(e *Entry) []string {
 	return out
 }
 
-// Expected is one chain of pipeline/ledger-expected.json.
+// Expected is one chain of release/ledger-expected.json.
 type Expected struct {
 	Chain   any
 	Writers []string
 	raw     *pyjson.Object
 }
 
-// ExpectedChains reads pipeline/ledger-expected.json: for a path or a pattern, the chains that are expected on it.
+// ExpectedChains reads release/ledger-expected.json: for a path or a pattern, the chains that are expected on it.
 func (t *Tree) ExpectedChains() (paths []string, chains map[string][]Expected, err error) {
-	file := t.path("pipeline", "ledger-expected.json")
+	file := t.path("release", "ledger-expected.json")
 	chains = map[string][]Expected{}
 	if !isFile(file) {
 		return nil, chains, nil
@@ -503,7 +503,7 @@ func expectedEntry(e *Entry, wants []Expected, dev []string) *Expected {
 	}
 }
 
-// Lint is what ledger.py refuses in L: each entry's own problems, a chain that pipeline/ledger-expected.json does not list
+// Lint is what ledger.py refuses in L: each entry's own problems, a chain that release/ledger-expected.json does not list
 // with the same writers, and a listed chain of recipes this set all applies that is a chain no longer.
 func (t *Tree) Lint(l *Ledger) ([]string, error) {
 	order, expected, err := t.ExpectedChains()

@@ -47,7 +47,7 @@ func (m *maker) buildInputs(name, script, out string) error {
 		if err := os.MkdirAll(dst, 0755); err != nil {
 			return err
 		}
-		spec := filepath.Join(m.Top, "pipeline", "cache-rebuild", m.a.Golden)
+		spec := filepath.Join(m.Top, "release", "cache-rebuild", m.a.Golden)
 		if err := m.copy(spec+".json", filepath.Join(dst, "config.json")); err != nil {
 			return err
 		}
@@ -72,7 +72,7 @@ func (m *maker) buildInputs(name, script, out string) error {
 			if !plain(n) {
 				return fmt.Errorf("invalid cache input row %q", n)
 			}
-			if err := m.copy(filepath.Join(m.Top, "pipeline/inputs/common", n), filepath.Join(dst, n+".pin")); err != nil {
+			if err := m.copy(filepath.Join(m.Top, "release/inputs/common", n), filepath.Join(dst, n+".pin")); err != nil {
 				return err
 			}
 		}

@@ -1,0 +1,950 @@
+{
+ "format": 1,
+ "note": "What each input row of a release is, by its content (release-cut reads this; its build-record classes say only whether a row can be made again). ours: our own bytes, published as a release asset (a file row as the file, a folder row as one deterministic tar of the listed files). made-on-mac: made on the user's Mac by the named producer from the named input rows (Apple's files, or third-party downloads); never published. download: Apple or third-party bytes the user's Mac fetches from their own servers, pinned by url, size and sha256. harvested: made on a running laptop (or from what was recorded on one); not shipped, unless harvested_assets turns it on for the release's target (then an asset marked harvested: a tar, or the file with \"publish\": \"file\"; a \"check\" command must pass first; hao_contract.py allows that for mbp92 only). in-checkout: a tracked file of hao-patcher, delivered with the source at the release commit. pending: held out of this release for the reason given. made_on_mac_files: files of an ours row that are Apple-derived; the asset leaves them out and the user's Mac adds them from the named row. private-input: a private build input the producer reads from its local store to make and check a row that ships (the apps' capture catalogs, owner 2026-12-07); never published and never named by a release or candidate (release-cut and hao_contract.py refuse one). dev-local: a dev pack's private input (bench SSH keys); never published, listed only by a dev candidate cut (release-cut --candidate --dev), which uses the local store copy.",
+ "archive": "tar: POSIX pax, entries sorted by path, folders before their contents, mtime 0, uid and gid 0, no user or group names, mode 0755 for folders and executables and 0644 otherwise, symbolic links kept, no extended attributes, no compression; paths relative to the row's folder",
+ "harvested_assets": {
+  "_note": "per target: true publishes its harvested rows (laptop-made caches) as release assets marked harvested. Owner, 2026-11-14: 'Ship the caches for 9,2'; how (public, font registry only, or a private testers' channel) is still the owner's to choose, answered 2026-11-15 when asked public / font registry only / private testers: \"Ship the caches for 9,2\" = all four rows, public assets, MacBookPro9,2 only (pm, 0050). Publishing a release still needs the owner's go-ahead at cut time. hao_contract.py allows it only for its HARVESTED_ASSET_TARGETS.",
+  "mbp92": true
+ },
+ "rows": {
+  "llvm_disasm": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build llvm-disasm",
+   "reason": "X86-only LLVM MC decoder built from pinned llvm-project 21.1.8 (Apache 2.0 with LLVM Exceptions), ad-hoc signed; license in the producer output and src/cache/shared-cache/llvm-disasm/LICENSE.TXT"
+  },
+  "test_host_key": {
+   "class": "dev-local",
+   "reason": "dev-access (pack dev): the test laptop's SSH host key; private, never published; a dev candidate uses the store copy of the Mac that makes it"
+  },
+  "test_authorized_key": {
+   "class": "dev-local",
+   "reason": "dev-access (pack dev): the bench host's SSH public key; private, never published; a dev candidate uses the store copy of the Mac that makes it"
+  },
+  "screensharing_users": {
+   "class": "dev-local",
+   "reason": "dev-access (pack dev): the accounts allowed to use Screen Sharing; private, never published; a dev candidate uses the store copy of the Mac that makes it"
+  },
+  "appstore_slice_guard": {
+   "class": "ours",
+   "publish": "tar",
+   "include": [
+    "hao-slice-guard"
+   ],
+   "reason": "hao-slice-guard compiled from src/shims/slice-guard/slice_guard.c (our source) by release/build/build slice-guard, the only file the recipe installs; build.json is left out"
+  },
+  "codeid_carrier": {
+   "class": "ours",
+   "publish": "tar",
+   "reason": "carrier.o and libhao_codeid.a compiled from hao-runtime's code-identity sources by src/shims/codeid/codeid, plus its build.json; no Apple code, no private paths"
+  },
+  "corespotlight_compat_shim": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "x86_64 dylib compiled from patches/golden-gate-corespotlight-compat (our source), ad hoc signed; no Apple strings"
+  },
+  "corewifi_compat": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "x86_64 dylib compiled from src/shims/corewifi (our source), ad hoc signed"
+  },
+  "io80211_compat": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "x86_64 dylib compiled from src/shims/io80211 (our source), ad hoc signed"
+  },
+  "wifip2p_compat": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "x86_64 dylib compiled from src/shims/wifip2p (our source), ad hoc signed"
+  },
+  "display_state_shim": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "x86_64 dylib compiled from src/shims/display-state (our source), ad hoc signed"
+  },
+  "windowserver_filter_shim": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "x86_64 dylib compiled from patches/golden-gate-windowserver-filter (our source), ad hoc signed"
+  },
+  "libhelloblur": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "x86_64 dylib compiled from src/shims/helloblur (our source; identifier local.libhelloblur); make.sh with Xcode 27.2 (27B52) gives these bytes"
+  },
+  "metalold_selectors": {
+   "class": "ours",
+   "publish": "tar",
+   "include": [
+    "libmetalold-selectors.dylib"
+   ],
+   "reason": "libmetalold-selectors.dylib compiled from src/shims/metalold-selectors/metalold_selectors.m (our source), the only file the recipe installs; build.json is left out (it holds the build's commit and date); no Apple code, no private paths"
+  },
+  "metal_framebuffer": {
+   "class": "ours",
+   "publish": "tar",
+   "include": [
+    "libmetal-framebuffer.dylib"
+   ],
+   "reason": "libmetal-framebuffer.dylib compiled from src/shims/metal-framebuffer/src (our source), the only file the recipe installs; the folder's build intermediates and build.json are left out (they hold the builder's home-folder paths)"
+  },
+  "hd4000_planes": {
+   "class": "ours",
+   "publish": "tar",
+   "include": [
+    "libhd4000-planes.dylib"
+   ],
+   "reason": "libhd4000-planes.dylib compiled from src/shims/hd4000-planes/hd4000_planes.m (our source) by build/make, which reproduces it byte for byte, the only file the recipe installs; build.json is left out"
+  },
+  "metal_argbuf": {
+   "class": "ours",
+   "publish": "tar",
+   "include": [
+    "iCBE.dylib",
+    "libargbuf.dylib"
+   ],
+   "reason": "iCBE.dylib (our wrapper, src/compiler/icbe_wrap.c) and libargbuf.dylib compiled from src/shims/argbuf; iCBE-real.dylib is Apple's repaired iCBE and is made on the Mac",
+   "made_on_mac_files": [
+    {
+     "path": "iCBE-real.dylib",
+     "from_row": "metal_quad_runtime_golden_gate",
+     "path_in_row": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+     "why": "Apple's Intel HD 4000 compiler back end as repaired by src/cache/metallib (byte-identical copy)"
+    }
+   ]
+  },
+  "intel_commpage_abi": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "commpage_abi.hpp generated by src/kernel/foundation: Darwin 27 kernel offsets, UUIDs and function-prologue match patterns of at most 17 bytes (recipe byte patterns, no Apple code)"
+  },
+  "kernel_repair_binding": {
+   "class": "ours",
+   "publish": "tar",
+   "include": [
+    "metadata-review.json",
+    "profile.json"
+   ],
+   "reason": "profile.json (src/kernel/fixes binding profile: hashes, offsets and the repairs' find/replace byte patterns) and metadata-review.json; build.json is left out (home-folder paths; no recipe reads it)"
+  },
+  "display_install_helper": {
+   "class": "in-checkout",
+   "reason": "patches/golden-gate-windowserver-filter/src/install_dss.py, a tracked file of hao-patcher at the release commit"
+  },
+  "kernel_repair_efi": {
+   "class": "ours",
+   "publish": "tar",
+   "reason": "EFI/OC/config.plist (OpenCore kernel patches generated by src/kernel/foundation early_vm.py: our replacement code plus 140 bytes of Apple find patterns), EFI/OC/Kexts/IntelCommpage.kext compiled from src/kernel/foundation/src (adapted from XNU under APSL 2.0; its source is in hao-patcher; the kext carries the APSL source notice and Contents/Resources/APPLE_LICENSE) and build.json, made by release/build/build kernel-repairs"
+  },
+  "golden_gate_basesystem": {
+   "class": "made-on-mac",
+   "producer": "release/unpack/ipsw-stream --roles basesystem (the restore IPSW's 022-22150-178.dmg.aea, the BaseSystem every BuildManifest identity names: its key from Apple's servers by ipsw fw aea -k, decrypted by /usr/bin/aea)",
+   "inputs": [
+    "ipsw_27_0"
+   ],
+   "reason": "Apple's 27.2.1 BaseSystem decrypted from the user's own IPSW; read by release/unpack/installer-art (and tools/gg-recovery), never published"
+  },
+  "golden_gate_installer_art": {
+   "class": "made-on-mac",
+   "producer": "release/unpack/installer-art",
+   "inputs": [
+    "golden_gate_basesystem"
+   ],
+   "reason": "Apple's macOS 27 installer icon and licence files, copied unchanged from the user's own 27.2.1 BaseSystem; installed into the installer's Recovery by rec-reinstall, never published"
+  },
+  "live_text_inputs": {
+   "class": "made-on-mac",
+   "producer": "src/metal/live-text/live-text inputs",
+   "inputs": [
+    "ipsw_27_0",
+    "oclp_hardware"
+   ],
+   "reason": "Apple's MPSNDArray default.metallib and TextRecognition text detector (27.2.1 System) and OCLP's legacy MTLCompilerService bundle files, copied unchanged; read only by release/build/build live-text, never published"
+  },
+  "live_text_framework": {
+   "class": "ours",
+   "inputs": ["shader_repair"], "publish": "tar",
+   "include": [
+    "build.json",
+    "original/libhelloblur.dylib",
+    "replace/usr/lib/libhelloblur.dylib",
+    "runtime/build.json",
+    "runtime/LiveText.dylib",
+    "runtime/gpu-client.dylib",
+    "runtime/libLiveTextConfig.dylib",
+    "runtime/libLiveTextLibrary.dylib",
+    "runtime/libLiveTextPolicy.dylib",
+    "runtime/libhao_input_coherence.dylib"
+   ],
+   "reason": "src/metal/live-text build at fa444101: LiveText.dylib, libLiveText{Config,Library,Policy}.dylib and libhao_input_coherence.dylib (src/metal/live-text/src), gpu-client.dylib (src/cache/metallib), libhelloblur (ours) and its copy with the runtime's load command, and the two build.json files (install.py reads them; they name inputs as store/... paths). runtime/build.json lists every runtime file's sha256, so the Mac can check the two Apple-derived parts it makes",
+   "made_on_mac_files": [
+    {
+     "path": "runtime/MPSNDArray.metallib",
+     "from_row": "ipsw_27_0",
+     "path_in_row": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/Resources/default.metallib",
+     "producer": "the hao app (work/livetext): the shader_repair worker, profile legacy-sync",
+     "why": "Apple's MPSNDArray default.metallib with only the legacy barrier/atomic ABI repaired"
+    },
+    {
+     "path": "runtime/detector",
+     "from_row": "ipsw_27_0",
+     "path_in_row": "System/Library/PrivateFrameworks/TextRecognition.framework/Versions/A/Resources/cr_td_model_v3_e5.mlmodelc.bundle",
+     "producer": "src/metal/live-text/lib/detector.py prepare",
+     "why": "Apple's text detector CoreML model, copied; model.mil's input binding rewritten (two statements)"
+    }
+   ]
+  },
+  "metal_compiler_compat": {
+   "class": "ours",
+   "publish": "tar",
+   "include": [
+    "build.json",
+    "replace/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib"
+   ],
+   "reason": "src/metal/live-text build at fa444101: libhaoMetalCompilerCompat.dylib (src/cache/metallib's compat.dylib, our source) and build.json (install.py reads it: the source service's hashes, the result's, both signatures' cdhashes; inputs as store/... paths)",
+   "made_on_mac_files": [
+    {
+     "path": "replace/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+     "from_row": "oclp_hardware",
+     "path_in_row": "payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+     "producer": "src/metal/live-text/lib/compiler_service.py build",
+     "why": "OCLP's legacy Apple MTLCompilerService with one load command added and re-signed ad hoc; build.json's files entry pins the result"
+    }
+   ]
+  },
+  "hao_runtime": {
+   "class": "ours",
+   "publish": "file",
+   "unpack": {
+    "strip": 1,
+    "into": "parent"
+   },
+   "source": "../hao-runtime-26B131-c5d051000ed2-public.tar.gz",
+   "source_sha256": "40fcee1baaf50d05036c5078b7783f9f84fd3dbbaea38cb19e9d462941c830d6",
+   "reason": "hao-runtime's public archive of the c5d0510 payload (its make-public-archive.py, deterministic): hao's own binaries (hao, libhao, libhao_identity, libhao_swift_compat, libhao_async_contract, HaoExec.kext unstamped), install helpers, interface units and thunk libraries, the async provider, trusted cdhashes and stub identities (hashes), the stub skeletons (Apple bytes zeroed), the generators and GENERATE.md. What is made from Apple binaries is not in it: see completed_on_mac",
+   "made_on_mac_files": [
+    {
+     "path": "payload/embed/stubs",
+     "producer": "tools/hao-embed --skeletons payload/embed/skeletons (GENERATE.md): fills each stub from the 26B131 program, Python and codesign only; must equal stub_sha256 in embed/manifest.json",
+     "from_row": "golden_gate_userspace"
+    },
+    {
+     "path": "payload/replace/dyld",
+     "producer": "tools/dyld-ignition-fix.py ROOT/usr/lib/dyld payload/replace/dyld (GENERATE.md)",
+     "from_row": "golden_gate_userspace"
+    },
+    {
+     "path": "payload/root/usr/lib/hao/aot",
+     "producer": "optional, after the first boot of the installed Mac: sudo /usr/libexec/hao --aot PROGRAM... (writes /private/var/db/hao)",
+     "from_row": "golden_gate_userspace"
+    }
+   ]
+  },
+  "fl": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "the builder's firmlink tool, compiled by release/build/build fl from release/host-tools/pristine-tools/fl.c with ent.plist (our source) at 53815151, ad hoc signed with com.apple.private.apfs.set-firmlink; code and data identical to the earlier stored binary (only the UUID, the ld and SDK stamps, libSystem's recorded version and the signature differ)"
+  },
+  "python_site": {
+   "class": "made-on-mac",
+   "producer": "release/python-site make",
+   "inputs": [
+    "python_site_certifi",
+    "python_site_charset_normalizer",
+    "python_site_idna",
+    "python_site_markdown2",
+    "python_site_packaging",
+    "python_site_py_applescript",
+    "python_site_py_sip_xnu",
+    "python_site_pyobjc_core",
+    "python_site_pyobjc_framework_applescriptkit",
+    "python_site_pyobjc_framework_applescriptobjc",
+    "python_site_pyobjc_framework_cocoa",
+    "python_site_requests",
+    "python_site_urllib3"
+   ],
+   "reason": "the site-packages OCLP imports in the builder: the pinned PyPI wheels (pyobjc 12.2.2, requests, urllib3, certifi, idna, charset_normalizer, packaging, markdown2, py_sip_xnu, py_applescript) unpacked by release/python-site; third-party, never published"
+  },
+  "darwin27_kernel": {
+   "class": "made-on-mac",
+   "producer": "src/kernel/foundation/kernel-foundation kernel",
+   "inputs": [
+    "ipsw_27_0"
+   ],
+   "reason": "Apple's x86_64 Darwin 27 kernel taken from the 27.2.1 IPSW"
+  },
+  "golden_gate_userspace": {
+   "class": "made-on-mac",
+   "producer": "release/host-tools/userspace-payload",
+   "inputs": [
+    "ipsw_27_0",
+    "ipsw_tool"
+   ],
+   "reason": "Golden Gate System/Data and cryptex payload unpacked from Apple's IPSW"
+  },
+  "hello_metallib_golden_gate": {
+   "class": "made-on-mac",
+   "producer": "the hao app (work/metallib): the shader_repair worker on the libraries of src/cache/metallib/profiles/hello-golden-gate.txt",
+   "inputs": [
+    "ipsw_27_0",
+    "shader_repair"
+   ],
+   "reason": "Apple's SetupAssistantSupportUI default.metallib rewritten for the HD 4000 compiler"
+  },
+  "metallib_repairs_golden_gate": {
+   "class": "made-on-mac",
+   "producer": "the hao app (work/metallib): the shader_repair worker on the libraries of src/cache/metallib/profiles/metallib-repairs-golden-gate.txt",
+   "inputs": [
+    "ipsw_27_0",
+    "shader_repair"
+   ],
+   "reason": "Apple's framework metallibs rewritten AIR module by AIR module"
+  },
+  "metal_quad_runtime_golden_gate": {
+   "class": "made-on-mac",
+   "producer": "the hao app (work/quad): the quad_runtime worker on OCLP's Intel runtime, compiler and 3802 LLVM",
+   "inputs": [
+    "oclp_hardware",
+    "quad_runtime"
+   ],
+   "reason": "Apple's Intel runtime.igil64.split extended with our bitcode and Apple's iCBE.dylib repaired (both from the legacy Intel GPU drivers OCLP installs)"
+  },
+  "quad_runtime": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build quad-runtime",
+   "reason": "the worker that adds hao's quad and SIMD helpers to OCLP's Intel GPU runtime and repairs its compiler's active-mask emitter (row metal_quad_runtime_golden_gate), compiled from metal/shaders/quad-runtime (our source, the helpers' IR from src/cache/metallib), x86_64, ad hoc signed; it links nothing of a third party"
+  },
+  "oclp_hardware": {
+   "class": "made-on-mac",
+   "producer": "release/host-tools/oclp-hardware (OCLP at the assembly's commit)",
+   "inputs": [
+    "psp_2.0.5",
+    "oclp_source"
+   ],
+   "reason": "OCLP's legacy hardware overlay: Apple's older Intel GPU, Wi-Fi and audio binaries from PatcherSupportPkg"
+  },
+  "efi_record": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/efi-record make",
+   "inputs": ["oclp_source", "opencore_release", "ocbinarydata_hfsplus", "virtualsmc_release"],
+   "reason": "OpenCore file lists and OCLP-generated configuration. Binary files are taken from their pinned archives. The OCLP licence accompanies the record."
+  },
+  "efi_record_license": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "OpenCore Legacy Patcher's redistribution licence, shipped beside its generated configurations"
+  },
+  "qemu_reference_efi": {
+   "class": "made-on-mac",
+   "producer": "release/unpack/qemu-reference",
+   "inputs": [
+    "opencore_release",
+    "oclp_source",
+    "ocbinarydata_hfsplus",
+    "virtualsmc_release"
+   ],
+   "reason": "the OpenCore tree tested on OVMF (base qemu_reference): OpenCore, OCLP and Acidanthera binaries (Apple's HFS+ driver and power-management kexts among them) with our identity-free config (release/unpack/qemu-reference.plist)"
+  },
+  "tahoe_native_donors": {
+   "class": "made-on-mac",
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs",
+   "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+   ],
+   "reason": "Tahoe (25G342) userspace donor files extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by release/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+   "producer_steps": [
+    "release/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
+    "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
+    "release/unpack/donor-inputs {installer} {work}/donor-inputs --requirements release/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "release/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+   ]
+  },
+  "tahoe_extensions_donors": {
+   "class": "made-on-mac",
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs",
+   "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+   ],
+   "reason": "Tahoe Intel kexts extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by release/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+   "producer_steps": [
+    "release/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
+    "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
+    "release/unpack/donor-inputs {installer} {work}/donor-inputs --requirements release/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "release/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+   ]
+  },
+  "tahoe_driverkit_donors": {
+   "class": "made-on-mac",
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs",
+   "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+   ],
+   "reason": "Tahoe DriverKit extensions extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by release/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+   "producer_steps": [
+    "release/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
+    "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
+    "release/unpack/donor-inputs {installer} {work}/donor-inputs --requirements release/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "release/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+   ]
+  },
+  "tahoe_recovery_donors": {
+   "class": "made-on-mac",
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs",
+   "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+   ],
+   "reason": "Tahoe Recovery donor files extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by release/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+   "producer_steps": [
+    "release/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
+    "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
+    "release/unpack/donor-inputs {installer} {work}/donor-inputs --requirements release/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "release/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+   ]
+  },
+  "tahoe_boot_donors": {
+   "class": "made-on-mac",
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs",
+   "inputs": [
+    "installer",
+    "golden_gate_userspace",
+    "ripatch"
+   ],
+   "reason": "Tahoe Intel boot files (boot.efi, BuildManifests) extracted from Apple's installer; donor-inputs keeps a Tahoe root only where Golden Gate supplies no x86_64 code for it, on disk (golden_gate_userspace's filesystem.dmg) or in its Rosetta x86_64 shared cache (golden_gate_userspace's rosetta.dmg, listed by release/unpack/cache-images): reproduced 2026-11-14, the 8 target choices of the stored 26B131 run match exactly",
+   "producer_steps": [
+    "release/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
+    "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
+    "release/unpack/donor-inputs {installer} {work}/donor-inputs --requirements release/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "release/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+   ]
+  },
+  "tahoe_basesystem": {
+   "class": "made-on-mac",
+   "producer": "release/unpack/donor-inputs",
+   "inputs": [
+    "installer"
+   ],
+   "reason": "Tahoe's x86_64 BaseSystem for the USB installer's Recovery, rebuilt from the installer's basesystem patch and checked against Apple's chunklist"
+  },
+  "tahoe_kmutil": {
+   "class": "made-on-mac",
+   "producer": "release/unpack/donor-inputs",
+   "inputs": [
+    "installer",
+    "ripatch"
+   ],
+   "reason": "Apple's Tahoe kmutil binary extracted from the installer (release-cut's store path calls it a download; it is not one)"
+  },
+  "tahoe_kc_builder": {
+   "class": "made-on-mac",
+   "producer": "release/unpack/kc-builder",
+   "inputs": [
+    "tahoe_os_cache_x86_64h"
+   ],
+   "reason": "Tahoe's x86_64 libKernelCollectionBuilder cut out of Apple's Tahoe OS cache by a private cache-dylib extractor; kmutil loads it on an Intel host, where Golden Gate's own builder refuses x86_64"
+  },
+  "tahoe_os_cache_x86_64h": {
+   "class": "made-on-mac",
+   "producer": "release/unpack/unpack-installer",
+   "inputs": [
+    "installer",
+    "ripatch"
+   ],
+   "reason": "Tahoe's x86_64h OS cryptex shared cache, rebuilt by ripatch (release/host-tools/ripatch) from Apple's installer; read only by the producers that cut libraries out of it (kc-builder)"
+  },
+  "ipsw_27_0": {
+   "class": "download",
+   "name": "UniversalMac_27.2.1_26B131_Restore.ipsw",
+   "url": "https://updates.cdn-apple.com/2026FallFCS/c202a724-db7e-4d56-917b-110aa0226507/UniversalMac_27.2.1_26B131_Restore.ipsw",
+   "sha256": "233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f",
+   "reason": "Apple's macOS 27.2.1 (26B131) restore IPSW (Apple's IPSW catalog; size checked against the server)"
+  },
+  "installer": {
+   "class": "download",
+   "name": "InstallAssistant-25G342.pkg",
+   "url": "https://swcdn.apple.com/content/downloads/02/21/142-54128-A_OWMUBNYT6S/xlorkwl2msc8dgn34ayr8dk2jm8xka68z3/InstallAssistant.pkg",
+   "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",
+   "contains": {"name": "SharedSupport.dmg", "sha256": "c621a5067b95395910c78ec47075dd00cf50849d763bff93e0da9c72b4cc7001", "size": 18370927876},
+   "reason": "Apple's macOS 26.7.3 (25G342) InstallAssistant.pkg, catalog product 142-54128 (Apple's software update catalog; size checked)"
+  },
+  "kdk": {
+   "class": "download",
+   "name": "Kernel_Debug_Kit_26.7.3_build_25G342.dmg",
+   "url": "https://github.com/dortania/KdkSupportPkg/releases/download/25G342/Kernel_Debug_Kit_26.7.3_build_25G342.dmg",
+   "sha256": "219f27c7e039b6ab3426496e0d5852d55a31d00b3d3984d855cba04377c5dba0",
+   "reason": "Apple's Kernel Debug Kit 25G342 as mirrored by KdkSupportPkg (size checked)"
+  },
+  "ipsw_tool": {
+   "class": "download",
+   "name": "ipsw_3.1.737_macOS_universal.tar.gz",
+   "url": "https://github.com/blacktop/ipsw/releases/download/v3.1.737/ipsw_3.1.737_macOS_universal.tar.gz",
+   "reason": "blacktop/ipsw 3.1.737 (third-party, MIT): decodes the IPSW's AEA disk images for golden_gate_userspace"
+  },
+  "opencore_release": {
+   "class": "download",
+   "name": "OpenCore-1.0.5-RELEASE.zip",
+   "url": "https://github.com/acidanthera/OpenCorePkg/releases/download/1.0.5/OpenCore-1.0.5-RELEASE.zip",
+   "reason": "acidanthera OpenCore 1.0.5 RELEASE (third-party; size checked)"
+  },
+  "ocbinarydata_hfsplus": {
+   "class": "download",
+   "name": "HfsPlus.efi",
+   "url": "https://raw.githubusercontent.com/acidanthera/OcBinaryData/c2a98980d30e39a571a2843ab26aa8d2b9188094/Drivers/HfsPlus.efi",
+   "reason": "Apple's HFS+ UEFI driver as acidanthera OcBinaryData distributes it, at commit c2a98980 (third-party; size checked), for qemu_reference_efi"
+  },
+  "virtualsmc_release": {
+   "class": "download",
+   "name": "VirtualSMC-1.3.8-RELEASE.zip",
+   "url": "https://github.com/acidanthera/VirtualSMC/releases/download/1.3.8/VirtualSMC-1.3.8-RELEASE.zip",
+   "reason": "acidanthera VirtualSMC 1.3.8 RELEASE (third-party; size checked), its kext for qemu_reference_efi"
+  },
+  "psp_2.0.5": {
+   "class": "download",
+   "name": "PatcherSupportPkg-2.0.5-Universal-Binaries.dmg",
+   "url": "https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg",
+   "reason": "dortania PatcherSupportPkg 2.0.5 (Apple's legacy binaries as OCLP distributes them; size checked)"
+  },
+  "python_arm64": {
+   "class": "download",
+   "name": "cpython-3.12.14+20260924-aarch64-apple-darwin-install_only.tar.gz",
+   "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260924/cpython-3.12.14%2B20260924-aarch64-apple-darwin-install_only.tar.gz",
+   "reason": "python-build-standalone CPython 3.12.14 arm64 (third-party; size checked)"
+  },
+  "python_x86_64": {
+   "class": "download",
+   "name": "cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz",
+   "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260924/cpython-3.12.14%2B20260924-x86_64-apple-darwin-install_only.tar.gz",
+   "reason": "python-build-standalone CPython 3.12.14 x86_64 (third-party; size checked)"
+  },
+  "hao_runtime_fold": {
+   "class": "ours",
+   "publish": "file",
+   "unpack": {
+    "strip": 1,
+    "into": "parent"
+   },
+   "source": "../hao-runtime-26B131-497f12609b76-public.tar.gz",
+   "source_sha256": "8e0e6f6bf38a3ea43a06cc3b420390b8a0fdd70575accdd5a124ecf5cc0cccf0",
+   "reason": "hao-runtime's public archive of the 497f126 fold-in payload for family B 31C0215A (its make-public-archive.py, deterministic), as hao_runtime's: hao's own binaries, install helpers, interface units and thunk libraries, the async provider, trusted cdhashes and stub identities (hashes), the stub skeletons (Apple bytes zeroed), the generators and GENERATE.md; dev fold sets only. What is made from Apple binaries is not in it: see made_on_mac_files",
+   "made_on_mac_files": [
+    {
+     "path": "payload/embed/stubs",
+     "producer": "tools/hao-embed --skeletons payload/embed/skeletons (GENERATE.md): fills each stub from the 26B131 program, Python and codesign only; must equal stub_sha256 in embed/manifest.json",
+     "from_row": "golden_gate_userspace"
+    },
+    {
+     "path": "payload/replace/dyld",
+     "producer": "tools/dyld-ignition-fix.py ROOT/usr/lib/dyld payload/replace/dyld (GENERATE.md)",
+     "from_row": "golden_gate_userspace"
+    },
+    {
+     "path": "payload/root/usr/lib/hao/aot",
+     "producer": "optional, after the first boot of the installed Mac: sudo /usr/libexec/hao --aot PROGRAM... (writes /private/var/db/hao)",
+     "from_row": "golden_gate_userspace"
+    }
+   ],
+   "file": "hao-runtime-26B131-497f12609b76-fold-public.tar.gz"
+  },
+  "metal27_installed": {
+   "class": "ours",
+   "publish": "tar",
+   "producer": "release/build/build metal27-installed",
+   "include": [
+    "root/usr/lib/libHaoMetalShim.dylib",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+    "work/Metal27.check.json"
+   ],
+   "reason": "golden-gate-metal27: release/build/build metal27-installed (src/metal/adapter make.py installed) at af53c87b: libHaoMetalShim.dylib (shim.c, with its descriptor layout table generated from OCLP's MetalOld and the Metal cut) and the MTLCompiler 32023/32024 stand-in (standin.c), our source, ad hoc signed, and check.py's record of the Metal cut (counts, 0 errors; its decoding artifacts as a count, no disassembly); build.json is left out (the row's sha256 does not cover it). Metal27, Apple's Metal cut from the 26B131 x86_64 cache, is made on the user's Mac: see made_on_mac_files",
+   "made_on_mac_files": [
+    {
+     "path": "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+     "from_row": "golden_gate_userspace",
+     "producer": "src/metal/adapter/on-mac metal ROW --cache ROSETTA/System/Library/dyld (rosetta.dmg of golden_gate_userspace): Python and codesign only",
+     "why": "27.2.1's own x86_64 Metal cut from the user's 26B131 Rosetta cache (release/host-tools/cache-dylib), LC_REEXPORT_DYLIB of /usr/lib/libHaoMetalShim.dylib added, signed ad hoc; checked against src/metal/adapter/inputs.json (the cut and the result)"
+    },
+    {
+     "path": "work/Metal27.report.json",
+     "from_row": "golden_gate_userspace",
+     "producer": "src/metal/adapter/on-mac metal (the same run)",
+     "why": "cache-dylib's report of that cut (stats and dependencies of Apple's Metal)"
+    }
+   ]
+  },
+  "rebuilt_cache": {
+   "class": "pending",
+   "reason": "shared-cache fold-in family B: Apple's x86_64 cache rebuilt with the image's providers (Apple-derived, never published); dev fold sets only, until the fold-in has a user-side producer"
+  },
+  "rebuilt_cache_catalog": {
+   "class": "pending",
+   "reason": "shared-cache fold-in family B+catalog: Apple's x86_64 cache rebuilt with the image's providers and runtime-perf's Swift record catalog (Apple-derived, never published); dev fold sets only, until the fold-in has a user-side producer"
+  },
+  "font_registry_golden_gate": {
+   "class": "harvested",
+   "reason": "fontd registries harvested from the running laptop"
+  },
+  "icon_caches_golden_gate": {
+   "class": "harvested",
+   "reason": "icon caches harvested from the running laptop"
+  },
+  "shader_caches_golden_gate": {
+   "class": "harvested",
+   "reason": "Metal shader caches harvested from the running laptop"
+  },
+  "user_template_golden_gate": {
+   "class": "harvested",
+   "reason": "user template harvested from the running laptop"
+  },
+  "python_site_certifi": {
+   "class": "download",
+   "name": "certifi-2026.10.18-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/08/ba/95dd616042484f7c83a06974388b37b837732740ee70bc5dc715b5fcd55a/certifi-2026.10.18-py3-none-any.whl",
+   "reason": "PyPI wheel certifi 2026.10.18 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_charset_normalizer": {
+   "class": "download",
+   "name": "charset_normalizer-3.5.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "url": "https://files.pythonhosted.org/packages/e7/c8/693809898870237d82785a03f3b2b58fe4c9f14669f84a7d4e623c92a59e/charset_normalizer-3.5.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "reason": "PyPI wheel charset-normalizer 3.5.2 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_idna": {
+   "class": "download",
+   "name": "idna-3.20-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl",
+   "reason": "PyPI wheel idna 3.20 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_markdown2": {
+   "class": "download",
+   "name": "markdown2-2.5.5-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/43/af/4b3891eb0a49d6cfd5cbf3e9bf514c943afc2b0f13e2c57cc57cd88ecc21/markdown2-2.5.5-py3-none-any.whl",
+   "reason": "PyPI wheel markdown2 2.5.5 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_packaging": {
+   "class": "download",
+   "name": "packaging-26.3-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl",
+   "reason": "PyPI wheel packaging 26.3 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_py_applescript": {
+   "class": "download",
+   "name": "py_applescript-1.0.3-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/9b/f6/fed1fb7eb1603ad50accbb5c4e1f0c5f8f7d164acd2619f062d20c2a7858/py_applescript-1.0.3-py3-none-any.whl",
+   "reason": "PyPI wheel py-applescript 1.0.3 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_py_sip_xnu": {
+   "class": "download",
+   "name": "py_sip_xnu-1.0.4-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/69/4e/d29c149199d98e79089f63dcf740f0dea44cf78e982b4e215fe710203e50/py_sip_xnu-1.0.4-py3-none-any.whl",
+   "reason": "PyPI wheel py-sip-xnu 1.0.4 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_pyobjc_core": {
+   "class": "download",
+   "name": "pyobjc_core-12.2.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "url": "https://files.pythonhosted.org/packages/86/b2/bbf7f049880ab40d110e66f25122342a1f6c98d6fe3c59bb98985503c660/pyobjc_core-12.2.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "reason": "PyPI wheel pyobjc-core 12.2.2 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_pyobjc_framework_applescriptkit": {
+   "class": "download",
+   "name": "pyobjc_framework_applescriptkit-12.2.2-py2.py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/d3/d3/648c25c045c10404b91dd670943574bee5f4d1e8c41c7917f4ec7c990b32/pyobjc_framework_applescriptkit-12.2.2-py2.py3-none-any.whl",
+   "reason": "PyPI wheel pyobjc-framework-AppleScriptKit 12.2.2 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_pyobjc_framework_applescriptobjc": {
+   "class": "download",
+   "name": "pyobjc_framework_applescriptobjc-12.2.2-py2.py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/1a/44/a15a313c94d2e0f1793a71783120d0c1d5cf9d5f8e2a6c3f15f682b63cb1/pyobjc_framework_applescriptobjc-12.2.2-py2.py3-none-any.whl",
+   "reason": "PyPI wheel pyobjc-framework-AppleScriptObjC 12.2.2 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_pyobjc_framework_cocoa": {
+   "class": "download",
+   "name": "pyobjc_framework_cocoa-12.2.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "url": "https://files.pythonhosted.org/packages/fd/2f/b67e73d8bc367e03fe7861cd9c49fff9dcfa6db83bc0630c0adcfb25b7fa/pyobjc_framework_cocoa-12.2.2-cp312-cp312-macosx_10_13_universal2.whl",
+   "reason": "PyPI wheel pyobjc-framework-Cocoa 12.2.2 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_requests": {
+   "class": "download",
+   "name": "requests-2.34.2-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl",
+   "reason": "PyPI wheel requests 2.34.2 (third-party; size checked), unpacked into python_site"
+  },
+  "python_site_urllib3": {
+   "class": "download",
+   "name": "urllib3-2.8.0-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl",
+   "reason": "PyPI wheel urllib3 2.8.0 (third-party; size checked), unpacked into python_site"
+  },
+  "ripatch": {
+   "class": "ours",
+   "publish": "file",
+   "reason": "our RIDIFF10 image patcher (release/host-tools/ripatch/ripatch.c), one universal binary built by release/build/build ripatch from a clean commit; it dlopens the host's libParallelCompression, no Apple code in it"
+  },
+  "oclp_source": {
+   "class": "ours",
+   "publish": "file",
+   "upstream": "https://github.com/dortania/OpenCore-Legacy-Patcher",
+   "reason": "OpenCore Legacy Patcher's own source at the assembly's commit (git archive, BSD 4-Clause, LICENSE.txt beside it in the artifact): third-party, redistributed with its licence"
+  },
+  "shared_cache_builder": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build cache-builder",
+   "reason": "Pinned prelinked offline cache builder and Python producer source; dyld APSL 2.0, Frida Gum wxWindows Library Licence 3.1, LLVM Apache 2.0 with LLVM Exceptions; licences included. No Apple system binaries."
+  },
+  "swift_guest_region_26B131": {
+   "class": "harvested",
+   "publish": "file",
+   "producer": "release/guest-region (the cache producer's guest-region writer)",
+   "check": "release/guest-region --check --build 26B131",
+   "reason": "Region file of prebuilt Swift metadata for apps' own generic types (type layouts and references by image UUID, offset or catalog identity; no executable code, no Apple binary bytes), made from metadata recorded while those apps ran on a MacBookPro9,2. Its inputs are private (class private-input), so users can check it against SHA256SUMS but not make it again; release-cut makes it again from them and compares before shipping it."
+  },
+  "swift_guest_catalog_controlcenter": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata ControlCenter built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_menubaragent": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata MenuBarAgent built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_metadata_catalog": {
+   "class": "ours",
+   "publish": "file",
+   "magic": "HAOSWCAT",
+   "producer": "release/build/build cache-builder",
+   "reason": "The binary Swift metadata catalog (src/cache/shared-cache/CATALOG-FORMAT.md), converted deterministically from the private JSON catalog: 26B131 image UUID/section/offset references and runtime-built metadata with pointers removed; no executable code. The JSON form is never published."
+  },
+  "hao_runtime_fold_catalog": {
+   "class": "ours",
+   "publish": "file",
+   "unpack": {
+    "strip": 1,
+    "into": "parent"
+   },
+   "source": "../hao-runtime-26B131-c5d051000ed2-public.tar.gz",
+   "source_sha256": "d0e76f902d8f95fe029a4b3d3dca9ef4a010276b48dd5bccc7f6ef7e577f8e40",
+   "reason": "The c5d0510 runtime public archive for the E3E1E2C9 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
+   "made_on_mac_files": [
+    {
+     "path": "payload/embed/stubs",
+     "producer": "tools/hao-embed --skeletons payload/embed/skeletons (GENERATE.md): fills each stub from the 26B131 program, Python and codesign only; must equal stub_sha256 in embed/manifest.json",
+     "from_row": "golden_gate_userspace"
+    },
+    {
+     "path": "payload/replace/dyld",
+     "producer": "tools/dyld-ignition-fix.py ROOT/usr/lib/dyld payload/replace/dyld (GENERATE.md)",
+     "from_row": "golden_gate_userspace"
+    },
+    {
+     "path": "payload/root/usr/lib/hao/aot",
+     "producer": "optional, after the first boot of the installed Mac: sudo /usr/libexec/hao --aot PROGRAM... (writes /private/var/db/hao)",
+     "from_row": "golden_gate_userspace"
+    }
+   ],
+   "file_variant": "fold-e3e1e2c9"
+  },
+  "metal_llvm": {
+   "class": "ours",
+   "publish": "tar",
+   "reason": "LLVM 15.0.7 universal AIR tools and the legacy runtime assembler, built by src/metal/llvm/metal-llvm"
+  },
+  "shader_repair": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build shader-repair",
+   "reason": "the worker that repairs Golden Gate's Metal libraries for the HD 4000 compiler, compiled from metal/shaders/shader-repair (our source) and the static LLVM 15.0.7 libraries of the metal-llvm build (Apache 2.0 with LLVM Exceptions), universal, ad hoc signed; licence in the producer output and NOTICE.md"
+  },
+  "installer_boot": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build installer-boot",
+   "reason": "Our installer startup driver, scripts, Terminal profile and icon. OpenCore protocol ABI is BSD-3-Clause; NOTICE included. No Apple files."
+  },
+  "ssdinstall": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build ssdinstall",
+   "reason": "x86_64 tool compiled from src/installer/ssdpush/ssdinstall.c (our source), ad hoc signed: the installer's disk writer"
+  },
+  "rec_brightkeys": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build brightkeys",
+   "reason": "x86_64 tool compiled from src/recovery/brightkeys (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_lcwrap": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build language-list",
+   "reason": "x86_64 tool compiled from src/recovery/language-list (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_lcfast": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build language-list",
+   "reason": "x86_64 tool compiled from src/recovery/language-list (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_install_assistant": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build install-assistant",
+   "reason": "x86_64 tool compiled from src/recovery/install-assistant (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_bootguard": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build bootguard",
+   "reason": "x86_64 tool compiled from src/recovery/bootguard (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_wifijoin": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build wifijoin",
+   "reason": "x86_64 tool compiled from src/recovery/wifijoin (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_btpower": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build btpower",
+   "reason": "x86_64 tool compiled from src/recovery/btpower (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "ssdpush_agent_x86_64": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build ssdpush-agent",
+   "reason": "x86_64 tool compiled from src/installer/ssdpush (our source) with zstd 1.5.7's decompressor (BSD), ad hoc signed: the disk writer's agent"
+  },
+  "netboot_booter": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build netboot-booter",
+   "corresponding_source": "netboot_booter_source",
+   "reason": "The NetBoot booter for hao create-installer --netboot: iPXE v2.0.0 (GPL-2.0) built from its pinned tag with our embedded script and patches (src/installer/netboot/ipxe, NOTICE.md). No Apple files."
+  },
+  "netboot_booter_source": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build netboot-booter-source",
+   "licence": "GPL-2.0",
+   "reason": "The NetBoot booter's corresponding source (GPL-2.0): every file of iPXE v2.0.0 at its pinned commit, with our patches, embedded script, build script and notice (src/installer/netboot/ipxe/source-tar.py); published beside the booter in release.json \"sources\", never fetched by hao"
+  },
+  "swift_guest_catalog_dock": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Dock built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_finder": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Finder built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_notificationcenter": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata NotificationCenter built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_spotlight": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Spotlight built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_settings": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata System Settings built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_weather": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Weather built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_windowmanager": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata WindowManager built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_maps": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Maps built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_campo": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Siri AI built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_wallpaper": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata WallpaperAgent built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input release/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "hao_app": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build hao-app",
+   "reason": "The hao app, compiled from src/installer/hao-tui (our source) with the Go modules go.sum pins, for both architectures, ad hoc signed; `hao-app licenses` prints the licences of what is linked in. No Apple files."
+  },
+  "volgroup": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build volgroup",
+   "reason": "The volume-group tool the Go assembler uses to put System and Data into one volume group, compiled from release/host-tools/pristine-tools/volgroup.c (our source) for arm64 and x86_64, ad hoc signed. No Apple binaries."
+  },
+  "cache_rebuild_worker": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build cache-rebuild",
+   "reason": "The standalone universal shared-cache rebuild worker compiled from src/workers/cache-rebuild (our C++ source, dyld-1378 cache format header under APSL 2.0, LLVM 15.0.7 Support under Apache 2.0 with LLVM Exceptions), ad hoc signed; licence notices accompany the build output and NOTICE.md. No Apple system binaries."
+  },
+  "shared_cache_generator": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build helpers",
+   "reason": "Universal dyld prebuilt-loader serializer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_objc_writer": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build helpers",
+   "reason": "Universal ObjC perfect-hash lookup-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_swift_table_writer": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build helpers",
+   "reason": "Universal Swift metadata lookup-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_swift_conformance_writer": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build helpers",
+   "reason": "Universal Swift conformance hash-table writer helper compiled from pinned dyld-1378 sources (APSL 2.0; notice embedded in __TEXT,__apsl_notice) with LLVM 21 toolchain, ad hoc signed. No Apple system binaries."
+  },
+  "shared_cache_relocate": {
+   "class": "pending",
+   "reason": "Universal x86_64 instruction relocator helper links GLib (LGPL) from the Frida devkit; held back from publishing until built on the user's Mac"
+  },
+  "shared_cache_runtime_object": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build runtime-helpers",
+   "reason": "x86_64 witness runtime object (runtime.o) compiled from src/cache/shared-cache (our source) for linking into the rebuilt shared cache's metadata subcache. No Apple system binaries."
+  },
+  "shared_cache_witness_template": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build witness-template",
+   "reason": "JSON relocation template (witness-template.json) describing where the linked witness runtime object holds code and data addresses. No Apple binaries."
+  }
+ }
+}

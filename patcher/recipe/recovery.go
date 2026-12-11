@@ -11,7 +11,7 @@ import (
 
 // The Recovery's set, as tools/hao/src/recovery.py asks for it.
 const (
-	recoverySet   = "recovery"                // pipeline/sets/recovery.txt
+	recoverySet   = "recovery"                // release/sets/recovery.txt
 	recoveryPacks = "recovery,recovery-mbp92" // opt-in packs; each is used for a target its detect rule selects
 )
 
@@ -40,7 +40,7 @@ func (t *Tree) RecoveryPacks(target string) ([]string, error) {
 // RecoverySet writes the recovery set's recipes of PACKS, in its order, to the file OUT: a recipe of a pack the target does
 // not take is left out before its requirements are looked at.
 func (t *Tree) RecoverySet(packs []string, out string) error {
-	names, err := t.Names(t.path("pipeline", "sets", recoverySet+".txt"))
+	names, err := t.Names(t.path("release", "sets", recoverySet+".txt"))
 	if err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func (t *Tree) splitEFI(out string) (*Split, error) {
 			return nil, err
 		}
 	}
-	names, err := t.Names(t.path("pipeline", "sets", recoverySet+".txt"))
+	names, err := t.Names(t.path("release", "sets", recoverySet+".txt"))
 	if err != nil {
 		return nil, err
 	}

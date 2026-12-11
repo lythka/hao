@@ -39,7 +39,7 @@ class Models(unittest.TestCase):
             out = Path(d) / 'models.json'
             cmd = [os.environ['OCLP_PYTHON'], '-I', str(HERE / 'oclp-models'), '--source', os.environ['OCLP_SOURCE'],
                    '--revision', t['source_commit'], '--out', str(out),
-                   '--check-profile', str(HERE.parents[2] / 'pipeline' / 'targets' / 'mbp92.json')]
+                   '--check-profile', str(HERE.parents[2] / 'release' / 'targets' / 'mbp92.json')]
             if os.environ.get('OCLP_SITE'):
                 cmd += ['--site', os.environ['OCLP_SITE']]
             subprocess.run(cmd, check=True, capture_output=True, cwd=d)

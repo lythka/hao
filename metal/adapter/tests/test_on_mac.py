@@ -20,7 +20,7 @@ TOP = HERE.parents[1]
 ON_MAC = runpy.run_path(str(HERE / 'on-mac'))
 MAKE = ON_MAC['MAKE']
 INPUTS = json.loads((HERE / 'inputs.json').read_text())
-CLASSES = json.loads((TOP / 'pipeline/release-classes.json').read_text())['rows']
+CLASSES = json.loads((TOP / 'release/release-classes.json').read_text())['rows']
 TARGET = json.loads((TOP / 'release/build/targets.json').read_text())['targets']['metal27-installed']
 
 
@@ -53,7 +53,7 @@ class Offline(unittest.TestCase):
         self.assertTrue(all(m['from_row'] == 'golden_gate_userspace' for m in entry['made_on_mac_files']))
 
     def test_the_builder_kit_carries_the_producer(self):
-        kit = runpy.run_path(str(TOP / 'pipeline/builder-kit.py'))
+        kit = runpy.run_path(str(TOP / 'release/builder-kit.py'))
         for f in ('metal/adapter/on-mac', 'metal/adapter/make.py', 'metal/adapter/inputs.json',
                   'metal/adapter/src/add_reexport.py', 'gen/shaders/metallib/lib/adhoc_sign.py',
                   *('release/host-tools/cache-dylib/' + n for n in INPUTS['cache_dylib']['files'])):

@@ -21,11 +21,11 @@ func TestTheRequestIsTheWorkers(t *testing.T) {
 func TestTheWorkerOfARelease(t *testing.T) {
 	top := t.TempDir()
 	for name, text := range map[string]string{
-		"pipeline/release-classes.json":  `{"rows": {}}`,
-		"pipeline/assemblies/a.json":     `{"golden_build": "g", "donor_build": "d"}`,
-		"pipeline/inputs/golden/g/.keep": "",
-		"pipeline/inputs/d/.keep":        "",
-		"pipeline/inputs/common/.keep":   "",
+		"release/release-classes.json":  `{"rows": {}}`,
+		"release/assemblies/a.json":     `{"golden_build": "g", "donor_build": "d"}`,
+		"release/inputs/golden/g/.keep": "",
+		"release/inputs/d/.keep":        "",
+		"release/inputs/common/.keep":   "",
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(top, name)), 0o755); err != nil {
 			t.Fatal(err)
@@ -41,7 +41,7 @@ func TestTheWorkerOfARelease(t *testing.T) {
 	if _, err := New(tree); err == nil {
 		t.Error("a tree without the row gave a worker")
 	}
-	row := filepath.Join(top, "pipeline/inputs/common", Row)
+	row := filepath.Join(top, "release/inputs/common", Row)
 	if err := os.WriteFile(row, []byte(strings.Repeat("b", 64)+" store/artifacts/w/shader-repair\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

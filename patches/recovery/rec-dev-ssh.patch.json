@@ -2,7 +2,7 @@
   "schema": 3,
   "id": "rec-dev-ssh",
   "version": 1,
-  "summary": "**Dev only.** Pack `dev` (opt-in, layer dev), status `dev`, set `pipeline/sets/dev-recovery.txt` only. It is never in",
+  "summary": "**Dev only.** Pack `dev` (opt-in, layer dev), status `dev`, set `release/sets/dev-recovery.txt` only. It is never in",
   "status": "dev",
   "pack": "dev",
   "stage": "recovery",

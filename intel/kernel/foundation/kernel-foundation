@@ -64,7 +64,7 @@ def package_kernel(argv):
     out.mkdir(parents=True, exist_ok=False)
     (out/'payload').mkdir()
     shutil.copyfile(args.kernel, out/'payload/kernel')
-    source = runpy.run_path(str(ROOT/'pipeline'/'source_commit.py'))
+    source = runpy.run_path(str(ROOT/'release'/'source_commit.py'))
     record = dict(unit='src/kernel/foundation', revision=REVISION, operation='kernel',
         date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
         commit=source['commit'](ROOT), dirty=source['dirty'](ROOT),

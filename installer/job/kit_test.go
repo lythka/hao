@@ -66,7 +66,7 @@ func TestKitStageChoosesReleaseImplementation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			p := filepath.Join(dir, "pipeline")
+			p := filepath.Join(dir, "release")
 			if err := os.Mkdir(p, 0755); err != nil {
 				t.Fatal(err)
 			}

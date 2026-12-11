@@ -1,6 +1,6 @@
 // Package recipe turns hao's declared recipes into the files an image or a Recovery gets: it plans a set for a target
-// (pipeline/patches.py plan), finds every declared file's base and writers and refuses the chains nobody expected
-// (pipeline/ledger.py), and makes each file once into pack overlays (pipeline/materialize.py), with its edits applied and
+// (release/patches.py plan), finds every declared file's base and writers and refuses the chains nobody expected
+// (release/ledger.py), and makes each file once into pack overlays (release/materialize.py), with its edits applied and
 // signed (work/recipe/edit). The formats are the Python's: patch.json, edit specs, rows, packs, and the overlays written.
 package recipe
 
@@ -22,7 +22,7 @@ import (
 
 // Tree is a hao tree as the recipes see it. Its files are read once.
 type Tree struct {
-	Top     string // the tree: pipeline/, packs/, release/host-tools/
+	Top     string // the tree: release/, packs/, release/host-tools/
 	Patches string // the recipes' folder, Top/patches
 
 	recipes map[string]*pyjson.Object
@@ -114,19 +114,19 @@ func (t *Tree) Names(setfile string) ([]string, error) {
 	return out, nil
 }
 
-// SetPath is the set NAME: its profile when there is one, else pipeline/sets/NAME.txt. NAME may be a profile file's path.
+// SetPath is the set NAME: its profile when there is one, else release/sets/NAME.txt. NAME may be a profile file's path.
 func (t *Tree) SetPath(name string) string {
 	if strings.HasSuffix(name, ".json") && strings.ContainsRune(name, filepath.Separator) && isFile(name) {
 		return name
 	}
-	if p := t.path("pipeline", "profiles", name+".json"); isFile(p) {
+	if p := t.path("release", "profiles", name+".json"); isFile(p) {
 		return p
 	}
-	return t.path("pipeline", "sets", name+".txt")
+	return t.path("release", "sets", name+".txt")
 }
 
 // TargetPath is the file of the target NAME.
-func (t *Tree) TargetPath(name string) string { return t.path("pipeline", "targets", name+".json") }
+func (t *Tree) TargetPath(name string) string { return t.path("release", "targets", name+".json") }
 
 func isFile(p string) bool {
 	st, err := os.Stat(p)
@@ -263,9 +263,9 @@ func (t *Tree) patchNames() []string {
 	return out
 }
 
-// orderNames is every image recipe once, in build order (pipeline/order.txt).
+// orderNames is every image recipe once, in build order (release/order.txt).
 func (t *Tree) orderNames() ([]string, error) {
-	p := t.path("pipeline", "order.txt")
+	p := t.path("release", "order.txt")
 	if !isFile(p) {
 		return nil, nil
 	}
@@ -278,7 +278,7 @@ func (t *Tree) oclpProfile(target string) string {
 	abs, _ := filepath.Abs(target)
 	folder := filepath.Dir(abs)
 	composed := filepath.Join(filepath.Dir(folder), "oclp", name)
-	if filepath.Base(folder) == "targets" && folder != t.path("pipeline", "targets") && isFile(composed) {
+	if filepath.Base(folder) == "targets" && folder != t.path("release", "targets") && isFile(composed) {
 		return composed
 	}
 	return t.path("release", "host-tools", "oclp-hardware", "profiles", name)

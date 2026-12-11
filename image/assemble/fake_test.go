@@ -11,7 +11,7 @@ import (
 	"github.com/lythka/hao/core/sys"
 )
 
-// The fakes are the ones of pipeline/tests (test_golden_image.py FakeCommands, test_golden_target.py DiskCommands),
+// The fakes are the ones of release/tests (test_golden_image.py FakeCommands, test_golden_target.py DiskCommands),
 // with the same answers: no test here starts a command.
 
 // recorded is one command a test saw.

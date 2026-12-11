@@ -134,7 +134,7 @@ func chooseImageMac(choices []engine.Choice, model, profile, target string) engi
 func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir, volgroup, baseCache, packPath, packSHA256 string, dryRun bool) error {
 	if assembly == "" {
 		exitCode = exitUsage
-		return errors.New("say which assembly to build with --assembly NAME (a file of pipeline/assemblies, without .json)")
+		return errors.New("say which assembly to build with --assembly NAME (a file of release/assemblies, without .json)")
 	}
 	if top == "" {
 		top = findTop()

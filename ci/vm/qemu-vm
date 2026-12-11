@@ -156,7 +156,7 @@ def start(a):
     if not image.is_file() or not esp.exists() or not all(u.is_file() for u in usb):
         sys.exit('qemu-vm: no such image, ESP or USB disk')
     # A run's overlays can grow to the disks they stand on (an install writes the whole target disk): need that much.
-    disk = __import__('runpy').run_path(str(TOP / 'pipeline' / 'diskguard.py'))
+    disk = __import__('runpy').run_path(str(TOP / 'release' / 'diskguard.py'))
     need = sum(p.stat().st_size for p in [image] + usb) / 1e9
     try:
         disk['check'](need, 'qemu-vm', a.name or image.name, str(TOP / 'store' if (TOP / 'store').exists() else TOP))

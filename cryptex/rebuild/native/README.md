@@ -50,7 +50,7 @@ For a development proof with the release helper inputs, extract the pinned
 builder in a private work directory. Place the current checkout's `make`,
 `src/dyld_rebuild/*.py` and `tools/build-objc-tables.py` into the corresponding
 `src/cache/shared-cache` paths of that private copy. Keep the bundle's
-`inputs/` and `pipeline/inputs/common/` together so the producer can verify
+`inputs/` and `release/inputs/common/` together so the producer can verify
 each helper against the bundled digest. Pass the two switches to that copy of
 `make` with its ordinary producer options.
 

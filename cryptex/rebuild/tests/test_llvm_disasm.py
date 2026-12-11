@@ -38,7 +38,7 @@ class SelectionTests(unittest.TestCase):
     def test_override_row_fallback_and_integrity(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            row = repo / 'pipeline/inputs/common/llvm_disasm'
+            row = repo / 'release/inputs/common/llvm_disasm'
             row.parent.mkdir(parents=True)
             self.assertIsNone(x86.row_library(repo))
             lib = repo / 'decoder.dylib'

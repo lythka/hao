@@ -285,7 +285,7 @@ func tools(t *testing.T) (ssdinstall, agent string) {
 	t.Helper()
 	top, _ := filepath.Abs("../..")
 	row := func(name string) string {
-		b, err := os.ReadFile(filepath.Join(top, "pipeline/inputs/common", name))
+		b, err := os.ReadFile(filepath.Join(top, "release/inputs/common", name))
 		if err != nil {
 			return ""
 		}

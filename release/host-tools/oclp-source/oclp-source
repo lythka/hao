@@ -39,9 +39,9 @@ def sha256(p):
 
 
 def source():
-    """The producing commit (a checkout's HEAD, or a release archive's pipeline/SOURCE_COMMIT) and whether tracked files
+    """The producing commit (a checkout's HEAD, or a release archive's release/SOURCE_COMMIT) and whether tracked files
     differ from it; a release archive is clean by construction."""
-    commit = runpy.run_path(str(TOP / 'pipeline' / 'source_commit.py'))['commit'](TOP)
+    commit = runpy.run_path(str(TOP / 'release' / 'source_commit.py'))['commit'](TOP)
     dirty = (TOP / '.git').exists() and bool(subprocess.run(
         ['git', '-c', 'safe.directory=%s' % TOP, '-C', str(TOP), 'status', '--porcelain', '--untracked-files=no'],
         capture_output=True, text=True,

@@ -5,11 +5,11 @@ import runpy
 import sys
 
 top, assembly, share, dest = map(Path, sys.argv[1:])
-gold = runpy.run_path(str(top / 'pipeline/golden-run'))
-patches = runpy.run_path(str(top / 'pipeline/patches.py'))
-kit = runpy.run_path(str(top / 'pipeline/kit.py'))
+gold = runpy.run_path(str(top / 'release/golden-run'))
+patches = runpy.run_path(str(top / 'release/patches.py'))
+kit = runpy.run_path(str(top / 'release/kit.py'))
 a = json.loads(assembly.read_bytes())
-target = top / 'pipeline/targets' / (a['target'] + '.json')
+target = top / 'release/targets' / (a['target'] + '.json')
 skip = a.get('skip_optional', [])
 optional = {'ran': {}, 'skipped': {}}
 plan = patches['plan'](patches['set_path'](a['patch_set']), target, a['golden_build']+'/'+a['donor_build'],

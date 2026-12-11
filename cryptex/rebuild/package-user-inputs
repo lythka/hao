@@ -49,7 +49,7 @@ def package(output, catalog, dyld_license, development=None):
     files['LICENSE'] = ((REPO / 'LICENSE').read_bytes(), 0o644)
     files['NOTICE.md'] = ((REPO / 'NOTICE.md').read_bytes(), 0o644)      # third-party terms (third_party/notice)
     for name in ['shared_cache_' + n.replace('-', '_') for n in HELPERS] + ['llvm_disasm']:
-        row = REPO / 'pipeline/inputs/common' / name
+        row = REPO / 'release/inputs/common' / name
         lines = [s.split('#', 1)[0].split() for s in row.read_text().splitlines()]
         expected, relative = next(s for s in lines if s)
         path = REPO / relative
@@ -61,7 +61,7 @@ def package(output, catalog, dyld_license, development=None):
             raise ValueError('input row mismatch: ' + name)
         destination = 'inputs/' + name
         files[destination] = (path.read_bytes(), 0o755 if path.stat().st_mode & 0o111 else 0o644)
-        files['pipeline/inputs/common/' + name] = ((expected + ' ' + destination + '\n').encode(), 0o644)
+        files['release/inputs/common/' + name] = ((expected + ' ' + destination + '\n').encode(), 0o644)
     if development:
         files['DEVELOPMENT.json'] = (json.dumps(dict(
             development='a development builder: never shippable (METADATA contract 4.3)',
@@ -101,7 +101,7 @@ def target(out):
     sys.path.insert(0, str(REPO / 'cryptex/rebuild/src'))
     from dyld_rebuild.swift_filter import main as swift_filter
     partition = [name + '_maccatalyst' for name in ('swift_catalog_allocation', 'swift_catalog_replay')]
-    present = [(REPO / 'pipeline/inputs/common' / name).is_file() for name in partition]
+    present = [(REPO / 'release/inputs/common' / name).is_file() for name in partition]
     if any(present) and not all(present):
         raise SystemExit('package-user-inputs: rows %s come together' % ' and '.join(partition))
     extra = ['--partition', row(partition[0]), row(partition[1])] if all(present) else []

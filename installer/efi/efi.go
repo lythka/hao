@@ -3,7 +3,7 @@
 // generic target, the VirtualSMC release and HfsPlus.efi.
 //
 // OpenCore Legacy Patcher's own builder decides what a model's tree holds. It runs once, when the release is cut
-// (pipeline/efi-record make), and the record says the result: every folder and file with its mode and sha256, each file
+// (release/efi-record make), and the record says the result: every folder and file with its mode and sha256, each file
 // by the archive member that has its bytes, and the few files the builder wrote itself (config.plist, the USB maps) as
 // content. Here files are copied and checked; nothing is decided, and no Python runs. A model the record does not have
 // is refused.

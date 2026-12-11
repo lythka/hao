@@ -157,11 +157,11 @@ func newFixture(t *testing.T) *fixture {
 	}
 	must(t, os.Chmod(f.path("kit/py-x86_64/bin/python3.12"), 0o775))
 	must(t, os.Symlink("python3.12", f.path("kit/py-x86_64/bin/python3")))
-	for _, name := range []string{"tools/hao/hao", "pipeline/lock.py", "store/inputs/huge", "tools/hao/src/__pycache__/x.pyc", "notes.md",
-		"pipeline/composed/mini/targets/mini.json", "pipeline/composed/mini/note.txt", "release/data/candidate-keys.pub"} {
+	for _, name := range []string{"tools/hao/hao", "release/lock.py", "store/inputs/huge", "tools/hao/src/__pycache__/x.pyc", "notes.md",
+		"release/composed/mini/targets/mini.json", "release/composed/mini/note.txt", "release/data/candidate-keys.pub"} {
 		f.write("checkout/"+name, name)
 	}
-	f.write("checkout/.gitignore", "store\nnotes.md\n__pycache__\npipeline/composed\ncandidate-keys.pub\n")
+	f.write("checkout/.gitignore", "store\nnotes.md\n__pycache__\nrelease/composed\ncandidate-keys.pub\n")
 	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
 		get[[]byte](t)(f.System.Run(t.Context(), append([]string{"git", "-C", f.hao}, args...)...))
 	}
@@ -277,14 +277,14 @@ func TestWritesTheVolumes(t *testing.T) {
 	for p, want := range map[string]string{efi + "/" + bootstrapPath: "boot", efi + "/" + removablePath: "boot",
 		efi + "/EFI/OC/OpenCore.efi": "MZ opencore", efi + "/EFI/OC/.contentFlavour": "OCLP", boot + "/" + recoveryDir + "/.contentDetails": "hao Installer",
 		boot + "/" + recoveryDir + "/BaseSystem.dmg": f.read(f.recovery), top + "/hao/tools/hao/hao": "tools/hao/hao",
-		top + "/hao/pipeline/lock.py": "pipeline/lock.py", top + "/hao/pipeline/composed/mini/targets/mini.json": "pipeline/composed/mini/targets/mini.json",
+		top + "/hao/release/lock.py": "release/lock.py", top + "/hao/release/composed/mini/targets/mini.json": "release/composed/mini/targets/mini.json",
 		top + "/hao/release/data/candidate-keys.pub": "release/data/candidate-keys.pub", top + "/kit/cryptex-cache/key.json": "{}"} {
 		if got := f.read(p); got != want {
 			t.Errorf("%s has %.40q, want %.40q", p, got, want)
 		}
 	}
 	for _, p := range []string{boot + "/EFI", efi + "/outside", f.path("Volumes/outside"), efi + "/absolute", top + "/hao/store", top + "/hao/.git",
-		top + "/hao/tools/hao/src/__pycache__", top + "/hao/notes.md", top + "/hao/pipeline/composed/mini/note.txt", top + "/kit/cryptex-cache/in",
+		top + "/hao/tools/hao/src/__pycache__", top + "/hao/notes.md", top + "/hao/release/composed/mini/note.txt", top + "/kit/cryptex-cache/in",
 		top + "/kit/.DS_Store", top + "/kit/._junk", top + "/kit/a/__pycache__", top + "/checkout"} {
 		if there(p) {
 			t.Errorf("%s is on the drive", p)
@@ -599,10 +599,10 @@ func TestAComposedTargetIsCarriedAndNamedRelatively(t *testing.T) {
 	f.write("elsewhere/imac/targets/imac.json", "{1}")
 	f.write("elsewhere/imac/notes.txt", "x")
 	top := f.written(f.bootOf(), k)
-	if stickJSON(f, top)["assembly"] != "pipeline/composed/imac/assemblies/imac.json" || !strings.Contains(f.read(top+"/install"), "--assembly pipeline/composed/imac/assemblies/imac.json ") {
+	if stickJSON(f, top)["assembly"] != "release/composed/imac/assemblies/imac.json" || !strings.Contains(f.read(top+"/install"), "--assembly release/composed/imac/assemblies/imac.json ") {
 		t.Errorf("assembly %v", stickJSON(f, top)["assembly"])
 	}
-	if f.read(top+"/hao/pipeline/composed/imac/targets/imac.json") != "{1}" || there(top+"/hao/pipeline/composed/imac/notes.txt") {
+	if f.read(top+"/hao/release/composed/imac/targets/imac.json") != "{1}" || there(top+"/hao/release/composed/imac/notes.txt") {
 		t.Error("not exactly the target's files were carried")
 	}
 	bad := newFixture(t)

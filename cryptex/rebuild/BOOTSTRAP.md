@@ -88,7 +88,7 @@ Command Line Tools for it installed (Python 3.14, CMake, make, git and patch; no
 
 ```sh
 third_party/fetch llvm-project-21 swift dyld AvailabilityVersions frida-gum
-export HAO_LLVM_TOOLCHAIN=$(python3.14 -I pipeline/lock.py path pipeline/inputs/common llvm_toolchain)
+export HAO_LLVM_TOOLCHAIN=$(python3.14 -I release/lock.py path release/inputs/common llvm_toolchain)
 release/host-tools/llvm-toolchain/sdk check            # this Mac's SDK packs to the row macos_sdk
 python3.14 -I release/build/build llvm-toolchain llvm-disasm runtime-helpers dyld-toolchain-arm64 dyld-toolchain-x86 --check
 python3.14 -I release/build/build swift-static-toolchain --check --with llvm-disasm=build/llvm-disasm

@@ -4,7 +4,7 @@ One Go program that makes the macOS 27 USB installer: the questions, the job and
 looks for a NetBoot cable, and checks the release it came with. `DESIGN.md` is the screen's design.
 
 **How users get it.** `release/build/build hao-app` makes one program for both architectures (row `hao_app`), a release carries it, and the
-release's command opens it when no hao command is given (`pipeline/bootstrap.sh`; `HAO_CLI=1` keeps the plain questions). It finds
+release's command opens it when no hao command is given (`release/bootstrap.sh`; `HAO_CLI=1` keeps the plain questions). It finds
 the release's `kit` and `runtime` beside itself. `licenses` collects the licence texts of the linked modules into
 `cmd/hao-app/licenses.txt`; run it after a change of `go.mod`.
 
@@ -57,4 +57,4 @@ HAO_IMAGE=FILE hao-app                                          # into a new 64 
 | `style`, `theme` | Eighteen dark themes as seeds, the roles made from them, and the glyphs |
 
 The rules for refusing a drive are those of `tools/hao/src/disks.py`, checked in the app and again by the root helper.
-`engine/testdata/release.json` is a shortened release as `pipeline/release-cut` writes it.
+`engine/testdata/release.json` is a shortened release as `release/release-cut` writes it.

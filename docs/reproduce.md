@@ -20,7 +20,7 @@ plutil -extract hao_runtime_archives json -o - release.json
 ```
 
 Some files name the commit that built them by its ID from before the 2026-11-22 history rewrite, which changed commit
-messages only; `pipeline/rewritten-commits.tsv` maps each such ID to the public commit with the same source tree.
+messages only; `release/rewritten-commits.tsv` maps each such ID to the public commit with the same source tree.
 The release's files of ours are the members of `hao-vX.Y.Z.tar`; unpack it with `tar -xf` to compare them.
 The small `hao-kit-vX.Y.Z.tar.gz` in it contains installer recipes and helpers; it deliberately omits native build
 sources, so compiling our binaries needs the full source archives. Keep the signed release manifest and checksums
@@ -102,16 +102,16 @@ every file is identical.
 
 The installer is part of the release, not a release of its own. No Apple file of it is published: it is Tahoe's
 Recovery (the BaseSystem of the Tahoe installer that `release.json` names) with the release's installer patch set
-applied. `release.json` `"installer"` names that set (`pipeline/sets/PATCH_SET.txt`), the Tahoe build, every recipe
+applied. `release.json` `"installer"` names that set (`release/sets/PATCH_SET.txt`), the Tahoe build, every recipe
 with the digest of what it installs, and the rows it is built from. To check the recipes of a clone of the tag
 against the release:
 
 ```sh
 plutil -extract installer json -o - release.json
-python3.14 -I pipeline/patches.py digest RECIPE            # each recipe the installer lists: the same digest
+python3.14 -I release/patches.py digest RECIPE            # each recipe the installer lists: the same digest
 ```
 
-`hao create-installer` builds the Recovery from those recipes on the user's Mac: `pipeline/materialize.py` makes their
+`hao create-installer` builds the Recovery from those recipes on the user's Mac: `release/materialize.py` makes their
 overlays from the tag (each recipe's own build compiles its binaries) and `src/installer/installer-boot/prepare` installs
 them into a private copy of the Tahoe BaseSystem ([Building](building.md#recovery)).
 
@@ -161,7 +161,7 @@ themselves from the public tree.
 
 No Apple file is published. `release.json` names each one (the macOS 27.2.1 IPSW, the macOS 26.7.3 installer and the
 other inputs in [Build inputs](inputs.md)) by its URL, size and sha256. hao downloads them from Apple and stops if a size
-or sha256 differs. The values are in the input rows under `pipeline/inputs/` at the tag; they change only with a new
+or sha256 differs. The values are in the input rows under `release/inputs/` at the tag; they change only with a new
 release.
 
 To check a release without rebuilding it, see [Verify this release](verify.md).

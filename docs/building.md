@@ -11,11 +11,11 @@ build, which still uses the builder VM:
 
 - Maintainers: an Apple silicon Mac, Xcode command-line tools, Python 3.14. The image is 80 GiB and the workspace
   160 GiB, both sparse. Building our own assets from source also needs Xcode 27.
-- Builder VM (maintainers): [`src/vm/ssdvm`](../src/vm/ssdvm/README.md), `pipeline/vm/`. All formatting, APFS
+- Builder VM (maintainers): [`src/vm/ssdvm`](../src/vm/ssdvm/README.md), `release/vm/`. All formatting, APFS
   writes and kernel-collection builds run in it, never on the host. Build the launcher with
   `src/build ssdvm --into store/vm/bin`; each build runs in an APFS clone of the VM at `store/vm/base`
-  (made with `ssdvm install`, see its README; `pipeline/vm/clones.py` provisions each clone). Provisioning drives the
-  clone's screen with `pipeline/vm/vmctl`, which needs Pillow and cryptography in `store/cache/vmctl-venv`
+  (made with `ssdvm install`, see its README; `release/vm/clones.py` provisions each clone). Provisioning drives the
+  clone's screen with `release/vm/vmctl`, which needs Pillow and cryptography in `store/cache/vmctl-venv`
   (`python3.14 -m venv store/cache/vmctl-venv && store/cache/vmctl-venv/bin/python3 -m pip install pillow cryptography`;
   `VMCTL_PYTHON` names another).
 - Inputs from [Build inputs](inputs.md). One is a third-party program: blacktop's
@@ -30,7 +30,7 @@ build, which still uses the builder VM:
 2. Build the [prepared inputs](inputs.md#prepared-inputs) with their tools (e.g.
    [`tahoe-donors`](../src/host-tools/tahoe-donors/README.md),
    [`oclp-hardware`](../src/host-tools/oclp-hardware/README.md)).
-3. Point the rows in `pipeline/inputs/` at them ([Input rows](inputs.md#input-rows)).
+3. Point the rows in `release/inputs/` at them ([Input rows](inputs.md#input-rows)).
 
 ### From a release (developers)
 
@@ -43,8 +43,8 @@ builder VM's base at `store/vm/base` and its tools (Requirements), with the rele
 git clone https://github.com/lythka/hao-patcher && cd hao-patcher && git checkout COMMIT   # release.json "hao_patcher"
 mkdir -p ../store && ln -s ../store store                                                 # an empty store
 python3.14 -I tools/hao/hao fetch ASSETS/release.json --cache ../fetch --assets-from ASSETS
-python3.14 -I pipeline/place ASSETS/release.json ../fetch
-python3.14 -I pipeline/make-on-mac ASSETS/release.json --cache ../fetch
+python3.14 -I release/place ASSETS/release.json ../fetch
+python3.14 -I release/make-on-mac ASSETS/release.json --cache ../fetch
 src/build ssdvm --into store/vm/bin
 python3.14 -I tools/hao/hao build-image ../image --model MacBookPro9,2 --assembly ASSEMBLY      # release.json "assembly"
 ```
@@ -62,8 +62,8 @@ python3.14 -I tools/hao/hao build-image ../image --model MacBookPro9,2 --assembl
 `plan` prints a set's run order and every input it needs:
 
 ```sh
-python3.14 -I pipeline/patches.py plan pipeline/sets/golden-gate-26B131.txt pipeline/targets/mbp92.json 25G342 \
-  --locks pipeline/inputs/golden/26B131:pipeline/inputs/25G342:pipeline/inputs/common   # 26B131, as golden-run looks up rows
+python3.14 -I release/patches.py plan release/sets/golden-gate-26B131.txt release/targets/mbp92.json 25G342 \
+  --locks release/inputs/golden/26B131:release/inputs/25G342:release/inputs/common   # 26B131, as golden-run looks up rows
 ```
 
 ### Optional cache recipes
@@ -91,10 +91,10 @@ account's first login are slower.
 ## 2. Build
 
 ```sh
-python3.14 -I pipeline/golden-run pipeline/assemblies/mbp92-26B131.json --repo /path/to/image-repository
+python3.14 -I release/golden-run release/assemblies/mbp92-26B131.json --repo /path/to/image-repository
 ```
 
-The [assembly](../pipeline/assemblies/mbp92-26B131.json) selects target, OS and donor
+The [assembly](../release/assemblies/mbp92-26B131.json) selects target, OS and donor
 builds, image sizes, donor rows and the patch set.
 
 ### Choosing a profile
@@ -120,9 +120,9 @@ stays the first profile's image, so a reader that knows no `profiles` sees the M
 works from the chosen profile's view of the release (`~/Library/Caches/hao/releases/RELEASE-PROFILE.json`): it
 downloads, makes and puts on the USB installer only that profile's rows.
 
-The generic image is `pipeline/profiles/generic.json` (the OS layer plus the opt-in model pack `generic`, whose
-`opencore-generic` runs right before `hao-opencore`), its set `pipeline/sets/generic.txt` and its assembly
-`pipeline/assemblies/generic-26B131.json`. Its target selects no OCLP patch sets, so `golden-run` stages no
+The generic image is `release/profiles/generic.json` (the OS layer plus the opt-in model pack `generic`, whose
+`opencore-generic` runs right before `hao-opencore`), its set `release/sets/generic.txt` and its assembly
+`release/assemblies/generic-26B131.json`. Its target selects no OCLP patch sets, so `golden-run` stages no
 `hardware` input and golden-image's step `hardware` installs nothing (the configuration's `hardware` is null); an
 assembly whose `hardware` input disagrees with its target's patch sets is refused. The base ESP is always the one
 `stages/build-efi.py` makes from the target's `efi_build` (never a harvested ESP or another target's): the generic
@@ -130,43 +130,43 @@ target's is `"base": "qemu_reference"`, the `qemu_reference_efi` tree (OpenCore 
 `EFI/BOOT/BOOTx64.efi`) with the pinned OpenCore release's binaries, not OCLP's iMac20,1 build (the 5K iMac's
 Apple-firmware boot layout, which non-Apple firmware cannot start). See [layout](layout.md#target-esp-base).
 
-`pipeline/efi-record make` records that tree for every model as data when a release is cut: each file by the archive
+`release/efi-record make` records that tree for every model as data when a release is cut: each file by the archive
 member that has its bytes, and the files the builder wrote (`config.plist`, the USB maps) as content. The hao app
 makes the tree from the record without Python (`src/installer/hao-tui/work/efi`). With `EFI_TREE=/whole/path` in the
 environment and an input row `efi_record`, `golden-run` takes such a ready tree in place of running `build-efi.py`,
 after checking it entry for entry (path, mode, sha256) against the record, before and after copying it.
-`qemu_reference_efi` is made on the user's Mac by `pipeline/unpack/qemu-reference` from the rows `opencore_release`,
-`oclp_source`, `ocbinarydata_hfsplus` and `virtualsmc_release`, with the tracked `pipeline/unpack/qemu-reference.plist`
+`qemu_reference_efi` is made on the user's Mac by `release/unpack/qemu-reference` from the rows `opencore_release`,
+`oclp_source`, `ocbinarydata_hfsplus` and `virtualsmc_release`, with the tracked `release/unpack/qemu-reference.plist`
 (the tested config without a machine identity: opencore-generic makes one per image).
 
 Before writing anything, `golden-run`, `hao build-image --here`, `src/vm/qemu-vm` and the builder VM's start check the
-free disk space (`pipeline/diskguard.py`): a build needs about 175 GB (staged inputs ~82 GB, the workspace ~66 GB, the
+free disk space (`release/diskguard.py`): a build needs about 175 GB (staged inputs ~82 GB, the workspace ~66 GB, the
 image commit ~23 GB; an assembly can say more with `disk_need_gb`), a kit alone 90 GB, a QEMU run the size of the disks
 it boots, and each refuses when it would leave less than 150 GB free (`HAO_DISK_FLOOR_GB`). `HAO_DISK_CHECK=COMMAND`
 hands the decision to a host-wide guard (`COMMAND check --need GB --who NAME --what TEXT`, exit 3 = refused).
 
 `golden-run` (also with `--stage-kit`, which the USB installer's kit comes from) and `release-cut --write` refuse to start
 while a live swap proven on a laptop has no resolution. The swapper records the proof when a bench pass or the owner
-shows the swap works: `python3.14 -I pipeline/swaps.py proven LAPTOP-PATH --evidence "bench ITEM"` (or
+shows the swap works: `python3.14 -I release/swaps.py proven LAPTOP-PATH --evidence "bench ITEM"` (or
 `"owner: THEIR WORDS"`), which adds a `proven` line to the swap ledger. The refusal names each path, its sha256, who
-swapped it and who proved it. It is resolved by a line in `pipeline/live-swaps.tsv` (`recipe NAME`, `row NAME`, or
+swapped it and who proved it. It is resolved by a line in `release/live-swaps.tsv` (`recipe NAME`, `row NAME`, or
 `dropped: WHY`); there is no override. `swaps.py status` lists every swap (`OPEN`, `PROVEN-OPEN`, `resolved`).
 
-The VM runs the same `pipeline/stages/golden-assemble.sh` that `hao install` runs in the target's Recovery.
+The VM runs the same `release/stages/golden-assemble.sh` that `hao install` runs in the target's Recovery.
 That Recovery (Tahoe 25G342) has fewer commands than a full macOS. The ones it has are listed in
-`pipeline/stages/recovery-commands-25G342.txt`. `install`, `shasum`, `cmp` and `readlink` are missing, and the
+`release/stages/recovery-commands-25G342.txt`. `install`, `shasum`, `cmp` and `readlink` are missing, and the
 kit's `recovery-tools.py` stands in for them. `rsync` is missing too, so the assembly uses `ditto`.
-`pipeline/tests/test_recovery_commands.py` checks every command the install path runs against that list.
+`release/tests/test_recovery_commands.py` checks every command the install path runs against that list.
 `golden-run --recovery-commands` builds in the VM with only those commands on PATH, as the USB installer's install does.
 The assembly also holds a sleep assertion for its whole run (`caffeinate`, or `recovery-tools.py awake`).
 Copies onto the FAT ESP carry data only (`FAT_COPY` in `golden-image.py`: `ditto --norsrc --noextattr --noacl`):
 the Recovery runs no `doubleagentd`, which keeps a FAT volume's extended attributes, so a copy with attributes fails
-there. `pipeline/tests/test_fat_esp.py` runs those copies on a real FAT32 disk image, with only the Recovery's
+there. `release/tests/test_fat_esp.py` runs those copies on a real FAT32 disk image, with only the Recovery's
 commands on PATH (`HAO_TEST_KIT=KIT` adds a staged kit's ESP).
 
 The Recovery cannot link the kernel collections: its `kmutil` links a kernel-only collection for the target volume
 (it reads none of its kexts). So a builder VM build stores the Boot and System collections it linked in
-`store/cache/kc/KEY/` ([`prelinked_kc.py`](../pipeline/prelinked_kc.py): KEY covers the input rows and sources that
+`store/cache/kc/KEY/` ([`prelinked_kc.py`](../release/prelinked_kc.py): KEY covers the input rows and sources that
 shape System up to `darwin27-kernel`). `golden-run --stage-kit` copies the entry with the kit's key into the kit's
 `darwin27-kernel` hook folder (`prelinked/`), and the hook checks each file's sha256 and installs them instead of
 linking. `hao create-installer` refuses a kit without them: build the image once in the VM first. Producing them
@@ -197,7 +197,7 @@ committed as a build's, with its record in `store/runs/JOB-resume-N` (`resumed`:
 
 ### Layer order
 
-Defined by `LAYERS` in [`golden-image.py`](../pipeline/stages/golden-image.py). Each layer goes
+Defined by `LAYERS` in [`golden-image.py`](../release/stages/golden-image.py). Each layer goes
 on top of the previous ones. Layers 1–6 are the same for every set. [base-layers.md](base-layers.md) lists what the layers
 put on the image that is not a recipe's, with the reason for each part.
 
@@ -243,7 +243,7 @@ committed, or its record) the run also records `incremental`: the entries that c
 point it could start from (the image just before an `oclp-hook` recipe, or before the snapshot, keyed on everything
 that ran up to there). A different base, no saved point at or before the first change, or a record without
 fingerprints means a full build. The guest cannot start from a point yet, so every build still runs in full
-(`incremental.used` false). `pipeline/incremental.py plan PREVIOUS NEW` prints the same plan for two records.
+(`incremental.used` false). `release/incremental.py plan PREVIOUS NEW` prints the same plan for two records.
 
 `golden-run` refuses a set unless:
 - the first two entries are `darwin27-kernel`, then `golden-gate-userspace` (later recipes
@@ -260,15 +260,15 @@ Overlays are the one patch mechanism: every build, and every kit (`--stage-kit`:
 reads, what it writes and why only the target can do it; [patches/README.md](../patches/README.md)).
 
 Before the VM starts (or the kit is written), the host materialises the set
-([`materialize.py`](../pipeline/materialize.py); the edit-engine store is kept in `store/cache/edit-engine-store`,
+([`materialize.py`](../release/materialize.py); the edit-engine store is kept in `store/cache/edit-engine-store`,
 `--overlay-store` to change it), starting from the build's own staged `filesystem.dmg` attached read-only
-(`--overlay-system ROOT` is only checked to be the same build), and [`overlays.py`](../pipeline/overlays.py) plans,
+(`--overlay-system ROOT` is only checked to be the same build), and [`overlays.py`](../release/overlays.py) plans,
 in set order, which recipes install their files from the overlays: every recipe without a target step must (the
 plan is refused otherwise), and a recipe with one does when every file it declares was made on the host. A recipe
 with anything made on the target (kernel collections, the cryptex, HaoExec's stamp, `kc.bind`, generated records,
 native-identities), or writing a file before such a recipe edits it, runs its target step. `--overlay-hook NAME`
 keeps one more on its step. The guest installs each recipe's files at its turn
-([`golden-overlays.py`](../pipeline/stages/golden-overlays.py)): staged sha256 checked, the file an edit starts
+([`golden-overlays.py`](../release/stages/golden-overlays.py)): staged sha256 checked, the file an edit starts
 from checked, mode, owner and flags (and a tar member's mtime) as the manifest says; an unpacked archive's files and
 folders get their extended attributes and mtimes too, its links are made, each of its folders gets its attributes
 even when it is already there (as `tar -xp`), and a file archived compressed is stored compressed
@@ -278,7 +278,7 @@ from a `make.sh` output (origin `build`) is the build's own `build/` (golden-run
 `make.sh` itself). The build record keeps
 `overlay-plan.json`, `overlay-report.json` and the timings (`build.json` `overlays`).
 
-To compare two builds, `pipeline/overlays.py tree` each image's volumes (mounted read-only), then `overlays.py
+To compare two builds, `release/overlays.py tree` each image's volumes (mounted read-only), then `overlays.py
 compare`: signature-only differences (files signed on the host have other CDHashes), native-identities' observed
 CDHashes, and what differs between two builds anyway are sorted out from real differences.
 
@@ -305,7 +305,7 @@ Boot the image in [QEMU](../src/vm/qemu-vm/README.md) before installing it on ha
 ## Recovery
 
 The USB installer's Recovery is made on the user's Mac by `hao create-installer`: the `recovery` set's `rec-*`
-recipes become overlays (`pipeline/materialize.py`, as for every image recipe), installed into a private copy of
+recipes become overlays (`release/materialize.py`, as for every image recipe), installed into a private copy of
 the Tahoe BaseSystem by `src/installer/installer-boot/prepare`; their kexts go on the installer's EFI partition,
 where OpenCore adds them. The same Recovery serves the stick, the SSD and NetBoot.
 
@@ -314,7 +314,7 @@ where OpenCore adds them. The same Recovery serves the stick, the SSD and NetBoo
 The host tests use fixtures and start no VM:
 
 ```sh
-python3.14 -I -B -m unittest discover -s pipeline/tests
+python3.14 -I -B -m unittest discover -s release/tests
 python3.14 -I -B -m unittest discover -s src/host-tools/tahoe-donors/tests
 python3.14 -I -B -m unittest discover -s src/host-tools/oclp-hardware/tests
 ```

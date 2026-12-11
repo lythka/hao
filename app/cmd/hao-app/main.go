@@ -1,5 +1,5 @@
 // Command hao-app is the hao app: it makes the USB installer, and keeps what belongs to it (images, NetBoot, the release) in one
-// full-screen program. The release's install command opens it (pipeline/bootstrap.sh). In a pipe, make and doctor print plain
+// full-screen program. The release's install command opens it (release/bootstrap.sh). In a pipe, make and doctor print plain
 // lines.
 package main
 

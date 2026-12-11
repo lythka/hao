@@ -32,7 +32,7 @@ import tempfile
 
 LLVM_VERSION = '21.1.8'
 HERE = Path(__file__).resolve().parent
-SDK_ROW = HERE.parents[1] / 'pipeline/inputs/common/macos_sdk'
+SDK_ROW = HERE.parents[1] / 'release/inputs/common/macos_sdk'
 RESOURCE = 'lib/clang/21'
 # the names the multicall binary answers to (llvm-driver dispatches on argv[0])
 ALIASES = {'clang': 'llvm', 'clang++': 'llvm', 'ld64.lld': 'llvm', 'lipo': 'llvm', 'llvm-ar': 'llvm', 'llvm-ranlib': 'llvm',

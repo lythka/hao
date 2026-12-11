@@ -21,13 +21,13 @@ python3.14 -I tools/acquire/acquire path release.json NAME --cache CACHE  # wher
   `URL/sha256/<hex>`, reached without any proxy, then from its own URL and mirrors; the size and hash checks are
   unchanged. A miss (HTTP error, no connection, a short file) prints one line, `mirror miss NAME SHA256`, on stderr.
   `HAO_MIRROR_STRICT=1` makes a miss (or wrong bytes from the mirror) an error naming the file and its sha256, with
-  no other source tried and nothing left in the cache. `pipeline/mirror-list` prints what the mirror must hold.
+  no other source tried and nothing left in the cache. `release/mirror-list` prints what the mirror must hold.
 - **Certificates:** https uses the default certificate store; when it is empty (python.org's Python before its
   certificates are installed) and `SSL_CERT_FILE` is unset, macOS's `/etc/ssl/cert.pem` is loaded into it.
 - **Output:** `--quiet`, the default (one line per file plus progress), or `--log json`.
 - **Dependencies:** the standard library only.
 
-Manifest: a `release.json` (`pipeline/release-cut --write`), or just its `downloads`. Its `downloads` are Apple's and
+Manifest: a `release.json` (`release/release-cut --write`), or just its `downloads`. Its `downloads` are Apple's and
 third-party files, its `assets` our own (each named by its `file`); both are fetched and checked the same way. An entry
 without a URL is refused. `--assets-from DIR|URL` fetches the assets from that folder or URL prefix first (a staged
 release before upload, a mirror) and from their own URLs only when it lacks them.

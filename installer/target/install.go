@@ -18,7 +18,7 @@ import (
 	"github.com/lythka/hao/image/kit/files"
 )
 
-// ResumableLayers matches pipeline/stages/golden-image.py RESUMABLE and tools/hao/release/build/builder.py RESUMABLE.
+// ResumableLayers matches release/stages/golden-image.py RESUMABLE and tools/hao/release/build/builder.py RESUMABLE.
 var ResumableLayers = []string{"boot-and-esp", "hardware", "cache-build", "posts"}
 
 // Options configures a `hao install` run.
@@ -748,5 +748,5 @@ func freeSpaceBytes(dir string) int64 {
 // isHaoTree reports hao's files at TOP: what Resolve reads.
 func isHaoTree(top string) bool {
 	return top != "" && isRegularFile(filepath.Join(top, "release", "data", "names.json")) &&
-		isRegularFile(filepath.Join(top, "pipeline", "order.txt"))
+		isRegularFile(filepath.Join(top, "release", "order.txt"))
 }

@@ -19,7 +19,7 @@ def locked(path):
 
 
 def helper(name, destination=None):
-    row = REPO / 'pipeline/inputs/common' / ('shared_cache_' + name.replace('-', '_'))
+    row = REPO / 'release/inputs/common' / ('shared_cache_' + name.replace('-', '_'))
     path = None
     # SHARED_CACHE_HELPER_<NAME>=PATH runs a newer build than the row pins, only when release/build/outputs.lock lists its
     # bytes (development of the metadata kinds before their rows are re-pinned; the user path clears SHARED_CACHE_*).

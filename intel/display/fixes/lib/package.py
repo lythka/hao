@@ -59,7 +59,7 @@ def source_files():
 
 
 def record(operation, inputs, output):
-    source = runpy.run_path(str(REPO / 'pipeline' / 'source_commit.py'))
+    source = runpy.run_path(str(REPO / 'release' / 'source_commit.py'))
     value = dict(package='tools/display-fixes', operation=operation,
                  commit=source['commit'](REPO), dirty=source['dirty'](REPO),
                  date=datetime.now(timezone.utc).isoformat(), inputs=inputs,

@@ -153,7 +153,7 @@ func TestLibrariesOfASharedCache(t *testing.T) {
 		}
 		file := put(t, filepath.Join(t.TempDir(), "cache"), b)
 		theirs := python(t, `import runpy,sys
-print('\n'.join(runpy.run_path(sys.argv[1])['images'](sys.argv[2])))`, filepath.Join(repository, "pipeline/unpack/cache-images"), file)
+print('\n'.join(runpy.run_path(sys.argv[1])['images'](sys.argv[2])))`, filepath.Join(repository, "release/unpack/cache-images"), file)
 		if theirs != strings.Join(got, "\n")+"\n" {
 			t.Errorf("the Python says %q", theirs)
 		}

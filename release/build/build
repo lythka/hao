@@ -4,7 +4,7 @@ lists what each makes.
 
   release/build/build --list                       every target: group, architecture, outputs, rows, what it needs
   release/build/build NAME... | all [--out DIR | --into DIR] [--with KEY=PATH]... [--check] [--update-lock] [--artifact PARENT]
-  release/build/build --check-table                the table and the lock agree (pipeline/ci runs this; nothing is built)
+  release/build/build --check-table                the table and the lock agree (ci/ci runs this; nothing is built)
 
 Each target is built into a new folder OUT/NAME (OUT defaults to build/ at the top of the checkout, which git
 ignores), and its outputs plus OUT/NAME/build.json (commit, sources' sha256, toolchain, commands) are written there.
@@ -23,7 +23,7 @@ A target in the table has:
   records   files it also makes that are not locked but go with an artifact (a producer's own build record, which
             names its date and commit; a recipe may read it)
   sign      {"identity": "-", "identifier": ID, "entitlements": FILE, "files": [...]}: codesign after the steps
-  rows      the input rows (pipeline/inputs) its outputs are pinned by
+  rows      the input rows (release/inputs) its outputs are pinned by
   needs     {KEY: what to pass with --with KEY=PATH}; a step names it as {KEY}
   steps     commands, run in order from the checkout (or from "cwd"); or
   function  "FILE:NAME": a Python function NAME(OUT) of FILE that builds into the folder OUT (a Path) (a target whose producer is a
@@ -120,8 +120,8 @@ def table_problems(targets, lock, top=TOP):
             if '%s/%s' % (name, o) not in lock:
                 bad.append('%s: output %s has no line in release/build/outputs.lock' % (name, o))
         for r in t.get('rows', []):
-            if not any((top / 'pipeline' / 'inputs').rglob(r)):
-                bad.append('%s: row %s is not under pipeline/inputs' % (name, r))
+            if not any((top / 'release' / 'inputs').rglob(r)):
+                bad.append('%s: row %s is not under release/inputs' % (name, r))
     known = {'%s/%s' % (n, o) for n, t in targets.items() for o in t.get('outputs', [])}
     bad += ['release/build/outputs.lock: %s is no output of a target' % k for k in sorted(set(lock) - known)]
     return bad
@@ -140,8 +140,8 @@ def third_party(name):
 
 
 def row(name):
-    L = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))
-    for lock in ('pipeline/inputs/golden/26B131', 'pipeline/inputs/25G342', 'pipeline/inputs/common'):
+    L = runpy.run_path(str(TOP / 'release' / 'lock.py'))
+    for lock in ('release/inputs/golden/26B131', 'release/inputs/25G342', 'release/inputs/common'):
         if (TOP / lock / name).is_file():
             return L['path'](str(TOP / lock), name)
     raise Refused('no row %s' % name)
@@ -195,7 +195,7 @@ def toolchain():
 
 
 def source_state():
-    S = runpy.run_path(str(TOP / 'pipeline' / 'source_commit.py'))
+    S = runpy.run_path(str(TOP / 'release' / 'source_commit.py'))
     return S['commit'](TOP), S['dirty'](TOP)
 
 

@@ -54,7 +54,7 @@
         "kind": "hao",
         "name": "python-build-standalone CPython 3.12.14 x86_64 (install_only): bin/python3.12, unsigned as published",
         "row": "python_x86_64",
-        "note": "the same three load commands pipeline/stages/weaken-dylibs.py makes weak in the kit's copy"
+        "note": "the same three load commands release/stages/weaken-dylibs.py makes weak in the kit's copy"
       },
       "ops": [
         {

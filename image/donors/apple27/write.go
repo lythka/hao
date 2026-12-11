@@ -109,7 +109,7 @@ func (p *part) drop() {
 	}
 }
 
-// treeSum is the row sha256 (pipeline/lock.py content_sha256) of a folder of plain 0644 files, NAME to sha256.
+// treeSum is the row sha256 (release/lock.py content_sha256) of a folder of plain 0644 files, NAME to sha256.
 func treeSum(files map[string]string) string {
 	h := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(files)) {

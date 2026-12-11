@@ -13,7 +13,7 @@ help:
 	@printf "  make test         Run Go unit tests with -race (without disk-image tests)\n"
 	@printf "  make boundaries   Run Go package dependency boundary checks\n"
 	@printf "  make check-specs  Validate all patch specs with Go hao-patch\n"
-	@printf "  make ci           Run full pipeline/ci --here\n"
+	@printf "  make ci           Run full ci/ci --here\n"
 
 build:
 	@mkdir -p build/bin/arm64 build/bin/amd64
@@ -30,4 +30,4 @@ check-specs:
 	CGO_ENABLED=0 GOFLAGS=-mod=readonly $(GO) run ./app/cmd/hao-patch check-specs --top .
 
 ci:
-	$(PYTHON) -I pipeline/ci --here
+	$(PYTHON) -I ci/ci --here

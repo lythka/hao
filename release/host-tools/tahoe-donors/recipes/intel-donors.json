@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "purpose": "Intel files the Golden Gate merge takes from a Tahoe installer. No build is named: pipeline/unpack/donor-inputs detects it and reports anything missing.",
+  "purpose": "Intel files the Golden Gate merge takes from a Tahoe installer. No build is named: release/unpack/donor-inputs detects it and reports anything missing.",
   "system_roots": [
     "System/DriverKit",
     "System/Library/Accounts/DataclassOwners/FreeformDataclassOwner.bundle",

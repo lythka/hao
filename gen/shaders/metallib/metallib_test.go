@@ -40,10 +40,10 @@ func fixture(t *testing.T) (Config, string) {
 	top := t.TempDir()
 	sys := filepath.Join(t.TempDir(), "system")
 	files := map[string]string{
-		"pipeline/assemblies/a.json":                        `{"golden_build": "26B131", "donor_build": "25G342"}`,
-		"pipeline/release-classes.json":                     `{"rows": {}}`,
-		"pipeline/inputs/25G342/.keep":                      "",
-		"pipeline/inputs/common/" + shaderrepair.Row:        strings.Repeat("a", 64) + " store/artifacts/worker/shader-repair\n",
+		"release/assemblies/a.json":                        `{"golden_build": "26B131", "donor_build": "25G342"}`,
+		"release/release-classes.json":                     `{"rows": {}}`,
+		"release/inputs/25G342/.keep":                      "",
+		"release/inputs/common/" + shaderrepair.Row:        strings.Repeat("a", 64) + " store/artifacts/worker/shader-repair\n",
 		"gen/shaders/metallib/profiles/hello-golden-gate.txt": "# the hello\nrewrite " + libs["hello_metallib_golden_gate"][0] + "\n",
 		"gen/shaders/metallib/profiles/metallib-repairs-golden-gate.txt": "golden-gate " + libs["metallib_repairs_golden_gate"][0] +
 			"\ngolden-gate " + libs["metallib_repairs_golden_gate"][1] + "\n",
@@ -92,7 +92,7 @@ func fixture(t *testing.T) (Config, string) {
 // pin writes ROW's lock file with the sha256 of the folder REF, as hao's rows have it.
 func pin(t *testing.T, top, row, ref string) {
 	t.Helper()
-	file := filepath.Join(top, "pipeline/inputs/golden/26B131", row)
+	file := filepath.Join(top, "release/inputs/golden/26B131", row)
 	writeFile(t, file, "# hash: without build.json\n- x\n")
 	r, err := place.NewTree(top)
 	if err != nil {

@@ -208,7 +208,7 @@ func TestRealPlan(t *testing.T) {
 			}
 			n := same("without rows", PlanOptions{}, &want.pyPlan)
 			if want.Rows != nil {
-				locks := []string{filepath.Join(c.Top, "pipeline/inputs/golden", c.Golden), filepath.Join(c.Top, "pipeline/inputs", c.Donor), filepath.Join(c.Top, "pipeline/inputs/common")}
+				locks := []string{filepath.Join(c.Top, "release/inputs/golden", c.Golden), filepath.Join(c.Top, "release/inputs", c.Donor), filepath.Join(c.Top, "release/inputs/common")}
 				packs, err := tree.DetectPacks(tree.TargetPath(c.Target))
 				if err != nil {
 					t.Fatal(err)
@@ -282,7 +282,7 @@ func TestRealOverlays(t *testing.T) {
 			}
 			setfile, packs := c.setfile(t, tree, dir)
 			if !c.Recovery { // as golden-run chooses them: the packs of the recipes the build runs
-				locks := []string{filepath.Join(c.Top, "pipeline/inputs/golden", c.Golden), filepath.Join(c.Top, "pipeline/inputs", c.Donor), filepath.Join(c.Top, "pipeline/inputs/common")}
+				locks := []string{filepath.Join(c.Top, "release/inputs/golden", c.Golden), filepath.Join(c.Top, "release/inputs", c.Donor), filepath.Join(c.Top, "release/inputs/common")}
 				detected, err := tree.DetectPacks(tree.TargetPath(c.Target))
 				if err != nil {
 					t.Fatal(err)
@@ -349,7 +349,7 @@ func TestRealOverlays(t *testing.T) {
 			}
 			// the install plan of a build from these overlays
 			if wantPlan, err := os.ReadFile(ref + ".meta/overlay-plan.json"); err == nil {
-				locks := []string{filepath.Join(c.Top, "pipeline/inputs/golden", c.Golden), filepath.Join(c.Top, "pipeline/inputs", c.Donor), filepath.Join(c.Top, "pipeline/inputs/common")}
+				locks := []string{filepath.Join(c.Top, "release/inputs/golden", c.Golden), filepath.Join(c.Top, "release/inputs", c.Donor), filepath.Join(c.Top, "release/inputs/common")}
 				detected, err := tree.DetectPacks(conf.Target)
 				if err != nil {
 					t.Fatal(err)

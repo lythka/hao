@@ -74,7 +74,7 @@ def main():
         apply_edits(dst, changes)
         resign_file(dst, force=True)
         rows.append(dict(name=src.name, source_sha256=sha(src), sha256=sha(dst)))
-    source = runpy.run_path(str(ROOT.parents[2]/'pipeline'/'source_commit.py'))
+    source = runpy.run_path(str(ROOT.parents[2]/'release'/'source_commit.py'))
     (a.output/'build.json').write_text(json.dumps(dict(
         unit='tools/audiomxd-fix', revision=2,
         commit=source['commit'](ROOT.parents[2]) or None,

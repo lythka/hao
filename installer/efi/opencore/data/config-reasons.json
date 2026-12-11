@@ -23,7 +23,7 @@
  "kernel-quirk:PanicNoKextDump": "OCLP base: a panic report stops after the backtrace instead of listing every kext (readable panic logs)",
  "kernel-quirk:PowerTimeoutKernelPanic": "generic image only (opencore-generic, pack generic; from the tested QEMU reference): a device without a matching driver that misses a power-state deadline is reported instead of panicking the kernel",
  "kernel-quirk:ProvideCurrentCpuInfo": "generic image only (opencore-generic, pack generic; from the tested QEMU reference): the kernel gets the CPU's real frequency and core counts on a hypervisor or a CPU it has no table for",
- "kernel-quirk:ThirdPartyDrives": "pipeline/targets/mbp92.json third_party_sata_ssd: TRIM for non-Apple SATA SSDs, the drives users fit when they upgrade this Mac (it shipped with an HDD or an Apple SSD); a profile assumption, not a measurement of one laptop",
+ "kernel-quirk:ThirdPartyDrives": "release/targets/mbp92.json third_party_sata_ssd: TRIM for non-Apple SATA SSDs, the drives users fit when they upgrade this Mac (it shipped with an HDD or an Apple SSD); a profile assumption, not a measurement of one laptop",
  "kext:AMFIPass.kext": "OCLP (security.py: Macs whose last supported macOS is before Sonoma): lets AMFI accept OCLP's root-patched, ad hoc signed libraries; with amfi_get_out_of_my_way=1 (hao-opencore arg_reasons)",
  "kext:AirPortBrcmNIC-Tahoe.kext": "OCLP Wi-Fi: Tahoe's Broadcom AirPort driver for this Mac's BCM4331 on macOS 26/27",
  "kext:AirportBrcmFixup.kext": "OCLP (Acidanthera AirportBrcmFixup): Broadcom Wi-Fi fixes for the legacy AirPort stack",

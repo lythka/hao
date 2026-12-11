@@ -30,7 +30,7 @@ func (t *Tree) defaultAssembly(target string) (string, *pyjson.Object, error) {
 	for _, n := range named(t.assemblies()) {
 		a, err := readObject(filepath.Join(t.assemblies(), n+".json"))
 		if err != nil {
-			return "", nil, damaged("pipeline/assemblies/"+n+".json", err)
+			return "", nil, damaged("release/assemblies/"+n+".json", err)
 		}
 		if (str(get(a, "target")) == target || target == blank) && n == target+"-"+pyStr(get(a, "golden_build")) {
 			return n, a, nil

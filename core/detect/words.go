@@ -394,7 +394,7 @@ func stopNotPrivate(why string) *work.Stop {
 
 func stopNotWritten(model, name string, err error) *work.Stop {
 	s := stop(fmt.Sprintf("the composed target for %s could not be written", model), err.Error(),
-		fmt.Sprintf("Move pipeline/composed/%s away and try again.", name))
+		fmt.Sprintf("Move release/composed/%s away and try again.", name))
 	s.Err = err
 	return s
 }

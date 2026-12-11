@@ -93,7 +93,7 @@ folder's own tool when it starts from Apple's files); a few Python helpers that 
 | Userspace and pre-login audio adapters | `golden-gate-userspace` | [patches/golden-gate-userspace](../patches/golden-gate-userspace), [tools/audiomxd-fix](../tools/audiomxd-fix) |
 | Wi-Fi and Wi-Fi peer-to-peer adapters | `golden-gate-wifi-compat` | [patches/golden-gate-wifi-compat](../patches/golden-gate-wifi-compat) |
 | OCLP's drivers and libraries: Metal, HD 4000, Broadcom Wi-Fi, built-in sound | `oclp-metal-3802`, `oclp-intel-hd4000`, `oclp-wireless-modern`, `oclp-audio-modern` | [src/host-tools/oclp-hardware](../src/host-tools/oclp-hardware) |
-| The EFI partition and OpenCore for each target | `opencore-mbp92`, `opencore-generic`, `hao-opencore`; `opencore-user` for a machine's own OpenCore | [pipeline/stages/build-efi.py](../pipeline/stages/build-efi.py) |
+| The EFI partition and OpenCore for each target | `opencore-mbp92`, `opencore-generic`, `hao-opencore`; `opencore-user` for a machine's own OpenCore | [release/stages/build-efi.py](../release/stages/build-efi.py) |
 | Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [src/host-tools/tahoe-donors](../src/host-tools/tahoe-donors), [src/shims/corewifi](../src/shims/corewifi) |
 | ARM-only programs | `hao-runtime` (`hao-runtime-fold-catalog` with the rebuilt shared cache), `hao-opencore` | [hao-runtime](https://github.com/lythka/hao-runtime) payload |
 | Apple code identity of hao and re-signed programs | `golden-gate-userspace` (carrier in Security), `golden-gate-native-identities` | [src/shims/codeid](../src/shims/codeid), hao-runtime `libhao_codeid` |
@@ -115,5 +115,5 @@ folder's own tool when it starts from Apple's files); a few Python helpers that 
 | The installer's Recovery: OpenCore, start, language list, progress, sleep, Startup Disk, Python and Install macOS Golden Gate | `rec-opencore`, `rec-installer-startup`, `rec-language-list`, `rec-progress-phase`, `rec-power`, `rec-startup-guard`, `rec-python`, `rec-reinstall` | [src/recovery](../src/recovery), [src/installer/installer-boot](../src/installer/installer-boot) |
 | macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld) | `golden-gate-metal27` (opt-in, in no image) | [src/metal/adapter](../src/metal/adapter) |
 
-[patches/README.md](../patches/README.md) describes the recipe format; `pipeline/patches.py tracker` lists every
+[patches/README.md](../patches/README.md) describes the recipe format; `release/patches.py tracker` lists every
 recipe with its digest, stage and proof.

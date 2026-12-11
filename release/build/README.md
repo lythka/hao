@@ -8,7 +8,7 @@ the sha256 and size of every output (`SHA256 SIZE TARGET/FILE`).
 python3.14 -I release/build/build --list              # the targets
 python3.14 -I release/build/build NAME [--check]      # build one into build/NAME (--check: compare with the lock)
 python3.14 -I release/build/build all --check         # build everything and compare
-python3.14 -I release/build/build --check-table       # what pipeline/ci checks: the table and the lock agree
+python3.14 -I release/build/build --check-table       # what ci/ci checks: the table and the lock agree
 ```
 
 | Folder | What it is |

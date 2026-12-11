@@ -50,9 +50,9 @@ func newHao(t *testing.T) *hao {
 	d := t.TempDir()
 	h := &hao{t: t, top: filepath.Join(d, "hao"), cache: filepath.Join(d, "cache"), classes: map[string]any{},
 		release: map[string]any{"assembly": "test", "downloads": []any{}, "assets": []any{}}}
-	write(t, filepath.Join(h.top, "pipeline/assemblies/test.json"), []byte(`{"golden_build": "27A1", "donor_build": "26A1"}`), 0o644)
+	write(t, filepath.Join(h.top, "release/assemblies/test.json"), []byte(`{"golden_build": "27A1", "donor_build": "26A1"}`), 0o644)
 	for _, l := range []string{"golden/27A1", "26A1", "common"} {
-		if err := os.MkdirAll(filepath.Join(h.top, "pipeline/inputs", l), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(h.top, "release/inputs", l), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -65,7 +65,7 @@ func newHao(t *testing.T) *hao {
 func (h *hao) store(name string) string { return filepath.Join(h.top, "store", name) }
 
 func (h *hao) row(lock, name, text string) {
-	write(h.t, filepath.Join(h.top, "pipeline/inputs", lock, name), []byte(text), 0o644)
+	write(h.t, filepath.Join(h.top, "release/inputs", lock, name), []byte(text), 0o644)
 }
 
 // file puts B in the cache and in the release's LIST as row ROW.
@@ -83,7 +83,7 @@ func (h *hao) place() (out *Result, err error) {
 	h.t.Helper()
 	release, _ := json.Marshal(h.release)
 	classes, _ := json.Marshal(map[string]any{"rows": h.classes})
-	write(h.t, filepath.Join(h.top, "pipeline/release-classes.json"), classes, 0o644)
+	write(h.t, filepath.Join(h.top, "release/release-classes.json"), classes, 0o644)
 	j := work.Begin(context.Background(), work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: work.StepPlace, Layer: "l"}}},
 		func(run *work.Run) error {
 			return run.Step(work.StepPlace, func(ctx context.Context, rep *work.Report) error {
@@ -484,7 +484,7 @@ func TestHashesEqualPythons(t *testing.T) {
 	if err := errors.Join(os.Chmod(filepath.Join(d, "sub"), 0o750), os.Mkdir(filepath.Join(d, "empty"), 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	lock := filepath.Join(checkout, "pipeline/lock.py")
+	lock := filepath.Join(checkout, "release/lock.py")
 	for _, p := range []string{d, filepath.Join(d, "a")} {
 		if got, want := hashOf(t, p), python(t, lock, "hash", p); got != want {
 			t.Errorf("%s: %s, lock.py has %s", p, got, want)
@@ -553,7 +553,7 @@ func TestRowsOfThisCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
-	_ = filepath.WalkDir(filepath.Join(checkout, "pipeline/inputs"), func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(filepath.Join(checkout, "release/inputs"), func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return err
 		}

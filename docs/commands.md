@@ -461,7 +461,7 @@ its output over the running cache.
 
 In a checkout, `hao cache` also takes the developer operations of `tools/hao/src/cacheloop.py` (the cache loop on a
 dev image) and a build from views instead of the installed Mac. Together with `make guest-region` (through
-`pipeline/guest-region`) they are the native half of the metadata loop: guest records are captured and exported
+`release/guest-region`) they are the native half of the metadata loop: guest records are captured and exported
 outside this repository, which only calls these commands.
 
 ```sh
@@ -469,12 +469,12 @@ hao cache build --views SYSTEM OS APP DATA --work DIR [--pin] [--seed STORE] [--
 hao cache live --family BUNDLE --ssh "ssh -i KEY root@ADDR" [--steps push,stage,apply,restart,confirm,region]
                [--file REGION] [--restart auto|none] [--recovery-ssh CMD] [--record FILE]
 sudo hao cache region --file REGION [--for booted|applied]      (on the dev image; --revert puts the last one back)
-pipeline/guest-region FAMILY [--catalog ID=CATALOG.json]... [--expect SHA256]
-pipeline/guest-region --check [FAMILY]          (make it again from the rows; compare with the region row)
-pipeline/guest-region --classify                (class the listed catalog rows private-input)
+release/guest-region FAMILY [--catalog ID=CATALOG.json]... [--expect SHA256]
+release/guest-region --check [FAMILY]          (make it again from the rows; compare with the region row)
+release/guest-region --classify                (class the listed catalog rows private-input)
 ```
 
-- `build --views` builds the family of `pipeline/cache-rebuild/26B131.json` on this Mac without the builder VM:
+- `build --views` builds the family of `release/cache-rebuild/26B131.json` on this Mac without the builder VM:
   the views (the image's System, OS cryptex, App cryptex and Data before the fold) are audited against
   `26B131-inputs.json` first (sha256, or code identity where a row gives one), then the pinned `shared_cache_builder`,
   `swift_metadata_catalog` and guest catalog rows build it, as the image's cache step does. A family the spec pins
@@ -495,11 +495,11 @@ pipeline/guest-region --classify                (class the listed catalog rows p
   launch; no restart. The file it replaces is kept for `--revert`. Sandboxed programs cannot read
   `/private/var/db/hao`: their records reach them only through the image's `usr/lib/hao/aot` copy (the pinned
   region row and recipe golden-gate-guest-region).
-- `pipeline/guest-region --catalog ID=FILE` pins an exported guest catalog as row `swift_guest_catalog_ID` (stored
+- `release/guest-region --catalog ID=FILE` pins an exported guest catalog as row `swift_guest_catalog_ID` (stored
   under `store/artifacts/swift-guest-catalogs-26B131-DATE/`, added to `26B131-guests.txt` in order) and then makes
   and pins the region file from every guest row. `--expect` refuses a region with other bytes than the one the
   export made from the same catalogs, leaving every row as it was. A pinned catalog row is classed `private-input` in
-  `pipeline/release-classes.json` (never published); the region file is `harvested`, shipped for the MacBookPro9,2
+  `release/release-classes.json` (never published); the region file is `harvested`, shipped for the MacBookPro9,2
   only, and release-cut runs `--check` before shipping it. The region folder keeps `build.json` (producer commit and
   rows) and `report.json` (the producer's report: why each record is left out and what it is missing).
 

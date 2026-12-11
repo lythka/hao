@@ -173,7 +173,7 @@ func InstallerPlan(r *engine.Release, d engine.Data, archive bool) Plan {
 	return p
 }
 
-// Part is what one step makes on this Mac: rows of pipeline/inputs.
+// Part is what one step makes on this Mac: rows of release/inputs.
 type Part struct {
 	Step
 	Rows []string

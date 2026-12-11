@@ -4,7 +4,7 @@
 usage: a0 build [--system-image IMG] [--out DIR] [--grow SIZE] [--timeout S] [--keep-vm]
        a0 esp OUT_DIR
 
-build: in an isolated builder VM clone (pipeline/vm, the builder lock store/tmp/builder.lock taken as golden-run takes
+build: in an isolated builder VM clone (release/vm, the builder lock store/tmp/builder.lock taken as golden-run takes
        it), src/guest_a0.py makes the BaseSystem from row golden_gate_basesystem (26B131) in the Tahoe BaseSystem's
        container (row unpack of 25G342) with the main image's x86_64 files, kernel collections, x86_64 shared cache
        and hao (IMG, default store/images/mbp92-26B131-tested/work/disk.img, an APFS clone of it attached read-only).
@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOP = HERE.parents[2]
-P = TOP / 'pipeline'
+P = TOP / 'release'
 STORE = (TOP / 'store').resolve()
 GUEST = '/private/var/ssdshare'
 GOLDEN, DONOR, COMMON = P / 'inputs/golden/26B131', P / 'inputs/25G342', P / 'inputs/common'

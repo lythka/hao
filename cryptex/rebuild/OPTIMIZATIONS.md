@@ -6,7 +6,7 @@ stage of the metadata pipeline: capture, normalize, library, generate, rebuild, 
 built for 27) or **n/a** (does not apply to an x86_64 macOS cache).
 
 Verified 2026-11-30 against the dev beta image built from 88625d23 (image revision f555a7e): its install-time build
-produced 31DA2287 with all 36 file hashes equal to `pipeline/cache-rebuild/26B131.json`. Stock means Apple's 26B131
+produced 31DA2287 with all 36 file hashes equal to `release/cache-rebuild/26B131.json`. Stock means Apple's 26B131
 x86_64 cache (262FA161). FACT means read from those caches, the image or Apple's published dyld source
 (`third_party/dyld`); INFERRED means reasoned. A cache that holds an optimization does not prove a process uses it:
 "used" is M1's census, and most rows are OPEN there.

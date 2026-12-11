@@ -25,7 +25,7 @@ def hashes(root):
 
 def reference_tree(reference, out):
     """Copy the tested reference's EFI/ into the new folder OUT; return its parsed EFI/OC/config.plist.
-    Shared with pipeline/stages/build-efi.py (base qemu_reference)."""
+    Shared with release/stages/build-efi.py (base qemu_reference)."""
     out.mkdir(parents=True, exist_ok=False)
     shutil.copytree(reference/'EFI', out/'EFI')
     return plistlib.loads((out/'EFI/OC/config.plist').read_bytes())
@@ -123,7 +123,7 @@ def main():
         donor_config = plistlib.loads((artifact/'EFI/OC/config.plist').read_bytes())
         config['Kernel']['Patch'].extend(donor_config['Kernel']['Patch'])
     (out/'EFI/OC/config.plist').write_bytes(plistlib.dumps(config))
-    source = runpy.run_path(str(HERE.parents[2]/'pipeline'/'source_commit.py'))
+    source = runpy.run_path(str(HERE.parents[2]/'release'/'source_commit.py'))
     record = dict(unit='src/kernel/foundation', revision=runpy.run_path(str(Path(__file__).resolve().parent / 'kernel-foundation'))['REVISION'], operation='vm-esp',
         date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
         commit=source['commit'](ROOT), dirty=source['dirty'](ROOT),

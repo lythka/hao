@@ -354,7 +354,7 @@ def package(args):
     manifest['replacement_policy'] = recipe.get('replacement_policy','replace-maximal-declared-roots')
     write(args.output/'manifest.json', manifest)
     root = UNIT.parents[2]
-    source = runpy.run_path(str(root/'pipeline'/'source_commit.py'))
+    source = runpy.run_path(str(root/'release'/'source_commit.py'))
     record = dict(unit='release/host-tools/tahoe-donors', revision=REVISION, operation=args.command,
                   date=datetime.now(timezone.utc).isoformat(),
                   commit=source['commit'](root), dirty=source['dirty'](root),
@@ -439,8 +439,8 @@ def install_native(artifact, system, role='system'):
 
 def _target(command, out, selection, unpack=None):
     """release/build/build tahoe-*-donors: role COMMAND into the empty folder OUT (manifest.json, payload/; build.json is the
-    driver's). SELECTION is pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer, UNPACK the full
-    installer unpack (pipeline/unpack/unpack-installer); the boot and recovery trees are row `tree`."""
+    driver's). SELECTION is release/unpack/donor-inputs' 26B131 selection of the 25G342 installer, UNPACK the full
+    installer unpack (release/unpack/unpack-installer); the boot and recovery trees are row `tree`."""
     selection = Path(selection)
     full = Path(unpack)/'tree' if unpack else None
     recipe = selection/('recipe-cache-images-awdl.json' if command == 'native' else 'recipe.json')

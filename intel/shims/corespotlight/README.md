@@ -18,7 +18,7 @@ Builds with `release/build/build corespotlight` and prints a new artifact direct
 ## Install
 
 There is no install script. The recipe's declared files (`patch.json`, `edits/`) are made by
-`pipeline/materialize.py` and installed from the overlays by an image build or `hao patch`, checked by sha256 and
+`release/materialize.py` and installed from the overlays by an image build or `hao patch`, checked by sha256 and
 refused over an unexpected daemon.
 
 ## Verify

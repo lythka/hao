@@ -29,7 +29,7 @@
       "origin": {
         "kind": "hao",
         "row": "swift_guest_region_26B131",
-        "note": "new file: prebuilt Swift metadata of apps' own types for the family golden-gate-shared-cache-install installs, named by its cache UUID; the runtime reads it from its system AOT folder (pipeline/guest-region makes it)"
+        "note": "new file: prebuilt Swift metadata of apps' own types for the family golden-gate-shared-cache-install installs, named by its cache UUID; the runtime reads it from its system AOT folder (release/guest-region makes it)"
       },
       "mode": "0644",
       "owner": "root:wheel"

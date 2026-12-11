@@ -13,9 +13,9 @@ detected Mac uses. Each `NAME.json` has:
 | `opt_in` | optional, `true`: never selected by detection (`--packs auto`), only by name; for opt-in packs (`metal27`, `metal-3802-extras`) |
 
 ```sh
-python3.14 -I pipeline/patches.py packs pipeline/targets/mbp92.json                        # detected packs
-python3.14 -I pipeline/patches.py plan SET TARGET BUILD --packs auto                       # plan with detection
-python3.14 -I pipeline/patches.py plan SET TARGET BUILD --packs base,metal-3802            # chosen packs
+python3.14 -I release/patches.py packs release/targets/mbp92.json                        # detected packs
+python3.14 -I release/patches.py plan SET TARGET BUILD --packs auto                       # plan with detection
+python3.14 -I release/patches.py plan SET TARGET BUILD --packs base,metal-3802            # chosen packs
 ```
 
 Pack `dev` (opt-in) holds what only bench images carry: `dev-access` (root SSH) and `dev-diagnostics` (hao-runtime's

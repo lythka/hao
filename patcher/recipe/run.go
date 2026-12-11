@@ -57,7 +57,7 @@ func (r *Result) Refused(what string) error {
 	return nil
 }
 
-// Make writes the overlays of a set for a target, as pipeline/materialize.py does: Out/<pack>/files/<path> for every file
+// Make writes the overlays of a set for a target, as release/materialize.py does: Out/<pack>/files/<path> for every file
 // the set's recipes declare and that can be made on this Mac, Out/<pack>/manifest.json with each file's sha256, mode, owner
 // and flags, Out/report.json with every path's outcome, and Out/deferred.json with the paths only the target can make, in
 // an order it can make them in. A path whose source is missing is reported "unresolved", never guessed; Make fails only

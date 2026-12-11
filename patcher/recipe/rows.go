@@ -28,8 +28,8 @@ type checkedRows struct {
 	count    func(int64)
 }
 
-// repoRows are the rows of pipeline/inputs/golden/* (only golden/GOLDEN when given), pipeline/inputs/BUILD and
-// pipeline/inputs/common; the first folder that has a row wins.
+// repoRows are the rows of release/inputs/golden/* (only golden/GOLDEN when given), release/inputs/BUILD and
+// release/inputs/common; the first folder that has a row wins.
 func (t *Tree) repoRows(build, golden string) (map[string]place.Row, error) {
 	out := map[string]place.Row{}
 	take := func(dir string) error {
@@ -47,7 +47,7 @@ func (t *Tree) repoRows(build, golden string) (map[string]place.Row, error) {
 		}
 		return nil
 	}
-	goldens := t.path("pipeline", "inputs", "golden")
+	goldens := t.path("release", "inputs", "golden")
 	if golden != "" {
 		if err := take(filepath.Join(goldens, golden)); err != nil {
 			return nil, err
@@ -60,7 +60,7 @@ func (t *Tree) repoRows(build, golden string) (map[string]place.Row, error) {
 		}
 	}
 	for _, d := range []string{build, "common"} {
-		if err := take(t.path("pipeline", "inputs", d)); err != nil {
+		if err := take(t.path("release", "inputs", d)); err != nil {
 			return nil, err
 		}
 	}

@@ -54,8 +54,8 @@ func hao(t *testing.T) (Hao, *[][]string) {
 		t.Fatal(err)
 	}
 	const tree = "../.."
-	for _, pattern := range []string{"patches/packs/*.json", "pipeline/order.txt", "pipeline/targets/*.json", "pipeline/profiles/*.json",
-		"pipeline/assemblies/*.json", "release/host-tools/oclp-hardware/models.json", "release/host-tools/oclp-hardware/profiles/*.json",
+	for _, pattern := range []string{"patches/packs/*.json", "release/order.txt", "release/targets/*.json", "release/profiles/*.json",
+		"release/assemblies/*.json", "release/host-tools/oclp-hardware/models.json", "release/host-tools/oclp-hardware/profiles/*.json",
 		"release/data/detect-rules.json", "patches/*/*.patch.json"} {
 		found, _ := filepath.Glob(filepath.Join(tree, pattern))
 		for _, f := range found {
@@ -91,7 +91,7 @@ func TestAnOrder(t *testing.T) {
 	if len(*ran) != 0 {
 		t.Errorf("ran %q", *ran)
 	}
-	composed := filepath.Join(h.Top, "pipeline/composed/macbookpro10-2")
+	composed := filepath.Join(h.Top, "release/composed/macbookpro10-2")
 	if o.Model() != "MacBookPro10,2" || len(o.Unproven()) != 1 || o.record.HaoCommit != "c0ffee" || o.record.Target != "macbookpro10-2" ||
 		o.mac != filepath.Join(composed, "targets/macbookpro10-2.json") || o.recipes != filepath.Join(composed, "profiles/macbookpro10-2.json") ||
 		o.assembly != filepath.Join(composed, "assemblies/macbookpro10-2-26B131.json") || len(o.skip) != 0 {
@@ -159,7 +159,7 @@ func TestAnOrderThatIsRefused(t *testing.T) {
 		len(*ran) != 1 || !slices.Equal((*ran)[0], []string{"sysctl", "-n", "hw.model"}) {
 		t.Errorf("%v, after %q", err, *ran)
 	}
-	if _, err := os.Stat(filepath.Join(h.Top, "pipeline/composed")); err == nil {
+	if _, err := os.Stat(filepath.Join(h.Top, "release/composed")); err == nil {
 		t.Error("a refusal left files behind")
 	}
 	// a release that is not one

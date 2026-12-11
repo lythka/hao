@@ -51,7 +51,7 @@ to an image repository. Each build keeps a record of its inputs, patch plan and 
 Fixed base layers come first (Golden Gate System and volumes, Tahoe and KDK Intel
 kexts, the kernel file, Tahoe native roots, boot files, OCLP's hardware overlay; see
 [Layer order](building.md#layer-order)). Patches then run exactly in the order listed in
-their set (`pipeline/sets/`), by stage:
+their set (`release/sets/`), by stage:
 
 | Stage | When it runs |
 |---|---|

@@ -11,8 +11,8 @@ record each file's SHA256 in an input row.
 ## Downloads
 
 The current build is macOS 27.2.1 (26B131) with Tahoe 26.7.3 (25G342) as the donor
-(`pipeline/assemblies/mbp92-26B131.json`). Checksums are the ones in the input rows
-(`pipeline/inputs/golden/26B131/`, `pipeline/inputs/25G342/`).
+(`release/assemblies/mbp92-26B131.json`). Checksums are the ones in the input rows
+(`release/inputs/golden/26B131/`, `release/inputs/25G342/`).
 
 | Input | Version and source | SHA256 |
 |---|---|---|
@@ -31,7 +31,7 @@ The older 27.0 build (its assembly is retired) used the
 26A428 IPSW (`2a5d3c695d501022b7fad9adaffcf2627bcb867d993fb5662dcd41bac99a2836`), the
 26.7.2 (25G332) installer (`e7d52c10b58b199ea0060e14ad5c74417514d3a2b19cb9ca39422bc53103196b`)
 and the 25G330 KDK (`621eb51de4e5b48f1e5db0708297f8b9491a4cd171a4d55c4506f525fce86ab1`);
-their rows are in `pipeline/inputs/25G332/`.
+their rows are in `release/inputs/25G332/`.
 
 ### A local mirror
 
@@ -47,14 +47,14 @@ A local mirror can serve every download by its SHA256. Set `HAO_MIRROR` to its U
   is an error naming the file and its SHA256, and the origin is never tried.
 - A root run keeps both variables (`sudo HAO_MIRROR=URL ./hao create-installer`).
 
-`python3.14 -I pipeline/mirror-list [RELEASE.json]` prints what the mirror needs to hold, one
+`python3.14 -I release/mirror-list [RELEASE.json]` prints what the mirror needs to hold, one
 `SHA256 SIZE ORIGIN_URL NAME` line per file. Without a release.json it uses a dry cut of this checkout. An
-`ORIGIN_URL` of `?` means the URL in `pipeline/release-classes.json` holds another file (the entry's `sha256`); those
+`ORIGIN_URL` of `?` means the URL in `release/release-classes.json` holds another file (the entry's `sha256`); those
 files are listed again under "origin unknown" on stderr.
 
 ## hao-runtime payload
 
-The `hao_runtime` row (`pipeline/inputs/golden/26B131/hao_runtime`) names a payload
+The `hao_runtime` row (`release/inputs/golden/26B131/hao_runtime`) names a payload
 directory under `store/artifacts/`. A release download of the payload is planned; until
 then, build it from [hao-runtime](https://github.com/lythka/hao-runtime) at the commit the
 row's comment names (`273ba98` today) on the same Apple silicon host:
@@ -86,7 +86,7 @@ the separately pinned PatcherSupportPkg release above. OpenCore's core,
 bootstrap and matching drivers come from the selected Acidanthera release archive.
 The OCLP application, GUI and updater are not installed or run by this build.
 
-`pipeline/stages/build-efi.py` invokes only OCLP's model configuration builder,
+`release/stages/build-efi.py` invokes only OCLP's model configuration builder,
 using explicit target settings and an external model. It does not probe the
 build host or read its OCLP preferences. The Golden Gate runner now builds this
 base EFI instead of consuming the historical cached ESP archive. The old `esp`
@@ -111,15 +111,15 @@ work; the dependency split above does not claim those paths are complete.
 | OCLP integration source | [`src/host-tools/oclp-integration`](../src/host-tools/oclp-integration/README.md) from the declared upstream OCLP revision |
 | Kernel, Metal, display, CoreSpotlight and audio fixes | Each fix's builder; see the [fix table](progress.md#fixes) |
 | `hao_runtime` | A [hao-runtime](https://github.com/lythka/hao-runtime) image payload |
-| Builder helpers | Python 3.14 on the host; the arm64 Python archive and helper tools named in `pipeline/inputs/common/` for the builder VM |
+| Builder helpers | Python 3.14 on the host; the arm64 Python archive and helper tools named in `release/inputs/common/` for the builder VM |
 
 A few rows feed only the fix builders and QEMU tests, not the image itself:
 `darwin27_boot_kc`, `sandbox_op_layout_26A428`, `tahoe_amfi_25G330`,
 `tahoe_sandbox_25G330` and `qemu_esp_hao`. Their READMEs in `tools/` describe
 them. `qemu_reference_efi` feeds QEMU tests and the generic image's ESP; it is
-made by `pipeline/unpack/qemu-reference` (see [Building](building.md)).
+made by `release/unpack/qemu-reference` (see [Building](building.md)).
 
-`pipeline/patches.py plan` lists every row a patch set needs (see
+`release/patches.py plan` lists every row a patch set needs (see
 [Building an image](building.md#1-prepare-the-inputs)). The assembly recipe
 additionally names the five donor rows and `oclp_hardware`.
 
@@ -144,12 +144,12 @@ overlays.
 
 ## Input rows
 
-Each file under `pipeline/inputs/` (`golden/26B131/`, `25G342/`, `common/`, ...) is one
+Each file under `release/inputs/` (`golden/26B131/`, `25G342/`, `common/`, ...) is one
 input row: optional `#` comment lines, then `SHA256 PATH` (or `- PATH` for a
 directory). A directory row may add `# check: payload os_build=B layout_version=N
 [manifest_sha256=H]`: the folder is then a hao-runtime payload, and every read checks its
 `payload-manifest.json` with the [hao-contract](../tools/hao-contract/README.md) checker
-(clean build, OS build, install-layout version, every file's sha256). A row is looked up first in `pipeline/inputs/golden/<golden_build>/`
+(clean build, OS build, install-layout version, every file's sha256). A row is looked up first in `release/inputs/golden/<golden_build>/`
 (rows made from that Golden Gate build: its IPSW, kernel, userspace and the fixes
 derived from them), then in the donor build's folder (`25G342`, named by the
 assembly's `donor_build`), then in `common/`. Rows not yet moved to a
@@ -160,5 +160,5 @@ files at those paths, or edit the path; never change a hash to make a different
 file fit. A hash is checked whenever a row is read.
 
 ```sh
-python3.14 -I pipeline/lock.py path pipeline/inputs/25G342 kdk
+python3.14 -I release/lock.py path release/inputs/25G342 kdk
 ```

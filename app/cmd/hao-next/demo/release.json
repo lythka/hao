@@ -559,11 +559,11 @@
   },
   {
    "row": "tahoe_kmutil",
-   "producer": "pipeline/unpack/donor-inputs"
+   "producer": "release/unpack/donor-inputs"
   },
   {
    "row": "tahoe_kc_builder",
-   "producer": "pipeline/unpack/kc-builder"
+   "producer": "release/unpack/kc-builder"
   },
   {
    "row": "golden_gate_userspace",
@@ -583,23 +583,23 @@
   },
   {
    "row": "tahoe_native_donors",
-   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs"
   },
   {
    "row": "tahoe_extensions_donors",
-   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs"
   },
   {
    "row": "tahoe_boot_donors",
-   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs"
   },
   {
    "row": "tahoe_driverkit_donors",
-   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs"
   },
   {
    "row": "tahoe_recovery_donors",
-   "producer": "release/host-tools/tahoe-donors from pipeline/unpack/donor-inputs"
+   "producer": "release/host-tools/tahoe-donors from release/unpack/donor-inputs"
   },
   {
    "row": "oclp_hardware",
@@ -607,23 +607,23 @@
   },
   {
    "row": "python_site",
-   "producer": "pipeline/python-site make"
+   "producer": "release/python-site make"
   },
   {
    "row": "tahoe_basesystem",
-   "producer": "pipeline/unpack/donor-inputs"
+   "producer": "release/unpack/donor-inputs"
   },
   {
    "row": "golden_gate_installer_art",
-   "producer": "pipeline/unpack/installer-art"
+   "producer": "release/unpack/installer-art"
   },
   {
    "row": "tahoe_os_cache_x86_64h",
-   "producer": "pipeline/unpack/unpack-installer"
+   "producer": "release/unpack/unpack-installer"
   },
   {
    "row": "golden_gate_basesystem",
-   "producer": "pipeline/unpack/ipsw-stream --roles basesystem (the restore IPSW's 022-22150-178.dmg.aea, the BaseSystem every BuildManifest identity names: its key from Apple's servers by ipsw fw aea -k, decrypted by /usr/bin/aea)"
+   "producer": "release/unpack/ipsw-stream --roles basesystem (the restore IPSW's 022-22150-178.dmg.aea, the BaseSystem every BuildManifest identity names: its key from Apple's servers by ipsw fw aea -k, decrypted by /usr/bin/aea)"
   }
  ],
  "bundle": {

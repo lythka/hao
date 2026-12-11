@@ -592,7 +592,7 @@ _IntelCommpage_iosurface_set_value_original:
     inputs['donor_source'] = dict(path=str(args.donor_source.resolve()),
         identity=donor.get('source', dict(commit=donor['commit'])),
         file_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
-    source = runpy.run_path(str(here.parents[2]/'pipeline'/'source_commit.py'))
+    source = runpy.run_path(str(here.parents[2]/'release'/'source_commit.py'))
     record = dict(unit='src/kernel/foundation',revision=runpy.run_path(str(Path(__file__).resolve().parent / 'unit.py'))['REVISION'],operation='commpage-kext',
         date=datetime.datetime.now(datetime.timezone.utc).isoformat(),kernel_uuid=uuid.hex(),
         commit=source['commit'](here.parents[2]),dirty=source['dirty'](here.parents[2]),

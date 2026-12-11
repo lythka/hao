@@ -22,7 +22,7 @@ class IpswToolTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.top = self.tmp / 'top'
-        (self.top / 'pipeline/inputs/common').mkdir(parents=True)
+        (self.top / 'release/inputs/common').mkdir(parents=True)
         self.bin = self.tmp / 'bin'
         self.bin.mkdir()
         self.on_path = program(self.bin / 'ipsw', GOOD)       # prints the right version
@@ -34,8 +34,8 @@ class IpswToolTest(unittest.TestCase):
         subprocess.run(['rm', '-rf', str(self.tmp)])
 
     def lock(self, code, out='', err=''):
-        """A pipeline/lock.py that answers `path` with OUT and ERR and exits CODE."""
-        (self.top / 'pipeline/lock.py').write_text(
+        """A release/lock.py that answers `path` with OUT and ERR and exits CODE."""
+        (self.top / 'release/lock.py').write_text(
             'import sys\nsys.stdout.write(%r)\nsys.stderr.write(%r)\nsys.exit(%d)\n' % (out, err, code))
 
     def test_failed_row_check_does_not_fall_back_to_path(self):

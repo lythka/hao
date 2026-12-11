@@ -37,14 +37,14 @@ class Verified(unittest.TestCase):
             self.assertEqual(entry['verification']['errors'], [])
 
     def test_the_kc_builder_row_is_in_the_table_and_kc_builder_reads_it(self):
-        """pipeline/unpack/kc-builder cuts tahoe_kc_builder with the same cache-dylib and check.py: its pinned bytes
+        """release/unpack/kc-builder cuts tahoe_kc_builder with the same cache-dylib and check.py: its pinned bytes
         (the row's sha256) have their record here, and kc-builder asks verified_record before check.py."""
         top = UNIT.parents[2]
-        row = [l.split()[0] for l in (top / 'pipeline/inputs/25G342/tahoe_kc_builder').read_text().splitlines()
+        row = [l.split()[0] for l in (top / 'release/inputs/25G342/tahoe_kc_builder').read_text().splitlines()
                if l and not l.startswith('#')][0]
         doc = json.loads((UNIT / 'cache-dylib-verified.json').read_text())
         self.assertEqual(doc['images'][row]['image'], '/usr/lib/libKernelCollectionBuilder.dylib')
-        source = (top / 'pipeline/unpack/kc-builder').read_text()
+        source = (top / 'release/unpack/kc-builder').read_text()
         self.assertLess(source.index("['verified_record'](dylib)"), source.index('check.check('))
 
     def test_a_known_image_never_runs_check(self):

@@ -24,7 +24,7 @@ import (
 // InputSchemaVersion is the schema integer for release/inputs/<name>.json.
 const InputSchemaVersion = 1
 
-// Content classes preserved from pipeline/release-classes.json.
+// Content classes preserved from release/release-classes.json.
 const (
 	ClassOurs         = "ours"
 	ClassMadeOnMac    = "made-on-mac"
@@ -246,20 +246,20 @@ type legacyReleaseClasses struct {
 	} `json:"rows"`
 }
 
-// MigrateLegacyInputs consolidates pipeline/release-classes.json + pipeline/inputs/<build>/<row>
+// MigrateLegacyInputs consolidates release/release-classes.json + release/inputs/<build>/<row>
 // + release/build/outputs.lock into validated per-row InputRow structs without altering any existing hash pin.
 func MigrateLegacyInputs(repoRoot string) ([]*InputRow, error) {
-	rcRaw, err := os.ReadFile(filepath.Join(repoRoot, "pipeline", "release-classes.json"))
+	rcRaw, err := os.ReadFile(filepath.Join(repoRoot, "release", "release-classes.json"))
 	if err != nil {
-		return nil, fmt.Errorf("read pipeline/release-classes.json: %w", err)
+		return nil, fmt.Errorf("read release/release-classes.json: %w", err)
 	}
 	var rc legacyReleaseClasses
 	if err := json.Unmarshal(rcRaw, &rc); err != nil {
-		return nil, fmt.Errorf("parse pipeline/release-classes.json: %w", err)
+		return nil, fmt.Errorf("parse release/release-classes.json: %w", err)
 	}
 
 	lockSizes := parseOutputsLockSizes(filepath.Join(repoRoot, "release", "build", "outputs.lock"))
-	pinsByRow, err := scanLegacyInputPins(filepath.Join(repoRoot, "pipeline", "inputs"), lockSizes)
+	pinsByRow, err := scanLegacyInputPins(filepath.Join(repoRoot, "release", "inputs"), lockSizes)
 	if err != nil {
 		return nil, err
 	}

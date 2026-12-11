@@ -152,13 +152,13 @@ func (t *Tree) verbatim(name string, support Support, notes ...string) (*Target,
 	out := &Target{Name: name, Support: support, Notes: notes, Deferred: []string{}}
 	var err error
 	if out.TargetBytes, err = os.ReadFile(tf); err != nil {
-		return nil, damaged("pipeline/targets/"+name+".json", err)
+		return nil, damaged("release/targets/"+name+".json", err)
 	}
 	if out.ProfileBytes, err = os.ReadFile(of); err != nil {
 		return nil, damaged("release/host-tools/oclp-hardware/profiles/"+name+".json", err)
 	}
 	if out.Doc, err = readObject(tf); err != nil {
-		return nil, damaged("pipeline/targets/"+name+".json", err)
+		return nil, damaged("release/targets/"+name+".json", err)
 	}
 	if out.OCLP, err = readObject(of); err != nil {
 		return nil, damaged("release/host-tools/oclp-hardware/profiles/"+name+".json", err)

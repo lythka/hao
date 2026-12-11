@@ -731,7 +731,7 @@ def budget(bs):
 
 def out_a1(rw):
     """A1 out: the sparse image compacted, BaseSystem.dmg (UDZO: zero chunks cost nothing, OpenCore reads zlib
-    chunks), BaseSystem.chunklist (unsigned, pipeline/stages/chunklist.py: OpenCore checks chunk hashes, the signature
+    chunks), BaseSystem.chunklist (unsigned, release/stages/chunklist.py: OpenCore checks chunk hashes, the signature
     only under DmgLoading Signed) and dmgdisk.img: a raw GPT disk whose one FAT32 partition holds
     com.apple.recovery.boot/ (the stick's and NetBoot's layout: FAT32 is where the 4 GiB file limit applies)."""
     W = rw.parent

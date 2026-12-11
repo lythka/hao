@@ -212,7 +212,7 @@ func TestAWholeInstaller(t *testing.T) {
 	old := readJSON(t, from+"/stick.json")
 	rec.Assembly, rec.Model = old["assembly"].(string), old["model"].(string)
 	k := Kit{Staged: links, Hao: from + "/hao", Release: from + "/release.json", Startup: from + "/installer-boot.tar", Record: rec,
-		Rows: []Row{get[Row](t)(ReadRow(repo + "/pipeline/inputs/golden/26B131/" + row))}}
+		Rows: []Row{get[Row](t)(ReadRow(repo + "/release/inputs/golden/26B131/" + row))}}
 	b := Boot{OpenCore: staged + "/assembly-source/esp", Recovery: filepath.Dir(from) + "/HAOBOOT/" + recoveryDir + "/BaseSystem.dmg", Startup: k.Startup}
 	err, _ = step(t, func(ctx context.Context, rep *work.Report) error { return d.WriteBoot(ctx, rep, b) })
 	must(t, err)

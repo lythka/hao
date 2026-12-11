@@ -32,33 +32,33 @@ not a default.
 
 - `donor` replaces `applies`: `applies.builds` becomes `requires.donor`, and a recipe has one or the other
   (`check` refuses both). `applies.models` is not carried over: model scope is the recipe's pack.
-- A new GPU family or firmware value is added to `GPUS` / `FIRMWARE` in `pipeline/patches.py` with its first recipe
+- A new GPU family or firmware value is added to `GPUS` / `FIRMWARE` in `release/patches.py` with its first recipe
   or target.
 - An unknown fact never meets a requirement: a target without `facts.gpu` fails every recipe that names a GPU.
 
 ## What enforces it
 
-- `pipeline/patches.py check` (and so `pipeline/ci`): the keys and values above; `requires` and `applies` together;
-  a recipe without `requires` that is not listed in `pipeline/requires-pending.txt`, and a listed one that has it;
+- `release/patches.py check` (and so `ci/ci`): the keys and values above; `requires` and `applies` together;
+  a recipe without `requires` that is not listed in `release/requires-pending.txt`, and a listed one that has it;
   a build id in a recipe's `order.txt` comment that is not in its `requires.os` or `requires.donor`; `proven_on`
   entries (model, os, digest, evidence; `donor` optional). An entry proves the recipe while its digest is the
   recipe's (`patches.py digest NAME`); after a byte change it stays as history.
-- `pipeline/patches.py plan SET TARGET OS/DONOR` (e.g. `26B131/25G342`) **stops** when a recipe that would run does
+- `release/patches.py plan SET TARGET OS/DONOR` (e.g. `26B131/25G342`) **stops** when a recipe that would run does
   not meet its `requires`, naming the recipe and each unmet key. golden-run (`stages/inputs.sh`) and `hao
   build-image` pass both builds. Given only `DONOR`, a recipe whose `os` is not `"any"` stops.
-- `pipeline/patches.py requires` lists every recipe's `requires`, or `PENDING`.
+- `release/patches.py requires` lists every recipe's `requires`, or `PENDING`.
 
 ## Matrix
 
-`pipeline/patches.py matrix [--json]` plans, without building, every profile (`pipeline/profiles/*.json`) on every
-target (`pipeline/targets/*.json`) with every (os, donor) pair an assembly names (`golden_build`, `donor_build`). One
+`release/patches.py matrix [--json]` plans, without building, every profile (`release/profiles/*.json`) on every
+target (`release/targets/*.json`) with every (os, donor) pair an assembly names (`golden_build`, `donor_build`). One
 line per cell: the recipes that run, those `requires` refuses (each with its unmet keys, indented below), and the
 running ones without proof there: no `proven_on` entry for the target's model and the os build (and its donor, when the
 entry names one), or only ones for other digests (`stale`). The build host's architecture is its own proof
 column; `proven_on` does not record it yet, so it reads `unrecorded`. `[own]` marks a profile on its own target and
 the pair of an assembly that builds it.
 
-`--check` (run by `pipeline/ci`) exits 1 when a profile marked `"release": true` refuses a recipe in an `[own]` cell,
+`--check` (run by `ci/ci`) exits 1 when a profile marked `"release": true` refuses a recipe in an `[own]` cell,
 or no assembly builds it: a release profile must plan cleanly.
 
 ## Filling it in (patcher and metal, for their own recipes)
@@ -71,8 +71,8 @@ or no assembly builds it: a release profile must plan cleanly.
    `"os": ["26B131"]`).
 4. `proven_on`: one entry per boot that proved a digest (model, os build, donor, digest, and the evidence in
    public words: the kind of boot, its date and the image's commit; the hygiene check refuses internal ids). It is what "works on" is generated from; leave it out when there is none.
-5. Remove the recipe's line from `pipeline/requires-pending.txt` and run `pipeline/patches.py check`. `requires`
+5. Remove the recipe's line from `release/requires-pending.txt` and run `release/patches.py check`. `requires`
    decides where the recipe runs, so it is part of the digest (an earlier proof then names the old digest);
    `proven_on` is not.
 
-When `pipeline/requires-pending.txt` is empty it is deleted and every recipe must have `requires`.
+When `release/requires-pending.txt` is empty it is deleted and every recipe must have `requires`.

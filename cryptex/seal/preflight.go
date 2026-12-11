@@ -124,7 +124,7 @@ func PreflightKit(ctx context.Context, cacheDir, filesDir string, planned []Plan
 				What: "a recipe's staged file differs from the verified shared-cache input inventory",
 				Why:  fmt.Sprintf("%s (from %s): staged sha256 %s differs from pinned %s", logical, f.Recipe, f.SHA256, row.Str("sha256")),
 				Left: "nothing was erased or written",
-				Do:   []string{"Rebuild the recipe's overlay or update pipeline/cache-rebuild/" + spec.Build + "-inputs.json, then build again."},
+				Do:   []string{"Rebuild the recipe's overlay or update release/cache-rebuild/" + spec.Build + "-inputs.json, then build again."},
 				Err:  halt(4, "cache source differs from the verified build: %s", logical),
 			}
 		}

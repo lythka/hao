@@ -8,10 +8,10 @@ hand-written per model: the data is OCLP's datasets/smbios_data.py and its sys_p
 Computer made from the model's stock hardware (ssd-target's Computer.from_profile classifies a recorded Mac the same
 way; probing the build host is never done).
 
-Runs with OCLP's Python and site (the kit's py/ and site/, as pipeline/stages/build-efi.py) on the pinned OCLP source:
+Runs with OCLP's Python and site (the kit's py/ and site/, as release/stages/build-efi.py) on the pinned OCLP source:
 
     PY -I release/host-tools/oclp-hardware/oclp-models --source OCLP --site SITE --revision COMMIT \
-        --out release/host-tools/oclp-hardware/models.json [--check-profile pipeline/targets/mbp92.json]
+        --out release/host-tools/oclp-hardware/models.json [--check-profile release/targets/mbp92.json]
 
 --check-profile also runs the detection on a target's recorded hardware profile (oclp_hardware_profile: the Mac's
 own PCI devices) and stops unless it selects the patch sets that target's OCLP profile records, in order.

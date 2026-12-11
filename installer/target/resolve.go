@@ -76,11 +76,11 @@ func Resolve(ctx context.Context, host engine.Host, o ResolveOptions) (*Resolved
 		return nil, err
 	}
 
-	// 1. Determine image profile name (if --profile NAME names pipeline/profiles/NAME.json).
+	// 1. Determine image profile name (if --profile NAME names release/profiles/NAME.json).
 	var imageName string
 	var profile *detect.Profile
 	if o.Profile != "" && !strings.HasSuffix(o.Profile, ".json") && !strings.ContainsRune(o.Profile, filepath.Separator) && !isRegularFile(o.Profile) {
-		pPath := filepath.Join(o.Top, "pipeline", "profiles", o.Profile+".json")
+		pPath := filepath.Join(o.Top, "release", "profiles", o.Profile+".json")
 		if !isRegularFile(pPath) {
 			return nil, stopErr(ExitFailed, "no image profile "+o.Profile,
 				"--profile takes an image profile by name or a profile file from hao detect",
@@ -101,12 +101,12 @@ func Resolve(ctx context.Context, host engine.Host, o ResolveOptions) (*Resolved
 	// 3. Build or read the Mac profile.
 	switch {
 	case imageName != "":
-		imgDoc, err := readObj(filepath.Join(o.Top, "pipeline", "profiles", imageName+".json"))
+		imgDoc, err := readObj(filepath.Join(o.Top, "release", "profiles", imageName+".json"))
 		if err != nil {
 			return nil, stopErr(ExitFailed, "image profile "+imageName+" could not be read", err.Error(), "nothing was written")
 		}
 		targetName := imgDoc.Str("target")
-		targetDoc := readObjQuiet(filepath.Join(o.Top, "pipeline", "targets", targetName+".json"))
+		targetDoc := readObjQuiet(filepath.Join(o.Top, "release", "targets", targetName+".json"))
 		model := ""
 		if targetDoc != nil {
 			model = targetDoc.Str("model")
@@ -124,7 +124,7 @@ func Resolve(ctx context.Context, host engine.Host, o ResolveOptions) (*Resolved
 		}
 		profile.Target = targetName
 		if isGenericTargetFile(o.Top, targetName) {
-			packs, perr := rt.DetectPacks(filepath.Join(o.Top, "pipeline", "targets", targetName+".json"))
+			packs, perr := rt.DetectPacks(filepath.Join(o.Top, "release", "targets", targetName+".json"))
 			if perr != nil {
 				return nil, perr
 			}
@@ -262,7 +262,7 @@ func Resolve(ctx context.Context, host engine.Host, o ResolveOptions) (*Resolved
 			"", "nothing was written")
 	}
 
-	targetFile := filepath.Join(o.Top, "pipeline", "targets", targetName+".json")
+	targetFile := filepath.Join(o.Top, "release", "targets", targetName+".json")
 	if tf := asmDoc.Str("target_file"); tf != "" {
 		targetFile = filepath.Clean(filepath.Join(filepath.Dir(asmPath), tf))
 	}
@@ -509,7 +509,7 @@ func loadAssembly(top, name string, profile *detect.Profile, imageName string) (
 		}
 		return p, doc, nil
 	}
-	dir := filepath.Join(top, "pipeline", "assemblies")
+	dir := filepath.Join(top, "release", "assemblies")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", nil, stopErr(ExitFailed, "assemblies folder could not be read", err.Error(), "nothing was written")
@@ -562,7 +562,7 @@ func locateAssemblyPath(top, name string) string {
 			return p
 		}
 	}
-	if p := filepath.Join(top, "pipeline", "assemblies", name+".json"); isRegularFile(p) {
+	if p := filepath.Join(top, "release", "assemblies", name+".json"); isRegularFile(p) {
 		return p
 	}
 	return ""
@@ -572,7 +572,7 @@ func reviewedTargetForModel(top, model string) string {
 	if model == "" {
 		return ""
 	}
-	dir := filepath.Join(top, "pipeline", "targets")
+	dir := filepath.Join(top, "release", "targets")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
@@ -606,7 +606,7 @@ func isGenericTargetFile(top, target string) bool {
 	if target == "" {
 		return false
 	}
-	doc := readObjQuiet(filepath.Join(top, "pipeline", "targets", target+".json"))
+	doc := readObjQuiet(filepath.Join(top, "release", "targets", target+".json"))
 	if doc == nil {
 		return false
 	}

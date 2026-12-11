@@ -6,7 +6,7 @@ image's Recovery is still the Tahoe one (the USB installer's, `hao create-instal
 
 ## Stage A0: a shell in QEMU
 
-`a0 build` makes, in an isolated builder VM clone (the builder lock is taken as `pipeline/golden-run` takes it),
+`a0 build` makes, in an isolated builder VM clone (the builder lock is taken as `release/golden-run` takes it),
 a BaseSystem in the Tahoe BaseSystem's container whose "macOS Base System" volume is the 26B131 tree with:
 
 | From the main image (`--system-image`, read-only) | Where |

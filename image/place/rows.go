@@ -1,5 +1,5 @@
 // Package place puts what work/fetch downloaded where the parts of hao read it: at the paths of hao's input rows
-// (pipeline/inputs), each row checked as every build checks it.
+// (release/inputs), each row checked as every build checks it.
 package place
 
 import (
@@ -45,7 +45,7 @@ type check struct {
 	values map[string]string
 }
 
-// class is what pipeline/release-classes.json says about a row: how its download becomes the row.
+// class is what release/release-classes.json says about a row: how its download becomes the row.
 type class struct {
 	Include      []string `json:"include"`
 	SourceSHA256 string   `json:"source_sha256"`
@@ -78,7 +78,7 @@ type Tree struct {
 	locks   []map[string]Row // searched in this order
 }
 
-// OpenTree reads the rows of the hao tree at TOP for ASSEMBLY (pipeline/assemblies): those of its macOS 27 build, then
+// OpenTree reads the rows of the hao tree at TOP for ASSEMBLY (release/assemblies): those of its macOS 27 build, then
 // of its Tahoe build, then the common ones.
 func OpenTree(top, assembly string) (*Tree, error) {
 	t, err := newTree(top)
@@ -92,7 +92,7 @@ func OpenTree(top, assembly string) (*Tree, error) {
 		Golden string `json:"golden_build"`
 		Donor  string `json:"donor_build"`
 	}
-	b, err := os.ReadFile(filepath.Join(t.top, "pipeline", "assemblies", assembly+".json"))
+	b, err := os.ReadFile(filepath.Join(t.top, "release", "assemblies", assembly+".json"))
 	if err == nil {
 		err = json.Unmarshal(b, &a)
 	}
@@ -103,7 +103,7 @@ func OpenTree(top, assembly string) (*Tree, error) {
 		return nil, err
 	}
 	for _, d := range []string{"golden/" + a.Golden, a.Donor, "common"} {
-		rows, err := t.Rows(filepath.Join(t.top, "pipeline", "inputs", d))
+		rows, err := t.Rows(filepath.Join(t.top, "release", "inputs", d))
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +120,7 @@ func newTree(top string) (*Tree, error) {
 	var c struct {
 		Rows map[string]class `json:"rows"`
 	}
-	b, err := os.ReadFile(filepath.Join(top, "pipeline", "release-classes.json"))
+	b, err := os.ReadFile(filepath.Join(top, "release", "release-classes.json"))
 	if err == nil {
 		err = json.Unmarshal(b, &c)
 	}

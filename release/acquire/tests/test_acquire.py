@@ -497,7 +497,7 @@ class Mirror(unittest.TestCase):
         self.assertIn('mirror-failed', [e['ev'] for e in events])
 
     def test_no_proxy_applies_to_the_mirror(self):
-        """A process whose environment names a dead proxy (as pipeline/ci sets them): the origin fails through it,
+        """A process whose environment names a dead proxy (as ci/ci sets them): the origin fails through it,
         the mirror is reached directly. A fresh process: urlopen keeps the proxies it saw first."""
         data = b'past the proxy ' * 3000
         row = self.served(data)

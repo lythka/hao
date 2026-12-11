@@ -158,7 +158,7 @@ def build_repairs(capture, collection, commpage, output):
     (oc/'Kexts').mkdir(parents=True)
     shutil.copytree(commpage/'IntelCommpage.kext', oc/'Kexts/IntelCommpage.kext')
     (oc/'config.plist').write_bytes(plistlib.dumps(config))
-    source = runpy.run_path(str(REPO/'pipeline'/'source_commit.py'))
+    source = runpy.run_path(str(REPO/'release'/'source_commit.py'))
     record = dict(unit='src/kernel/fixes', revision=REVISION, operation='kernel-repairs',
                   commit=source['commit'](REPO) or None, dirty=source['dirty'](REPO),
                   date=datetime.now(timezone.utc).isoformat(),

@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// format is the record this package reads (pipeline/efi-record FORMAT).
+// format is the record this package reads (release/efi-record FORMAT).
 const format = 1
 
 // The kinds of archive a record names.
@@ -22,7 +22,7 @@ const (
 	kindFile = "file" // the file itself
 )
 
-// record is what pipeline/efi-record make wrote when the release was cut.
+// record is what release/efi-record make wrote when the release was cut.
 type record struct {
 	Format   int `json:"format"`
 	Archives map[string]struct {

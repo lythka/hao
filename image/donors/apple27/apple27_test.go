@@ -391,7 +391,7 @@ func artImage(t *testing.T, buttons int) string {
 }
 
 func TestInstallerArt(t *testing.T) {
-	// sha256 of the tar Python's tarfile makes of the same four files (pipeline/unpack/installer-art write)
+	// sha256 of the tar Python's tarfile makes of the same four files (release/unpack/installer-art write)
 	pin := Pin{SHA256: "8ca99e945f2a36e1bea4350593faf51e8d50c6fbb7a3c8b7b46a4978c3dc50c2"}
 	dir, dmg := t.TempDir(), artImage(t, 1)
 	m := New(Config{Work: dir})

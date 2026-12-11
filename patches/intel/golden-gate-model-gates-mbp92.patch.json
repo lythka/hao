@@ -54,7 +54,7 @@
               ]
             }
           },
-          "reason": "Sidecar, AirPlay to Mac and Continuity Camera no longer find this Mac on their unsupported-model lists: its entry is renamed in place. golden-gate-userspace's cryptex build makes the edit (src/model_gates.py) from pipeline/targets/mbp92.json's platform_data model_gates, and its resign-4k-pages step re-signs the pages; the sites are for the Apple original"
+          "reason": "Sidecar, AirPlay to Mac and Continuity Camera no longer find this Mac on their unsupported-model lists: its entry is renamed in place. golden-gate-userspace's cryptex build makes the edit (src/model_gates.py) from release/targets/mbp92.json's platform_data model_gates, and its resign-4k-pages step re-signs the pages; the sites are for the Apple original"
         }
       ],
       "holds": "ours"

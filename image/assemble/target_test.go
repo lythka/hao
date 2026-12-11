@@ -12,7 +12,7 @@ import (
 	"github.com/lythka/hao/core/pyjson"
 )
 
-// The whole-disk target, as pipeline/tests/test_golden_target.py DiskTargetTests has it: every refusal, in its order, and
+// The whole-disk target, as release/tests/test_golden_target.py DiskTargetTests has it: every refusal, in its order, and
 // nothing but reads until the disk is accepted.
 
 func diskConfig(t *testing.T) *Config {

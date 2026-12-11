@@ -16,9 +16,9 @@ import (
 
 // TestTheRealTrees makes trees from a real record and the real archives:
 //
-//	HAO_EFI_RECORD      the record (pipeline/efi-record make)
+//	HAO_EFI_RECORD      the record (release/efi-record make)
 //	HAO_EFI_OCLP_SOURCE, HAO_EFI_OPENCORE, HAO_EFI_VIRTUALSMC, HAO_EFI_HFSPLUS   the archives it names
-//	HAO_EFI_OUT         a new folder: each tree stays at OUT/KEY, for pipeline/efi-record compare with build-efi.py's
+//	HAO_EFI_OUT         a new folder: each tree stays at OUT/KEY, for release/efi-record compare with build-efi.py's
 //	HAO_EFI_KEYS        the trees, as "oclp/MacBookPro9,2,qemu_reference/generic"; without it, every tree of the record
 //
 // Make itself refuses a tree that is not entry for entry the record's; the comparison with the Python-made trees is the

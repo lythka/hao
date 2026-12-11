@@ -270,7 +270,7 @@ func (d *Drive) openHao(ctx context.Context, top string) (*source, error) {
 	if err != nil {
 		return nil, err
 	}
-	composed, err := list(ctx, root, "pipeline/composed", nil)
+	composed, err := list(ctx, root, "release/composed", nil)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		root.Close()
 		return nil, err
@@ -316,7 +316,7 @@ func (d *Drive) carryComposed(ctx context.Context, assembly string) (string, err
 		return "", err
 	}
 	defer s.root.Close()
-	to := path.Join("pipeline/composed", filepath.Base(folder))
+	to := path.Join("release/composed", filepath.Base(folder))
 	for _, e := range s.entries {
 		if !e.info.IsDir() {
 			if _, err := d.kit().copyPath(ctx, nil, filepath.Join(folder, e.name), path.Join("hao", to, e.name), 0o644); err != nil {

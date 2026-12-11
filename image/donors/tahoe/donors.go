@@ -279,7 +279,7 @@ func (m *maker) settle(ctx context.Context) (o origin, err error) {
 	if v.ProductBuildVersion == "" || m.kdk != v.ProductBuildVersion {
 		return o, missing([]string{fmt.Sprintf("a Kernel Debug Kit of its own build: the installer is %s, the kit %s", v.ProductBuildVersion, m.kdk)})
 	}
-	return origin{v.ProductBuildVersion, "detected from the installer by pipeline/unpack/donor-inputs", m.PackagePin.SHA256, v.ProductVersion}, nil
+	return origin{v.ProductBuildVersion, "detected from the installer by release/unpack/donor-inputs", m.PackagePin.SHA256, v.ProductVersion}, nil
 }
 
 // log writes down where each folder comes from.

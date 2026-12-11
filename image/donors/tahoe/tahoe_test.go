@@ -216,10 +216,10 @@ func newConfig(t *testing.T, sums map[string]string) Config {
 		"preboot\t./\tzip/AssetData/boot/Firmware/*.im4m", "preboot\tone.im4m\tzip/AssetData/boot/Firmware/*.dmg.j1.im4m", "preboot\tos.dmg\tout/none",
 		"preboot\ttrust\tmanifest:Trust:*.trustcache", "preboot\tboot.efi\ttree/usr/standalone/boot.efi", "preboot\tKernelCollections/x\ttree/none",
 		"recovery\tBaseSystem.dmg\tout/BaseSystem-x86_64.dmg"}, "\n")+"\n")
-	write("pipeline/release-classes.json", "{}")
-	write("pipeline/assemblies/a.json", `{"golden_build": "27G", "donor_build": "26T"}`)
-	write("pipeline/inputs/golden/27G/none", "- none\n")
-	write("pipeline/inputs/common/none", "- none\n")
+	write("release/release-classes.json", "{}")
+	write("release/assemblies/a.json", `{"golden_build": "27G", "donor_build": "26T"}`)
+	write("release/inputs/golden/27G/none", "- none\n")
+	write("release/inputs/common/none", "- none\n")
 	for _, r := range Rows {
 		sum, at := sums[r], "store/rows/"+r
 		if sum == "" {
@@ -228,7 +228,7 @@ func newConfig(t *testing.T, sums map[string]string) Config {
 		if r == "tahoe_os_cache_x86_64h" {
 			at = "store/cache/dyld_shared_cache_x86_64h"
 		}
-		write("pipeline/inputs/26T/"+r, "# hash: without build.json\n"+sum+" "+at+"\n")
+		write("release/inputs/26T/"+r, "# hash: without build.json\n"+sum+" "+at+"\n")
 	}
 	// the signed library was checked when its row was pinned: no developer tools are asked for
 	write(verifiedCuts, `{"images": {"`+fmt.Sprintf("%x", sha256.Sum256([]byte("cut, signed")))+`": {"verification": {"errors": [], "decoding_artifacts": [], "fixups": 3}}}}`)
@@ -266,7 +266,7 @@ func rowSum(t *testing.T, p string) string {
 	return strings.TrimSpace(python(t, `import sys
 sys.path.insert(0, sys.argv[1])
 import lock
-print(lock.row_sha256(sys.argv[2], None, ('build.json',)))`, filepath.Join(repository, "pipeline"), p))
+print(lock.row_sha256(sys.argv[2], None, ('build.json',)))`, filepath.Join(repository, "release"), p))
 }
 
 // pins makes the rows once against checksums that cannot be, which is refused, and gives the ones they have.
@@ -345,7 +345,7 @@ func TestARealInstallerInSmall(t *testing.T) {
 		cut.Extraction.Cache.Directory != "cache" || cut.Extraction.Image != "/usr/lib/cut.dylib" || cut.Verification.Fixups != 3 {
 		t.Errorf("the cuts' report: %v %+v", err, cut)
 	}
-	if o := (origin{build, "detected from the installer by pipeline/unpack/donor-inputs", c.PackagePin.SHA256, "26.9"}); m.Origin != o || m.Policy != "replace" || m.Schema != 1 {
+	if o := (origin{build, "detected from the installer by release/unpack/donor-inputs", c.PackagePin.SHA256, "26.9"}); m.Origin != o || m.Policy != "replace" || m.Schema != 1 {
 		t.Errorf("%+v", m)
 	}
 	if r := by["System/Library/Texts/alias"]; r.Master != "masters/m" || r.Size != 6 || r.Mode != "644" || r.UID != uint64(os.Getuid()) {

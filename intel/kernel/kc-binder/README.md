@@ -113,7 +113,7 @@ patches with today's producers (`early_vm.py` + `pv_bootstrap.py`) on the synthe
 PV blob. The checked-in recipe and blob are checked against their pins.
 
 The recorded 26B131 artifacts run when these are set (the folders are the `kernel_repair_efi` and
-`kernel_repair_binding` rows, `python3.14 -I pipeline/lock.py path pipeline/inputs/golden/26B131 ROW`):
+`kernel_repair_binding` rows, `python3.14 -I release/lock.py path release/inputs/golden/26B131 ROW`):
 
 | Variable | Value |
 |---|---|
