@@ -24,11 +24,6 @@ func TestFolderControlAndInheritedACL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	control := exec.Command("/bin/sh", "../../../patches/hao-command/apply.sh")
-	control.Env = append(os.Environ(), "DATA="+dir)
-	if b, err := control.CombinedOutput(); err != nil {
-		t.Fatal(err, string(b))
-	}
 	if err := Secure(t.Context(), nil, root); err != nil {
 		t.Fatal(err)
 	}
@@ -55,10 +50,5 @@ func TestFolderControlAndInheritedACL(t *testing.T) {
 	}
 	if err := Secure(t.Context(), nil, root); err == nil {
 		t.Fatal("accepted link")
-	}
-	ref := exec.Command("/bin/sh", "../../../patches/hao-command/apply.sh")
-	ref.Env = append(os.Environ(), "DATA="+dir)
-	if err := ref.Run(); err == nil {
-		t.Fatal("control accepted link")
 	}
 }

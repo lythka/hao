@@ -18,6 +18,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "user_template_golden_gate"
+  ],
   "install": [
     {
       "to": "Library/User Template/Non_localized/Library/Containers",

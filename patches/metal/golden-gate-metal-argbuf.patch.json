@@ -19,6 +19,9 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "metal_argbuf"
+  ],
   "install": [
     {
       "to": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",

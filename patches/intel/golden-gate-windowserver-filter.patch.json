@@ -19,6 +19,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "windowserver_filter_shim"
+  ],
   "install": [
     {
       "to": "usr/lib/windowserver_filter.dylib",

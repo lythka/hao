@@ -19,6 +19,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "swift_guest_region_26B131"
+  ],
   "install": [
     {
       "to": "usr/lib/hao/aot/e3e1e2c9baab33fcb38edf50d11a34a2.region",

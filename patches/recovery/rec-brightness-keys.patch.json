@@ -17,6 +17,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "rec_brightkeys"
+  ],
   "install": [
     {
       "to": "usr/local/ssdtools/brightkeys",

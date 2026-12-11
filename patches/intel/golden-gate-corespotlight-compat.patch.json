@@ -19,6 +19,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "corespotlight_compat_shim"
+  ],
   "install": [
     {
       "to": "usr/lib/corespotlight_compat.dylib",

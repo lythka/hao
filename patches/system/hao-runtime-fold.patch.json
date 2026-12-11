@@ -24,6 +24,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "hao_runtime_fold"
+  ],
   "install": [
     {
       "to": "usr/libexec/hao",
@@ -145,7 +148,7 @@
       "origin": {
         "kind": "hao",
         "row": "hao_runtime_fold",
-        "note": "AOT caches (\u003cuuid\u003e.aot) bound to libhao.dylib, in the directory hao trusts for root, PID 1 and daemons; hao-install.py also removes any cache in it that does not belong to the installed libhao"
+        "note": "AOT caches (<uuid>.aot) bound to libhao.dylib, in the directory hao trusts for root, PID 1 and daemons; hao-install.py also removes any cache in it that does not belong to the installed libhao"
       },
       "tree": true,
       "mode": "0644",

@@ -20,6 +20,9 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "live_text_framework"
+  ],
   "install": [
     {
       "to": "usr/lib/hao-live-text/LiveText.dylib",

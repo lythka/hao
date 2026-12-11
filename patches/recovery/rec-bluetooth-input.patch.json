@@ -17,6 +17,10 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "rec_btpower",
+    "kdk"
+  ],
   "install": [
     {
       "to": "EFI/OC/Kexts/IOHIDEventDriver.kext",

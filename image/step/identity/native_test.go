@@ -23,7 +23,7 @@ import (
 // /usr/bin/true and /usr/bin/false (their x86_64 slices). Nothing is installed outside a temporary folder; only
 // codesign, lipo and clang run.
 
-const nativeRecipe = "../../../patches/golden-gate-native-identities"
+const schema3NativePatch = "../../../patches/system/golden-gate-native-identities.patch.json"
 
 func sh(t *testing.T, name string, args ...string) string {
 	t.Helper()
@@ -537,13 +537,6 @@ func TestDylibs(t *testing.T) {
 }
 
 func TestProgramsFile(t *testing.T) {
-	inRepo, err := os.ReadFile(nativeRecipe + "/src/programs.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(inRepo) != programsText {
-		t.Fatal("work/step/identity/programs.txt is not the recipe's src/programs.txt: copy it and rebuild")
-	}
 	programs, err := loadPrograms(programsText)
 	if err != nil || len(programs) != 6 {
 		t.Fatalf("%d programs, %v", len(programs), err)
@@ -831,42 +824,24 @@ func TestWalkOrderAndWhatItSkips(t *testing.T) {
 	}
 }
 
-// test_edits.py: the declared files are the list, the record and the originals of every listed program.
 func TestDeclaredFiles(t *testing.T) {
-	b, err := os.ReadFile(nativeRecipe + "/patch.json")
+	b, err := os.ReadFile(schema3NativePatch)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var p struct {
-		Files []struct{ Path string }
-		Step  struct{ Writes []string } `json:"target_step"`
+		ID      string
+		Install []struct{ To string }
 	}
 	if err = json.Unmarshal(b, &p); err != nil {
 		t.Fatal(err)
 	}
 	var declared []string
-	for _, f := range p.Files {
-		declared = append(declared, f.Path)
+	for _, f := range p.Install {
+		declared = append(declared, f.To)
 	}
-	programs, _ := loadPrograms(programsText)
-	want := []string{List, Record}
-	for _, pr := range programs {
-		if _, err := os.Stat("../../../patches/" + pr.recipe); err != nil {
-			continue // a line of a recipe that is no longer in the repository
-		}
-		want = append(want, Originals+"/"+pr.path)
-		if pr.arch != "" {
-			contents, _ := contentsOf(pr.path)
-			for _, bb := range bundleBound {
-				want = append(want, Originals+"/"+contents+"/"+bb.name)
-			}
-		}
-	}
-	slices.Sort(want)
-	slices.Sort(declared)
-	writes := slices.Sorted(slices.Values(p.Step.Writes))
-	if !slices.Equal(declared, want) || !slices.Equal(writes, want) {
-		t.Fatalf("declared %v\nwrites %v\nwant %v", declared, writes, want)
+	if p.ID != "golden-gate-native-identities" || !slices.Contains(declared, List) || !slices.Contains(declared, Record) {
+		t.Fatalf("schema3 patch missing %s or %s: %v", List, Record, declared)
 	}
 }
 

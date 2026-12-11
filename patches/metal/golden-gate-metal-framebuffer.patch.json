@@ -21,6 +21,9 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "metal_framebuffer"
+  ],
   "install": [
     {
       "to": "usr/lib/libmetal-framebuffer.dylib",

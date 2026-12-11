@@ -17,6 +17,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "rec_bootguard"
+  ],
   "install": [
     {
       "to": "usr/local/ssdtools/bootguard",

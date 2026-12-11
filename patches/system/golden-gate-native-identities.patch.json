@@ -23,6 +23,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "golden_gate_userspace"
+  ],
   "install": [
     {
       "to": "usr/lib/hao/native-identities",

@@ -17,6 +17,10 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "python_x86_64",
+    "fl"
+  ],
   "install": [
     {
       "to": "usr/local/hao/python",

@@ -13,6 +13,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "appstore_slice_guard"
+  ],
   "install": [
     {
       "to": "usr/local/libexec/hao-slice-guard",

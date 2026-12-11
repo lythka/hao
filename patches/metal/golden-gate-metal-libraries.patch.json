@@ -21,6 +21,10 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "metallib_repairs_golden_gate",
+    "metal_quad_runtime_golden_gate"
+  ],
   "install": [
     {
       "to": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",

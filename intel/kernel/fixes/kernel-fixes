@@ -17,11 +17,11 @@ REPO = ROOT.parents[2]  # repository root
 UNIT = REPO/'intel/kernel/foundation'
 PROFILES = ROOT/'profiles'
 REVISION = 42
-SCRIPTS = {'repair-binding': REPO/'patches/hao-opencore/src/repair_binding.py',
+SCRIPTS = {'repair-binding': REPO/'legacy/repair_binding.py',
            'commpage-kext': UNIT/'commpage_build.py',
            'iosurface-layout': UNIT/'iosurface_layout.py',
            'sandbox-layout': UNIT/'sandbox_layout.py',
-           'early-kexts': REPO/'patches/opencore-mbp92/src/early_kexts.py'}
+           'early-kexts': REPO/'legacy/early_kexts.py'}
 
 
 def module(name, path):

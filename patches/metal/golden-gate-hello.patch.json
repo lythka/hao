@@ -21,6 +21,10 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "hello_metallib_golden_gate",
+    "libhelloblur"
+  ],
   "install": [
     {
       "to": "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",

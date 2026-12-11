@@ -1268,20 +1268,12 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 	if err := opencore.DropAppleDouble(ctx, out); err != nil {
 		return err
 	}
-	// Every OpenCore setting needs a recorded reason, on the partition as the last post left it: hao-opencore's own
-	// check (config_reasons.py check), once more on the final copy.
+	// Every OpenCore setting needs a recorded reason, on the partition as the last post left it.
 	repaired := false
 	for _, post := range a.config.Posts {
 		if post.Name == "hao-opencore" {
 			repaired = true
-			check := func() error { return a.auditEFI(ctx, out, post.Folder) }
-			if a.config.kitDir == "" { // a configuration written by hand: the recipe's own program, as for its step
-				check = func() error {
-					return a.kit(ctx, nil, a.config.Python, "-I", "-B", filepath.Join(post.Folder, "src/config_reasons.py"), "check",
-						filepath.Join(payload, "EFI/OC/config.plist"), "--kexts", filepath.Join(payload, "EFI/OC/Kexts"))
-				}
-			}
-			if err := check(); err != nil {
+			if err := a.auditEFI(ctx, out, post.Folder); err != nil {
 				return err
 			}
 		}

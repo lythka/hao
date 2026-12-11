@@ -17,6 +17,10 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "test_host_key",
+    "test_authorized_key"
+  ],
   "install": [
     {
       "to": "usr/local/hao-dev-ssh/ssh_host_ed25519_key",

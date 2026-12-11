@@ -19,6 +19,11 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "darwin27_kernel",
+    "tahoe_kmutil",
+    "tahoe_kc_builder"
+  ],
   "install": [
     {
       "to": "System/Library/Kernels/kernel",

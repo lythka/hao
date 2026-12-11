@@ -13,6 +13,11 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "test_host_key",
+    "test_authorized_key",
+    "screensharing_users"
+  ],
   "install": [
     {
       "to": "private/var/root/.testssh",

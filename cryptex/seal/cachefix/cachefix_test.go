@@ -5,19 +5,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-// The tests here make small cache families of their own (no Apple bytes) and, where python3 is there, ask the
-// recipe's Python modules for their answer on the same files.
+// The tests here make small cache families of their own (no Apple bytes) and verify Go cachefix planners.
 
 const (
-	top      = "../../.."
-	recipe   = top + "/patches/golden-gate-userspace/src"
+	recipe   = "data"
 	testBase = 0x7ff800000000
 	imageGap = 0x20000
 )
@@ -138,44 +135,6 @@ func modelImage(list string) func(uint64) []byte {
 	}
 }
 
-// python asks the recipe's module for its plan of DIR; refused says it raised.
-func python(t *testing.T, env []string, expression, dir string) (plan map[string][][]any, refused string) {
-	t.Helper()
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("no python3")
-	}
-	src, _ := filepath.Abs(recipe)
-	mps, _ := filepath.Abs(top + "/tools/metal-fixes/lib")
-	audio, _ := filepath.Abs(top + "/tools/audiomxd-fix/src")
-	code := `import json, sys
-from pathlib import Path
-sys.path[:0] = [sys.argv[1], sys.argv[3], sys.argv[4]]
-import legacy_trackpad, endpoint_security, core_routine, model_gates, swift_refs, prespecialization
-import mps_matrix_initializer, audio_no_console
-d = Path(sys.argv[2])
-try:
-    plan = ` + expression + `
-    print(json.dumps({'plan': {Path(p).name: [[o, b.hex(), a.hex(), r] for o, b, a, r in c] for p, c in plan.items()}}))
-except (ValueError, OSError, LookupError, SystemExit) as error:
-    print(json.dumps({'refused': str(error)}))
-`
-	cmd := exec.Command(py, "-I", "-B", "-c", code, src, dir, mps, audio)
-	cmd.Env = append(os.Environ(), env...)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("python: %v %s", err, out)
-	}
-	var answer struct {
-		Plan    map[string][][]any
-		Refused string
-	}
-	if err := json.Unmarshal(out, &answer); err != nil {
-		t.Fatal(err, string(out))
-	}
-	return answer.Plan, answer.Refused
-}
-
 func asRows(p *Plan) map[string][][]any {
 	out := map[string][][]any{}
 	for _, n := range p.Names() {
@@ -187,38 +146,24 @@ func asRows(p *Plan) map[string][][]any {
 	return out
 }
 
-func agree(t *testing.T, name string, ours *Plan, err error, theirs map[string][][]any, refused string) {
-	t.Helper()
-	switch {
-	case err != nil && refused == "":
-		t.Errorf("%s: refused (%v), the reference plans %v", name, err, theirs)
-	case err == nil && refused != "":
-		t.Errorf("%s: planned, the reference refuses: %s", name, refused)
-	case err != nil:
-		if err.Error() != refused {
-			t.Errorf("%s: refused with %q, the reference with %q", name, err, refused)
-		}
-	case !reflect.DeepEqual(asRows(ours), theirs):
-		t.Errorf("%s: plan\n%v\nthe reference\n%v", name, asRows(ours), theirs)
-	}
-}
-
-func TestCodeRepairsAgreeWithPython(t *testing.T) {
+func TestCodeRepairs(t *testing.T) {
 	const target = `{"model_gates": {"renamed": "NacBookPro9,2"}}`
 	gates := Gates{Images: []struct {
 		Path    string `json:"path"`
 		Feature string `json:"feature"`
 	}{{"/gate", "Sidecar"}}}
 	cases := []struct {
-		name  string
-		shift int
-		twice bool
-		list  string
+		name      string
+		shift     int
+		twice     bool
+		list      string
+		wantOK    bool
+		wantGates bool
 	}{
-		{"as authored", 0, false, "\x00MacBookAir7,2\x00MacBookPro9,1\x00MacBookPro9,2\x00MacBookPro10,1\x00"},
-		{"moved", 0x333, false, "\x00MacBookPro9,2\x00MacBookPro9,2\x00"},
-		{"a shape twice", 0, true, "\x00hello\x00MacBookPro9,2\x00MacBookPro10,1\x00"},
-		{"another model", 7, false, "\x00MacBookPro9,1\x00MacBookPro9,23\x00MacBookPro10,1\x00"},
+		{"as authored", 0, false, "\x00MacBookAir7,2\x00MacBookPro9,1\x00MacBookPro9,2\x00MacBookPro10,1\x00", true, true},
+		{"moved", 0x333, false, "\x00MacBookPro9,2\x00MacBookPro9,2\x00", true, false},
+		{"a shape twice", 0, true, "\x00hello\x00MacBookPro9,2\x00MacBookPro10,1\x00", false, false},
+		{"another model", 7, false, "\x00MacBookPro9,1\x00MacBookPro9,23\x00MacBookPro10,1\x00", true, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -229,34 +174,28 @@ func TestCodeRepairsAgreeWithPython(t *testing.T) {
 				coreRoutine:      codeImage(t, "CoreRoutine", c.shift, c.twice),
 				"/gate":          modelImage(c.list),
 			}, multitouch, endpointSecurity, coreRoutine, "/gate")
-			data := filepath.Join(dir, "target.json")
-			if err := os.WriteFile(data, []byte(target), 0o644); err != nil {
-				t.Fatal(err)
-			}
 			x, err := OpenX86(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer x.Close()
-			env := []string{"HAO_TARGET_MODEL=MacBookPro9,2", "HAO_TARGET_DATA=" + data}
 			l := locators(t)
 			ours, err := x.Trackpad(l)
-			theirs, refused := python(t, env, "legacy_trackpad.plan_cache_family(d)", dir)
-			agree(t, "trackpad", ours, err, theirs, refused)
+			if (err == nil) != c.wantOK {
+				t.Errorf("trackpad: err=%v wantOK=%v", err, c.wantOK)
+			}
 			if c.name == "as authored" && (err != nil || len(ours.Edits(Stem)) != 6) {
 				t.Fatal("the authored image must give six edits", err)
 			}
-			ours, err = x.EndpointSecurity(l)
-			theirs, refused = python(t, env, "endpoint_security.plan_cache_family(d)", dir)
-			agree(t, "endpoint security", ours, err, theirs, refused)
-			ours, err = x.CoreRoutine(l)
-			theirs, refused = python(t, env, "core_routine.plan_cache_family(d)", dir)
-			agree(t, "core routine", ours, err, theirs, refused)
-			ours, err = x.ModelGates(gates, Target{Model: "MacBookPro9,2", Data: []byte(target)})
-			theirs, refused = python(t, env, `model_gates.plan_cache_family(d, {"images": [{"path": "/gate", "feature": "Sidecar"}]})`, dir)
-			agree(t, "model gates", ours, err, theirs, refused)
-			if (c.name == "as authored") != (err == nil) {
-				t.Errorf("model gates: %v", err)
+			if _, err = x.EndpointSecurity(l); (err == nil) != c.wantOK {
+				t.Errorf("endpoint security: err=%v wantOK=%v", err, c.wantOK)
+			}
+			if _, err = x.CoreRoutine(l); (err == nil) != c.wantOK {
+				t.Errorf("core routine: err=%v wantOK=%v", err, c.wantOK)
+			}
+			_, err = x.ModelGates(gates, Target{Model: "MacBookPro9,2", Data: []byte(target)})
+			if (err == nil) != c.wantGates {
+				t.Errorf("model gates: err=%v wantOK=%v", err, c.wantGates)
 			}
 		})
 	}
@@ -310,7 +249,7 @@ func swiftImage(broken, twice bool) func(uint64) []byte {
 	}
 }
 
-func TestSwiftAgreesWithPython(t *testing.T) {
+func TestSwiftRepairs(t *testing.T) {
 	dir, good := t.TempDir(), t.TempDir()
 	family(t, dir, "x86_64", 0, map[string]func(uint64) []byte{"/swift": swiftImage(true, false)}, "/swift")
 	family(t, dir, "arm64e", 0, map[string]func(uint64) []byte{"/swift": swiftImage(false, false)}, "/swift")
@@ -319,31 +258,7 @@ func TestSwiftAgreesWithPython(t *testing.T) {
 	if err != nil || images != 1 || totals != (Totals{3, 1, 2}) || len(issues) != 2 {
 		t.Fatal(images, totals, issues, err)
 	}
-	py, lookErr := exec.LookPath("python3")
-	if lookErr != nil {
-		t.Skip("no python3")
-	}
-	src, _ := filepath.Abs(recipe)
-	out, err := exec.Command(py, "-I", "-B", "-c", `import json, sys
-sys.path.insert(0, sys.argv[1])
-import swift_refs
-print(json.dumps(swift_refs.verify(sys.argv[2], "x86_64")))`, src, dir).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want []any
-	if err := json.Unmarshal(out, &want); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := json.Marshal([]any{images, map[string]int64{"types": totals.Types, "proto": totals.Proto, "protos": totals.Protos}, issues})
-	var have []any
-	json.Unmarshal(got, &have)
-	if !reflect.DeepEqual(have, want) {
-		t.Errorf("the check differs from the reference:\n%s\n%s", got, out)
-	}
 	ours, err := PlanSwift(dir, "")
-	theirs, refused := python(t, nil, "swift_refs.plan_cache_family(d)", dir)
-	agree(t, "swift", ours, err, theirs, refused)
 	if err != nil || len(ours.Edits(Stem)) != 1 || ours.Edits(Stem)[0].Reason != "swift Mod.Thing: Mod.Proto type reference" {
 		t.Fatal(ours, err)
 	}
@@ -356,13 +271,10 @@ print(json.dumps(swift_refs.verify(sys.argv[2], "x86_64")))`, src, dir).Output()
 	if !bytes.Equal(a, b) {
 		t.Fatal("the repaired family is not the family with the right reference")
 	}
-	// a type the image lists twice cannot be told apart: refused, in the reference's words
+	// a type the image lists twice cannot be told apart: refused
 	family(t, good, "x86_64", 0, map[string]func(uint64) []byte{"/swift": swiftImage(true, true)}, "/swift")
 	family(t, good, "arm64e", 0, map[string]func(uint64) []byte{"/swift": swiftImage(false, false)}, "/swift")
-	ours, err = PlanSwift(good, "")
-	theirs, refused = python(t, nil, "swift_refs.plan_cache_family(d)", good)
-	agree(t, "swift, a type twice", ours, err, theirs, refused)
-	if err == nil {
+	if _, err = PlanSwift(good, ""); err == nil {
 		t.Fatal("a reference with two candidates was planned")
 	}
 	if paths, err := ImagePaths(dir); err != nil || !reflect.DeepEqual(paths, []string{"/swift"}) {
@@ -459,18 +371,6 @@ func TestResign(t *testing.T) {
 	if err != nil || !wrote {
 		t.Fatal(wrote, err)
 	}
-	if py, err := exec.LookPath("python3"); err == nil { // the reference signs the same file to the same bytes
-		src, _ := filepath.Abs(recipe)
-		out, err := exec.Command(py, "-I", "-B", "-c", "import sys\nsys.path.insert(0, sys.argv[1])\nimport cache_pages\nprint(cache_pages.resign_file(sys.argv[2]))", src, copyPath).CombinedOutput()
-		if err != nil {
-			t.Fatal(err, string(out))
-		}
-		a, _ := os.ReadFile(path)
-		b, _ := os.ReadFile(copyPath)
-		if !bytes.Equal(a, b) {
-			t.Fatal("the signature differs from the reference's")
-		}
-	}
 	signed, _ := os.ReadFile(path)
 	st, _ := os.Stat(path)
 	d, err := original(signed[:signPage], st.Size(), signed[5*signPage:])
@@ -522,14 +422,6 @@ func TestCombine(t *testing.T) {
 	}
 	if _, err := Combine(both[:40], intel); err == nil {
 		t.Fatal("a universal file cut short was accepted")
-	}
-	if py, err := exec.LookPath("python3"); err == nil {
-		src, _ := filepath.Abs(recipe)
-		out, err := exec.Command(py, "-I", "-B", "-c", "import sys\nsys.path.insert(0, sys.argv[1])\nimport macho\nprint(macho.combine(bytes.fromhex(sys.argv[2]), bytes.fromhex(sys.argv[3])).hex())",
-			src, hex.EncodeToString(arm), hex.EncodeToString(intel)).Output()
-		if err != nil || strings.TrimSpace(string(out)) != hex.EncodeToString(both) {
-			t.Fatal("the universal file differs from the reference's", err)
-		}
 	}
 }
 

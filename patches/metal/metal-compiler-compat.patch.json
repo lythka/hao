@@ -20,6 +20,9 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "metal_compiler_compat"
+  ],
   "install": [
     {
       "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",

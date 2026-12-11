@@ -19,6 +19,9 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "metal27_installed"
+  ],
   "install": [
     {
       "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",

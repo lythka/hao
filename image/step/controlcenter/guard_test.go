@@ -338,17 +338,56 @@ func TestTheNewStartsFitWhatTheBlobGrowsBy(t *testing.T) {
 	}
 }
 
-// The stub words are ccguard.py's STUB_ASM assembled again, where Xcode is present.
+const stubASM = `  pacibsp
+  sub sp, sp, #0x90
+  stp x29, x30, [sp, #0x80]
+  add x29, sp, #0x80
+  stp x0, x1, [sp, #0x0]
+  stp x2, x3, [sp, #0x10]
+  stp x4, x20, [sp, #0x20]
+  stp d0, d1, [sp, #0x30]
+  stp d2, d3, [sp, #0x40]
+  stp d4, d5, [sp, #0x50]
+  stp d6, d7, [sp, #0x60]
+  stp x19, x21, [sp, #0x70]
+  mov x20, {self}
+  {module}
+  bl GETTER
+  lsr x9, x0, #60
+  cmp x9, #{tag}
+  b.ne 1f
+  cbz x19, 2f
+  and x10, x0, #0x0fffffffffffffff
+  ldr x10, [x10, #0x10]
+  cmp x10, x19
+  b.ne 1f
+2: mov x19, #1
+  b 3f
+1: mov x19, #0
+3: bl RELEASE
+  mov x9, x19
+  ldp x0, x1, [sp, #0x0]
+  ldp x2, x3, [sp, #0x10]
+  ldp x4, x20, [sp, #0x20]
+  ldp d0, d1, [sp, #0x30]
+  ldp d2, d3, [sp, #0x40]
+  ldp d4, d5, [sp, #0x50]
+  ldp d6, d7, [sp, #0x60]
+  ldp x19, x21, [sp, #0x70]
+  ldp x29, x30, [sp, #0x80]
+  add sp, sp, #0x90
+  autibsp
+  cbz x9, 4f
+  b STEP
+4: ret
+`
+
+// The stub words match stubASM assembled again, where Xcode is present.
 func TestStubWordsAreTheAssembly(t *testing.T) {
 	if exec.Command("xcrun", "--find", "clang").Run() != nil {
-		t.Skip("needs Xcode (xcrun clang) to assemble STUB_ASM")
+		t.Skip("needs Xcode (xcrun clang) to assemble stubASM")
 	}
-	source, err := os.ReadFile("../../../patches/golden-gate-control-center-guards/src/ccguard.py")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, asm, _ := strings.Cut(string(source), "STUB_ASM = \"\"\"\\\n")
-	asm, _, _ = strings.Cut(asm, "\"\"\"")
+	asm := stubASM
 	dir := t.TempDir()
 	for _, s := range guardSteps {
 		module := "mov x19, #0"
@@ -358,7 +397,7 @@ func TestStubWordsAreTheAssembly(t *testing.T) {
 		src := strings.NewReplacer("{self}", fmt.Sprintf("x%d", s.self), "{tag}", fmt.Sprint(s.tag), "{module}", module,
 			"GETTER", "_getter", "RELEASE", "_release", "STEP", "_step").Replace(asm)
 		in, obj := filepath.Join(dir, "s.s"), filepath.Join(dir, "s.o")
-		if err = os.WriteFile(in, []byte(".text\n.p2align 2\n"+src), 0644); err != nil {
+		if err := os.WriteFile(in, []byte(".text\n.p2align 2\n"+src), 0644); err != nil {
 			t.Fatal(err)
 		}
 		if out, err := exec.Command("xcrun", "clang", "-arch", "arm64e", "-c", in, "-o", obj).CombinedOutput(); err != nil {
@@ -416,11 +455,11 @@ func thinARM64e(t *testing.T, fat []byte) []byte {
 	return nil
 }
 
-// With CONTROL_CENTER_ORIGINAL (26B131's ControlCenter) and HAO_TEST_PYTHON: ccguard.py and Patch on Apple's slice.
-func TestPatchPythonControl(t *testing.T) {
-	original, python := os.Getenv("CONTROL_CENTER_ORIGINAL"), os.Getenv("HAO_TEST_PYTHON")
-	if original == "" || python == "" {
-		t.Skip("the real program and Python required")
+// With CONTROL_CENTER_ORIGINAL (26B131's ControlCenter): Patch on Apple's slice.
+func TestPatchRealSlice(t *testing.T) {
+	original := os.Getenv("CONTROL_CENTER_ORIGINAL")
+	if original == "" {
+		t.Skip("the real program required")
 	}
 	fat, err := os.ReadFile(original)
 	if err != nil {
@@ -431,28 +470,8 @@ func TestPatchPythonControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	in, control := filepath.Join(dir, "in"), filepath.Join(dir, "out")
-	if err = os.WriteFile(in, slice, 0644); err != nil {
-		t.Fatal(err)
-	}
-	said, err := exec.Command(python, "-I", "-B", "../../../patches/golden-gate-control-center-guards/src/ccguard.py", in, control).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %s", err, said)
-	}
-	want, err := os.ReadFile(control)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(out, want) {
-		t.Fatal("the patched slice differs from Python's")
-	}
-	var lines strings.Builder
-	for _, g := range guards {
-		fmt.Fprintf(&lines, "%-14s stub %#x\n", g.Name, g.At)
-	}
-	if lines.String() != string(said) {
-		t.Fatalf("the guards differ:\n%s%s", lines.String(), said)
+	if len(guards) != len(guardSteps) {
+		t.Fatalf("got %d guards, want %d", len(guards), len(guardSteps))
 	}
 	refused(t, "patched once already", out, "the cave at 0x10084e400 is not empty")
 	// Apple's other slice is another program to the guards.

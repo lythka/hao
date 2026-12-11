@@ -17,6 +17,12 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "rec_install_assistant",
+    "ssdinstall",
+    "ssdpush_agent_x86_64",
+    "golden_gate_installer_art"
+  ],
   "install": [
     {
       "to": "Install macOS Tahoe.app/Contents/MacOS/InstallAssistant",

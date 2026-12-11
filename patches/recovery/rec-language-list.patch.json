@@ -17,6 +17,10 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "rec_lcwrap",
+    "rec_lcfast"
+  ],
   "install": [
     {
       "to": "System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser",

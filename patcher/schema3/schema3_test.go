@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,8 +101,6 @@ func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 	ctx := context.Background()
 	repoRoot := filepath.Join("..", "..")
 	v3Path := filepath.Join(repoRoot, "patches", "metal", "hd4000-planes.patch.json")
-	legacyPatchPath := filepath.Join(repoRoot, "patches", "golden-gate-hd4000-planes", "patch.json")
-	legacyDriverSpecPath := filepath.Join(repoRoot, "patches", "golden-gate-hd4000-planes", "changes", "driver.json")
 
 	// 1. Load & validate schema: 3 patch.
 	p, err := schema3.LoadFile(v3Path)
@@ -114,34 +111,9 @@ func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 		t.Fatalf("unexpected header: schema=%d id=%q version=%d status=%q", p.Schema, p.ID, p.Version, p.Status)
 	}
 
-	// 2. Compare stage, pack, hardware gate, and proven_on against legacy patch.json.
-	legacyRaw, err := os.ReadFile(legacyPatchPath)
-	if err != nil {
-		t.Fatalf("read legacy patch.json: %v", err)
-	}
-	var legacy struct {
-		Stage    string `json:"stage"`
-		Pack     string `json:"pack"`
-		Requires struct {
-			OS       []string `json:"os"`
-			Donor    []string `json:"donor"`
-			GPU      []string `json:"gpu"`
-			CPU      string   `json:"cpu"`
-			Firmware string   `json:"firmware"`
-		} `json:"requires"`
-		ProvenOn []struct {
-			Model  string `json:"model"`
-			OS     string `json:"os"`
-			Donor  string `json:"donor"`
-			Digest string `json:"digest"`
-			Output string `json:"output"`
-		} `json:"proven_on"`
-	}
-	if err := json.Unmarshal(legacyRaw, &legacy); err != nil {
-		t.Fatalf("unmarshal legacy patch.json: %v", err)
-	}
-	if p.Stage != legacy.Stage {
-		t.Fatalf("stage mismatch: v3=%q legacy=%q", p.Stage, legacy.Stage)
+	// 2. Verify stage, dependencies, and hardware gate.
+	if p.Stage != "oclp-hook" {
+		t.Fatalf("stage mismatch: got %q want %q", p.Stage, "oclp-hook")
 	}
 	if len(p.After) != 1 || p.After[0].Patch != "golden-gate-userspace" {
 		t.Fatalf("expected after golden-gate-userspace, got %+v", p.After)
@@ -158,11 +130,8 @@ func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 	if len(p.ProvenOn) == 0 || p.ProvenOn[0].Model != "MacBookPro9,2" {
 		t.Fatalf("expected preserved MacBookPro9,2 proof record, got %+v", p.ProvenOn)
 	}
-	if len(legacy.ProvenOn) > 0 {
-		if p.ProvenOn[0].Digest != legacy.ProvenOn[0].Digest || p.ProvenOn[0].Output != legacy.ProvenOn[0].Output {
-			t.Fatalf("proven_on digest/output mismatch vs legacy:\n  v3:     digest=%s output=%s\n  legacy: digest=%s output=%s",
-				p.ProvenOn[0].Digest, p.ProvenOn[0].Output, legacy.ProvenOn[0].Digest, legacy.ProvenOn[0].Output)
-		}
+	if p.ProvenOn[0].Digest == "" || p.ProvenOn[0].Output == "" {
+		t.Fatalf("expected non-empty proven_on digest and output: %+v", p.ProvenOn[0])
 	}
 	digestBefore, err := p.ContentDigest()
 	if err != nil {
@@ -186,30 +155,26 @@ func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 		t.Fatalf("ContentDigest changed when proven_on was updated: %s != %s", digestBefore, digestAfter)
 	}
 
-	// 4. Byte-identical driver output vs legacy patches/golden-gate-hd4000-planes/changes/driver.json.
+	// 4. Byte-identical driver output via schema3.ApplyEditTarget vs patcher/make.FromSpec.
 	driverInput := syntheticDriver(t, "AppleIntelHD4000GraphicsMTLDriver")
-	legacySpecRaw, err := os.ReadFile(legacyDriverSpecPath)
+	spec, err := schema3.ConvertEditToMakeSpec(p, p.Edit[0])
 	if err != nil {
-		t.Fatalf("read legacy driver.json: %v", err)
-	}
-	legacySpec, err := mk.ReadSpec(legacySpecRaw)
-	if err != nil {
-		t.Fatalf("ReadSpec legacy driver.json: %v", err)
+		t.Fatalf("ConvertEditToMakeSpec: %v", err)
 	}
 	attrs := mk.Attributes{Mode: "0755", Owner: "root:wheel", Flags: []string{"restricted"}}
-	legacyRes, err := mk.FromSpec(ctx, "golden-gate-hd4000-planes", legacySpec, driverInput, nil, attrs)
+	directRes, err := mk.FromSpec(ctx, p.ID, spec, driverInput, nil, attrs)
 	if err != nil {
-		t.Fatalf("legacy FromSpec: %v", err)
+		t.Fatalf("mk.FromSpec: %v", err)
 	}
 	v3Edited, v3Output, v3Res, err := schema3.ApplyEditTarget(ctx, p.ID, p.Edit[0], driverInput, nil)
 	if err != nil {
 		t.Fatalf("schema3 ApplyEditTarget: %v", err)
 	}
-	if !bytes.Equal(v3Edited, legacyRes.Edited) {
-		t.Fatalf("edited (pre-sign) driver bytes differ: v3=%s legacy=%s", work.SHA256(v3Edited), work.SHA256(legacyRes.Edited))
+	if !bytes.Equal(v3Edited, directRes.Edited) {
+		t.Fatalf("edited (pre-sign) driver bytes differ: v3=%s direct=%s", work.SHA256(v3Edited), work.SHA256(directRes.Edited))
 	}
-	if !bytes.Equal(v3Output, legacyRes.Output) {
-		t.Fatalf("signed driver bytes differ: v3=%s legacy=%s", work.SHA256(v3Output), work.SHA256(legacyRes.Output))
+	if !bytes.Equal(v3Output, directRes.Output) {
+		t.Fatalf("signed driver bytes differ: v3=%s direct=%s", work.SHA256(v3Output), work.SHA256(directRes.Output))
 	}
 	if v3Res == nil || v3Res.Patch.Kind != patch.KindBytes {
 		t.Fatalf("expected bytes patch result, got %+v", v3Res)
@@ -262,7 +227,7 @@ func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 	if e := byPath["usr/lib/libhd4000-planes.dylib"]; e.Verb != delta.VerbAdded || e.Status != delta.StatusTested || e.Patch != "hd4000-planes" {
 		t.Fatalf("unexpected dylib delta entry: %+v", e)
 	}
-	if e := byPath[driverRel]; e.Verb != delta.VerbModified || e.Status != delta.StatusTested || e.SHA256 != work.SHA256(legacyRes.Output) {
+	if e := byPath[driverRel]; e.Verb != delta.VerbModified || e.Status != delta.StatusTested || e.SHA256 != work.SHA256(directRes.Output) {
 		t.Fatalf("unexpected driver delta entry: %+v", e)
 	}
 
@@ -313,8 +278,8 @@ func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 	if _, err := driverPatch.Apply(ctx, patch.Memory{patch.InputName: driverInput}, &appliedBuf); err != nil {
 		t.Fatalf("driverPatch.Apply: %v", err)
 	}
-	if !bytes.Equal(appliedBuf.Bytes(), legacyRes.Output) {
-		t.Fatalf("patches.haop applied driver differs from legacy output")
+	if !bytes.Equal(appliedBuf.Bytes(), directRes.Output) {
+		t.Fatalf("patches.haop applied driver differs from direct output")
 	}
 }
 

@@ -123,9 +123,72 @@ func LoadCatalog(top string, r *Release) *Catalog {
 			}
 		}
 	}
-	// Recipes the tree knows: their pack, status, files and a one-line summary from the README.
+	// Recipes the tree knows: schema 3 patches/*/*.patch.json first, then legacy patches/*/patch.json.
+	v3Recipes, _ := filepath.Glob(filepath.Join(top, "patches", "*", "*.patch.json"))
+	seenRecipes := map[string]bool{}
+	for _, f := range v3Recipes {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var d struct {
+			ID       string `json:"id"`
+			Summary  string `json:"summary"`
+			Pack     string `json:"pack"`
+			Status   string `json:"status"`
+			Optional string `json:"optional"`
+			Variant  string `json:"variant"`
+			Replaces string `json:"replaces"`
+			Install  []struct {
+				Origin struct {
+					Kind string `json:"kind"`
+				} `json:"origin"`
+			} `json:"install"`
+			Edit []struct {
+				Origin struct {
+					Kind string `json:"kind"`
+				} `json:"origin"`
+			} `json:"edit"`
+		}
+		if json.Unmarshal(b, &d) != nil || d.Pack == "" || d.ID == "" {
+			continue
+		}
+		p := c.ByID[d.Pack]
+		if p == nil {
+			continue
+		}
+		rc := p.recipe(d.ID)
+		seenRecipes[d.ID] = true
+		rc.Status, rc.Optional, rc.Variant, rc.Replaces = d.Status, d.Optional, d.Variant, d.Replaces
+		rc.Files = len(d.Install) + len(d.Edit)
+		rc.Summary = d.Summary
+		addOrigin := func(kind string) {
+			switch kind {
+			case "apple":
+				rc.Origins[OriginGoldenGate]++
+			case "tahoe":
+				rc.Origins[OriginTahoe]++
+			case "oclp":
+				rc.Origins[OriginOCLP]++
+			case "hao":
+				rc.Origins[OriginHao]++
+			default:
+				rc.Origins[OriginTools]++
+			}
+		}
+		for _, fe := range d.Install {
+			addOrigin(fe.Origin.Kind)
+		}
+		for _, fe := range d.Edit {
+			addOrigin(fe.Origin.Kind)
+		}
+	}
 	recipes, _ := filepath.Glob(filepath.Join(top, "patches", "*", "patch.json"))
 	for _, f := range recipes {
+		name := filepath.Base(filepath.Dir(f))
+		if seenRecipes[name] {
+			continue
+		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			continue
@@ -149,7 +212,6 @@ func LoadCatalog(top string, r *Release) *Catalog {
 		if p == nil {
 			continue
 		}
-		name := filepath.Base(filepath.Dir(f))
 		rc := p.recipe(name)
 		rc.Status, rc.Optional, rc.Variant, rc.Replaces, rc.Files = d.Status, d.Optional, d.Variant, d.Replaces, len(d.Files)
 		for _, fe := range d.Files {

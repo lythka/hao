@@ -15,7 +15,7 @@ import (
 	"github.com/lythka/hao/core/work"
 )
 
-const recipe = "../../../patches/golden-gate-control-center-guards"
+const schema3Patch = "../../../patches/system/golden-gate-control-center-guards.patch.json"
 
 // test_ccguard.py, class Fat.
 func TestFatLayoutRoundTrip(t *testing.T) {
@@ -53,28 +53,22 @@ func TestFatLayoutRoundTrip(t *testing.T) {
 	}
 }
 
-// test_ccguard.py, class Declaration.
 func TestTheStepWritesWhatPatchJSONDeclares(t *testing.T) {
-	b, err := os.ReadFile(recipe + "/patch.json")
+	b, err := os.ReadFile(schema3Patch)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var p struct {
-		Files []struct {
-			Path   string
-			Origin map[string]any
-		}
-		Step   struct{ Writes []string } `json:"target_step"`
-		Inputs []string
+		ID      string
+		Install []struct{ To string }
 	}
 	if err = json.Unmarshal(b, &p); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Files) != 2 || p.Files[0].Path != Path || p.Files[1].Path != Record || len(p.Step.Writes) != 2 || p.Step.Writes[0] != Path || p.Step.Writes[1] != Record ||
-		p.Files[0].Origin["row"] != nil || p.Files[1].Origin["row"] != nil || len(p.Inputs) != 1 || p.Inputs[0] != "golden_gate_userspace" {
+	if p.ID != "golden-gate-control-center-guards" || len(p.Install) != 2 || p.Install[0].To != Path || p.Install[1].To != Record {
 		t.Fatalf("%+v", p)
 	}
-	b, err = os.ReadFile(recipe + "/../golden-gate-native-identities/src/programs.txt")
+	b, err = os.ReadFile("../identity/programs.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,24 +230,6 @@ func TestMakeRealProgram(t *testing.T) {
 		t.Fatal("the embedded program does not count as already, unlike cc_guards.py")
 	}
 	t.Logf("sha256 %s, %d bytes; arm64e %s, stub %s", facts.SHA256, len(out), facts.CDHash, facts.StubCDHash)
-	if r.python == "" {
-		return
-	}
-	dir := t.TempDir()
-	in, apple, control := filepath.Join(dir, "embedded"), filepath.Join(dir, "original"), filepath.Join(dir, "out")
-	os.WriteFile(in, r.embedded, 0644)
-	os.WriteFile(apple, r.original, 0644)
-	said, err := exec.Command(r.python, "-I", "-B", recipe+"/src/cc_guards.py", "make", in, apple, r.contents, control).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %s", err, said)
-	}
-	want, _ := os.ReadFile(control)
-	if !bytes.Equal(out, want) {
-		t.Errorf("the program differs from cc_guards.py's (%s, Python %s)", facts.SHA256, work.SHA256(want))
-	}
-	if got := strings.Join(facts.Lines(), "\n") + "\n"; got != string(said) {
-		t.Errorf("the lines differ:\n%s%s", got, said)
-	}
 }
 
 // Every refusal of make that needs the real files: each changes one thing.
@@ -453,19 +429,6 @@ func TestInstallRealProgram(t *testing.T) {
 	if _, err = sys2.Lstat(Record); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the record was also written into the System")
 	}
-	if r.python == "" {
-		return
-	}
-	sys3, pristine3 := copyTree(t, r, 0755)
-	said, err := exec.Command(r.python, "-I", "-B", recipe+"/src/cc_guards.py", "install", sys3.Name(), "--original", pristine3.Name()).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %s", err, said)
-	}
-	want, _ := sys3.ReadFile(Path)
-	wantRecord, _ := sys3.ReadFile(Record)
-	if !bytes.Equal(got, want) || !bytes.Equal(record, wantRecord) || strings.Join(done.Lines, "\n")+"\n" != string(said) {
-		t.Errorf("Go and cc_guards.py install differ: program %v, record %v\n%s%s", bytes.Equal(got, want), bytes.Equal(record, wantRecord), strings.Join(done.Lines, "\n"), said)
-	}
 	// Apple's codesign accepts both slices' signatures against their bytes.
 	for _, arch := range []string{"arm64e", "x86_64"} {
 		if out, err := exec.Command(codesignTool, "--verify", "--no-strict", "--arch", arch, filepath.Join(sys.Name(), Path)).CombinedOutput(); err != nil {
@@ -554,13 +517,6 @@ func TestInstallRefusalOfAnUnguardedProgramEndsAsAlready(t *testing.T) {
 	}
 	if _, err = sys.Lstat(Record); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("a record was written")
-	}
-	if r.python == "" {
-		return
-	}
-	said, err := exec.Command(r.python, "-I", "-B", recipe+"/src/cc_guards.py", "install", sys.Name(), "--original", pristine.Name()).CombinedOutput()
-	if err != nil || string(said) != line+"\n" {
-		t.Fatalf("cc_guards.py does otherwise: %v: %s", err, said)
 	}
 }
 

@@ -21,6 +21,9 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "metalold_selectors"
+  ],
   "install": [
     {
       "to": "usr/lib/libmetalold-selectors.dylib",

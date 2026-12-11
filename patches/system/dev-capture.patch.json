@@ -13,6 +13,11 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "hao_capture_job",
+    "hao_capture_inventory",
+    "hao_capture_plist"
+  ],
   "install": [
     {
       "to": "Library/Preferences/Logging/Subsystems/com.hao.plist",

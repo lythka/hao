@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -30,7 +29,8 @@ func TestRealRebuild(t *testing.T) {
 		t.Skip("HAO_CACHE_REBUILD is not set")
 	}
 	var asked struct {
-		Request Request
+		Worker  string
+		Request NativeRequest
 		Spec    string
 		Out     string
 		StopAt  string
@@ -52,15 +52,10 @@ func TestRealRebuild(t *testing.T) {
 	if err := os.Mkdir(asked.Out, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	top, err := workertest.Top()
-	if err != nil {
-		t.Fatal(err)
+	if asked.Worker == "" {
+		t.Fatal("real rebuild requires native cache-rebuild worker path in request JSON")
 	}
-	python, err := filepath.EvalSymlinks("/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14")
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := Layer(python, workertest.SHA256(python), top, spec.Files)
+	w := Native(asked.Worker, workertest.SHA256(asked.Worker), spec.Files)
 	w.Trace = &worker.Trace{}
 	began := time.Now()
 	var res *worker.Result

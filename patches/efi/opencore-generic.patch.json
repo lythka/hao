@@ -35,6 +35,10 @@
       "none"
     ]
   },
+  "inputs": [
+    "qemu_reference_efi",
+    "oclp_source"
+  ],
   "install": [
     {
       "to": "EFI/OC/Kexts/VirtualSMC.kext",

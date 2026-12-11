@@ -19,6 +19,14 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "golden_gate_userspace",
+    "display_state_shim",
+    "corewifi_compat",
+    "display_install_helper",
+    "codeid_carrier",
+    "hao_runtime"
+  ],
   "install": [
     {
       "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
@@ -37,24 +45,24 @@
       }
     },
     {
-      "to": "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
-      "from": "apple:System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+      "to": "System/Volumes/Preboot/<volume group UUID>/System/Library/CoreServices/SystemVersion.plist",
+      "from": "apple:System/Volumes/Preboot/<volume group UUID>/System/Library/CoreServices/SystemVersion.plist",
       "origin": {
         "kind": "apple",
         "note": "a copy of the System's SystemVersion.plist, in the volume group's folder on Preboot"
       }
     },
     {
-      "to": "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
-      "from": "apple:System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+      "to": "System/Volumes/Preboot/<volume group UUID>/boot/System/Library/CoreServices/SystemVersion.plist",
+      "from": "apple:System/Volumes/Preboot/<volume group UUID>/boot/System/Library/CoreServices/SystemVersion.plist",
       "origin": {
         "kind": "apple",
         "note": "a copy of the System's SystemVersion.plist, in the volume group's folder on Preboot"
       }
     },
     {
-      "to": "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
-      "from": "apple:System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+      "to": "System/Volumes/Preboot/<volume group UUID>/cryptex1/current/SystemVersion.plist",
+      "from": "apple:System/Volumes/Preboot/<volume group UUID>/cryptex1/current/SystemVersion.plist",
       "origin": {
         "kind": "apple",
         "note": "a copy of the System's SystemVersion.plist, in the volume group's folder on Preboot"
@@ -211,7 +219,7 @@
           "id": "info-plist-27",
           "op": "macho.set-info-plist",
           "args": {
-            "xml": "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?\u003e\u003c!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"\u003e\u003cplist version=\"1.0\"\u003e\u003cdict\u003e\u003ckey\u003eBSServiceDomains\u003c/key\u003e\u003cdict\u003e\u003ckey\u003eBKSHIDServices\u003c/key\u003e\u003cdict\u003e\u003ckey\u003eMachName\u003c/key\u003e\u003cstring\u003ecom.apple.backboard.hid-services.xpc\u003c/string\u003e\u003ckey\u003eServices\u003c/key\u003e\u003cdict\u003e\u003ckey\u003eBKTouchStream\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003eBKHIDEventDeliveryManager\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003eBKHIDEventDeliveryObserver\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003eBKTouchDeliveryObservation\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003eBKTouchEvents\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003ecom.apple.windowserver.remote-view-events\u003c/key\u003e\u003cdict/\u003e\u003c/dict\u003e\u003c/dict\u003e\u003c/dict\u003e\u003ckey\u003eCFBundleExecutable\u003c/key\u003e\u003cstring\u003eWindowServer\u003c/string\u003e\u003ckey\u003eCFBundleIdentifier\u003c/key\u003e\u003cstring\u003ecom.apple.WindowServer\u003c/string\u003e\u003ckey\u003eCFBundleName\u003c/key\u003e\u003cstring\u003eWindowServer\u003c/string\u003e\u003ckey\u003eCFBundleShortVersionString\u003c/key\u003e\u003cstring\u003e600.00\u003c/string\u003e\u003c/dict\u003e\u003c/plist\u003e"
+            "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>BSServiceDomains</key><dict><key>BKSHIDServices</key><dict><key>MachName</key><string>com.apple.backboard.hid-services.xpc</string><key>Services</key><dict><key>BKTouchStream</key><dict/><key>BKHIDEventDeliveryManager</key><dict/><key>BKHIDEventDeliveryObserver</key><dict/><key>BKTouchDeliveryObservation</key><dict/><key>BKTouchEvents</key><dict/><key>com.apple.windowserver.remote-view-events</key><dict/></dict></dict></dict><key>CFBundleExecutable</key><string>WindowServer</string><key>CFBundleIdentifier</key><string>com.apple.WindowServer</string><key>CFBundleName</key><string>WindowServer</string><key>CFBundleShortVersionString</key><string>600.00</string></dict></plist>"
           },
           "reason": "Tahoe's WindowServer takes the 27.x WindowServer's embedded Info.plist (same __TEXT,__info_plist section, in each slice): 27.x's SkyLight listens on a BoardServices service that only the 27.x plist declares, and Tahoe's launcher otherwise traps"
         },
@@ -269,13 +277,13 @@
                   "at": 139170940,
                   "before": "554889e54157",
                   "after": "e99f8bab1fcc",
-                  "reason": "SecCodeCheckValidityWithErrors -\u003e hao_carrier_SecCodeCheckValidityWithErrors"
+                  "reason": "SecCodeCheckValidityWithErrors -> hao_carrier_SecCodeCheckValidityWithErrors"
                 },
                 {
                   "at": 139191308,
                   "before": "554889e54157",
                   "after": "e94f3cab1fcc",
-                  "reason": "SecStaticCodeCheckValidityWithErrors -\u003e hao_carrier_SecStaticCodeCheckValidityWithErrors"
+                  "reason": "SecStaticCodeCheckValidityWithErrors -> hao_carrier_SecStaticCodeCheckValidityWithErrors"
                 }
               ]
             }
@@ -565,187 +573,187 @@
                   "at": 198928482,
                   "before": "be0c000000",
                   "after": "be0f000000",
-                  "reason": "EndpointSecurity selector 12 -\u003e 15"
+                  "reason": "EndpointSecurity selector 12 -> 15"
                 },
                 {
                   "at": 198928834,
                   "before": "be0d000000",
                   "after": "be10000000",
-                  "reason": "EndpointSecurity selector 13 -\u003e 16"
+                  "reason": "EndpointSecurity selector 13 -> 16"
                 },
                 {
                   "at": 198928991,
                   "before": "be0c000000",
                   "after": "be0f000000",
-                  "reason": "EndpointSecurity selector 12 -\u003e 15"
+                  "reason": "EndpointSecurity selector 12 -> 15"
                 },
                 {
                   "at": 198929119,
                   "before": "be0d000000",
                   "after": "be10000000",
-                  "reason": "EndpointSecurity selector 13 -\u003e 16"
+                  "reason": "EndpointSecurity selector 13 -> 16"
                 },
                 {
                   "at": 198929669,
                   "before": "be0d000000",
                   "after": "be10000000",
-                  "reason": "EndpointSecurity selector 13 -\u003e 16"
+                  "reason": "EndpointSecurity selector 13 -> 16"
                 },
                 {
                   "at": 198930044,
                   "before": "be05000000",
                   "after": "be07000000",
-                  "reason": "EndpointSecurity selector 5 -\u003e 7"
+                  "reason": "EndpointSecurity selector 5 -> 7"
                 },
                 {
                   "at": 198930661,
                   "before": "be0e000000",
                   "after": "be11000000",
-                  "reason": "EndpointSecurity selector 14 -\u003e 17"
+                  "reason": "EndpointSecurity selector 14 -> 17"
                 },
                 {
                   "at": 198932705,
                   "before": "be09000000",
                   "after": "be0c000000",
-                  "reason": "EndpointSecurity selector 9 -\u003e 12"
+                  "reason": "EndpointSecurity selector 9 -> 12"
                 },
                 {
                   "at": 198933844,
                   "before": "be0a000000",
                   "after": "be0d000000",
-                  "reason": "EndpointSecurity selector 10 -\u003e 13"
+                  "reason": "EndpointSecurity selector 10 -> 13"
                 },
                 {
                   "at": 198933988,
                   "before": "be12000000",
                   "after": "be15000000",
-                  "reason": "EndpointSecurity selector 18 -\u003e 21"
+                  "reason": "EndpointSecurity selector 18 -> 21"
                 },
                 {
                   "at": 198934855,
                   "before": "be0b000000",
                   "after": "be0e000000",
-                  "reason": "EndpointSecurity selector 11 -\u003e 14"
+                  "reason": "EndpointSecurity selector 11 -> 14"
                 },
                 {
                   "at": 198936352,
                   "before": "be1b000000",
                   "after": "be1e000000",
-                  "reason": "EndpointSecurity selector 27 -\u003e 30"
+                  "reason": "EndpointSecurity selector 27 -> 30"
                 },
                 {
                   "at": 198936667,
                   "before": "be0f000000",
                   "after": "be12000000",
-                  "reason": "EndpointSecurity selector 15 -\u003e 18"
+                  "reason": "EndpointSecurity selector 15 -> 18"
                 },
                 {
                   "at": 198936745,
                   "before": "be0f000000",
                   "after": "be12000000",
-                  "reason": "EndpointSecurity selector 15 -\u003e 18"
+                  "reason": "EndpointSecurity selector 15 -> 18"
                 },
                 {
                   "at": 198937843,
                   "before": "be06000000",
                   "after": "be09000000",
-                  "reason": "EndpointSecurity selector 6 -\u003e 9"
+                  "reason": "EndpointSecurity selector 6 -> 9"
                 },
                 {
                   "at": 198939655,
                   "before": "be08000000",
                   "after": "be0b000000",
-                  "reason": "EndpointSecurity selector 8 -\u003e 11"
+                  "reason": "EndpointSecurity selector 8 -> 11"
                 },
                 {
                   "at": 198941803,
                   "before": "be11000000",
                   "after": "be14000000",
-                  "reason": "EndpointSecurity selector 17 -\u003e 20"
+                  "reason": "EndpointSecurity selector 17 -> 20"
                 },
                 {
                   "at": 198941883,
                   "before": "be11000000",
                   "after": "be14000000",
-                  "reason": "EndpointSecurity selector 17 -\u003e 20"
+                  "reason": "EndpointSecurity selector 17 -> 20"
                 },
                 {
                   "at": 198941990,
                   "before": "be10000000",
                   "after": "be13000000",
-                  "reason": "EndpointSecurity selector 16 -\u003e 19"
+                  "reason": "EndpointSecurity selector 16 -> 19"
                 },
                 {
                   "at": 198942075,
                   "before": "be13000000",
                   "after": "be16000000",
-                  "reason": "EndpointSecurity selector 19 -\u003e 22"
+                  "reason": "EndpointSecurity selector 19 -> 22"
                 },
                 {
                   "at": 198942155,
                   "before": "be13000000",
                   "after": "be16000000",
-                  "reason": "EndpointSecurity selector 19 -\u003e 22"
+                  "reason": "EndpointSecurity selector 19 -> 22"
                 },
                 {
                   "at": 198942233,
                   "before": "be14000000",
                   "after": "be17000000",
-                  "reason": "EndpointSecurity selector 20 -\u003e 23"
+                  "reason": "EndpointSecurity selector 20 -> 23"
                 },
                 {
                   "at": 198942346,
                   "before": "be15000000",
                   "after": "be18000000",
-                  "reason": "EndpointSecurity selector 21 -\u003e 24"
+                  "reason": "EndpointSecurity selector 21 -> 24"
                 },
                 {
                   "at": 198942473,
                   "before": "be16000000",
                   "after": "be19000000",
-                  "reason": "EndpointSecurity selector 22 -\u003e 25"
+                  "reason": "EndpointSecurity selector 22 -> 25"
                 },
                 {
                   "at": 198942582,
                   "before": "be17000000",
                   "after": "be1a000000",
-                  "reason": "EndpointSecurity selector 23 -\u003e 26"
+                  "reason": "EndpointSecurity selector 23 -> 26"
                 },
                 {
                   "at": 198942697,
                   "before": "be19000000",
                   "after": "be1c000000",
-                  "reason": "EndpointSecurity selector 25 -\u003e 28"
+                  "reason": "EndpointSecurity selector 25 -> 28"
                 },
                 {
                   "at": 198942806,
                   "before": "be1a000000",
                   "after": "be1d000000",
-                  "reason": "EndpointSecurity selector 26 -\u003e 29"
+                  "reason": "EndpointSecurity selector 26 -> 29"
                 },
                 {
                   "at": 198942875,
                   "before": "be14000000",
                   "after": "be17000000",
-                  "reason": "EndpointSecurity selector 20 -\u003e 23"
+                  "reason": "EndpointSecurity selector 20 -> 23"
                 },
                 {
                   "at": 198942955,
                   "before": "be14000000",
                   "after": "be17000000",
-                  "reason": "EndpointSecurity selector 20 -\u003e 23"
+                  "reason": "EndpointSecurity selector 20 -> 23"
                 },
                 {
                   "at": 198943040,
                   "before": "be18000000",
                   "after": "be1b000000",
-                  "reason": "EndpointSecurity selector 24 -\u003e 27"
+                  "reason": "EndpointSecurity selector 24 -> 27"
                 },
                 {
                   "at": 198943517,
                   "before": "be07000000",
                   "after": "be0a000000",
-                  "reason": "EndpointSecurity selector 7 -\u003e 10"
+                  "reason": "EndpointSecurity selector 7 -> 10"
                 }
               ]
             }

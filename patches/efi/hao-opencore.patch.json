@@ -24,6 +24,12 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "hao_runtime",
+    "kernel_repair_efi",
+    "kernel_repair_binding",
+    "intel_commpage_abi"
+  ],
   "install": [
     {
       "to": "EFI/OC/Kexts/IntelCommpage.kext",

@@ -19,6 +19,19 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "shared_cache_builder",
+    "swift_metadata_catalog",
+    "cache_rebuild_worker",
+    "shared_cache_generator",
+    "shared_cache_objc_writer",
+    "shared_cache_swift_table_writer",
+    "shared_cache_swift_conformance_writer",
+    "shared_cache_relocate",
+    "shared_cache_runtime_object",
+    "shared_cache_witness_template",
+    "llvm_disasm"
+  ],
   "install": [
     {
       "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",

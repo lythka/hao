@@ -13,6 +13,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "hao_app"
+  ],
   "mkdir": [
     {
       "path": "usr/local/bin",

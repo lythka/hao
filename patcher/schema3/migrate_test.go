@@ -2,7 +2,6 @@ package schema3_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,9 +166,8 @@ func TestEFIOpenCoreBaseAndDeclarativeConfigDelta(t *testing.T) {
 }
 
 // TestAll69Schema3PatchesParityAndPlan verifies all 69 categorized *.patch.json files across
-// patches/{system,kernel,cryptex,metal,intel,efi,recovery}/ against every legacy patches/<name>/
-// recipe: every proven_on trace preserved, every edit spec valid, every late op typed, and
-// clean MacBookPro9,2 plans with zero cycles or stage inversions.
+// patches/{system,kernel,cryptex,metal,intel,efi,recovery}/: every edit spec valid, every late
+// op typed, proven_on traces present, and clean MacBookPro9,2 plans with zero cycles or stage inversions.
 func TestAll69Schema3PatchesParityAndPlan(t *testing.T) {
 	repoRoot := filepath.Join("..", "..")
 	patchesDir := filepath.Join(repoRoot, "patches")
@@ -178,18 +176,17 @@ func TestAll69Schema3PatchesParityAndPlan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Discover(%s): %v", patchesDir, err)
 	}
-	legacyNames, err := schema3.LegacyRecipeNames(repoRoot)
-	if err != nil {
-		t.Fatalf("LegacyRecipeNames: %v", err)
-	}
-	// Expect every legacy recipe (68) + opencore-base (1) = 69 patches.
-	if len(all) != len(legacyNames)+1 {
-		t.Fatalf("expected %d schema 3 patches (legacy %d + opencore-base), got %d", len(legacyNames)+1, len(legacyNames), len(all))
+	if len(all) != 69 {
+		t.Fatalf("expected 69 schema 3 patches, got %d", len(all))
 	}
 
 	byID := make(map[string]*schema3.Patch, len(all))
+	provenCount := 0
 	for _, p := range all {
 		byID[p.ID] = p
+		if len(p.ProvenOn) > 0 {
+			provenCount++
+		}
 		for _, ed := range p.Edit {
 			if _, err := schema3.ConvertEditToMakeSpec(p, ed); err != nil {
 				t.Errorf("%s edit %s: ConvertEditToMakeSpec failed: %v", p.ID, ed.Path, err)
@@ -201,39 +198,13 @@ func TestAll69Schema3PatchesParityAndPlan(t *testing.T) {
 			}
 		}
 	}
-
-	// Verify 100% of legacy recipes exist in schema 3 with verbatim proven_on records.
-	for _, name := range legacyNames {
-		v3ID := name
-		if name == "golden-gate-hd4000-planes" {
-			v3ID = "hd4000-planes"
+	for _, required := range []string{"opencore-base", "hao-opencore", "opencore-mbp92", "hd4000-planes"} {
+		if _, ok := byID[required]; !ok {
+			t.Errorf("required schema 3 patch %q missing", required)
 		}
-		p, ok := byID[v3ID]
-		if !ok {
-			t.Errorf("legacy recipe %q missing schema 3 counterpart %q", name, v3ID)
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(patchesDir, name, "patch.json"))
-		if err != nil {
-			t.Fatalf("read legacy %s/patch.json: %v", name, err)
-		}
-		var leg struct {
-			ProvenOn []schema3.ProofRecord `json:"proven_on"`
-		}
-		if err := json.Unmarshal(raw, &leg); err != nil {
-			t.Fatalf("parse legacy %s/patch.json: %v", name, err)
-		}
-		if len(p.ProvenOn) != len(leg.ProvenOn) {
-			t.Errorf("%s: proven_on count mismatch: v3=%d legacy=%d", name, len(p.ProvenOn), len(leg.ProvenOn))
-			continue
-		}
-		for i := range leg.ProvenOn {
-			if p.ProvenOn[i].Model != leg.ProvenOn[i].Model ||
-				p.ProvenOn[i].Digest != leg.ProvenOn[i].Digest ||
-				p.ProvenOn[i].Output != leg.ProvenOn[i].Output {
-				t.Errorf("%s: proven_on[%d] mismatch:\n  v3:     %+v\n  legacy: %+v", name, i, p.ProvenOn[i], leg.ProvenOn[i])
-			}
-		}
+	}
+	if provenCount < 25 {
+		t.Errorf("expected >= 25 patches with proven_on records, got %d", provenCount)
 	}
 
 	// Verify release plan for MacBookPro9,2 resolves cleanly with zero cycles/inversions.

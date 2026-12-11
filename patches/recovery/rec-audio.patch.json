@@ -17,6 +17,10 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "oclp_hardware",
+    "kdk"
+  ],
   "install": [
     {
       "to": "EFI/OC/Kexts/IOAudioFamily.kext",

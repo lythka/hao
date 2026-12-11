@@ -17,6 +17,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "installer_boot"
+  ],
   "install": [
     {
       "to": "System/Library/CoreServices/hao-installer/session.sh",
@@ -50,7 +53,7 @@
       }
     },
     {
-      "to": "\u003cESP\u003e/.VolumeIcon.icns",
+      "to": "<ESP>/.VolumeIcon.icns",
       "from": "artifact:installer_boot",
       "origin": {
         "kind": "hao",

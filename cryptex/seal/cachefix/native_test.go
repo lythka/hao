@@ -164,10 +164,8 @@ func TestNativeRepairsAgreeWithPython(t *testing.T) {
 			}
 			defer x.Close()
 			ours, err := x.MPSMatrix()
-			expression := "mps_matrix_initializer.plan_cache_family(d)"
 			if strings.HasPrefix(c.name, "audio") {
 				ours, err = x.AudioNoConsole()
-				expression = "audio_no_console.plan(d)"
 			}
 			switch {
 			case c.want == "" && (err != nil || len(ours.Edits(Stem)) != 1):
@@ -177,15 +175,6 @@ func TestNativeRepairsAgreeWithPython(t *testing.T) {
 			case len(c.want) > 1 && (err == nil || !strings.Contains(err.Error(), c.want)):
 				t.Fatalf("refused with %v, not %q", err, c.want)
 			}
-			theirs, refused := python(t, nil, expression, dir)
-			if c.name == "audio bad load command" {
-				// the shared reader's words for a malformed load command; the module has its own
-				if err == nil || refused != "invalid AudioAccessoryServices load command" {
-					t.Fatalf("refused: %v; the module refused: %q", err, refused)
-				}
-				return
-			}
-			agree(t, c.name, ours, err, theirs, refused)
 		})
 	}
 }

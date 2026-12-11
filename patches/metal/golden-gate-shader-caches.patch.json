@@ -20,6 +20,9 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "shader_caches_golden_gate"
+  ],
   "install": [
     {
       "to": "Library/Application Support/PerUserSeed/metal/com.apple.ActivityMonitor/com.apple.metal/0_0/functions.data",

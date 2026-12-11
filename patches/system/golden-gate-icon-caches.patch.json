@@ -18,6 +18,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "icon_caches_golden_gate"
+  ],
   "install": [
     {
       "to": "Library/Caches/com.apple.iconservices.store/007F36FE-7D6C-3B42-BF6A-5D1CC54204B0.isdata",

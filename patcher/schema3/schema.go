@@ -75,6 +75,7 @@ type Patch struct {
 	NeedsAny string        `json:"needs_any,omitempty"`
 	After    []AfterDep    `json:"after,omitempty"`
 	Requires Requires      `json:"requires"`
+	Inputs   []string      `json:"inputs,omitempty"`
 	Mkdir    []MkdirItem   `json:"mkdir,omitempty"`
 	Install  []InstallItem `json:"install,omitempty"`
 	Edit     []EditTarget  `json:"edit,omitempty"`

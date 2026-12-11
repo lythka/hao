@@ -17,6 +17,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "oclp_hardware"
+  ],
   "install": [
     {
       "to": "System/Library/PrivateFrameworks/IO80211.framework",

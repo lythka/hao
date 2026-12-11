@@ -51,14 +51,39 @@ func (t *Tree) rel(path string) string {
 	return path
 }
 
-// Recipe is patches/NAME/patch.json.
+// RecipeFile resolves a recipe's declaration file: legacy patches/NAME/patch.json first,
+// then categorized schema 3 patches/*/NAME.patch.json (with alias golden-gate-hd4000-planes -> hd4000-planes).
+func (t *Tree) RecipeFile(name string) (string, bool) {
+	legacy := filepath.Join(t.Patches, name, "patch.json")
+	if isFile(legacy) {
+		return legacy, true
+	}
+	candidates := []string{name}
+	if name == "golden-gate-hd4000-planes" {
+		candidates = append(candidates, "hd4000-planes")
+	}
+	for _, id := range candidates {
+		matches, _ := filepath.Glob(filepath.Join(t.Patches, "*", id+".patch.json"))
+		if len(matches) > 0 {
+			return matches[0], true
+		}
+	}
+	return legacy, false
+}
+
+// Recipe is patches/NAME/patch.json or categorized patches/*/NAME.patch.json.
 func (t *Tree) Recipe(name string) (*pyjson.Object, error) {
 	if p, ok := t.recipes[name]; ok {
 		return p, nil
 	}
-	p, err := readObject(filepath.Join(t.Patches, name, "patch.json"))
+	file, _ := t.RecipeFile(name)
+	p, err := readObject(file)
 	if err != nil {
 		return nil, err
+	}
+	// Schema 3 uses stage "efi" for EFI post-stage patches; normalize to "post" for legacy stage ordering.
+	if str(get(p, "stage")) == "efi" {
+		p.Set("stage", "post")
 	}
 	if t.recipes == nil {
 		t.recipes = map[string]*pyjson.Object{}
@@ -152,6 +177,7 @@ func (t *Tree) Packs() ([]Pack, error) {
 		rank[n] = i // a name listed twice counts at its last place, as a dict does
 	}
 	declared := map[string][]string{}
+	seen := map[string]bool{}
 	for _, name := range t.patchNames() {
 		f := filepath.Join(t.Patches, name, "patch.json")
 		if !isFile(f) {
@@ -161,6 +187,29 @@ func (t *Tree) Packs() ([]Pack, error) {
 		if err != nil {
 			return nil, err
 		}
+		seen[name] = true
+		if pk := str(get(p, "pack")); pk != "" {
+			declared[pk] = append(declared[pk], name)
+		}
+	}
+	v3Matches, _ := filepath.Glob(filepath.Join(t.Patches, "*", "*.patch.json"))
+	sort.Strings(v3Matches)
+	for _, f := range v3Matches {
+		id := strings.TrimSuffix(filepath.Base(f), ".patch.json")
+		name := id
+		if id == "hd4000-planes" {
+			if _, hasLegacyOrder := rank["golden-gate-hd4000-planes"]; hasLegacyOrder {
+				name = "golden-gate-hd4000-planes"
+			}
+		}
+		if seen[name] || seen[id] {
+			continue
+		}
+		p, err := t.Recipe(name)
+		if err != nil {
+			return nil, err
+		}
+		seen[name] = true
 		if pk := str(get(p, "pack")); pk != "" {
 			declared[pk] = append(declared[pk], name)
 		}

@@ -13,6 +13,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "dev_session_config"
+  ],
   "install": [
     {
       "to": "private/var/db/hao-dev",

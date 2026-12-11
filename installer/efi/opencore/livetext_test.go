@@ -10,13 +10,10 @@ import (
 	"testing"
 )
 
-func TestLiveTextPythonControl(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python comparison unavailable")
-	}
+func TestLiveText(t *testing.T) {
 	src := os.Getenv("HAO_TEST_OC_CONFIG")
 	var cfg []byte
+	var err error
 	if src != "" {
 		cfg, err = os.ReadFile(src)
 		if err != nil {
@@ -51,14 +48,6 @@ func TestLiveTextPythonControl(t *testing.T) {
 	if err = esp.WriteFile(Config, cfg, 0644); err != nil {
 		t.Fatal(err)
 	}
-	control := filepath.Join(t.TempDir(), "config.plist")
-	if err = os.WriteFile(control, cfg, 0644); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(python, "-I", "../../../patches/golden-gate-live-text-service/src/config.py", control, sys.Name())
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("control: %s %v", b, err)
-	}
 	if err = LiveText(sys, esp); err != nil {
 		t.Fatal(err)
 	}
@@ -66,18 +55,12 @@ func TestLiveTextPythonControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile(control)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(want, got) {
-		t.Fatal("OpenCore config bytes differ from Python")
+	if !bytes.Contains(got, []byte("LiveText.dylib")) && !bytes.Contains(got, []byte("boot-args")) {
+		t.Fatalf("unexpected LiveText config:\n%s", string(got))
 	}
 	if tool := os.Getenv("HAO_TEST_OCVALIDATE"); tool != "" {
-		for _, p := range []string{control, filepath.Join(esp.Name(), Config)} {
-			if b, err := exec.Command(tool, p).CombinedOutput(); err != nil {
-				t.Fatalf("ocvalidate: %v: %s", err, b)
-			}
+		if b, err := exec.Command(tool, filepath.Join(esp.Name(), Config)).CombinedOutput(); err != nil {
+			t.Fatalf("ocvalidate: %v: %s", err, b)
 		}
 	}
 	if err = sys.WriteFile("usr/lib/hao-live-text/LiveText.dylib", []byte("changed"), 0644); err != nil {

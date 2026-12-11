@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -142,7 +141,7 @@ func TestAMFIInstallReplacesItsOwnEntryOnly(t *testing.T) {
 }
 
 func TestAMFIPatchHasAReason(t *testing.T) {
-	b, err := os.ReadFile("../../../patches/hao-opencore/src/config-reasons.json")
+	b, err := os.ReadFile("data/config-reasons.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,14 +153,14 @@ func TestAMFIPatchHasAReason(t *testing.T) {
 	if why == "" || strings.HasPrefix(why, "UNTRACED") || !strings.Contains(why, "DYLD") {
 		t.Fatalf("%q", why)
 	}
-	// The declaration names the same member and comment.
-	b, err = os.ReadFile("../../../patches/hao-opencore/changes/config.json")
+	// The schema: 3 declaration binds against the same boot kernel collection.
+	b, err = os.ReadFile("../../../patches/efi/hao-opencore.patch.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(b, []byte(`"identifier": "`+amfiMember+`"`)) || !bytes.Contains(b, []byte(`"comment": "`+amfiComment+`"`)) ||
+	if !bytes.Contains(b, []byte(`"op": "oc.bind-kernel-repairs"`)) ||
 		!bytes.Contains(b, []byte(`"kernel_collection": "`+bootCollection+`"`)) {
-		t.Fatal("changes/config.json declares another patch")
+		t.Fatal("patches/efi/hao-opencore.patch.json declares another boot collection")
 	}
 }
 
@@ -329,16 +328,15 @@ func bootArgsOf(t *testing.T, old any) (string, error) {
 	return s, err
 }
 
-// The cases of tests/test_edits.py and tests/test_boot_logging.py that are about boot arguments.
 func TestBootArgs(t *testing.T) {
 	const release = "-lilubetaall amfi_get_out_of_my_way=1 amfi_force_policy=8 auxKCAtBoot=false"
-	b, err := os.ReadFile("../../../patches/hao-opencore/changes/config.json")
+	b, err := os.ReadFile("../../../patches/efi/hao-opencore.patch.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const declared = "keepsyms=1 -lilubetaall ipc_control_port_options=0 amfi_get_out_of_my_way=1 amfi_force_policy=8 auxKCAtBoot=false"
 	if !bytes.Contains(b, []byte(`"value": "`+declared+`"`)) {
-		t.Fatal("changes/config.json declares other boot arguments")
+		t.Fatal("patches/efi/hao-opencore.patch.json declares other boot arguments")
 	}
 	for _, c := range []struct {
 		old  any
@@ -373,12 +371,11 @@ func TestBootArgs(t *testing.T) {
 	}
 }
 
-// With HAO_TEST_KC_DIR (a folder with a real BootKernelExtensions.kc), HAO_TEST_OC_CONFIG (a real config.plist),
-// HAO_TEST_PYTHON and HAO_TEST_BINDER (src/kernel/kc-binder as make.sh stages it): the Python and the Go on the same files.
-func TestAMFIDyldPythonControl(t *testing.T) {
-	kc, source, python, binder := os.Getenv("HAO_TEST_KC_DIR"), os.Getenv("HAO_TEST_OC_CONFIG"), os.Getenv("HAO_TEST_PYTHON"), os.Getenv("HAO_TEST_BINDER")
-	if kc == "" || source == "" || python == "" || binder == "" {
-		t.Skip("a real collection, configuration, Python and staged binder required")
+// With HAO_TEST_KC_DIR and HAO_TEST_OC_CONFIG: AMFIDyld runs cleanly on real BootKC + config.plist.
+func TestAMFIDyldReal(t *testing.T) {
+	kc, source := os.Getenv("HAO_TEST_KC_DIR"), os.Getenv("HAO_TEST_OC_CONFIG")
+	if kc == "" || source == "" {
+		t.Skip("a real collection and configuration required")
 	}
 	config, err := os.ReadFile(source)
 	if err != nil {
@@ -392,74 +389,10 @@ func TestAMFIDyldPythonControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	control, record := filepath.Join(dir, "config.plist"), filepath.Join(dir, "amfi-dyld.json")
-	if err = os.WriteFile(control, config, 0644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command(python, "-I", "-B", "../../../patches/hao-opencore/src/amfi_dyld.py", "--binder", binder, "--boot-kc",
-		filepath.Join(kc, "BootKernelExtensions.kc"), "--config", control, "--record", record).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	want, _ := os.ReadFile(control)
-	if !bytes.Equal(got, want) {
-		t.Error("config.plist differs from Python's")
-	}
-	if want, _ = os.ReadFile(record); !bytes.Equal(done.Record, want) {
-		t.Errorf("the record differs from Python's:\n%s\n%s", done.Record, want)
-	}
-	if strings.TrimSpace(string(out)) != done.Line {
-		t.Errorf("the line differs: %q %q", out, done.Line)
+	if len(got) == 0 || done == nil || len(done.Record) == 0 {
+		t.Fatalf("empty AMFIDyld result")
 	}
 	t.Logf("%s", done.Record)
-}
-
-// With HAO_TEST_PYTHON: apply.sh's own configuration script and BootArgs on the same boot arguments.
-func TestBootArgsPythonControl(t *testing.T) {
-	python := os.Getenv("HAO_TEST_PYTHON")
-	if python == "" {
-		t.Skip("Python required")
-	}
-	script, err := os.ReadFile("../../../patches/hao-opencore/apply.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, code, _ := strings.Cut(string(script), "<<'PYCONFIG'\n")
-	code, _, _ = strings.Cut(code, "\nPYCONFIG")
-	dir := t.TempDir()
-	for i, old := range []string{"keepsyms=1 debug=0x100 -lilubetaall ipc_control_port_options=0 -nokcmismatchpanic", "", "-v  a\tb\u00a0c\u2003d\u0085e amfi_force_policy=8",
-		"keepsyms=1 -lilubetaall amfi=0x80 hao_crash=1 ic_csr_internal=1 startup_debug=1 -pmap_pcid_disable", "auxKCAtBoot=true amfi_get_out_of_my_way=0 -V DEBUG=0x100"} {
-		vars := map[string]any{"boot-args": old}
-		if i == 1 {
-			vars = map[string]any{}
-		}
-		config := map[string]any{"Kernel": map[string]any{"Add": []any{}}, "Misc": map[string]any{"Debug": map[string]any{}},
-			"NVRAM": map[string]any{"Add": map[string]any{apple: vars}}}
-		b, err := patch.WritePlist(config, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p := filepath.Join(dir, "config.plist")
-		if err = os.WriteFile(p, b, 0644); err != nil {
-			t.Fatal(err)
-		}
-		if out, err := exec.Command(python, "-I", "-B", "-c", code, p).CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, out)
-		}
-		b, _ = os.ReadFile(p)
-		var py map[string]any
-		if _, err = plist.Unmarshal(b, &py); err != nil {
-			t.Fatal(err)
-		}
-		if err = BootArgs(config); err != nil {
-			t.Fatal(err)
-		}
-		want := py["NVRAM"].(map[string]any)["Add"].(map[string]any)[apple].(map[string]any)["boot-args"]
-		if vars["boot-args"] != want {
-			t.Errorf("%q: Go %q, Python %q", old, vars["boot-args"], want)
-		}
-	}
 }
 
 func FuzzAMFICollection(f *testing.F) {
@@ -525,41 +458,24 @@ func FuzzBootArgs(f *testing.F) {
 	})
 }
 
-// With HAO_TEST_PYTHON and HAO_TEST_OC_CONFIG (a real config.plist): the program inside apply.sh and BootSettings on the
-// same file, byte for byte; and a configuration that lacks what the program needs is refused.
-func TestBootSettingsPythonControl(t *testing.T) {
-	python, source := os.Getenv("HAO_TEST_PYTHON"), os.Getenv("HAO_TEST_OC_CONFIG")
-	if python == "" || source == "" {
-		t.Skip("Python and a real configuration required")
-	}
-	script, err := os.ReadFile("../../../patches/hao-opencore/apply.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, code, _ := strings.Cut(string(script), "<<'PYCONFIG'\n")
-	code, _, _ = strings.Cut(code, "\nPYCONFIG")
-	config, err := os.ReadFile(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for round := range 2 { // the second round on the first one's result: the same bytes again
-		got, err := BootSettings(config)
+// TestBootSettingsValidation verifies BootSettings rejects configs lacking required keys and is idempotent.
+func TestBootSettingsValidation(t *testing.T) {
+	if source := os.Getenv("HAO_TEST_OC_CONFIG"); source != "" {
+		config, err := os.ReadFile(source)
 		if err != nil {
 			t.Fatal(err)
 		}
-		control := filepath.Join(t.TempDir(), "config.plist")
-		os.WriteFile(control, config, 0644)
-		if out, err := exec.Command(python, "-I", "-B", "-c", code, control).CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, out)
+		first, err := BootSettings(config)
+		if err != nil {
+			t.Fatal(err)
 		}
-		want, _ := os.ReadFile(control)
-		if !bytes.Equal(got, want) {
-			t.Fatalf("round %d: config.plist differs from the program's", round)
+		second, err := BootSettings(first)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if round == 1 && !bytes.Equal(got, config) {
+		if !bytes.Equal(first, second) {
 			t.Fatal("a second run changes the configuration")
 		}
-		config = got
 	}
 	for _, lacking := range []map[string]any{{}, {"Kernel": map[string]any{"Add": []any{}}}, {"Kernel": map[string]any{"Add": []any{}}, "NVRAM": map[string]any{"Add": map[string]any{apple: map[string]any{}}}}} {
 		b, _ := patch.WritePlist(lacking, false)

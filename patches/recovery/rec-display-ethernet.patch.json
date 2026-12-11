@@ -19,6 +19,10 @@
     ],
     "firmware": "any"
   },
+  "inputs": [
+    "oclp_hardware",
+    "kdk"
+  ],
   "install": [
     {
       "to": "EFI/OC/Kexts/AppleIntelFramebufferCapri.kext",

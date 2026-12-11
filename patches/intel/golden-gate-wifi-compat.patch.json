@@ -19,6 +19,10 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "io80211_compat",
+    "wifip2p_compat"
+  ],
   "install": [
     {
       "to": "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",

@@ -43,6 +43,71 @@ var nativeStageRecipes = map[string]bool{
 	"dev-diagnostics":                  true,
 }
 
+var nativeBuildRecipes = map[string]bool{
+	"golden-gate-userspace":            true,
+	"golden-gate-shared-cache-install": true,
+	"hao-opencore":                     true,
+}
+
+var nativeReadFromShare = map[string]string{
+	"golden-gate-userspace": "golden_gate_userspace\nhao_runtime\n",
+	"hao-runtime":           "hao_runtime\n",
+	"hao-opencore":          "hao_runtime\n",
+}
+
+func (m *maker) stageNativeData(name, dst string) error {
+	switch name {
+	case "golden-gate-userspace":
+		dataDir := filepath.Join(m.Top, "cryptex/seal/cachefix/data")
+		for _, f := range []string{"compat-locators.json", "model-gates.json", "prespecialization-26B131.json"} {
+			src := filepath.Join(dataDir, f)
+			target := filepath.Join(dst, f)
+			if exists(src) && !exists(target) {
+				if err := m.copy(src, target); err != nil {
+					return err
+				}
+			}
+		}
+	case "opencore-mbp92":
+		src := filepath.Join(m.Top, "installer/efi/opencore/data/early-kexts.txt")
+		target := filepath.Join(dst, "src", "early-kexts.txt")
+		if exists(src) && !exists(target) {
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			if err := m.copy(src, target); err != nil {
+				return err
+			}
+		}
+	case "hao-opencore":
+		dataDir := filepath.Join(m.Top, "installer/efi/opencore/data")
+		for _, f := range []string{"config-reasons.json", "kext-provenance.json"} {
+			src := filepath.Join(dataDir, f)
+			target := filepath.Join(dst, "src", f)
+			if exists(src) && !exists(target) {
+				if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+					return err
+				}
+				if err := m.copy(src, target); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if rfs, ok := nativeReadFromShare[name]; ok {
+		target := filepath.Join(dst, "read-from-share.txt")
+		if !exists(target) {
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(target, []byte(rfs), 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (m *maker) stageRecipes() error {
 	// Pass 1: stage native runtime recipes into m.share first so shared rows (e.g. golden_gate_userspace,
 	// hao_runtime) are verified directly in m.share before overlay-only recipes reference them via m.take.
@@ -79,10 +144,14 @@ func (m *maker) stageRecipes() error {
 					}
 				}
 			}
+			if err := m.stageNativeData(s.Name, dst); err != nil {
+				return err
+			}
 			if err := os.MkdirAll(filepath.Join(dst, "inputs"), 0o755); err != nil {
 				return err
 			}
-			if script := filepath.Join(base, "make.sh"); exists(script) {
+			script := filepath.Join(base, "make.sh")
+			if exists(script) || nativeBuildRecipes[s.Name] {
 				out := filepath.Join(dst, "build")
 				if err := m.buildInputs(s.Name, script, out); err != nil {
 					return err
@@ -190,27 +259,56 @@ func (m *maker) declared() error {
 	out := pyjson.New()
 	for _, s := range m.plan.Steps {
 		var p struct {
-			Pack  *string
-			Files []struct {
+			Schema int
+			Pack   *string
+			Files  []struct {
 				Path, Layer, Content string
 				Reason               *string
 			}
+			Install []struct {
+				To string
+			}
+			Edit []struct {
+				Path string
+			}
+			Late []struct {
+				Path string
+			}
 		}
-		if err := read(filepath.Join(m.tree.Patches, s.Name, "patch.json"), &p); err != nil {
+		file, _ := m.tree.RecipeFile(s.Name)
+		if err := read(file, &p); err != nil {
 			return err
 		}
 		files := []string{}
 		seed := pyjson.New()
-		for _, f := range p.Files {
-			if f.Path != "" && f.Layer == "" {
-				files = append(files, f.Path)
-			}
-			if f.Content == "seed" {
-				var reason any
-				if f.Reason != nil {
-					reason = *f.Reason
+		if p.Schema == 3 {
+			for _, ins := range p.Install {
+				if ins.To != "" {
+					files = append(files, ins.To)
 				}
-				seed.Set(f.Path, reason)
+			}
+			for _, ed := range p.Edit {
+				if ed.Path != "" {
+					files = append(files, ed.Path)
+				}
+			}
+			for _, l := range p.Late {
+				if l.Path != "" {
+					files = append(files, l.Path)
+				}
+			}
+		} else {
+			for _, f := range p.Files {
+				if f.Path != "" && f.Layer == "" {
+					files = append(files, f.Path)
+				}
+				if f.Content == "seed" {
+					var reason any
+					if f.Reason != nil {
+						reason = *f.Reason
+					}
+					seed.Set(f.Path, reason)
+				}
 			}
 		}
 		slices.Sort(files)

@@ -80,7 +80,7 @@ if [[ -n $rt ]]; then
     cp "$out/iCBE.dylib" "$w/dl/iCBE.dylib"; cp "$out/iCBE-real.dylib" "$w/dl/iCBE-real.dylib"
 fi
 if [[ -n $drv ]]; then
-    python3.14 -I "$here/../../../patches/metalold-selectors/src/add_weak_dylib.py" "$drv" "$out/AppleIntelHD4000GraphicsMTLDriver" "$M/libargbuf.dylib"
-    codesign -f -s - "$out/AppleIntelHD4000GraphicsMTLDriver"
+    echo "error: --driver patching moved to patches/metal/golden-gate-metal-argbuf.patch.json (hao-patch)" >&2
+    exit 1
 fi
 echo "built into $out"

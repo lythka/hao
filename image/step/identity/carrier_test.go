@@ -7,18 +7,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/lythka/hao/core/work"
 )
 
-// The cases of patches/golden-gate-userspace/tests/test_codeid_carrier.py. Its RunTests (the linked carrier run in an
-// x86_64 process beside this Mac's cache, with hao-runtime's sources) are not here: they test the carrier's code, which
-// is the same bytes when the plan is the Python's.
+// The cases of codeid carrier on synthetic and real fixtures.
 
-const userspace = "../../../patches/golden-gate-userspace"
 const hostCache = "/System/Cryptexes/Rosetta/System/Library/dyld"
 
 func refusal(f func()) (err error) {
@@ -178,30 +174,16 @@ func planJSON(plan *CarrierPlan, err error) string {
 	return string(b)
 }
 
-// PlanTests, and the plan itself against the Python's: with CODEID_CACHE=FOLDER[:FOLDER] (folders holding
-// dyld_shared_cache_x86_64*, read only), CODEID_ARTIFACT (the row codeid_carrier) and HAO_TEST_PYTHON.
-func TestCarrierPlanPythonControl(t *testing.T) {
-	caches, artifact, python := os.Getenv("CODEID_CACHE"), os.Getenv("CODEID_ARTIFACT"), os.Getenv("HAO_TEST_PYTHON")
-	if caches == "" || artifact == "" || python == "" {
-		t.Skip("set CODEID_CACHE, CODEID_ARTIFACT and HAO_TEST_PYTHON")
+// PlanTests on real caches when CODEID_CACHE and CODEID_ARTIFACT are provided.
+func TestCarrierPlanReal(t *testing.T) {
+	caches, artifact := os.Getenv("CODEID_CACHE"), os.Getenv("CODEID_ARTIFACT")
+	if caches == "" || artifact == "" {
+		t.Skip("set CODEID_CACHE and CODEID_ARTIFACT")
 	}
-	src, _ := filepath.Abs(userspace + "/src")
 	for _, folder := range strings.Split(caches, ":") {
 		plan, err := Carrier(openRoot(t, folder), openRoot(t, artifact))
-		said, runErr := exec.Command(python, "-I", "-B", "-c", carrierDriver, src, folder, artifact).Output()
-		if runErr != nil {
-			t.Fatalf("%s: python: %v", folder, runErr)
-		}
-		var want any
-		json.Unmarshal(said, &want)
-		wantText, _ := json.Marshal(want)
-		if got := planJSON(plan, err); got != string(wantText) {
-			t.Errorf("%s: the plans differ\nGo:     %s\nPython: %s", folder, got, wantText)
-			continue
-		}
 		if err != nil {
-			t.Logf("%s: both refuse: %v", folder, err)
-			continue
+			t.Fatalf("%s: %v", folder, err)
 		}
 		// test_edits
 		if len(plan.Files) != 1 || plan.Files[0].Name != "dyld_shared_cache_x86_64" {

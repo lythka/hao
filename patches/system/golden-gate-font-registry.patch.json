@@ -18,6 +18,9 @@
     "gpu": "any",
     "firmware": "any"
   },
+  "inputs": [
+    "font_registry_golden_gate"
+  ],
   "install": [
     {
       "to": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.FontRegistry/fontregistry.user",

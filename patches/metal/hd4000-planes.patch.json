@@ -13,12 +13,21 @@
     }
   ],
   "requires": {
-    "os": ["26B131"],
-    "donor": ["25G342"],
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
     "cpu": "any",
-    "gpu": ["intel-ivb"],
+    "gpu": [
+      "intel-ivb"
+    ],
     "firmware": "any"
   },
+  "inputs": [
+    "hd4000_planes"
+  ],
   "install": [
     {
       "to": "usr/lib/libhd4000-planes.dylib",
@@ -30,7 +39,9 @@
       },
       "mode": "0755",
       "owner": "root:wheel",
-      "flags": ["restricted"]
+      "flags": [
+        "restricted"
+      ]
     }
   ],
   "edit": [
@@ -54,13 +65,20 @@
       ],
       "sign": {
         "mode": "adhoc",
-        "preserve": ["identifier", "entitlements", "flags", "runtime"]
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
       },
       "holds": "ours",
       "install": {
         "mode": "0755",
         "owner": "root:wheel",
-        "flags": ["restricted"]
+        "flags": [
+          "restricted"
+        ]
       }
     }
   ],

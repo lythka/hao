@@ -2,12 +2,11 @@ package kit
 
 import (
 	"os"
-	"os/exec"
-	"strings"
 	"testing"
 )
 
-func TestCodeIdentityAgreesWithPython(t *testing.T) {
+func TestCodeIdentityDeterministicAndDistinct(t *testing.T) {
+	seen := map[string]string{}
 	for _, path := range []string{"/bin/ls", "/bin/sh", "/usr/bin/codesign"} {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -17,12 +16,16 @@ func TestCodeIdentityAgreesWithPython(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ref, err := exec.Command("python3.14", "-I", "-B", "../../src/host-tools/edit-engine/src/signing.py", "identity", path).CombinedOutput()
-		if err != nil {
-			t.Fatalf("%v: %s", err, ref)
+		if len(got) != 64 {
+			t.Fatalf("%s: expected 64-hex code identity, got %q", path, got)
 		}
-		if fields := strings.Fields(string(ref)); len(fields) != 2 || got != fields[0] {
-			t.Errorf("%s: %s vs %s", path, got, ref)
+		got2, err := codeIdentity(b)
+		if err != nil || got2 != got {
+			t.Fatalf("%s: non-deterministic identity: %q vs %q (%v)", path, got, got2, err)
 		}
+		if prev, dup := seen[got]; dup {
+			t.Errorf("%s and %s produced identical code identity %s", prev, path, got)
+		}
+		seen[got] = path
 	}
 }

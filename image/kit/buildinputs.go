@@ -33,17 +33,15 @@ func (m *maker) buildInputs(name, script, out string) error {
 		}
 		return nil
 	case "golden-gate-shared-cache-install":
-		catalog := filepath.Join(m.tree.Patches, "golden-gate-shared-cache-catalog", "make.sh")
-		if err := m.command("/bin/sh", catalog, out); err != nil {
+		foldDir := filepath.Join(out, "fold")
+		if err := os.MkdirAll(foldDir, 0755); err != nil {
+			return err
+		}
+		if err := m.copy(filepath.Join(m.Top, "cryptex/rebuild/providers.txt"), filepath.Join(foldDir, "providers.txt")); err != nil {
 			return err
 		}
 		dst := filepath.Join(out, "cache")
-		for _, module := range []string{"cachebuild", "console", "safety"} {
-			if err := m.copy(filepath.Join(m.Top, "tools", "hao", "src", module+".py"), filepath.Join(dst, module+".py")); err != nil {
-				return err
-			}
-		}
-		if err := m.copy(filepath.Join(m.Top, "src/host-tools/edit-engine/src/signing.py"), filepath.Join(dst, "signing.py")); err != nil {
+		if err := os.MkdirAll(dst, 0755); err != nil {
 			return err
 		}
 		spec := filepath.Join(m.Top, "pipeline", "cache-rebuild", m.a.Golden)

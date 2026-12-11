@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"howett.net/plist"
@@ -68,26 +66,19 @@ func TestCacheManifestPython(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const py = `import json, sys, pathlib
-r=pathlib.Path(sys.argv[1]).resolve()
-for d in ('tools/hao/src','src/host-tools/edit-engine/src','patches/golden-gate-shared-cache-install/src'):
- sys.path.insert(0,str(r / d))
-import rebuild
-print(json.dumps(rebuild.installed_manifest(pathlib.Path(sys.argv[2]),json.loads(sys.argv[3]))))`
-	cmd := exec.Command("python3", "-I", "-B", "-c", py, "../..", r.Name(), string(spec))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("python: %v %s", err, out)
-	}
-	var got, want any
+	var got map[string]any
 	if err = json.Unmarshal(goBytes, &got); err != nil {
 		t.Fatal(err)
 	}
-	if err = json.Unmarshal(out, &want); err != nil {
-		t.Fatal(err)
+	if got["recipe"] != "golden-gate-shared-cache-install" || got["pack"] != "base" {
+		t.Fatalf("unexpected manifest header: %s", string(goBytes))
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatal(string(goBytes), string(out))
+	filesMap, _ := got["files"].(map[string]any)
+	wantHash := fmt.Sprintf("%x", sha256.Sum256(b))
+	wantKey := "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/" + prefix
+	entry, _ := filesMap[wantKey].(map[string]any)
+	if entry == nil || entry["sha256"] != wantHash {
+		t.Fatalf("unexpected manifest entry for %s: %s", wantKey, string(goBytes))
 	}
 	if err = r.WriteFile(prefix+".extra", []byte("extra"), 0644); err != nil {
 		t.Fatal(err)

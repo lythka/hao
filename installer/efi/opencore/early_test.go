@@ -10,7 +10,7 @@ import (
 	"howett.net/plist"
 )
 
-func TestEarlyKextsPythonControl(t *testing.T) {
+func TestEarlyKextsReal(t *testing.T) {
 	kc := os.Getenv("HAO_TEST_KC_DIR")
 	source := os.Getenv("HAO_TEST_OC_CONFIG")
 	if kc == "" || source == "" {
@@ -82,19 +82,13 @@ func TestEarlyKextsPythonControl(t *testing.T) {
 		}
 		return r
 	}
-	target, control := esp(), esp()
-	recipe := "../../../patches/opencore-mbp92/src"
-	rootPath := filepath.Join(recipe, "early-kexts.txt")
-	roots, err := os.ReadFile(rootPath)
+	target := esp()
+	roots, err := os.ReadFile("data/early-kexts.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Include one absent driver to check the copy path in addition to the real already-linked roots.
 	roots = append(roots, []byte("\nhao.test.Driver\n")...)
-	rootPath = filepath.Join(t.TempDir(), "roots")
-	if err = os.WriteFile(rootPath, roots, 0644); err != nil {
-		t.Fatal(err)
-	}
 	dir := "System/Library/Extensions/Fixture.kext/Contents"
 	if err = sys.MkdirAll(dir+"/MacOS", 0755); err != nil {
 		t.Fatal(err)
@@ -105,21 +99,16 @@ func TestEarlyKextsPythonControl(t *testing.T) {
 	if err = sys.WriteFile(dir+"/MacOS/Fixture", []byte("driver"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := exec.Command("python3", "-I", filepath.Join(recipe, "early_kexts.py"), sys.Name(), control.Name(), rootPath).CombinedOutput(); err != nil {
-		t.Fatalf("python: %v %s", err, b)
-	}
 	if err = EarlyKexts(sys, target, roots); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{Config, "EFI/OC/Kexts/Fixture.kext/Contents/MacOS/Fixture", "EFI/OC/Kexts/Fixture.kext/Contents/Info.plist"} {
-		a, err := control.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := target.ReadFile(p)
-		if err != nil || !bytes.Equal(a, b) {
-			t.Fatal(p, err)
-		}
+	gotDriver, err := target.ReadFile("EFI/OC/Kexts/Fixture.kext/Contents/MacOS/Fixture")
+	if err != nil || !bytes.Equal(gotDriver, []byte("driver")) {
+		t.Fatalf("Fixture driver not copied: err=%v got=%q", err, gotDriver)
+	}
+	gotCfg, err := target.ReadFile(Config)
+	if err != nil || !bytes.Contains(gotCfg, []byte("Fixture.kext")) {
+		t.Fatalf("Fixture.kext not registered in config.plist: err=%v", err)
 	}
 	if tool := os.Getenv("HAO_TEST_OCVALIDATE"); tool != "" {
 		if b, err := exec.Command(tool, filepath.Join(target.Name(), Config)).CombinedOutput(); err != nil {

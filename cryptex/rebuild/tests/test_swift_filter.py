@@ -72,7 +72,7 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(filter_catalog(catalog, layout, PASS + [footer()])[1]['stage'], 'passed')
 
     def test_every_replaced_image_is_a_reviewed_provider(self):
-        providers = Path(__file__).resolve().parents[3] / 'patches/golden-gate-shared-cache/src/providers.txt'
+        providers = Path(__file__).resolve().parents[1] / 'providers.txt'
         reviewed = {'/' + line.split(None, 1)[1].strip() for line in providers.read_text().splitlines() if line.startswith('R ')}
         self.assertTrue(replaced_images())
         self.assertLessEqual({image for image, _ in replaced_images()}, reviewed)
