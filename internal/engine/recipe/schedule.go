@@ -65,6 +65,18 @@ type InstallOptions struct {
 	Pinned    map[string]string // path: sha256 a later step requires byte for byte; a writer of other bytes keeps its step
 }
 
+func isSchema3(p *pyjson.Object) bool {
+	switch v := get(p, "schema").(type) {
+	case int64:
+		return v == 3
+	case int:
+		return v == 3
+	case float64:
+		return v == 3
+	}
+	return false
+}
+
 // kinds says of each recipe whether it has a target step, whether that step does everything itself ("whole"), and whether
 // all its files come with a layer before the recipes.
 func (t *Tree) kinds(names []string) (noHook, split, layered []string, err error) {
@@ -72,6 +84,11 @@ func (t *Tree) kinds(names []string) (noHook, split, layered []string, err error
 		p, err := t.Recipe(name)
 		if err != nil {
 			return nil, nil, nil, err
+		}
+		if isSchema3(p) {
+			// Schema 3 patches execute directly via assemble's schema3-plan.json (Group 1 direct ops
+			// + Group 2 native late ops) and do not carry legacy shell scripts or host-staged overlays.
+			continue
 		}
 		script := stepScript[str(get(p, "stage"))]
 		step := script != "" && isFile(filepath.Join(t.Patches, name, script))

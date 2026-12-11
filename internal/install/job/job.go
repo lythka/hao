@@ -34,6 +34,7 @@ import (
 	"github.com/lythka/hao/internal/core/priv"
 	"github.com/lythka/hao/internal/image/runtime"
 	"github.com/lythka/hao/internal/image/donors/tahoe"
+	"github.com/lythka/hao/internal/install/efi"
 	"github.com/lythka/hao/metal/shaders/repair"
 	"github.com/lythka/hao/internal/install/usb"
 )
@@ -297,6 +298,33 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 			}
 			return metal27.Make(ctx, rep, metal27.Config{Top: j.Top, Tree: j.tree, Rosetta: filepath.Join(images, "rosetta.dmg"), Work: j.dir})
 		}
+	case rows[0] == efi.QEMURow:
+		return made(func(ctx context.Context, rep *work.Report, out string, _ apple27.Pin) error {
+			oc, _, err := j.input("opencore_release")
+			if err != nil {
+				return err
+			}
+			oclpSrc, _, err := j.input("oclp_source")
+			if err != nil {
+				return err
+			}
+			hfs, _, err := j.input("ocbinarydata_hfsplus")
+			if err != nil {
+				return err
+			}
+			vsmc, _, err := j.input("virtualsmc_release")
+			if err != nil {
+				return err
+			}
+			return efi.MakeQEMUReference(ctx, rep, efi.QEMUConfig{
+				Out:        out,
+				OpenCore:   oc,
+				OCLPSource: oclpSrc,
+				HFSPlus:    hfs,
+				VirtualSMC: vsmc,
+				ConfigPath: filepath.Join(j.Top, "release", "unpack", "qemu-reference.plist"),
+			})
+		})
 	}
 	return func(ctx context.Context, rep *work.Report) error { return j.makeOnMac(ctx, rep, rows) }
 }

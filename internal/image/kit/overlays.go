@@ -269,9 +269,7 @@ func (m *maker) overlayFiles(ctx context.Context, system string) error {
 		}
 	}
 	if err := m.emitSchema3Plan(m.at("schema3-plan.json")); err != nil {
-		if m.rep != nil {
-			m.rep.Log(work.Warn, "schema3-plan.json skipped: "+err.Error())
-		}
+		return err
 	}
 	return nil
 }
@@ -324,7 +322,69 @@ func (m *maker) emitSchema3Plan(dst string) error {
 	if err != nil {
 		return err
 	}
-	return schema3.WritePlanFile(dst, plan)
+	if err := schema3.WritePlanFile(dst, plan); err != nil {
+		return err
+	}
+	return m.stageSchema3Sources(plan)
+}
+
+// stageSchema3Sources stages every artifact:<row> and file:<rel> referenced by plan.Selected
+// into the kit so assemble can resolve them via schema3.KitSource without reading outside the kit.
+func (m *maker) stageSchema3Sources(plan *schema3.PlanResult) error {
+	if plan == nil {
+		return nil
+	}
+	if m.schema3Artifacts == nil {
+		m.schema3Artifacts = map[string]string{}
+	}
+	if m.schema3Generated == nil {
+		m.schema3Generated = map[string]string{}
+	}
+	for _, entry := range plan.Selected {
+		for _, ins := range entry.Patch.Install {
+			scheme, rest, ok := strings.Cut(ins.From, ":")
+			if !ok || rest == "" {
+				continue
+			}
+			switch scheme {
+			case "artifact":
+				row, _, _ := strings.Cut(rest, "/")
+				if row == "" || m.schema3Artifacts[row] != "" {
+					continue
+				}
+				if m.Rows != nil {
+					rel := filepath.Join("schema3-artifacts", row)
+					if err := m.stage(row, m.at(rel)); err != nil {
+						return fmt.Errorf("schema3 %s: stage artifact %s: %w", entry.Patch.ID, row, err)
+					}
+					m.schema3Artifacts[row] = filepath.ToSlash(rel)
+				}
+			case "file":
+				clean := strings.TrimLeft(filepath.ToSlash(rest), "/")
+				src := filepath.Join(m.Top, filepath.FromSlash(clean))
+				if exists(src) {
+					dst := m.at("schema3-files", filepath.FromSlash(clean))
+					if !exists(dst) {
+						if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+							return err
+						}
+						if err := m.copy(src, dst); err != nil {
+							return fmt.Errorf("schema3 %s: stage file %s: %w", entry.Patch.ID, clean, err)
+						}
+					}
+					m.hasSchema3Files = true
+				}
+			case "generated":
+				key, _, _ := strings.Cut(rest, "/")
+				if key != "" && m.builds[key] != "" {
+					if rel, err := filepath.Rel(m.share, m.builds[key]); err == nil && !strings.HasPrefix(rel, "..") {
+						m.schema3Generated[key] = filepath.ToSlash(rel)
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // emitPatchPack writes kit/patches.haop (copying a pre-built --pack or compiling via recipe.BuildPack)

@@ -1,8 +1,10 @@
 package kit
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/lythka/hao/internal/image/assemble"
@@ -67,7 +69,25 @@ func (m *maker) configuration() error {
 		"overlays", overlaysObj,
 	)
 	if exists(m.at("schema3-plan.json")) {
-		config.Set("schema3", obj("plan", kit+"/schema3-plan.json"))
+		s3 := obj("plan", kit+"/schema3-plan.json")
+		if m.hasSchema3Files {
+			s3.Set("repo_root", kit+"/schema3-files")
+		}
+		if len(m.schema3Artifacts) > 0 {
+			arts := pyjson.New()
+			for _, k := range slices.Sorted(maps.Keys(m.schema3Artifacts)) {
+				arts.Set(k, kit+"/"+m.schema3Artifacts[k])
+			}
+			s3.Set("artifacts", arts)
+		}
+		if len(m.schema3Generated) > 0 {
+			gens := pyjson.New()
+			for _, k := range slices.Sorted(maps.Keys(m.schema3Generated)) {
+				gens.Set(k, kit+"/"+m.schema3Generated[k])
+			}
+			s3.Set("generated", gens)
+		}
+		config.Set("schema3", s3)
 	}
 	if exists(m.at("assembly-source", "volgroup")) {
 		config.Set("volgroup", local+"/source/volgroup")

@@ -85,6 +85,9 @@ type maker struct {
 	flights                          map[string]*rowFlight
 	knownMu                          sync.Mutex
 	known                            map[files.InodeKey]string
+	schema3Artifacts                 map[string]string
+	schema3Generated                 map[string]string
+	hasSchema3Files                  bool
 	kdk, revision, psp               string
 }
 
@@ -125,7 +128,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		defer func() { err = errors.Join(err, closePack()) }()
 		c.Edits = pe
 	}
-	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, clones: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}, known: map[files.InodeKey]string{}}
+	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, clones: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}, known: map[files.InodeKey]string{}, schema3Artifacts: map[string]string{}, schema3Generated: map[string]string{}}
 	runSpan := func(name string, fn func() error) func(context.Context, work.Budget) error {
 		return func(ctx context.Context, _ work.Budget) error {
 			if err := context.Cause(ctx); err != nil {
