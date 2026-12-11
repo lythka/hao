@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 )
 
 const YoursConfig = "EFI/OC/config-yours.plist"
@@ -43,19 +43,19 @@ func MergeBack(esp *os.Root) (string, error) {
 }
 
 func mergeUserConfig(cfgBytes, yoursBytes []byte) ([]byte, string, error) {
-	cv, _, err := patch.ReadPlist(cfgBytes)
+	cv, _, err := plist.ReadPlist(cfgBytes)
 	if err != nil {
 		return nil, "", err
 	}
-	cfg, ok := cv.(*patch.PlistDict)
+	cfg, ok := cv.(*plist.PlistDict)
 	if !ok {
 		return nil, "", errors.New("opencore-user: config is not a dictionary")
 	}
-	yv, _, err := patch.ReadPlist(yoursBytes)
+	yv, _, err := plist.ReadPlist(yoursBytes)
 	if err != nil {
 		return nil, "", err
 	}
-	yours, ok := yv.(*patch.PlistDict)
+	yours, ok := yv.(*plist.PlistDict)
 	if !ok {
 		return nil, "", errors.New("opencore-user: config-yours is not a dictionary")
 	}
@@ -100,34 +100,34 @@ func mergeUserConfig(cfgBytes, yoursBytes []byte) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	var delArr *patch.PlistArray
+	var delArr *plist.PlistArray
 	if existing, ok := del.Get(apple); ok {
-		if arr, ok := existing.(*patch.PlistArray); ok {
+		if arr, ok := existing.(*plist.PlistArray); ok {
 			delArr = arr
 		}
 	}
 	if delArr == nil {
-		delArr = new(patch.PlistArray)
+		delArr = new(plist.PlistArray)
 		del.Set(apple, delArr)
 	}
-	if theirDel, ok := getDotted(yours, "NVRAM.Delete."+apple).(*patch.PlistArray); ok {
+	if theirDel, ok := getDotted(yours, "NVRAM.Delete."+apple).(*plist.PlistArray); ok {
 		for _, item := range theirDel.Items {
 			if !slices.ContainsFunc(delArr.Items, func(x any) bool { return plistEqual(x, item) }) {
 				delArr.Items = append(delArr.Items, item)
 			}
 		}
 	}
-	out, err := patch.WritePlist(cfg, false)
+	out, err := plist.WritePlist(cfg, false)
 	if err != nil {
 		return nil, "", err
 	}
 	return out, merged, nil
 }
 
-func getDotted(d *patch.PlistDict, dotted string) any {
+func getDotted(d *plist.PlistDict, dotted string) any {
 	var cur any = d
 	for part := range strings.SplitSeq(dotted, ".") {
-		dict, ok := cur.(*patch.PlistDict)
+		dict, ok := cur.(*plist.PlistDict)
 		if !ok {
 			return nil
 		}
@@ -142,11 +142,11 @@ func getDotted(d *patch.PlistDict, dotted string) any {
 
 func canonicalValue(v any) ([]byte, error) {
 	if v == nil {
-		v = new(patch.PlistDict)
+		v = new(plist.PlistDict)
 	}
-	wrap := new(patch.PlistDict)
+	wrap := new(plist.PlistDict)
 	wrap.Set("v", v)
-	return patch.WritePlist(wrap, false)
+	return plist.WritePlist(wrap, false)
 }
 
 func mergeBootArgs(theirs, ours string) string {

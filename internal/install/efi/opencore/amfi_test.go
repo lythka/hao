@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"howett.net/plist"
 )
 
@@ -223,7 +223,7 @@ const amfiVersion = "Darwin Kernel Version 27.2.0: Mon Nov  2 2026; root:xnu/REL
 
 func amfiConfig(t *testing.T) []byte {
 	t.Helper()
-	b, err := patch.WritePlist(map[string]any{"Kernel": map[string]any{"Patch": []any{map[string]any{"Comment": "another", "Enabled": true}},
+	b, err := coreplist.WritePlist(map[string]any{"Kernel": map[string]any{"Patch": []any{map[string]any{"Comment": "another", "Enabled": true}},
 		"Quirks": map[string]any{"PanicNoKextDump": true}}, "Misc": map[string]any{"Debug": map[string]any{"Target": uint64(3)}}}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -478,7 +478,7 @@ func TestBootSettingsValidation(t *testing.T) {
 		}
 	}
 	for _, lacking := range []map[string]any{{}, {"Kernel": map[string]any{"Add": []any{}}}, {"Kernel": map[string]any{"Add": []any{}}, "NVRAM": map[string]any{"Add": map[string]any{apple: map[string]any{}}}}} {
-		b, _ := patch.WritePlist(lacking, false)
+		b, _ := coreplist.WritePlist(lacking, false)
 		if _, err := BootSettings(b); err == nil {
 			t.Errorf("accepted %v", lacking)
 		}

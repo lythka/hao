@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 	"github.com/lythka/hao/internal/engine/schema3"
 )
 

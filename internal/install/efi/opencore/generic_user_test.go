@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 )
 
 func makeZip(t *testing.T, files map[string]string) []byte {
@@ -93,7 +93,7 @@ func TestGeneric(t *testing.T) {
 		filepath.Join(espDir, Config): cfg,
 		filepath.Join(refDir, Config): ref,
 	} {
-		b, err := patch.WritePlist(val, false)
+		b, err := plist.WritePlist(val, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,11 +135,11 @@ func TestGeneric(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, _, err := patch.ReadPlist(raw)
+	v, _, err := plist.ReadPlist(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := v.(*patch.PlistDict)
+	got := v.(*plist.PlistDict)
 	if gotArgs, _ := getDotted(got, "NVRAM.Add."+apple+".boot-args").(string); gotArgs != "-v -crypt_force_avx" {
 		t.Errorf("boot-args = %q", gotArgs)
 	}
@@ -186,7 +186,7 @@ func TestMergeBack(t *testing.T) {
 		},
 	}
 	write := func(name string, v any) {
-		b, err := patch.WritePlist(v, false)
+		b, err := plist.WritePlist(v, false)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lythka/hao/internal/core/plist"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
-	hrt "github.com/lythka/hao/internal/image/step/runtime"
 )
 
 // The step of the recipe hao-opencore (its apply.sh): the kernel repairs are bound to the Boot kernel collection the
@@ -28,8 +28,20 @@ type Run func(ctx context.Context, argv ...string) error
 // The two parts that read the collection's kernel and AMFI (hao-runtime's stamp_identity.py and src/amfi_dyld.py). The
 // step's tests replace them: their synthetic collection has neither.
 var (
-	stampHaoExec = hrt.StampBytes
-	amfiDyld     = amfiDyldSum
+	stampHaoExec = func(kc, exe []byte, kext string) ([]byte, string, error) {
+		res, err := producer.Default().Run(context.Background(), producer.OpRuntimeStamp, producer.Request{
+			Settings: producer.RuntimeStampRequest{KC: kc, Exe: exe, Kext: kext},
+		})
+		if err != nil {
+			return nil, "", err
+		}
+		out, ok := res.Output.(producer.RuntimeStampResult)
+		if !ok {
+			return nil, "", fmt.Errorf("runtime stamp producer returned unexpected output %T", res.Output)
+		}
+		return out.Stamped, out.Line, nil
+	}
+	amfiDyld = amfiDyldSum
 )
 
 // Step is one run of the recipe's step.
@@ -130,15 +142,15 @@ func installRepairs(config []byte, artifact *os.Root, collectionSHA string) ([]b
 	if err != nil {
 		return nil, 0, err
 	}
-	donor, _, err := patch.ReadPlist(donorBytes)
+	donor, _, err := plist.ReadPlist(donorBytes)
 	if err != nil {
 		return nil, 0, err
 	}
-	root, _, err := patch.ReadPlist(config)
+	root, _, err := plist.ReadPlist(config)
 	if err != nil {
 		return nil, 0, fmt.Errorf("the OpenCore configuration is no property list: %w", err)
 	}
-	kernel, _ := plistGet(root, "Kernel").(*patch.PlistDict)
+	kernel, _ := plistGet(root, "Kernel").(*plist.PlistDict)
 	existing, add := plistList(plistGet(kernel, "Patch")), plistList(plistGet(kernel, "Add"))
 	if existing == nil || add == nil {
 		return nil, 0, errors.New("the OpenCore configuration has no Kernel.Patch or Kernel.Add")
@@ -147,7 +159,7 @@ func installRepairs(config []byte, artifact *os.Root, collectionSHA string) ([]b
 	for _, p := range patches {
 		comments[plistGet(p, "Comment").(string)] = true
 	}
-	kept := &patch.PlistArray{}
+	kept := &plist.PlistArray{}
 	for _, p := range existing.Items {
 		comment, ok := plistGet(p, "Comment").(string)
 		if !ok {
@@ -171,7 +183,7 @@ func installRepairs(config []byte, artifact *os.Root, collectionSHA string) ([]b
 	if len(entries) != 1 {
 		return nil, 0, errors.New("the repair artifact has no single IntelCommpage Kernel.Add entry")
 	}
-	others := &patch.PlistArray{}
+	others := &plist.PlistArray{}
 	for _, e := range add.Items {
 		name, ok := plistGet(e, "BundlePath").(string)
 		if !ok {
@@ -183,7 +195,7 @@ func installRepairs(config []byte, artifact *os.Root, collectionSHA string) ([]b
 	}
 	others.Items = append(others.Items, entries[0])
 	kernel.Set("Add", others)
-	out, err := patch.WritePlist(sortedPlist(root), false)
+	out, err := plist.WritePlist(sortedPlist(root), false)
 	return out, len(patches), err
 }
 

@@ -20,8 +20,9 @@ import (
 
 	"howett.net/plist"
 
+	"github.com/lythka/hao/internal/core/artifact"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
 )
 
 // Board is the Mac whose restore identity names the images: every Apple silicon Mac's identity names the same ones.
@@ -43,10 +44,7 @@ var (
 )
 
 // Pin is what a file or part must be. Size is for the progress only when the part is made here; 0 is not known.
-type Pin struct {
-	SHA256 string
-	Size   int64
-}
+type Pin = artifact.Pin
 
 // Config is what the parts are made from.
 type Config struct {
@@ -298,7 +296,7 @@ func (m *Maker) Userspace(ctx context.Context, rep *work.Report, dir string, pin
 		names[name] = p.sum()
 		return nil
 	}
-	id, err := patch.WritePlist(s.identity, false)
+	id, err := coreplist.WritePlist(s.identity, false)
 	if err != nil {
 		return failed("the list of macOS 27's parts could not be written", err)
 	}

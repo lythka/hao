@@ -28,8 +28,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lythka/hao/internal/core/artifact"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/donors/apple27"
 )
 
 // Row is the input row that is the record, and the archives' names in it.
@@ -47,16 +47,19 @@ const (
 	nothingMade = "nothing was made"
 )
 
+// Pin is a pinned file's SHA-256 and optional size.
+type Pin = artifact.Pin
+
 // Archive is a pinned file the record names files in.
 type Archive struct {
 	Path string
-	Pin  apple27.Pin
+	Pin  Pin
 }
 
 // Config is what the tree is made from.
 type Config struct {
 	Record    string             // the release's record (input row efi_record), a local file
-	RecordPin apple27.Pin        // what it must be
+	RecordPin Pin                // what it must be
 	Base      string             // the target's "efi_build" base: BaseOCLP (also for a target that names none) or BaseTested
 	Name      string             // BaseOCLP: the target's model, as "MacBookPro9,2"; BaseTested: the target's name, as "generic"
 	Settings  map[string]any     // the target's "efi_build" settings as encoding/json reads them; none for BaseTested
@@ -89,7 +92,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		case ctx.Err() != nil:
 			err = context.Cause(ctx)
 		case !errors.As(err, &s):
-			err = apple27.Failed(what, err)
+			err = work.StopFailed(what, err)
 		}
 	}()
 	rep.Phases(3)
@@ -123,7 +126,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 			Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: errors.New(strings.Join(bad, "; "))}
 	}
 	if err := os.Rename(out, c.Out); err != nil {
-		return apple27.Failed("the OpenCore files could not be put in place", err)
+		return work.StopFailed("the OpenCore files could not be put in place", err)
 	}
 	rep.Note(fmt.Sprintf("%d files for %s, checked", m.files(), c.Name))
 	return nil

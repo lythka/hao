@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 	mk "github.com/lythka/hao/internal/engine/make"
 	"github.com/lythka/hao/internal/engine/patch"
 	"github.com/lythka/hao/internal/engine/schema3"

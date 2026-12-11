@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/lythka/hao/internal/core/delta"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/step/folders"
-	"github.com/lythka/hao/internal/engine/delta"
 	"github.com/lythka/hao/internal/engine/schema3"
 )
 
@@ -240,11 +240,11 @@ func (a *assembler) applySchema3Patch(ctx context.Context, _ *work.Report, p *sc
 func (a *assembler) dispatchSchema3Late(ctx context.Context, rep *work.Report, it item, env map[string]string) error {
 	p := a.schema3Patch(it.recipe)
 	if p == nil || len(p.Late) == 0 {
-		if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
-			return native(a, ctx, rep, it)
+		if a.hasNativeHook(it.recipe) && a.config.kitDir != "" {
+			return a.runNativeHook(ctx, rep, it)
 		}
-		if native := nativePosts[it.recipe]; native != nil && a.config.kitDir != "" {
-			return native(a, ctx, rep, it, env)
+		if a.hasNativePost(it.recipe) && a.config.kitDir != "" {
+			return a.runNativePost(ctx, rep, it, env)
 		}
 		if it.script != "" {
 			return a.hookScript(ctx, it)
@@ -254,31 +254,27 @@ func (a *assembler) dispatchSchema3Late(ctx context.Context, rep *work.Report, i
 	for _, op := range p.Late {
 		switch op.Op {
 		case schema3.LateKCLink:
-			if err := a.linkCollections(ctx, rep, it); err != nil {
+			if err := a.runOp(ctx, rep, producer.OpKernelLink, it, env); err != nil {
 				return err
 			}
 		case schema3.LateHaoEmbedStubs:
-			if err := a.embedRuntime(ctx, rep, it); err != nil {
+			if err := a.runOp(ctx, rep, producer.OpRuntimeEmbed, it, env); err != nil {
 				return err
 			}
 		case schema3.LateHaoRecordIdentities:
-			if err := a.listNativeIdentities(ctx, rep, it); err != nil {
+			if err := a.runOp(ctx, rep, producer.OpNativeIdentities, it, env); err != nil {
 				return err
 			}
 		case schema3.LateHaoStamp:
-			data, err := a.root(ctx, "data")
-			if err != nil {
-				return err
-			}
-			if err := folders.Secure(ctx, rep, data); err != nil {
+			if err := a.runOp(ctx, rep, producer.OpFoldersSecure, it, env); err != nil {
 				return err
 			}
 		case schema3.LateOCBindKernelRepairs:
-			if err := a.bindRepairs(ctx, rep, it, env); err != nil {
+			if err := a.runOp(ctx, rep, producer.OpOpenCoreBindRepairs, it, env); err != nil {
 				return err
 			}
 		case schema3.LateCryptexRebuild:
-			if err := a.rebuildCache(ctx, rep, it); err != nil {
+			if err := a.runOp(ctx, rep, producer.OpCryptexSeal, it, env); err != nil {
 				return err
 			}
 		case schema3.LateAOTBuild:
@@ -286,12 +282,12 @@ func (a *assembler) dispatchSchema3Late(ctx context.Context, rep *work.Report, i
 				return err
 			}
 		default:
-			if native := nativeHooks[p.ID]; native != nil {
-				if err := native(a, ctx, rep, it); err != nil {
+			if a.hasNativeHook(p.ID) {
+				if err := a.runNativeHook(ctx, rep, it); err != nil {
 					return err
 				}
-			} else if native := nativePosts[p.ID]; native != nil {
-				if err := native(a, ctx, rep, it, env); err != nil {
+			} else if a.hasNativePost(p.ID) {
+				if err := a.runNativePost(ctx, rep, it, env); err != nil {
 					return err
 				}
 			} else {

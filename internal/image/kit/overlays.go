@@ -18,14 +18,14 @@ import (
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/delta"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/donors/apple27"
-	"github.com/lythka/hao/internal/image/kit/files"
-	"github.com/lythka/hao/internal/engine/delta"
 	"github.com/lythka/hao/internal/engine/patch"
 	"github.com/lythka/hao/internal/engine/recipe"
 	"github.com/lythka/hao/internal/engine/schema3"
+	"github.com/lythka/hao/internal/image/kit/files"
 	"howett.net/plist"
 )
 
@@ -59,34 +59,43 @@ func (m *maker) overlays() error {
 		})
 	}
 	g.Go(func() error {
-		return apple27.Mounted(gctx, m.rep, m.temp, m.at(relative), func(root *os.Root) error {
-			var version struct {
-				Build string `plist:"ProductBuildVersion"`
-			}
-			b, err := root.ReadFile("System/Library/CoreServices/SystemVersion.plist")
-			if err != nil {
-				return err
-			}
-			if _, err := plist.Unmarshal(b, &version); err != nil {
-				return err
-			}
-			if version.Build != m.a.Golden {
-				return fmt.Errorf("the system image is build %s, expected %s", version.Build, m.a.Golden)
-			}
-			if inventoryCached {
-				return m.overlayFiles(gctx, root.Name())
-			}
-			mg, mgctx := errgroup.WithContext(gctx)
-			mg.Go(func() error {
-				return m.overlayFiles(mgctx, root.Name())
-			})
-			mg.Go(func() error {
-				var ierr error
-				inv, ierr = scanInventory(mgctx, root)
-				return ierr
-			})
-			return mg.Wait()
-		}, "-owners", "off")
+		_, err := producer.Default().Run(gctx, producer.OpApple27Mount, producer.Request{
+			Report: m.rep,
+			Settings: producer.MountRequest{
+				WorkDir:   m.temp,
+				ImagePath: m.at(relative),
+				Options:   []string{"-owners", "off"},
+				Use: func(root *os.Root) error {
+					var version struct {
+						Build string `plist:"ProductBuildVersion"`
+					}
+					b, err := root.ReadFile("System/Library/CoreServices/SystemVersion.plist")
+					if err != nil {
+						return err
+					}
+					if _, err := plist.Unmarshal(b, &version); err != nil {
+						return err
+					}
+					if version.Build != m.a.Golden {
+						return fmt.Errorf("the system image is build %s, expected %s", version.Build, m.a.Golden)
+					}
+					if inventoryCached {
+						return m.overlayFiles(gctx, root.Name())
+					}
+					mg, mgctx := errgroup.WithContext(gctx)
+					mg.Go(func() error {
+						return m.overlayFiles(mgctx, root.Name())
+					})
+					mg.Go(func() error {
+						var ierr error
+						inv, ierr = scanInventory(mgctx, root)
+						return ierr
+					})
+					return mg.Wait()
+				},
+			},
+		})
+		return err
 	})
 	if err := g.Wait(); err != nil {
 		return err
@@ -344,7 +353,7 @@ func (m *maker) stageSchema3Sources(plan *schema3.PlanResult) error {
 	}
 	for _, entry := range plan.Selected {
 		id := entry.Patch.ID
-		if nativeStageRecipes[id] || id == "golden-gate-control-center-guards" || id == "golden-gate-native-identities" ||
+		if producer.Default().NeedsStage(id) || id == "golden-gate-control-center-guards" || id == "golden-gate-native-identities" ||
 			id == "opencore-user" || id == "golden-gate-live-text-service" ||
 			id == "golden-gate-model-gates-mbp92" || strings.HasPrefix(id, "oclp-") {
 			// Native Go steps, OCLP hardware-layer patches, and cryptex model-gates do not stage via schema3-artifacts.

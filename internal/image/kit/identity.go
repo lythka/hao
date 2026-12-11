@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lythka/hao/internal/engine/patch"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"howett.net/plist"
 )
 
@@ -198,7 +198,7 @@ func hashSignature(h hash.Hash, sig []byte) error {
 		ents = b[8:]
 		var v any
 		if _, err := plist.Unmarshal(ents, &v); err == nil {
-			ents, err = patch.WritePlist(v, false)
+			ents, err = coreplist.WritePlist(v, false)
 			if err != nil {
 				return err
 			}

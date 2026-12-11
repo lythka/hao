@@ -8,10 +8,9 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/core/worker"
-	"github.com/lythka/hao/metal/shaders/repair"
 	"github.com/lythka/hao/internal/core/worker/workertest"
+	"github.com/lythka/hao/internal/image/place"
 )
 
 // TestTheRealRow completes the row from macOS 27's real System image. HAO_PARTS_TOP is a hao tree whose store holds the
@@ -36,7 +35,11 @@ func TestTheRealRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	w := worker.Worker{Path: repair, SHA256: workertest.SHA256(repair), Phases: shaderrepair.Phases, Stops: shaderrepair.Stops}
+	w := worker.Worker{
+		Path:   repair,
+		SHA256: workertest.SHA256(repair),
+		Phases: []worker.Phase{{ID: "repair", Doing: "rewriting shaders for the HD 4000", Unit: "functions"}},
+	}
 	for _, want := range []string{"made", "kept"} {
 		start := time.Now()
 		ran, err := workertest.Step(context.Background(), func(ctx context.Context, rep *work.Report) error {

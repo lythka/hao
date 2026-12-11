@@ -9,7 +9,7 @@ import (
 
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 	"github.com/lythka/hao/internal/engine/schema3"
 	"github.com/lythka/hao/internal/plan/jobs"
 )

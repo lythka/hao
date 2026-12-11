@@ -15,12 +15,11 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/cryptex/seal/cachefix"
-	haoruntime "github.com/lythka/hao/internal/image/step/runtime"
-	"github.com/lythka/hao/internal/image/donors/tahoe"
 	"github.com/lythka/hao/cryptex/rebuild/client"
+	"github.com/lythka/hao/cryptex/seal/cachefix"
+	"github.com/lythka/hao/internal/core/producer"
+	"github.com/lythka/hao/internal/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
 )
 
 // Step builds the OS and App cryptexes once and puts them on Preboot. The OS cryptex is Golden Gate's SystemOS,
@@ -60,8 +59,10 @@ type Step struct {
 	repairs func(ctx context.Context, dyld, arm64e string, counts *pyjson.Object) error
 	// rebuilds stands in for the cache-rebuild worker in a test: REQ as the worker gets it, the family into OUT
 	rebuilds func(ctx context.Context, req cacherebuild.NativeRequest, out string) error
-	// launchers is the hao payload's manifest of launchers, read once
-	launchers *haoruntime.Launchers
+	// EmbedLaunchers optionally overrides OpRuntimeCryptexEmbed (defaults to producer.Default()).
+	EmbedLaunchers func(ctx context.Context, payloadDir, cryptexName, mountDir string) (embedded, already int, err error)
+	// InstallDriverKit optionally overrides OpTahoeInstall for driverkit-cache (defaults to producer.Default()).
+	InstallDriverKit func(ctx context.Context, rep *work.Report, artifactDir string, targetRoot *os.Root) error
 }
 
 // What only root may do to a file of the image; a test that is not root stands in for them.
@@ -500,11 +501,7 @@ func (s *Step) source(ctx context.Context, rep *work.Report, goldenOS, rosetta, 
 	if err := repairs(ctx, dyld, filepath.Join(goldenOS, dyldDir), counts); err != nil || !programs {
 		return err
 	}
-	launchers, err := s.payload()
-	if err != nil {
-		return err
-	}
-	listed, err := launchers.Programs("OS")
+	listed, err := s.cryptexPrograms("OS")
 	if err != nil {
 		return err
 	}
@@ -536,25 +533,68 @@ func (s *Step) source(ctx context.Context, rep *work.Report, goldenOS, rosetta, 
 	return err
 }
 
-// payload is the hao payload's manifest of launchers, read once for the step.
-func (s *Step) payload() (*haoruntime.Launchers, error) {
-	if s.launchers == nil {
-		l, err := haoruntime.ReadLaunchers(filepath.Join(s.Recipe, "inputs/hao_runtime"))
-		if err != nil {
-			return nil, err
-		}
-		s.launchers = l
+// cryptexPrograms reads the hao payload's embed/manifest.json and returns the first entry per path for cryptex NAME.
+func (s *Step) cryptexPrograms(name string) ([]*pyjson.Object, error) {
+	manifestPath := filepath.Join(s.Recipe, "inputs/hao_runtime/embed/manifest.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return nil, err
 	}
-	return s.launchers, nil
+	v, err := pyjson.Decode(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", manifestPath, err)
+	}
+	m, ok := v.(*pyjson.Object)
+	if !ok {
+		return nil, fmt.Errorf("embed/manifest.json: malformed (not an object)")
+	}
+	rawList := m.List("files")
+	if rawList == nil {
+		rawList = m.List("entries")
+	}
+	prefix, seen := "System/Volumes/Preboot/Cryptexes/"+name+"/", map[string]bool{}
+	var out []*pyjson.Object
+	for _, item := range rawList {
+		e, ok := item.(*pyjson.Object)
+		if !ok {
+			return nil, fmt.Errorf("embed/manifest.json: malformed entry")
+		}
+		p := e.Str("path")
+		if p == "" {
+			return nil, fmt.Errorf("embed/manifest.json: entry missing path")
+		}
+		if strings.HasPrefix(p, prefix) && !seen[p] {
+			seen[p] = true
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 // embed gives the programs of cryptex NAME, mounted at MOUNT, their launchers, and returns the record.
 func (s *Step) embed(name, mount string) (*pyjson.Object, error) {
-	launchers, err := s.payload()
-	if err != nil {
-		return nil, err
+	payloadDir := filepath.Join(s.Recipe, "inputs/hao_runtime")
+	var n, already int
+	var err error
+	if s.EmbedLaunchers != nil {
+		n, already, err = s.EmbedLaunchers(context.Background(), payloadDir, name, mount)
+	} else {
+		res, rerr := producer.Default().Run(context.Background(), producer.OpRuntimeCryptexEmbed, producer.Request{
+			Settings: producer.RuntimeCryptexEmbedRequest{
+				PayloadDir:  payloadDir,
+				CryptexName: name,
+				MountDir:    mount,
+			},
+		})
+		if rerr != nil {
+			return nil, rerr
+		}
+		out, ok := res.Output.(producer.RuntimeCryptexEmbedResult)
+		if !ok {
+			return nil, fmt.Errorf("runtime cryptex embed producer returned unexpected output %T", res.Output)
+		}
+		n, already = out.Embedded, out.Already
 	}
-	n, already, err := launchers.Embed(name, mount)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +709,7 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 		return err
 	})
 	pg.Go(func() error {
-		return installDriverKit(pgctx, rep, s.DriverKit, mount)
+		return s.installDriverKit(pgctx, rep, s.DriverKit, mount)
 	})
 	if err := pg.Wait(); err != nil {
 		return nil, err
@@ -748,7 +788,7 @@ func (s *Step) fillOS(ctx context.Context, rep *work.Report, mount, goldenOS, ro
 
 // installDriverKit installs the x86_64 DriverKit cache family of the Tahoe donor folder ARTIFACT into the OS cryptex
 // mounted at MOUNT (tahoe-donors/make install-driverkit).
-func installDriverKit(ctx context.Context, rep *work.Report, artifact, mount string) error {
+func (s *Step) installDriverKit(ctx context.Context, rep *work.Report, artifact, mount string) error {
 	dir := filepath.Join(mount, driverKitDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -757,7 +797,19 @@ func installDriverKit(ctx context.Context, rep *work.Report, artifact, mount str
 	if err != nil {
 		return err
 	}
-	return errors.Join(tahoe.Install(ctx, rep, artifact, root, "driverkit-cache"), root.Close())
+	defer root.Close()
+	if s.InstallDriverKit != nil {
+		return s.InstallDriverKit(ctx, rep, artifact, root)
+	}
+	_, err = producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
+		Report: rep,
+		Settings: producer.TahoeInstallRequest{
+			ArtifactDir: artifact,
+			TargetRoot:  root,
+			Role:        "driverkit-cache",
+		},
+	})
+	return err
 }
 
 // sealedFamily reads the family back from the sealed image WORK and returns the list of its installed files.
@@ -904,11 +956,7 @@ func swiftRecord(images int, totals cachefix.Totals) *pyjson.Object {
 // launchers for it; otherwise a new raw image with the files of SOURCE, Apple's image mounted, and the launchers,
 // sealed.
 func (s *Step) buildApp(ctx context.Context, rep *work.Report, payload, source, work, mounts string) (*pyjson.Object, error) {
-	launchers, err := s.payload()
-	if err != nil {
-		return nil, err
-	}
-	programs, err := launchers.Programs("App")
+	programs, err := s.cryptexPrograms("App")
 	if err != nil {
 		return nil, err
 	}

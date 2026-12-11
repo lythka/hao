@@ -20,6 +20,7 @@ import (
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/assemble"
 	"github.com/lythka/hao/internal/plan/jobs"
+	_ "github.com/lythka/hao/internal/producers/register"
 )
 
 func main() { os.Exit(run()) }

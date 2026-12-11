@@ -20,9 +20,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/artifact"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/donors/apple27"
-	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/core/worker"
 	"github.com/lythka/hao/metal/shaders/repair"
 )
@@ -48,14 +48,14 @@ var recipes = map[string]string{"rewrite": "hello", "golden-gate": "golden-gate"
 
 // Config is what the rows are made from.
 type Config struct {
-	Top     string        // the hao tree: the lists of libraries
-	Tree    *place.Tree   // its rows: where each goes and what it must be
-	Repair  worker.Worker // the shader-repair worker: shaderrepair.New
-	Rows    []string      // the rows to make, of Rows
-	Image   string        // macOS 27's System image: filesystem.dmg of the row golden_gate_userspace
-	Work    string        // a folder of this user's on the rows' volume; about 100 MB are used until the rows are in place
-	Commit  string        // hao's commit, for the rows' records
-	Threads int           // modules repaired at once, 1 to 16; 0: this Mac's processors
+	Top     string            // the hao tree: the lists of libraries
+	Store   artifact.RowStore // its rows: where each goes and what it must be
+	Repair  worker.Worker     // the shader-repair worker: shaderrepair.New
+	Rows    []string          // the rows to make, of Rows
+	Image   string            // macOS 27's System image: filesystem.dmg of the row golden_gate_userspace
+	Work    string            // a folder of this user's on the rows' volume; about 100 MB are used until the rows are in place
+	Commit  string            // hao's commit, for the rows' records
+	Threads int               // modules repaired at once, 1 to 16; 0: this Mac's processors
 
 	mount func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error // tests
 	run   func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error)
@@ -63,7 +63,7 @@ type Config struct {
 
 // part is one row to make and its libraries: their paths in the System and the worker's profile for each.
 type part struct {
-	row  place.Row
+	row  artifact.RowHandle
 	libs []shaderrepair.Library
 }
 
@@ -77,11 +77,22 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		case ctx.Err() != nil:
 			err = context.Cause(ctx)
 		case !errors.As(err, &s):
-			err = apple27.Failed(what+" could not be made", err)
+			err = work.StopFailed(what+" could not be made", err)
 		}
 	}()
 	if c.mount == nil {
-		c.mount = apple27.Mounted
+		c.mount = func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error {
+			_, err := producer.Default().Run(ctx, producer.OpApple27Mount, producer.Request{
+				Report: rep,
+				Settings: producer.MountRequest{
+					WorkDir:   dir,
+					ImagePath: image,
+					Options:   options,
+					Use:       fn,
+				},
+			})
+			return err
+		}
 	}
 	if c.run == nil {
 		c.run = func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error) {
@@ -90,8 +101,8 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	}
 	var parts []part
 	for _, name := range c.Rows {
-		row, ok := c.Tree.Find(name)
-		if !ok || len(row.SHA256) != 64 || profile[name] == "" {
+		row, ok := c.Store.Find(name)
+		if !ok || len(row.SHA256()) != 64 || profile[name] == "" {
 			return fmt.Errorf("hao's files have no checksum or list of libraries for %s", name)
 		}
 		if ok, err := kept(ctx, rep, row); ok || err != nil {
@@ -135,7 +146,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		req := shaderrepair.Request{Threads: threads}
 		for _, p := range parts {
 			for _, l := range p.libs {
-				req.Libraries = append(req.Libraries, shaderrepair.Library{Source: filepath.Join(sys.Name(), l.Path), Path: p.row.Name + "/" + l.Path, Profile: l.Profile})
+				req.Libraries = append(req.Libraries, shaderrepair.Library{Source: filepath.Join(sys.Name(), l.Path), Path: p.row.Name() + "/" + l.Path, Profile: l.Profile})
 			}
 		}
 		res, err := c.run(ctx, rep, c.Repair, req, out)
@@ -154,14 +165,14 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		return err
 	}
 	for _, p := range parts {
-		if err := finish(ctx, rep, c, p, filepath.Join(out, p.row.Name), sums, sources); err != nil {
+		if err := finish(ctx, rep, c, p, filepath.Join(out, p.row.Name()), sums, sources); err != nil {
 			return err
 		}
 	}
 	n := 0
 	for _, p := range parts {
-		if err := put(filepath.Join(out, p.row.Name), p.row.Path); err != nil {
-			return apple27.Failed(what+" could not be put in place", err)
+		if err := put(filepath.Join(out, p.row.Name()), p.row.Path()); err != nil {
+			return work.StopFailed(what+" could not be put in place", err)
 		}
 		n += len(p.libs)
 	}
@@ -212,13 +223,13 @@ func hashSources(ctx context.Context, rep *work.Report, sys *os.Root, parts []pa
 
 // finish writes the records of the row P at DIR, the worker's repairs below it, and checks it: it is what its row says.
 func finish(ctx context.Context, rep *work.Report, c Config, p part, dir string, sums, sources map[string]string) (err error) {
-	rep.Item(p.row.Name)
+	rep.Item(p.row.Name())
 	var sum, src strings.Builder
 	known := map[string]string{}
 	for _, l := range p.libs {
-		got, ok := sums[p.row.Name+"/"+l.Path]
+		got, ok := sums[p.row.Name()+"/"+l.Path]
 		if !ok {
-			return failed(what+" are not all there", fmt.Errorf("the worker made no %s for %s", l.Path, p.row.Name))
+			return failed(what+" are not all there", fmt.Errorf("the worker made no %s for %s", l.Path, p.row.Name()))
 		}
 		known[l.Path] = got
 		fmt.Fprintf(&sum, "%s  %s\n", got, l.Path)
@@ -241,16 +252,16 @@ func finish(ctx context.Context, rep *work.Report, c Config, p part, dir string,
 	if err != nil {
 		return err
 	}
-	if got != p.row.SHA256 {
+	if got != p.row.SHA256() {
 		for _, name := range slices.Sorted(maps.Keys(known)) {
-			rep.Log(work.Error, fmt.Sprintf("%s: %s  %s", p.row.Name, known[name], name))
+			rep.Log(work.Error, fmt.Sprintf("%s: %s  %s", p.row.Name(), known[name], name))
 		}
 		return &work.Stop{What: what + " did not come out as this release expects", Why: "a checksum is different", Left: "they were removed",
-			Do: []string{again}, Err: fmt.Errorf("%s: %s, want %s", p.row.Name, got, p.row.SHA256)}
+			Do: []string{again}, Err: fmt.Errorf("%s: %s, want %s", p.row.Name(), got, p.row.SHA256())}
 	}
 	// What made the row: not in its sha256.
 	b, err := json.MarshalIndent(map[string]any{"unit": "src/installer/hao-tui/work/metallib", "commit": c.Commit,
-		"worker_sha256": c.Repair.SHA256, "profile": filepath.Join(profiles, profile[p.row.Name]), "libraries": len(p.libs),
+		"worker_sha256": c.Repair.SHA256, "profile": filepath.Join(profiles, profile[p.row.Name()]), "libraries": len(p.libs),
 		"content_sha256": got}, "", "  ")
 	if err == nil {
 		_, err = record("build.json", string(b)+"\n")
@@ -260,21 +271,21 @@ func finish(ctx context.Context, rep *work.Report, c Config, p part, dir string,
 
 // kept reports a row of an earlier run that is there and right. One that is there and not right is refused: it is not
 // made over.
-func kept(ctx context.Context, rep *work.Report, row place.Row) (bool, error) {
-	if _, err := os.Lstat(row.Path); errors.Is(err, fs.ErrNotExist) {
+func kept(ctx context.Context, rep *work.Report, row artifact.RowHandle) (bool, error) {
+	if _, err := os.Lstat(row.Path()); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	} else if err != nil {
 		return false, err
 	}
 	rep.Phase("checking", 0) // how much there is to read is not known before it is read
-	rep.Item(row.Name)
+	rep.Item(row.Name())
 	err := row.Check(ctx, rep.Add)
 	if ctx.Err() != nil {
 		return false, context.Cause(ctx)
 	}
 	if err != nil {
 		return false, &work.Stop{What: what + " that are there are not the ones this release names", Why: "a checksum is different",
-			Left: "they were not overwritten", Do: []string{"Move " + row.Path + " away and start again: hao makes them again."}, Err: err}
+			Left: "they were not overwritten", Do: []string{"Move " + row.Path() + " away and start again: hao makes them again."}, Err: err}
 	}
 	return true, nil
 }

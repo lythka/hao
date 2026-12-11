@@ -16,28 +16,17 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/artifact"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/program"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/disk/priv"
 	"github.com/lythka/hao/internal/engine/recipe"
-	"github.com/lythka/hao/internal/image/donors/apple27"
-	"github.com/lythka/hao/internal/image/donors/compilerservice"
-	"github.com/lythka/hao/internal/image/donors/kcbuilder"
-	"github.com/lythka/hao/internal/image/donors/kdk"
-	"github.com/lythka/hao/internal/image/donors/livetext"
-	"github.com/lythka/hao/internal/image/donors/metal27"
-	"github.com/lythka/hao/internal/image/donors/oclp"
-	"github.com/lythka/hao/internal/image/donors/tahoe"
 	"github.com/lythka/hao/internal/image/kit"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/image/runtime"
-	"github.com/lythka/hao/internal/install/efi"
 	"github.com/lythka/hao/internal/install/usb"
 	"github.com/lythka/hao/internal/plan/fetch"
 	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/metal/shaders/metallib"
-	"github.com/lythka/hao/metal/shaders/quad"
-	"github.com/lythka/hao/metal/shaders/repair"
 )
 
 const userspace = "golden_gate_userspace" // the row of macOS 27's images, the one that is made on the drive
@@ -60,11 +49,14 @@ type job struct {
 	tree   *place.Tree
 	root   jobs.Privileged
 	drive  *write.Drive
-	images *write.Images // macOS 27's images, in their place on the drive
-	row    write.Row     // what they must be
-	apple  *apple27.Maker
-	rows   []string // rows that wait for files this Mac makes
-	kdk    string   // Apple's Kernel Debug Kit, expanded: the two tools that read it are told
+	images  *write.Images // macOS 27's images, in their place on the drive
+	row     write.Row     // what they must be
+	ipsw    string
+	ipswPin artifact.Pin
+	toolBin string
+	toolPin artifact.Pin
+	rows    []string // rows that wait for files this Mac makes
+	kdk     string   // Apple's Kernel Debug Kit, expanded: the two tools that read it are told
 }
 
 // Make is the job for T, the drive the person confirmed. With T.Image set the installer goes into that new file, T.Expect.Size
@@ -177,26 +169,24 @@ func (j *job) place(ctx context.Context, rep *work.Report) (err error) {
 	if j.row, err = write.ReadRow(filepath.Join(j.Top, "release/inputs/golden", j.record.GoldenBuild, userspace)); err != nil {
 		return broken("hao's list of parts could not be read", err)
 	}
-	ipsw, ipswPin, err := j.input("ipsw_27_0")
+	j.ipsw, j.ipswPin, err = j.input("ipsw_27_0")
 	if err != nil {
 		return err
 	}
-	tool, toolPin, err := j.input("ipsw_tool")
+	j.toolBin, j.toolPin, err = j.input("ipsw_tool")
 	if err != nil {
 		return err
 	}
-	j.apple = apple27.New(apple27.Config{IPSW: ipsw, IPSWPin: ipswPin, Tool: tool, ToolPin: toolPin, Work: j.dir, Commit: j.record.HaoCommit})
-	j.run.Undo("closing Apple's restore image", func(context.Context) error { return j.apple.Close() })
 	return nil
 }
 
 // input is where row NAME is, or will be, and what it must be.
-func (j *job) input(name string) (string, apple27.Pin, error) {
+func (j *job) input(name string) (string, artifact.Pin, error) {
 	row, ok := j.tree.Find(name)
 	if !ok || len(row.SHA256) != 64 {
-		return "", apple27.Pin{}, broken("a part of the installer is not known", fmt.Errorf("hao has no checksum for %s", name))
+		return "", artifact.Pin{}, broken("a part of the installer is not known", fmt.Errorf("hao has no checksum for %s", name))
 	}
-	pin := apple27.Pin{SHA256: row.SHA256}
+	pin := artifact.Pin{SHA256: row.SHA256}
 	for _, m := range j.Release.MadeOnMac {
 		if m.Row == name {
 			pin.Size = m.Size
@@ -210,9 +200,23 @@ func (j *job) input(name string) (string, apple27.Pin, error) {
 	return row.Path, pin, nil
 }
 
+func (j *job) appleReq(action, out string, pin artifact.Pin) producer.Apple27Request {
+	return producer.Apple27Request{
+		Action:  action,
+		IPSW:    j.ipsw,
+		IPSWPin: j.ipswPin,
+		Tool:    j.toolBin,
+		ToolPin: j.toolPin,
+		Work:    j.dir,
+		Commit:  j.record.HaoCommit,
+		Out:     out,
+		Pin:     pin,
+	}
+}
+
 // part is the step that makes ROWS.
 func (j *job) part(rows []string) func(context.Context, *work.Report) error {
-	made := func(fn func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error) func(context.Context, *work.Report) error {
+	made := func(fn func(ctx context.Context, rep *work.Report, out string, pin artifact.Pin) error) func(context.Context, *work.Report) error {
 		return func(ctx context.Context, rep *work.Report) error {
 			out, pin, err := j.input(rows[0])
 			if err != nil {
@@ -225,107 +229,167 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 	case rows[0] == userspace:
 		return made(j.userspace)
 	case rows[0] == "golden_gate_basesystem":
-		return made(func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error {
-			return j.apple.BaseSystem(ctx, rep, out, pin)
+		return made(func(ctx context.Context, rep *work.Report, out string, pin artifact.Pin) error {
+			_, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+				Report:   rep,
+				Settings: j.appleReq("basesystem", out, pin),
+			})
+			return err
 		})
 	case rows[0] == "golden_gate_installer_art":
-		return made(func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error {
+		return made(func(ctx context.Context, rep *work.Report, out string, pin artifact.Pin) error {
 			base, _, err := j.input("golden_gate_basesystem")
 			if err != nil {
 				return err
 			}
-			return j.apple.InstallerArt(ctx, rep, base, out, pin)
+			ar := j.appleReq("installer_art", out, pin)
+			ar.BasePath = base
+			_, err = producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+				Report:   rep,
+				Settings: ar,
+			})
+			return err
 		})
 	case rows[0] == "darwin27_kernel":
-		return made(func(ctx context.Context, rep *work.Report, out string, pin apple27.Pin) error {
-			return j.apple.Kernel(ctx, rep, filepath.Join(j.images.Dir, "filesystem.dmg"), out, pin)
+		return made(func(ctx context.Context, rep *work.Report, out string, pin artifact.Pin) error {
+			ar := j.appleReq("kernel", out, pin)
+			ar.ImagePath = filepath.Join(j.images.Dir, "filesystem.dmg")
+			_, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+				Report:   rep,
+				Settings: ar,
+			})
+			return err
 		})
-	case rows[0] == oclp.Row:
-		return j.oclp
-	case slices.Contains(tahoe.Rows, rows[0]):
-		return j.tahoe
 	case slices.ContainsFunc(rows, place.RuntimeRow):
 		return func(ctx context.Context, rep *work.Report) error {
 			return j.runtime(ctx, rep, rows)
 		}
-	case rows[0] == kcbuilder.Row:
-		return j.kcbuilder
-	case slices.Contains(metallib.Rows, rows[0]):
-		return func(ctx context.Context, rep *work.Report) error {
-			images, _, err := j.input(userspace)
-			if err != nil {
+	}
+	if op, ok := producer.Default().RowOp(rows[0]); ok {
+		switch op {
+		case producer.OpDonorOCLP:
+			return j.oclp
+		case producer.OpDonorTahoe:
+			return j.tahoe
+		case producer.OpDonorKCBuilder:
+			return j.kcbuilder
+		case producer.OpMetalMetallib:
+			return func(ctx context.Context, rep *work.Report) error {
+				images, _, err := j.input(userspace)
+				if err != nil {
+					return err
+				}
+				_, err = producer.Default().Run(ctx, producer.OpMetalMetallib, producer.Request{
+					Report: rep,
+					Settings: producer.RowBuildRequest{
+						Top:       j.Top,
+						Store:     j.tree.RowStore(),
+						Rows:      rows,
+						ImagePath: filepath.Join(images, "filesystem.dmg"),
+						WorkDir:   j.dir,
+						Commit:    j.record.HaoCommit,
+					},
+				})
 				return err
 			}
-			w, err := shaderrepair.New(j.tree)
-			if err != nil {
+		case producer.OpDonorLiveText:
+			return func(ctx context.Context, rep *work.Report) error {
+				images, _, err := j.input(userspace)
+				if err != nil {
+					return err
+				}
+				_, err = producer.Default().Run(ctx, producer.OpDonorLiveText, producer.Request{
+					Report: rep,
+					Settings: producer.RowBuildRequest{
+						Store:     j.tree.RowStore(),
+						TreeAny:   j.tree,
+						ImagePath: filepath.Join(images, "filesystem.dmg"),
+						WorkDir:   j.dir,
+					},
+				})
 				return err
 			}
-			return metallib.Make(ctx, rep, metallib.Config{Top: j.Top, Tree: j.tree, Repair: w, Rows: rows,
-				Image: filepath.Join(images, "filesystem.dmg"), Work: j.dir, Commit: j.record.HaoCommit})
-		}
-	case rows[0] == livetext.Row:
-		return func(ctx context.Context, rep *work.Report) error {
-			images, _, err := j.input(userspace)
-			if err != nil {
+		case producer.OpMetalQuad:
+			return func(ctx context.Context, rep *work.Report) error {
+				hardware, _, err := j.input("oclp_hardware")
+				if err != nil {
+					return err
+				}
+				_, err = producer.Default().Run(ctx, producer.OpMetalQuad, producer.Request{
+					Report: rep,
+					Settings: producer.RowBuildRequest{
+						Store:    j.tree.RowStore(),
+						OCLPPath: hardware,
+						WorkDir:  j.dir,
+					},
+				})
 				return err
 			}
-			w, err := shaderrepair.New(j.tree)
-			if err != nil {
+		case producer.OpDonorCompilerService:
+			return func(ctx context.Context, rep *work.Report) error {
+				hardware, _, err := j.input("oclp_hardware")
+				if err != nil {
+					return err
+				}
+				_, err = producer.Default().Run(ctx, producer.OpDonorCompilerService, producer.Request{
+					Report: rep,
+					Settings: producer.RowBuildRequest{
+						TreeAny:  j.tree,
+						OCLPPath: hardware,
+						WorkDir:  j.dir,
+					},
+				})
 				return err
 			}
-			return livetext.Make(ctx, rep, livetext.Config{Tree: j.tree, System: filepath.Join(images, "filesystem.dmg"), Repair: w, Work: j.dir})
-		}
-	case rows[0] == quad.Row:
-		return func(ctx context.Context, rep *work.Report) error {
-			hardware, _, err := j.input("oclp_hardware")
-			if err != nil {
+		case producer.OpDonorMetal27:
+			return func(ctx context.Context, rep *work.Report) error {
+				images, _, err := j.input(userspace)
+				if err != nil {
+					return err
+				}
+				_, err = producer.Default().Run(ctx, producer.OpDonorMetal27, producer.Request{
+					Report: rep,
+					Settings: producer.RowBuildRequest{
+						Top:       j.Top,
+						TreeAny:   j.tree,
+						ImagePath: filepath.Join(images, "rosetta.dmg"),
+						WorkDir:   j.dir,
+					},
+				})
 				return err
 			}
-			return quad.Make(ctx, rep, quad.Config{Tree: j.tree, OCLP: hardware, Work: j.dir})
-		}
-	case rows[0] == compilerservice.Row:
-		return func(ctx context.Context, rep *work.Report) error {
-			hardware, _, err := j.input("oclp_hardware")
-			if err != nil {
+		case producer.OpEFIQEMUReference:
+			return made(func(ctx context.Context, rep *work.Report, out string, _ artifact.Pin) error {
+				oc, _, err := j.input("opencore_release")
+				if err != nil {
+					return err
+				}
+				oclpSrc, _, err := j.input("oclp_source")
+				if err != nil {
+					return err
+				}
+				hfs, _, err := j.input("ocbinarydata_hfsplus")
+				if err != nil {
+					return err
+				}
+				vsmc, _, err := j.input("virtualsmc_release")
+				if err != nil {
+					return err
+				}
+				_, err = producer.Default().Run(ctx, producer.OpEFIQEMUReference, producer.Request{
+					Report: rep,
+					Settings: producer.EFIQEMURequest{
+						Out:        out,
+						OpenCore:   oc,
+						OCLPSource: oclpSrc,
+						HFSPlus:    hfs,
+						VirtualSMC: vsmc,
+						ConfigPath: filepath.Join(j.Top, "release", "unpack", "qemu-reference.plist"),
+					},
+				})
 				return err
-			}
-			return compilerservice.Make(ctx, rep, compilerservice.Config{Tree: j.tree, OCLP: hardware, Work: j.dir})
-		}
-	case rows[0] == metal27.Row:
-		return func(ctx context.Context, rep *work.Report) error {
-			images, _, err := j.input(userspace)
-			if err != nil {
-				return err
-			}
-			return metal27.Make(ctx, rep, metal27.Config{Top: j.Top, Tree: j.tree, Rosetta: filepath.Join(images, "rosetta.dmg"), Work: j.dir})
-		}
-	case rows[0] == efi.QEMURow:
-		return made(func(ctx context.Context, rep *work.Report, out string, _ apple27.Pin) error {
-			oc, _, err := j.input("opencore_release")
-			if err != nil {
-				return err
-			}
-			oclpSrc, _, err := j.input("oclp_source")
-			if err != nil {
-				return err
-			}
-			hfs, _, err := j.input("ocbinarydata_hfsplus")
-			if err != nil {
-				return err
-			}
-			vsmc, _, err := j.input("virtualsmc_release")
-			if err != nil {
-				return err
-			}
-			return efi.MakeQEMUReference(ctx, rep, efi.QEMUConfig{
-				Out:        out,
-				OpenCore:   oc,
-				OCLPSource: oclpSrc,
-				HFSPlus:    hfs,
-				VirtualSMC: vsmc,
-				ConfigPath: filepath.Join(j.Top, "release", "unpack", "qemu-reference.plist"),
 			})
-		})
+		}
 	}
 	return func(ctx context.Context, rep *work.Report) error { return j.makeOnMac(ctx, rep, rows) }
 }
@@ -384,16 +448,34 @@ func (j *job) makeRuntime(ctx context.Context, rep *work.Report, name string) er
 // without owners: a set-ID program is readable by root alone, and this runs as an ordinary user.
 func makeRuntime(ctx context.Context, rep *work.Report, dir, images, payload string) error {
 	mount := func(image string, fn func(*os.Root) error) error {
-		return apple27.Mounted(ctx, rep, dir, filepath.Join(images, image), fn, "-owners", "off")
+		_, err := producer.Default().Run(ctx, producer.OpApple27Mount, producer.Request{
+			Report: rep,
+			Settings: producer.MountRequest{
+				WorkDir:   dir,
+				ImagePath: filepath.Join(images, image),
+				Options:   []string{"-owners", "off"},
+				Use:       fn,
+			},
+		})
+		return err
 	}
 	return mount("filesystem.dmg", func(sys *os.Root) error {
 		return mount("os.dmg", func(osCryptex *os.Root) error {
 			return mount("app.dmg", func(app *os.Root) error {
 				return mount("rosetta.dmg", func(rosetta *os.Root) error {
-					made, err := runtime.Make(ctx, rep, runtime.Archive{Top: filepath.Dir(payload), Root: sys.Name(),
-						X86: filepath.Join(rosetta.Name(), "System/Library/dyld"), Cryptex: map[string]string{"OS": osCryptex.Name(), "App": app.Name()}})
-					for _, line := range made.Log {
-						rep.Log(work.Info, line)
+					res, err := producer.Default().Run(ctx, producer.OpRuntimeArchive, producer.Request{
+						Report: rep,
+						Settings: producer.RuntimeArchiveRequest{
+							Top:     filepath.Dir(payload),
+							Root:    sys.Name(),
+							X86:     filepath.Join(rosetta.Name(), "System/Library/dyld"),
+							Cryptex: map[string]string{"OS": osCryptex.Name(), "App": app.Name()},
+						},
+					})
+					if made, ok := res.Output.(producer.RuntimeArchiveResult); ok {
+						for _, line := range made.Log {
+							rep.Log(work.Info, line)
+						}
 					}
 					return err
 				})
@@ -403,7 +485,7 @@ func makeRuntime(ctx context.Context, rep *work.Report, dir, images, payload str
 }
 
 // userspace writes macOS 27's images to their place on the drive, where everything that reads them finds them.
-func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin apple27.Pin) error {
+func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin artifact.Pin) error {
 	tree, err := recipe.Open(j.Top)
 	if err != nil {
 		return failed(ctx, "the installer's parts could not be listed", err)
@@ -417,7 +499,10 @@ func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin a
 	if j.images, err = j.drive.Images(ctx, []byte(plan.Text()), userspace); err != nil {
 		return err
 	}
-	if err := j.apple.Userspace(ctx, rep, j.images.Dir, pin); err != nil {
+	if _, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+		Report:   rep,
+		Settings: j.appleReq("userspace", j.images.Dir, pin),
+	}); err != nil {
 		return err
 	}
 	if err := j.images.Flush(ctx); err != nil {
@@ -430,40 +515,85 @@ func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin a
 }
 
 func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
-	c := tahoe.Config{Top: j.Top, Tree: j.tree, Images: j.images.Dir, Work: j.dir, Commit: j.record.HaoCommit}
-	var err error
-	if c.Package, c.PackagePin, err = j.input("installer"); err != nil {
+	pkg, pkgPin, err := j.input("installer")
+	if err != nil {
 		return err
 	}
-	if c.KDK, _, err = j.input("kdk"); err != nil {
+	kdkPath, _, err := j.input("kdk")
+	if err != nil {
 		return err
 	}
-	if c.Tool, c.ToolPin, err = j.input("ipsw_tool"); err != nil {
+	tool, toolPin, err := j.input("ipsw_tool")
+	if err != nil {
 		return err
 	}
-	return tahoe.Make(ctx, rep, c)
+	_, err = producer.Default().Run(ctx, producer.OpDonorTahoe, producer.Request{
+		Report: rep,
+		Settings: producer.RowBuildRequest{
+			Top:       j.Top,
+			TreeAny:   j.tree,
+			ImagePath: j.images.Dir,
+			WorkDir:   j.dir,
+			Commit:    j.record.HaoCommit,
+			Extra: map[string]any{
+				"package":     pkg,
+				"package_pin": pkgPin,
+				"kdk":         kdkPath,
+				"tool":        tool,
+				"tool_pin":    toolPin,
+			},
+		},
+	})
+	return err
 }
 
 // kcbuilder comes after the Tahoe step, which makes the cache it reads.
 func (j *job) kcbuilder(ctx context.Context, rep *work.Report) error {
-	c := kcbuilder.Config{Top: j.Top, Tree: j.tree, Work: j.dir, Commit: j.record.HaoCommit}
-	var err error
-	if c.Cache, c.CachePin, err = j.input("tahoe_os_cache_x86_64h"); err != nil {
+	cache, cachePin, err := j.input("tahoe_os_cache_x86_64h")
+	if err != nil {
 		return err
 	}
-	return kcbuilder.Make(ctx, rep, c)
+	_, err = producer.Default().Run(ctx, producer.OpDonorKCBuilder, producer.Request{
+		Report: rep,
+		Settings: producer.RowBuildRequest{
+			Top:     j.Top,
+			TreeAny: j.tree,
+			WorkDir: j.dir,
+			Commit:  j.record.HaoCommit,
+			Extra: map[string]any{
+				"cache":     cache,
+				"cache_pin": cachePin,
+			},
+		},
+	})
+	return err
 }
 
 func (j *job) oclp(ctx context.Context, rep *work.Report) error {
-	c := oclp.Config{Top: j.Top, Tree: j.tree, Work: j.dir, Commit: j.record.HaoCommit}
-	var err error
-	if c.Image, c.ImagePin, err = j.input("psp_2.0.5"); err != nil {
+	image, imagePin, err := j.input("psp_2.0.5")
+	if err != nil {
 		return err
 	}
-	if c.Source, c.SourcePin, err = j.input("oclp_source"); err != nil {
+	source, sourcePin, err := j.input("oclp_source")
+	if err != nil {
 		return err
 	}
-	return oclp.Make(ctx, rep, c)
+	_, err = producer.Default().Run(ctx, producer.OpDonorOCLP, producer.Request{
+		Report: rep,
+		Settings: producer.RowBuildRequest{
+			Top:     j.Top,
+			TreeAny: j.tree,
+			WorkDir: j.dir,
+			Commit:  j.record.HaoCommit,
+			Extra: map[string]any{
+				"image":      image,
+				"image_pin":  imagePin,
+				"source":     source,
+				"source_pin": sourcePin,
+			},
+		},
+	})
+	return err
 }
 
 // makeOnMac makes ROWS with the Python that still does.
@@ -529,7 +659,10 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	out := filepath.Join(j.dir, "kdk")
-	if err := kdk.Expand(ctx, rep, kdk.Config{Image: image, Pin: pin, Work: j.dir, Out: out}); err != nil {
+	if _, err := producer.Default().Run(ctx, producer.OpDonorKDKExpand, producer.Request{
+		Report:   rep,
+		Settings: producer.KDKExpandRequest{Image: image, Pin: pin, Work: j.dir, Out: out},
+	}); err != nil {
 		return failed(ctx, "the Kernel Debug Kit could not be used", err)
 	}
 	j.kdk = out

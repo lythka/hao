@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
 	"github.com/lythka/hao/cryptex/rebuild/client"
@@ -335,8 +335,8 @@ func (s *Step) preflight(spec *Spec, osRoot string) error {
 	}
 	build := ""
 	if data, err := os.ReadFile(filepath.Join(s.System, versionPlist)); err == nil {
-		if root, _, err := patch.ReadPlist(data); err == nil {
-			if d, ok := root.(*patch.PlistDict); ok {
+		if root, _, err := plist.ReadPlist(data); err == nil {
+			if d, ok := root.(*plist.PlistDict); ok {
 				v, _ := d.Get("ProductBuildVersion")
 				build, _ = v.(string)
 			}

@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 )
 
 // SelectOptions controls patch status toggles and release-mode policy during planning.

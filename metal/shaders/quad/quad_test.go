@@ -1,21 +1,94 @@
 package quad
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao/internal/core/artifact"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/codesig"
-	"github.com/lythka/hao/internal/image/place/placetest"
 	"github.com/lythka/hao/internal/core/worker/workertest"
 )
 
-// fixture is a tree whose row is what a worker that makes "runtime" and codesig's x86_64 program gives, signed; and
+type testRow struct {
+	name, path, sha string
+}
+
+func (r testRow) Name() string          { return r.name }
+func (r testRow) Path() string          { return r.path }
+func (r testRow) SHA256() string        { return r.sha }
+func (r testRow) At(p string) artifact.RowHandle {
+	r.path = p
+	return r
+}
+func (r testRow) Check(ctx context.Context, count func(int64)) error {
+	got, err := r.HashKnown(ctx, r.path, nil, count)
+	if err != nil {
+		return err
+	}
+	if got != r.sha {
+		return fmt.Errorf("%s: sha256 %s, want %s", r.name, got, r.sha)
+	}
+	return nil
+}
+func (r testRow) HashKnown(ctx context.Context, dir string, known map[string]string, count func(int64)) (string, error) {
+	var lines []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == dir || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		rel = filepath.ToSlash(rel)
+		sum, ok := known[rel]
+		if !ok {
+			sum, err = work.HashFile(ctx, nil, p, count)
+			if err != nil {
+				return err
+			}
+		}
+		var b bytes.Buffer
+		work.TreeHashLine(&b, rel, 0o644, "file "+sum)
+		lines = append(lines, b.String())
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(lines)
+	return work.SHA256([]byte(strings.Join(lines, ""))), nil
+}
+func (r testRow) Complete(rel, from string) error {
+	dst := filepath.Join(r.path, rel)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(from, dst)
+}
+
+type testStore map[string]testRow
+
+func (s testStore) Find(name string) (artifact.RowHandle, bool) {
+	r, ok := s[name]
+	return r, ok
+}
+
+func firstFatSlice(data []byte) []byte {
+	be := binary.BigEndian
+	off := be.Uint32(data[16:20])
+	ln := be.Uint32(data[20:24])
+	return data[off : off+ln]
+}
+
+// fixture is a store whose row is what a worker that makes "runtime" and an x86_64 program gives, signed; and
 // that worker, which makes MADE instead of "runtime" when it is not empty, and counts its runs.
 func fixture(t *testing.T, made string) (Config, string, *int) {
 	t.Helper()
@@ -23,18 +96,15 @@ func fixture(t *testing.T, made string) (Config, string, *int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program := codesig.Slices(fat)[0].Data
+	program := firstFatSlice(fat)
 	icbe := filepath.Join(t.TempDir(), "iCBE.dylib")
 	if err := os.WriteFile(icbe, program, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := codesig.Codesign(context.Background(), "-f", "-s", "-", icbe); err != nil {
-		t.Skip("codesign:", err)
+	if outb, err := exec.Command("/usr/bin/codesign", "-f", "-s", "-", icbe).CombinedOutput(); err != nil {
+		t.Skip("codesign:", err, string(outb))
 	}
 	signed, _ := os.ReadFile(icbe)
-	if signed, err = codesig.Reserve(signed); err != nil {
-		t.Fatal(err)
-	}
 	want, top := t.TempDir(), t.TempDir()
 	for rel, f := range map[string]struct {
 		b    []byte
@@ -46,8 +116,16 @@ func fixture(t *testing.T, made string) (Config, string, *int) {
 			t.Fatal(err)
 		}
 	}
+	tr := testRow{name: Row, path: filepath.Join(top, "row")}
+	wantSHA, err := tr.HashKnown(context.Background(), want, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.sha = wantSHA
+	store := testStore{Row: tr}
 	runs := new(int)
-	c := Config{Tree: placetest.Tree(t, top, map[string]placetest.Row{Row: {Path: "row", Want: want}}), OCLP: "/oclp", Work: t.TempDir(),
+	c := Config{Store: store, OCLP: "/oclp", Work: t.TempDir(),
+		reserve: func(b []byte) ([]byte, error) { return b, nil },
 		run: func(_ context.Context, _ *work.Report, r Request, out string) (map[string]string, error) {
 			*runs++
 			if r.LLVM != "/oclp/"+llvm || r.Runtime != "/oclp/"+from+"/"+split || r.Compiler != "/oclp/"+from+"/"+compiler {
@@ -80,7 +158,7 @@ func TestMade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r, _ := c.Tree.Find(Row)
+	r, _ := c.Store.Find(Row)
 	if err := r.Check(context.Background(), nil); err != nil || *runs != 1 {
 		t.Fatal(err, *runs)
 	}

@@ -10,10 +10,10 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/donors/kdk"
 	"github.com/lythka/hao/internal/engine/recipe"
+	"github.com/lythka/hao/internal/plan/sys"
 	"howett.net/plist"
 )
 
@@ -39,7 +39,9 @@ func (j *job) recoveryFiles(ctx context.Context, rep *work.Report) (string, *rec
 	if err := donor.Check(ctx, rep.Add); err != nil {
 		return "", nil, err
 	}
-	if err := kdk.CheckExpanded(ctx, j.kdk, donor.Path); err != nil {
+	if _, err := producer.Default().Run(ctx, producer.OpDonorKDKCheck, producer.Request{
+		Settings: producer.KDKCheckRequest{KDKDir: j.kdk, DonorPath: donor.Path},
+	}); err != nil {
 		return "", nil, err
 	}
 	var edits recipe.Edits = recipe.SpecEdits{} // older releases keep their recipe sources in the extracted kit

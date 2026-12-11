@@ -9,13 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"github.com/lythka/hao/internal/core/artifact"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/donors/apple27"
-	"github.com/lythka/hao/internal/engine/codesig"
-	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/core/worker"
 )
 
@@ -54,11 +54,12 @@ var Stops = map[string]func(map[string]string) *work.Stop{
 
 // Config is what the row is made from.
 type Config struct {
-	Tree *place.Tree // the row, the worker's row, and what each must be
-	OCLP string      // the row oclp_hardware
-	Work string      // a folder of this user's on the row's volume
+	Store artifact.RowStore // the row, the worker's row, and what each must be
+	OCLP  string            // the row oclp_hardware
+	Work  string            // a folder of this user's on the row's volume
 
-	run func(ctx context.Context, rep *work.Report, r Request, out string) (map[string]string, error) // tests: the files' sha256
+	run     func(ctx context.Context, rep *work.Report, r Request, out string) (map[string]string, error) // tests: the files' sha256
+	reserve func(b []byte) ([]byte, error)
 }
 
 // Make makes the row, or keeps it when it is whole.
@@ -68,10 +69,10 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		if err != nil && ctx.Err() != nil {
 			err = context.Cause(ctx)
 		} else if err != nil && !errors.As(err, &s) {
-			err = apple27.Failed(what+" could not be made", err)
+			err = work.StopFailed(what+" could not be made", err)
 		}
 	}()
-	row, ok := c.Tree.Find(Row)
+	row, ok := c.Store.Find(Row)
 	if !ok {
 		return fmt.Errorf("hao's files have no row %s", Row)
 	}
@@ -80,12 +81,12 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		return nil
 	}
 	if c.run == nil {
-		w, ok := c.Tree.Find(WorkerRow)
-		if !ok || len(w.SHA256) != 64 {
+		w, ok := c.Store.Find(WorkerRow)
+		if !ok || len(w.SHA256()) != 64 {
 			return fmt.Errorf("hao's files have no checksum for %s", WorkerRow)
 		}
 		c.run = func(ctx context.Context, rep *work.Report, r Request, out string) (map[string]string, error) {
-			res, err := worker.Worker{Path: w.Path, SHA256: w.SHA256, Phases: Phases, Stops: Stops}.Run(ctx, rep, r, out)
+			res, err := worker.Worker{Path: w.Path(), SHA256: w.SHA256(), Phases: Phases, Stops: Stops}.Run(ctx, rep, r, out)
 			if err != nil {
 				return nil, err
 			}
@@ -111,12 +112,25 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	}
 	// the compiler is signed under its own name, as adhoc_sign.sign signs it; then the row as the producer leaves it
 	icbe := filepath.Join(out, filepath.Base(compiler))
-	if err := codesig.Codesign(ctx, "-f", "-s", "-", icbe); err != nil {
-		return err
+	if outb, err := exec.CommandContext(ctx, "/usr/bin/codesign", "-f", "-s", "-", icbe).CombinedOutput(); err != nil {
+		return fmt.Errorf("codesign: %w: %s", err, strings.TrimSpace(string(outb)))
 	}
 	b, err := os.ReadFile(icbe)
 	if err == nil {
-		b, err = codesig.Reserve(b)
+		if c.reserve != nil {
+			b, err = c.reserve(b)
+		} else {
+			res, rerr := producer.Default().Run(ctx, producer.OpCodesigReserve, producer.Request{
+				Settings: producer.CodesigReserveRequest{Bytes: b},
+			})
+			if rerr != nil {
+				err = rerr
+			} else if out, ok := res.Output.(producer.CodesigReserveResult); !ok {
+				err = fmt.Errorf("codesig reserve returned unexpected output %T", res.Output)
+			} else {
+				b = out.Bytes
+			}
+		}
 	}
 	if err == nil {
 		err = errors.Join(os.WriteFile(icbe, b, 0o755), os.Chmod(icbe, 0o755), os.Chmod(filepath.Join(out, filepath.Base(split)), 0o644))
@@ -124,7 +138,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if err != nil {
 		return err
 	}
-	staged := place.Row{Name: Row, Path: stage}
+	staged := row.At(stage)
 	sums := made[filepath.Base(split)] + "  " + split + "\n" + work.SHA256(b) + "  " + compiler + "\n"
 	for _, rel := range []string{split, compiler} {
 		if err := staged.Complete(rel, filepath.Join(out, filepath.Base(rel))); err != nil {
@@ -135,17 +149,15 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if err := errors.Join(os.WriteFile(file, []byte(sums), 0o644), os.Chmod(file, 0o644)); err != nil {
 		return err
 	}
-	staged = row
-	staged.Path = stage
 	if err := staged.Check(ctx, nil); err != nil {
 		return &work.Stop{What: what + " did not come out as this release expects", Why: "a checksum is different", Left: "nothing was put in place",
 			Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: err}
 	}
 	// what is at the row's place is not the row (it did not check): the producer's folder replaces it, as there
-	if err := errors.Join(os.RemoveAll(row.Path), os.MkdirAll(filepath.Dir(row.Path), 0o755)); err != nil {
+	if err := errors.Join(os.RemoveAll(row.Path()), os.MkdirAll(filepath.Dir(row.Path()), 0o755)); err != nil {
 		return err
 	}
-	if err := os.Rename(stage, row.Path); err != nil {
+	if err := os.Rename(stage, row.Path()); err != nil {
 		return err
 	}
 	rep.Note("assembled, repaired, signed and checked")

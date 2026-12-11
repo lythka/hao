@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/pyjson"
 )
 
@@ -132,7 +132,7 @@ func outerUUID(data []byte) ([]byte, error) {
 }
 
 // prelinkInfo reads the collection's prelink information: the one __info section of __PRELINK_INFO.
-func prelinkInfo(data []byte) (*patch.PlistDict, error) {
+func prelinkInfo(data []byte) (*plist.PlistDict, error) {
 	cmds, err := loadCommands(data, 0, false)
 	if err != nil {
 		return nil, err
@@ -166,11 +166,11 @@ func prelinkInfo(data []byte) (*patch.PlistDict, error) {
 	if !bytes.HasPrefix(blob, []byte("bplist")) { // kmutil writes XML and pads the section
 		blob = bytes.TrimRight(blob, "\x00")
 	}
-	root, _, err := patch.ReadPlist(blob)
+	root, _, err := plist.ReadPlist(blob)
 	if err != nil {
 		return nil, fmt.Errorf("Prelink info is no property list: %w", err)
 	}
-	info, ok := root.(*patch.PlistDict)
+	info, ok := root.(*plist.PlistDict)
 	if !ok {
 		return nil, errors.New("Prelink info is no dictionary")
 	}
@@ -180,7 +180,7 @@ func prelinkInfo(data []byte) (*patch.PlistDict, error) {
 // normalizedPrelink is the prelink information with what differs from link to link taken out: the collection's own
 // identity, and the build folder in front of each codeless bundle's path with the identifier that is its hash. EXPECTED,
 // when given, is the profile's list of those paths.
-func normalizedPrelink(data []byte, expected any) (*patch.PlistDict, error) {
+func normalizedPrelink(data []byte, expected any) (*plist.PlistDict, error) {
 	info, err := prelinkInfo(data)
 	if err != nil {
 		return nil, err
@@ -194,14 +194,14 @@ func normalizedPrelink(data []byte, expected any) (*patch.PlistDict, error) {
 	}
 	info.Set("_PrelinkKCID", make([]byte, 16))
 	list, _ := info.Get("_PrelinkInfoDictionary")
-	bundles, ok := list.(*patch.PlistArray)
+	bundles, ok := list.(*plist.PlistArray)
 	if !ok {
 		return nil, errors.New("Prelink info has no list of bundles")
 	}
 	paths := []any{}
 	const marker = "/System/Library/Extensions/"
 	for index, item := range bundles.Items {
-		entry, ok := item.(*patch.PlistDict)
+		entry, ok := item.(*plist.PlistDict)
 		if !ok {
 			return nil, errors.New("Prelink bundle entry is no dictionary")
 		}
@@ -245,19 +245,19 @@ func asBytes(v any) []byte {
 // sortedPlist is V with every dictionary's keys in order, as plistlib writes them.
 func sortedPlist(v any) any {
 	switch t := v.(type) {
-	case *patch.PlistDict:
+	case *plist.PlistDict:
 		order := make([]int, len(t.Keys))
 		for i := range order {
 			order[i] = i
 		}
 		slices.SortStableFunc(order, func(a, b int) int { return strings.Compare(t.Keys[a], t.Keys[b]) })
-		d := &patch.PlistDict{}
+		d := &plist.PlistDict{}
 		for _, i := range order {
 			d.Keys, d.Values = append(d.Keys, t.Keys[i]), append(d.Values, sortedPlist(t.Values[i]))
 		}
 		return d
-	case *patch.PlistArray:
-		a := &patch.PlistArray{Items: make([]any, len(t.Items))}
+	case *plist.PlistArray:
+		a := &plist.PlistArray{Items: make([]any, len(t.Items))}
 		for i, x := range t.Items {
 			a.Items[i] = sortedPlist(x)
 		}
@@ -268,7 +268,7 @@ func sortedPlist(v any) any {
 
 // binaryDigest is the sha256 of V as plistlib's binary form with sorted keys.
 func binaryDigest(v any) (string, error) {
-	b, err := patch.WritePlist(sortedPlist(v), true)
+	b, err := plist.WritePlist(sortedPlist(v), true)
 	if err != nil {
 		return "", err
 	}
@@ -276,8 +276,8 @@ func binaryDigest(v any) (string, error) {
 }
 
 // prelinkParts is the digest of the prelink information without its list of bundles, and each bundle's own digest.
-func prelinkParts(info *patch.PlistDict) (string, map[string]string, error) {
-	rest := &patch.PlistDict{}
+func prelinkParts(info *plist.PlistDict) (string, map[string]string, error) {
+	rest := &plist.PlistDict{}
 	for i, k := range info.Keys {
 		if k != "_PrelinkInfoDictionary" {
 			rest.Set(k, info.Values[i])
@@ -285,12 +285,12 @@ func prelinkParts(info *patch.PlistDict) (string, map[string]string, error) {
 	}
 	entries := map[string]string{}
 	list, _ := info.Get("_PrelinkInfoDictionary")
-	bundles, _ := list.(*patch.PlistArray)
+	bundles, _ := list.(*plist.PlistArray)
 	if bundles == nil {
 		return "", nil, errors.New("Prelink info has no list of bundles")
 	}
 	for _, item := range bundles.Items {
-		entry, _ := item.(*patch.PlistDict)
+		entry, _ := item.(*plist.PlistDict)
 		if entry == nil {
 			return "", nil, errors.New("Prelink bundle entry is no dictionary")
 		}
@@ -394,8 +394,8 @@ func (s patchSite) json() *pyjson.Object {
 }
 
 // recordedPatches picks the artifact's Kernel.Patch entries its record names: each exactly once, by comment and bytes.
-func recordedPatches(record *pyjson.Object, config []byte) ([]*patch.PlistDict, error) {
-	root, _, err := patch.ReadPlist(config)
+func recordedPatches(record *pyjson.Object, config []byte) ([]*plist.PlistDict, error) {
+	root, _, err := plist.ReadPlist(config)
 	if err != nil {
 		return nil, err
 	}
@@ -407,12 +407,12 @@ func recordedPatches(record *pyjson.Object, config []byte) ([]*patch.PlistDict, 
 	if repair == nil || repair.Get("replacements") == nil {
 		return nil, errors.New("Artifact record has no early_vm_repair replacements")
 	}
-	var out []*patch.PlistDict
+	var out []*plist.PlistDict
 	for _, item := range repair.List("replacements") {
 		replacement, _ := item.(*pyjson.Object)
-		var matches []*patch.PlistDict
+		var matches []*plist.PlistDict
 		for _, p := range all.Items {
-			entry, ok := p.(*patch.PlistDict)
+			entry, ok := p.(*plist.PlistDict)
 			if !ok {
 				return nil, errors.New("Artifact Kernel.Patch entry is no dictionary")
 			}
@@ -458,7 +458,7 @@ func patchSites(data []byte, record *pyjson.Object, config []byte) ([]patchSite,
 }
 
 func plistGet(v any, key string) any {
-	d, ok := v.(*patch.PlistDict)
+	d, ok := v.(*plist.PlistDict)
 	if !ok || d == nil {
 		return nil
 	}
@@ -466,8 +466,8 @@ func plistGet(v any, key string) any {
 	return x
 }
 
-func plistList(v any) *patch.PlistArray {
-	a, _ := v.(*patch.PlistArray)
+func plistList(v any) *plist.PlistArray {
+	a, _ := v.(*plist.PlistArray)
 	return a
 }
 

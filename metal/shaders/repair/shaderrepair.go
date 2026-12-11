@@ -6,8 +6,8 @@ package shaderrepair
 import (
 	"fmt"
 
+	"github.com/lythka/hao/internal/core/artifact"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/core/worker"
 )
 
@@ -47,11 +47,11 @@ var Stops = map[string]func(facts map[string]string) *work.Stop{
 	},
 }
 
-// New is the worker of TREE's row Row, with its words. A caller sets Want for what it must make.
-func New(tree *place.Tree) (worker.Worker, error) {
-	r, ok := tree.Find(Row)
-	if !ok || len(r.SHA256) != 64 {
+// New is the worker of STORE's row Row, with its words. A caller sets Want for what it must make.
+func New(store artifact.RowStore) (worker.Worker, error) {
+	r, ok := store.Find(Row)
+	if !ok || len(r.SHA256()) != 64 {
 		return worker.Worker{}, fmt.Errorf("hao's files have no checksum for %s", Row)
 	}
-	return worker.Worker{Path: r.Path, SHA256: r.SHA256, Phases: Phases, Stops: Stops}, nil
+	return worker.Worker{Path: r.Path(), SHA256: r.SHA256(), Phases: Phases, Stops: Stops}, nil
 }

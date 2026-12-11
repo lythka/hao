@@ -14,7 +14,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 )
 
 // VerifyProblem describes one file mismatch found by `hao verify`.

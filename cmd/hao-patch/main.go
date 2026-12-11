@@ -19,6 +19,7 @@ import (
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/patch"
 	mk "github.com/lythka/hao/internal/engine/make"
+	_ "github.com/lythka/hao/internal/producers/register"
 )
 
 // Exit codes, as hao documents them (docs/commands.md).

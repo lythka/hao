@@ -6,15 +6,25 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/image/donors/apple27"
 	"github.com/lythka/hao/internal/image/place"
 )
+
+func processGroupCmd(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	return cmd
+}
 
 // checkedRows are the rows as a build reads them: the first time a row is read it is copied into a private folder of this
 // run (clones) and checked as copied, and only that copy is read after. What is checked is what is used.
@@ -136,7 +146,7 @@ func (c *checkedRows) stageWithSums(r place.Row, dest string, collect bool) (map
 	if st.IsDir() {
 		flag = "-Rpc"
 	}
-	if out, err := apple27.Command(c.ctx, "/bin/cp", flag, r.Path, dest).CombinedOutput(); err != nil {
+	if out, err := processGroupCmd(c.ctx, "/bin/cp", flag, r.Path, dest).CombinedOutput(); err != nil {
 		if c.ctx.Err() != nil {
 			return nil, context.Cause(c.ctx)
 		}
@@ -207,9 +217,9 @@ func (c *checkedRows) own(path string, tree bool) error {
 		return err
 	}
 	// chmod -R -N follows a link, so every entry but the links is cleared; a link carries no data
-	cmd := apple27.Command(c.ctx, "/bin/chmod", "-h", "-N", path)
+	cmd := processGroupCmd(c.ctx, "/bin/chmod", "-h", "-N", path)
 	if tree {
-		cmd = apple27.Command(c.ctx, "/usr/bin/find", path, "!", "-type", "l", "-exec", "/bin/chmod", "-N", "{}", "+")
+		cmd = processGroupCmd(c.ctx, "/usr/bin/find", path, "!", "-type", "l", "-exec", "/bin/chmod", "-N", "{}", "+")
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s: its access control entries could not be removed: %s", path, strings.TrimSpace(string(out)))
@@ -223,7 +233,7 @@ func privateDir(ctx context.Context, parent string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if out, err := apple27.Command(ctx, "/bin/chmod", "-h", "-N", d).CombinedOutput(); err != nil {
+	if out, err := processGroupCmd(ctx, "/bin/chmod", "-h", "-N", d).CombinedOutput(); err != nil {
 		_ = os.RemoveAll(d)
 		return "", fmt.Errorf("%s: its access control entries could not be removed: %s", d, strings.TrimSpace(string(out)))
 	}

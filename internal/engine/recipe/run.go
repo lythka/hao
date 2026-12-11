@@ -10,9 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/donors/apple27"
 	"github.com/lythka/hao/internal/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
 )
 
 // Config is what the overlays of a set are made from.
@@ -138,7 +137,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (res *Result, err err
 		if err := os.MkdirAll(filepath.Dir(dest), 0o777); err != nil {
 			return "", err
 		}
-		if out, err := apple27.Command(ctx, "/bin/sh", script, dest).CombinedOutput(); err != nil {
+		if out, err := processGroupCmd(ctx, "/bin/sh", script, dest).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s: its make.sh failed: %w: %s", recipe, err, strings.TrimSpace(string(out)))
 		}
 		built[recipe] = dest

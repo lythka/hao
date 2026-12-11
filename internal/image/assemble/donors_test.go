@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/disk/vol"
 )
@@ -458,14 +459,19 @@ func TestRenderedKitInstallsCheckedCollections(t *testing.T) {
 	c.Hardware = nil
 	// a kit's userspace step is this program's too; here it only has to be reached, with its recipe's folder
 	var reached []string
-	step := nativeHooks["golden-gate-userspace"]
-	nativeHooks["golden-gate-userspace"] = func(_ *assembler, _ context.Context, _ *work.Report, it item) error {
-		reached = append(reached, filepath.Dir(it.script))
-		return nil
-	}
-	defer func() { nativeHooks["golden-gate-userspace"] = step }()
+	orig, hadOrig := producer.Default().Get(producer.OpCryptexSeal)
+	producer.Default().RegisterOrReplace(producer.NewFunc(orig.Spec(), func(_ context.Context, req producer.Request) (producer.Result, error) {
+		hc := req.Settings.(producer.HookContext)
+		reached = append(reached, hc.Folder)
+		return producer.Result{}, nil
+	}))
+	defer func() {
+		if hadOrig {
+			producer.Default().RegisterOrReplace(orig)
+		}
+	}()
 	must(t, began(t, b))
-	if step == nil || nativeHooks["golden-gate-shared-cache-install"] == nil || !slices.Equal(reached, []string{"/staged/userspace"}) {
+	if !hadOrig || !producer.Default().HasHook("golden-gate-shared-cache-install") || !slices.Equal(reached, []string{"/staged/userspace"}) {
 		t.Fatalf("the kit's userspace step was not this program's: %v", reached)
 	}
 	if read(t, c.Work, "kc/BootKernelExtensions.kc") != "checked boot" || read(t, c.Work, "mnt/preboot/DATA-UUID/boot/System/Library/KernelCollections/BootKernelExtensions.kc") != "checked boot" {

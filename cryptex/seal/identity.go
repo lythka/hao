@@ -8,9 +8,85 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/lythka/hao/internal/engine/codesig"
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 )
+
+const (
+	machoMagic64         = 0xFEEDFACF
+	machoLCSegment64     = 0x19
+	machoLCCodeSignature = 0x1D
+)
+
+type machoSlice struct {
+	CPU, Sub uint32
+	Data     []byte
+}
+
+type machoCmd struct {
+	Cmd  uint32
+	Off  int
+	Size int
+}
+
+func machoSlices(data []byte) []machoSlice {
+	if len(data) < 32 {
+		return nil
+	}
+	magic := littleEndian.Uint32(data)
+	if magic == machoMagic64 {
+		return []machoSlice{{littleEndian.Uint32(data[4:]), littleEndian.Uint32(data[8:]), data}}
+	}
+	if magic != 0xBEBAFECA && magic != 0xBFBAFECA {
+		return nil
+	}
+	wide := magic == 0xBFBAFECA
+	n, size := uint64(bigEndian.Uint32(data[4:])), uint64(20)
+	if wide {
+		size = 32
+	}
+	if 8+n*size > uint64(len(data)) {
+		return nil
+	}
+	out := make([]machoSlice, 0, n)
+	for k := range n {
+		e := data[8+k*size:]
+		var off, ln uint64
+		if wide {
+			off, ln = bigEndian.Uint64(e[8:]), bigEndian.Uint64(e[16:])
+		} else {
+			off, ln = uint64(bigEndian.Uint32(e[8:])), uint64(bigEndian.Uint32(e[12:]))
+		}
+		if off+ln < off || off+ln > uint64(len(data)) {
+			return nil
+		}
+		out = append(out, machoSlice{bigEndian.Uint32(e), bigEndian.Uint32(e[4:]), data[off : off+ln]})
+	}
+	return out
+}
+
+func machoCommands(mo []byte, what string) ([]machoCmd, error) {
+	if len(mo) < 32 {
+		return nil, fmt.Errorf("%s: truncated header", what)
+	}
+	ncmds, sizeofcmds := int(littleEndian.Uint32(mo[16:])), int(littleEndian.Uint32(mo[20:]))
+	off, end := 32, 32+sizeofcmds
+	if end > len(mo) || ncmds > sizeofcmds/8 {
+		return nil, fmt.Errorf("%s: load commands overrun the file", what)
+	}
+	out := make([]machoCmd, 0, ncmds)
+	for range ncmds {
+		if off+8 > end {
+			return nil, fmt.Errorf("%s: load command past sizeofcmds", what)
+		}
+		cmd, size := littleEndian.Uint32(mo[off:]), int(littleEndian.Uint32(mo[off+4:]))
+		if size < 8 || off+size > end {
+			return nil, fmt.Errorf("%s: bad cmdsize %d", what, size)
+		}
+		out = append(out, machoCmd{cmd, off, size})
+		off += size
+	}
+	return out, nil
+}
 
 // A signed Mach-O's identity without the layout of its signature (the edit engine's signing.py code_identity): the
 // sha256 over each slice's code outside the signature and, for a signed slice, the signature's identifier, flags, hash
@@ -40,7 +116,7 @@ func sliceName(cpu, subtype uint32) string {
 
 // CodeIdentity is the identity of the signed Mach-O DATA.
 func CodeIdentity(data []byte) (string, error) {
-	slices := codesig.Slices(data)
+	slices := machoSlices(data)
 	if len(slices) == 0 {
 		return "", errors.New("not a 64-bit Mach-O or universal file")
 	}
@@ -53,7 +129,7 @@ func CodeIdentity(data []byte) (string, error) {
 	for _, s := range slices {
 		name := sliceName(s.CPU, s.Sub)
 		image := bytes.Clone(s.Data)
-		commands, err := codesig.Commands(image, name, 0)
+		commands, err := machoCommands(image, name)
 		if err != nil {
 			return "", err
 		}
@@ -61,7 +137,7 @@ func CodeIdentity(data []byte) (string, error) {
 		length := uint64(len(image))
 		cut := length
 		for _, c := range commands {
-			if c.Cmd != codesig.LCCodeSignature || c.Size < 16 {
+			if c.Cmd != machoLCCodeSignature || c.Size < 16 {
 				continue
 			}
 			offset, size := uint64(littleEndian.Uint32(image[c.Off+8:])), uint64(littleEndian.Uint32(image[c.Off+12:]))
@@ -75,7 +151,7 @@ func CodeIdentity(data []byte) (string, error) {
 			littleEndian.PutUint32(image[c.Off+12:], 0)
 			cut = offset
 			for _, seg := range commands {
-				if seg.Cmd == codesig.LCSegment64 && seg.Size >= 56 && string(bytes.TrimRight(image[seg.Off+8:seg.Off+24], "\x00")) == "__LINKEDIT" {
+				if seg.Cmd == machoLCSegment64 && seg.Size >= 56 && string(bytes.TrimRight(image[seg.Off+8:seg.Off+24], "\x00")) == "__LINKEDIT" {
 					littleEndian.PutUint64(image[seg.Off+32:], 0) // vmsize
 					littleEndian.PutUint64(image[seg.Off+48:], 0) // filesize
 				}
@@ -150,11 +226,11 @@ func signatureFields(name string, sig []byte) ([][]byte, error) {
 	if blob, ok := blobs[5]; ok {
 		if len(blob) < 8 {
 			entitlements = nil
-		} else if root, _, err := patch.ReadPlist(blob[8:]); err != nil {
+		} else if root, _, err := plist.ReadPlist(blob[8:]); err != nil {
 			entitlements = blob[8:] // a malformed list compares by its bytes
 		} else {
 			sortPlist(root)
-			if entitlements, err = patch.WritePlist(root, false); err != nil {
+			if entitlements, err = plist.WritePlist(root, false); err != nil {
 				return nil, err
 			}
 		}
@@ -172,7 +248,7 @@ func signatureFields(name string, sig []byte) ([][]byte, error) {
 // sortPlist puts every dictionary's keys in order, as plistlib writes them with sort_keys.
 func sortPlist(v any) {
 	switch t := v.(type) {
-	case *patch.PlistDict:
+	case *plist.PlistDict:
 		order := make([]int, len(t.Keys))
 		for i := range order {
 			order[i] = i
@@ -184,7 +260,7 @@ func sortPlist(v any) {
 			sortPlist(values[i])
 		}
 		t.Keys, t.Values = keys, values
-	case *patch.PlistArray:
+	case *plist.PlistArray:
 		for _, x := range t.Items {
 			sortPlist(x)
 		}

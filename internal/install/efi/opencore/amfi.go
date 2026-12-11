@@ -13,7 +13,7 @@ import (
 	"unicode"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"howett.net/plist"
 )
@@ -196,7 +196,7 @@ func amfiDyldSum(kc []byte, sum string, config []byte) ([]byte, *AMFIPolicy, err
 	if err = amfiInstall(parsed, amfiPatch(site.find, site.replace, darwin)); err != nil {
 		return nil, nil, err
 	}
-	written, err := patch.WritePlist(parsed, false)
+	written, err := coreplist.WritePlist(parsed, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -294,5 +294,5 @@ func BootSettings(old []byte) ([]byte, error) {
 	}
 	debug["Target"] = uint64(0) // no OpenCore log in an end-user image
 	debug["AppleDebug"] = false // a normal boot shows nothing but the Apple logo
-	return patch.WritePlist(config, false)
+	return coreplist.WritePlist(config, false)
 }

@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/donors/apple27"
 )
 
 const repository = "../../.."
@@ -118,7 +117,7 @@ func newFixture(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 		archives[name] = map[string]any{"sha256": work.SHA256(f.files[name]), "size": len(f.files[name]), "kind": kind}
-		f.Archives[name] = Archive{Path: p, Pin: apple27.Pin{SHA256: work.SHA256(f.files[name])}}
+		f.Archives[name] = Archive{Path: p, Pin: Pin{SHA256: work.SHA256(f.files[name])}}
 	}
 	from := func(content string, where ...string) string {
 		f.blobs[work.SHA256([]byte(content))] = map[string]any{"size": len(content), "from": where}
@@ -169,7 +168,7 @@ func (f *fixture) save(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.RecordPin = apple27.Pin{SHA256: work.SHA256(b)}
+	f.RecordPin = Pin{SHA256: work.SHA256(b)}
 }
 
 func (f *fixture) part(name string) []row { return f.record["parts"].(map[string]any)[name].([]row) }

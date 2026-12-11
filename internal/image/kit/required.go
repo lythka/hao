@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/engine/recipe"
-	"github.com/lythka/hao/internal/install/efi"
 )
 
 // RequiredRows returns the sorted, deduplicated list of input rows that kit.Make and
@@ -65,7 +65,7 @@ func RequiredRows(ctx context.Context, top, assemblyPath string) ([]string, erro
 		"volgroup",
 		"kdk",
 		"oclp_source",
-		efi.Row,
+		producer.EFIRowName,
 		"opencore_" + oc,
 		"virtualsmc_release",
 		"ocbinarydata_hfsplus",

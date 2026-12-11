@@ -18,10 +18,9 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/core/worker"
 	"github.com/lythka/hao/internal/image/donors/apple27"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/core/worker"
-	"github.com/lythka/hao/metal/shaders/repair"
 )
 
 // Row is the row the step completes.
@@ -149,10 +148,18 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 
 // run has the shader-repair worker repair SOURCE's legacy synchronization into OUT/MPSNDArray.metallib, which must be WANT.
 func (c Config) run(ctx context.Context, rep *work.Report, source, out, want string) error {
+	type repairLibrary struct {
+		Source  string `json:"source"`
+		Path    string `json:"path"`
+		Profile string `json:"profile"`
+	}
+	type repairRequest struct {
+		Libraries []repairLibrary `json:"libraries"`
+	}
 	w := c.Repair
 	w.Want = map[string]string{"MPSNDArray.metallib": want}
-	lib := shaderrepair.Library{Source: source, Path: "MPSNDArray.metallib", Profile: "legacy-sync"}
-	_, err := w.Run(ctx, rep, shaderrepair.Request{Libraries: []shaderrepair.Library{lib}}, out)
+	lib := repairLibrary{Source: source, Path: "MPSNDArray.metallib", Profile: "legacy-sync"}
+	_, err := w.Run(ctx, rep, repairRequest{Libraries: []repairLibrary{lib}}, out)
 	return err
 }
 

@@ -14,7 +14,7 @@ import (
 
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 	"github.com/lythka/hao/internal/plan/jobs"
 )
 
@@ -106,8 +106,8 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 			fn = func(ctx context.Context, rep *work.Report) error {
 				// A kit's recipes are the ones this program knows. A configuration that was written by hand may name a
 				// script of its own under a recipe's name: it is started as it is, here and for the posts below.
-				if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
-					return native(a, ctx, rep, it)
+				if a.hasNativeHook(it.recipe) && a.config.kitDir != "" {
+					return a.runNativeHook(ctx, rep, it)
 				}
 				return a.hookScript(ctx, it)
 			}
@@ -121,8 +121,8 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 			env := maps.Clone(post)
 			env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
 			fn = func(ctx context.Context, rep *work.Report) error {
-				if native := nativePosts[it.recipe]; native != nil && a.config.kitDir != "" {
-					return native(a, ctx, rep, it, env)
+				if a.hasNativePost(it.recipe) && a.config.kitDir != "" {
+					return a.runNativePost(ctx, rep, it, env)
 				}
 				return a.kit(ctx, env, "sh", "-eu", it.script)
 			}
@@ -559,8 +559,8 @@ func (a *assembler) runOneItem(ctx context.Context, it item, post map[string]str
 			a.cachePhase = it.phase
 		}
 		fn = func(ctx context.Context, rep *work.Report) error {
-			if native := nativeHooks[it.recipe]; native != nil && a.config.kitDir != "" {
-				return native(a, ctx, rep, it)
+			if a.hasNativeHook(it.recipe) && a.config.kitDir != "" {
+				return a.runNativeHook(ctx, rep, it)
 			}
 			return a.hookScript(ctx, it)
 		}
@@ -574,8 +574,8 @@ func (a *assembler) runOneItem(ctx context.Context, it item, post map[string]str
 		env := maps.Clone(post)
 		env["P"], env["PATCH_OUTPUT_DIR"] = it.folder, output
 		fn = func(ctx context.Context, rep *work.Report) error {
-			if native := nativePosts[it.recipe]; native != nil && a.config.kitDir != "" {
-				return native(a, ctx, rep, it, env)
+			if a.hasNativePost(it.recipe) && a.config.kitDir != "" {
+				return a.runNativePost(ctx, rep, it, env)
 			}
 			return a.kit(ctx, env, "sh", "-eu", it.script)
 		}

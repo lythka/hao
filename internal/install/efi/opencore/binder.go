@@ -11,7 +11,7 @@ import (
 	"slices"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/pyjson"
 )
 
@@ -446,8 +446,8 @@ type kernelPatch struct {
 }
 
 // plist is the entry with its keys in order, as plistlib writes them.
-func (p kernelPatch) plist() *patch.PlistDict {
-	d := &patch.PlistDict{}
+func (p kernelPatch) plist() *plist.PlistDict {
+	d := &plist.PlistDict{}
 	for _, kv := range []struct {
 		k string
 		v any
@@ -459,8 +459,8 @@ func (p kernelPatch) plist() *patch.PlistDict {
 	return d
 }
 
-func commpageAdd() *patch.PlistDict {
-	d := &patch.PlistDict{}
+func commpageAdd() *plist.PlistDict {
+	d := &plist.PlistDict{}
 	for _, kv := range [][2]string{{"Arch", "x86_64"}, {"BundlePath", "IntelCommpage.kext"}, {"Comment", "Darwin 27 Intel compatibility"}} {
 		d.Set(kv[0], kv[1])
 	}
@@ -474,16 +474,16 @@ func commpageAdd() *patch.PlistDict {
 
 // repairConfig is the repair artifact's EFI/OC/config.plist: the patches and IntelCommpage's Kernel.Add entry.
 func repairConfig(patches []kernelPatch) ([]byte, error) {
-	list := &patch.PlistArray{}
+	list := &plist.PlistArray{}
 	for _, p := range patches {
 		list.Items = append(list.Items, p.plist())
 	}
-	kernel := &patch.PlistDict{}
-	kernel.Set("Add", &patch.PlistArray{Items: []any{commpageAdd()}})
+	kernel := &plist.PlistDict{}
+	kernel.Set("Add", &plist.PlistArray{Items: []any{commpageAdd()}})
 	kernel.Set("Patch", list)
-	root := &patch.PlistDict{}
+	root := &plist.PlistDict{}
 	root.Set("Kernel", kernel)
-	return patch.WritePlist(root, false)
+	return plist.WritePlist(root, false)
 }
 
 func hexLength(o *pyjson.Object, key string) int64 { return int64(len(o.Str(key)) / 2) }

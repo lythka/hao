@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"howett.net/plist"
 )
@@ -137,7 +137,7 @@ func newTree(t *testing.T) *tree {
 		if err := amfiInstall(parsed, amfiPatch([]byte{1}, []byte{2}, "27.2.0")); err != nil {
 			return nil, nil, err
 		}
-		written, err := patch.WritePlist(parsed, false)
+		written, err := coreplist.WritePlist(parsed, false)
 		return written, &AMFIPolicy{Record: []byte("{}"), Line: "amfi"}, err
 	}
 	source := binderCase(t)

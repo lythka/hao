@@ -19,8 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/lythka/hao/internal/engine/patch"
+	"unicode/utf8"
 )
 
 // SchemaVersion is the current on-disk schema version for delta.json and stock.json.
@@ -201,6 +200,27 @@ func (d *Delta) computeDigest() string {
 	return hex.EncodeToString(sum[:])
 }
 
+const maxPathLen = 1024
+
+// PlainPath reports whether name is a relative slash-separated path with no empty, ".", or ".."
+// segment, no backslash, and no control character.
+func PlainPath(name string) bool {
+	if name == "" || len(name) > maxPathLen || !utf8.ValidString(name) || strings.ContainsRune(name, '\\') {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
 // Validate checks every structural and semantic invariant on d.
 func (d *Delta) Validate() error {
 	if d == nil {
@@ -216,7 +236,7 @@ func (d *Delta) Validate() error {
 	}
 	seen := make(map[string]bool, len(d.Entries))
 	for i, e := range d.Entries {
-		if !patch.PlainPath(e.Path) {
+		if !PlainPath(e.Path) {
 			add("entry[%d]: invalid relative path %q", i, e.Path)
 			continue
 		}

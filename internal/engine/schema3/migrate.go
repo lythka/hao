@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 	mk "github.com/lythka/hao/internal/engine/make"
 	"github.com/lythka/hao/internal/engine/patch"
 )

@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/disk/bundle"
 	"github.com/lythka/hao/internal/disk/priv"
@@ -437,7 +438,10 @@ func (ij *imageJob) imagePart(rows []string) func(context.Context, *work.Report)
 			if err != nil {
 				return err
 			}
-			if err := ij.apple.Userspace(ctx, rep, out, pin); err != nil {
+			if _, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+				Report:   rep,
+				Settings: ij.appleReq("userspace", out, pin),
+			}); err != nil {
 				return err
 			}
 			ij.images = &write.Images{Dir: out}

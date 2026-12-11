@@ -1,6 +1,8 @@
 package opencore
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -10,9 +12,9 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/lythka/hao/internal/engine/patch"
-	"github.com/lythka/hao/internal/image/step/kernel"
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"howett.net/plist"
 )
 
@@ -116,7 +118,7 @@ func EarlyKexts(sys, esp *os.Root, roots []byte) error {
 		if err != nil {
 			return err
 		}
-		ids, err := kernel.Members(f)
+		ids, err := kcMembers(f)
 		f.Close()
 		if err != nil {
 			return err
@@ -224,9 +226,57 @@ func EarlyKexts(sys, esp *os.Root, roots []byte) error {
 		}
 	}
 	k["Add"] = add
-	b, err = patch.WritePlist(cfg, false)
+	b, err = coreplist.WritePlist(cfg, false)
 	if err != nil {
 		return err
 	}
 	return esp.WriteFile(Config, b, 0644)
+}
+
+// kcMembers lists sorted bundle identifiers in an x86_64 MH_FILESET kernel collection.
+func kcMembers(f io.ReaderAt) ([]string, error) {
+	var h [32]byte
+	if _, err := f.ReadAt(h[:], 0); err != nil {
+		return nil, err
+	}
+	u := binary.LittleEndian.Uint32
+	if u(h[:]) != 0xfeedfacf || u(h[4:]) != 0x01000007 || u(h[12:]) != 12 {
+		return nil, errors.New("expected x86_64 MH_FILESET")
+	}
+	end := int64(32) + int64(u(h[20:]))
+	pos := int64(32)
+	var ids []string
+	for range u(h[16:]) {
+		if _, err := f.ReadAt(h[:8], pos); err != nil {
+			return nil, err
+		}
+		cmd, size := u(h[:]), int64(u(h[4:]))
+		if size < 8 || pos+size > end {
+			return nil, errors.New("invalid collection load command")
+		}
+		if cmd == 0x80000035 {
+			if size < 32 {
+				return nil, errors.New("short fileset entry")
+			}
+			if _, err := f.ReadAt(h[:4], pos+24); err != nil {
+				return nil, err
+			}
+			name := int64(u(h[:]))
+			if name < 32 || name >= size || size-name > 65536 {
+				return nil, errors.New("invalid fileset name")
+			}
+			b := make([]byte, size-name)
+			if _, err := f.ReadAt(b, pos+name); err != nil {
+				return nil, err
+			}
+			i := bytes.IndexByte(b, 0)
+			if i <= 0 || !utf8.Valid(b[:i]) {
+				return nil, errors.New("invalid fileset identifier")
+			}
+			ids = append(ids, string(b[:i]))
+		}
+		pos += size
+	}
+	slices.Sort(ids)
+	return ids, nil
 }

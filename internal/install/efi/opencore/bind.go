@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/pyjson"
 )
 
@@ -110,7 +110,7 @@ func repairDifferences(patches []kernelPatch, config []byte, capture *pyjson.Obj
 	if err != nil {
 		return nil, err
 	}
-	root, _, err := patch.ReadPlist(recordedBytes)
+	root, _, err := plist.ReadPlist(recordedBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func repairDifferences(patches []kernelPatch, config []byte, capture *pyjson.Obj
 		bad = append(bad, fmt.Sprintf("Kernel.Patch count: %d computed, %d recorded", len(patches), len(recorded.Items)))
 	}
 	for i := 0; i < len(patches) && i < len(recorded.Items); i++ {
-		entry, ok := recorded.Items[i].(*patch.PlistDict)
+		entry, ok := recorded.Items[i].(*plist.PlistDict)
 		if !ok {
 			return nil, errors.New("a recorded Kernel.Patch entry is no dictionary")
 		}
@@ -370,7 +370,7 @@ func (b Binding) Bind() (record []byte, mode string, err error) {
 	if err != nil {
 		return nil, "", err
 	}
-	root, _, err := patch.ReadPlist(referenceBytes)
+	root, _, err := plist.ReadPlist(referenceBytes)
 	if err != nil {
 		return nil, "", err
 	}
@@ -382,11 +382,11 @@ func (b Binding) Bind() (record []byte, mode string, err error) {
 	if !sameRepairs {
 		return nil, "", errors.New("kc-binder computed other repairs than the row holds")
 	}
-	wantAdd, err := patch.WritePlist(&patch.PlistArray{Items: []any{commpageAdd()}}, false)
+	wantAdd, err := plist.WritePlist(&plist.PlistArray{Items: []any{commpageAdd()}}, false)
 	if err != nil {
 		return nil, "", err
 	}
-	haveAdd, err := patch.WritePlist(sortedPlist(plistGet(plistGet(root, "Kernel"), "Add")), false)
+	haveAdd, err := plist.WritePlist(sortedPlist(plistGet(plistGet(root, "Kernel"), "Add")), false)
 	if err != nil || !bytes.Equal(wantAdd, haveAdd) {
 		return nil, "", errors.New("kc-binder writes another IntelCommpage Kernel.Add entry than the row")
 	}

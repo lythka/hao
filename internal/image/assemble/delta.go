@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 )
 
 // PartForVolumePath maps an assembler volume key + relative path onto one of the 7 independent parts

@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 )
 
 const (
@@ -34,11 +34,11 @@ func Generic(esp, refRoot *os.Root, oclpTar string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	v, _, err := patch.ReadPlist(cfgBytes)
+	v, _, err := plist.ReadPlist(cfgBytes)
 	if err != nil {
 		return "", err
 	}
-	cfg, ok := v.(*patch.PlistDict)
+	cfg, ok := v.(*plist.PlistDict)
 	if !ok {
 		return "", errors.New("opencore-generic: config is not a dictionary")
 	}
@@ -46,11 +46,11 @@ func Generic(esp, refRoot *os.Root, oclpTar string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rv, _, err := patch.ReadPlist(refBytes)
+	rv, _, err := plist.ReadPlist(refBytes)
 	if err != nil {
 		return "", err
 	}
-	ref, ok := rv.(*patch.PlistDict)
+	ref, ok := rv.(*plist.PlistDict)
 	if !ok {
 		return "", errors.New("opencore-generic: reference config is not a dictionary")
 	}
@@ -69,12 +69,12 @@ func Generic(esp, refRoot *os.Root, oclpTar string) (string, error) {
 		if !ok {
 			continue
 		}
-		refDict, _ := refSec.(*patch.PlistDict)
+		refDict, _ := refSec.(*plist.PlistDict)
 		if refDict == nil {
 			continue
 		}
 		refQVal, _ := refDict.Get("Quirks")
-		refQ, _ := refQVal.(*patch.PlistDict)
+		refQ, _ := refQVal.(*plist.PlistDict)
 		if refQ == nil {
 			continue
 		}
@@ -112,7 +112,7 @@ func Generic(esp, refRoot *os.Root, oclpTar string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, err := patch.WritePlist(cfg, false)
+	out, err := plist.WritePlist(cfg, false)
 	if err != nil {
 		return "", err
 	}
@@ -144,12 +144,12 @@ func quirkOn(v any) bool {
 }
 
 func plistEqual(a, b any) bool {
-	ba, ea := patch.WritePlist(a, false)
-	bb, eb := patch.WritePlist(b, false)
+	ba, ea := plist.WritePlist(a, false)
+	bb, eb := plist.WritePlist(b, false)
 	return ea == nil && eb == nil && bytes.Equal(ba, bb)
 }
 
-func kernelAdd(cfg *patch.PlistDict) (*patch.PlistArray, error) {
+func kernelAdd(cfg *plist.PlistDict) (*plist.PlistArray, error) {
 	k, err := child(cfg, "Kernel")
 	if err != nil {
 		return nil, err
@@ -158,16 +158,16 @@ func kernelAdd(cfg *patch.PlistDict) (*patch.PlistArray, error) {
 	if !ok {
 		return nil, errors.New("opencore-generic: config lacks Kernel.Add")
 	}
-	arr, ok := v.(*patch.PlistArray)
+	arr, ok := v.(*plist.PlistArray)
 	if !ok {
 		return nil, errors.New("opencore-generic: Kernel.Add is not an array")
 	}
 	return arr, nil
 }
 
-func kextIndex(arr *patch.PlistArray, bundle string) int {
+func kextIndex(arr *plist.PlistArray, bundle string) int {
 	for i, item := range arr.Items {
-		if d, ok := item.(*patch.PlistDict); ok {
+		if d, ok := item.(*plist.PlistDict); ok {
 			if bp, _ := d.Get("BundlePath"); bp == bundle {
 				return i
 			}
@@ -176,7 +176,7 @@ func kextIndex(arr *patch.PlistArray, bundle string) int {
 	return -1
 }
 
-func addVirtualSMC(cfg *patch.PlistDict, esp *os.Root, ref *patch.PlistDict, refRoot *os.Root) error {
+func addVirtualSMC(cfg *plist.PlistDict, esp *os.Root, ref *plist.PlistDict, refRoot *os.Root) error {
 	add, err := kernelAdd(cfg)
 	if err != nil {
 		return err
@@ -188,9 +188,9 @@ func addVirtualSMC(cfg *patch.PlistDict, esp *os.Root, ref *patch.PlistDict, ref
 	if err != nil {
 		return err
 	}
-	var entry *patch.PlistDict
+	var entry *plist.PlistDict
 	for _, item := range refAdd.Items {
-		if d, ok := item.(*patch.PlistDict); ok {
+		if d, ok := item.(*plist.PlistDict); ok {
 			if bp, _ := d.Get("BundlePath"); bp == smcKext {
 				if entry != nil {
 					return errors.New("opencore-generic: multiple VirtualSMC entries in reference config")
@@ -212,7 +212,7 @@ func addVirtualSMC(cfg *patch.PlistDict, esp *os.Root, ref *patch.PlistDict, ref
 	return nil
 }
 
-func addCryptexFixup(cfg *patch.PlistDict, esp *os.Root, oclpTar string) error {
+func addCryptexFixup(cfg *plist.PlistDict, esp *os.Root, oclpTar string) error {
 	if err := extractOCLPKext(esp, oclpTar, cryptexFixup, "CryptexFixup.kext"); err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func addCryptexFixup(cfg *patch.PlistDict, esp *os.Root, oclpTar string) error {
 	if err != nil {
 		return err
 	}
-	entry := new(patch.PlistDict)
+	entry := new(plist.PlistDict)
 	entry.Set("Arch", "x86_64")
 	entry.Set("BundlePath", "CryptexFixup.kext")
 	entry.Set("Comment", "CryptexFixup")
@@ -233,10 +233,10 @@ func addCryptexFixup(cfg *patch.PlistDict, esp *os.Root, oclpTar string) error {
 	return nil
 }
 
-func insertAfterLilu(add *patch.PlistArray, bundle string, entry *patch.PlistDict) {
+func insertAfterLilu(add *plist.PlistArray, bundle string, entry *plist.PlistDict) {
 	kept := make([]any, 0, len(add.Items)+1)
 	for _, item := range add.Items {
-		if d, ok := item.(*patch.PlistDict); ok {
+		if d, ok := item.(*plist.PlistDict); ok {
 			if bp, _ := d.Get("BundlePath"); bp == bundle {
 				continue
 			}
@@ -345,7 +345,7 @@ func extractOCLPKext(esp *os.Root, oclpTar, zipPath, bundle string) error {
 	return nil
 }
 
-func appendForceAVX(cfg *patch.PlistDict) error {
+func appendForceAVX(cfg *plist.PlistDict) error {
 	nv, err := child(cfg, "NVRAM")
 	if err != nil {
 		return err
@@ -372,7 +372,7 @@ func appendForceAVX(cfg *patch.PlistDict) error {
 	return nil
 }
 
-func applyGenericPlatform(cfg *patch.PlistDict) (bool, error) {
+func applyGenericPlatform(cfg *plist.PlistDict) (bool, error) {
 	info, err := child(cfg, "PlatformInfo")
 	if err != nil {
 		return false, err
@@ -420,16 +420,16 @@ func randUUID() string {
 	return fmt.Sprintf("%08X-%04X-%04X-%04X-%012X", u[0:4], u[4:6], u[6:8], u[8:10], u[10:16])
 }
 
-func cloneDict(d *patch.PlistDict) *patch.PlistDict {
-	b, err := patch.WritePlist(d, false)
+func cloneDict(d *plist.PlistDict) *plist.PlistDict {
+	b, err := plist.WritePlist(d, false)
 	if err != nil {
 		return d
 	}
-	v, _, err := patch.ReadPlist(b)
+	v, _, err := plist.ReadPlist(b)
 	if err != nil {
 		return d
 	}
-	if out, ok := v.(*patch.PlistDict); ok {
+	if out, ok := v.(*plist.PlistDict); ok {
 		return out
 	}
 	return d

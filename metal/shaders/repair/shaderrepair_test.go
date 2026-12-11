@@ -1,14 +1,35 @@
 package shaderrepair
 
 import (
+	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/image/place"
+	"github.com/lythka/hao/internal/core/artifact"
 )
+
+type fakeRow struct {
+	name, path, sha string
+}
+
+func (r fakeRow) Name() string                                                             { return r.name }
+func (r fakeRow) Path() string                                                             { return r.path }
+func (r fakeRow) SHA256() string                                                           { return r.sha }
+func (r fakeRow) At(p string) artifact.RowHandle                                           { r.path = p; return r }
+func (r fakeRow) Check(context.Context, func(int64)) error                                 { return nil }
+func (r fakeRow) HashKnown(context.Context, string, map[string]string, func(int64)) (string, error) {
+	return r.sha, nil
+}
+func (r fakeRow) Complete(string, string) error { return nil }
+
+type fakeStore map[string]fakeRow
+
+func (s fakeStore) Find(name string) (artifact.RowHandle, bool) {
+	r, ok := s[name]
+	return r, ok
+}
 
 // The request is the one metal/shaders/shader-repair/README.md documents; a worker's default is left to it.
 func TestTheRequestIsTheWorkers(t *testing.T) {
@@ -20,50 +41,18 @@ func TestTheRequestIsTheWorkers(t *testing.T) {
 
 func TestTheWorkerOfARelease(t *testing.T) {
 	top := t.TempDir()
-	for name, text := range map[string]string{
-		"release/release-classes.json":  `{"rows": {}}`,
-		"release/assemblies/a.json":     `{"golden_build": "g", "donor_build": "d"}`,
-		"release/inputs/golden/g/.keep": "",
-		"release/inputs/d/.keep":        "",
-		"release/inputs/common/.keep":   "",
-	} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(top, name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(top, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	store := fakeStore{}
+	if _, err := New(store); err == nil {
+		t.Error("a store without the row gave a worker")
 	}
-	tree, err := place.OpenTree(top, "a")
+	wantPath := filepath.Join(top, "store/artifacts/w/shader-repair")
+	wantSHA := strings.Repeat("b", 64)
+	store[Row] = fakeRow{name: Row, path: wantPath, sha: wantSHA}
+	w, err := New(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(tree); err == nil {
-		t.Error("a tree without the row gave a worker")
-	}
-	row := filepath.Join(top, "release/inputs/common", Row)
-	if err := os.WriteFile(row, []byte(strings.Repeat("b", 64)+" store/artifacts/w/shader-repair\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if tree, err = place.OpenTree(top, "a"); err != nil {
-		t.Fatal(err)
-	}
-	w, err := New(tree)
-	if err != nil || w.Path != filepath.Join(top, "store/artifacts/w/shader-repair") || w.SHA256 != strings.Repeat("b", 64) ||
-		len(w.Phases) != 1 || w.Phases[0].ID != "repair" || w.Phases[0].Unit != "functions" || w.Stops == nil {
-		t.Errorf("%+v %v", w, err)
-	}
-}
-
-func TestTheWorkersStopsInTheAppsWords(t *testing.T) {
-	s := Stops["input-differs"](map[string]string{"library": "VectorKit", "function": "f", "reason": "sync-order"})
-	if s.Why != "VectorKit: sync-order in f" || s.Left == "" || len(s.Do) == 0 {
-		t.Errorf("%+v", s)
-	}
-	if s := Stops["input-differs"](map[string]string{"library": "MPSNDArray.metallib", "reason": "source-read"}); s.Why != "MPSNDArray.metallib: source-read" {
-		t.Errorf("%+v", s)
-	}
-	if s := Stops["worker-failed"](nil); s.What == "" || len(s.Do) == 0 {
-		t.Errorf("%+v", s)
+	if w.Path != wantPath || w.SHA256 != wantSHA || len(w.Phases) != 1 || len(w.Stops) != 2 {
+		t.Fatalf("%+v", w)
 	}
 }

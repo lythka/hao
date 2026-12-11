@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/donors/apple27"
 )
 
 // TestTheRealTrees makes trees from a real record and the real archives:
@@ -39,7 +38,7 @@ func TestTheRealTrees(t *testing.T) {
 	archives := map[string]Archive{}
 	for name, env := range map[string]string{OCLPSource: "HAO_EFI_OCLP_SOURCE", OpenCore: "HAO_EFI_OPENCORE", VirtualSMC: "HAO_EFI_VIRTUALSMC", HFSPlus: "HAO_EFI_HFSPLUS"} {
 		if p := os.Getenv(env); p != "" {
-			archives[name] = Archive{Path: p, Pin: apple27.Pin{SHA256: r.Archives[name].SHA256}}
+			archives[name] = Archive{Path: p, Pin: Pin{SHA256: r.Archives[name].SHA256}}
 		}
 	}
 	keys := slices.Sorted(func(yield func(string) bool) {
@@ -58,7 +57,7 @@ func TestTheRealTrees(t *testing.T) {
 	}
 	for _, key := range keys {
 		base, name, _ := strings.Cut(key, "/")
-		c := Config{Record: file, RecordPin: apple27.Pin{SHA256: work.SHA256(raw)}, Base: base, Name: name, Settings: r.Trees[key].Settings,
+		c := Config{Record: file, RecordPin: Pin{SHA256: work.SHA256(raw)}, Base: base, Name: name, Settings: r.Trees[key].Settings,
 			Archives: archives, Work: workDir, Out: filepath.Join(out, key)}
 		if err := os.MkdirAll(filepath.Dir(c.Out), 0o755); err != nil {
 			t.Fatal(err)

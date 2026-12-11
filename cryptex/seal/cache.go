@@ -15,10 +15,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
 	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/image/step/programs"
+	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/disk/vol"
 )
 
@@ -116,16 +114,10 @@ func CacheManifest(ctx context.Context, dir *os.Root, spec []byte) ([]byte, erro
 		byName[r.name] = r.sum
 		files["System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/"+r.name] = r.ent
 	}
-	paths, hashes := make([]any, len(names)), make([]any, len(names))
-	for i, n := range names {
-		paths[i], hashes[i] = n, want.Files[n]
-	}
-	call := patch.LateCall{Name: "installed.check", Args: map[string]any{"paths": paths, "sha256": hashes}}
-	_, err = programs.Verify(call, func(n string) (string, error) {
-		return byName[n], nil
-	})
-	if err != nil {
-		return nil, err
+	for _, n := range names {
+		if wantSum := want.Files[n]; wantSum != "" && byName[n] != wantSum {
+			return nil, fmt.Errorf("installed digest differs for %s", n)
+		}
 	}
 	list := pyjson.New()
 	for _, name := range slices.Sorted(maps.Keys(files)) {

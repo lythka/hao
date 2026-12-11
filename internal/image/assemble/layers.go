@@ -15,10 +15,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/cryptex/seal"
+	"github.com/lythka/hao/internal/core/delta"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/delta"
 	"github.com/lythka/hao/internal/engine/patch"
 	"github.com/lythka/hao/internal/engine/schema3"
 	"github.com/lythka/hao/internal/image/kit/files"
@@ -560,7 +560,12 @@ func (a *assembler) preflight(ctx context.Context) error {
 			return err
 		}
 		if cache != nil {
-			if err := cryptex.PreflightKit(ctx, hookPath(*cache), a.config.Overlays.Files, nil); err != nil {
+			if _, err := producer.Default().Run(ctx, producer.OpCryptexPreflight, producer.Request{
+				Settings: producer.CryptexPreflightRequest{
+					CacheDir:     hookPath(*cache),
+					OverlayFiles: a.config.Overlays.Files,
+				},
+			}); err != nil {
 				return err
 			}
 			checked = append(checked, "shared-cache")
@@ -747,7 +752,7 @@ func (a *assembler) cacheHooks() (before []Hook, hook *Hook, rest []Hook, err er
 	if at < 0 {
 		return nil, nil, nil, errors.New("cache rebuild hook must appear exactly once")
 	}
-	if at < 2 || (a.fromSchema3(name) && !a.hasSchema3Late(name) && hooks[at].Script == "" && nativeHooks[name] == nil) {
+	if at < 2 || (a.fromSchema3(name) && !a.hasSchema3Late(name) && hooks[at].Script == "" && !a.hasNativeHook(name)) {
 		return nil, nil, nil, errors.New("cache rebuild must follow source recipes and run its hook")
 	}
 	return hooks[:at], &hooks[at], hooks[at+1:], nil
@@ -798,7 +803,7 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 		if a.config.kitDir != "" && isLayerHandled(h.Name) {
 			continue
 		}
-		hasStep := h.Script != "" || (a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != "") || a.hasSchema3Late(h.Name)
+		hasStep := h.Script != "" || (a.config.kitDir != "" && a.hasNativeHook(h.Name) && h.Folder != "") || a.hasSchema3Late(h.Name)
 		if !hasStep && !a.fromSchema3(h.Name) {
 			return nil, fmt.Errorf("set entry has no src/kc-hook.sh and the schema3 plan does not install it: %s", h.Name)
 		}
@@ -812,7 +817,7 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 			if a.config.kitDir != "" && isLayerHandled(h.Name) {
 				continue
 			}
-			hasNative := a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != ""
+			hasNative := a.config.kitDir != "" && a.hasNativeHook(h.Name) && h.Folder != ""
 			if a.fromSchema3(h.Name) && !hasNative {
 				items[layer] = append(items[layer], item{step: "schema3 " + h.Name, recipe: h.Name, kind: "schema3"})
 				if !a.hasSchema3Late(h.Name) && h.Script == "" {
@@ -831,7 +836,7 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 	if cache != nil {
 		last = "cache-install"
 		phases := []string{"build", "install"}
-		if a.config.kitDir != "" && nativeHooks[cache.Name] != nil {
+		if a.config.kitDir != "" && a.hasNativeHook(cache.Name) {
 			// this program's own step builds the cache and the cryptex that holds it in one turn, and writes nothing it
 			// could go on from: it is the install layer's, which is never taken up again
 			phases = phases[1:]
@@ -846,14 +851,14 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 		items[last] = append(items[last], item{step: stepAOT, recipe: "AOT caches", kind: "aot"})
 	}
 	for _, p := range a.config.Posts {
-		hasNative := a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "" && p.Name != "hao-command"
+		hasNative := a.config.kitDir != "" && a.hasNativePost(p.Name) && p.Folder != "" && p.Name != "hao-command"
 		if a.fromSchema3(p.Name) && !hasNative {
 			items["posts"] = append(items["posts"], item{step: "schema3 " + p.Name, recipe: p.Name, kind: "schema3"})
-			if !a.hasSchema3Late(p.Name) && p.Script == "" && !(a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "") {
+			if !a.hasSchema3Late(p.Name) && p.Script == "" && !(a.config.kitDir != "" && a.hasNativePost(p.Name) && p.Folder != "") {
 				continue
 			}
 		}
-		hasPost := p.Script != "" || (a.config.kitDir != "" && nativePosts[p.Name] != nil && p.Folder != "") || a.hasSchema3Late(p.Name)
+		hasPost := p.Script != "" || (a.config.kitDir != "" && a.hasNativePost(p.Name) && p.Folder != "") || a.hasSchema3Late(p.Name)
 		if !hasPost {
 			return nil, fmt.Errorf("post recipe has no apply.sh and the schema3 plan does not install it: %s", p.Name)
 		}

@@ -22,12 +22,10 @@ import (
 	"golang.org/x/sys/unix"
 	"howett.net/plist"
 
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/disk/vol"
-	"github.com/lythka/hao/internal/image/donors/tahoe"
-	"github.com/lythka/hao/internal/image/step/hardware"
-	"github.com/lythka/hao/internal/install/efi/opencore"
 	"github.com/lythka/hao/internal/plan/jobs"
 )
 
@@ -64,11 +62,18 @@ func (a *assembler) auditEFI(ctx context.Context, out *os.Root, recipe string) e
 		return err
 	}
 	defer reasons.Close()
-	target, err := stepTarget(a.environment)
+	_, targetData, err := readTargetInfo(a.environment)
 	if err != nil {
 		return err
 	}
-	return opencore.Audit(ctx, out, reasons, target.Data)
+	_, err = producer.Default().Run(ctx, producer.OpOpenCoreAudit, producer.Request{
+		Settings: producer.OpenCoreAuditRequest{
+			ESPRoot:     out,
+			ReasonsRoot: reasons,
+			TargetData:  targetData,
+		},
+	})
+	return err
 }
 
 // firmlink is one line of usr/share/firmlinks: a folder of the System that shows a folder of Data.
@@ -193,7 +198,10 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 		}
 	}
 	rep.Item("Tahoe extensions")
-	if err := tahoe.Install(ctx, rep, c.Donors["extensions"], system, "extensions"); err != nil {
+	if _, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
+		Report:   rep,
+		Settings: producer.TahoeInstallRequest{ArtifactDir: c.Donors["extensions"], TargetRoot: system, Role: "extensions"},
+	}); err != nil {
 		return err
 	}
 	rep.Item("Intel kexts of the KDK")
@@ -208,7 +216,10 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 	}
 	if native := c.Donors["native"]; native != "" {
 		rep.Item("Tahoe native roots")
-		if err := tahoe.Install(ctx, rep, native, system, "system"); err != nil {
+		if _, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
+			Report:   rep,
+			Settings: producer.TahoeInstallRequest{ArtifactDir: native, TargetRoot: system, Role: "system"},
+		}); err != nil {
 			return err
 		}
 	}
@@ -724,7 +735,11 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			MountState: jobs.MountSystemRW,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe extensions")
-				return tahoe.Install(ctx, rep, c.Donors["extensions"], system, "extensions")
+				_, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
+					Report:   rep,
+					Settings: producer.TahoeInstallRequest{ArtifactDir: c.Donors["extensions"], TargetRoot: system, Role: "extensions"},
+				})
+				return err
 			},
 		},
 		{
@@ -732,11 +747,16 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			MountState: jobs.MountSystemRW,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Intel kexts of the KDK")
-				k, err := hardware.IntelKDK(ctx, nil, filepath.Join(c.KDK, "System/Library/Extensions"), kdkOut)
+				res, err := producer.Default().Run(ctx, producer.OpHardwareIntelKDK, producer.Request{
+					Settings: producer.HardwareIntelKDKRequest{
+						ExtensionsDir: filepath.Join(c.KDK, "System/Library/Extensions"),
+						OutDir:        kdkOut,
+					},
+				})
 				if err != nil {
 					return err
 				}
-				said, _ := json.MarshalIndent(k, "", "  ")
+				said, _ := json.MarshalIndent(res.Output, "", "  ")
 				a.cmd.say(string(said))
 				return a.cmd.run(ctx, "chown", "-R", "root:wheel", kdkOut)
 			},
@@ -772,7 +792,11 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			CPU: 2, Disk: jobs.DiskMed, Weight: 4.0, MountState: jobs.MountSystemRW,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe native roots")
-				return tahoe.Install(ctx, rep, native, system, "system")
+				_, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
+					Report:   rep,
+					Settings: producer.TahoeInstallRequest{ArtifactDir: native, TargetRoot: system, Role: "system"},
+				})
+				return err
 			},
 		})
 	}
@@ -790,11 +814,16 @@ func (a *assembler) intelKDK(ctx context.Context, sys string) (err error) {
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	out := filepath.Join(scratch, "kdk-intel")
-	k, err := hardware.IntelKDK(ctx, nil, filepath.Join(c.KDK, "System/Library/Extensions"), out)
+	res, err := producer.Default().Run(ctx, producer.OpHardwareIntelKDK, producer.Request{
+		Settings: producer.HardwareIntelKDKRequest{
+			ExtensionsDir: filepath.Join(c.KDK, "System/Library/Extensions"),
+			OutDir:        out,
+		},
+	})
 	if err != nil {
 		return err
 	}
-	said, _ := json.MarshalIndent(k, "", "  ")
+	said, _ := json.MarshalIndent(res.Output, "", "  ")
 	a.cmd.say(string(said))
 	// only the new local copy gets its owner; the kit is never changed
 	if err := a.cmd.run(ctx, "chown", "-R", "root:wheel", out); err != nil {
@@ -893,7 +922,11 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 			ID: work.StepID("boot:" + r.role), Outputs: []string{"vol:" + r.role}, CPU: 2, Disk: jobs.DiskMed, Weight: 2.0,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe " + r.role + " files")
-				return tahoe.Install(ctx, rep, r.artifact, r.folder, r.role)
+				_, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
+					Report:   rep,
+					Settings: producer.TahoeInstallRequest{ArtifactDir: r.artifact, TargetRoot: r.folder, Role: r.role},
+				})
+				return err
 			},
 		})
 	}
@@ -908,7 +941,10 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 			if err != nil {
 				return err
 			}
-			return opencore.DropAppleDouble(ctx, esp)
+			_, err = producer.Default().Run(ctx, producer.OpOpenCoreDropAppleDbl, producer.Request{
+				Settings: producer.OpenCoreAuditRequest{ESPRoot: esp},
+			})
+			return err
 		},
 	})
 	return jobs.Schedule(ctx, tasks, jobs.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
@@ -939,12 +975,23 @@ func (a *assembler) hardware(ctx context.Context, rep *work.Report) error {
 		if os.Geteuid() != 0 { // an ordinary account's test, as asRoot
 			uid, gid = os.Getuid(), os.Getgid()
 		}
-		body, err := hardware.Apply(ctx, rep, hardware.Config{Artifact: c.Hardware.Artifact, System: system, Data: data,
-			Report: report, UID: uid, GID: gid})
+		res, err := producer.Default().Run(ctx, producer.OpHardwareApply, producer.Request{
+			Report: rep,
+			Settings: producer.HardwareApplyRequest{
+				Artifact: c.Hardware.Artifact,
+				System:   system,
+				Data:     data,
+				Report:   report,
+				UID:      uid,
+				GID:      gid,
+			},
+		})
 		if err != nil {
 			return err
 		}
-		a.cmd.say(strings.TrimSuffix(string(body), "\n"))
+		if hr, ok := res.Output.(producer.HardwareApplyResult); ok {
+			a.cmd.say(strings.TrimSuffix(string(hr.Body), "\n"))
+		}
 	}
 	return a.fixOwners(ctx, "base layers", baseVolumes)
 }
@@ -1266,7 +1313,9 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	defer out.Close()
-	if err := opencore.DropAppleDouble(ctx, out); err != nil {
+	if _, err := producer.Default().Run(ctx, producer.OpOpenCoreDropAppleDbl, producer.Request{
+		Settings: producer.OpenCoreAuditRequest{ESPRoot: out},
+	}); err != nil {
 		return err
 	}
 	// Every OpenCore setting needs a recorded reason, on the partition as the last post left it.

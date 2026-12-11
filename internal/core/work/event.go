@@ -5,6 +5,8 @@ package work
 
 import (
 	"errors"
+	"strings"
+	"syscall"
 	"time"
 )
 
@@ -220,3 +222,17 @@ func (s *Stop) Error() string {
 }
 
 func (s *Stop) Unwrap() error { return s.Err }
+
+// StopFailed wraps err in a user-facing *Stop for part-building failures.
+func StopFailed(what string, err error) error {
+	s := &Stop{What: what, Left: "nothing half-written was left behind", Do: []string{"Start again: what is finished is kept."}, Err: err}
+	switch {
+	case errors.Is(err, syscall.ENOSPC):
+		s.Why, s.Do = "there is no space left", []string{"Free some space, or use a larger drive, and start again."}
+	case errors.Is(err, syscall.EIO), errors.Is(err, syscall.ENXIO), errors.Is(err, syscall.ENODEV):
+		s.Why, s.Do = "the drive does not answer", []string{"Connect the drive directly to the Mac, not through a hub, and start again."}
+	case err != nil:
+		s.Why = strings.TrimSpace(err.Error())
+	}
+	return s
+}

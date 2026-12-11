@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/core/plist"
 )
 
 const Config = "EFI/OC/config.plist"
@@ -23,14 +23,14 @@ const umbrella = runtimeRoot + "/LiveText.dylib"
 
 var bootArg = regexp.MustCompile(`(?:^|[[:space:]])revblock=([^[:space:]]+)`)
 
-func child(d *patch.PlistDict, key string) (*patch.PlistDict, error) {
+func child(d *plist.PlistDict, key string) (*plist.PlistDict, error) {
 	v, ok := d.Get(key)
 	if !ok {
-		n := new(patch.PlistDict)
+		n := new(plist.PlistDict)
 		d.Set(key, n)
 		return n, nil
 	}
-	n, ok := v.(*patch.PlistDict)
+	n, ok := v.(*plist.PlistDict)
 	if !ok {
 		return nil, fmt.Errorf("expected dictionary at %s", key)
 	}
@@ -96,11 +96,11 @@ func changeValue(v any, boot bool) (any, error) {
 }
 
 func editLiveText(data []byte) ([]byte, error) {
-	v, _, err := patch.ReadPlist(data)
+	v, _, err := plist.ReadPlist(data)
 	if err != nil {
 		return nil, err
 	}
-	cfg, ok := v.(*patch.PlistDict)
+	cfg, ok := v.(*plist.PlistDict)
 	if !ok {
 		return nil, errors.New("expected config dictionary")
 	}
@@ -131,10 +131,10 @@ func editLiveText(data []byte) ([]byte, error) {
 	}
 	v, ok = del.Get(vendor)
 	if !ok {
-		v = new(patch.PlistArray)
+		v = new(plist.PlistArray)
 		del.Set(vendor, v)
 	}
-	arr, ok := v.(*patch.PlistArray)
+	arr, ok := v.(*plist.PlistArray)
 	if !ok {
 		return nil, errors.New("expected NVRAM Delete list")
 	}
@@ -154,7 +154,7 @@ func editLiveText(data []byte) ([]byte, error) {
 			d.Set("boot-args", arg)
 		}
 	}
-	return patch.WritePlist(cfg, false)
+	return plist.WritePlist(cfg, false)
 }
 
 func checkRuntime(sys *os.Root) error {

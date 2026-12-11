@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -22,13 +23,12 @@ import (
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/artifact"
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/recipe"
-	"github.com/lythka/hao/internal/image/donors/apple27"
-	"github.com/lythka/hao/internal/image/donors/kdk"
 	"github.com/lythka/hao/internal/image/kit/files"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/install/efi"
 	planjobs "github.com/lythka/hao/internal/plan/jobs"
 )
 
@@ -345,7 +345,11 @@ func (m *maker) count(n int64) {
 	}
 }
 func (m *maker) command(name string, args ...string) error {
-	out, err := apple27.Command(m.ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(m.ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s: %w: %s", filepath.Base(name), err, strings.TrimSpace(string(out)))
 	}
@@ -602,7 +606,15 @@ func (m *maker) expandKDK() error {
 			_ = os.RemoveAll(outDir)
 		}
 	}
-	if err := kdk.Expand(m.ctx, m.rep, kdk.Config{Image: r.Path, Pin: apple27.Pin{SHA256: r.SHA256}, Work: m.temp, Out: outDir}); err != nil {
+	if _, err := producer.Default().Run(m.ctx, producer.OpDonorKDKExpand, producer.Request{
+		Report: m.rep,
+		Settings: producer.KDKExpandRequest{
+			Image: r.Path,
+			Pin:   artifact.Pin{SHA256: r.SHA256},
+			Work:  m.temp,
+			Out:   outDir,
+		},
+	}); err != nil {
 		return err
 	}
 	if cacheRoot != "" {
@@ -804,17 +816,17 @@ func (m *maker) readOCLPMeta(oclp string) error {
 	return nil
 }
 func (m *maker) openCore() error {
-	record, err := m.take(efi.Row)
+	record, err := m.take(producer.EFIRowName)
 	if err != nil {
 		return err
 	}
-	r, _ := m.row(efi.Row)
+	r, _ := m.row(producer.EFIRowName)
 	base, ok := m.target.EFI["base"].(string)
 	if !ok {
-		base = efi.BaseOCLP
+		base = producer.EFIBaseOCLP
 	}
 	name := m.target.Model
-	if base == efi.BaseTested {
+	if base == producer.EFIBaseTested {
 		name = m.a.Target
 	}
 	settings, _ := m.target.EFI["settings"].(map[string]any)
@@ -822,13 +834,27 @@ func (m *maker) openCore() error {
 	if oc == "" {
 		oc = "release"
 	}
-	c := efi.Config{Record: record, RecordPin: apple27.Pin{SHA256: r.SHA256}, Base: base, Name: name, Settings: settings, Work: m.temp, Out: m.at("assembly-source", "esp"), Archives: map[string]efi.Archive{}}
-	for id, n := range map[string]string{efi.OCLPSource: "oclp_source", efi.OpenCore: "opencore_" + oc, efi.VirtualSMC: "virtualsmc_release", efi.HFSPlus: "ocbinarydata_hfsplus"} {
+	c := producer.EFIMakeRequest{
+		Record:    record,
+		RecordPin: artifact.Pin{SHA256: r.SHA256},
+		Base:      base,
+		Name:      name,
+		Settings:  settings,
+		Work:      m.temp,
+		Out:       m.at("assembly-source", "esp"),
+		Archives:  map[string]producer.EFIArchive{},
+	}
+	for id, n := range map[string]string{
+		producer.EFIOCLPSource: "oclp_source",
+		producer.EFIOpenCore:   "opencore_" + oc,
+		producer.EFIVirtualSMC: "virtualsmc_release",
+		producer.EFIHFSPlus:    "ocbinarydata_hfsplus",
+	} {
 		r, err := m.row(n)
 		if err != nil {
 			return err
 		}
-		c.Archives[id] = efi.Archive{Path: r.Path, Pin: apple27.Pin{SHA256: r.SHA256}}
+		c.Archives[id] = producer.EFIArchive{Path: r.Path, Pin: artifact.Pin{SHA256: r.SHA256}}
 	}
 	var metadata struct {
 		Builder struct {
@@ -839,8 +865,12 @@ func (m *maker) openCore() error {
 	if err := read(record, &metadata); err != nil {
 		return err
 	}
-	if metadata.Builder.Revision != m.a.OCLP || metadata.Archives[efi.OpenCore].SHA256 != c.Archives[efi.OpenCore].Pin.SHA256 {
+	if metadata.Builder.Revision != m.a.OCLP || metadata.Archives[producer.EFIOpenCore].SHA256 != c.Archives[producer.EFIOpenCore].Pin.SHA256 {
 		return errors.New("the OpenCore record names another OCLP revision or OpenCore release")
 	}
-	return efi.Make(m.ctx, m.rep, c)
+	_, err = producer.Default().Run(m.ctx, producer.OpEFIMake, producer.Request{
+		Report:   m.rep,
+		Settings: c,
+	})
+	return err
 }

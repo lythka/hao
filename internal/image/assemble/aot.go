@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/lythka/hao/internal/core/producer"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/aot"
 )
 
 // stepAOT is the build's own step after the last recipe: the AOT caches made again for the programs recipes signed again.
@@ -35,12 +35,16 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	rep.Phases(3)
-	before, err := aot.Look(ctx, rep, sys)
+	beforeRes, err := producer.Default().Run(ctx, producer.OpAOTLook, producer.Request{
+		Report:   rep,
+		Settings: producer.AOTLookRequest{SystemRoot: sys},
+	})
 	if err != nil {
 		return err
 	}
-	a.cmd.say(before.Line())
-	todo := append(append([]aot.Program{}, before.Stale...), before.Missing...)
+	before := beforeRes.Output.(producer.AOTLookResult)
+	a.cmd.say(before.Line)
+	todo := append(append([]producer.AOTProgram{}, before.Stale...), before.Missing...)
 	if len(todo) == 0 {
 		return nil
 	}
@@ -84,7 +88,7 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
-	var made []aot.Program
+	var made []producer.AOTProgram
 	var failed []string
 	for i, p := range todo {
 		if ok[i] {
@@ -96,14 +100,21 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 	if len(failed) > 0 {
 		return fmt.Errorf("the System's hao --aot failed for %d programs: %s", len(failed), strings.Join(failed, ", "))
 	}
-	if err := aot.Install(sys, scratch, made); err != nil {
+	if _, err := producer.Default().Run(ctx, producer.OpAOTInstall, producer.Request{
+		Report:   rep,
+		Settings: producer.AOTInstallRequest{SystemRoot: sys, ScratchDir: scratch, Programs: made},
+	}); err != nil {
 		return err
 	}
-	after, err := aot.Look(ctx, rep, sys)
+	afterRes, err := producer.Default().Run(ctx, producer.OpAOTLook, producer.Request{
+		Report:   rep,
+		Settings: producer.AOTLookRequest{SystemRoot: sys},
+	})
 	if err != nil {
 		return err
 	}
-	a.cmd.say(after.Line())
+	after := afterRes.Output.(producer.AOTLookResult)
+	a.cmd.say(after.Line)
 	if len(after.Stale)+len(after.Missing) > 0 {
 		left := append(after.Stale, after.Missing...)
 		return fmt.Errorf("%d AOT caches are still not the programs' after they were made again: %s (%s)", len(left), left[0].Path, left[0].Why)
@@ -125,18 +136,18 @@ func rootScratch() (string, error) {
 // 0755 files without BSD flags (such as SF_RESTRICTED), so dyld loads the staged libhao dylibs beside the generator
 // even on a SIP-enabled build Mac.
 func stageAOTTool(src *os.Root) (dir, tool string, err error) {
-	bin, err := src.ReadFile(aot.Tool)
+	bin, err := src.ReadFile(producer.AOTToolRel)
 	if err != nil {
-		return "", "", fmt.Errorf("read %s: %w", aot.Tool, err)
+		return "", "", fmt.Errorf("read %s: %w", producer.AOTToolRel, err)
 	}
-	libDir, err := src.Open(aot.Lib)
+	libDir, err := src.Open(producer.AOTLibDirRel)
 	if err != nil {
-		return "", "", fmt.Errorf("open %s: %w", aot.Lib, err)
+		return "", "", fmt.Errorf("open %s: %w", producer.AOTLibDirRel, err)
 	}
 	entries, err := libDir.ReadDir(-1)
 	libDir.Close()
 	if err != nil {
-		return "", "", fmt.Errorf("list %s: %w", aot.Lib, err)
+		return "", "", fmt.Errorf("list %s: %w", producer.AOTLibDirRel, err)
 	}
 	dir, err = rootScratch()
 	if err != nil {
@@ -157,13 +168,13 @@ func stageAOTTool(src *os.Root) (dir, tool string, err error) {
 		if !strings.HasPrefix(name, "libhao") || !strings.HasSuffix(name, ".dylib") {
 			continue
 		}
-		info, ierr := src.Lstat(path.Join(aot.Lib, name))
+		info, ierr := src.Lstat(path.Join(producer.AOTLibDirRel, name))
 		if ierr != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		data, rerr := src.ReadFile(path.Join(aot.Lib, name))
+		data, rerr := src.ReadFile(path.Join(producer.AOTLibDirRel, name))
 		if rerr != nil {
-			err = fmt.Errorf("read %s/%s: %w", aot.Lib, name, rerr)
+			err = fmt.Errorf("read %s/%s: %w", producer.AOTLibDirRel, name, rerr)
 			return "", "", err
 		}
 		if err = os.WriteFile(filepath.Join(dir, name), data, 0o755); err != nil {
@@ -174,7 +185,7 @@ func stageAOTTool(src *os.Root) (dir, tool string, err error) {
 		}
 	}
 	if !foundLib {
-		err = fmt.Errorf("%s/libhao.dylib is missing", aot.Lib)
+		err = fmt.Errorf("%s/libhao.dylib is missing", producer.AOTLibDirRel)
 		return "", "", err
 	}
 	return dir, tool, nil
@@ -198,7 +209,7 @@ func (a *assembler) preflightAOT(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	defer filesRoot.Close()
-	if _, err := filesRoot.Lstat(aot.Tool); errors.Is(err, fs.ErrNotExist) {
+	if _, err := filesRoot.Lstat(producer.AOTToolRel); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	toolDir, tool, err := stageAOTTool(filesRoot)

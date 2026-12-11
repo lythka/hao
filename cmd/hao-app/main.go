@@ -32,6 +32,7 @@ import (
 	"github.com/lythka/hao/internal/install/job"
 	"github.com/lythka/hao/internal/disk/priv"
 	"github.com/lythka/hao/internal/plan/trust"
+	_ "github.com/lythka/hao/internal/producers/register"
 )
 
 // Exit codes, as hao documents them (docs/commands.md).

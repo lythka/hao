@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/codesig"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
 	"github.com/lythka/hao/cryptex/rebuild/client"
@@ -140,8 +140,8 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 	c := &fixture{w: w, source: cacheFile(t, 0x11, "/usr/lib/libsystem.dylib"), main: cacheFile(t, 0x22, "/"+rootFile, "/"+keptFile, "/usr/lib/dyld"),
 		guest: []byte(thin(0x100000c, 7)), app: []byte(thin(0x100000c, 8))}
 	stub, appStub := launcher([]byte("<plist/>")), launcher(nil)
-	c.result, _ = codesig.Combine(c.guest, stub, false)
-	c.appResult, _ = codesig.Combine(c.app, appStub, false)
+	c.result = append(append([]byte(nil), c.guest...), stub...)
+	c.appResult = append(append([]byte(nil), c.app...), appStub...)
 	system, preboot, data, recipe, rebuild := filepath.Join(base, "system"), filepath.Join(base, "preboot"), filepath.Join(base, "data"), filepath.Join(base, "userspace"), filepath.Join(base, "cache")
 	c.current = filepath.Join(preboot, group, "cryptex1/current")
 	c.work = filepath.Join(data, "private/var/db/hao/cache-install", group)
@@ -228,6 +228,80 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 		Target: cachefix.Target{Model: "MacBookPro9,2", Data: []byte(`{"model_gates": {"renamed": "NacBookPro9,2"}}`)},
 		now:    func() time.Time { return time.Unix(1_800_000_000, 0) }, euid: func() int { return 0 }, machine: "arm64",
 		CheckPrivate: func(context.Context, string) (string, error) { return "", nil },
+		EmbedLaunchers: func(_ context.Context, payloadDir, cryptexName, mountDir string) (int, int, error) {
+			raw, err := os.ReadFile(filepath.Join(payloadDir, "embed/manifest.json"))
+			if err != nil {
+				return 0, 0, err
+			}
+			var m struct {
+				Files []struct {
+					Path         string `json:"path"`
+					SourceSHA256 string `json:"source_sha256"`
+				} `json:"files"`
+			}
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return 0, 0, err
+			}
+			prefix := "System/Volumes/Preboot/Cryptexes/" + cryptexName + "/"
+			embedded := 0
+			for _, f := range m.Files {
+				rel, ok := strings.CutPrefix(f.Path, prefix)
+				if !ok {
+					continue
+				}
+				target := filepath.Join(mountDir, rel)
+				got, err := os.ReadFile(target)
+				if err != nil {
+					return 0, 0, err
+				}
+				if sum(got) != f.SourceSHA256 {
+					return 0, 0, fmt.Errorf("%s cryptex: 1 of 1 hao stubs not embedded: %s (source hash differs)", cryptexName, f.Path)
+				}
+				var out []byte
+				if cryptexName == "App" {
+					out = c.appResult
+				} else {
+					out = c.result
+				}
+				if err := os.WriteFile(target, out, 0o755); err != nil {
+					return 0, 0, err
+				}
+				embedded++
+			}
+			return embedded, 0, nil
+		},
+		InstallDriverKit: func(_ context.Context, _ *work.Report, artifactDir string, targetRoot *os.Root) error {
+			raw, err := os.ReadFile(filepath.Join(artifactDir, "manifest.json"))
+			if err != nil {
+				return err
+			}
+			var m struct {
+				Entries []struct {
+					Role   string `json:"role"`
+					Path   string `json:"path"`
+					SHA256 string `json:"sha256"`
+				} `json:"entries"`
+			}
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return err
+			}
+			for _, e := range m.Entries {
+				if e.Role != "driverkit-cache" {
+					continue
+				}
+				data, err := os.ReadFile(filepath.Join(artifactDir, "payload", e.Role, e.Path))
+				if err != nil {
+					return err
+				}
+				if sum(data) != e.SHA256 {
+					return errors.New("donor file differs from manifest")
+				}
+				if err := os.WriteFile(filepath.Join(targetRoot.Name(), e.Path), data, 0o755); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 		free:    func(string) (int64, error) { return 1 << 50, nil },
 		repairs: func(_ context.Context, dyld, arm64e string, counts *pyjson.Object) error {
 			if !exists(filepath.Join(dyld, cachefix.Stem)) || !exists(filepath.Join(arm64e, "dyld_shared_cache_arm64e")) || exists(filepath.Join(dyld, "dyld_shared_cache_arm64e")) {

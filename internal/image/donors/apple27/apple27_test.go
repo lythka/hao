@@ -20,8 +20,8 @@ import (
 
 	"howett.net/plist"
 
+	coreplist "github.com/lythka/hao/internal/core/plist"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
 )
 
 const testKey = "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
@@ -140,7 +140,7 @@ func setup(t *testing.T, key string, change func(identities []any) []any) (Confi
 	if err := os.Mkdir(workdir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return Config{IPSW: filepath.Join(dir, "x.ipsw"), IPSWPin: Pin{hexSum(b.Bytes()), int64(b.Len())},
+	return Config{IPSW: filepath.Join(dir, "x.ipsw"), IPSWPin: Pin{SHA256: hexSum(b.Bytes()), Size: int64(b.Len())},
 		Tool: filepath.Join(dir, "ipsw.tar.gz"), ToolPin: Pin{SHA256: hexSum(a.Bytes())}, Work: workdir, Commit: "c0", runs: system}, id
 }
 
@@ -149,7 +149,7 @@ const gives = "echo a note; echo " + testKey
 // userspacePin is the row of the test's images.
 func userspacePin(t *testing.T, id map[string]any) Pin {
 	t.Helper()
-	p, err := patch.WritePlist(id, false)
+	p, err := coreplist.WritePlist(id, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func userspacePin(t *testing.T, id map[string]any) Pin {
 		b := images()[r.name]
 		files[r.name+".dmg"], size = hexSum(b), size+int64(len(b))
 	}
-	return Pin{treeSum(files), size}
+	return Pin{SHA256: treeSum(files), Size: size}
 }
 
 func TestUserspaceAndBaseSystem(t *testing.T) {
@@ -196,7 +196,7 @@ func TestUserspaceAndBaseSystem(t *testing.T) {
 	}
 
 	base := filepath.Join(t.TempDir(), "base.dmg")
-	bp := Pin{hexSum(images()["basesystem"]), int64(len(images()["basesystem"]))}
+	bp := Pin{SHA256: hexSum(images()["basesystem"]), Size: int64(len(images()["basesystem"]))}
 	for _, want := range []work.State{work.Done, work.Kept} {
 		end, _, err = step(t, func(ctx context.Context, r *work.Report) error { return m.BaseSystem(ctx, r, base, bp) }, nil)
 		if err != nil || end.State != want {
@@ -301,12 +301,12 @@ func TestPlistlibForm(t *testing.T) {
 	if _, err := plist.Unmarshal(in, &v); err != nil {
 		t.Fatal(err)
 	}
-	got, err := patch.WritePlist(v, false)
+	got, err := coreplist.WritePlist(v, false)
 	want, _ := os.ReadFile("testdata/identity.golden.plist") // plistlib.dumps of the same values
 	if err != nil || !bytes.Equal(got, want) {
 		t.Errorf("%v\n%s", err, got)
 	}
-	if _, err := patch.WritePlist(map[string]any{"a": "\x01"}, false); err == nil {
+	if _, err := coreplist.WritePlist(map[string]any{"a": "\x01"}, false); err == nil {
 		t.Error("a control character was written")
 	}
 }

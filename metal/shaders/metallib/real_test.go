@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/metal/shaders/repair"
 )
 
@@ -26,15 +26,35 @@ func realConfig(t *testing.T) Config {
 	if st, err := os.Lstat(filepath.Join(top, "store")); err != nil || !st.IsDir() {
 		t.Fatalf("%s/store is not a folder of its own: %v", top, err)
 	}
-	tree, err := place.OpenTree(top, "mbp92-26B131")
+	readPin := func(rel, name string) testRow {
+		raw, err := os.ReadFile(filepath.Join(top, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			f := strings.Fields(line)
+			if len(f) >= 2 {
+				return testRow{name: name, sha: f[0], path: filepath.Join(top, f[1]), without: map[string]bool{"build.json": true}}
+			}
+		}
+		t.Fatalf("no pin line in %s", rel)
+		return testRow{}
+	}
+	store := testStore{
+		shaderrepair.Row: readPin("release/inputs/common/"+shaderrepair.Row, shaderrepair.Row),
+	}
+	for _, row := range Rows {
+		store[row] = readPin("release/inputs/golden/26B131/"+row, row)
+	}
+	w, err := shaderrepair.New(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := shaderrepair.New(tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := Config{Top: top, Tree: tree, Repair: w, Rows: Rows, Image: image, Work: filepath.Join(top, "store/tmp"), Commit: "test"}
+	c := Config{Top: top, Store: store, Repair: w, Rows: Rows, Image: image, Work: filepath.Join(top, "store/tmp"), Commit: "test"}
 	if err := os.MkdirAll(c.Work, 0o755); err != nil {
 		t.Fatal(err)
 	}

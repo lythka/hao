@@ -20,7 +20,7 @@ import (
 
 	"github.com/lythka/hao/internal/ui/targetcli"
 	"github.com/lythka/hao/internal/plan/trust"
-	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/core/delta"
 )
 
 func makeDefsBytes(build string, version int, body string) []byte {

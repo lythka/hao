@@ -1,11 +1,13 @@
 package cryptex
 
 import (
+	"context"
+	"fmt"
 	"os"
 
-	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
-	"github.com/lythka/hao/internal/image/step/identity"
+	"github.com/lythka/hao/internal/core/producer"
+	"github.com/lythka/hao/internal/core/pyjson"
 )
 
 // carrierPlan is the code identity carrier's edits for the x86_64 family in DYLD and its record, from the row
@@ -21,9 +23,15 @@ func carrierPlan(dyld, carrier string) (*cachefix.Plan, *pyjson.Object, error) {
 		return nil, nil, err
 	}
 	defer row.Close()
-	planned, err := identity.Carrier(cache, row)
+	res, err := producer.Default().Run(context.Background(), producer.OpIdentityCarrier, producer.Request{
+		Settings: producer.IdentityCarrierRequest{Cache: cache, Row: row},
+	})
 	if err != nil {
 		return nil, nil, err
+	}
+	planned, ok := res.Output.(*producer.IdentityCarrierResult)
+	if !ok || planned == nil {
+		return nil, nil, fmt.Errorf("identity carrier producer returned unexpected output %T", res.Output)
 	}
 	plan := &cachefix.Plan{}
 	for _, f := range planned.Files {

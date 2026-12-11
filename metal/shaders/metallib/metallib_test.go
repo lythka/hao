@@ -1,6 +1,7 @@
 package metallib
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,12 +14,72 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/lythka/hao/internal/core/artifact"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/core/worker"
-	"github.com/lythka/hao/metal/shaders/repair"
 	"github.com/lythka/hao/internal/core/worker/workertest"
+	"github.com/lythka/hao/metal/shaders/repair"
 )
+
+type testRow struct {
+	name, path, sha string
+	without         map[string]bool
+}
+
+func (r testRow) Name() string   { return r.name }
+func (r testRow) Path() string   { return r.path }
+func (r testRow) SHA256() string { return r.sha }
+func (r testRow) At(p string) artifact.RowHandle {
+	r.path = p
+	return r
+}
+func (r testRow) Check(ctx context.Context, count func(int64)) error {
+	got, err := r.HashKnown(ctx, r.path, nil, count)
+	if err != nil {
+		return err
+	}
+	if got != r.sha {
+		return fmt.Errorf("%s: sha256 %s, want %s", r.name, got, r.sha)
+	}
+	return nil
+}
+func (r testRow) HashKnown(ctx context.Context, dir string, known map[string]string, count func(int64)) (string, error) {
+	var lines []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == dir || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		rel = filepath.ToSlash(rel)
+		if r.without[rel] {
+			return nil
+		}
+		sum, ok := known[rel]
+		if !ok {
+			sum, err = work.HashFile(ctx, nil, p, count)
+			if err != nil {
+				return err
+			}
+		}
+		var b bytes.Buffer
+		work.TreeHashLine(&b, rel, 0o644, "file "+sum)
+		lines = append(lines, b.String())
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(lines)
+	return work.SHA256([]byte(strings.Join(lines, ""))), nil
+}
+func (r testRow) Complete(string, string) error { return nil }
+
+type testStore map[string]testRow
+
+func (s testStore) Find(name string) (artifact.RowHandle, bool) {
+	r, ok := s[name]
+	return r, ok
+}
 
 // The libraries of the test's System, by row, as the lists name them.
 var libs = map[string][]string{
@@ -52,6 +113,13 @@ func fixture(t *testing.T) (Config, string) {
 		writeFile(t, filepath.Join(top, name), text)
 	}
 	ref := t.TempDir()
+	store := testStore{
+		shaderrepair.Row: {
+			name: shaderrepair.Row,
+			path: filepath.Join(top, "store/artifacts/worker/shader-repair"),
+			sha:  strings.Repeat("a", 64),
+		},
+	}
 	for _, row := range Rows {
 		var sums, sources strings.Builder
 		for i, l := range libs[row] {
@@ -63,17 +131,19 @@ func fixture(t *testing.T) (Config, string) {
 		}
 		writeFile(t, filepath.Join(ref, row, "SHA256SUMS"), sums.String())
 		writeFile(t, filepath.Join(ref, row, "SOURCES"), sources.String())
-		pin(t, top, row, filepath.Join(ref, row))
+		tr := testRow{name: row, path: filepath.Join(top, rowPath[row]), without: map[string]bool{"build.json": true}}
+		sum, err := tr.HashKnown(context.Background(), filepath.Join(ref, row), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr.sha = sum
+		store[row] = tr
 	}
-	tree, err := place.OpenTree(top, "a")
+	w, err := shaderrepair.New(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := shaderrepair.New(tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := Config{Top: top, Tree: tree, Repair: w, Rows: Rows, Image: "/the/image.dmg", Work: t.TempDir(), Commit: "c0ffee", Threads: 3,
+	c := Config{Top: top, Store: store, Repair: w, Rows: Rows, Image: "/the/image.dmg", Work: t.TempDir(), Commit: "c0ffee", Threads: 3,
 		mount: func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, _ ...string) error {
 			if image != "/the/image.dmg" {
 				return fmt.Errorf("attached %s", image)
@@ -87,26 +157,6 @@ func fixture(t *testing.T) (Config, string) {
 		},
 		run: stand(nil)}
 	return c, sys
-}
-
-// pin writes ROW's lock file with the sha256 of the folder REF, as hao's rows have it.
-func pin(t *testing.T, top, row, ref string) {
-	t.Helper()
-	file := filepath.Join(top, "release/inputs/golden/26B131", row)
-	writeFile(t, file, "# hash: without build.json\n- x\n")
-	r, err := place.NewTree(top)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows, err := r.Rows(filepath.Dir(file))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum, err := rows[row].Hash(context.Background(), ref, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, file, "# hash: without build.json\n"+sum+" "+rowPath[row]+"\n")
 }
 
 func writeFile(t *testing.T, file, text string) {
@@ -191,19 +241,19 @@ func TestBothRowsFromOneRunOfTheWorker(t *testing.T) {
 		t.Errorf("%d threads\n%q\nwant\n%q", req.Threads, got, want)
 	}
 	for _, name := range Rows {
-		row, _ := c.Tree.Find(name)
+		row, _ := c.Store.Find(name)
 		if err := row.Check(context.Background(), nil); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		var record map[string]any
-		b, err := os.ReadFile(filepath.Join(row.Path, "build.json"))
+		b, err := os.ReadFile(filepath.Join(row.Path(), "build.json"))
 		if err == nil {
 			err = json.Unmarshal(b, &record)
 		}
-		if err != nil || record["commit"] != "c0ffee" || record["content_sha256"] != row.SHA256 || record["worker_sha256"] != strings.Repeat("a", 64) {
+		if err != nil || record["commit"] != "c0ffee" || record["content_sha256"] != row.SHA256() || record["worker_sha256"] != strings.Repeat("a", 64) {
 			t.Errorf("%s: the record %v %v", name, record, err)
 		}
-		if st, err := os.Stat(filepath.Join(row.Path, "SOURCES")); err != nil || st.Mode().Perm() != 0o644 {
+		if st, err := os.Stat(filepath.Join(row.Path(), "SOURCES")); err != nil || st.Mode().Perm() != 0o644 {
 			t.Errorf("%s: SOURCES %v %v", name, st, err)
 		}
 	}
@@ -236,26 +286,26 @@ func TestOnlyTheRowsAsked(t *testing.T) {
 	if _, err := make1(t, c); err != nil {
 		t.Fatal(err)
 	}
-	hello, _ := c.Tree.Find(Rows[0])
-	if _, err := os.Lstat(hello.Path); !errors.Is(err, fs.ErrNotExist) || len(req.Libraries) != 2 {
+	hello, _ := c.Store.Find(Rows[0])
+	if _, err := os.Lstat(hello.Path()); !errors.Is(err, fs.ErrNotExist) || len(req.Libraries) != 2 {
 		t.Errorf("%v %d", err, len(req.Libraries))
 	}
 }
 
 func TestARowThatIsThereAndWrongIsNotMadeOver(t *testing.T) {
 	c, _ := fixture(t)
-	repairs, _ := c.Tree.Find(Rows[1])
-	writeFile(t, filepath.Join(repairs.Path, "SOURCES"), "something else\n")
+	repairs, _ := c.Store.Find(Rows[1])
+	writeFile(t, filepath.Join(repairs.Path(), "SOURCES"), "something else\n")
 	_, err := make1(t, c)
 	var s *work.Stop
 	if !errors.As(err, &s) || !strings.Contains(s.What, "that are there are not the ones") {
 		t.Fatalf("%v", err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(repairs.Path, "SOURCES")); string(b) != "something else\n" {
+	if b, _ := os.ReadFile(filepath.Join(repairs.Path(), "SOURCES")); string(b) != "something else\n" {
 		t.Error("it was made over")
 	}
-	hello, _ := c.Tree.Find(Rows[0])
-	if _, err := os.Lstat(hello.Path); !errors.Is(err, fs.ErrNotExist) {
+	hello, _ := c.Store.Find(Rows[0])
+	if _, err := os.Lstat(hello.Path()); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the hello row was put in place: %v", err)
 	}
 }
@@ -284,8 +334,8 @@ func TestARepairThatDiffersIsNotPutInPlace(t *testing.T) {
 		t.Errorf("%q", ran.Log)
 	}
 	for _, name := range Rows {
-		row, _ := c.Tree.Find(name)
-		if _, err := os.Lstat(row.Path); !errors.Is(err, fs.ErrNotExist) {
+		row, _ := c.Store.Find(name)
+		if _, err := os.Lstat(row.Path()); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s was put in place: %v", name, err)
 		}
 	}
