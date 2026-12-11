@@ -607,6 +607,26 @@ func TestRowFiles(t *testing.T) {
 	if r := lockWith(t, "# hash: without a b/c  # why\n- /x\n"); fmt.Sprint(r.without) != "[a b/c]" {
 		t.Errorf("%v", r.without)
 	}
+	// # hash: payload-only ignores prose changes in manifest.json and build.json while still hashing payload/.
+	po := filepath.Join(d, "po")
+	write(t, filepath.Join(po, "payload/bin"), []byte("v1"), 0o755)
+	write(t, filepath.Join(po, "manifest.json"), []byte(`{"declaration":"old prose"}`), 0o644)
+	write(t, filepath.Join(po, "build.json"), []byte(`{"date":"2026"}`), 0o644)
+	poRow := lockWith(t, "# hash: payload-only\n- "+po+"\n")
+	sum1, err := poRow.Hash(t.Context(), po, nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(po, "manifest.json"), []byte(`{"declaration":"new prose after repo reorg"}`), 0o644)
+	write(t, filepath.Join(po, "build.json"), []byte(`{"date":"2027"}`), 0o644)
+	sum2, err := poRow.Hash(t.Context(), po, nothing)
+	if err != nil || sum2 != sum1 {
+		t.Fatalf("payload-only hash changed on manifest/build prose edit: %s != %s (err=%v)", sum2, sum1, err)
+	}
+	write(t, filepath.Join(po, "payload/bin"), []byte("v2"), 0o755)
+	if sum3, err := poRow.Hash(t.Context(), po, nothing); err != nil || sum3 == sum1 {
+		t.Fatalf("payload-only hash missed payload change: %s == %s (err=%v)", sum3, sum1, err)
+	}
 	write(t, filepath.Join(d, "lock/bad"), []byte("only-one-field\n"), 0o644)
 	if _, err := tr.Rows(filepath.Join(d, "lock")); err == nil || !strings.Contains(err.Error(), "want one line") {
 		t.Error(err)

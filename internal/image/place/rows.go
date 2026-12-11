@@ -140,8 +140,9 @@ func (t *Tree) Find(name string) (Row, bool) {
 var (
 	checkLine   = regexp.MustCompile(`^#\s*check:`)
 	checkForm   = regexp.MustCompile(`^#\s*check:\s*(\S+)((?:\s+[a-z_0-9]+=\S+)*)\s*$`)
-	scopeLine   = regexp.MustCompile(`^#\s*hash:\s*release-files(\s|$)`)
-	withoutLine = regexp.MustCompile(`^#\s*hash:\s*without\s+(\S.*?)\s*$`)
+	scopeLine       = regexp.MustCompile(`^#\s*hash:\s*release-files(\s|$)`)
+	payloadOnlyLine = regexp.MustCompile(`^#\s*hash:\s*payload-only(\s|$)`)
+	withoutLine     = regexp.MustCompile(`^#\s*hash:\s*without\s+(\S.*?)\s*$`)
 )
 
 // Rows reads the rows of LOCK: a folder with a file for each row ("SHA256-or-- PATH"), or one file with a row on each line
@@ -217,6 +218,10 @@ func (t *Tree) row(lock, name string) (Row, error) {
 		if m := withoutLine.FindStringSubmatch(l); m != nil {
 			names, _, _ := strings.Cut(m[1], "#")
 			r.without = append(r.without, strings.Fields(names)...)
+		}
+		if payloadOnlyLine.MatchString(l) && r.only == nil {
+			// Hash only payload/ bytes so prose edits in build.json or manifest.json never invalidate a build.
+			r.only = []string{"payload"}
 		}
 		if scopeLine.MatchString(l) && r.only == nil {
 			// The sha256 covers what a release can give another Mac: its published files and the ones made there.
