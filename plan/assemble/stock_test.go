@@ -52,25 +52,25 @@ func TestStockIPSWOnlyBuild(t *testing.T) {
 	testAltName(t)
 	c := &Config{Work: workDir, Image: imgPath, Payload: payload, VolGroup: volgroupBin, Name: "macOS"}
 	w := newWorld(t, c)
-	// Capture mounted system and data trees right before unmount so we can audit them through disk/image.
-	auditSys := filepath.Join(dir, "audit-system")
-	auditData := filepath.Join(dir, "audit-data")
+	// Compare the mounted result against a separately seeded System, preserving modes and symlinks.
+	source := t.TempDir()
+	if err := goldenSource(source); err != nil {
+		t.Fatal(err)
+	}
+	stockMan, err := delta.SnapshotRoot(context.Background(), delta.PartSystem, "26A428", source, delta.DefaultIgnorePrefixes)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var audited bool
 	w.before = func(call Call) error {
-		if len(call.Argv) == 1 && call.Argv[0] == "sync" && !audited {
+		if slices.Equal(call.Argv, []string{"sync"}) && !audited {
 			audited = true
-			if err := copyPlainTree(filepath.Join(workDir, "mnt/system"), auditSys); err != nil {
-				return err
-			}
-			if err := copyPlainTree(filepath.Join(workDir, "mnt/data"), auditData); err != nil {
-				return err
-			}
+			auditStock(t, stockMan, filepath.Join(workDir, "mnt/system"), filepath.Join(workDir, "mnt/data"))
 		}
 		return nil
 	}
-
 	var steps []string
-	err := AssemblePristine(context.Background(), PristineConfig{
+	err = AssemblePristine(context.Background(), PristineConfig{
 		Payload:  payload,
 		VolGroup: volgroupBin,
 		Image:    imgPath,
@@ -103,6 +103,13 @@ func TestStockIPSWOnlyBuild(t *testing.T) {
 		t.Fatalf("unexpected firmlinks.txt:\n%s", flBytes)
 	}
 
+	if !audited {
+		t.Fatal("stock volumes never checked")
+	}
+}
+
+func auditStock(t *testing.T, stockMan *delta.StockManifest, auditSys, auditData string) {
+	t.Helper()
 	// Verify Data template files landed on Data.
 	if _, err := os.Stat(filepath.Join(auditData, "Library/golden-data")); err != nil {
 		t.Fatalf("Data template file missing on stock Data volume: %v", err)
@@ -117,11 +124,6 @@ func TestStockIPSWOnlyBuild(t *testing.T) {
 		t.Fatalf("expected non-empty audited stock volumes, got %+v", audit)
 	}
 
-	// Verify zero unexplained diffs from pristine stock on the System volume via internal/disk/image.
-	stockMan, err := delta.SnapshotRoot(context.Background(), delta.PartSystem, "26A428", auditSys, delta.DefaultIgnorePrefixes)
-	if err != nil {
-		t.Fatalf("SnapshotRoot: %v", err)
-	}
 	led := delta.NewLedger("26A428", "", "stock-arm64")
 	rep, err := diskimg.VerifyPartCheckpoint(context.Background(), stockMan, auditSys, led)
 	if err != nil {
@@ -140,32 +142,4 @@ func TestStockIPSWOnlyBuild(t *testing.T) {
 	if data, err := view.ReadFile("System/Library/Extensions/GoldenArm.kext/Contents/Info.plist"); err != nil || string(data) != "Golden ARM extension" {
 		t.Fatalf("read stock arm64 kext via DirView: %q, %v", data, err)
 	}
-}
-
-func copyPlainTree(src, dst string) error {
-	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			link, err := os.Readlink(p)
-			if err != nil {
-				return err
-			}
-			return os.Symlink(link, target)
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, b, 0o644)
-	})
 }

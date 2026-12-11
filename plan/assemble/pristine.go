@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/plan/jobs"
@@ -29,6 +27,10 @@ type PristineConfig struct {
 	Runner   Runner // nil uses System{}
 	Say      func(string)
 	enter    func(mount, device string) (*os.Root, error) // nil verifies real mount device; tests override
+}
+
+func init() {
+	layerFuncs["golden-data"] = (*assembler).pristineDataAndFirmlinks
 }
 
 // AssemblePristine creates a zero-modification macOS 27 image through the exact same assembler
@@ -68,55 +70,24 @@ func AssemblePristine(ctx context.Context, cfg PristineConfig) (err error) {
 		CheckKit: Unchecked("zero-modification pristine parity build"),
 		VolGroup: cfg.VolGroup,
 		enter:    cfg.enter,
+		order:    append(Layers[:groupLayer+1:groupLayer+1], Layer{"golden-data", "Data template and firmlinks", ""}),
 	}
-	a, _, err := b.prepare()
+	plan, err := b.Plan()
 	if err != nil {
 		return err
 	}
-	old := unix.Umask(0o022)
-	defer unix.Umask(old)
-	if err := os.MkdirAll(filepath.Dir(a.work), 0o755); err != nil {
-		return err
-	}
-	if err := os.Mkdir(a.work, 0o755); err != nil {
-		return err
-	}
-	a.cmd = &commands{runner: b.Runner, work: a.work, now: b.now, say: say}
-
-	defer func() {
-		if cleanup := a.close(context.WithoutCancel(ctx)); len(cleanup) > 0 && err == nil {
-			err = errors.New(strings.Join(cleanup, "; "))
-		}
-	}()
-
-	plan := work.Plan{
-		Title: "Pristine macOS 27 parity image",
-		Steps: []work.Step{
-			{ID: "layout", Name: "Disk layout"},
-			{ID: "golden-system", Name: "macOS 27 System"},
-			{ID: "group-volumes", Name: "Volumes"},
-			{ID: "golden-data", Name: "Data template and firmlinks"},
-		},
-	}
-	job := jobs.Begin(ctx, plan, func(run *jobs.Run) error {
-		a.run = run
-		for _, st := range []struct {
-			id work.StepID
-			fn func(context.Context, *work.Report) error
-		}{
-			{"layout", a.create},
-			{"golden-system", a.system},
-			{"group-volumes", a.groupVolumes},
-			{"golden-data", a.pristineDataAndFirmlinks},
-		} {
-			say("step: " + string(st.id))
-			if err := run.Step(st.id, st.fn); err != nil {
-				return err
+	job := jobs.Begin(ctx, plan, b.Run)
+	for batch := range job.Events() {
+		for _, ev := range batch {
+			switch e := ev.(type) {
+			case work.Start:
+				if e.Step != stepCheckKit {
+					say("step: " + string(e.Step))
+				}
+			case work.Line:
+				say(e.Text)
 			}
 		}
-		return nil
-	})
-	for range job.Events() {
 	}
 	return job.Wait()
 }

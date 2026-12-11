@@ -19,10 +19,10 @@ import (
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/kit/files"
 	"github.com/lythka/hao/plan/patch"
 	"github.com/lythka/hao/plan/schema3"
-	"github.com/lythka/hao/plan/kit/files"
-	"github.com/lythka/hao/plan/jobs"
 )
 
 // Layer is one layer of the image: a step of the build with a fixed place.
@@ -99,6 +99,7 @@ type Build struct {
 	darwin  int // host Darwin kernel major version (0 = detect from kern.osrelease)
 	enter   func(mount, device string) (*os.Root, error)
 	layers  map[string]layerFunc
+	order   []Layer // nil selects the full installation
 }
 
 // Unchecked is a CheckKit for a kit nobody listed, with the reason, which goes into the log.
@@ -180,6 +181,9 @@ func (b *Build) defaults() {
 	}
 	if b.enter == nil {
 		b.enter = enterVolume
+	}
+	if b.order == nil {
+		b.order = Layers
 	}
 	if b.layers == nil {
 		b.layers = layerFuncs
@@ -322,7 +326,7 @@ func (b *Build) Plan() (work.Plan, error) {
 	}
 	p := work.Plan{Title: "Building macOS 27"}
 	p.Steps = append(p.Steps, work.Step{ID: stepCheckKit, Name: "Installation files", Doing: "Checking the installation files"})
-	for _, l := range Layers {
+	for _, l := range b.order {
 		p.Steps = append(p.Steps, work.Step{ID: work.StepID(l.Name), Name: l.Says, About: l.Why})
 		for _, it := range a.items[l.Name] {
 			p.Steps = append(p.Steps, work.Step{ID: work.StepID(it.step), Name: it.recipe, Doing: it.step})
@@ -356,11 +360,11 @@ func (b *Build) Run(run *jobs.Run) (err error) {
 		b.Source, _ = work.HashFile(ctx, nil, self, nil)
 	}
 	if b.Prior != nil {
-		why := resumable[Layers[start].Name]
+		why := resumable[b.order[start].Name]
 		if b.AfterSnapshot {
 			why = afterSnapshotWhy
 		}
-		a.resumed = pyjson.New().Set("work", b.Prior.Work).Set("step", Layers[start].Name).Set("why", why)
+		a.resumed = pyjson.New().Set("work", b.Prior.Work).Set("step", b.order[start].Name).Set("why", why)
 	}
 	failure := a.layers(ctx, start)
 	// Putting things back goes on when the job was stopped, and ends by itself.
@@ -426,9 +430,9 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 		}
 	}
 	if b.Prior != nil {
-		a.cmd.say(fmt.Sprintf("RESUME at %s: the steps before it completed in %s", Layers[start].Name, b.Prior.Work))
+		a.cmd.say(fmt.Sprintf("RESUME at %s: the steps before it completed in %s", b.order[start].Name, b.Prior.Work))
 		before := map[string]bool{}
-		for _, l := range Layers[:start] {
+		for _, l := range b.order[:start] {
 			before[l.Name] = true
 		}
 		var kept []any
@@ -450,7 +454,7 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 			a.resumed.Set("after_snapshot", true).Set("kept", kept)
 		}
 		// every planned step of the layers that are not run again has an end
-		for _, l := range Layers[:start] {
+		for _, l := range b.order[:start] {
 			for _, id := range append([]string{l.Name}, itemSteps(a.items[l.Name])...) {
 				if err := a.run.Step(work.StepID(id), func(_ context.Context, rep *work.Report) error { rep.Keep(); return nil }); err != nil {
 					return err
@@ -486,7 +490,7 @@ func (a *assembler) layers(ctx context.Context, start int) error {
 			}
 		}
 	}
-	for _, l := range Layers[start:] {
+	for _, l := range b.order[start:] {
 		fn := b.layers[l.Name]
 		if fn == nil {
 			return fmt.Errorf("a fault in hao: the layer %s is not in this program", l.Name)
