@@ -152,7 +152,8 @@ func command() *cobra.Command {
 			_, err := io.WriteString(cmd.OutOrStdout(), licences)
 			return err
 		}}
-	top.AddCommand(run, doctor, notices, f.installCommand(), f.reportCommand(), f.buildImageCommand())
+	top.AddCommand(run, doctor, notices, f.installCommand(), f.reportCommand(), f.buildImageCommand(),
+		f.statusCommand(), f.aotCommand(), f.runCommand(), f.verifyCommand(), f.updateCommand(), f.upgradeCommand())
 	return top
 }
 

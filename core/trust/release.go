@@ -21,6 +21,9 @@ import (
 // Namespace is what a release signature is for: a signature the same key made for something else is not accepted.
 const Namespace = "hao-release"
 
+// NamespaceDefinitions is the SSHSIG namespace for .haodefs runtime definitions and their index.
+const NamespaceDefinitions = "hao-definitions"
+
 // The most a signature, a release.json and a SHA256SUMS may hold.
 const (
 	sigLimit     = 4 << 10
@@ -33,6 +36,11 @@ const userVerified = 0x04
 
 // Verify reports the key that signed DATA with SIG, an armored SSH signature for Namespace by one of KEYS.
 func Verify(data, sig []byte, keys Keys) (Key, error) {
+	return VerifyNamespace(data, sig, keys, Namespace)
+}
+
+// VerifyNamespace reports the key that signed DATA with SIG for the explicit SSHSIG namespace.
+func VerifyNamespace(data, sig []byte, keys Keys, namespace string) (Key, error) {
 	raw, err := unarmor(string(sig))
 	if err != nil {
 		return Key{}, err
@@ -48,8 +56,8 @@ func Verify(data, sig []byte, keys Keys) (Key, error) {
 	if !accepted(s.PublicKey.Type()) {
 		return Key{}, fmt.Errorf("the signing key is %s, not ssh-ed25519 or sk-ssh-ed25519", s.PublicKey.Type())
 	}
-	if s.Namespace != Namespace {
-		return Key{}, fmt.Errorf("the signature is for %.40q, not %q", s.Namespace, Namespace)
+	if s.Namespace != namespace {
+		return Key{}, fmt.Errorf("the signature is for %.40q, not %q", s.Namespace, namespace)
 	}
 	k, ok := keys[string(s.PublicKey.Marshal())]
 	if !ok {
@@ -58,7 +66,7 @@ func Verify(data, sig []byte, keys Keys) (Key, error) {
 	if s.PublicKey.Type() == ssh.KeyAlgoSKED25519 && s.Signature.Rest[0]&userVerified == 0 {
 		return Key{}, errors.New("the security key signed without its PIN")
 	}
-	if err := sshsig.Verify(bytes.NewReader(data), s, s.PublicKey, s.HashAlgorithm, Namespace); err != nil {
+	if err := sshsig.Verify(bytes.NewReader(data), s, s.PublicKey, s.HashAlgorithm, namespace); err != nil {
 		return Key{}, fmt.Errorf("the signature does not match the file (changed after signing, or not signed by hao): %w", err)
 	}
 	return k, nil
