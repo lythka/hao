@@ -436,7 +436,7 @@ def main():
                    legacy_framework_base_roots=[r for r in req['legacy_framework_base_roots'] if r in donor_roots])
     recipe = dict(req, origin=dict(build=build, version=version,
                                    installer_sha256=a.installer_sha256 or sha(a.installer),
-                                   declaration='detected from the installer by release/unpack/donor-inputs'))
+                                   declaration='detected from the installer by pipeline/unpack/donor-inputs'))
     if 'owner_uid' in req['driverkit']:
         recipe['driverkit_owner_uid'] = req['driverkit']['owner_uid']
     recipe['required_driverkit_families'] = req['driverkit']['required_families']

@@ -345,7 +345,7 @@ func TestARealInstallerInSmall(t *testing.T) {
 		cut.Extraction.Cache.Directory != "cache" || cut.Extraction.Image != "/usr/lib/cut.dylib" || cut.Verification.Fixups != 3 {
 		t.Errorf("the cuts' report: %v %+v", err, cut)
 	}
-	if o := (origin{build, "detected from the installer by release/unpack/donor-inputs", c.PackagePin.SHA256, "26.9"}); m.Origin != o || m.Policy != "replace" || m.Schema != 1 {
+	if o := (origin{build, "detected from the installer by pipeline/unpack/donor-inputs", c.PackagePin.SHA256, "26.9"}); m.Origin != o || m.Policy != "replace" || m.Schema != 1 {
 		t.Errorf("%+v", m)
 	}
 	if r := by["System/Library/Texts/alias"]; r.Master != "masters/m" || r.Size != 6 || r.Mode != "644" || r.UID != uint64(os.Getuid()) {
