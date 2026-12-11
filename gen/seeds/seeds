@@ -367,12 +367,15 @@ def dev_names(top):
     """The last two path parts of every file a dev pack recipe installs (e.g. LaunchDaemons/local.testssh.plist):
     a store that names one was harvested on an image that differs from the shipped one."""
     out = set()
-    for pj in sorted((top / 'patches').glob('*/patch.json')):
+    for pj in sorted((top / 'patches').glob('*/*.patch.json')):
         j = json.loads(pj.read_text())
         if j.get('pack') != 'dev':
             continue
-        for f in j.get('files', []):
-            parts = f['path'].split('/')
+        paths = ([f['to'] for f in j.get('install', []) if f.get('to')]
+                 + [f['path'] for f in j.get('edit', []) if f.get('path')]
+                 + [f['path'] for f in j.get('late', []) if f.get('path')])
+        for p in paths:
+            parts = p.split('/')
             if parts[0] != 'EFI' and len(parts) >= 2:
                 out.add('/'.join(parts[-2:]))
     return sorted(out)
