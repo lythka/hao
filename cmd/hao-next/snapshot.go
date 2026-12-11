@@ -10,10 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/replay"
-	"github.com/lythka/hao/internal/ui/tui"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/replay"
+	"github.com/lythka/hao/screens/tui"
 )
 
 // snapFlags say which moment of the app is printed.

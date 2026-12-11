@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/delta"
+	"github.com/lythka/hao/core/delta"
 )
 
 func TestDeltaCLIEndToEnd(t *testing.T) {

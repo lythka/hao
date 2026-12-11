@@ -11,9 +11,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/plan/release"
-	mk "github.com/lythka/hao/internal/engine/make"
-	"github.com/lythka/hao/internal/image/kit"
+	"github.com/lythka/hao/plan/release"
+	mk "github.com/lythka/hao/plan/make"
+	"github.com/lythka/hao/plan/kit"
 )
 
 func releaseCmd() *cobra.Command {

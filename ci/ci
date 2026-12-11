@@ -17,7 +17,7 @@ Checks (each prints one line, ok or FAIL, and the run exits 1 if any failed):
   edit-specs  release/host-tools/edit-engine check, signing lint, and Go hao-patch check-specs on every
               patches/*/{changes,edits}/*.json
   go-build    CGO_ENABLED=0 go build of cmd/... for darwin/arm64 and darwin/amd64
-  go-test     go test -race across every Go package in the root module (without real disk-image tests)
+  go-test     go vet and go test -race across every Go module in go.work (without real disk-image tests)
   matrix      release/patches.py matrix --check (a "release": true profile plans cleanly on its own target
               and its assemblies' build pairs)
   hygiene     tools/hao-contract check (contract.json: home folders and private names in tracked files) and
@@ -227,12 +227,18 @@ def check_go_build(tree, ctx):
     return ok, head + out
 
 
+WORKSPACE_PATTERNS = ('./core/...', './disk/...', './producers/...', './plan/...', './screens/...', './...')
+
+
 def check_go_test(tree, ctx):
-    rc, out = run(tree, 'go', 'test', '-race', '-count=1', './...')
+    vrc, vout = run(tree, 'go', 'vet', *WORKSPACE_PATTERNS)
+    if vrc != 0:
+        return False, 'go vet failed\n' + vout
+    rc, out = run(tree, 'go', 'test', '-race', '-count=1', *WORKSPACE_PATTERNS)
     tested = len(re.findall(r'^ok\s+', out, re.M))
     if rc == 0 and tested == 0:
         return False, 'no Go packages tested\n' + out
-    return rc == 0, ('%d packages tested\n' % tested) + out
+    return rc == 0, ('%d packages tested\n' % tested) + vout + out
 
 
 CHECKS = [('schema3', check_schema3), ('sets', check_sets),

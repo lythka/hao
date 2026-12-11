@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/disk/bundle"
-	"github.com/lythka/hao/internal/install/job"
-	"github.com/lythka/hao/internal/disk/netboot"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/report"
-	"github.com/lythka/hao/internal/plan/sys"
-	"github.com/lythka/hao/internal/plan/trust"
-	"github.com/lythka/hao/internal/ui/tui"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/disk/bundle"
+	"github.com/lythka/hao/plan/job"
+	"github.com/lythka/hao/disk/netboot"
+	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/report"
+	"github.com/lythka/hao/plan/sys"
+	"github.com/lythka/hao/plan/trust"
+	"github.com/lythka/hao/screens/tui"
 )
 
 // latest answers with the newest release's address. It is the one thing the app asks a server about besides the downloads.

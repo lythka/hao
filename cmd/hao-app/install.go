@@ -15,9 +15,9 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/plan/sys"
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/install/target"
+	"github.com/lythka/hao/plan/sys"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/plan/target"
 )
 
 func (f *flags) installCommand() *cobra.Command {

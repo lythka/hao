@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/core/delta"
-	mk "github.com/lythka/hao/internal/engine/make"
+	"github.com/lythka/hao/core/delta"
+	mk "github.com/lythka/hao/plan/make"
 )
 
 func deltaCmd() *cobra.Command {

@@ -11,11 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/engine/patch"
-	mk "github.com/lythka/hao/internal/engine/make"
-	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/engine/recipe"
-	"github.com/lythka/hao/internal/engine/schema3"
+	"github.com/lythka/hao/plan/patch"
+	mk "github.com/lythka/hao/plan/make"
+	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/plan/recipe"
+	"github.com/lythka/hao/plan/schema3"
 )
 
 // checkSpecsCmd validates Format 1 (edits/*.json) and Format 2 (changes/*.json) specs with work/patch/make.ReadSpec.

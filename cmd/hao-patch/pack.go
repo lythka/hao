@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/engine/patch"
-	mk "github.com/lythka/hao/internal/engine/make"
+	"github.com/lythka/hao/plan/patch"
+	mk "github.com/lythka/hao/plan/make"
 )
 
 // item is one patch of a list for pack. Exactly one of Spec, Target and File says what it is:

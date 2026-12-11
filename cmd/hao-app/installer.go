@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/install/job"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
-	"github.com/lythka/hao/internal/ui/tui"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/plan/job"
+	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/sys"
+	"github.com/lythka/hao/screens/tui"
 )
 
 // minimum is the smallest drive that is accepted: one sold as 64 GB holds 60 to 64 GB.

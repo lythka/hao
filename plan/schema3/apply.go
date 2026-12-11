@@ -1,0 +1,507 @@
+package schema3
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/lythka/hao/disk/vol"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/core/delta"
+	mk "github.com/lythka/hao/plan/make"
+	"github.com/lythka/hao/plan/patch"
+)
+
+// SourceResolver resolves a schema: 3 "from" reference (e.g. "artifact:hd4000_planes",
+// "file:...", "donor:...") to raw file bytes.
+type SourceResolver interface {
+	Resolve(from string) ([]byte, error)
+}
+
+// MapSource is a simple in-memory SourceResolver keyed by "from" string.
+type MapSource map[string][]byte
+
+// Resolve returns the bytes for from or an error if missing.
+func (m MapSource) Resolve(from string) ([]byte, error) {
+	b, ok := m[from]
+	if !ok {
+		return nil, fmt.Errorf("source %q not found", from)
+	}
+	return b, nil
+}
+
+// ApplyReport summarizes what ApplyToRoot changed on a target root.
+type ApplyReport struct {
+	PatchID   string
+	Installed []string
+	Edited    []string
+	Removed   []string
+	Mkdirs    []string
+	LateOps   []LateOp
+}
+
+// ApplyEditTarget applies one schema: 3 EditTarget to input bytes (with optional entitlements bytes
+// when Sign.EntitlementsFrom is used), returning the edited-before-sign bytes, final signed output
+// bytes, and (when backed by patcher/make) the compiled make.Result.
+func ApplyEditTarget(ctx context.Context, patchID string, target EditTarget, input, entitlements []byte) (edited, output []byte, res *mk.Result, err error) {
+	if targetHasExtendedPlistOps(target) {
+		out, err := applyExtendedPlistOps(input, target.Ops)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return out, out, nil, nil
+	}
+	spec, err := ConvertEditToMakeSpec(&Patch{ID: patchID}, target)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var attrs mk.Attributes
+	if target.Install != nil {
+		attrs = target.Install.ToMakeAttributes()
+	} else {
+		attrs = (InstallAttrs{}).ToMakeAttributes()
+	}
+	r, err := mk.FromSpec(ctx, patchID, spec, input, entitlements, attrs)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return r.Edited, r.Output, r, nil
+}
+
+// ApplyToRoot executes a schema: 3 patch's Group 1 operations (mkdir, install, edit, remove)
+// directly against root using confined core/vol atomic writes and records every file change into
+// ledger (if non-nil) using stock (if non-nil) to distinguish added vs replaced and track stock_sha256.
+//
+// Group 2 Late ops are validated and returned in ApplyReport.LateOps for the stage pipeline
+// (kernel, cryptex, aot, efi) to run in order.
+func ApplyToRoot(ctx context.Context, p *Patch, root string, src SourceResolver, ledger *delta.Ledger, stock *delta.StockManifest) (*ApplyReport, error) {
+	return ApplyToRootWithOptions(ctx, p, root, src, ledger, stock, nil)
+}
+
+// ApplyToRootWithOptions applies p directly onto root with explicit target attribute/privilege options.
+// Every directory traversal, read, atomic replace, and unlink is confined inside root via os.OpenRoot +
+// core/vol (refusing symlinks along paths) and preserves macOS mode, owner, and BSD chflags semantics.
+func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src SourceResolver, ledger *delta.Ledger, stock *delta.StockManifest, opts *ApplyOptions) (*ApplyReport, error) {
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	rootHandle, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("%s: open root %s: %w", p.ID, root, err)
+	}
+	defer rootHandle.Close()
+	top, err := vol.Top(rootHandle)
+	if err != nil {
+		return nil, fmt.Errorf("%s: enter root %s: %w", p.ID, root, err)
+	}
+	defer top.Close()
+
+	attrs := newTargetAttrs(top, opts)
+	report := &ApplyReport{PatchID: p.ID, LateOps: append([]LateOp(nil), p.Late...)}
+
+	partOf := func(relPath string) delta.Part {
+		if p.Part != "" {
+			return p.Part
+		}
+		if stock != nil && delta.ValidPart(stock.Part) {
+			return stock.Part
+		}
+		return PartForPath(relPath, p.Stage)
+	}
+	toDeltaOrigin := func(o Origin) *delta.Origin {
+		if o.Kind == "" {
+			return nil
+		}
+		return &delta.Origin{
+			Kind:   o.Kind,
+			Name:   o.Name,
+			Row:    o.Row,
+			Source: o.Source,
+			Note:   o.Note,
+		}
+	}
+
+	// 1. Group 1 mkdir ops (confined, symlink-refusing).
+	for _, m := range p.Mkdir {
+		mode := uint32(parseMode(m.Mode, 0o755))
+		if err := mkdirInside(top, m.Path, mode, attrs, m.Owner); err != nil {
+			return nil, fmt.Errorf("%s: mkdir %s: %w", p.ID, m.Path, err)
+		}
+		report.Mkdirs = append(report.Mkdirs, m.Path)
+	}
+
+	// 2. Group 1 install ops (whole files, atomic replace with BSD flags & owners, or ditto cpio unpacks).
+	unpackedCPIO := map[string]string{}
+	defer func() {
+		for _, tmp := range unpackedCPIO {
+			_ = os.RemoveAll(tmp)
+		}
+	}()
+	for _, item := range p.Install {
+		if src == nil {
+			return nil, fmt.Errorf("%s: install %s requires a SourceResolver", p.ID, item.To)
+		}
+		if item.Unpack && strings.Contains(item.From, ".cpio!") {
+			if err := applyCPIOInstall(ctx, root, item, src, unpackedCPIO, attrs); err != nil {
+				return nil, fmt.Errorf("%s: unpack %s: %w", p.ID, item.To, err)
+			}
+			report.Installed = append(report.Installed, item.To)
+			continue
+		}
+		var data []byte
+		var err error
+		if tr, ok := src.(TargetSourceResolver); ok {
+			data, err = tr.ResolveFor(item.From, item.To)
+		} else {
+			data, err = src.Resolve(item.From)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: install %s: %w", p.ID, item.To, err)
+		}
+		mode := uint32(parseMode(item.Mode, 0o644))
+		if err := writeFileAtomic(ctx, top, item.To, data, mode, item.Owner, item.Flags, attrs); err != nil {
+			return nil, fmt.Errorf("%s: install %s: %w", p.ID, item.To, err)
+		}
+		report.Installed = append(report.Installed, item.To)
+
+		if ledger != nil {
+			newSum := work.SHA256(data)
+			reason := item.Reason
+			if reason == "" {
+				reason = item.Origin.Note
+			}
+			if reason == "" {
+				reason = p.Summary
+			}
+			stockSHA, existed := stockHashOf(stock, item.To)
+			var entry delta.Entry
+			if existed {
+				entry = delta.Entry{
+					Path:        item.To,
+					Verb:        delta.VerbReplaced,
+					Patch:       p.ID,
+					Status:      p.Status,
+					StockSHA256: stockSHA,
+					SHA256:      newSum,
+					Size:        int64(len(data)),
+					Origin:      toDeltaOrigin(item.Origin),
+					Reason:      reason,
+					Mode:        item.Mode,
+					Owner:       item.Owner,
+					Flags:       item.Flags,
+				}
+			} else {
+				entry = delta.Entry{
+					Path:   item.To,
+					Verb:   delta.VerbAdded,
+					Patch:  p.ID,
+					Status: p.Status,
+					SHA256: newSum,
+					Size:   int64(len(data)),
+					Origin: toDeltaOrigin(item.Origin),
+					Reason: reason,
+					Mode:   item.Mode,
+					Owner:  item.Owner,
+					Flags:  item.Flags,
+				}
+			}
+			if err := ledger.Record(partOf(item.To), entry); err != nil {
+				return nil, fmt.Errorf("%s: record delta for %s: %w", p.ID, item.To, err)
+			}
+		}
+	}
+
+	// 3. Group 1 edit ops (confined read, apply, atomic replace with BSD flags & owners).
+	const maxEditInput = 512 << 20
+	for _, ed := range p.Edit {
+		var input []byte
+		var err error
+		if ed.InputFrom != "" {
+			if src == nil {
+				return nil, fmt.Errorf("%s: edit %s input_from %q requires a SourceResolver", p.ID, ed.Path, ed.InputFrom)
+			}
+			input, err = src.Resolve(ed.InputFrom)
+			if err != nil {
+				return nil, fmt.Errorf("%s: resolve edit input %s (%s): %w", p.ID, ed.Path, ed.InputFrom, err)
+			}
+		} else {
+			input, err = readFileInside(top, ed.Path, maxEditInput)
+			if err != nil {
+				return nil, fmt.Errorf("%s: read edit target %s: %w", p.ID, ed.Path, err)
+			}
+		}
+		var entitlements []byte
+		if ed.Sign != nil && len(ed.Sign.EntitlementsFrom) > 0 {
+			kind := ed.Sign.EntitlementsFrom["kind"]
+			refPath := ed.Sign.EntitlementsFrom["path"]
+			if kind != "" && refPath != "" {
+				if src == nil {
+					return nil, fmt.Errorf("%s: edit %s entitlements_from requires a SourceResolver", p.ID, ed.Path)
+				}
+				entitlements, err = src.Resolve(kind + ":" + refPath)
+				if err != nil {
+					return nil, fmt.Errorf("%s: resolve entitlements %s:%s for %s: %w", p.ID, kind, refPath, ed.Path, err)
+				}
+			}
+		}
+		_, output, _, err := ApplyEditTarget(ctx, p.ID, ed, input, entitlements)
+		if err != nil {
+			return nil, fmt.Errorf("%s: edit %s: %w", p.ID, ed.Path, err)
+		}
+		mode := uint32(0o644)
+		if n, nerr := vol.Inside(top, ed.Path); nerr == nil {
+			if st, serr := n.Lstat(); serr == nil {
+				mode = uint32(st.Mode) & 0o7777
+			}
+			n.Close()
+		}
+		var modeStr, ownerStr string
+		var flags []string
+		if ed.Install != nil {
+			if ed.Install.Mode != "" {
+				mode = uint32(parseMode(ed.Install.Mode, os.FileMode(mode)))
+			}
+			modeStr, ownerStr, flags = ed.Install.Mode, ed.Install.Owner, ed.Install.Flags
+		}
+		if err := writeFileAtomic(ctx, top, ed.Path, output, mode, ownerStr, flags, attrs); err != nil {
+			return nil, fmt.Errorf("%s: write edited %s: %w", p.ID, ed.Path, err)
+		}
+		report.Edited = append(report.Edited, ed.Path)
+
+		if ledger != nil {
+			stockSHA, existed := stockHashOf(stock, ed.Path)
+			if !existed {
+				stockSHA = work.SHA256(input)
+			}
+			opLabels := make([]string, 0, len(ed.Ops))
+			reasons := make([]string, 0, len(ed.Ops))
+			for _, op := range ed.Ops {
+				opLabels = append(opLabels, op.Op+":"+op.ID)
+				reasons = append(reasons, op.Reason)
+			}
+			entry := delta.Entry{
+				Path:        ed.Path,
+				Verb:        delta.VerbModified,
+				Patch:       p.ID,
+				Status:      p.Status,
+				StockSHA256: stockSHA,
+				SHA256:      work.SHA256(output),
+				Size:        int64(len(output)),
+				Ops:         opLabels,
+				Origin:      toDeltaOrigin(ed.Origin),
+				Reason:      strings.Join(reasons, "; "),
+				Mode:        modeStr,
+				Owner:       ownerStr,
+				Flags:       flags,
+			}
+			if err := ledger.Record(partOf(ed.Path), entry); err != nil {
+				return nil, fmt.Errorf("%s: record delta for %s: %w", p.ID, ed.Path, err)
+			}
+		}
+	}
+
+	// 4. Group 1 remove ops (confined unlink, clearing lock flags if needed).
+	for _, rm := range p.Remove {
+		var beforeSHA string
+		if data, err := readFileInside(top, rm.Path, maxEditInput); err == nil {
+			beforeSHA = work.SHA256(data)
+		}
+		if _, err := removeInside(top, rm.Path, attrs); err != nil {
+			return nil, fmt.Errorf("%s: remove %s: %w", p.ID, rm.Path, err)
+		}
+		report.Removed = append(report.Removed, rm.Path)
+
+		if ledger != nil {
+			stockSHA, existed := stockHashOf(stock, rm.Path)
+			if !existed {
+				stockSHA = beforeSHA
+			}
+			if stockSHA != "" {
+				if err := ledger.Record(partOf(rm.Path), delta.Entry{
+					Path:        rm.Path,
+					Verb:        delta.VerbRemoved,
+					Patch:       p.ID,
+					Status:      p.Status,
+					StockSHA256: stockSHA,
+					Reason:      rm.Reason,
+				}); err != nil {
+					return nil, fmt.Errorf("%s: record remove delta for %s: %w", p.ID, rm.Path, err)
+				}
+			}
+		}
+	}
+
+	return report, nil
+}
+
+// CompileToPack compiles a list of schema: 3 patches (installs, edits, and bridgeable late ops)
+// directly into a deterministic patches.haop pack Builder, proving every entry via patch.Apply.
+func CompileToPack(
+	ctx context.Context,
+	patches []*Patch,
+	readInput func(path string) ([]byte, error),
+	src SourceResolver,
+	scope string,
+) (*mk.Builder, error) {
+	b, err := mk.NewBuilder(scope)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range patches {
+		if err := p.Validate(); err != nil {
+			return nil, err
+		}
+		for _, item := range p.Install {
+			if src == nil {
+				return nil, fmt.Errorf("%s: install %s requires a SourceResolver", p.ID, item.To)
+			}
+			data, err := src.Resolve(item.From)
+			if err != nil {
+				return nil, fmt.Errorf("%s: install %s: %w", p.ID, item.To, err)
+			}
+			reason := item.Reason
+			if reason == "" {
+				reason = item.Origin.Note
+			}
+			if reason == "" {
+				reason = p.Summary
+			}
+			attrs := (InstallAttrs{Mode: item.Mode, Owner: item.Owner, Flags: item.Flags}).ToMakeAttributes()
+			wp, err := mk.WholeFile(p.ID, item.To, mk.Bytes(item.From, data), "", mk.Reason{ID: "install", Text: reason}, attrs)
+			if err != nil {
+				return nil, err
+			}
+			wp.Target = mk.Bytes("output", data)
+			if _, err := b.Add(ctx, wp); err != nil {
+				return nil, fmt.Errorf("%s: pack install %s: %w", p.ID, item.To, err)
+			}
+		}
+		for _, ed := range p.Edit {
+			if readInput == nil {
+				return nil, fmt.Errorf("%s: edit %s requires readInput", p.ID, ed.Path)
+			}
+			input, err := readInput(ed.Path)
+			if err != nil {
+				return nil, fmt.Errorf("%s: read input %s: %w", p.ID, ed.Path, err)
+			}
+			_, _, res, err := ApplyEditTarget(ctx, p.ID, ed, input, nil)
+			if err != nil {
+				return nil, fmt.Errorf("%s: edit %s: %w", p.ID, ed.Path, err)
+			}
+			if res == nil {
+				return nil, fmt.Errorf("%s: edit %s uses extended plist ops not representable in patches.haop", p.ID, ed.Path)
+			}
+			if _, err := b.Add(ctx, res.Patch); err != nil {
+				return nil, fmt.Errorf("%s: pack edit %s: %w", p.ID, ed.Path, err)
+			}
+		}
+		for _, lo := range p.Late {
+			if lo.Op == LateAOTBuild {
+				// aot.build runs at Stage 4 (AOT & Seal) rather than as a single-file pack entry.
+				continue
+			}
+			call, err := lo.ToLateCall()
+			if err != nil {
+				return nil, fmt.Errorf("%s: late %s: %w", p.ID, lo.ID, err)
+			}
+			lp := mk.Patch{
+				Recipe:  p.ID,
+				Path:    lo.Path,
+				Kind:    patch.KindLate,
+				Mode:    "0644",
+				Owner:   "root:wheel",
+				Reasons: []mk.Reason{{ID: lo.ID, Text: lo.Reason}},
+				Late:    call,
+				Holds:   patch.Ours,
+			}
+			if _, err := b.Add(ctx, lp); err != nil {
+				return nil, fmt.Errorf("%s: pack late %s: %w", p.ID, lo.ID, err)
+			}
+		}
+	}
+	return b, nil
+}
+
+func stockHashOf(stock *delta.StockManifest, relPath string) (string, bool) {
+	if stock == nil {
+		return "", false
+	}
+	f, ok := stock.Lookup(relPath)
+	if !ok {
+		return "", false
+	}
+	return f.SHA256, true
+}
+
+func parseMode(s string, fallback os.FileMode) os.FileMode {
+	if s == "" {
+		return fallback
+	}
+	v, err := strconv.ParseUint(s, 8, 32)
+	if err != nil {
+		return fallback
+	}
+	return os.FileMode(v)
+}
+
+func applyCPIOInstall(ctx context.Context, root string, item InstallItem, src SourceResolver, unpacked map[string]string, attrs *targetAttrs) error {
+	ar, ok := src.(ArchiveSourceResolver)
+	if !ok {
+		return fmt.Errorf("cpio unpack %q requires an ArchiveSourceResolver", item.From)
+	}
+	archPath, member, ok := ar.ArchivePath(item.From)
+	if !ok {
+		return fmt.Errorf("cannot locate cpio archive for %q", item.From)
+	}
+	dir, have := unpacked[archPath]
+	if !have {
+		tmp, err := os.MkdirTemp("", "hao-cpio-*")
+		if err != nil {
+			return err
+		}
+		if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", "-x", archPath, tmp).CombinedOutput(); err != nil {
+			_ = os.RemoveAll(tmp)
+			return fmt.Errorf("ditto -x %s: %w: %s", archPath, err, strings.TrimSpace(string(out)))
+		}
+		unpacked[archPath] = tmp
+		dir = tmp
+	}
+	cleanMember := strings.TrimLeft(filepath.ToSlash(member), "/")
+	cleanTo := strings.TrimLeft(filepath.ToSlash(item.To), "/")
+	if err := CheckRelPath(cleanMember); err != nil {
+		return err
+	}
+	if err := CheckRelPath(cleanTo); err != nil {
+		return err
+	}
+	srcPath := filepath.Join(dir, filepath.FromSlash(cleanMember))
+	dstPath := filepath.Join(root, filepath.FromSlash(cleanTo))
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return err
+	}
+	if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", srcPath, dstPath).CombinedOutput(); err != nil {
+		return fmt.Errorf("ditto %s -> %s: %w: %s", cleanMember, cleanTo, err, strings.TrimSpace(string(out)))
+	}
+	for _, ex := range item.Exclude {
+		exClean := strings.TrimLeft(filepath.ToSlash(ex), "/")
+		if exClean != "" && !strings.Contains(exClean, "..") {
+			_ = os.RemoveAll(filepath.Join(dstPath, filepath.FromSlash(exClean)))
+		}
+	}
+	for _, xa := range item.DropXattrs {
+		if xa != "" {
+			_ = exec.CommandContext(ctx, "/usr/bin/xattr", "-r", "-d", xa, dstPath).Run()
+		}
+	}
+	if attrs != nil && attrs.privileged {
+		uid, gid, err := attrs.resolveOwner(item.Owner)
+		if err == nil {
+			_ = exec.CommandContext(ctx, "/usr/sbin/chown", "-Rh", fmt.Sprintf("%d:%d", uid, gid), dstPath).Run()
+		}
+	}
+	return nil
+}

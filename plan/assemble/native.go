@@ -1,0 +1,315 @@
+package assemble
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/lythka/hao/core/delta"
+	"github.com/lythka/hao/core/producer"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/plan/schema3"
+	"github.com/lythka/hao/plan/detect"
+	"github.com/lythka/hao/plan/sys"
+)
+
+// cacheRecipe is the recipe whose turn the cryptex step waits for when the set has it: the rebuild reads the System
+// files of every recipe before it.
+const cacheRecipe = "golden-gate-shared-cache-install"
+
+func hookDir(it item) string {
+	if it.folder != "" {
+		return it.folder
+	}
+	return filepath.Dir(it.script)
+}
+
+func hookPath(h Hook) string {
+	if h.Folder != "" {
+		return h.Folder
+	}
+	return filepath.Dir(h.Script)
+}
+
+func (a *assembler) hasNativeHook(recipe string) bool {
+	return producer.Default().HasHook(recipe)
+}
+
+func (a *assembler) hasNativePost(recipe string) bool {
+	return producer.Default().HasPost(recipe)
+}
+
+func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item) error {
+	if it.recipe == "golden-gate-userspace" {
+		if err := a.applyUserspaceFiles(ctx, it); err != nil {
+			return err
+		}
+	}
+	hc, err := a.buildHookContext(ctx, it, nil)
+	if err != nil {
+		return err
+	}
+	res, err := producer.Default().RunHook(ctx, it.recipe, producer.Request{
+		Report:   rep,
+		Say:      a.cmd.say,
+		Settings: hc,
+	})
+	for _, line := range res.Lines {
+		a.cmd.say(line)
+	}
+	return err
+}
+
+func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item, env map[string]string) error {
+	hc, err := a.buildHookContext(ctx, it, env)
+	if err != nil {
+		return err
+	}
+	res, err := producer.Default().RunPost(ctx, it.recipe, producer.Request{
+		Report:   rep,
+		Say:      a.cmd.say,
+		Settings: hc,
+	})
+	for _, line := range res.Lines {
+		a.cmd.say(line)
+	}
+	return err
+}
+
+func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it item, env map[string]string) error {
+	hc, err := a.buildHookContext(ctx, it, env)
+	if err != nil {
+		return err
+	}
+	res, err := producer.Default().Run(ctx, op, producer.Request{
+		Report:   rep,
+		Say:      a.cmd.say,
+		Settings: hc,
+	})
+	for _, line := range res.Lines {
+		a.cmd.say(line)
+	}
+	return err
+}
+
+func (a *assembler) buildHookContext(ctx context.Context, it item, env map[string]string) (producer.HookContext, error) {
+	hc := producer.HookContext{
+		Recipe:         it.recipe,
+		Folder:         hookDir(it),
+		SystemPath:     a.mounts["system"],
+		PrebootPath:    a.mounts["preboot"],
+		DataPath:       a.mounts["data"],
+		ESPPath:        a.mounts["esp"],
+		Group:          a.group,
+		WorkDir:        a.work,
+		NativeDonorDir: a.config.Donors["native"],
+		CacheFamilyDir: a.config.CacheFamily,
+		WithPristine: func(pctx context.Context, use func(*os.Root) error) error {
+			return a.withPristine(pctx, it, use)
+		},
+		RunTool: func(tctx context.Context, tool string, args ...string) error {
+			if filepath.IsAbs(tool) {
+				return a.kit(tctx, a.environment, append([]string{tool}, args...)...)
+			}
+			return a.cmd.run(tctx, append([]string{tool}, args...)...)
+		},
+		RunArgv: func(tctx context.Context, argv ...string) error {
+			return a.cmd.run(tctx, argv...)
+		},
+		RunApple: func(actx context.Context, name string, args ...string) ([]byte, error) {
+			if places[filepath.Base(name)] == name {
+				name = filepath.Base(name)
+			}
+			return a.cmd.call(actx, Call{Argv: append([]string{name}, args...), Capture: true})
+		},
+		CheckPrivate: func(pctx context.Context, path string) (string, error) {
+			return detect.OthersCanChange(pctx, engine.System{}, path, 0)
+		},
+		LintConfig: func(lctx context.Context) error {
+			return a.cmd.run(lctx, "plutil", "-lint", filepath.Join(a.mounts["esp"], producer.OpenCoreConfigRel))
+		},
+	}
+
+	if a.mounts["system"] != "" {
+		if r, err := a.root(ctx, "system"); err == nil {
+			hc.SystemRoot = r
+		}
+	}
+	if a.mounts["data"] != "" {
+		if r, err := a.root(ctx, "data"); err == nil {
+			hc.DataRoot = r
+		}
+	}
+	if a.mounts["esp"] != "" {
+		if r, err := a.root(ctx, "esp"); err == nil {
+			hc.ESPRoot = r
+		}
+	}
+
+	// Refresh mounts needed by kernel link and cryptex steps.
+	if it.recipe == "darwin27-kernel" {
+		if err := a.refreshMount(ctx, "preboot"); err != nil {
+			return hc, err
+		}
+		pre, err := a.root(ctx, "preboot")
+		if err != nil {
+			return hc, err
+		}
+		hc.PrebootRoot = pre
+	}
+
+	if it.recipe == "golden-gate-userspace" || it.recipe == cacheRecipe {
+		hookEnv := a.hookEnvironment(it)
+		targetModel, targetData, err := readTargetInfo(hookEnv)
+		if err != nil {
+			return hc, err
+		}
+		for _, key := range []string{"preboot", "data"} {
+			if err := a.refreshMount(ctx, key); err != nil {
+				return hc, err
+			}
+		}
+		pre, err := a.root(ctx, "preboot")
+		if err != nil {
+			return hc, err
+		}
+		hc.PrebootPath = a.mounts["preboot"]
+		hc.DataPath = a.mounts["data"]
+		hc.PrebootRoot = pre
+		hc.PrebootDevice = hookEnv["PBU"]
+		hc.DataDevice = hookEnv["DATU"]
+		hc.DriverKitDir = hookEnv["TAHOE_DRIVERKIT_ARTIFACT"]
+		hc.TargetModel = targetModel
+		hc.TargetData = targetData
+		for _, h := range a.config.Hooks {
+			switch h.Name {
+			case "golden-gate-userspace":
+				hc.UserspaceDir = hookPath(h)
+			case cacheRecipe:
+				hc.CacheRecipeDir = hookPath(h)
+			}
+		}
+		if a.build != nil && a.build.BaseCacheDir != "" && a.target != nil && a.target.Kind() == "image" && hc.CacheRecipeDir != "" {
+			if dig, derr := a.cryptexKitInputsDigest(hc.UserspaceDir, hc.CacheRecipeDir, hc.DriverKitDir); derr == nil && dig != "" {
+				hc.SealedCacheDir = filepath.Join(a.build.BaseCacheDir, "cryptex-v1")
+				hc.KitInputsDigest = dig
+			}
+		}
+	}
+
+	if env != nil {
+		hc.OutputDir = env["PATCH_OUTPUT_DIR"]
+		targetModel, targetData, err := readTargetInfo(env)
+		if err != nil {
+			return hc, err
+		}
+		hc.TargetModel = targetModel
+		hc.TargetData = targetData
+	}
+
+	return hc, nil
+}
+
+// withPristine attaches the build's pristine System (filesystem.dmg), preferring the recipe's own staged
+// golden_gate_userspace input when present and otherwise using the kit's single shared a.config.Payload copy.
+func (a *assembler) withPristine(ctx context.Context, it item, use func(*os.Root) error) error {
+	dmg := filepath.Join(hookDir(it), "inputs/golden_gate_userspace/filesystem.dmg")
+	if _, err := os.Stat(dmg); errors.Is(err, os.ErrNotExist) && a.config.Payload != "" {
+		dmg = filepath.Join(a.config.Payload, "filesystem.dmg")
+	}
+	return a.attachReadOnly(ctx, dmg, filepath.Join(a.work, it.recipe+"-pristine"), use)
+}
+
+// hookScript starts an oclp-hook recipe's own script as golden-image.py starts it.
+func (a *assembler) hookScript(ctx context.Context, it item) error {
+	return a.kit(ctx, a.hookEnvironment(it), "sh", "-eu", it.script, a.mounts["system"])
+}
+
+func readTargetInfo(env map[string]string) (model string, data []byte, err error) {
+	model = env["HAO_TARGET_MODEL"]
+	if name := env["HAO_TARGET_DATA"]; name != "" {
+		if st, serr := os.Stat(name); serr == nil && st.Mode().IsRegular() {
+			data, err = os.ReadFile(name)
+			if err != nil {
+				return model, nil, err
+			}
+		}
+	}
+	return model, data, nil
+}
+
+// applyUserspaceFiles applies golden-gate-userspace's System-volume Group 1 installs (display_state_shim,
+// corewifi_compat) and edits (CoreWiFiTahoe.dylib, WindowServer, hybridsearchd, launchd.plist) before
+// buildCryptexes seals the OS and App cryptexes.
+func (a *assembler) applyUserspaceFiles(ctx context.Context, it item) error {
+	p := a.schema3Patch(it.recipe)
+	if p == nil {
+		return nil
+	}
+	direct := *p
+	direct.Late = nil
+	direct.Install = nil
+	artifacts := map[string]string{}
+	inputsDir := filepath.Join(hookDir(it), "inputs")
+	for _, ins := range p.Install {
+		if row, ok := strings.CutPrefix(ins.From, "artifact:"); ok {
+			row, _, _ = strings.Cut(row, "/")
+			direct.Install = append(direct.Install, ins)
+			if row != "" {
+				artifacts[row] = filepath.Join(inputsDir, row)
+			}
+		}
+	}
+	direct.Edit = nil
+	for _, ed := range p.Edit {
+		isDSC := false
+		for _, op := range ed.Ops {
+			if op.Op == "dsc.replace" {
+				isDSC = true
+				break
+			}
+		}
+		if !isDSC {
+			direct.Edit = append(direct.Edit, ed)
+		}
+	}
+	if len(direct.Install) == 0 && len(direct.Edit) == 0 && len(direct.Mkdir) == 0 && len(direct.Remove) == 0 {
+		return nil
+	}
+	return a.withPristine(ctx, it, func(pristine *os.Root) error {
+		donors := map[string]string{
+			"apple": pristine.Name(),
+		}
+		if a.config.Donors["native"] != "" {
+			donors["tahoe"] = filepath.Join(a.config.Donors["native"], "payload/system")
+		}
+		src := &schema3.KitSource{
+			Artifacts: artifacts,
+			Donors:    donors,
+		}
+		var dataRoot *os.Root
+		if r, err := a.root(ctx, "data"); err == nil {
+			dataRoot = r
+		}
+		stock := a.schema3Stock(delta.PartSystem)
+		if stock != nil && a.deltas != nil {
+			a.deltas.AttachStock(stock)
+		}
+		opts := &schema3.ApplyOptions{
+			Privileged: os.Geteuid() == 0,
+			DataRoot:   dataRoot,
+		}
+		rep, err := schema3.ApplyToRootWithOptions(ctx, &direct, a.mounts["system"], src, a.deltas, stock, opts)
+		if err != nil {
+			return err
+		}
+		if err := a.writeDeltas(); err != nil {
+			return err
+		}
+		a.cmd.say(fmt.Sprintf("schema3: %s: %d installed, %d edited", direct.ID, len(rep.Installed), len(rep.Edited)))
+		return nil
+	})
+}

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/disk/bundle"
-	"github.com/lythka/hao/internal/install/job"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/disk/bundle"
+	"github.com/lythka/hao/plan/job"
+	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/sys"
 )
 
 func TestNewer(t *testing.T) {

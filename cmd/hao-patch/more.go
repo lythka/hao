@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	mk "github.com/lythka/hao/internal/engine/make"
+	mk "github.com/lythka/hao/plan/make"
 )
 
 func convert() *cobra.Command {

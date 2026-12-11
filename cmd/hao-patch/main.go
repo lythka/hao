@@ -16,10 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/engine/patch"
-	mk "github.com/lythka/hao/internal/engine/make"
-	_ "github.com/lythka/hao/internal/producers/register"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/plan/patch"
+	mk "github.com/lythka/hao/plan/make"
+	_ "github.com/lythka/hao/internal/register"
 )
 
 // Exit codes, as hao documents them (docs/commands.md).

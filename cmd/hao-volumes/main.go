@@ -17,7 +17,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/lythka/hao/internal/image/assemble"
+	"github.com/lythka/hao/plan/assemble"
 )
 
 type many []string

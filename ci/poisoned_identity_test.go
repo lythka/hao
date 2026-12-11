@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/internal/core/artifact"
-	"github.com/lythka/hao/internal/core/delta"
-	coreplist "github.com/lythka/hao/internal/core/plist"
-	"github.com/lythka/hao/internal/core/producer"
-	"github.com/lythka/hao/internal/engine/schema3"
-	_ "github.com/lythka/hao/internal/producers/register"
+	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/delta"
+	coreplist "github.com/lythka/hao/core/plist"
+	"github.com/lythka/hao/core/producer"
+	"github.com/lythka/hao/plan/schema3"
+	_ "github.com/lythka/hao/internal/register"
 )
 
 // Poisoned-identity sentinel values mandated by Standard F:

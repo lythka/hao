@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/install/job"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/sys"
-	"github.com/lythka/hao/internal/ui/tui"
+	"github.com/lythka/hao/plan/job"
+	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/sys"
+	"github.com/lythka/hao/screens/tui"
 )
 
 func (f *flags) buildImageCommand() *cobra.Command {

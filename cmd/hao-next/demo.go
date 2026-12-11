@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/plan/jobs"
-	"github.com/lythka/hao/internal/plan/replay"
-	"github.com/lythka/hao/internal/plan/sys"
-	"github.com/lythka/hao/internal/ui/tui"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/replay"
+	"github.com/lythka/hao/plan/sys"
+	"github.com/lythka/hao/screens/tui"
 )
 
 // demoRelease is a real release's facts without its addresses and file lists.

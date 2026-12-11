@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	mk "github.com/lythka/hao/internal/engine/make"
-	"github.com/lythka/hao/internal/engine/schema3"
+	mk "github.com/lythka/hao/plan/make"
+	"github.com/lythka/hao/plan/schema3"
 )
 
 func v3Cmd() *cobra.Command {

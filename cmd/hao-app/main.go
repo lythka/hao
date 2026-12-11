@@ -23,17 +23,17 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/disk/priv"
-	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/install/job"
-	"github.com/lythka/hao/internal/plan/fetch"
-	"github.com/lythka/hao/internal/plan/sys"
-	"github.com/lythka/hao/internal/plan/trust"
-	_ "github.com/lythka/hao/internal/producers/register"
-	"github.com/lythka/hao/internal/ui/style"
-	"github.com/lythka/hao/internal/ui/theme"
-	"github.com/lythka/hao/internal/ui/tui"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/disk/priv"
+	"github.com/lythka/hao/plan/assemble"
+	"github.com/lythka/hao/plan/job"
+	"github.com/lythka/hao/plan/fetch"
+	"github.com/lythka/hao/plan/sys"
+	"github.com/lythka/hao/plan/trust"
+	_ "github.com/lythka/hao/internal/register"
+	"github.com/lythka/hao/screens/style"
+	"github.com/lythka/hao/screens/theme"
+	"github.com/lythka/hao/screens/tui"
 )
 
 // Exit codes, as hao documents them (docs/commands.md).
