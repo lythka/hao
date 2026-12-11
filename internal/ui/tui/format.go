@@ -10,8 +10,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // span is a length of time as a person says it: "45 s", "9 min 37 s", "1 h 5 min".
@@ -29,7 +30,7 @@ func span(d time.Duration) string {
 }
 
 // left is the time left as a range, or "" while there is too little to go on.
-func left(b *work.Board, now time.Time) string {
+func left(b *jobs.Board, now time.Time) string {
 	lo, hi, ok := b.Left(now)
 	if !ok {
 		return ""
@@ -95,7 +96,7 @@ func amount(done, total int64) string {
 }
 
 // amountOf is how much of its phase a running step has done, in what it counts: "3.1 of 18.4 GB", "1,216 of 3,400 libraries".
-func amountOf(v work.StepView) string {
+func amountOf(v jobs.StepView) string {
 	if v.Unit == "" {
 		return amount(v.Done, v.Total)
 	}
@@ -113,7 +114,7 @@ func grouped(n int64) string {
 
 // line is an event as one line of words, for the log and for plain output. A step has one, when it has ended. OK is false for
 // events that have none.
-func line(b *work.Board, e work.Event) (text string, at time.Time, level work.Level, ok bool) {
+func line(b *jobs.Board, e work.Event) (text string, at time.Time, level work.Level, ok bool) {
 	switch e := e.(type) {
 	case work.End:
 		v := b.Step(e.Step)

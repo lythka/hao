@@ -50,31 +50,16 @@ func (a *Ask) Cancel() { a.send(answer{err: ErrNotGiven}) }
 // Gone is closed when the worker no longer waits (the job stopped): the dialog closes by itself.
 func (a *Ask) Gone() <-chan struct{} { return a.gone }
 
-func (r *Run) ask(ctx context.Context, a *Ask) (answer, error) {
+// AskWait prepares A for delivery with CTX, calls emit(A), and waits for the person's answer or CTX ending.
+func AskWait(ctx context.Context, a *Ask, emit func(*Ask)) (secret []byte, yes bool, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a.reply, a.gone = make(chan answer, 1), ctx.Done()
-	r.job.put(a)
+	emit(a)
 	select {
 	case v := <-a.reply:
-		return v, v.err
+		return v.secret, v.yes, v.err
 	case <-ctx.Done():
-		return answer{}, context.Cause(ctx)
+		return nil, false, context.Cause(ctx)
 	}
-}
-
-// Password asks for the administrator password. WHY is what it is for; WRONG why the last one was not accepted. Whoever asks
-// calls Accepted when it was right.
-func (r *Run) Password(ctx context.Context, why, wrong string) ([]byte, error) {
-	v, err := r.ask(ctx, &Ask{Kind: AskPassword, Title: "Administrator password", Text: why, Wrong: wrong})
-	return v.secret, err
-}
-
-// Accepted closes the password's question.
-func (r *Run) Accepted() { r.job.put(Accepted{At: r.job.now()}) }
-
-// Confirm asks a yes or no question.
-func (r *Run) Confirm(ctx context.Context, title, text string) (bool, error) {
-	v, err := r.ask(ctx, &Ask{Kind: AskYesNo, Title: title, Text: text})
-	return v.yes, err
 }

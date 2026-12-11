@@ -6,19 +6,20 @@ import (
 	"context"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/ui/theme"
-	"github.com/lythka/hao/internal/core/work"
 )
 
 // Task is a job that is ready to begin, and the words around it. Making one does no IO: the IO is in Work.
 type Task struct {
 	Plan  work.Plan
 	Image *Image // the image the job makes, for the stack; nil: its plan's layers, in order
-	Work  func(*work.Run) error
+	Work  func(*jobs.Run) error
 	// Leaves says what stopping the job now would leave behind. The question before leaving shows it.
-	Leaves func(*work.Board) string
+	Leaves func(*jobs.Board) string
 	Done   Result
 }
 
@@ -45,7 +46,7 @@ type Brief struct {
 	Minutes    int   // of work after the downloads; 0 when it is not known
 	Statement  string
 	Checks     []engine.Check // every check; only the problems are shown
-	Target     work.Target    // the drive as it is now: what is confirmed, and compared before it is erased
+	Target     jobs.Target    // the drive as it is now: what is confirmed, and compared before it is erased
 }
 
 // Offer is what the questions show before anything is checked.
@@ -73,9 +74,9 @@ type Installer interface {
 	// Brief checks this Mac and the drive, and says what making the installer takes.
 	Brief(ctx context.Context, c Choices) (Brief, error)
 	// Recheck says why the drive may not be erased any more, or nil: just after the person typed its name.
-	Recheck(ctx context.Context, t work.Target) error
+	Recheck(ctx context.Context, t jobs.Target) error
 	// Make is the job. It checks the drive once more, just before it erases it.
-	Make(c Choices, t work.Target) Task
+	Make(c Choices, t jobs.Target) Task
 }
 
 // Images is the Images screen's side.
@@ -152,8 +153,8 @@ type Options struct {
 }
 
 // InstallerLeaves is what stopping the installer's job leaves behind, from how far it is.
-func InstallerLeaves(b *work.Board) string {
-	if b.Step(work.StepErase).State == work.Waiting {
+func InstallerLeaves(b *jobs.Board) string {
+	if b.Step(jobs.StepErase).State == work.Waiting {
 		return "Nothing is erased yet. What has been downloaded is kept for next time."
 	}
 	return "The USB drive is erased already and will hold no installer. Downloads and finished parts are kept on this Mac."

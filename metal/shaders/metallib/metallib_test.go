@@ -223,8 +223,8 @@ func TestRowsThatAreThereAreKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := ran.Board.Step("s"); s.State != work.Kept {
-		t.Errorf("%v", s.State)
+	if ran.State != work.Kept {
+		t.Errorf("%v", ran.State)
 	}
 }
 

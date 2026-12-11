@@ -3,12 +3,12 @@ package tui
 import (
 	"testing"
 
-	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // A step that counts libraries or shaders says so; one that counts bytes is as it was.
 func TestAnAmountInItsUnit(t *testing.T) {
-	for want, v := range map[string]work.StepView{
+	for want, v := range map[string]jobs.StepView{
 		"3.1 of 18.4 GB":                    {Done: 3_100_000_000, Total: 18_400_000_000},
 		"1,216 of 3,400 libraries":          {Done: 1216, Total: 3400, Unit: "libraries"},
 		"0 of 999 shaders":                  {Total: 999, Unit: "shaders"},

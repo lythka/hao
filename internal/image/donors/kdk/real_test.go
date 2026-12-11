@@ -152,7 +152,7 @@ func TestApplesKit(t *testing.T) {
 	}
 
 	start, phase, over := time.Now(), "", false
-	end, last, err := step(t, func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) }, func(p work.Progress, _ *work.Job) {
+	end, last, err := step(t, func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) }, func(p work.Progress, _ func()) {
 		if p.Phase != phase {
 			t.Logf("%6.1f s  %s (%.2f GB)", time.Since(start).Seconds(), p.Phase, float64(p.Total)/1e9)
 			phase = p.Phase
@@ -221,10 +221,10 @@ func TestStoppedOnApplesKit(t *testing.T) {
 		part  float64
 	}{{"checking", 0.5}, {"unpacking", 0}, {"unpacking", 0.5}} {
 		var asked time.Time
-		end, _, err := step(t, func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) }, func(p work.Progress, j *work.Job) {
+		end, _, err := step(t, func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) }, func(p work.Progress, stop func()) {
 			if asked.IsZero() && p.Phase == at.phase && float64(p.Done) >= at.part*float64(p.Total) {
 				asked = time.Now()
-				j.Stop()
+				stop()
 			}
 		})
 		t.Logf("stopped at %.0f%% of %s: %v after %.1f s", 100*at.part, at.phase, end.State, time.Since(asked).Seconds())

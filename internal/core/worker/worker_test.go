@@ -85,8 +85,8 @@ func TestAWorkerRunsAndItsProgressIsTheSteps(t *testing.T) {
 					t.Errorf("%s: %v", f.Path, err)
 				}
 			}
-			if v := ran.Board.Step("s"); v.State != work.Done || v.Fraction != 1 {
-				t.Errorf("the step ended %s at %v", v.State, v.Fraction)
+			if ran.State != work.Done || ran.Fraction != 1 {
+				t.Errorf("the step ended %s at %v", ran.State, ran.Fraction)
 			}
 			// What a person would have read: each phase in the app's words with its unit, a fraction that never goes back
 			// and is whole only at the end, and at the end the app's own check of every byte.
@@ -232,8 +232,8 @@ func TestStoppingClosesItsInputAndItCleansUp(t *testing.T) {
 			if left, _ := os.ReadDir(out); len(left) != 0 {
 				t.Errorf("it left %v", left)
 			}
-			if v := ran.Board.Step("s"); v.State != work.Stopped {
-				t.Errorf("the step ended %s", v.State)
+			if ran.State != work.Stopped {
+				t.Errorf("the step ended %s", ran.State)
 			}
 		})
 	}

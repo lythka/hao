@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/core/report"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/plan/report"
 )
 
 func (f *flags) reportCommand() *cobra.Command {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // TestRealRuntime makes a runtime payload as the installer does, when the environment names the parts:
@@ -17,7 +18,7 @@ func TestRealRuntime(t *testing.T) {
 	if images == "" || payload == "" || dir == "" {
 		t.Skip("HAO_RUNTIME_IMAGES, HAO_RUNTIME_PAYLOAD and HAO_RUNTIME_WORK are not set")
 	}
-	j := work.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "runtime", Name: "runtime"}}}, func(r *work.Run) error {
+	j := jobs.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "runtime", Name: "runtime"}}}, func(r *jobs.Run) error {
 		return r.Step("runtime", func(ctx context.Context, rep *work.Report) error { return makeRuntime(ctx, rep, dir, images, payload) })
 	})
 	for batch := range j.Events() {

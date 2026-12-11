@@ -15,17 +15,18 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/disk/bundle"
+	"github.com/lythka/hao/internal/disk/priv"
 	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/core/bundle"
-	"github.com/lythka/hao/internal/core/detect"
-	"github.com/lythka/hao/internal/core/fetch"
-	"github.com/lythka/hao/internal/install/target"
 	"github.com/lythka/hao/internal/image/kit"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/core/priv"
+	"github.com/lythka/hao/internal/install/target"
 	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/plan/detect"
+	"github.com/lythka/hao/internal/plan/fetch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // Image build step IDs.
@@ -62,12 +63,12 @@ func (o *Order) ImagePlan(name string, preStaged bool) work.Plan {
 	}
 	if o.checkout != nil {
 		p.Layers = p.Layers[1:]
-		p.Steps = append(p.Steps, work.Step{ID: work.StepKit, Layer: "prepare", Name: "Installation files", Doing: "putting them together from this checkout", Weight: 10})
+		p.Steps = append(p.Steps, work.Step{ID: jobs.StepKit, Layer: "prepare", Name: "Installation files", Doing: "putting them together from this checkout", Weight: 10})
 	} else if !preStaged {
 		base := o.Plan()
 		for _, s := range base.Steps {
 			switch s.ID {
-			case work.StepErase, work.StepRecovery, work.StepBoot, work.StepWrite, work.StepVerify:
+			case jobs.StepErase, jobs.StepRecovery, jobs.StepBoot, jobs.StepWrite, jobs.StepVerify:
 				continue
 			default:
 				p.Steps = append(p.Steps, s)
@@ -84,15 +85,15 @@ func (o *Order) ImagePlan(name string, preStaged bool) work.Plan {
 		work.Step{ID: StepVerifyImage, Layer: "bundle", Name: "Verify image bundle", Doing: "checking every chunk hash", Weight: 10},
 	)
 	if o.Top != "" {
-		work.LoadTimings(filepath.Join(o.Top, "store", "tmp", "build-timings.json")).ApplyToPlan(&p)
+		jobs.LoadTimings(filepath.Join(o.Top, "store", "tmp", "build-timings.json")).ApplyToPlan(&p)
 	}
 	return p
 }
 
 // BuildImage runs the Go image-build pipeline (stage kit -> assemble imageTarget -> bundle.Write -> bundle.Check)
 // with zero Python.
-func (o *Order) BuildImage(opts ImageOptions) func(*work.Run) error {
-	return func(run *work.Run) error {
+func (o *Order) BuildImage(opts ImageOptions) func(*jobs.Run) error {
+	return func(run *jobs.Run) error {
 		return (&imageJob{job: &job{Order: o, run: run}, opts: opts}).build()
 	}
 }
@@ -131,7 +132,7 @@ func (ij *imageJob) build() error {
 
 	if ij.checkout != nil && ij.opts.KitDir == "" {
 		ij.tree = ij.checkout
-		if err := ij.run.Step(work.StepKit, ij.stageCheckoutKit); err != nil {
+		if err := ij.run.Step(jobs.StepKit, ij.stageCheckoutKit); err != nil {
 			return err
 		}
 		ij.kitDir = ij.share()
@@ -139,16 +140,16 @@ func (ij *imageJob) build() error {
 		if err := fetch.All(ij.run, ij.set, ij.Fetch); err != nil {
 			return err
 		}
-		if err := ij.run.Step(work.StepPlace, ij.place); err != nil {
+		if err := ij.run.Step(jobs.StepPlace, ij.place); err != nil {
 			return err
 		}
-		for _, p := range work.Parts(ij.Release.Made(), ij.Data) {
+		for _, p := range jobs.Parts(ij.Release.Made(), ij.Data) {
 			fn := ij.imagePart(p.Rows)
 			if err := ij.run.Step(p.ID, fn); err != nil {
 				return err
 			}
 		}
-		if err := ij.run.Step(work.StepKit, ij.stageKit); err != nil {
+		if err := ij.run.Step(jobs.StepKit, ij.stageKit); err != nil {
 			return err
 		}
 		ij.kitDir = ij.share()
@@ -177,13 +178,13 @@ func (ij *imageJob) build() error {
 
 func (ij *imageJob) keepImageLog(name string) {
 	if ij.Top != "" {
-		ij.run.Keep(work.NewTimingKeeper(filepath.Join(ij.Top, "store", "tmp", "build-timings.json")))
+		ij.run.Keep(jobs.NewTimingKeeper(filepath.Join(ij.Top, "store", "tmp", "build-timings.json")))
 	}
 	if ij.Logs == "" {
 		return
 	}
 	head := map[string]any{"release": ij.Release.Version, "commit": ij.record.HaoCommit, "app": true}
-	l, err := work.NewLogFile(ij.Logs, "build-image", []string{ij.record.Model, name}, head)
+	l, err := jobs.NewLogFile(ij.Logs, "build-image", []string{ij.record.Model, name}, head)
 	if err != nil {
 		ij.run.Log(work.Warn, "no log is kept: "+err.Error())
 		return
@@ -517,7 +518,7 @@ func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
 			baseCacheDir = real
 		}
 	}
-	req := work.AssembleRequest{
+	req := jobs.AssembleRequest{
 		KitDir:       ij.kitDir,
 		LocalDir:     ij.localDir,
 		VolGroup:     vg,
@@ -525,7 +526,7 @@ func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
 		BaseCacheDir: baseCacheDir,
 	}
 	if ij.root != nil {
-		a, ok := ij.root.(work.Assembler)
+		a, ok := ij.root.(jobs.Assembler)
 		if !ok {
 			return &work.Stop{What: "administrator helper cannot assemble images", Left: "nothing was built"}
 		}
@@ -553,7 +554,7 @@ func (ij *imageJob) assembleImage(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	starts := map[work.StepID]time.Time{}
-	j := work.Begin(ctx, plan, b.Run)
+	j := jobs.Begin(ctx, plan, b.Run)
 	for batch := range j.Events() {
 		for _, ev := range batch {
 			switch e := ev.(type) {

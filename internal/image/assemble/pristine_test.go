@@ -13,12 +13,13 @@ import (
 	"golang.org/x/sys/unix"
 	"howett.net/plist"
 
-	"github.com/lythka/hao/internal/core/vol"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/disk/vol"
 	"github.com/lythka/hao/internal/engine/delta"
 	mk "github.com/lythka/hao/internal/engine/make"
 	"github.com/lythka/hao/internal/engine/patch"
 	"github.com/lythka/hao/internal/engine/schema3"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 func TestRestoreSubtreeFlagsOnLinksAndDirs(t *testing.T) {
@@ -199,9 +200,9 @@ func TestCopyDataTemplateSymlinkPatterns(t *testing.T) {
 	}
 
 	wantLinks := map[string]string{
-		"Library/Application Support/Apple/Photos/Print Products/Catalogs/BOOK.ppcatalog/Contents":                   "../../../../../../../System/Library/Templates/Data/Library/Application Support/Apple/Photos/Print Products/Catalogs/BOOK.ppcatalog/Contents/",
+		"Library/Application Support/Apple/Photos/Print Products/Catalogs/BOOK.ppcatalog/Contents":                         "../../../../../../../System/Library/Templates/Data/Library/Application Support/Apple/Photos/Print Products/Catalogs/BOOK.ppcatalog/Contents/",
 		"System/Library/CoreServices/CoreTypes.bundle/Contents/Library/MobileDevices.bundle/Contents/Resources/watch.icns": "../../../../../../../../../System/Library/Templates/Data/System/Library/CoreServices/CoreTypes.bundle/Contents/Library/MobileDevices.bundle/Contents/Resources/watch.icns",
-		"Library/User Pictures/Animals/Eagle.heic":                                                                   "../../../System/Library/Templates/Data/Library/User Pictures/Animals/Eagle.heic",
+		"Library/User Pictures/Animals/Eagle.heic":                                                                         "../../../System/Library/Templates/Data/Library/User Pictures/Animals/Eagle.heic",
 	}
 	for rel, want := range wantLinks {
 		got, err := dstRoot.Readlink(rel)
@@ -372,12 +373,12 @@ func TestBuildRecipeTasksContracts(t *testing.T) {
 		t.Fatalf("tasks = %d, want %d", len(tasks), len(items))
 	}
 	for i := range tasks {
-		tasks[i].Run = func(context.Context, work.Budget) error { return nil }
+		tasks[i].Run = func(context.Context, jobs.Budget) error { return nil }
 	}
-	if err := work.Schedule(context.Background(), tasks, work.Pool{CPU: 4, DiskIO: 4}); err != nil {
+	if err := jobs.Schedule(context.Background(), tasks, jobs.Pool{CPU: 4, DiskIO: 4}); err != nil {
 		t.Fatalf("Schedule: %v", err)
 	}
-	byID := map[work.StepID]work.Task{}
+	byID := map[work.StepID]jobs.Task{}
 	for _, tk := range tasks {
 		byID[tk.ID] = tk
 	}

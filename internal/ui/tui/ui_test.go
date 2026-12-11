@@ -11,9 +11,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/ui/tui/dialog"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/ui/tui/dialog"
 )
 
 func TestMakeFlowFromTheFirstQuestionToTheEnd(t *testing.T) {
@@ -138,10 +139,10 @@ func TestADriveSwappedAfterTheConfirmationIsRefused(t *testing.T) {
 	close(f.gate)
 	a.until("refused", func() bool { return a.m.run.done })
 	a.wants("The drive disk4 may not be erased", "Now: nothing was erased.", "✗ Make")
-	if s := a.m.run.board.Step(work.StepErase).State; s != work.Failed {
+	if s := a.m.run.board.Step(jobs.StepErase).State; s != work.Failed {
 		t.Errorf("the erase step: %s", s)
 	}
-	if s := a.m.run.board.Step(work.StepWrite).State; s != work.Waiting {
+	if s := a.m.run.board.Step(jobs.StepWrite).State; s != work.Waiting {
 		t.Errorf("the writing step: %s", s)
 	}
 }
@@ -198,7 +199,7 @@ func TestClosingThePasswordStopsTheJobInWords(t *testing.T) {
 
 func TestAFailureInAMiddleLayer(t *testing.T) {
 	f := newFake()
-	f.fail = work.MakeStep("oclp_hardware")
+	f.fail = jobs.MakeStep("oclp_hardware")
 	a := start(t, f)
 	a.toMake()
 	a.until("failed", func() bool { return a.m.run.done })
@@ -347,11 +348,11 @@ func TestStopStaysInTheApp(t *testing.T) {
 
 func TestWhatStoppingLeavesChangesWithTheErase(t *testing.T) {
 	a := start(t, newFake())
-	p := a.f.Make(Choices{}, work.Target{})
+	p := a.f.Make(Choices{}, jobs.Target{})
 	a.m.Show(p, []work.Event{work.Began{Plan: p.Plan, At: noon}})
 	a.press("q")
 	a.wants("Nothing is erased yet")
-	a.send(eventsMsg{a.m.run.id, []work.Event{work.Start{Step: work.StepErase, At: noon}}})
+	a.send(eventsMsg{a.m.run.id, []work.Event{work.Start{Step: jobs.StepErase, At: noon}}})
 	a.wants("The USB drive is erased already")
 }
 
@@ -602,19 +603,19 @@ func TestAnyKeySkipsTheSplash(t *testing.T) {
 
 func TestReducedMotionKeepsTheValues(t *testing.T) {
 	a := start(t, newFake())
-	task := a.f.Make(Choices{}, work.Target{})
-	id := work.GetStep("Restore.ipsw")
+	task := a.f.Make(Choices{}, jobs.Target{})
+	id := jobs.GetStep("Restore.ipsw")
 	a.m.Show(task, []work.Event{work.Began{Plan: task.Plan, At: noon}, work.Start{Step: id, At: noon}})
 	a.send(eventsMsg{a.m.run.id, []work.Event{work.Progress{Step: id, Done: 1, Total: 2, Fraction: 0.5, At: noon}}})
-	if a.m.run.stack.moving() || a.m.run.stack.fill[work.LayerApps][0].pos == 0 {
+	if a.m.run.stack.moving() || a.m.run.stack.fill[jobs.LayerApps][0].pos == 0 {
 		t.Error("the fill is interpolated, or not there")
 	}
 }
 
 func TestTenThousandProgressEvents(t *testing.T) {
 	a := start(t, newFake(), func(o *Options) { o.Motion = true })
-	task := a.f.Make(Choices{}, work.Target{})
-	id := work.GetStep("Restore.ipsw")
+	task := a.f.Make(Choices{}, jobs.Target{})
+	id := jobs.GetStep("Restore.ipsw")
 	a.m.Show(task, []work.Event{work.Began{Plan: task.Plan, At: noon}, work.Start{Step: id, At: noon}})
 	began := time.Now()
 	for i := range int64(10_000) {
@@ -760,7 +761,7 @@ func TestTheMouseDoesWhatTheKeysDo(t *testing.T) {
 
 func TestAFailureCanBeCopied(t *testing.T) {
 	f := newFake()
-	f.fail = work.MakeStep("oclp_hardware")
+	f.fail = jobs.MakeStep("oclp_hardware")
 	a := start(t, f)
 	a.toMake()
 	a.until("failed", func() bool { return a.m.run.done })
@@ -795,7 +796,7 @@ func TestDownloadsArePausedResumedAndTriedAgain(t *testing.T) {
 	f.gate = make(chan struct{})
 	a := start(t, f)
 	a.toMake()
-	system, tahoe := work.GetStep("Restore.ipsw"), work.GetStep("InstallAssistant.pkg")
+	system, tahoe := jobs.GetStep("Restore.ipsw"), jobs.GetStep("InstallAssistant.pkg")
 	state := func(id work.StepID) work.State { return a.m.run.board.Step(id).State }
 	a.until("both arrive", func() bool { return state(system) == work.Running && state(tahoe) == work.Running })
 	a.press("down", "space")
@@ -879,10 +880,10 @@ func TestNavigationIsTheSameEverywhere(t *testing.T) {
 func TestEverythingInTheJobIsExplained(t *testing.T) {
 	a := start(t, newFake())
 	a.send(tea.WindowSizeMsg{Width: 214, Height: 47})
-	task := a.f.Make(Choices{}, work.Target{})
+	task := a.f.Make(Choices{}, jobs.Target{})
 	a.m.Show(task, moments(task.Plan)["37"])
 	for _, s := range a.m.run.board.Steps("") {
-		if s.ID.IsDownload() && s.About == "" {
+		if jobs.IsDownload(s.ID) && s.About == "" {
 			t.Errorf("%s is not explained", s.Name)
 		}
 	}
@@ -966,13 +967,13 @@ func TestTheStackReadsThreeWays(t *testing.T) {
 func TestTheRuntimesPartsAndItsStrip(t *testing.T) {
 	a := start(t, newFake())
 	a.send(tea.WindowSizeMsg{Width: 214, Height: 47})
-	task := a.f.Make(Choices{}, work.Target{})
+	task := a.f.Make(Choices{}, jobs.Target{})
 	a.m.Show(task, moments(task.Plan)["37"])
 	a.press("right") // to the stack
 	ks := a.m.run.bricks()
-	a.m.run.toLayer(slices.IndexFunc(ks, func(k brick) bool { return k.ID == work.LayerRuntime }))
+	a.m.run.toLayer(slices.IndexFunc(ks, func(k brick) bool { return k.ID == jobs.LayerRuntime }))
 	a.press("right") // its parts
-	words, _ := a.m.run.image().words(work.LayerRuntime)
+	words, _ := a.m.run.image().words(jobs.LayerRuntime)
 	a.wants("hao-runtime", "Translated ahead", "ARM64", "x86_64", words.Parts[0].Note)
 	a.press("down")
 	if a.m.run.stack.way != "jit" {

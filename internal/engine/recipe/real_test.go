@@ -18,8 +18,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // The real proof: the Python engine and this one on the same inputs, compared. HAO_RECIPE_TOP is a hao tree whose rows
@@ -313,7 +314,7 @@ func TestRealOverlays(t *testing.T) {
 			id := work.StepID("overlays")
 			plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l", Name: "Overlays"}}}
 			var counted int64
-			j := work.Begin(context.Background(), plan, func(r *work.Run) error {
+			j := jobs.Begin(context.Background(), plan, func(r *jobs.Run) error {
 				return r.Step(id, func(ctx context.Context, rep *work.Report) (err error) {
 					res, err = Make(ctx, rep, conf)
 					return err

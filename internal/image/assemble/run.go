@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // Call is one command.

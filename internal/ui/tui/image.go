@@ -5,8 +5,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // Image is the image an installer carries, as the stack draws it on every step: its layers, their words and measured
@@ -105,13 +106,13 @@ type brick struct {
 	cond    cond
 	files   float64 // how much of what it is made from is here, 0 to 1
 	made    float64 // how much of it is made, 0 to 1, never more than files
-	steps   []work.StepView
-	running []work.StepView
+	steps   []jobs.StepView
+	running []jobs.StepView
 }
 
 // bricks are the image's layers now, top first, as the board tells them. A nil board is the image before anything
 // happens: every layer as it will be.
-func bricks(im *Image, b *work.Board) []brick {
+func bricks(im *Image, b *jobs.Board) []brick {
 	if im == nil {
 		return nil
 	}
@@ -130,13 +131,13 @@ func bricks(im *Image, b *work.Board) []brick {
 			out = append(out, k)
 			continue
 		}
-		var feeds []work.StepView
+		var feeds []jobs.StepView
 		for _, v := range b.Steps(l.ID) {
-			if !v.ID.IsDownload() {
+			if !jobs.IsDownload(v.ID) {
 				k.steps = append(k.steps, v)
 			}
 		}
-		for _, id := range b.Plan.Feeds(l.ID) {
+		for _, id := range jobs.Feeds(b.Plan, l.ID) {
 			feeds = append(feeds, b.Step(id))
 		}
 		k.measure(feeds, later)
@@ -146,11 +147,11 @@ func bricks(im *Image, b *work.Board) []brick {
 }
 
 // measure works out the brick's tones and state from what it is made from and its own steps.
-func (k *brick) measure(feeds []work.StepView, later bool) {
+func (k *brick) measure(feeds []jobs.StepView, later bool) {
 	var have, all int64
 	seen := map[work.State]bool{}
 	for _, v := range feeds {
-		d, t := entry{steps: []work.StepView{v}}.bytes()
+		d, t := entry{steps: []jobs.StepView{v}}.bytes()
 		have, all = have+d, all+t
 		seen[v.State] = true
 	}
@@ -198,7 +199,7 @@ func (k *brick) measure(feeds []work.StepView, later bool) {
 }
 
 // weighed is how much of STEPS is done, by their weights, as work.Board fills a layer.
-func weighed(steps []work.StepView) float64 {
+func weighed(steps []jobs.StepView) float64 {
 	var have, all float64
 	for _, s := range steps {
 		w := max(s.Weight, 0.01)
@@ -219,7 +220,7 @@ func (k brick) since(now time.Time) time.Duration {
 	return now.Sub(k.running[0].Start)
 }
 
-func counted(steps []work.StepView) bool {
+func counted(steps []jobs.StepView) bool {
 	for _, s := range steps {
 		if s.Counted() {
 			return true
@@ -240,8 +241,8 @@ func lit(ks []brick) int {
 }
 
 // plateState is what is done to the drive now: its mark's state and its words.
-func plateState(b *work.Board) (work.State, string) {
-	steps := b.Steps(work.LayerDrive)
+func plateState(b *jobs.Board) (work.State, string) {
+	steps := b.Steps(jobs.LayerDrive)
 	if len(steps) == 0 {
 		return work.Waiting, ""
 	}

@@ -23,12 +23,13 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/engine/recipe"
 	"github.com/lythka/hao/internal/image/donors/apple27"
-	"github.com/lythka/hao/internal/install/efi"
 	"github.com/lythka/hao/internal/image/donors/kdk"
 	"github.com/lythka/hao/internal/image/kit/files"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/engine/recipe"
+	"github.com/lythka/hao/internal/install/efi"
+	planjobs "github.com/lythka/hao/internal/plan/jobs"
 )
 
 // Config describes a signed assembly and the local tree of checked input rows.
@@ -135,8 +136,8 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		c.Edits = pe
 	}
 	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, clones: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}, known: map[files.InodeKey]string{}, schema3Artifacts: map[string]string{}, schema3Generated: map[string]string{}}
-	runSpan := func(name string, fn func() error) func(context.Context, work.Budget) error {
-		return func(ctx context.Context, _ work.Budget) error {
+	runSpan := func(name string, fn func() error) func(context.Context, planjobs.Budget) error {
+		return func(ctx context.Context, _ planjobs.Budget) error {
 			if err := context.Cause(ctx); err != nil {
 				return err
 			}
@@ -146,25 +147,25 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 			return fn()
 		}
 	}
-	tasks := []work.Task{
+	tasks := []planjobs.Task{
 		{
 			ID: "kit:plan", Outputs: []string{"kit:plan"}, CPU: 1, Weight: 0.5,
 			Run: runSpan("Planning", m.prepare),
 		},
 		{
-			ID: "kit:donors", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:donors"}, CPU: 2, Disk: work.DiskMed, Weight: 3.0,
+			ID: "kit:donors", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:donors"}, CPU: 2, Disk: planjobs.DiskMed, Weight: 3.0,
 			Run: runSpan("Preparing inputs", m.donorInputs),
 		},
 		{
-			ID: "kit:kdk", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:kdk"}, CPU: 4, Disk: work.DiskMed, Weight: 8.5,
+			ID: "kit:kdk", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:kdk"}, CPU: 4, Disk: planjobs.DiskMed, Weight: 8.5,
 			Run: runSpan("Expanding KDK", m.expandKDK),
 		},
 		{
-			ID: "kit:recipes", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:recipes"}, CPU: 4, Disk: work.DiskHigh, Weight: 12.0,
+			ID: "kit:recipes", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:recipes"}, CPU: 4, Disk: planjobs.DiskHigh, Weight: 12.0,
 			Run: runSpan("Staging recipes", m.stageRecipes),
 		},
 		{
-			ID: "kit:opencore", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:esp"}, CPU: 1, Disk: work.DiskLow, Weight: 0.5,
+			ID: "kit:opencore", Inputs: []string{"kit:plan"}, Outputs: []string{"kit:esp"}, CPU: 1, Disk: planjobs.DiskLow, Weight: 0.5,
 			Run: runSpan("Making startup files", m.openCore),
 		},
 		{
@@ -172,7 +173,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 			Run: runSpan("Writing recipe manifest", m.writeManifest),
 		},
 		{
-			ID: "kit:overlays", Inputs: []string{"kit:donors", "kit:kdk", "kit:recipes"}, Outputs: []string{"kit:overlays"}, CPU: 4, Disk: work.DiskHigh, Weight: 8.0,
+			ID: "kit:overlays", Inputs: []string{"kit:donors", "kit:kdk", "kit:recipes"}, Outputs: []string{"kit:overlays"}, CPU: 4, Disk: planjobs.DiskHigh, Weight: 8.0,
 			Run: runSpan("Making overlays", m.overlays),
 		},
 		{
@@ -180,7 +181,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 			Run: runSpan("Writing the configuration", m.configuration),
 		},
 		{
-			ID: "kit:record", Inputs: []string{"kit:config"}, Outputs: []string{"kit:recorded"}, CPU: 8, Disk: work.DiskHigh, Weight: 22.0,
+			ID: "kit:record", Inputs: []string{"kit:config"}, Outputs: []string{"kit:recorded"}, CPU: 8, Disk: planjobs.DiskHigh, Weight: 22.0,
 			Run: runSpan("Recording checksums", func() error {
 				return files.RecordWithOptions(m.ctx, m.rep, m.share, files.RecordOptions{
 					InPlace: m.InPlace,
@@ -199,13 +200,13 @@ type phase struct {
 }
 
 func (m *maker) publish(stages []phase) error {
-	tasks := make([]work.Task, len(stages))
+	tasks := make([]planjobs.Task, len(stages))
 	for i, s := range stages {
 		st := s
-		t := work.Task{
+		t := planjobs.Task{
 			ID:  work.StepID(fmt.Sprintf("phase-%d-%s", i, st.name)),
 			CPU: 1,
-			Run: func(ctx context.Context, _ work.Budget) error {
+			Run: func(ctx context.Context, _ planjobs.Budget) error {
 				if err := context.Cause(ctx); err != nil {
 					return err
 				}
@@ -217,7 +218,7 @@ func (m *maker) publish(stages []phase) error {
 			},
 		}
 		if i > 0 {
-			t.After = []work.PolicyEdge{{After: tasks[i-1].ID, Reason: "sequential phase order"}}
+			t.After = []planjobs.PolicyEdge{{After: tasks[i-1].ID, Reason: "sequential phase order"}}
 		}
 		tasks[i] = t
 	}
@@ -225,7 +226,7 @@ func (m *maker) publish(stages []phase) error {
 }
 
 // Publish only after every scheduled task and the removal of all intermediate files.
-func (m *maker) publishSchedule(tasks []work.Task) (err error) {
+func (m *maker) publishSchedule(tasks []planjobs.Task) (err error) {
 	if _, err := os.Lstat(m.Out); !os.IsNotExist(err) {
 		if err != nil {
 			return err
@@ -241,7 +242,7 @@ func (m *maker) publishSchedule(tasks []work.Task) (err error) {
 		return err
 	}
 	if m.rep != nil {
-		m.rep.Run().UndoAt(work.UndoTemp, "removing kit staging files", func(context.Context) error { return place.RemovePrivate(dir) })
+		m.rep.UndoAt(work.UndoTemp, "removing kit staging files", func(context.Context) error { return place.RemovePrivate(dir) })
 	}
 	defer func() { err = errors.Join(err, place.RemovePrivate(dir)) }()
 	m.share = filepath.Join(dir, "share")
@@ -252,7 +253,7 @@ func (m *maker) publishSchedule(tasks []work.Task) (err error) {
 	if m.rep != nil {
 		m.rep.Phases(len(tasks))
 	}
-	if err := work.Schedule(m.ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
+	if err := planjobs.Schedule(m.ctx, tasks, planjobs.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
 		return err
 	}
 	if err := place.RemovePrivate(m.temp); err != nil {

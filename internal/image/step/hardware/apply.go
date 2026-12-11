@@ -24,7 +24,7 @@ import (
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/patch"
 	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/disk/vol"
 )
 
 // Config is one application of the overlay.

@@ -10,9 +10,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/disk/vol"
 )
 
 // The relocatable kit (release/kit.py): KIT/kit.json holds the assembler's configuration with two placeholders instead

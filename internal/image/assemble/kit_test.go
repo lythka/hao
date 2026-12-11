@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // testdata/kit is made by release/kit.py (testdata/record_kit.py): a kit.json from golden-run's own configuration, and

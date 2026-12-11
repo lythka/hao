@@ -12,9 +12,10 @@ import (
 	"testing"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/engine/recipe"
 	"github.com/lythka/hao/internal/image/assemble"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/engine/recipe"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // The proof uses the real set and target files. It writes only to a new folder
@@ -166,8 +167,8 @@ func TestRealKitRecords(t *testing.T) {
 			}
 			if record := os.Getenv("HAO_EFI_RECORD"); record != "" {
 				m.checked["efi_record"] = record
-				job := work.Begin(t.Context(), work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: work.StepKit, Layer: "kit"}}}, func(r *work.Run) error {
-					return r.Step(work.StepKit, func(ctx context.Context, rep *work.Report) error { m.ctx = ctx; m.rep = rep; return m.openCore() })
+				job := jobs.Begin(t.Context(), work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: jobs.StepKit, Layer: "kit"}}}, func(r *jobs.Run) error {
+					return r.Step(jobs.StepKit, func(ctx context.Context, rep *work.Report) error { m.ctx = ctx; m.rep = rep; return m.openCore() })
 				})
 				for range job.Events() {
 				}

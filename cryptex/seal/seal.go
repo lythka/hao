@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/core/plist"
 )
 
 type command func(context.Context, string, ...string) ([]byte, error)
@@ -52,7 +52,7 @@ func withRaw(ctx context.Context, image string, run command, body func(string, [
 	if len(entries) == 0 {
 		return errors.New("attachment has no devices")
 	}
-	whole := engine.AsDict(entries[0]).Str("dev-entry")
+	whole := plist.AsDict(entries[0]).Str("dev-entry")
 	devices, err := plistCommand(ctx, run, hdi, "info", "-plist")
 	if err != nil {
 		// macOS did not say which devices are this image's. The one it just named for this attachment is let go
@@ -65,7 +65,7 @@ func withRaw(ctx context.Context, image string, run command, body func(string, [
 		}
 		return err
 	}
-	ours := engine.ImageDevices(devices, image)
+	ours := imageDevices(devices, image)
 	if !strings.HasPrefix(whole, "/dev/") || !slices.Contains(ours, strings.TrimPrefix(whole, "/dev/")) {
 		return fmt.Errorf("cannot establish that %s belongs to %s", whole, image)
 	}
@@ -83,7 +83,7 @@ func sealRaw(ctx context.Context, image string, run command) (string, error) {
 	err := withRaw(ctx, image, run, func(_ string, entries []any, ours []string) error {
 		var vol string
 		for _, v := range entries {
-			e := engine.AsDict(v)
+			e := plist.AsDict(v)
 			if strings.HasPrefix(e.Str("content-hint"), "41504653") {
 				if vol != "" {
 					return errors.New("multiple APFS volumes in cryptex")

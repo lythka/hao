@@ -13,14 +13,15 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/detect"
-	"github.com/lythka/hao/internal/core/fetch"
+	"github.com/lythka/hao/internal/disk/priv"
 	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/core/priv"
-	"github.com/lythka/hao/internal/core/trust"
 	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/plan/detect"
+	"github.com/lythka/hao/internal/plan/fetch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/plan/trust"
 )
 
 // Hao is the hao this program belongs to: an unpacked release.
@@ -49,7 +50,7 @@ type Order struct {
 	chosen   *detect.Chosen
 	checkout *place.Tree // the checkout's rows (CheckoutOrder); nil for a release's order
 
-	admin func(*work.Run, string) (work.Privileged, error) // root.Start; a test has no administrator
+	admin func(*jobs.Run, string) (jobs.Privileged, error) // root.Start; a test has no administrator
 }
 
 const untouched = "nothing was downloaded or erased"
@@ -145,7 +146,7 @@ func (o *Order) Plan() work.Plan {
 			r.Downloads = append(r.Downloads, engine.Download{Row: rows[f.Name], Name: f.Name, URL: f.URLs[0], Size: f.Size, SHA256: f.SHA256})
 		}
 	}
-	return work.InstallerPlan(&r, o.Data, o.Fetch.Given == "")
+	return jobs.InstallerPlan(&r, o.Data, o.Fetch.Given == "")
 }
 
 // Missing is what has to be downloaded yet.

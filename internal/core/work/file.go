@@ -9,8 +9,6 @@ import (
 	"io"
 	"os"
 	"sync"
-
-	"github.com/lythka/hao/internal/core/vol"
 )
 
 // The one way to copy and to hash. COUNT, where a function takes it, gets each piece of bytes once it is written or
@@ -81,12 +79,32 @@ func HashAt(ctx context.Context, r io.ReaderAt, off, n int64, count func(int64))
 	return "", fmt.Errorf("reading %d bytes at %d: %w", n, off, err)
 }
 
+// openPlain opens the regular file NAME of ROOT for reading without following a link.
+func openPlain(root *os.Root, name string) (*os.File, error) {
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is no plain file", name)
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if after, err := f.Stat(); err != nil || !os.SameFile(before, after) {
+		f.Close()
+		return nil, fmt.Errorf("%s changed while it was opened", name)
+	}
+	return f, nil
+}
+
 // HashFile is the sha256 of the file NAME. Through ROOT (nil: NAME is a path) it must be a plain file: a link is not
 // followed, wherever it points.
 func HashFile(ctx context.Context, root *os.Root, name string, count func(int64)) (string, error) {
 	open := os.Open
 	if root != nil {
-		open = func(name string) (*os.File, error) { return vol.OpenPlain(root, name) }
+		open = func(name string) (*os.File, error) { return openPlain(root, name) }
 	}
 	f, err := open(name)
 	if err != nil {

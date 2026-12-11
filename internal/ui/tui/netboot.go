@@ -4,7 +4,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/ui/tui/dialog"
 )

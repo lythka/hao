@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/bundle"
+	"github.com/lythka/hao/internal/disk/bundle"
 	"github.com/lythka/hao/internal/install/job"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 func TestNewer(t *testing.T) {
@@ -101,7 +101,7 @@ func TestImagesVerifyAndReportUseGoNotPython(t *testing.T) {
 
 	// Verify bundle in Go with no Python
 	vtask := tl.Verify(engine.Image{ImageRec: engine.ImageRec{Path: bundleDir, Name: "test-bundle"}})
-	vjob := work.Begin(t.Context(), vtask.Plan, vtask.Work)
+	vjob := jobs.Begin(t.Context(), vtask.Plan, vtask.Work)
 	for range vjob.Events() {
 	}
 	if err := vjob.Wait(); err != nil {
@@ -110,7 +110,7 @@ func TestImagesVerifyAndReportUseGoNotPython(t *testing.T) {
 
 	// Report in Go with no Python
 	rtask := release{tl}.Report()
-	rjob := work.Begin(t.Context(), rtask.Plan, rtask.Work)
+	rjob := jobs.Begin(t.Context(), rtask.Plan, rtask.Work)
 	for range rjob.Events() {
 	}
 	if err := rjob.Wait(); err != nil {

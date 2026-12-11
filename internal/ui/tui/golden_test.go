@@ -10,10 +10,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/ui/theme"
 	"github.com/lythka/hao/internal/ui/tui/dialog"
-	"github.com/lythka/hao/internal/core/work"
 )
 
 // Golden files are written again with: go test ./tui -run Golden -update
@@ -21,7 +22,7 @@ import (
 // moments are the installer's job as its events tell it at some points.
 func moments(p work.Plan) map[string][]work.Event {
 	began := work.Began{Plan: p, At: noon.Add(-10 * time.Minute)}
-	get, drivers := work.GetStep("Restore.ipsw"), work.MakeStep("tahoe_kmutil")
+	get, drivers := jobs.GetStep("Restore.ipsw"), jobs.MakeStep("tahoe_kmutil")
 	ended := func(state work.State, until work.StepID) []work.Event {
 		out, at := []work.Event{began}, began.At
 		for _, s := range p.Steps {
@@ -44,14 +45,14 @@ func moments(p work.Plan) map[string][]work.Event {
 		"0":         {began},
 		"37":        append([]work.Event{began}, count(get, 0.37)...),
 		"100":       append(ended(work.Done, ""), work.Finished{At: noon}),
-		"kept":      ended(work.Kept, work.StepErase),
+		"kept":      ended(work.Kept, jobs.StepErase),
 		"uncounted": append(ended(work.Done, drivers), work.Start{Step: drivers, At: noon.Add(-577 * time.Second)}),
 		"failed":    append(ended(work.Done, drivers), work.Start{Step: drivers, At: noon}, work.End{Step: drivers, State: work.Failed, Err: err, At: noon}, work.Finished{Err: err, At: noon}),
 	}
 }
 
 func TestGoldenStack(t *testing.T) {
-	task := newFake().Make(Choices{}, work.Target{})
+	task := newFake().Make(Choices{}, jobs.Target{})
 	for name, events := range moments(task.Plan) {
 		for _, plain := range []bool{false, true} {
 			for _, v := range []view{bySize, byOrder} {
@@ -75,13 +76,13 @@ func TestGoldenStack(t *testing.T) {
 
 // An uncounted step fills nothing, whatever time passes.
 func TestUncountedWorkHasNoPercentage(t *testing.T) {
-	task := newFake().Make(Choices{}, work.Target{})
+	task := newFake().Make(Choices{}, jobs.Target{})
 	a := start(t, newFake())
 	a.m.Show(task, moments(task.Plan)["uncounted"])
 	before := a.m.run.board.Fraction()
 	a.m.clock = noon.Add(time.Hour)
 	ks := a.m.run.bricks()
-	k := ks[slices.IndexFunc(ks, func(k brick) bool { return k.ID == work.LayerDrivers })]
+	k := ks[slices.IndexFunc(ks, func(k brick) bool { return k.ID == jobs.LayerDrivers })]
 	if k.cond != condMaking || strings.Contains(ansi.Strip(k.styledWord(&a.m.look, a.m.clock)), "%") || a.m.run.board.Fraction() != before || !a.m.waiting() {
 		t.Error(a.screen())
 	}
@@ -124,7 +125,7 @@ func TestGoldenStages(t *testing.T) {
 		a.toPlan()
 		both(t, a)
 	})
-	task := newFake().Make(Choices{}, work.Target{})
+	task := newFake().Make(Choices{}, jobs.Target{})
 	for name, m := range map[string]string{"make": "37", "make-uncounted": "uncounted", "done": "100", "failed": "failed"} {
 		t.Run(name, func(t *testing.T) {
 			a := start(t, newFake())
@@ -134,13 +135,13 @@ func TestGoldenStages(t *testing.T) {
 	}
 	t.Run("paused", func(t *testing.T) {
 		a := start(t, newFake())
-		get := work.GetStep("Restore.ipsw")
+		get := jobs.GetStep("Restore.ipsw")
 		a.m.Show(task, append(moments(task.Plan)["37"], work.Held{Step: get, State: work.Paused, At: noon}))
 		both(t, a)
 	})
 	t.Run("download-failed", func(t *testing.T) {
 		a := start(t, newFake())
-		get := work.GetStep("Restore.ipsw")
+		get := jobs.GetStep("Restore.ipsw")
 		a.m.Show(task, append(moments(task.Plan)["37"], work.Held{Step: get, State: work.Failed, At: noon,
 			Err: &work.Stop{What: "macOS 27 could not be downloaded", Why: "no server gave the pinned file", Left: "what has arrived is kept", Do: []string{"try it again"}}}))
 		both(t, a)
@@ -220,12 +221,12 @@ func TestGoldenDialogs(t *testing.T) {
 		"password":       func(a *app) { a.m.dialog.Push(ask("")); a.press("hunter2") },
 		"password-wrong": func(a *app) { a.m.dialog.Push(ask("that password was not accepted")) },
 		"leave": func(a *app) {
-			task := a.f.Make(Choices{}, work.Target{})
+			task := a.f.Make(Choices{}, jobs.Target{})
 			a.m.Show(task, moments(task.Plan)["37"])
 			a.press("q")
 		},
 		"leave-stopping": func(a *app) {
-			task := a.f.Make(Choices{}, work.Target{})
+			task := a.f.Make(Choices{}, jobs.Target{})
 			a.m.Show(task, moments(task.Plan)["37"])
 			a.press("q")
 			a.m.dialog.Top().(*dialog.Confirm).Busy("Stopping. hao cleans up first; this can take up to a minute.")
@@ -276,7 +277,7 @@ func TestCursorIsInTheField(t *testing.T) {
 
 // Colour is never the only sign: a theme changes no letter.
 func TestThemesChangeOnlyColour(t *testing.T) {
-	task := newFake().Make(Choices{}, work.Target{})
+	task := newFake().Make(Choices{}, jobs.Target{})
 	want := ""
 	for _, th := range theme.All() {
 		a := start(t, newFake(), func(o *Options) { o.NoColor, o.Theme = false, th })

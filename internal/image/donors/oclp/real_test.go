@@ -71,7 +71,7 @@ func TestTheRealRow(t *testing.T) {
 	c := realConfig(t)
 	start := time.Now()
 	phase := ""
-	end, err := run(t, c, func(e work.Event, _ *work.Job) {
+	end, err := run(t, c, func(e work.Event, _ func()) {
 		switch e := e.(type) {
 		case work.Progress:
 			if e.Phase != phase {
@@ -103,10 +103,10 @@ func TestStoppedOnTheRealImage(t *testing.T) {
 		t.Skipf("%s is there: it would be kept", row.Path)
 	}
 	var asked time.Time
-	end, err := run(t, c, func(e work.Event, j *work.Job) {
+	end, err := run(t, c, func(e work.Event, stop func()) {
 		if p, ok := e.(work.Progress); ok && asked.IsZero() && p.Phase == "copying" {
 			asked = time.Now()
-			j.Stop()
+			stop()
 		}
 	})
 	t.Logf("%v %.1f s after the stop", end.State, time.Since(asked).Seconds())

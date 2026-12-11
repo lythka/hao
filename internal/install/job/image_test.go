@@ -10,27 +10,28 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/disk/bundle"
 	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/core/bundle"
 	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 type fakeAssemblerRoot struct {
-	gotReq work.AssembleRequest
-	onMake func(req work.AssembleRequest) error
+	gotReq jobs.AssembleRequest
+	onMake func(req jobs.AssembleRequest) error
 }
 
-func (f *fakeAssemblerRoot) Erase(context.Context, work.Target, int) (work.Volumes, error) {
-	return work.Volumes{}, nil
+func (f *fakeAssemblerRoot) Erase(context.Context, jobs.Target, int) (jobs.Volumes, error) {
+	return jobs.Volumes{}, nil
 }
-func (f *fakeAssemblerRoot) Recovery(context.Context, work.RecoveryRequest, *work.Report) error {
+func (f *fakeAssemblerRoot) Recovery(context.Context, jobs.RecoveryRequest, *work.Report) error {
 	return nil
 }
-func (f *fakeAssemblerRoot) Eject(context.Context, work.Target) error { return nil }
+func (f *fakeAssemblerRoot) Eject(context.Context, jobs.Target) error { return nil }
 func (f *fakeAssemblerRoot) Close() error                             { return nil }
-func (f *fakeAssemblerRoot) Assemble(_ context.Context, req work.AssembleRequest, _ *work.Report) error {
+func (f *fakeAssemblerRoot) Assemble(_ context.Context, req jobs.AssembleRequest, _ *work.Report) error {
 	f.gotReq = req
 	if f.onMake != nil {
 		return f.onMake(req)
@@ -85,7 +86,7 @@ func TestBuildImageGoNoPython(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fake := &fakeAssemblerRoot{onMake: func(req work.AssembleRequest) error {
+	fake := &fakeAssemblerRoot{onMake: func(req jobs.AssembleRequest) error {
 		if err := os.MkdirAll(filepath.Join(req.LocalDir, "work"), 0o755); err != nil {
 			return err
 		}
@@ -104,12 +105,12 @@ func TestBuildImageGoNoPython(t *testing.T) {
 		Data:    engine.Data{MacOS: map[string]string{"26B131": "27.2.1"}},
 		record:  write.Record{Model: "MacBookPro9,2", Target: "mbp92", GoldenBuild: "26B131"},
 		// the root helper takes no files since 1B: no Python or livepatch.py can be passed to it
-		admin: func(_ *work.Run, _ string) (work.Privileged, error) { return fake, nil },
+		admin: func(_ *jobs.Run, _ string) (jobs.Privileged, error) { return fake, nil },
 	}
 
 	outDir := filepath.Join(t.TempDir(), "macOS-27-26B131-MacBookPro9-2")
 	plan := o.ImagePlan("macOS-27-26B131-MacBookPro9-2", true)
-	job := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{
+	job := jobs.Begin(t.Context(), plan, o.BuildImage(ImageOptions{
 		Name:     "macOS-27-26B131-MacBookPro9-2",
 		OutDir:   outDir,
 		KitDir:   kitDir,
@@ -150,7 +151,7 @@ func TestBuildImagePreflightStopsOnLowDiskSpace(t *testing.T) {
 	}
 	outDir := filepath.Join(t.TempDir(), "low-space-test")
 	plan := o.ImagePlan("low-space-test", true)
-	job := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "low-space-test", OutDir: outDir, KitDir: t.TempDir()}))
+	job := jobs.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "low-space-test", OutDir: outDir, KitDir: t.TempDir()}))
 	for range job.Events() {
 	}
 	err := job.Wait()
@@ -184,7 +185,7 @@ func TestBuildImageResolvesSymlinkedStoreTmp(t *testing.T) {
 	if err := os.WriteFile(vg, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeAssemblerRoot{onMake: func(req work.AssembleRequest) error {
+	fake := &fakeAssemblerRoot{onMake: func(req jobs.AssembleRequest) error {
 		if err := os.MkdirAll(filepath.Join(req.LocalDir, "work"), 0o755); err != nil {
 			return err
 		}
@@ -196,11 +197,11 @@ func TestBuildImageResolvesSymlinkedStoreTmp(t *testing.T) {
 		Release: &engine.Release{Version: "v0.0.1-test", GoldenBuild: "26B131", OCLP: "2.4.1"},
 		Data:    engine.Data{MacOS: map[string]string{"26B131": "27.2.1"}},
 		record:  write.Record{Model: "MacBookPro9,2", Target: "mbp92", GoldenBuild: "26B131"},
-		admin:   func(_ *work.Run, _ string) (work.Privileged, error) { return fake, nil },
+		admin:   func(_ *jobs.Run, _ string) (jobs.Privileged, error) { return fake, nil },
 	}
 	outDir := filepath.Join(base, "out", "symlink-store-test")
 	plan := o.ImagePlan("symlink-store-test", true)
-	job := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "symlink-store-test", OutDir: outDir, KitDir: kitDir, VolGroup: vg}))
+	job := jobs.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "symlink-store-test", OutDir: outDir, KitDir: kitDir, VolGroup: vg}))
 	for range job.Events() {
 	}
 	if err := job.Wait(); err != nil {
@@ -226,7 +227,7 @@ func TestBuildImagePreflightChecksAPFSToolsAndLogsOK(t *testing.T) {
 	}
 	outDir := filepath.Join(t.TempDir(), "missing-tools-test")
 	plan := o.ImagePlan("missing-tools-test", true)
-	job := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "missing-tools-test", OutDir: outDir, KitDir: t.TempDir()}))
+	job := jobs.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "missing-tools-test", OutDir: outDir, KitDir: t.TempDir()}))
 	for range job.Events() {
 	}
 	err := job.Wait()
@@ -238,13 +239,13 @@ func TestBuildImagePreflightChecksAPFSToolsAndLogsOK(t *testing.T) {
 	// Passing preflight emits a visible log line before slow work.
 	imageCheckCryptexTools = func() error { return nil }
 	o.Host = &engine.Fake{}
-	fake := &fakeAssemblerRoot{onMake: func(work.AssembleRequest) error { return errors.New("stop after preflight") }}
-	o.admin = func(_ *work.Run, _ string) (work.Privileged, error) { return fake, nil }
+	fake := &fakeAssemblerRoot{onMake: func(jobs.AssembleRequest) error { return errors.New("stop after preflight") }}
+	o.admin = func(_ *jobs.Run, _ string) (jobs.Privileged, error) { return fake, nil }
 	vg := filepath.Join(t.TempDir(), "volgroup")
 	if err := os.WriteFile(vg, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	job2 := work.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "log-preflight-test", OutDir: filepath.Join(t.TempDir(), "log-preflight-test"), KitDir: t.TempDir(), VolGroup: vg}))
+	job2 := jobs.Begin(t.Context(), plan, o.BuildImage(ImageOptions{Name: "log-preflight-test", OutDir: filepath.Join(t.TempDir(), "log-preflight-test"), KitDir: t.TempDir(), VolGroup: vg}))
 	var lines []string
 	for batch := range job2.Events() {
 		for _, ev := range batch {

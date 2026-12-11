@@ -225,9 +225,9 @@ func TestStopped(t *testing.T) {
 		} else {
 			c.sign = func(ctx context.Context, _ string) error { <-ctx.Done(); return ctx.Err() }
 		}
-		end, err := run(t, c, func(e work.Event, j *work.Job) {
+		end, err := run(t, c, func(e work.Event, stop func()) {
 			if p, ok := e.(work.Progress); ok && p.Phase == "cutting" {
-				j.Stop()
+				stop()
 			}
 		})
 		if end.State != work.Stopped || !errors.Is(err, work.ErrStopped) {

@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/core/bundle"
-	"github.com/lythka/hao/internal/core/detect"
+	"github.com/lythka/hao/internal/disk/bundle"
+	"github.com/lythka/hao/internal/plan/detect"
 )
 
 func repoTop(t *testing.T) string {

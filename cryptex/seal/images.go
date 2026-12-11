@@ -11,20 +11,20 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"howett.net/plist"
+	"github.com/lythka/hao/internal/core/plist"
+	hplist "howett.net/plist"
 )
 
 const apfsTools = "/System/Library/Filesystems/apfs.fs/Contents/Resources"
 
-func plistCommand(ctx context.Context, run command, name string, args ...string) (engine.Dict, error) {
+func plistCommand(ctx context.Context, run command, name string, args ...string) (plist.Dict, error) {
 	b, err := run(ctx, name, args...)
 	if err != nil {
 		return nil, err
 	}
 	var v map[string]any
-	_, err = plist.Unmarshal(b, &v)
-	return engine.Dict(v), err
+	_, err = hplist.Unmarshal(b, &v)
+	return plist.Dict(v), err
 }
 
 // newImage creates a fresh sparse raw file and formats only the device verified to belong to it.

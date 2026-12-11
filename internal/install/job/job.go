@@ -16,27 +16,28 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/internal/core/program"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/disk/priv"
+	"github.com/lythka/hao/internal/engine/recipe"
 	"github.com/lythka/hao/internal/image/donors/apple27"
 	"github.com/lythka/hao/internal/image/donors/compilerservice"
-	"github.com/lythka/hao/internal/core/fetch"
 	"github.com/lythka/hao/internal/image/donors/kcbuilder"
 	"github.com/lythka/hao/internal/image/donors/kdk"
-	"github.com/lythka/hao/internal/image/kit"
 	"github.com/lythka/hao/internal/image/donors/livetext"
 	"github.com/lythka/hao/internal/image/donors/metal27"
-	"github.com/lythka/hao/metal/shaders/metallib"
 	"github.com/lythka/hao/internal/image/donors/oclp"
-	"github.com/lythka/hao/internal/image/place"
-	"github.com/lythka/hao/internal/core/program"
-	"github.com/lythka/hao/metal/shaders/quad"
-	"github.com/lythka/hao/internal/engine/recipe"
-	"github.com/lythka/hao/internal/core/priv"
-	"github.com/lythka/hao/internal/image/runtime"
 	"github.com/lythka/hao/internal/image/donors/tahoe"
+	"github.com/lythka/hao/internal/image/kit"
+	"github.com/lythka/hao/internal/image/place"
+	"github.com/lythka/hao/internal/image/runtime"
 	"github.com/lythka/hao/internal/install/efi"
-	"github.com/lythka/hao/metal/shaders/repair"
 	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/plan/fetch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/metal/shaders/metallib"
+	"github.com/lythka/hao/metal/shaders/quad"
+	"github.com/lythka/hao/metal/shaders/repair"
 )
 
 const userspace = "golden_gate_userspace" // the row of macOS 27's images, the one that is made on the drive
@@ -53,11 +54,11 @@ const (
 // job is one installer being made.
 type job struct {
 	*Order
-	run    *work.Run
-	target work.Target
+	run    *jobs.Run
+	target jobs.Target
 	dir    string // everything that is not kept: removed when the job ends
 	tree   *place.Tree
-	root   work.Privileged
+	root   jobs.Privileged
 	drive  *write.Drive
 	images *write.Images // macOS 27's images, in their place on the drive
 	row    write.Row     // what they must be
@@ -68,8 +69,8 @@ type job struct {
 
 // Make is the job for T, the drive the person confirmed. With T.Image set the installer goes into that new file, T.Expect.Size
 // bytes long, and no drive is touched.
-func (o *Order) Make(t work.Target) func(*work.Run) error {
-	return func(run *work.Run) error { return (&job{Order: o, run: run, target: t}).make() }
+func (o *Order) Make(t jobs.Target) func(*jobs.Run) error {
+	return func(run *jobs.Run) error { return (&job{Order: o, run: run, target: t}).make() }
 }
 
 func (j *job) make() error {
@@ -84,12 +85,12 @@ func (j *job) make() error {
 		id work.StepID
 		fn func(context.Context, *work.Report) error
 	}
-	steps := []step{{work.StepErase, j.erase}, {work.StepPlace, j.place}}
-	for _, p := range work.Parts(j.Release.Made(), j.Data) {
+	steps := []step{{jobs.StepErase, j.erase}, {jobs.StepPlace, j.place}}
+	for _, p := range jobs.Parts(j.Release.Made(), j.Data) {
 		steps = append(steps, step{p.ID, j.part(p.Rows)})
 	}
-	steps = append(steps, step{work.StepKit, j.kit}, step{work.StepRecovery, j.recovery}, step{work.StepBoot, j.boot},
-		step{work.StepWrite, j.write}, step{work.StepVerify, j.verify})
+	steps = append(steps, step{jobs.StepKit, j.kit}, step{jobs.StepRecovery, j.recovery}, step{jobs.StepBoot, j.boot},
+		step{jobs.StepWrite, j.write}, step{jobs.StepVerify, j.verify})
 	for _, s := range steps {
 		if err := j.run.Step(s.id, s.fn); err != nil {
 			return err
@@ -104,7 +105,7 @@ func (j *job) keepLog() {
 		return
 	}
 	head := map[string]any{"release": j.Release.Version, "commit": j.record.HaoCommit, "app": true}
-	l, err := work.NewLogFile(j.Logs, "create-installer", []string{j.record.Model, j.target.Disk + j.target.Image}, head)
+	l, err := jobs.NewLogFile(j.Logs, "create-installer", []string{j.record.Model, j.target.Disk + j.target.Image}, head)
 	if err != nil {
 		j.run.Log(work.Warn, "no log is kept: "+err.Error())
 		return
@@ -143,7 +144,7 @@ func (j *job) awake() {
 func (j *job) erase(ctx context.Context, rep *work.Report) (err error) {
 	if image := j.target.Image; image != "" {
 		minimum := j.target.Minimum
-		if j.target, err = root.AttachImage(rep.Run(), image, j.target.Expect.Size); err != nil {
+		if j.target, err = root.AttachImage(j.run, image, j.target.Expect.Size); err != nil {
 			return err
 		}
 		j.target.Minimum = minimum
@@ -592,7 +593,7 @@ func (j *job) recovery(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return failed(ctx, what, err)
 	}
-	return j.root.Recovery(ctx, work.RecoveryRequest{BaseSystem: base, Overlays: x.Overlays, Out: j.prepared()}, rep)
+	return j.root.Recovery(ctx, jobs.RecoveryRequest{BaseSystem: base, Overlays: x.Overlays, Out: j.prepared()}, rep)
 }
 
 func (j *job) boot(ctx context.Context, rep *work.Report) error {

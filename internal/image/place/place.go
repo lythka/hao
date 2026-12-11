@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/fetch"
+	"github.com/lythka/hao/internal/plan/fetch"
 )
 
 // Result is where the rows of a release are.

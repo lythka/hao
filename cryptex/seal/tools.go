@@ -8,12 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/core/plist"
 )
 
 var (
@@ -85,11 +86,11 @@ func (t *Tools) attach(ctx context.Context, image, dir string, writable bool) (d
 	}
 	device := ""
 	if entries := attached.List("system-entities"); len(entries) > 0 {
-		device = engine.AsDict(entries[0]).Str("dev-entry")
+		device = plist.AsDict(entries[0]).Str("dev-entry")
 	}
 	listed, err := plistCommand(ctx, run, hdiutil, "info", "-plist")
 	if err == nil && !strings.HasPrefix(device, "/dev/") || err == nil && !mountedHere(listed, device, dir) &&
-		!slices.Contains(engine.ImageDevices(listed, image), strings.TrimPrefix(device, "/dev/")) {
+		!slices.Contains(imageDevices(listed, image), strings.TrimPrefix(device, "/dev/")) {
 		err = fmt.Errorf("cannot establish that %s belongs to %s", device, image)
 	}
 	if err != nil {
@@ -105,15 +106,15 @@ func (t *Tools) attach(ctx context.Context, image, dir string, writable bool) (d
 
 // mountedHere says macOS lists DEVICE in the one attachment that has a volume mounted at DIR. The folder is the
 // step's own, so this holds however macOS spells the image's path (an image of the kit can be reached through a link).
-func mountedHere(listed engine.Dict, device, dir string) bool {
+func mountedHere(listed plist.Dict, device, dir string) bool {
 	want, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return false
 	}
 	for _, i := range listed.List("images") {
 		has, here := false, false
-		for _, e := range engine.AsDict(i).List("system-entities") {
-			entity := engine.AsDict(e)
+		for _, e := range plist.AsDict(i).List("system-entities") {
+			entity := plist.AsDict(e)
 			has = has || entity.Str("dev-entry") == device
 			if at := entity.Str("mount-point"); at != "" {
 				if real, err := filepath.EvalSymlinks(at); err == nil && real == want {
@@ -126,6 +127,33 @@ func mountedHere(listed engine.Dict, device, dir string) bool {
 		}
 	}
 	return false
+}
+
+var imageDeviceRe = regexp.MustCompile(`^/dev/disk[0-9]{1,4}(s[0-9]{1,4})*$`)
+
+// imageDevices returns the devices `hdiutil info -plist` lists for IMAGE, without /dev/.
+func imageDevices(info plist.Dict, image string) []string {
+	want := resolvedPath(image)
+	var devs []string
+	for _, i := range info.List("images") {
+		row := plist.AsDict(i)
+		if resolvedPath(row.Str("image-path")) != want {
+			continue
+		}
+		for _, e := range row.List("system-entities") {
+			if dev := plist.AsDict(e).Str("dev-entry"); imageDeviceRe.MatchString(dev) {
+				devs = append(devs, strings.TrimPrefix(dev, "/dev/"))
+			}
+		}
+	}
+	return devs
+}
+
+func resolvedPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
 }
 
 // remove deletes PATH, a file, link or tree, whatever flags protect it. Nothing there is no error.

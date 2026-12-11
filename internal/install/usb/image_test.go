@@ -16,6 +16,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // imageHost is the real diskutil over three disk images that stand for one drive.
@@ -44,7 +45,7 @@ func run(t *testing.T, argv ...string) string {
 }
 
 // attach makes a disk image with one file system and mounts it in DIR until the test ends.
-func attach(t *testing.T, dir, name, fs, size string) work.Volume {
+func attach(t *testing.T, dir, name, fs, size string) jobs.Volume {
 	t.Helper()
 	image, mount := filepath.Join(dir, name+".sparseimage"), filepath.Join(dir, name)
 	must(t, os.Mkdir(mount, 0o755))
@@ -62,11 +63,11 @@ func attach(t *testing.T, dir, name, fs, size string) work.Volume {
 	if info.VolumeUUID == "" {
 		info.VolumeUUID = info.DiskUUID
 	}
-	return work.Volume{Device: info.DeviceIdentifier, Mount: mount, UUID: info.VolumeUUID}
+	return jobs.Volume{Device: info.DeviceIdentifier, Mount: mount, UUID: info.VolumeUUID}
 }
 
 // deviceBytes is how many bytes the disk of V has been given and asked for since it was attached.
-func deviceBytes(t *testing.T, v work.Volume) (written, read int64) {
+func deviceBytes(t *testing.T, v jobs.Volume) (written, read int64) {
 	t.Helper()
 	disk := regexp.MustCompile(`^disk[0-9]+`).FindString(v.Device)
 	stats := ""
@@ -96,7 +97,7 @@ func imageFixture(t *testing.T, boot, kit string) *fixture {
 	f := newFixture(t)
 	dir := f.path("images")
 	must(t, os.Mkdir(dir, 0o755))
-	f.vols = work.Volumes{EFI: attach(t, dir, "ESP", "MS-DOS", "200m"), Boot: attach(t, dir, "HAOBOOT", "MS-DOS", boot), Kit: attach(t, dir, "HAO", "HFS+J", kit)}
+	f.vols = jobs.Volumes{EFI: attach(t, dir, "ESP", "MS-DOS", "200m"), Boot: attach(t, dir, "HAOBOOT", "MS-DOS", boot), Kit: attach(t, dir, "HAO", "HFS+J", kit)}
 	return f
 }
 
@@ -125,7 +126,7 @@ func TestOnRealVolumes(t *testing.T) {
 	}
 	must(t, d.Close())
 	f.want(f.vols.Kit.Mount, map[string]string{})
-	for _, v := range []work.Volume{f.vols.EFI, f.vols.Boot} {
+	for _, v := range []jobs.Volume{f.vols.EFI, f.vols.Boot} {
 		if out := run(t, "find", v.Mount, "-name", "._*"); out != "" {
 			t.Errorf("AppleDouble files: %s", out)
 		}

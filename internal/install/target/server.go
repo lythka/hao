@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/core/detect"
+	"github.com/lythka/hao/internal/plan/detect"
 )
 
 // IsServerImage reports an image an image server offers (http://HOST:PORT/v1/images/ID, work/netboot), not a folder.

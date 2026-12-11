@@ -12,14 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/ui/tui"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/bundle"
+	"github.com/lythka/hao/internal/disk/bundle"
 	"github.com/lythka/hao/internal/install/job"
 	"github.com/lythka/hao/internal/install/netboot/server"
-	"github.com/lythka/hao/internal/core/report"
-	"github.com/lythka/hao/internal/core/trust"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/report"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/plan/trust"
+	"github.com/lythka/hao/internal/ui/tui"
 )
 
 // latest answers with the newest release's address. It is the one thing the app asks a server about besides the downloads.
@@ -41,7 +42,7 @@ func newTools(m *maker, home string) *tools {
 // one is a job of one step.
 func one(title, name, doing, leaves string, done tui.Result, fn func(context.Context, *work.Report) error) tui.Task {
 	plan := work.Plan{Title: title, Layers: []work.Layer{{ID: "one", Name: name, Source: work.Hao}}, Steps: []work.Step{{ID: "one", Layer: "one", Name: name, Doing: doing, Weight: 1}}}
-	return tui.Task{Plan: plan, Leaves: func(*work.Board) string { return leaves }, Done: done, Work: func(r *work.Run) error { return r.Step("one", fn) }}
+	return tui.Task{Plan: plan, Leaves: func(*jobs.Board) string { return leaves }, Done: done, Work: func(r *jobs.Run) error { return r.Step("one", fn) }}
 }
 
 // typed is a job hao cannot do behind the app yet: it needs the terminal for the administrator password. It says what to type.
@@ -96,9 +97,9 @@ func (t *tools) Build(name string, mac engine.Choice) tui.Task {
 	}
 	return tui.Task{
 		Plan:   plan,
-		Leaves: func(*work.Board) string { return "Nothing on any disk was changed." },
+		Leaves: func(*jobs.Board) string { return "Nothing on any disk was changed." },
 		Done:   done,
-		Work: func(r *work.Run) error {
+		Work: func(r *jobs.Run) error {
 			if err := o.BuildImage(installer.ImageOptions{Name: name, OutDir: outDir})(r); err != nil {
 				return err
 			}
@@ -175,16 +176,16 @@ func (t *tools) Serve(_ engine.Link, image *engine.Image) tui.Task {
 	name := image.Name
 	plan := work.Plan{Title: "Serving " + name, Layers: []work.Layer{{ID: "one", Name: name, Source: work.Hao}},
 		Steps: []work.Step{{ID: "one", Layer: "one", Name: name, Doing: "waiting for the MacBook Pro", Weight: 1}}}
-	return tui.Task{Plan: plan, Leaves: func(*work.Board) string { return "The image stays as it is." },
+	return tui.Task{Plan: plan, Leaves: func(*jobs.Board) string { return "The image stays as it is." },
 		Done: tui.Result{Title: "The MacBook Pro has macOS 27", Facts: []engine.Row{{Label: "Image", Value: name}},
 			Next: []string{"The MacBook Pro restarts into macOS 27 by itself."}},
-		Work: func(r *work.Run) error {
+		Work: func(r *jobs.Run) error {
 			return r.Step("one", func(ctx context.Context, rep *work.Report) error { return serve(ctx, r, rep, image) })
 		}}
 }
 
 // serve runs the image server for IMAGE until one verified install, counting the image's bytes as they are sent.
-func serve(ctx context.Context, r *work.Run, rep *work.Report, image *engine.Image) error {
+func serve(ctx context.Context, r *jobs.Run, rep *work.Report, image *engine.Image) error {
 	srv := &netboot.Server{Bundles: []string{image.Path}, FindPort: 4012, Once: true,
 		Confirm: func(ctx context.Context, q netboot.Request) (bool, error) {
 			return r.Confirm(ctx, "Does the MacBook Pro show "+q.Code+"?",

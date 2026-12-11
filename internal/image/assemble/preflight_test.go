@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 func TestAssemblePreflightCatchesMissingRosettaBeforeLayout(t *testing.T) {
@@ -77,7 +78,7 @@ func TestAssemblePreflightLogsPassedChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var lines []string
-	j := work.Begin(context.Background(), plan, b.Run)
+	j := jobs.Begin(context.Background(), plan, b.Run)
 	for batch := range j.Events() {
 		for _, ev := range batch {
 			if l, ok := ev.(work.Line); ok {

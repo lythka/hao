@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/disk/vol"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/delta"
 	mk "github.com/lythka/hao/internal/engine/make"

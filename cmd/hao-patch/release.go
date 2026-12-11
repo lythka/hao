@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/core/release"
+	"github.com/lythka/hao/internal/plan/release"
 	mk "github.com/lythka/hao/internal/engine/make"
 	"github.com/lythka/hao/internal/image/kit"
 )

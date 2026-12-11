@@ -9,20 +9,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/fetch"
-	"github.com/lythka/hao/internal/core/priv"
-	"github.com/lythka/hao/internal/core/trust"
+	"github.com/lythka/hao/internal/disk/priv"
+	"github.com/lythka/hao/internal/plan/fetch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/plan/trust"
 )
 
 // stand is the administrator's part without one: an image file is erased, and BASE stands in for the prepared Recovery.
 type stand struct {
-	work.Privileged
+	jobs.Privileged
 	base string
 }
 
-func (s stand) Recovery(ctx context.Context, q work.RecoveryRequest, rep *work.Report) error {
+func (s stand) Recovery(ctx context.Context, q jobs.RecoveryRequest, rep *work.Report) error {
 	for _, o := range q.Overlays {
 		if _, err := os.Stat(filepath.Join(o, "manifest.json")); err != nil {
 			return err
@@ -66,10 +67,10 @@ func TestAWholeInstaller(t *testing.T) {
 	files, bytes := o.Missing()
 	need, free, problems := o.Space()
 	t.Logf("%d files to download, %s; %s needed, %s free; problems %v", files, engine.HumanSize(bytes), engine.HumanSize(need), engine.HumanSize(free), problems)
-	o.admin = func(r *work.Run, _ string) (work.Privileged, error) {
+	o.admin = func(r *jobs.Run, _ string) (jobs.Privileged, error) {
 		return stand{root.WithoutHelper(r), os.Getenv("HAO_INSTALLER_BASE")}, nil
 	}
-	j := work.Begin(t.Context(), o.Plan(), o.Make(work.Target{Policy: engine.External, Minimum: 60 * engine.GB, Image: image, Expect: engine.Identity{Size: 64 * engine.GB}}))
+	j := jobs.Begin(t.Context(), o.Plan(), o.Make(jobs.Target{Policy: engine.External, Minimum: 60 * engine.GB, Image: image, Expect: engine.Identity{Size: 64 * engine.GB}}))
 	began := map[work.StepID]time.Time{}
 	for batch := range j.Events() {
 		for _, e := range batch {

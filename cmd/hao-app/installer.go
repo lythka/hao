@@ -7,10 +7,11 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/ui/tui"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/install/job"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/ui/tui"
 )
 
 // minimum is the smallest drive that is accepted: one sold as 64 GB holds 60 to 64 GB.
@@ -61,7 +62,7 @@ func (m *maker) Drivers(model string) []engine.Check {
 func (m *maker) Image(model string) tui.Image {
 	r := m.release
 	words, _ := m.data.Sizes(model, r.GoldenBuild)
-	return tui.Image{Model: model, Mac: m.data.ModelName(model), Layers: work.InstallerLayers, Words: words, Later: work.MadeOnTarget(r),
+	return tui.Image{Model: model, Mac: m.data.ModelName(model), Layers: jobs.InstallerLayers, Words: words, Later: jobs.MadeOnTarget(r),
 		Versions: [4]string{m.data.MacOS[r.GoldenBuild], m.data.MacOS[r.DonorBuild]}}
 }
 
@@ -93,7 +94,7 @@ func (m *maker) Brief(ctx context.Context, c tui.Choices) (tui.Brief, error) {
 	var space []engine.Check
 	b.Need, b.Free, space = o.Space()
 	b.Checks = append(m.checks(ctx), space...)
-	b.Target = work.Target{Policy: engine.External, Minimum: minimum, Sources: o.Sources()}
+	b.Target = jobs.Target{Policy: engine.External, Minimum: minimum, Sources: o.Sources()}
 	if m.image != "" {
 		b.Target.Image, b.Target.Expect.Size = m.image, imageSize
 	} else {
@@ -128,7 +129,7 @@ func (m *maker) checks(ctx context.Context) []engine.Check {
 	return append(out, signed)
 }
 
-func (m *maker) Recheck(ctx context.Context, t work.Target) error {
+func (m *maker) Recheck(ctx context.Context, t jobs.Target) error {
 	if t.Image != "" {
 		if _, err := os.Lstat(t.Image); !errors.Is(err, os.ErrNotExist) {
 			return tui.DriveRefused(filepath.Base(t.Image), "there is a file of that name already")
@@ -141,12 +142,12 @@ func (m *maker) Recheck(ctx context.Context, t work.Target) error {
 	return nil
 }
 
-func (m *maker) Make(c tui.Choices, t work.Target) tui.Task {
+func (m *maker) Make(c tui.Choices, t jobs.Target) tui.Task {
 	m.mu.Lock()
 	o, of := m.order, m.of
 	m.mu.Unlock()
 	if o == nil || of != c.Mac { // the app makes only what a Brief said yes to
-		return tui.Task{Plan: work.Plan{Title: "Making the installer"}, Work: func(*work.Run) error { return errors.New("a fault in hao: nothing was checked for this Mac") }}
+		return tui.Task{Plan: work.Plan{Title: "Making the installer"}, Work: func(*jobs.Run) error { return errors.New("a fault in hao: nothing was checked for this Mac") }}
 	}
 	im := m.Image(o.Model())
 	im.Drive = c.Drive

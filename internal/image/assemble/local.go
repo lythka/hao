@@ -17,7 +17,7 @@ import (
 
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/kit/files"
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/disk/vol"
 )
 
 // LOCAL prepared for one run, as release/stages/golden-assemble.sh prepares it: while the recipes are still scripts they

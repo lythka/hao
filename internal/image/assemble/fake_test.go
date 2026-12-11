@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // The fakes are the ones of release/tests (test_golden_image.py FakeCommands, test_golden_target.py DiskCommands),

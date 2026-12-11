@@ -10,11 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/fetch"
 	"github.com/lythka/hao/internal/core/program"
-	"github.com/lythka/hao/internal/core/trust"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/fetch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/plan/trust"
 )
 
 const (
@@ -113,7 +114,7 @@ func TestAnOrder(t *testing.T) {
 	}
 	var gets int
 	for _, s := range o.Plan().Steps {
-		if s.ID.IsDownload() {
+		if jobs.IsDownload(s.ID) {
 			gets++
 		}
 	}

@@ -23,26 +23,23 @@ import (
 	"github.com/lythka/hao/internal/image/donors/apple27"
 )
 
-// step runs FN as a job of one step and returns how the step ended, its last progress and the job's error. SEE gets every
-// progress and the job.
-func step(t *testing.T, fn func(context.Context, *work.Report) error, see func(work.Progress, *work.Job)) (work.End, work.Progress, error) {
+// step runs FN as a single step and returns how the step ended, its last progress and the step's error. SEE gets every
+// progress and the stop function.
+func step(t *testing.T, fn func(context.Context, *work.Report) error, see func(work.Progress, func())) (work.End, work.Progress, error) {
 	t.Helper()
-	j := work.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "x", Name: "x"}}}, func(r *work.Run) error { return r.Step("x", fn) })
-	var end work.End
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	stop := func() { cancel(work.ErrStopped) }
 	var last work.Progress
-	for batch := range j.Events() {
-		for _, e := range batch {
-			switch e := e.(type) {
-			case work.End:
-				end = e
-			case work.Progress:
-				if last = e; see != nil {
-					see(e, j)
-				}
+	cap, err := work.RunStepWith(ctx, "x", func(e work.Event) {
+		if p, ok := e.(work.Progress); ok {
+			last = p
+			if see != nil {
+				see(p, stop)
 			}
 		}
-	}
-	return end, last, j.Wait()
+	}, fn)
+	return cap.LastEnd, last, err
 }
 
 func names(t *testing.T, dir string) (out []string) {
@@ -287,7 +284,7 @@ func TestExpand(t *testing.T) {
 			if name == "copied" { // a volume that cannot share: the image is copied, and checked as it is
 				c.clone = func(string, string) error { return syscall.ENOTSUP }
 			}
-			end, last, err := step(t, func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) }, func(p work.Progress, _ *work.Job) {
+			end, last, err := step(t, func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) }, func(p work.Progress, _ func()) {
 				if p.Done > p.Total {
 					t.Errorf("%s: %d of %d", p.Phase, p.Done, p.Total)
 				}
@@ -426,9 +423,13 @@ func TestStoppedWhileUnpacking(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked time.Time
-	j := work.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "x"}}}, func(r *work.Run) error {
-		return r.Step("x", func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) })
-	})
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	done := make(chan error, 1)
+	go func() {
+		_, err := work.RunStep(ctx, "x", func(ctx context.Context, rep *work.Report) error { return Expand(ctx, rep, c) })
+		done <- err
+	}()
 	for {
 		if _, err := os.Lstat(up); err == nil {
 			break
@@ -436,8 +437,8 @@ func TestStoppedWhileUnpacking(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	asked = time.Now()
-	j.Stop()
-	if err := j.Wait(); !errors.Is(err, work.ErrStopped) || time.Since(asked) > 10*time.Second {
+	cancel(work.ErrStopped)
+	if err := <-done; !errors.Is(err, work.ErrStopped) || time.Since(asked) > 10*time.Second {
 		t.Fatalf("%v after %v", err, time.Since(asked))
 	}
 	nothing(t, c)

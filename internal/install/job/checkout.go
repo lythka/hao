@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/kit"
 	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/engine/recipe"
-	"github.com/lythka/hao/internal/core/priv"
+	"github.com/lythka/hao/internal/disk/priv"
 	"github.com/lythka/hao/internal/install/usb"
 )
 

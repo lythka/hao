@@ -13,8 +13,9 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // PlainOptions configures non-interactive plain output.
@@ -34,8 +35,8 @@ func Plain(ctx context.Context, w io.Writer, t Task) Outcome {
 
 // PlainWithOptions runs T without a screen using the verbosity and format options in opts.
 func PlainWithOptions(ctx context.Context, w io.Writer, t Task, opts PlainOptions) Outcome {
-	job := work.Begin(ctx, t.Plan, t.Work)
-	var b work.Board
+	job := jobs.Begin(ctx, t.Plan, t.Work)
+	var b jobs.Board
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	told, events := map[work.StepID]bool{}, job.Events()

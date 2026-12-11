@@ -10,9 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao/internal/ui/tui"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/metal/shaders/replay"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/replay"
+	"github.com/lythka/hao/internal/ui/tui"
 )
 
 // snapFlags say which moment of the app is printed.
@@ -73,7 +74,7 @@ func (f snapFlags) print(ctx context.Context, w io.Writer, o tui.Options, d demo
 
 // last is when the newest of EVENTS happened.
 func last(events []work.Event) time.Time {
-	var b work.Board
+	var b jobs.Board
 	for _, e := range events {
 		b.Apply(e)
 	}

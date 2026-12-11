@@ -9,8 +9,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/core/report"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/plan/report"
 )
 
 const csrAllowUnrestrictedFS uint32 = 0x2

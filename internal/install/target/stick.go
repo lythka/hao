@@ -15,8 +15,9 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/trust"
 	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/trust"
 )
 
 // StickCheck describes the outcome of checking a USB installer before anything is erased.
@@ -98,7 +99,7 @@ func checkStickDirect(ctx context.Context, stickDir, top string, trace io.Writer
 	var res StickCheck
 	var checkErr error
 	plan := work.Plan{Title: "Checking the USB installer", Steps: []work.Step{{ID: "check-stick", Name: "Checking the USB installer"}}}
-	job := work.Begin(ctx, plan, func(r *work.Run) error {
+	job := jobs.Begin(ctx, plan, func(r *jobs.Run) error {
 		return r.Step("check-stick", func(sctx context.Context, rep *work.Report) error {
 			probs, err := write.CheckManifest(sctx, rep, stickDir)
 			if err != nil {

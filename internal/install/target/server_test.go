@@ -14,8 +14,8 @@ import (
 
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/core/bundle"
-	"github.com/lythka/hao/internal/core/detect"
+	"github.com/lythka/hao/internal/disk/bundle"
+	"github.com/lythka/hao/internal/plan/detect"
 )
 
 // A server's image: listed first (no image bytes), then ssdinstall's handshake and stream; its question before the erase

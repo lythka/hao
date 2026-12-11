@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 func TestPlainWithOptions(t *testing.T) {
@@ -19,7 +20,7 @@ func TestPlainWithOptions(t *testing.T) {
 	task := Task{
 		Plan: plan,
 		Done: Result{Title: "Image built"},
-		Work: func(r *work.Run) error {
+		Work: func(r *jobs.Run) error {
 			return r.Step("step-a", func(_ context.Context, _ *work.Report) error { return nil })
 		},
 	}

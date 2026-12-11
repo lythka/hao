@@ -6,11 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/fetch"
 	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/plan/fetch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // Exercise the normal installer kit stage on explicitly prepared private rows.
@@ -59,8 +60,8 @@ func TestRealInstallerKitStage(t *testing.T) {
 	}
 	j := job{Order: &Order{Hao: Hao{Top: c.Top, Fetch: fetch.Options{Cache: c.Cache}}, Release: release, set: set,
 		assembly: filepath.Join(c.Top, "release", "assemblies", c.Assembly+".json"), record: write.Record{Assembly: c.Assembly, HaoCommit: meta.HaoCommit}}, tree: rows, dir: c.Out, images: &write.Images{Dir: c.InPlace}}
-	step := work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: work.StepKit, Layer: "kit"}}}
-	task := work.Begin(t.Context(), step, func(r *work.Run) error { return r.Step(work.StepKit, j.kit) })
+	step := work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: jobs.StepKit, Layer: "kit"}}}
+	task := jobs.Begin(t.Context(), step, func(r *jobs.Run) error { return r.Step(jobs.StepKit, j.kit) })
 	for range task.Events() {
 	}
 	if err := task.Wait(); err != nil {

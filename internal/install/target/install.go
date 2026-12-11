@@ -11,11 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/disk/bundle"
 	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/core/bundle"
 	"github.com/lythka/hao/internal/image/kit/files"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // ResumableLayers matches release/stages/golden-image.py RESUMABLE and tools/hao/release/build/builder.py RESUMABLE.
@@ -687,7 +688,7 @@ func runStage(ctx context.Context, o Options, st assemble.Staging) (*assemble.Lo
 	var made *assemble.Local
 	var serr error
 	plan := work.Plan{Title: "Preparing installation files", Steps: []work.Step{{ID: "stage", Name: "Preparing installation files"}}}
-	job := work.Begin(ctx, plan, func(r *work.Run) error {
+	job := jobs.Begin(ctx, plan, func(r *jobs.Run) error {
 		return r.Step("stage", func(sctx context.Context, rep *work.Report) error {
 			made, serr = st.Stage(context.WithoutCancel(sctx), rep)
 			return serr
@@ -711,7 +712,7 @@ func runBuild(ctx context.Context, o Options, b *assemble.Build) error {
 	if err != nil {
 		return err
 	}
-	job := work.Begin(ctx, plan, b.Run)
+	job := jobs.Begin(ctx, plan, b.Run)
 	for batch := range job.Events() {
 		for _, ev := range batch {
 			switch e := ev.(type) {

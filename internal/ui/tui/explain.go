@@ -10,9 +10,10 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/ui/style"
 )
 
 // The explanation panel says what the chosen thing is: what it is in a sentence or two, where it is from, its parts and
@@ -206,11 +207,11 @@ func moreRows(s style.Styles, m engine.MoreWords, w int) []string {
 
 // phaseRows are a layer's steps in this job: each with its mark, its name and its time or how much of it is done, and a
 // bar under the one that counts its bytes.
-func phaseRows(l *look, steps []work.StepView, w int, spin string, now time.Time) []string {
+func phaseRows(l *look, steps []jobs.StepView, w int, spin string, now time.Time) []string {
 	s, g := l.s, l.s.Glyphs
 	var out []string
 	for _, v := range steps {
-		k := brick{Layer: work.Layer{Source: v.Source}, cond: condOf(v.State), running: []work.StepView{v}}
+		k := brick{Layer: work.Layer{Source: v.Source}, cond: condOf(v.State), running: []jobs.StepView{v}}
 		if v.State == work.Running {
 			k.cond = condMaking
 		}
@@ -338,7 +339,7 @@ func fileSay(l *look, p work.Plan, im *Image, ks []brick, e entry, details bool,
 		b = append(b, blk)
 	}
 	var rows [][2]string
-	becomes := p.Becomes(v.ID)
+	becomes := jobs.Becomes(p, v.ID)
 	var lines []string
 	for _, ly := range slices.Backward(p.Layers) { // top first, as the stack has them
 		if !slices.Contains(becomes, ly.ID) {
@@ -376,16 +377,16 @@ func fileSay(l *look, p work.Plan, im *Image, ks []brick, e entry, details bool,
 
 // madeFrom are the steps of P that make LAYERS, in the plan's order, as KS have them now: what a download waits to be
 // used by.
-func madeFrom(p work.Plan, ks []brick, layers []work.LayerID) []work.StepView {
-	now := map[work.StepID]work.StepView{}
+func madeFrom(p work.Plan, ks []brick, layers []work.LayerID) []jobs.StepView {
+	now := map[work.StepID]jobs.StepView{}
 	for _, k := range ks {
 		for _, v := range k.steps {
 			now[v.ID] = v
 		}
 	}
-	var out []work.StepView
+	var out []jobs.StepView
 	for _, st := range p.Steps {
-		if v, ok := now[st.ID]; ok && !st.ID.IsDownload() && slices.Contains(layers, st.Layer) {
+		if v, ok := now[st.ID]; ok && !jobs.IsDownload(st.ID) && slices.Contains(layers, st.Layer) {
 			out = append(out, v)
 		}
 	}

@@ -141,25 +141,18 @@ func newConfig(t *testing.T, sum string) *fixture {
 }
 
 // run runs the step and gives its events to SEE.
-func run(t *testing.T, c Config, see func(work.Event, *work.Job)) (work.End, error) {
+func run(t *testing.T, c Config, see func(work.Event, func())) (work.End, error) {
 	t.Helper()
-	id := work.MakeStep(Row)
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l", Name: "Older hardware"}}}
-	j := work.Begin(context.Background(), plan, func(r *work.Run) error {
-		return r.Step(id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
-	})
-	var end work.End
-	for batch := range j.Events() {
-		for _, e := range batch {
-			if v, ok := e.(work.End); ok {
-				end = v
-			}
-			if see != nil {
-				see(e, j)
-			}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stop := func() { cancel(work.ErrStopped) }
+	id := work.StepID("make:" + Row)
+	cap, err := work.RunStepWith(ctx, id, func(e work.Event) {
+		if see != nil {
+			see(e, stop)
 		}
-	}
-	return end, j.Wait()
+	}, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
+	return cap.LastEnd, err
 }
 
 func fileThere(p string) bool { _, err := os.Lstat(p); return err == nil }
@@ -214,7 +207,7 @@ func learn(t *testing.T) string {
 func TestTheRowInSmall(t *testing.T) {
 	f := newConfig(t, learn(t))
 	old := syscall.Umask(0o077) // the checksum covers modes: a person's umask must not change them
-	end, err := run(t, f.Config, func(e work.Event, _ *work.Job) {
+	end, err := run(t, f.Config, func(e work.Event, _ func()) {
 		if p, ok := e.(work.Progress); ok && p.Done > p.Total {
 			t.Errorf("%s: %d of %d", p.Phase, p.Done, p.Total)
 		}
@@ -394,14 +387,17 @@ func TestStopped(t *testing.T) {
 			return fn(root)
 		}, options...)
 	}
-	id := work.MakeStep(Row)
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l"}}}
-	j := work.Begin(t.Context(), plan, func(r *work.Run) error {
-		return r.Step(id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, f.Config) })
-	})
+	id := work.StepID("make:" + Row)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	done := make(chan error, 1)
+	go func() {
+		_, err := work.RunStep(ctx, id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, f.Config) })
+		done <- err
+	}()
 	<-up
-	j.Stop()
-	if err := j.Wait(); !errors.Is(err, work.ErrStopped) {
+	cancel(work.ErrStopped)
+	if err := <-done; !errors.Is(err, work.ErrStopped) {
 		t.Fatal(err)
 	}
 	nothing(t, f.Config)

@@ -16,8 +16,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // world is test_golden_image.py's FakeCommands: a disk image (or with DISK, test_golden_target.py's whole disk) whose
@@ -446,7 +447,7 @@ func worldBuild(t *testing.T, c *Config) (*Build, *world) {
 func inStep(t *testing.T, fn func(ctx context.Context, rep *work.Report) error) error {
 	t.Helper()
 	plan := work.Plan{Steps: []work.Step{{ID: "one", Name: "one"}}}
-	return work.Begin(context.Background(), plan, func(run *work.Run) error { return run.Step("one", fn) }).Wait()
+	return jobs.Begin(context.Background(), plan, func(run *jobs.Run) error { return run.Step("one", fn) }).Wait()
 }
 
 // makeDonors makes the donor folders and the OpenCore partition of test_golden_image.py's setUp, with manifests an

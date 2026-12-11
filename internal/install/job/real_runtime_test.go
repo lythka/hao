@@ -9,6 +9,7 @@ import (
 
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/place"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // Place each actual public archive in a new private tree. Separately check the
@@ -52,9 +53,9 @@ func TestRealRuntimeRows(t *testing.T) {
 			t.Fatalf("expected a fresh destination: %s", row.Path)
 		}
 	}
-	id := work.MakeStep(names[0])
+	id := jobs.MakeStep(names[0])
 	plan := work.Plan{Layers: []work.Layer{{ID: "runtime"}}, Steps: []work.Step{{ID: id, Layer: "runtime"}}}
-	task := work.Begin(t.Context(), plan, func(r *work.Run) error {
+	task := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error {
 		return r.Step(id, func(ctx context.Context, rep *work.Report) error {
 			got, err := place.All(ctx, rep, c.Top, b, c.Cache)
 			if err != nil {

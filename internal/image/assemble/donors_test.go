@@ -17,7 +17,7 @@ import (
 
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/disk/vol"
 )
 
 func fullBuild(t *testing.T) (*Build, *world, *Config) {

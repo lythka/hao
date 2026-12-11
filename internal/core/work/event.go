@@ -4,7 +4,20 @@
 package work
 
 import (
+	"errors"
 	"time"
+)
+
+// ErrStopped is why a job ended when the person stopped it.
+var ErrStopped = errors.New("stopped")
+
+// Cleanup levels for UndoAt: lower levels unwind before higher ones, LIFO within each level.
+const (
+	UndoTemp    = 10 // temporary files and scratch folders
+	UndoMount   = 20 // mounted volumes
+	UndoDetach  = 30 // attached disk images
+	UndoDefault = 30 // default level used by Undo (preserves pure LIFO among plain Undo calls)
+	UndoWorkDir = 40 // top-level work directory and caffeinate
 )
 
 // Source is where a part of macOS comes from; the app gives each its colour.

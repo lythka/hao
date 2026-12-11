@@ -22,12 +22,13 @@ import (
 	"golang.org/x/sys/unix"
 	"howett.net/plist"
 
-	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/disk/vol"
+	"github.com/lythka/hao/internal/image/donors/tahoe"
 	"github.com/lythka/hao/internal/image/step/hardware"
 	"github.com/lythka/hao/internal/install/efi/opencore"
-	"github.com/lythka/hao/internal/image/donors/tahoe"
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // The layers between the volumes and the recipes, and the ones after them: the Data template, the firmlinks, Tahoe's
@@ -682,11 +683,11 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	kdkOut := filepath.Join(scratch, "kdk-intel")
 
-	tasks := []work.Task{
+	tasks := []jobs.Task{
 		{
-			ID: "finalize:data", Outputs: []string{"vol:data", "path:system/firmlinks"}, CPU: 2, Disk: work.DiskHigh, Weight: 14.0,
-			MountState: work.MountSystemRW,
-			Run: func(ctx context.Context, _ work.Budget) error {
+			ID: "finalize:data", Outputs: []string{"vol:data", "path:system/firmlinks"}, CPU: 2, Disk: jobs.DiskHigh, Weight: 14.0,
+			MountState: jobs.MountSystemRW,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Data template")
 				if err := a.copyDataTemplate(ctx, system, filepath.Join(sys, "System/Library/Templates/Data"), data, dataRoot); err != nil {
 					return err
@@ -719,17 +720,17 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			},
 		},
 		{
-			ID: "finalize:extensions", Outputs: []string{"path:system/extensions"}, CPU: 2, Disk: work.DiskMed, Weight: 6.0,
-			MountState: work.MountSystemRW,
-			Run: func(ctx context.Context, _ work.Budget) error {
+			ID: "finalize:extensions", Outputs: []string{"path:system/extensions"}, CPU: 2, Disk: jobs.DiskMed, Weight: 6.0,
+			MountState: jobs.MountSystemRW,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe extensions")
 				return tahoe.Install(ctx, rep, c.Donors["extensions"], system, "extensions")
 			},
 		},
 		{
-			ID: "finalize:kdk-prep", Outputs: []string{"artifact:kdk-intel"}, CPU: 4, Disk: work.DiskMed, Weight: 10.0,
-			MountState: work.MountSystemRW,
-			Run: func(ctx context.Context, _ work.Budget) error {
+			ID: "finalize:kdk-prep", Outputs: []string{"artifact:kdk-intel"}, CPU: 4, Disk: jobs.DiskMed, Weight: 10.0,
+			MountState: jobs.MountSystemRW,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Intel kexts of the KDK")
 				k, err := hardware.IntelKDK(ctx, nil, filepath.Join(c.KDK, "System/Library/Extensions"), kdkOut)
 				if err != nil {
@@ -741,41 +742,41 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			},
 		},
 		{
-			ID: "finalize:kernel", Outputs: []string{"path:system/kernel"}, CPU: 1, Disk: work.DiskLow, Weight: 1.0,
-			MountState: work.MountSystemRW,
-			Run: func(ctx context.Context, _ work.Budget) error {
+			ID: "finalize:kernel", Outputs: []string{"path:system/kernel"}, CPU: 1, Disk: jobs.DiskLow, Weight: 1.0,
+			MountState: jobs.MountSystemRW,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Darwin 27 kernel")
 				return a.installKernel(ctx, rep, system)
 			},
 		},
 		{
 			ID: "finalize:kdk-ditto", Inputs: []string{"artifact:kdk-intel"}, Outputs: []string{"path:system/extensions"},
-			After: []work.PolicyEdge{
+			After: []jobs.PolicyEdge{
 				{After: "finalize:extensions", Reason: "KDK Intel kexts merge over Tahoe extensions"},
 				{After: "finalize:data", Reason: "avoid APFS container write contention on target.img"},
 			},
-			CPU: 2, Disk: work.DiskMed, Weight: 3.0, MountState: work.MountSystemRW,
-			Run: func(ctx context.Context, _ work.Budget) error {
+			CPU: 2, Disk: jobs.DiskMed, Weight: 3.0, MountState: jobs.MountSystemRW,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				return a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", kdkOut, filepath.Join(sys, "System/Library/Extensions"))
 			},
 		},
 	}
 	if native := c.Donors["native"]; native != "" {
-		tasks = append(tasks, work.Task{
+		tasks = append(tasks, jobs.Task{
 			ID:      "finalize:native",
 			Outputs: []string{"path:system/native"},
-			After: []work.PolicyEdge{
+			After: []jobs.PolicyEdge{
 				{After: "finalize:kdk-ditto", Reason: "native roots replace extensions' folders of the same name"},
 				{After: "finalize:kernel", Reason: "native roots sit alongside the installed kernel"},
 			},
-			CPU: 2, Disk: work.DiskMed, Weight: 4.0, MountState: work.MountSystemRW,
-			Run: func(ctx context.Context, _ work.Budget) error {
+			CPU: 2, Disk: jobs.DiskMed, Weight: 4.0, MountState: jobs.MountSystemRW,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe native roots")
 				return tahoe.Install(ctx, rep, native, system, "system")
 			},
 		})
 	}
-	if err := work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
+	if err := jobs.Schedule(ctx, tasks, jobs.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
 		return err
 	}
 	return a.cmd.run(ctx, "sync")
@@ -885,20 +886,20 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 		}
 	}()
 
-	tasks := make([]work.Task, 0, len(roles)+1)
+	tasks := make([]jobs.Task, 0, len(roles)+1)
 	for _, rt := range roles {
 		r := rt
-		tasks = append(tasks, work.Task{
-			ID: work.StepID("boot:" + r.role), Outputs: []string{"vol:" + r.role}, CPU: 2, Disk: work.DiskMed, Weight: 2.0,
-			Run: func(ctx context.Context, _ work.Budget) error {
+		tasks = append(tasks, jobs.Task{
+			ID: work.StepID("boot:" + r.role), Outputs: []string{"vol:" + r.role}, CPU: 2, Disk: jobs.DiskMed, Weight: 2.0,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe " + r.role + " files")
 				return tahoe.Install(ctx, rep, r.artifact, r.folder, r.role)
 			},
 		})
 	}
-	tasks = append(tasks, work.Task{
-		ID: "boot:esp", Outputs: []string{"vol:esp"}, CPU: 2, Disk: work.DiskMed, Weight: 2.5,
-		Run: func(ctx context.Context, _ work.Budget) error {
+	tasks = append(tasks, jobs.Task{
+		ID: "boot:esp", Outputs: []string{"vol:esp"}, CPU: 2, Disk: jobs.DiskMed, Weight: 2.5,
+		Run: func(ctx context.Context, _ jobs.Budget) error {
 			rep.Item("OpenCore")
 			if err := a.cmd.run(ctx, append(slices.Clone(fatCopy), a.config.ESP, a.mounts["esp"])...); err != nil {
 				return err
@@ -910,7 +911,7 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 			return opencore.DropAppleDouble(ctx, esp)
 		},
 	})
-	return work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
+	return jobs.Schedule(ctx, tasks, jobs.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
 }
 
 var baseVolumes = []string{"system", "data", "preboot", "recovery"}

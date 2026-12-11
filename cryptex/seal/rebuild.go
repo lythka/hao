@@ -436,20 +436,11 @@ func (s *Step) buildFamily(ctx context.Context, rep *work.Report, c *rebuild, os
 	if rep != nil {
 		return run(rep)
 	}
-	// Callers without an active work.Report (e.g., unit tests) run inside a throwaway job so Worker.Run can report.
-	plan := work.Plan{Layers: []work.Layer{{ID: "cache"}}, Steps: []work.Step{{ID: "rebuild", Layer: "cache", Name: "Rebuild", Weight: 1}}}
-	var runErr error
-	j := work.Begin(ctx, plan, func(r *work.Run) error {
-		runErr = r.Step("rebuild", func(_ context.Context, r *work.Report) error { return run(r) })
-		return runErr
-	})
-	for batch := range j.Events() {
-		for _, e := range batch {
-			if l, ok := e.(work.Line); ok {
-				s.say("%s", l.Text)
-			}
+	// Callers without an active work.Report (e.g., unit tests) capture log lines directly.
+	cap := work.NewCapture(ctx, func(e work.Event) {
+		if l, ok := e.(work.Line); ok {
+			s.say("%s", l.Text)
 		}
-	}
-	_ = j.Wait()
-	return runErr
+	})
+	return run(work.NewReport("rebuild", cap))
 }

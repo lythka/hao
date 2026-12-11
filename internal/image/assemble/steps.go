@@ -15,6 +15,7 @@ import (
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/delta"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // A recipe at its turn, in set order. Its Group 1 files/edits are applied directly via patcher/schema3
@@ -220,14 +221,14 @@ func (a *assembler) runRecipesScheduled(ctx context.Context) error {
 		}
 	}
 	tasks := a.buildRecipeTasks(items)
-	return work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
+	return jobs.Schedule(ctx, tasks, jobs.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
 }
 
-func (a *assembler) buildRecipeTasks(items []item) []work.Task {
+func (a *assembler) buildRecipeTasks(items []item) []jobs.Task {
 	lastWriter := map[string]work.StepID{}
 	var allPrev []work.StepID
 	var lastBarrier work.StepID
-	tasks := make([]work.Task, 0, len(items))
+	tasks := make([]jobs.Task, 0, len(items))
 
 	for i, raw := range items {
 		it := raw
@@ -242,7 +243,7 @@ func (a *assembler) buildRecipeTasks(items []item) []work.Task {
 		}
 
 		barrier := false
-		cpu, disk, weight := 1, work.DiskMed, 1.0
+		cpu, disk, weight := 1, jobs.DiskMed, 1.0
 
 		switch it.kind {
 		case "schema3":
@@ -264,7 +265,7 @@ func (a *assembler) buildRecipeTasks(items []item) []work.Task {
 					addOut("path:" + volKey + "/" + rm.Path)
 				}
 				if len(p.Install)+len(p.Edit) > 500 {
-					cpu, disk, weight = 4, work.DiskHigh, 4.0
+					cpu, disk, weight = 4, jobs.DiskHigh, 4.0
 				}
 			}
 			addOut("recipe:" + it.recipe)
@@ -275,20 +276,20 @@ func (a *assembler) buildRecipeTasks(items []item) []work.Task {
 				addOut("vol:preboot")
 				addOut("path:system/extensions")
 				addOut("path:system/kc")
-				cpu, disk, weight = 4, work.DiskMed, 15.0
+				cpu, disk, weight = 4, jobs.DiskMed, 15.0
 			case it.recipe == "golden-gate-userspace":
 				// GatePrespecialization inspects System libraries before subsequent wifi/override overlays.
 				addOut("vol:preboot")
 				barrier = true
-				cpu, disk, weight = 2, work.DiskLow, 1.5
+				cpu, disk, weight = 2, jobs.DiskLow, 1.5
 			case runtimeRecipes[it.recipe]:
 				// Embed walks all of System (legacyStubs), so System must be quiescent across it.
 				barrier = true
-				cpu, disk, weight = max(4, runtime.GOMAXPROCS(0)), work.DiskHigh, 20.0
+				cpu, disk, weight = max(4, runtime.GOMAXPROCS(0)), jobs.DiskHigh, 20.0
 			case it.recipe == "golden-gate-control-center-guards":
 				addOut("path:system/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter")
 				addOut("path:system/System/Library/CoreServices/golden-gate-control-center-guards.json")
-				cpu, disk, weight = 2, work.DiskLow, 1.5
+				cpu, disk, weight = 2, jobs.DiskLow, 1.5
 			default:
 				// Any other hook step conservatively acts as a barrier.
 				barrier = true
@@ -297,12 +298,12 @@ func (a *assembler) buildRecipeTasks(items []item) []work.Task {
 			barrier = true
 		}
 
-		var after []work.PolicyEdge
+		var after []jobs.PolicyEdge
 		seenAfter := map[work.StepID]bool{}
 		addAfter := func(prev work.StepID, reason string) {
 			if prev != "" && !seenAfter[prev] {
 				seenAfter[prev] = true
-				after = append(after, work.PolicyEdge{After: prev, Reason: reason})
+				after = append(after, jobs.PolicyEdge{After: prev, Reason: reason})
 			}
 		}
 		if barrier {
@@ -327,10 +328,10 @@ func (a *assembler) buildRecipeTasks(items []item) []work.Task {
 			lastBarrier = id
 		}
 
-		tasks = append(tasks, work.Task{
+		tasks = append(tasks, jobs.Task{
 			ID: id, Outputs: outputs, After: after, CPU: cpu, Disk: disk, Weight: weight,
-			MountState: work.MountSystemRW,
-			Run: func(ctx context.Context, _ work.Budget) error {
+			MountState: jobs.MountSystemRW,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				return a.runOneItem(ctx, it, nil)
 			},
 		})
@@ -384,17 +385,17 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	// Allocate Preboot cryptex image holes concurrently with hashing read-only System + Data manifests.
-	var tailTasks []work.Task
+	var tailTasks []jobs.Task
 	preboot, err := a.root(ctx, "preboot")
 	if err != nil {
 		return err
 	}
 	current := path.Join(a.group, "cryptex1/current")
 	if st, err := preboot.Stat(current); err == nil && st.IsDir() { // after the last writer of the cryptex images
-		tailTasks = append(tailTasks, work.Task{
-			ID: "posts:allocate-cryptex", Outputs: []string{"vol:preboot-cryptex"}, CPU: 1, Disk: work.DiskHigh, Weight: 3.0,
-			MountState: work.MountSystemRO,
-			Run: func(ctx context.Context, _ work.Budget) error {
+		tailTasks = append(tailTasks, jobs.Task{
+			ID: "posts:allocate-cryptex", Outputs: []string{"vol:preboot-cryptex"}, CPU: 1, Disk: jobs.DiskHigh, Weight: 3.0,
+			MountState: jobs.MountSystemRO,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				filled, err := a.allocateCryptexImages(ctx, preboot, current, filepath.Join(a.mounts["preboot"], current), -1)
 				if err != nil {
 					return err
@@ -413,10 +414,10 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 		if err != nil {
 			return err
 		}
-		tailTasks = append(tailTasks, work.Task{
-			ID: "posts:manifests", Outputs: []string{"path:data/manifests"}, CPU: 4, Disk: work.DiskMed, Weight: 3.0,
-			MountState: work.MountSystemRO,
-			Run: func(ctx context.Context, _ work.Budget) error {
+		tailTasks = append(tailTasks, jobs.Task{
+			ID: "posts:manifests", Outputs: []string{"path:data/manifests"}, CPU: 4, Disk: jobs.DiskMed, Weight: 3.0,
+			MountState: jobs.MountSystemRO,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				m, err := writeManifests(ctx, declared, system, data, rep.Add)
 				if err != nil {
 					return err
@@ -428,7 +429,7 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 		})
 	}
 	if len(tailTasks) > 0 {
-		if err := work.Schedule(ctx, tailTasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
+		if err := jobs.Schedule(ctx, tailTasks, jobs.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
 			return err
 		}
 	}
@@ -467,12 +468,12 @@ func (a *assembler) runPostsScheduled(ctx context.Context, post map[string]strin
 	}
 
 	espRecipes := map[string]bool{
-		"opencore-mbp92":               true,
-		"hao-opencore":                 true,
+		"opencore-mbp92":                true,
+		"hao-opencore":                  true,
 		"golden-gate-live-text-service": true,
 	}
 	lastWriter := map[string]work.StepID{}
-	tasks := make([]work.Task, 0, len(units))
+	tasks := make([]jobs.Task, 0, len(units))
 
 	for _, u := range units {
 		u := u
@@ -503,20 +504,20 @@ func (a *assembler) runPostsScheduled(ctx context.Context, post map[string]strin
 			addOut("post:" + u.recipe)
 		}
 
-		var after []work.PolicyEdge
+		var after []jobs.PolicyEdge
 		seenAfter := map[work.StepID]bool{}
 		for _, outKey := range outputs {
 			if prev, ok := lastWriter[outKey]; ok && !seenAfter[prev] {
 				seenAfter[prev] = true
-				after = append(after, work.PolicyEdge{After: prev, Reason: "shared post output " + outKey})
+				after = append(after, jobs.PolicyEdge{After: prev, Reason: "shared post output " + outKey})
 			}
 			lastWriter[outKey] = u.id
 		}
 
-		tasks = append(tasks, work.Task{
-			ID: u.id, Outputs: outputs, After: after, CPU: 1, Disk: work.DiskMed, Weight: 1.5,
-			MountState: work.MountSystemRO,
-			Run: func(ctx context.Context, _ work.Budget) error {
+		tasks = append(tasks, jobs.Task{
+			ID: u.id, Outputs: outputs, After: after, CPU: 1, Disk: jobs.DiskMed, Weight: 1.5,
+			MountState: jobs.MountSystemRO,
+			Run: func(ctx context.Context, _ jobs.Budget) error {
 				for _, it := range u.items {
 					if err := a.runOneItem(ctx, it, post); err != nil {
 						return err
@@ -526,7 +527,7 @@ func (a *assembler) runPostsScheduled(ctx context.Context, post map[string]strin
 			},
 		})
 	}
-	return work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
+	return jobs.Schedule(ctx, tasks, jobs.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
 }
 
 func (a *assembler) runOneItem(ctx context.Context, it item, post map[string]string) error {

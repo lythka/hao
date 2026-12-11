@@ -55,9 +55,9 @@ func TestApplesFiles(t *testing.T) {
 	defer m.Close()
 
 	end, _, err := step(t, func(ctx context.Context, r *work.Report) error { return m.Userspace(ctx, r, dir, images) },
-		func(p work.Progress, j *work.Job) {
+		func(p work.Progress, stop func()) {
 			if p.Phase == "writing" && p.Done > 2e9 {
-				j.Stop()
+				stop()
 			}
 		})
 	if end.State != work.Stopped || !errors.Is(err, work.ErrStopped) || len(names(t, dir)) != 0 {
@@ -90,7 +90,7 @@ func TestApplesFiles(t *testing.T) {
 				item, since = next, time.Now()
 			}
 		}
-		end, last, err := step(t, part.fn, func(p work.Progress, _ *work.Job) {
+		end, last, err := step(t, part.fn, func(p work.Progress, _ func()) {
 			if part.row == "golden_gate_userspace" {
 				show(p.Phase + " " + p.Item)
 			}

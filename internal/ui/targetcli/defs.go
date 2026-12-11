@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lythka/hao/internal/core/trust"
+	"github.com/lythka/hao/internal/plan/trust"
 )
 
 const (

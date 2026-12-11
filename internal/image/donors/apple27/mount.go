@@ -27,7 +27,7 @@ func (m *Maker) mounted(ctx context.Context, rep *work.Report, image string, fn 
 	if err != nil {
 		return stopped(ctx, err)
 	}
-	rep.Run().Undo("detach "+image, a.detach) // when a fault in hao skips the line below
+	rep.Undo("detach "+image, a.detach) // when a fault in hao skips the line below
 	err = context.Cause(ctx)
 	if err == nil {
 		var root *os.Root

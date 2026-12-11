@@ -7,7 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // However the program ends, Run returns after the job has cleaned up.
@@ -30,7 +30,7 @@ func TestRunWaitsForTheJob(t *testing.T) {
 				case drivesMsg:
 					if !began {
 						began = true
-						return tea.BatchMsg{ui.begin(f.Make(Choices{}, work.Target{}), pageMake)}
+						return tea.BatchMsg{ui.begin(f.Make(Choices{}, jobs.Target{}), pageMake)}
 					}
 				case eventsMsg:
 					if !ui.leaving && len(ui.run.board.Steps("")) > 0 && !busy(ui.run) {

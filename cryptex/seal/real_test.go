@@ -308,7 +308,7 @@ func TestRealStep(t *testing.T) {
 	s := &Step{Tools: tools, System: e["HAO_STEP_SYSTEM"], Preboot: preboot, PrebootRoot: root, PrebootDevice: "preboot", Data: data, DataDevice: "data", Group: group,
 		Recipe: e["HAO_CRYPTEX_RECIPE"], Cache: os.Getenv("HAO_STEP_CACHE"), Families: os.Getenv("HAO_STEP_FAMILIES"), DriverKit: ownDonor(t, e["HAO_STEP_DRIVERKIT"], base),
 		Target: realTarget(t), Temp: filepath.Join(base, "mounts"),
-		euid: func() int { return 0 }, private: func(context.Context, string) (string, error) { return "", nil }}
+		euid: func() int { return 0 }, CheckPrivate: func(context.Context, string) (string, error) { return "", nil }}
 	if r.fail == "rebuild" || os.Getenv("HAO_STEP_REBUILD") == "" {
 		s.rebuilds = func(context.Context, cacherebuild.NativeRequest, string) error {
 			if r.fail == "rebuild" {

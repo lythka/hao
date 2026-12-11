@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/ui/tui"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/metal/shaders/replay"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/replay"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/ui/tui"
 )
 
 // demoRelease is a real release's facts without its addresses and file lists.
@@ -35,9 +36,9 @@ func newDemo(top string, o replay.Options) (demo, error) {
 		return d, err
 	}
 	d.catalog, d.models = engine.LoadCatalog(top, d.release), engine.LoadModels(top)
-	d.run.Sizes = map[work.StepID]int64{work.GetStep(d.release.Bundle.File): d.release.Bundle.Size}
+	d.run.Sizes = map[work.StepID]int64{jobs.GetStep(d.release.Bundle.File): d.release.Bundle.Size}
 	for _, f := range d.release.Downloads {
-		d.run.Sizes[work.GetStep(f.Name)] = f.Size
+		d.run.Sizes[jobs.GetStep(f.Name)] = f.Size
 	}
 	d.images = &[]engine.Image{{ImageRec: engine.ImageRec{Name: "standard-MacBookPro9.2-26B131", Path: "/Volumes/Images/standard-MacBookPro9.2-26B131", Model: "MacBookPro9,2",
 		Release: d.release.Version, Built: time.Date(2026, 12, 2, 18, 4, 0, 0, time.UTC),
@@ -63,8 +64,8 @@ func (d demo) Drivers(model string) []engine.Check {
 // Image is the image an installer for MODEL carries, with the measured words where there are any.
 func (d demo) Image(model string) tui.Image {
 	words, _ := d.data.Sizes(model, d.release.GoldenBuild)
-	return tui.Image{Model: model, Mac: d.data.ModelName(model), Layers: work.InstallerPlan(d.release, d.data, true).Layers, Words: words,
-		Later: work.MadeOnTarget(d.release), Versions: [4]string{d.data.MacOS[d.release.GoldenBuild], d.data.MacOS[d.release.DonorBuild]}}
+	return tui.Image{Model: model, Mac: d.data.ModelName(model), Layers: jobs.InstallerPlan(d.release, d.data, true).Layers, Words: words,
+		Later: jobs.MadeOnTarget(d.release), Versions: [4]string{d.data.MacOS[d.release.GoldenBuild], d.data.MacOS[d.release.DonorBuild]}}
 }
 
 func (d demo) Macs() []engine.Choice { return engine.MacChoices(d.release, d.data, engine.ThisMac{}) }
@@ -91,7 +92,7 @@ func (d demo) Brief(ctx context.Context, c tui.Choices) (tui.Brief, error) {
 	if err != nil {
 		return b, tui.DriveRefused(c.Drive.ID, err.Error())
 	}
-	b.Target = work.Target{Disk: c.Drive.ID, Expect: id, Policy: engine.External, Minimum: minimum}
+	b.Target = jobs.Target{Disk: c.Drive.ID, Expect: id, Policy: engine.External, Minimum: minimum}
 	return b, nil
 }
 
@@ -108,16 +109,16 @@ func (d demo) checks(ctx context.Context, free int64) []engine.Check {
 	return out
 }
 
-func (d demo) Recheck(ctx context.Context, t work.Target) error {
+func (d demo) Recheck(ctx context.Context, t jobs.Target) error {
 	if why := engine.Recheck(ctx, d.mac, t.Disk, t.Expect, t.Policy, t.Minimum, t.Sources...); why != "" {
 		return tui.DriveRefused(t.Disk, why)
 	}
 	return nil
 }
 
-func (d demo) Make(c tui.Choices, t work.Target) tui.Task {
-	plan, o := work.InstallerPlan(d.release, d.data, true), d.run
-	o.Before = map[work.StepID]func(context.Context) error{work.StepErase: func(ctx context.Context) error { return d.Recheck(ctx, t) }}
+func (d demo) Make(c tui.Choices, t jobs.Target) tui.Task {
+	plan, o := jobs.InstallerPlan(d.release, d.data, true), d.run
+	o.Before = map[work.StepID]func(context.Context) error{jobs.StepErase: func(ctx context.Context) error { return d.Recheck(ctx, t) }}
 	im := d.Image(c.Mac.Model)
 	im.Drive = c.Drive
 	return tui.Task{Plan: plan, Image: &im, Work: replay.Work(plan, o), Leaves: tui.InstallerLeaves, Done: tui.Result{Title: "The USB installer is ready",
@@ -126,14 +127,14 @@ func (d demo) Make(c tui.Choices, t work.Target) tui.Task {
 }
 
 // job is a replayed job of STEPS, each its own layer.
-func (d demo) job(title, leaves string, password bool, done tui.Result, after func(*work.Run) error, layers []work.Layer, steps []work.Step, sizes map[work.StepID]int64) tui.Task {
+func (d demo) job(title, leaves string, password bool, done tui.Result, after func(*jobs.Run) error, layers []work.Layer, steps []work.Step, sizes map[work.StepID]int64) tui.Task {
 	plan := work.Plan{Title: title, Layers: layers, Steps: steps}
 	o := replay.Options{Speed: d.run.Speed, Sizes: sizes}
 	if password {
 		o.Password = d.run.Password
 	}
 	run := replay.Work(plan, o)
-	return tui.Task{Plan: plan, Leaves: func(*work.Board) string { return leaves }, Done: done, Work: func(r *work.Run) error {
+	return tui.Task{Plan: plan, Leaves: func(*jobs.Board) string { return leaves }, Done: done, Work: func(r *jobs.Run) error {
 		if err := run(r); err != nil || after == nil {
 			return err
 		}
@@ -164,14 +165,14 @@ func (d demo) Suggest(have []engine.Image, mac engine.Choice) string {
 func (d demo) Build(name string, mac engine.Choice) tui.Task {
 	var layers []work.Layer
 	var steps []work.Step
-	p := work.InstallerPlan(d.release, d.data, true)
+	p := jobs.InstallerPlan(d.release, d.data, true)
 	for _, l := range p.Layers {
-		if l.ID != work.LayerDrive && l.ID != work.LayerRecovery {
+		if l.ID != jobs.LayerDrive && l.ID != jobs.LayerRecovery {
 			layers = append(layers, l)
 		}
 	}
 	for _, s := range p.Steps {
-		if s.Layer != work.LayerDrive && s.Layer != work.LayerRecovery {
+		if s.Layer != jobs.LayerDrive && s.Layer != jobs.LayerRecovery {
 			steps = append(steps, s)
 		}
 	}
@@ -184,7 +185,7 @@ func (d demo) Build(name string, mac engine.Choice) tui.Task {
 	}
 	return d.job("Building "+name, "No image is kept. Files that are already downloaded are kept for next time.", true,
 		tui.Result{Title: "The image is ready", Facts: []engine.Row{{Label: "Image", Value: name}}, Next: []string{"Put it on an installer or serve it with NetBoot, from the list of images."}},
-		func(*work.Run) error {
+		func(*jobs.Run) error {
 			*d.images = append(*d.images, engine.Image{ImageRec: engine.ImageRec{Name: name, Path: "/Volumes/Images/" + name, Model: mac.Model, Release: d.release.Version}, Present: true, Known: true, Bytes: 39_200_000_000})
 			return nil
 		}, layers, steps, sizes)
@@ -198,7 +199,7 @@ func (d demo) Verify(im engine.Image) tui.Task {
 func (d demo) Delete(im engine.Image) tui.Task {
 	l, s := one(im.Name, "deleting it", work.Tools, 0.1)
 	return d.job("Deleting "+im.Name, "A part of the image may be gone already. Delete it again to remove the rest.", false, tui.Result{Title: "The image is deleted"},
-		func(*work.Run) error {
+		func(*jobs.Run) error {
 			var rest []engine.Image
 			for _, x := range *d.images {
 				if x.Path != im.Path {
@@ -227,7 +228,7 @@ func (d demo) Serve(cable engine.Link, image *engine.Image) tui.Task {
 	t := d.job("Serving NetBoot", "The MacBook Pro may be left without a working system. Start NetBoot again to finish it.", true,
 		tui.Result{Title: "macOS 27 is on the MacBook Pro", Next: []string{"Unplug the cable. The MacBook Pro starts by itself."}}, nil, layers, steps, nil)
 	o := replay.Options{Speed: d.run.Speed, Password: d.run.Password, Sizes: map[work.StepID]int64{"send": size}}
-	o.Ask = map[work.StepID]func(*work.Run) error{"send": func(r *work.Run) error {
+	o.Ask = map[work.StepID]func(*jobs.Run) error{"send": func(r *jobs.Run) error {
 		yes, err := r.Confirm(r.Context(), "Does the MacBook Pro show 472 913?", "If the digits are not the same, another computer is asking. Answer no.")
 		if err == nil && !yes {
 			return &work.Stop{What: "the digits were not the same", Left: "nothing was sent", Do: []string{"connect only the two Macs with the cable, then start NetBoot again"}}

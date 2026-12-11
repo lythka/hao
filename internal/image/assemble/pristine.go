@@ -11,8 +11,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/core/pyjson"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // PristineConfig builds a zero-modification macOS 27 raw image using only the architecture-agnostic
@@ -95,7 +96,7 @@ func AssemblePristine(ctx context.Context, cfg PristineConfig) (err error) {
 			{ID: "golden-data", Name: "Data template and firmlinks"},
 		},
 	}
-	job := work.Begin(ctx, plan, func(run *work.Run) error {
+	job := jobs.Begin(ctx, plan, func(run *jobs.Run) error {
 		a.run = run
 		for _, st := range []struct {
 			id work.StepID

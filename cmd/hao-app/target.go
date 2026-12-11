@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lythka/hao/internal/ui/targetcli"
-	"github.com/lythka/hao/internal/core/trust"
+	"github.com/lythka/hao/internal/plan/trust"
 )
 
 func (f *flags) statusCommand() *cobra.Command {

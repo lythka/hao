@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/internal/core/bundle"
+	"github.com/lythka/hao/internal/disk/bundle"
 )
 
 // The cases of src/installer/netboot/tests/test_pull.py, against this server: the protocol over loopback, and, with the

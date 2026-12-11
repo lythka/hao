@@ -15,6 +15,7 @@ import (
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/delta"
 	"github.com/lythka/hao/internal/engine/schema3"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // These tests run the build's own loop with layers that do next to nothing: the order, the record, and what a failure or a
@@ -27,7 +28,7 @@ func began(t *testing.T, b *Build) error {
 	if err != nil {
 		return err
 	}
-	return work.Begin(context.Background(), plan, b.Run).Wait()
+	return jobs.Begin(context.Background(), plan, b.Run).Wait()
 }
 
 func readRecord(t *testing.T, c *Config) *pyjson.Object {
@@ -195,7 +196,9 @@ func TestAnUnmountFailureKeepsTheImageAttachedAndFailsTheBuild(t *testing.T) {
 	if record.Str("status") != "failed" || record.Str("attached_device") != "/dev/disk70" || len(record.List("cleanup_errors")) != 1 {
 		t.Fatalf("status %q attached %v", record.Str("status"), record.Get("attached_device"))
 	}
-	if slices.ContainsFunc(joined(f.calls), func(c string) bool { return strings.HasPrefix(c, "hdiutil detach") || strings.HasPrefix(c, "diskutil eject") }) {
+	if slices.ContainsFunc(joined(f.calls), func(c string) bool {
+		return strings.HasPrefix(c, "hdiutil detach") || strings.HasPrefix(c, "diskutil eject")
+	}) {
 		t.Fatal("the image was detached with a volume mounted")
 	}
 }
@@ -235,7 +238,7 @@ func TestAStopInTheMiddleOfALayerPutsEverythingBack(t *testing.T) {
 	}
 	plan, err := b.Plan()
 	must(t, err)
-	job := work.Begin(context.Background(), plan, b.Run)
+	job := jobs.Begin(context.Background(), plan, b.Run)
 	<-inLayer
 	job.Stop()
 	err = job.Wait()

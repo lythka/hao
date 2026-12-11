@@ -227,7 +227,7 @@ func newFixture(t *testing.T, w *world, cache bool) *fixture {
 		Group: group, Recipe: recipe, DriverKit: filepath.Join(base, "driverkit"), Temp: filepath.Join(base, "temp"),
 		Target: cachefix.Target{Model: "MacBookPro9,2", Data: []byte(`{"model_gates": {"renamed": "NacBookPro9,2"}}`)},
 		now:    func() time.Time { return time.Unix(1_800_000_000, 0) }, euid: func() int { return 0 }, machine: "arm64",
-		private: func(context.Context, string) (string, error) { return "", nil },
+		CheckPrivate: func(context.Context, string) (string, error) { return "", nil },
 		free:    func(string) (int64, error) { return 1 << 50, nil },
 		repairs: func(_ context.Context, dyld, arm64e string, counts *pyjson.Object) error {
 			if !exists(filepath.Join(dyld, cachefix.Stem)) || !exists(filepath.Join(arm64e, "dyld_shared_cache_arm64e")) || exists(filepath.Join(dyld, "dyld_shared_cache_arm64e")) {
@@ -546,7 +546,7 @@ func TestRefusals(t *testing.T) {
 	check("not root", 5, "runs as root", func(c *fixture) { c.s.euid = func() int { return 501 } })
 	check("another group", 5, "invalid target volume group", func(c *fixture) { c.s.Group = ".." })
 	check("a workspace others can change", 5, "cache workspace is not private: /x can be written by others", func(c *fixture) {
-		c.s.private = func(context.Context, string) (string, error) { return "/x can be written by others", nil }
+		c.s.CheckPrivate = func(context.Context, string) (string, error) { return "/x can be written by others", nil }
 	})
 	check("an inventory of another build", 4, "belongs to another build", func(c *fixture) { rewrite(c, "build/cache/inputs.json", `"build": "26B131"`, `"build": "26A428"`) })
 	check("no space budget", 4, "invalid cache installation space budget", func(c *fixture) {

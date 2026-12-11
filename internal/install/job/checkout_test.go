@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // A checkout's order needs no release: its plan is the kit, the assembly and the bundle, and it names the assembly's Mac.
@@ -27,7 +28,7 @@ func TestCheckoutOrder(t *testing.T) {
 	for _, s := range o.ImagePlan("x", false).Steps {
 		ids = append(ids, s.ID)
 	}
-	if len(ids) != 4 || ids[0] != work.StepKit || ids[1] != StepAssembleImage || ids[3] != StepVerifyImage {
+	if len(ids) != 4 || ids[0] != jobs.StepKit || ids[1] != StepAssembleImage || ids[3] != StepVerifyImage {
 		t.Fatalf("plan: %v", ids)
 	}
 	d, err := manifestDigests(top)
@@ -52,9 +53,9 @@ func TestCheckoutKit(t *testing.T) {
 		t.Fatal(err)
 	}
 	ij := &imageJob{job: &job{Order: o, dir: out}}
-	plan := work.Plan{Layers: []work.Layer{{ID: "prepare"}}, Steps: []work.Step{{ID: work.StepKit, Layer: "prepare"}}}
+	plan := work.Plan{Layers: []work.Layer{{ID: "prepare"}}, Steps: []work.Step{{ID: jobs.StepKit, Layer: "prepare"}}}
 	t0 := time.Now()
-	job := work.Begin(t.Context(), plan, func(r *work.Run) error { ij.run = r; return r.Step(work.StepKit, ij.stageCheckoutKit) })
+	job := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error { ij.run = r; return r.Step(jobs.StepKit, ij.stageCheckoutKit) })
 	for batch := range job.Events() {
 		for _, ev := range batch {
 			if l, ok := ev.(work.Line); ok {

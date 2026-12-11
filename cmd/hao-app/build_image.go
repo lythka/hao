@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/ui/tui"
-	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/install/job"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/ui/tui"
 )
 
 func (f *flags) buildImageCommand() *cobra.Command {
@@ -70,7 +70,7 @@ func (f *flags) buildImageCommand() *cobra.Command {
 			}
 			task := tui.Task{
 				Plan:   plan,
-				Leaves: func(*work.Board) string { return "Nothing on any disk was changed." },
+				Leaves: func(*jobs.Board) string { return "Nothing on any disk was changed." },
 				Done:   tui.Result{Title: "Image built", Facts: []engine.Row{{Label: "Bundle", Value: outDir}}},
 				Work: o.BuildImage(installer.ImageOptions{
 					Name:         name,
@@ -177,7 +177,7 @@ func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir
 	}
 	task := tui.Task{
 		Plan:   plan,
-		Leaves: func(*work.Board) string { return "Nothing on any disk was changed." },
+		Leaves: func(*jobs.Board) string { return "Nothing on any disk was changed." },
 		Done:   tui.Result{Title: "Image built", Facts: []engine.Row{{Label: "Bundle", Value: outDir}}},
 		Work: o.BuildImage(installer.ImageOptions{
 			Name:         name,

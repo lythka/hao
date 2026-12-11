@@ -15,9 +15,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/detect"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/cryptex/seal/cachefix"
 	haoruntime "github.com/lythka/hao/internal/image/step/runtime"
@@ -55,8 +53,8 @@ type Step struct {
 	now     func() time.Time
 	euid    func() int
 	machine string
-	// private says in words who else could change a folder; empty when nobody can.
-	private func(ctx context.Context, path string) (string, error)
+	// CheckPrivate says in words who else could change a folder; empty when nobody can.
+	CheckPrivate func(ctx context.Context, path string) (string, error)
 	free    func(path string) (int64, error)
 	// repairs stands in for repair in a test that has no cache family to repair
 	repairs func(ctx context.Context, dyld, arm64e string, counts *pyjson.Object) error
@@ -279,10 +277,8 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 	if s.free == nil {
 		s.free = freeBytes
 	}
-	if s.private == nil {
-		s.private = func(ctx context.Context, path string) (string, error) {
-			return detect.OthersCanChange(ctx, engine.System{}, path, 0)
-		}
+	if s.CheckPrivate == nil {
+		return errors.New("cache workspace privacy check is not configured")
 	}
 	started := s.now()
 	current, err := s.current()
@@ -306,7 +302,7 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 		}
 	}
 	workspace := filepath.Join(s.Data, "private/var/db/hao/cache-install", s.Group)
-	if unsafe, err := s.private(ctx, workspace); err != nil {
+	if unsafe, err := s.CheckPrivate(ctx, workspace); err != nil {
 		return err
 	} else if unsafe != "" {
 		return halt(5, "cache workspace is not private: %s", unsafe)
@@ -395,25 +391,18 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 		// 3 & 4a. Rebuild the x86_64 cache family and build the App cryptex concurrently on real hosts
 		// (disjoint outputs: workspace/family vs .golden-gate-app.dmg; both read goldenApp read-only).
 		if cache != nil && s.rebuilds == nil {
-			tasks := []work.Task{
-				{
-					ID: "cryptex:rebuild", Outputs: []string{"artifact:cache-family"}, CPU: max(2, runtime.GOMAXPROCS(0)-2), Disk: work.DiskHigh, Weight: 47.0,
-					Run: func(ctx context.Context, _ work.Budget) error {
-						var rerr error
-						f, rerr = s.rebuild(ctx, rep, cache, source, goldenApp, workspace)
-						return rerr
-					},
-				},
-				{
-					ID: "cryptex:build-app", Outputs: []string{"artifact:app-dmg"}, CPU: 2, Disk: work.DiskMed, Weight: 4.0,
-					Run: func(ctx context.Context, _ work.Budget) error {
-						var aerr error
-						app, aerr = s.buildApp(ctx, rep, payload, goldenApp, appWork, mounts)
-						return aerr
-					},
-				},
-			}
-			if err := work.Schedule(ctx, tasks, work.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4}); err != nil {
+			g, gctx := errgroup.WithContext(ctx)
+			g.Go(func() error {
+				var rerr error
+				f, rerr = s.rebuild(gctx, rep, cache, source, goldenApp, workspace)
+				return rerr
+			})
+			g.Go(func() error {
+				var aerr error
+				app, aerr = s.buildApp(gctx, rep, payload, goldenApp, appWork, mounts)
+				return aerr
+			})
+			if err := g.Wait(); err != nil {
 				return err
 			}
 		} else {

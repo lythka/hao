@@ -9,11 +9,12 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/ui/theme"
 	"github.com/lythka/hao/internal/ui/tui/dialog"
-	"github.com/lythka/hao/internal/core/work"
 )
 
 // page is a menu entry.
@@ -595,7 +596,7 @@ func (m *UI) Show(t Task, events []work.Event) {
 }
 
 // Job is the running job, or nil: what the program waits for before it exits.
-func (m *UI) Job() *work.Job {
+func (m *UI) Job() *jobs.Job {
 	if m.run.running() {
 		return m.run.job
 	}

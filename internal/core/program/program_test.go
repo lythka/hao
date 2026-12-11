@@ -12,46 +12,39 @@ import (
 	"github.com/lythka/hao/internal/core/work"
 )
 
-// step runs the shell SCRIPT as a step and returns the board, the log and how it ended. DURING gets the job once the
+// step runs the shell SCRIPT as a step and returns the capture, the log and how it ended. DURING gets the stop func once the
 // script has made the file "up" in its folder.
-func step(t *testing.T, script string, grace time.Duration, during func(*work.Job)) (*work.Board, string, error) {
+func step(t *testing.T, script string, grace time.Duration, during func()) (*work.Capture, string, error) {
 	t.Helper()
 	dir := t.TempDir()
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: "s", Layer: "l", Name: "S"}}}
-	j := work.Begin(context.Background(), plan, func(r *work.Run) error {
-		return r.Step("s", func(ctx context.Context, p *work.Report) error {
-			return Run(ctx, p, Command{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Grace: grace})
-		})
-	})
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
 	if during != nil {
 		go func() {
 			for {
 				if _, err := os.Stat(filepath.Join(dir, "up")); err == nil {
-					during(j)
+					cancel(work.ErrStopped)
+					during()
 					return
 				}
 				time.Sleep(5 * time.Millisecond)
 			}
 		}()
 	}
-	var b work.Board
+	cap, err := work.RunStep(ctx, "s", func(ctx context.Context, p *work.Report) error {
+		return Run(ctx, p, Command{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Grace: grace})
+	})
 	var log strings.Builder
-	for batch := range j.Events() {
-		for _, e := range batch {
-			b.Apply(e)
-			if l, ok := e.(work.Line); ok {
-				log.WriteString(l.Text + "\n")
-			}
-		}
+	for _, line := range cap.Log {
+		log.WriteString(line + "\n")
 	}
-	return &b, log.String(), j.Wait()
+	return cap, log.String(), err
 }
 
 func TestItsProgressIsTheSteps(t *testing.T) {
-	b, log, err := step(t, `echo made it; echo '@hao {"ev":"progress","done":30,"total":40,"unit":"bytes"}'; echo '@hao {"ev":"build.row","done":1}'; echo "$HAO_EVENTS$HAO_APP"`, 0, nil)
-	v := b.Step("s")
-	if err != nil || v.State != work.Done || v.Done != 30 || v.Total != 40 {
-		t.Fatalf("%v %+v", err, v)
+	c, log, err := step(t, `echo made it; echo '@hao {"ev":"progress","done":30,"total":40,"unit":"bytes"}'; echo '@hao {"ev":"build.row","done":1}'; echo "$HAO_EVENTS$HAO_APP"`, 0, nil)
+	if err != nil || c.State != work.Done || c.Done != 30 || c.Total != 40 {
+		t.Fatalf("%v %+v", err, c)
 	}
 	_, log, _ = strings.Cut(log, "\n") // the first line is the command itself
 	if strings.Contains(log, "@hao") || !strings.Contains(log, "made it\n11\n") {
@@ -76,7 +69,7 @@ func TestWithoutWordsTheLineThatSaysWhyIsKept(t *testing.T) {
 }
 
 func TestStoppingLetsItCleanUp(t *testing.T) {
-	_, log, err := step(t, `trap 'echo detached; exit 130' INT; touch up; while :; do sleep 0.05; done`, 0, (*work.Job).Stop)
+	_, log, err := step(t, `trap 'echo detached; exit 130' INT; touch up; while :; do sleep 0.05; done`, 0, func() {})
 	if !errors.Is(err, work.ErrStopped) || !strings.Contains(log, "detached") {
 		t.Fatalf("%v\n%s", err, log)
 	}
@@ -84,7 +77,7 @@ func TestStoppingLetsItCleanUp(t *testing.T) {
 
 func TestOneThatWillNotStopIsKilledWithItsChildren(t *testing.T) {
 	began := time.Now()
-	_, _, err := step(t, `trap '' INT; (trap '' INT; while :; do sleep 0.05; done) & touch up; while :; do sleep 0.05; done`, 200*time.Millisecond, (*work.Job).Stop)
+	_, _, err := step(t, `trap '' INT; (trap '' INT; while :; do sleep 0.05; done) & touch up; while :; do sleep 0.05; done`, 200*time.Millisecond, func() {})
 	if !errors.Is(err, work.ErrStopped) || time.Since(began) > 10*time.Second {
 		t.Fatalf("%v after %v", err, time.Since(began))
 	}
@@ -106,14 +99,11 @@ func TestItHasNoTerminalAndItsCodesAreNotShown(t *testing.T) {
 }
 
 func TestAMissingProgramIsSaidPlainly(t *testing.T) {
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: "s", Layer: "l"}}}
-	j := work.Begin(context.Background(), plan, func(r *work.Run) error {
-		return r.Step("s", func(ctx context.Context, p *work.Report) error {
-			return Run(ctx, p, Command{Argv: []string{"/nowhere/python3"}})
-		})
+	_, err := work.RunStep(context.Background(), "s", func(ctx context.Context, p *work.Report) error {
+		return Run(ctx, p, Command{Argv: []string{"/nowhere/python3"}})
 	})
 	var s *work.Stop
-	if err := j.Wait(); !errors.As(err, &s) || len(s.Do) == 0 {
+	if !errors.As(err, &s) || len(s.Do) == 0 {
 		t.Fatal(err)
 	}
 }

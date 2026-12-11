@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 const checkout = "../../.."
@@ -84,9 +85,9 @@ func (h *hao) place() (out *Result, err error) {
 	release, _ := json.Marshal(h.release)
 	classes, _ := json.Marshal(map[string]any{"rows": h.classes})
 	write(h.t, filepath.Join(h.top, "release/release-classes.json"), classes, 0o644)
-	j := work.Begin(context.Background(), work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: work.StepPlace, Layer: "l"}}},
-		func(run *work.Run) error {
-			return run.Step(work.StepPlace, func(ctx context.Context, rep *work.Report) error {
+	j := jobs.Begin(context.Background(), work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: jobs.StepPlace, Layer: "l"}}},
+		func(run *jobs.Run) error {
+			return run.Step(jobs.StepPlace, func(ctx context.Context, rep *work.Report) error {
 				rep.Phases(2)
 				if h.stopped {
 					stopped, cancel := context.WithCancelCause(ctx)
@@ -338,9 +339,9 @@ func (h *hao) finish(waiting ...string) error {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return work.Begin(context.Background(), work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: work.StepKit, Layer: "l"}}},
-		func(run *work.Run) error {
-			return run.Step(work.StepKit, func(ctx context.Context, rep *work.Report) error { return Finish(ctx, rep, tree, waiting) })
+	return jobs.Begin(context.Background(), work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: jobs.StepKit, Layer: "l"}}},
+		func(run *jobs.Run) error {
+			return run.Step(jobs.StepKit, func(ctx context.Context, rep *work.Report) error { return Finish(ctx, rep, tree, waiting) })
 		}).Wait()
 }
 
@@ -748,8 +749,8 @@ func TestARealRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	j := work.Begin(t.Context(), work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: work.StepPlace, Layer: "l"}}}, func(run *work.Run) error {
-		return run.Step(work.StepPlace, func(ctx context.Context, rep *work.Report) error {
+	j := jobs.Begin(t.Context(), work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: jobs.StepPlace, Layer: "l"}}}, func(run *jobs.Run) error {
+		return run.Step(jobs.StepPlace, func(ctx context.Context, rep *work.Report) error {
 			rep.Phases(2)
 			out, err := All(ctx, rep, top, release, cache)
 			if out != nil {

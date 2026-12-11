@@ -489,17 +489,20 @@ func TestStoppedWhileAToolRuns(t *testing.T) {
 			c := newConfig(t, nil)
 			up := filepath.Join(c.Top, "up")
 			c.tool = fakeTool(strings.ReplaceAll(strings.ReplaceAll(script, "$UP", up), "exit 1", "sleep 60"))
-			id := work.MakeStep(Rows[0])
-			plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l"}}}
-			j := work.Begin(t.Context(), plan, func(r *work.Run) error {
-				return r.Step(id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
-			})
+			id := work.StepID("make:" + Rows[0])
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			done := make(chan error, 1)
+			go func() {
+				_, err := work.RunStep(ctx, id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
+				done <- err
+			}()
 			for !fileThere(up) {
 				time.Sleep(5 * time.Millisecond)
 			}
 			asked := time.Now()
-			j.Stop()
-			if err := j.Wait(); !errors.Is(err, work.ErrStopped) || time.Since(asked) > 10*time.Second {
+			cancel(work.ErrStopped)
+			if err := <-done; !errors.Is(err, work.ErrStopped) || time.Since(asked) > 10*time.Second {
 				t.Fatalf("%v after %v", err, time.Since(asked))
 			}
 			nothing(t, c)

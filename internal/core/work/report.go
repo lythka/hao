@@ -1,14 +1,25 @@
 package work
 
 import (
+	"context"
 	"io"
 	"math"
 	"sync"
+	"time"
 )
+
+// Sink receives progress, log, span, and cleanup registrations from a Report.
+type Sink interface {
+	Put(Event)
+	Now() time.Time
+	Context() context.Context
+	UndoAt(level int, what string, fn func(context.Context) error)
+	OpenSpan(start time.Time) func(end time.Time, reportBytes int64) *Metrics
+}
 
 // Report is how a step says how far it is. Its methods may be called from several goroutines.
 type Report struct {
-	run  *Run
+	sink Sink
 	step StepID
 
 	mu          sync.Mutex
@@ -23,6 +34,11 @@ type Report struct {
 	sent        float64 // the largest fraction said so far
 	note        string
 	kept        bool
+}
+
+// NewReport creates a Report for STEP delivering events through SINK.
+func NewReport(step StepID, sink Sink) *Report {
+	return &Report{sink: sink, step: step, phases: 1}
 }
 
 // Phases says how many counted phases the step has, such as downloading and then checking. Each is the same share of the
@@ -118,50 +134,60 @@ func (p *Report) reportedBytes() int64 {
 	return p.totalBytes + p.phaseBytes
 }
 
+// Summary returns the final note, kept flag, and total reported bytes for the step.
+func (p *Report) Summary() (note string, kept bool, bytes int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.note, p.kept, p.reportedBytes()
+}
+
 // Span runs FN as a timed sub-step of this step and emits a Span event with its measured resource usage.
 func (p *Report) Span(substep string, fn func() error) error {
-	if p == nil || p.run == nil || p.run.job == nil {
+	if p == nil || p.sink == nil {
 		return fn()
 	}
-	j := p.run.job
-	start := j.now()
+	start := p.sink.Now()
 	p.mu.Lock()
 	beforeBytes := p.reportedBytes()
 	p.mu.Unlock()
-	sp := j.sampler.openSpan(start)
+	finish := p.sink.OpenSpan(start)
 	err := fn()
-	end := j.now()
+	end := p.sink.Now()
 	p.mu.Lock()
 	deltaBytes := max(int64(0), p.reportedBytes()-beforeBytes)
 	p.mu.Unlock()
 	state := Done
 	if err != nil {
-		if p.run.ctx.Err() != nil {
+		if ctx := p.sink.Context(); ctx != nil && ctx.Err() != nil {
 			state = Stopped
 		} else {
 			state = Failed
 		}
 	}
-	j.put(Span{
+	var metrics *Metrics
+	if finish != nil {
+		metrics = finish(end, deltaBytes)
+	}
+	p.sink.Put(Span{
 		Step:    p.step,
 		Substep: substep,
 		State:   state,
 		Start:   start,
 		At:      end,
-		Metrics: sp.finish(end, deltaBytes),
+		Metrics: metrics,
 	})
 	return err
 }
 
 // RecordSpan records an externally measured sub-step (for example, forwarded from the root helper).
 func (p *Report) RecordSpan(s Span) {
-	if p == nil || p.run == nil || p.run.job == nil {
+	if p == nil || p.sink == nil {
 		return
 	}
 	if s.Step == "" {
 		s.Step = p.step
 	}
-	p.run.job.put(s)
+	p.sink.Put(s)
 }
 
 // Note is what the step made, shown once it has ended.
@@ -180,15 +206,32 @@ func (p *Report) Keep() {
 
 // Log adds a line to the log.
 func (p *Report) Log(level Level, text string) {
-	p.run.job.put(Line{Step: p.step, Level: level, Text: text, At: p.run.job.now()})
+	if p == nil || p.sink == nil {
+		return
+	}
+	p.sink.Put(Line{Step: p.step, Level: level, Text: text, At: p.sink.Now()})
 }
 
-// Run is the job, for a question or an Undo from inside a step.
-func (p *Report) Run() *Run { return p.run }
+// Undo registers FN for the end of the job, whether it succeeds, fails or is stopped: detach an image, remove a half
+// written file. The last one registered runs first within its cleanup level.
+func (p *Report) Undo(what string, fn func(context.Context) error) {
+	p.UndoAt(UndoDefault, what, fn)
+}
+
+// UndoAt registers FN at cleanup LEVEL (ascending level, LIFO within each level).
+func (p *Report) UndoAt(level int, what string, fn func(context.Context) error) {
+	if p == nil || p.sink == nil {
+		return
+	}
+	p.sink.UndoAt(level, what, fn)
+}
 
 // send reports the state; p.mu is held.
 func (p *Report) send() {
-	e := Progress{Step: p.step, Phase: p.phase, Item: p.item, Done: p.done, Total: p.total, Unit: p.unit, At: p.run.job.now()}
+	if p.sink == nil {
+		return
+	}
+	e := Progress{Step: p.step, Phase: p.phase, Item: p.item, Done: p.done, Total: p.total, Unit: p.unit, At: p.sink.Now()}
 	part := 0.0
 	if p.total > 0 {
 		part = min(1, float64(p.done)/float64(p.total))
@@ -211,7 +254,7 @@ func (p *Report) send() {
 		p.sent = max(p.sent, min(e.Fraction, almost))
 		e.Fraction = p.sent
 	}
-	p.run.job.put(e)
+	p.sink.Put(e)
 }
 
 // almost is the largest fraction of a step that still runs and promised not to be whole before its end. It is far

@@ -11,6 +11,7 @@ import (
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/delta"
 	"github.com/lythka/hao/internal/engine/schema3"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 func TestApplySchema3StageDirectNoOverlayAndZeroDrift(t *testing.T) {
@@ -164,7 +165,7 @@ func TestAssemblerSchema3DirectRecipesAndPosts(t *testing.T) {
 
 	// Execute recipes stage (direct schema3 apply + Zero Unexplained Diffs checkpoint).
 	must(t, inStep(t, func(ctx context.Context, _ *work.Report) error {
-		a.run = &work.Run{}
+		a.run = &jobs.Run{}
 		if err := a.applySchema3Patch(ctx, nil, a.schema3Patch("sys-shim")); err != nil {
 			return err
 		}

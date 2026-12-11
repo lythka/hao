@@ -87,7 +87,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		return err
 	}
 	// Undo again at the job's end: after a fault in hao, or when something still held a file now. It says what failed.
-	rep.Run().Undo("remove "+dir, func(context.Context) error { return os.RemoveAll(dir) })
+	rep.Undo("remove "+dir, func(context.Context) error { return os.RemoveAll(dir) })
 	defer func() { _ = os.RemoveAll(dir) }()
 	out := filepath.Join(dir, "row")
 	if err := os.Mkdir(out, 0o755); err != nil {

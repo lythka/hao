@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // The System copy's progress grows with what the volume holds, stays short of the whole until the copy has succeeded,
@@ -15,7 +16,7 @@ import (
 func TestCopyProgressFollowsTheVolume(t *testing.T) {
 	dir := t.TempDir()
 	var seen []work.Progress
-	j := work.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "copy", Name: "copy"}}}, func(r *work.Run) error {
+	j := jobs.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "copy", Name: "copy"}}}, func(r *jobs.Run) error {
 		return r.Step("copy", func(ctx context.Context, rep *work.Report) error {
 			p := &copyProgress{rep: rep, volume: dir, total: 1 << 40}
 			rep.Phase("copying", p.total)

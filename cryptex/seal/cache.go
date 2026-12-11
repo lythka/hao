@@ -19,7 +19,7 @@ import (
 	"github.com/lythka/hao/internal/engine/patch"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/image/step/programs"
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/disk/vol"
 )
 
 const prefix = "dyld_shared_cache_x86_64"

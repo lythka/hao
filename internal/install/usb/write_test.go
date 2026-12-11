@@ -16,28 +16,29 @@ import (
 
 	"howett.net/plist"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/patch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 const testStep work.StepID = "test"
 
 // step runs FN as the one step of a job and returns its error and what the job said.
-func step(t *testing.T, fn func(context.Context, *work.Report) error) (error, *work.Board) {
+func step(t *testing.T, fn func(context.Context, *work.Report) error) (error, *jobs.Board) {
 	t.Helper()
 	return stepIn(t, context.Background(), fn)
 }
 
-func stepIn(t *testing.T, ctx context.Context, fn func(context.Context, *work.Report) error) (error, *work.Board) {
+func stepIn(t *testing.T, ctx context.Context, fn func(context.Context, *work.Report) error) (error, *jobs.Board) {
 	t.Helper()
 	var got error
 	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: testStep, Layer: "l", Weight: 1}}}
-	j := work.Begin(ctx, plan, func(r *work.Run) error {
+	j := jobs.Begin(ctx, plan, func(r *jobs.Run) error {
 		got = r.Step(testStep, fn)
 		return got
 	})
-	b := &work.Board{}
+	b := &jobs.Board{}
 	for events := range j.Events() {
 		for _, e := range events {
 			b.Apply(e)
@@ -62,7 +63,7 @@ func get[T any](t *testing.T) func(T, error) T {
 type fixture struct {
 	t                            *testing.T
 	dir, recovery, esp, kit, hao string
-	vols                         work.Volumes
+	vols                         jobs.Volumes
 	info                         map[string]map[string]string // mount → what diskutil says
 	asked                        int
 	engine.System                // git
@@ -170,14 +171,14 @@ func newFixture(t *testing.T) *fixture {
 }
 
 // volumes are three empty folders that answer as the mounted volumes of disk4.
-func (f *fixture) volumes(top string) work.Volumes {
-	at := func(name, dev string) work.Volume {
-		v := work.Volume{Device: dev, Mount: f.path(top, name), UUID: "UUID-" + dev}
+func (f *fixture) volumes(top string) jobs.Volumes {
+	at := func(name, dev string) jobs.Volume {
+		v := jobs.Volume{Device: dev, Mount: f.path(top, name), UUID: "UUID-" + dev}
 		must(f.t, os.MkdirAll(v.Mount, 0o755))
 		f.info[v.Mount] = map[string]string{"DeviceIdentifier": dev, "ParentWholeDisk": "disk4", "VolumeUUID": v.UUID}
 		return v
 	}
-	return work.Volumes{EFI: at("EFI", "disk4s1"), Boot: at("HAOBOOT", "disk4s2"), Kit: at("HAO", "disk4s3")}
+	return jobs.Volumes{EFI: at("EFI", "disk4s1"), Boot: at("HAOBOOT", "disk4s2"), Kit: at("HAO", "disk4s3")}
 }
 
 func (f *fixture) open() *Drive {
@@ -424,7 +425,7 @@ func TestAVolumeThatChangedIsNotWritten(t *testing.T) {
 					t.Errorf("%s: %+v", name, s)
 				}
 			}
-			for _, v := range []work.Volume{f.vols.EFI, f.vols.Boot, f.vols.Kit} {
+			for _, v := range []jobs.Volume{f.vols.EFI, f.vols.Boot, f.vols.Kit} {
 				if names := get[[]os.DirEntry](t)(os.ReadDir(v.Mount)); len(names) > 0 {
 					t.Errorf("%s was written: %v", v.Mount, names)
 				}

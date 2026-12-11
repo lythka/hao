@@ -14,12 +14,12 @@ import (
 
 	"charm.land/fang/v2"
 	"github.com/charmbracelet/x/term"
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/ui/theme"
 	"github.com/lythka/hao/internal/ui/tui"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/metal/shaders/replay"
+	"github.com/lythka/hao/internal/plan/replay"
 	"github.com/spf13/cobra"
 )
 

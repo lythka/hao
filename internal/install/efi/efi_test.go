@@ -26,25 +26,18 @@ import (
 const repository = "../../.."
 
 // run runs the step and gives its events to SEE.
-func run(t *testing.T, c Config, see func(work.Event, *work.Job)) (work.End, error) {
+func run(t *testing.T, c Config, see func(work.Event, func())) (work.End, error) {
 	t.Helper()
-	id := work.MakeStep(Row)
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l", Name: "OpenCore"}}}
-	j := work.Begin(context.Background(), plan, func(r *work.Run) error {
-		return r.Step(id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
-	})
-	var end work.End
-	for batch := range j.Events() {
-		for _, e := range batch {
-			if v, ok := e.(work.End); ok {
-				end = v
-			}
-			if see != nil {
-				see(e, j)
-			}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stop := func() { cancel(work.ErrStopped) }
+	id := work.StepID("make:" + Row)
+	cap, err := work.RunStepWith(ctx, id, func(e work.Event) {
+		if see != nil {
+			see(e, stop)
 		}
-	}
-	return end, j.Wait()
+	}, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
+	return cap.LastEnd, err
 }
 
 func zipOf(t *testing.T, files map[string]string) []byte {
@@ -220,7 +213,7 @@ func TestMakesTheTree(t *testing.T) {
 	defer syscall.Umask(old)
 	f := newFixture(t)
 	phases := []string{}
-	end, err := run(t, f.Config, func(e work.Event, _ *work.Job) {
+	end, err := run(t, f.Config, func(e work.Event, _ func()) {
 		if p, ok := e.(work.Progress); ok {
 			if !slices.Contains(phases, p.Phase) {
 				phases = append(phases, p.Phase)
@@ -382,9 +375,9 @@ func TestStops(t *testing.T) {
 	stopped := make(chan struct{})
 	var once sync.Once
 	f.before = func(string) { <-stopped } // no file is written before the person's stop is in
-	end, err := run(t, f.Config, func(e work.Event, j *work.Job) {
+	end, err := run(t, f.Config, func(e work.Event, stop func()) {
 		if p, ok := e.(work.Progress); ok && p.Phase == "writing" {
-			once.Do(func() { j.Stop(); close(stopped) })
+			once.Do(func() { stop(); close(stopped) })
 		}
 	})
 	if end.State != work.Stopped || !errors.Is(err, work.ErrStopped) {

@@ -19,7 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/lythka/hao/internal/ui/targetcli"
-	"github.com/lythka/hao/internal/core/trust"
+	"github.com/lythka/hao/internal/plan/trust"
 	"github.com/lythka/hao/internal/engine/delta"
 )
 

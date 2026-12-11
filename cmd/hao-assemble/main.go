@@ -19,6 +19,7 @@ import (
 
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/image/assemble"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 func main() { os.Exit(run()) }
@@ -51,7 +52,7 @@ func run() int {
 	var made *assemble.Local
 	const copies work.StepID = "copies"
 	plan := work.Plan{Title: "Copying the kit's programs", Steps: []work.Step{{ID: copies, Name: "The kit's programs"}}}
-	if err := follow(work.Begin(ctx, plan, func(r *work.Run) error {
+	if err := follow(jobs.Begin(ctx, plan, func(r *jobs.Run) error {
 		return r.Step(copies, func(sctx context.Context, rep *work.Report) (err error) {
 			// the build below needs what Stage starts (it keeps this Mac awake) after this step has ended
 			made, err = assemble.Staging{Kit: kit, Local: local, Runner: assemble.System{}, CheckKit: check}.Stage(context.WithoutCancel(sctx), rep)
@@ -75,14 +76,14 @@ func run() int {
 	if plan, err = b.Plan(); err != nil {
 		return fail(err)
 	}
-	if err := follow(work.Begin(ctx, plan, b.Run)); err != nil {
+	if err := follow(jobs.Begin(ctx, plan, b.Run)); err != nil {
 		return fail(err)
 	}
 	return 0
 }
 
 // follow prints the job's steps and its log until it ends.
-func follow(j *work.Job) error {
+func follow(j *jobs.Job) error {
 	names, began := map[work.StepID]string{}, map[work.StepID]time.Time{}
 	for batch := range j.Events() {
 		for _, e := range batch {

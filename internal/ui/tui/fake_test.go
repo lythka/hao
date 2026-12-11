@@ -14,10 +14,11 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/ui/theme"
-	"github.com/lythka/hao/internal/core/work"
 )
 
 const secret = "correct horse"
@@ -85,8 +86,8 @@ func (f *fake) Drivers(model string) []engine.Check {
 
 func (f *fake) Image(model string) Image {
 	words, _ := f.data.Sizes(model, "26B131")
-	return Image{Model: model, Mac: f.data.ModelName(model), Layers: work.InstallerPlan(f.release, f.data, false).Layers, Words: words,
-		Later: []work.LayerID{work.LayerFrameworks}, Versions: [4]string{"27.2.1", "26.7.3"}}
+	return Image{Model: model, Mac: f.data.ModelName(model), Layers: jobs.InstallerPlan(f.release, f.data, false).Layers, Words: words,
+		Later: []work.LayerID{jobs.LayerFrameworks}, Versions: [4]string{"27.2.1", "26.7.3"}}
 }
 
 func (f *fake) Macs() []engine.Choice {
@@ -100,19 +101,19 @@ func (f *fake) Drives(ctx context.Context) ([]engine.Drive, error) {
 func (f *fake) Brief(ctx context.Context, c Choices) (Brief, error) {
 	id, err := engine.IdentityOf(ctx, f.mac, c.Drive.ID)
 	return Brief{Mac: c.Mac.Label, MacOS: "macOS 27.2.1", Files: 2, Download: 43_984_824_049, Need: 72e9, Free: 812e9, Minutes: 25, Statement: f.data.Statement, Checks: f.checks,
-		Target: work.Target{Disk: c.Drive.ID, Expect: id, Policy: engine.External, Minimum: 60 * engine.GB}}, err
+		Target: jobs.Target{Disk: c.Drive.ID, Expect: id, Policy: engine.External, Minimum: 60 * engine.GB}}, err
 }
 
-func (f *fake) Recheck(ctx context.Context, t work.Target) error {
+func (f *fake) Recheck(ctx context.Context, t jobs.Target) error {
 	if why := engine.Recheck(ctx, f.mac, t.Disk, t.Expect, t.Policy, t.Minimum); why != "" {
 		return DriveRefused(t.Disk, why)
 	}
 	return nil
 }
 
-func (f *fake) Make(c Choices, t work.Target) Task {
-	task := f.task(work.InstallerPlan(f.release, f.data, false), InstallerLeaves, func(ctx context.Context, id work.StepID) error {
-		if id == work.StepErase {
+func (f *fake) Make(c Choices, t jobs.Target) Task {
+	task := f.task(jobs.InstallerPlan(f.release, f.data, false), InstallerLeaves, func(ctx context.Context, id work.StepID) error {
+		if id == jobs.StepErase {
 			return f.Recheck(ctx, t)
 		}
 		return nil
@@ -125,8 +126,8 @@ func (f *fake) Make(c Choices, t work.Target) Task {
 
 var ready = Result{Title: "The USB installer is ready", Next: []string{"Plug it into the MacBook Pro.", "Hold the Option key while it starts.", "Choose EFI Boot."}}
 
-func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(context.Context, work.StepID) error) Task {
-	return Task{Plan: p, Leaves: leaves, Done: ready, Work: func(r *work.Run) error {
+func (f *fake) task(p work.Plan, leaves func(*jobs.Board) string, before func(context.Context, work.StepID) error) Task {
+	return Task{Plan: p, Leaves: leaves, Done: ready, Work: func(r *jobs.Run) error {
 		r.Undo("the image", func(context.Context) error { f.cleaned = true; return nil })
 		for wrong := ""; f.password; {
 			f.asked++
@@ -140,11 +141,11 @@ func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(co
 			}
 			wrong = "that password was not accepted"
 		}
-		var get []work.Item
-		var rest []work.Item
+		var get []jobs.Item
+		var rest []jobs.Item
 		for _, s := range p.Steps {
 			fn := func(ctx context.Context, rep *work.Report) error {
-				if s.ID.IsDownload() {
+				if jobs.IsDownload(s.ID) {
 					rep.Phase("downloading", s.Size)
 					rep.Set(s.Size/4, s.Size)
 				}
@@ -155,7 +156,7 @@ func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(co
 						return ctx.Err()
 					}
 				}
-				if s.ID == f.fail && !(s.ID.IsDownload() && f.tried.Swap(true)) { // a download works the next time
+				if s.ID == f.fail && !(jobs.IsDownload(s.ID) && f.tried.Swap(true)) { // a download works the next time
 					return &work.Stop{What: s.Name + " could not be made", Why: "a file in it is damaged", Left: "the USB drive is erased and holds no installer",
 						Do: []string{"try again: what is done is kept", "make a report if it fails again"}, Err: errors.New("sha256 differs")}
 				}
@@ -164,13 +165,13 @@ func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(co
 				}
 				return nil
 			}
-			if s.ID.IsDownload() {
-				get = append(get, work.Item{ID: s.ID, Fn: fn})
+			if jobs.IsDownload(s.ID) {
+				get = append(get, jobs.Item{ID: s.ID, Fn: fn})
 			} else {
-				rest = append(rest, work.Item{ID: s.ID, Fn: fn})
+				rest = append(rest, jobs.Item{ID: s.ID, Fn: fn})
 			}
 		}
-		if err := r.Queue(work.DownloadsAtOnce, get...); err != nil {
+		if err := r.Queue(jobs.DownloadsAtOnce, get...); err != nil {
 			return err
 		}
 		for _, x := range rest {
@@ -184,7 +185,7 @@ func (f *fake) task(p work.Plan, leaves func(*work.Board) string, before func(co
 
 func (f *fake) small(title string) Task {
 	p := work.Plan{Title: title, Layers: []work.Layer{{ID: "one", Name: "one", Source: work.Hao}}, Steps: []work.Step{{ID: "one", Layer: "one", Name: "one", Doing: "working", Weight: 1}}}
-	return f.task(p, func(*work.Board) string { return "Nothing changes." }, nil)
+	return f.task(p, func(*jobs.Board) string { return "Nothing changes." }, nil)
 }
 
 func (f *fake) List(context.Context) ([]engine.Image, error) { return f.images, nil }
@@ -200,7 +201,7 @@ func (f *fake) Cables(context.Context) ([]engine.Link, error) {
 func (f *fake) Serve(engine.Link, *engine.Image) Task {
 	t := f.small("Serving NetBoot")
 	run := t.Work
-	t.Work = func(r *work.Run) error {
+	t.Work = func(r *jobs.Run) error {
 		yes, err := r.Confirm(r.Context(), "Does the MacBook Pro show 472 913?", "If the digits are not the same, answer no.")
 		if err != nil || !yes {
 			return &work.Stop{What: "the digits were not the same", Left: "nothing was sent", Err: err}
@@ -380,7 +381,7 @@ func (a *app) toPlan() {
 
 // busy reports a step that runs.
 func busy(r *run) bool {
-	return slices.ContainsFunc(r.board.Layers(), func(v work.LayerView) bool { return len(v.Running) > 0 })
+	return slices.ContainsFunc(r.board.Layers(), func(v jobs.LayerView) bool { return len(v.Running) > 0 })
 }
 
 // toMake also confirms the drive and waits for the first step.

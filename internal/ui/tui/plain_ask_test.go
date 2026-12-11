@@ -11,13 +11,14 @@ import (
 	"github.com/charmbracelet/x/term"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // In a pipe (a test's standard input is none) no question can be answered: it is closed, and the job hears so.
 func TestPlainClosesAQuestionInAPipe(t *testing.T) {
 	plan := work.Plan{Title: "Asking", Layers: []work.Layer{{ID: "one"}}, Steps: []work.Step{{ID: "one", Layer: "one", Name: "Ask"}}}
 	var got error
-	task := Task{Plan: plan, Work: func(r *work.Run) error {
+	task := Task{Plan: plan, Work: func(r *jobs.Run) error {
 		return r.Step("one", func(ctx context.Context, _ *work.Report) error {
 			_, got = r.Password(ctx, "hao assembles the image", "")
 			return got
@@ -39,7 +40,7 @@ func TestPlainAsksOnATerminal(t *testing.T) {
 	plan := work.Plan{Title: "Asking", Layers: []work.Layer{{ID: "one"}}, Steps: []work.Step{{ID: "one", Layer: "one", Name: "Ask"}}}
 	var secret []byte
 	var yes bool
-	task := Task{Plan: plan, Work: func(r *work.Run) error {
+	task := Task{Plan: plan, Work: func(r *jobs.Run) error {
 		return r.Step("one", func(ctx context.Context, _ *work.Report) error {
 			var err error
 			if secret, err = r.Password(ctx, "hao assembles the image", ""); err != nil {

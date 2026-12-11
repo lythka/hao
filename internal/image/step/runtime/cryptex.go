@@ -13,7 +13,7 @@ import (
 	"github.com/lythka/hao/internal/core/work"
 	"github.com/lythka/hao/internal/engine/codesig"
 	"github.com/lythka/hao/internal/core/pyjson"
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/disk/vol"
 )
 
 // The launchers of the programs in the App and OS cryptexes (patches/golden-gate-userspace/src/cryptex_stubs.py).

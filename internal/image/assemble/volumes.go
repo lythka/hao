@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/internal/core/sys"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // Attempts of a volume unmount before it is forced: a Recovery's mds or fseventsd may hold a volume for a moment.

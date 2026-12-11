@@ -41,25 +41,18 @@ func realConfig(t *testing.T) Config {
 }
 
 // run runs the step and gives its events to SEE.
-func run(t *testing.T, c Config, see func(work.Event, *work.Job)) (work.End, error) {
+func run(t *testing.T, c Config, see func(work.Event, func())) (work.End, error) {
 	t.Helper()
-	id := work.MakeStep(Row)
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l", Name: "Kernel collection builder"}}}
-	j := work.Begin(context.Background(), plan, func(r *work.Run) error {
-		return r.Step(id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
-	})
-	var end work.End
-	for batch := range j.Events() {
-		for _, e := range batch {
-			if v, ok := e.(work.End); ok {
-				end = v
-			}
-			if see != nil {
-				see(e, j)
-			}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stop := func() { cancel(work.ErrStopped) }
+	id := work.StepID("make:" + Row)
+	cap, err := work.RunStepWith(ctx, id, func(e work.Event) {
+		if see != nil {
+			see(e, stop)
 		}
-	}
-	return end, j.Wait()
+	}, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
+	return cap.LastEnd, err
 }
 
 func fileThere(p string) bool { _, err := os.Lstat(p); return err == nil }
@@ -70,7 +63,7 @@ func TestTheRealRow(t *testing.T) {
 	c := realConfig(t)
 	start := time.Now()
 	phase := ""
-	end, err := run(t, c, func(e work.Event, _ *work.Job) {
+	end, err := run(t, c, func(e work.Event, _ func()) {
 		switch e := e.(type) {
 		case work.Progress:
 			if e.Phase != phase {
@@ -105,10 +98,10 @@ func TestStoppedOnTheRealCache(t *testing.T) {
 		t.Skipf("%s is there: it would be kept", row.Path)
 	}
 	var asked time.Time
-	end, err := run(t, c, func(e work.Event, j *work.Job) {
+	end, err := run(t, c, func(e work.Event, stop func()) {
 		if p, ok := e.(work.Progress); ok && asked.IsZero() && p.Phase == "opening" && p.Done > p.Total/3 {
 			asked = time.Now()
-			j.Stop()
+			stop()
 		}
 	})
 	t.Logf("%v %.2f s after the stop", end.State, time.Since(asked).Seconds())

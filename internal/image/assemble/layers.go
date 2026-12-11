@@ -15,13 +15,14 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/cryptex/seal"
 	"github.com/lythka/hao/internal/core/pyjson"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/cryptex/seal"
-	"github.com/lythka/hao/internal/image/kit/files"
 	"github.com/lythka/hao/internal/engine/delta"
 	"github.com/lythka/hao/internal/engine/patch"
 	"github.com/lythka/hao/internal/engine/schema3"
+	"github.com/lythka/hao/internal/image/kit/files"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // Layer is one layer of the image: a step of the build with a fixed place.
@@ -123,7 +124,7 @@ type assembler struct {
 	checkKit func(context.Context, *work.Report) error
 	build    *Build
 	config   *Config
-	run      *work.Run
+	run      *jobs.Run
 	cmd      *commands
 	target   Target
 	work     string
@@ -144,9 +145,9 @@ type assembler struct {
 	owners         map[string]*pyjson.Object
 	ownersOrder    []string
 	manifests      *pyjson.Object
-	schema3Plan    *schema3.PlanResult     // verified schema: 3 patch plan (primary overlay-free path)
+	schema3Plan    *schema3.PlanResult // verified schema: 3 patch plan (primary overlay-free path)
 	schema3ByID    map[string]*schema3.Patch
-	deltas         *delta.Ledger           // per-part 7-part delta ledger written to work/deltas/
+	deltas         *delta.Ledger // per-part 7-part delta ledger written to work/deltas/
 	pack           *patch.Pack   // verified kit/patches.haop opened after CheckKit; nil when absent
 	packFile       *os.File
 	finish         []string
@@ -332,7 +333,7 @@ func (b *Build) Plan() (work.Plan, error) {
 
 // Run does the build as a job's work: work.Begin(ctx, plan, build.Run). Whatever happens, it ends with everything
 // unmounted that could be unmounted, an image detached, and the record written.
-func (b *Build) Run(run *work.Run) (err error) {
+func (b *Build) Run(run *jobs.Run) (err error) {
 	a, start, err := b.prepare()
 	if err != nil {
 		return refused(err)

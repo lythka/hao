@@ -14,10 +14,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/fetch"
 	"github.com/lythka/hao/internal/image/place"
+	"github.com/lythka/hao/internal/plan/fetch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 func sourceKitForTest(t *testing.T, j *job) {
@@ -87,8 +88,8 @@ func TestKitStageChoosesReleaseImplementation(t *testing.T) {
 			if tc.source {
 				sourceKitForTest(t, &j)
 			}
-			plan := work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: work.StepKit, Layer: "kit"}}}
-			task := work.Begin(t.Context(), plan, func(r *work.Run) error { return r.Step(work.StepKit, j.kit) })
+			plan := work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: jobs.StepKit, Layer: "kit"}}}
+			task := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error { return r.Step(jobs.StepKit, j.kit) })
 			for range task.Events() {
 			}
 			err = task.Wait()
@@ -118,13 +119,13 @@ func TestNativeKitUsesReleaseRecipeDigest(t *testing.T) {
 }
 
 type stopBeforeDisk struct {
-	work.Privileged
+	jobs.Privileged
 	reached bool
 }
 
-func (s *stopBeforeDisk) Erase(context.Context, work.Target, int) (work.Volumes, error) {
+func (s *stopBeforeDisk) Erase(context.Context, jobs.Target, int) (jobs.Volumes, error) {
 	s.reached = true
-	return work.Volumes{}, errors.New("all loose files were verified")
+	return jobs.Volumes{}, errors.New("all loose files were verified")
 }
 
 func TestMakePlansLooseAssetsBeforeTheDrive(t *testing.T) {
@@ -156,8 +157,8 @@ func TestMakePlansLooseAssetsBeforeTheDrive(t *testing.T) {
 	}
 	mock := &stopBeforeDisk{}
 	o := Order{Hao: Hao{Top: dir, Fetch: fetch.Options{Cache: cache, Strict: true}}, Release: &release, set: set,
-		admin: func(*work.Run, string) (work.Privileged, error) { return mock, nil }}
-	task := work.Begin(t.Context(), o.Plan(), o.Make(work.Target{}))
+		admin: func(*jobs.Run, string) (jobs.Privileged, error) { return mock, nil }}
+	task := jobs.Begin(t.Context(), o.Plan(), o.Make(jobs.Target{}))
 	for range task.Events() {
 	}
 	err = task.Wait()

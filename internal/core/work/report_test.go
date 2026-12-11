@@ -2,49 +2,30 @@ package work
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
 	"testing"
 )
 
-// one runs FN as the step "one" of a job and returns every Progress it sent, in order.
+// one runs FN as the step "one" and returns every Progress it sent, in order.
 func one(t *testing.T, fn func(*Report)) []Progress {
 	t.Helper()
-	var k keep
-	j := begin(context.Background(), Plan{Layers: []Layer{{ID: "a"}}, Steps: []Step{{ID: "one", Layer: "a", Weight: 1}}},
-		func(r *Run) error {
-			r.Keep(&k)
-			return r.Step("one", func(_ context.Context, p *Report) error { fn(p); return nil })
-		}, nil, func() {}, clock())
-	for range j.Events() {
-	}
-	if err := j.Wait(); err != nil {
+	c, err := RunStep(context.Background(), "one", func(_ context.Context, p *Report) error {
+		fn(p)
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	var out []Progress
-	for _, e := range k.events {
+	for _, e := range c.Events {
 		if p, ok := e.(Progress); ok {
 			out = append(out, p)
 		}
 	}
 	return out
 }
-
-// keep is a Keeper that has every event, also the Progress a slow reader would never see.
-type keep struct {
-	events []Event
-	each   func(Event)
-}
-
-func (k *keep) Event(e Event) {
-	k.events = append(k.events, e)
-	if k.each != nil {
-		k.each(e)
-	}
-}
-func (k *keep) Close() error { return nil }
 
 func TestWeighedPhasesAndUnits(t *testing.T) {
 	got := one(t, func(p *Report) {
@@ -151,92 +132,6 @@ func act(p *Report, r *rand.Rand, first bool) {
 		p.Set(n(1200), n(1000))
 	case 11:
 		p.Item("item")
-	}
-}
-
-// Whatever steps that weigh their phases do after that, a board's fraction never goes back, a step is whole only when
-// it has ended well, and the job is whole only when every step has.
-func TestTheBoardNeverGoesBackAndIsWholeOnlyAtTheEnd(t *testing.T) {
-	boom := errors.New("boom")
-	for seed := range uint64(300) {
-		r := rand.New(rand.NewPCG(seed, 0x9a0))
-		var steps []Step
-		for i := range 1 + r.IntN(5) {
-			steps = append(steps, Step{ID: StepID(fmt.Sprint("s", i)), Layer: LayerID(fmt.Sprint("l", i%2)), Weight: 0.01 + r.Float64()*100})
-		}
-		plan := Plan{Layers: []Layer{{ID: "l0"}, {ID: "l1"}}, Steps: steps}
-		var b Board
-		var problems []string
-		last, lastOf, lastLayer := 0.0, map[StepID]float64{}, map[LayerID]float64{}
-		k := keep{each: func(e Event) {
-			b.Apply(e)
-			whole := true
-			for _, v := range b.Steps("") {
-				if v.Fraction < lastOf[v.ID] || v.Fraction < 0 || v.Fraction > 1 || math.IsNaN(v.Fraction) {
-					problems = append(problems, fmt.Sprintf("step %s went from %v to %v after %T", v.ID, lastOf[v.ID], v.Fraction, e))
-				}
-				if v.Fraction == 1 && !v.State.OK() {
-					problems = append(problems, fmt.Sprintf("step %s is whole and %s", v.ID, v.State))
-				}
-				lastOf[v.ID] = v.Fraction
-				whole = whole && v.State.OK()
-			}
-			for _, l := range b.Layers() {
-				if l.Fraction < lastLayer[l.ID] {
-					problems = append(problems, fmt.Sprintf("layer %s went back", l.ID))
-				}
-				lastLayer[l.ID] = l.Fraction
-			}
-			f := b.Fraction()
-			if f < last || (f == 1) != whole {
-				problems = append(problems, fmt.Sprintf("the job went from %v to %v after %T (every step done: %v)", last, f, e, whole))
-			}
-			last = f
-		}}
-		fails := r.IntN(4) == 0
-		j := begin(context.Background(), plan, func(run *Run) error {
-			run.Keep(&k)
-			var fns []func(*Run) error
-			for i, s := range steps {
-				ops, seed2 := r.IntN(40), r.Uint64()
-				bad := fails && i == len(steps)-1
-				fns = append(fns, func(run *Run) error {
-					return run.Step(s.ID, func(_ context.Context, p *Report) error {
-						r := rand.New(rand.NewPCG(seed2, 1))
-						for i := range ops {
-							act(p, r, i == 0)
-						}
-						if bad {
-							return boom
-						}
-						if r.IntN(5) == 0 {
-							p.Keep()
-						}
-						return nil
-					})
-				})
-			}
-			if seed%2 == 0 {
-				return run.Parallel(3, fns...)
-			}
-			var errs []error
-			for _, fn := range fns {
-				errs = append(errs, fn(run))
-			}
-			return errors.Join(errs...)
-		}, nil, func() {}, clock())
-		for range j.Events() {
-		}
-		err := j.Wait()
-		if (err != nil) != fails {
-			t.Fatalf("seed %d: %v", seed, err)
-		}
-		if !fails && b.Fraction() != 1 {
-			problems = append(problems, fmt.Sprintf("every step is done and the job is at %v", b.Fraction()))
-		}
-		if len(problems) > 0 {
-			t.Fatalf("seed %d: %d problems, the first: %s", seed, len(problems), problems[0])
-		}
 	}
 }
 

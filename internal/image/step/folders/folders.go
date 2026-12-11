@@ -10,7 +10,7 @@ import (
 	"syscall"
 
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/vol"
+	"github.com/lythka/hao/internal/disk/vol"
 )
 
 var required = []string{"usr", "usr/local", "usr/local/bin"}

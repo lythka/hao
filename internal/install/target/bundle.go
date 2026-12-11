@@ -14,11 +14,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/disk/bundle"
 	"github.com/lythka/hao/internal/image/assemble"
-	"github.com/lythka/hao/internal/core/bundle"
-	"github.com/lythka/hao/internal/core/detect"
+	"github.com/lythka/hao/internal/plan/detect"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 )
 
 // CheckBundle validates a bundle folder's IMAGE, FINISH.json SHA-256 and schema, and target Mac model match.
@@ -254,7 +255,7 @@ func runFinish(ctx context.Context, o Options, fin *assemble.Finisher, m *assemb
 	var blessed bool
 	var ferr error
 	plan := work.Plan{Title: "Finishing macOS 27", Steps: []work.Step{{ID: "finish", Name: "Finishing macOS 27"}}}
-	job := work.Begin(ctx, plan, func(r *work.Run) error {
+	job := jobs.Begin(ctx, plan, func(r *jobs.Run) error {
 		return r.Step("finish", func(sctx context.Context, rep *work.Report) error {
 			blessed, ferr = fin.Finish(sctx, rep, m)
 			return ferr

@@ -8,9 +8,10 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2/list"
-	"github.com/lythka/hao/internal/core/sys"
-	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
+	"github.com/lythka/hao/internal/ui/style"
 )
 
 // The job on its page: how far the whole job is, over everything; then panels on one grid that fill the window. At the
@@ -329,7 +330,7 @@ func (r *run) heading(l *look) string {
 func (r *run) what() string {
 	what := stopOf(r.err).What
 	for _, v := range r.board.Steps("") {
-		if v.State != work.Failed || v.ID.IsDownload() {
+		if v.State != work.Failed || jobs.IsDownload(v.ID) {
 			continue
 		}
 		for _, ly := range r.board.Plan.Layers {

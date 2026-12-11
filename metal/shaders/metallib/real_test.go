@@ -42,25 +42,18 @@ func realConfig(t *testing.T) Config {
 }
 
 // run runs the step and gives its events to SEE.
-func run(t *testing.T, c Config, see func(work.Event, *work.Job)) (work.End, error) {
+func run(t *testing.T, c Config, see func(work.Event, func())) (work.End, error) {
 	t.Helper()
-	id := work.MakeStep(Rows[0])
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l", Name: "Metal libraries"}}}
-	j := work.Begin(context.Background(), plan, func(r *work.Run) error {
-		return r.Step(id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
-	})
-	var end work.End
-	for batch := range j.Events() {
-		for _, e := range batch {
-			if v, ok := e.(work.End); ok {
-				end = v
-			}
-			if see != nil {
-				see(e, j)
-			}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stop := func() { cancel(work.ErrStopped) }
+	id := work.StepID("make:" + Rows[0])
+	cap, err := work.RunStepWith(ctx, id, func(e work.Event) {
+		if see != nil {
+			see(e, stop)
 		}
-	}
-	return end, j.Wait()
+	}, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
+	return cap.LastEnd, err
 }
 
 // TestTheRealRows makes both rows from the real System image: each is what hao's row says, or Make fails. Rows that are
@@ -69,7 +62,7 @@ func TestTheRealRows(t *testing.T) {
 	c := realConfig(t)
 	start := time.Now()
 	phase, last := "", 0.0
-	end, err := run(t, c, func(e work.Event, _ *work.Job) {
+	end, err := run(t, c, func(e work.Event, _ func()) {
 		switch e := e.(type) {
 		case work.Progress:
 			if e.Phase != phase {

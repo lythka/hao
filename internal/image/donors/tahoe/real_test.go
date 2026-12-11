@@ -53,25 +53,18 @@ func realConfig(t *testing.T) Config {
 }
 
 // run runs the step and gives its events to SEE.
-func run(t *testing.T, c Config, see func(work.Event, *work.Job)) (work.End, error) {
+func run(t *testing.T, c Config, see func(work.Event, func())) (work.End, error) {
 	t.Helper()
-	id := work.MakeStep(Rows[0])
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l", Name: "Intel drivers"}}}
-	j := work.Begin(context.Background(), plan, func(r *work.Run) error {
-		return r.Step(id, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
-	})
-	var end work.End
-	for batch := range j.Events() {
-		for _, e := range batch {
-			if v, ok := e.(work.End); ok {
-				end = v
-			}
-			if see != nil {
-				see(e, j)
-			}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stop := func() { cancel(work.ErrStopped) }
+	id := work.StepID("make:" + Rows[0])
+	cap, err := work.RunStepWith(ctx, id, func(e work.Event) {
+		if see != nil {
+			see(e, stop)
 		}
-	}
-	return end, j.Wait()
+	}, func(ctx context.Context, rep *work.Report) error { return Make(ctx, rep, c) })
+	return cap.LastEnd, err
 }
 
 // clean refuses a work folder that holds anything, and an image under it that is still attached.
@@ -106,7 +99,7 @@ func TestApplesFiles(t *testing.T) {
 	c := realConfig(t)
 	start, quiet, last := time.Now(), time.Duration(0), time.Now()
 	phase, item, done := "", "", int64(0)
-	end, err := run(t, c, func(e work.Event, _ *work.Job) {
+	end, err := run(t, c, func(e work.Event, _ func()) {
 		switch e := e.(type) {
 		case work.Progress:
 			if e.Phase != phase || e.Item != item {
@@ -149,11 +142,11 @@ func TestStoppedOnApplesFiles(t *testing.T) {
 		part  float64
 	}{{"", 0}, {"opening", 0.3}, {"opening", 0.7}, {"unpacking", 0.01}, {"unpacking", 0.4}, {"unpacking", 0.7}, {"unpacking", 0.97}, {"checking", 0.1}} {
 		var asked time.Time
-		end, err := run(t, c, func(e work.Event, j *work.Job) {
+		end, err := run(t, c, func(e work.Event, stop func()) {
 			p, ok := e.(work.Progress)
 			if ok && asked.IsZero() && p.Phase == at.phase && (p.Total == 0 || float64(p.Done) >= at.part*float64(p.Total)) {
 				asked = time.Now()
-				j.Stop()
+				stop()
 			}
 		})
 		t.Logf("stopped at %.0f%% of %q: %v after %.1f s", 100*at.part, at.phase, end.State, time.Since(asked).Seconds())
@@ -184,27 +177,22 @@ func TestTheCutOfApplesCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := work.MakeStep(Rows[0])
-	plan := work.Plan{Layers: []work.Layer{{ID: "l"}}, Steps: []work.Step{{ID: id, Layer: "l", Name: "Intel drivers"}}}
+	id := work.StepID("make:" + Rows[0])
 	dir := t.TempDir()
 	d := &donor{operation: "native", dir: filepath.Join(dir, "row")}
 	start := time.Now()
-	j := work.Begin(context.Background(), plan, func(run *work.Run) error {
-		return run.Step(id, func(ctx context.Context, rep *work.Report) error {
-			m := &maker{Config: Config{Top: top}, rep: rep, recipe: r, dir: dir}
-			m.caches.cut = true
-			if err := errors.Join(os.Symlink(cache, m.path("os-cache")), os.Mkdir(d.dir, 0o755)); err != nil {
-				return err
-			}
-			if err := m.cutImages(ctx); err != nil {
-				return err
-			}
-			return m.addCut(d)
-		})
+	_, err = work.RunStep(context.Background(), id, func(ctx context.Context, rep *work.Report) error {
+		m := &maker{Config: Config{Top: top}, rep: rep, recipe: r, dir: dir}
+		m.caches.cut = true
+		if err := errors.Join(os.Symlink(cache, m.path("os-cache")), os.Mkdir(d.dir, 0o755)); err != nil {
+			return err
+		}
+		if err := m.cutImages(ctx); err != nil {
+			return err
+		}
+		return m.addCut(d)
 	})
-	for range j.Events() {
-	}
-	if err := j.Wait(); err != nil {
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("cut, signed and recorded in %.2f s", time.Since(start).Seconds())

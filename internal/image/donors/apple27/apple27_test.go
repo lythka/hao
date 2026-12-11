@@ -26,26 +26,23 @@ import (
 
 const testKey = "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
-// step runs FN as a job of one step and returns how the step ended, its last progress and the job's error. SEE gets every
-// progress and the job.
-func step(t *testing.T, fn func(context.Context, *work.Report) error, see func(work.Progress, *work.Job)) (work.End, work.Progress, error) {
+// step runs FN as a single step and returns how the step ended, its last progress and the step's error. SEE gets every
+// progress and the stop function.
+func step(t *testing.T, fn func(context.Context, *work.Report) error, see func(work.Progress, func())) (work.End, work.Progress, error) {
 	t.Helper()
-	j := work.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "x", Name: "x"}}}, func(r *work.Run) error { return r.Step("x", fn) })
-	var end work.End
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	stop := func() { cancel(work.ErrStopped) }
 	var last work.Progress
-	for batch := range j.Events() {
-		for _, e := range batch {
-			switch e := e.(type) {
-			case work.End:
-				end = e
-			case work.Progress:
-				if last = e; see != nil {
-					see(e, j)
-				}
+	cap, err := work.RunStepWith(ctx, "x", func(e work.Event) {
+		if p, ok := e.(work.Progress); ok {
+			last = p
+			if see != nil {
+				see(p, stop)
 			}
 		}
-	}
-	return end, last, j.Wait()
+	}, fn)
+	return cap.LastEnd, last, err
 }
 
 func hexSum(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
@@ -279,9 +276,9 @@ func TestStopInTheMiddleOfAnImage(t *testing.T) {
 	m := New(c)
 	defer m.Close()
 	end, _, err := step(t, func(ctx context.Context, r *work.Report) error { return m.Userspace(ctx, r, dir, userspacePin(t, id)) },
-		func(p work.Progress, j *work.Job) {
+		func(p work.Progress, stop func()) {
 			if p.Phase == "writing" && p.Done > block {
-				j.Stop()
+				stop()
 			}
 		})
 	if end.State != work.Stopped || !errors.Is(err, work.ErrStopped) {
@@ -453,25 +450,25 @@ func TestKernel(t *testing.T) {
 // Stopped, failed or with a fault while an image is mounted: it is detached and its mount point is gone.
 func TestNothingStaysAttached(t *testing.T) {
 	dmg := diskImage(t, map[string][]byte{"a": []byte("a")})
-	for name, fn := range map[string]func(context.Context, *work.Job) error{
-		"stopped": func(ctx context.Context, j *work.Job) error { j.Stop(); <-ctx.Done(); return context.Cause(ctx) },
-		"failed":  func(context.Context, *work.Job) error { return errors.New("x") },
-		"a fault": func(context.Context, *work.Job) error { panic("x") },
+	for name, fn := range map[string]func(context.Context, func()) error{
+		"stopped": func(ctx context.Context, stop func()) error { stop(); <-ctx.Done(); return context.Cause(ctx) },
+		"failed":  func(context.Context, func()) error { return errors.New("x") },
+		"a fault": func(context.Context, func()) error { panic("x") },
 	} {
-		dir, jobs := t.TempDir(), make(chan *work.Job, 1)
+		dir := t.TempDir()
 		m := New(Config{Work: dir})
-		j := work.Begin(t.Context(), work.Plan{Steps: []work.Step{{ID: "x"}}}, func(r *work.Run) error {
-			return r.Step("x", func(ctx context.Context, rep *work.Report) error {
-				return m.mounted(ctx, rep, dmg, func(root *os.Root) error {
-					if _, err := root.Stat("a"); err != nil || !waitAttached(t, dmg, true) {
-						t.Errorf("%s: not attached: %v", name, err)
-					}
-					return fn(ctx, <-jobs)
-				})
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		stop := func() { cancel(work.ErrStopped) }
+		_, err := work.RunStep(ctx, "x", func(ctx context.Context, rep *work.Report) error {
+			return m.mounted(ctx, rep, dmg, func(root *os.Root) error {
+				if _, err := root.Stat("a"); err != nil || !waitAttached(t, dmg, true) {
+					t.Errorf("%s: not attached: %v", name, err)
+				}
+				return fn(ctx, stop)
 			})
 		})
-		jobs <- j
-		if err := j.Wait(); err == nil || waitAttached(t, dmg, false) || len(names(t, dir)) != 0 {
+		if err == nil || waitAttached(t, dmg, false) || len(names(t, dir)) != 0 {
 			t.Errorf("%s: %v, attached %v, left %v", name, err, isAttached(t, dmg), names(t, dir))
 		}
 	}

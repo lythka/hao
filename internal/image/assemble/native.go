@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/detect"
+	"github.com/lythka/hao/internal/plan/sys"
 	"github.com/lythka/hao/internal/engine/delta"
 	"github.com/lythka/hao/internal/engine/schema3"
 	"github.com/lythka/hao/internal/image/step/controlcenter"
@@ -285,7 +287,10 @@ func (a *assembler) cryptexStep(ctx context.Context, it item) (*cryptex.Step, er
 	}
 	step := &cryptex.Step{Tools: a.stepTools(env), System: a.mounts["system"], Preboot: a.mounts["preboot"], PrebootRoot: pre,
 		PrebootDevice: env["PBU"], Data: a.mounts["data"], DataDevice: env["DATU"], Group: a.group, DriverKit: env["TAHOE_DRIVERKIT_ARTIFACT"],
-		Families: a.config.CacheFamily, Target: target}
+		Families: a.config.CacheFamily, Target: target,
+		CheckPrivate: func(ctx context.Context, path string) (string, error) {
+			return detect.OthersCanChange(ctx, engine.System{}, path, 0)
+		}}
 	for _, h := range a.config.Hooks {
 		switch h.Name {
 		case "golden-gate-userspace":

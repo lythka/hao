@@ -9,25 +9,26 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 )
 
 // entry is one thing the job does, as a person sees it: a step, or the downloads that are one thing (Python and its packages).
 type entry struct {
 	name    string
 	version string // its source's, when it is named after its source: "27.2.1" behind "Golden Gate"
-	steps   []work.StepView
+	steps   []jobs.StepView
 }
 
 // entries are STEPS with downloads of one name together, the largest download first, as they are begun; then the others.
-func entries(steps []work.StepView) []entry {
+func entries(steps []jobs.StepView) []entry {
 	var get, rest []entry
 	for _, v := range steps {
-		if !v.ID.IsDownload() {
-			rest = append(rest, entry{name: v.Name, steps: []work.StepView{v}})
+		if !jobs.IsDownload(v.ID) {
+			rest = append(rest, entry{name: v.Name, steps: []jobs.StepView{v}})
 		} else if i := slices.IndexFunc(get, func(e entry) bool { return e.name == v.Name }); i >= 0 {
 			get[i].steps = append(get[i].steps, v)
 		} else {
-			get = append(get, entry{name: v.Name, steps: []work.StepView{v}})
+			get = append(get, entry{name: v.Name, steps: []jobs.StepView{v}})
 		}
 	}
 	slices.SortStableFunc(get, func(a, b entry) int {
@@ -39,11 +40,11 @@ func entries(steps []work.StepView) []entry {
 }
 
 // files are the job's downloads.
-func files(b *work.Board) []entry {
-	return entries(slices.DeleteFunc(b.Steps(""), func(v work.StepView) bool { return !v.ID.IsDownload() }))
+func files(b *jobs.Board) []entry {
+	return entries(slices.DeleteFunc(b.Steps(""), func(v jobs.StepView) bool { return !jobs.IsDownload(v.ID) }))
 }
 
-func (e entry) download() bool { return e.steps[0].ID.IsDownload() }
+func (e entry) download() bool { return jobs.IsDownload(e.steps[0].ID) }
 
 // state is the one that matters most of the entry's steps.
 func (e entry) state() work.State {
@@ -440,8 +441,8 @@ func condOf(st work.State) cond {
 }
 
 // sourceOf is where a step's part comes from. Python and ipsw are tools and no part of macOS.
-func sourceOf(v work.StepView) work.Source {
-	if v.Layer == work.LayerTools {
+func sourceOf(v jobs.StepView) work.Source {
+	if v.Layer == jobs.LayerTools {
 		return work.Tools
 	}
 	return v.Source

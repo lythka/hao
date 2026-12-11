@@ -8,9 +8,10 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/lythka/hao/internal/core/work"
+	"github.com/lythka/hao/internal/plan/jobs"
 	"github.com/lythka/hao/internal/ui/style"
 	"github.com/lythka/hao/internal/ui/tui/dialog"
-	"github.com/lythka/hao/internal/core/work"
 )
 
 // run is the app's one job on the screen. It stays, ended, until the person puts it away.
@@ -18,8 +19,8 @@ type run struct {
 	id      int
 	page    page
 	task    Task
-	job     *work.Job
-	board   work.Board
+	job     *jobs.Job
+	board   jobs.Board
 	stack   stack
 	at      cursor
 	part    int  // the chosen part of the chosen layer, -1 for none
@@ -49,7 +50,7 @@ func (m *UI) begin(t Task, p page) tea.Cmd {
 	m.clock = m.o.Now()
 	r.board.Apply(work.Began{Plan: t.Plan, At: m.clock}) // there is a stack to draw before the first delivery
 	r.settle(false)
-	r.job = work.Begin(m.ctx, t.Plan, t.Work, work.Attended)
+	r.job = jobs.Begin(m.ctx, t.Plan, t.Work, jobs.Attended)
 	m.run = r
 	return tea.Batch(m.open(p), r.next())
 }
@@ -402,5 +403,5 @@ func (m *UI) putAway() tea.Cmd {
 
 // installer reports the Make flow's own job. The command list's jobs run on the same page.
 func (r *run) installer() bool {
-	return r != nil && r.page == pageMake && len(r.board.Steps(work.LayerDrive)) > 0
+	return r != nil && r.page == pageMake && len(r.board.Steps(jobs.LayerDrive)) > 0
 }

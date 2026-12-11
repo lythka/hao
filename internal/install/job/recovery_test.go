@@ -10,11 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lythka/hao/internal/core/sys"
 	"github.com/lythka/hao/internal/core/work"
-	"github.com/lythka/hao/internal/core/fetch"
 	"github.com/lythka/hao/internal/image/place"
 	"github.com/lythka/hao/internal/install/usb"
+	"github.com/lythka/hao/internal/plan/fetch"
+	"github.com/lythka/hao/internal/plan/jobs"
+	"github.com/lythka/hao/internal/plan/sys"
 	"howett.net/plist"
 )
 
@@ -55,11 +56,11 @@ func TestRecoveryMount(t *testing.T) {
 // The real proof stops at the writer boundary, recording precisely which
 // source image and overlays would be handed to the privileged process.
 type recoveryRecorder struct {
-	work.Privileged
-	got work.RecoveryRequest
+	jobs.Privileged
+	got jobs.RecoveryRequest
 }
 
-func (r *recoveryRecorder) Recovery(_ context.Context, q work.RecoveryRequest, _ *work.Report) error {
+func (r *recoveryRecorder) Recovery(_ context.Context, q jobs.RecoveryRequest, _ *work.Report) error {
 	r.got = q
 	return nil
 }
@@ -108,8 +109,8 @@ func TestRealRecoveryFiles(t *testing.T) {
 			if err := os.Mkdir(j.dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			plan := work.Plan{Layers: []work.Layer{{ID: "recovery"}}, Steps: []work.Step{{ID: work.StepRecovery, Layer: "recovery"}}}
-			task := work.Begin(t.Context(), plan, func(r *work.Run) error { return r.Step(work.StepRecovery, j.recovery) })
+			plan := work.Plan{Layers: []work.Layer{{ID: "recovery"}}, Steps: []work.Step{{ID: jobs.StepRecovery, Layer: "recovery"}}}
+			task := jobs.Begin(t.Context(), plan, func(r *jobs.Run) error { return r.Step(jobs.StepRecovery, j.recovery) })
 			for range task.Events() {
 			}
 			if err := task.Wait(); err != nil {
