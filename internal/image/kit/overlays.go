@@ -306,10 +306,12 @@ func (m *maker) emitSchema3Plan(dst string) error {
 	if len(subset) == 0 {
 		return nil
 	}
+	cpuFlags := append(append([]string(nil), m.target.HardwareProfile.CPU.Flags...), m.target.HardwareProfile.CPU.Leafs...)
 	env := schema3.TargetEnv{
 		OS:       m.a.Golden,
 		Donor:    m.a.Donor,
 		CPU:      "x86_64",
+		CPUFlags: cpuFlags,
 		Firmware: m.target.Facts.Firmware,
 	}
 	if len(m.target.Facts.GPU) > 0 {
@@ -342,8 +344,10 @@ func (m *maker) stageSchema3Sources(plan *schema3.PlanResult) error {
 	}
 	for _, entry := range plan.Selected {
 		id := entry.Patch.ID
-		if nativeStageRecipes[id] || id == "golden-gate-control-center-guards" || id == "golden-gate-native-identities" || id == "opencore-user" || id == "golden-gate-live-text-service" {
-			// Native Go steps read their inputs from hooks/<step>/inputs and post/<step>/inputs staged by steps.go.
+		if nativeStageRecipes[id] || id == "golden-gate-control-center-guards" || id == "golden-gate-native-identities" ||
+			id == "opencore-user" || id == "golden-gate-live-text-service" ||
+			id == "golden-gate-model-gates-mbp92" || strings.HasPrefix(id, "oclp-") {
+			// Native Go steps, OCLP hardware-layer patches, and cryptex model-gates do not stage via schema3-artifacts.
 			continue
 		}
 		for _, ins := range entry.Patch.Install {

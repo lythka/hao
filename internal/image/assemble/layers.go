@@ -790,7 +790,13 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 		return items, nil
 	}
 
+	isLayerHandled := func(name string) bool {
+		return strings.HasPrefix(name, "oclp-") || name == "golden-gate-model-gates-mbp92"
+	}
 	for _, h := range a.config.Hooks {
+		if a.config.kitDir != "" && isLayerHandled(h.Name) {
+			continue
+		}
 		hasStep := h.Script != "" || (a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != "") || a.hasSchema3Late(h.Name)
 		if !hasStep && !a.fromSchema3(h.Name) {
 			return nil, fmt.Errorf("set entry has no src/kc-hook.sh and the schema3 plan does not install it: %s", h.Name)
@@ -802,6 +808,9 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 	}
 	hooks := func(layer string, list []Hook) {
 		for _, h := range list {
+			if a.config.kitDir != "" && isLayerHandled(h.Name) {
+				continue
+			}
 			hasNative := a.config.kitDir != "" && nativeHooks[h.Name] != nil && h.Folder != ""
 			if a.fromSchema3(h.Name) && !hasNative {
 				items[layer] = append(items[layer], item{step: "schema3 " + h.Name, recipe: h.Name, kind: "schema3"})

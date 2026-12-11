@@ -169,11 +169,12 @@ type Requires struct {
 
 // TargetEnv describes the build/hardware environment evaluated against Requires.
 type TargetEnv struct {
-	OS       string `json:"os"`
-	Donor    string `json:"donor"`
-	CPU      string `json:"cpu"`
-	GPU      string `json:"gpu"`
-	Firmware string `json:"firmware"`
+	OS       string   `json:"os"`
+	Donor    string   `json:"donor"`
+	CPU      string   `json:"cpu"`
+	CPUFlags []string `json:"cpu_flags,omitempty"`
+	GPU      string   `json:"gpu"`
+	Firmware string   `json:"firmware"`
 }
 
 // Matches reports whether env satisfies every requirement in r, and returns the first failing axis if not.
@@ -184,14 +185,38 @@ func (r Requires) Matches(env TargetEnv) (bool, string) {
 	if !r.Donor.Matches(env.Donor) {
 		return false, fmt.Sprintf("donor %q not in %v", env.Donor, r.Donor.Values)
 	}
-	if !r.CPU.Matches(env.CPU) {
-		return false, fmt.Sprintf("cpu %q not in %v", env.CPU, r.CPU.Values)
+	if !r.CPU.Any {
+		if len(env.CPUFlags) > 0 {
+			if ok, why := matchesCPUFlags(r.CPU.Values, env.CPUFlags); !ok {
+				return false, why
+			}
+		} else if !r.CPU.Matches(env.CPU) {
+			return false, fmt.Sprintf("cpu %q not in %v", env.CPU, r.CPU.Values)
+		}
 	}
 	if !r.GPU.Matches(env.GPU) {
 		return false, fmt.Sprintf("gpu %q not in %v", env.GPU, r.GPU.Values)
 	}
 	if !r.Firmware.Matches(env.Firmware) {
 		return false, fmt.Sprintf("firmware %q not in %v", env.Firmware, r.Firmware.Values)
+	}
+	return true, ""
+}
+
+func matchesCPUFlags(reqs, have []string) (bool, string) {
+	set := make(map[string]bool, len(have))
+	for _, f := range have {
+		set[strings.ToLower(strings.TrimSpace(f))] = true
+	}
+	for _, req := range reqs {
+		low := strings.ToLower(strings.TrimSpace(req))
+		if neg, isNeg := strings.CutPrefix(low, "!"); isNeg {
+			if set[neg] {
+				return false, fmt.Sprintf("cpu has forbidden flag %q", neg)
+			}
+		} else if !set[low] {
+			return false, fmt.Sprintf("cpu lacks required flag %q", low)
+		}
 	}
 	return true, ""
 }

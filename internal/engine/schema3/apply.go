@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -132,12 +134,31 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 		report.Mkdirs = append(report.Mkdirs, m.Path)
 	}
 
-	// 2. Group 1 install ops (whole files, atomic replace with BSD flags & owners).
+	// 2. Group 1 install ops (whole files, atomic replace with BSD flags & owners, or ditto cpio unpacks).
+	unpackedCPIO := map[string]string{}
+	defer func() {
+		for _, tmp := range unpackedCPIO {
+			_ = os.RemoveAll(tmp)
+		}
+	}()
 	for _, item := range p.Install {
 		if src == nil {
 			return nil, fmt.Errorf("%s: install %s requires a SourceResolver", p.ID, item.To)
 		}
-		data, err := src.Resolve(item.From)
+		if item.Unpack && strings.Contains(item.From, ".cpio!") {
+			if err := applyCPIOInstall(ctx, root, item, src, unpackedCPIO, attrs); err != nil {
+				return nil, fmt.Errorf("%s: unpack %s: %w", p.ID, item.To, err)
+			}
+			report.Installed = append(report.Installed, item.To)
+			continue
+		}
+		var data []byte
+		var err error
+		if tr, ok := src.(TargetSourceResolver); ok {
+			data, err = tr.ResolveFor(item.From, item.To)
+		} else {
+			data, err = src.Resolve(item.From)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: install %s: %w", p.ID, item.To, err)
 		}
@@ -425,4 +446,62 @@ func parseMode(s string, fallback os.FileMode) os.FileMode {
 		return fallback
 	}
 	return os.FileMode(v)
+}
+
+func applyCPIOInstall(ctx context.Context, root string, item InstallItem, src SourceResolver, unpacked map[string]string, attrs *targetAttrs) error {
+	ar, ok := src.(ArchiveSourceResolver)
+	if !ok {
+		return fmt.Errorf("cpio unpack %q requires an ArchiveSourceResolver", item.From)
+	}
+	archPath, member, ok := ar.ArchivePath(item.From)
+	if !ok {
+		return fmt.Errorf("cannot locate cpio archive for %q", item.From)
+	}
+	dir, have := unpacked[archPath]
+	if !have {
+		tmp, err := os.MkdirTemp("", "hao-cpio-*")
+		if err != nil {
+			return err
+		}
+		if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", "-x", archPath, tmp).CombinedOutput(); err != nil {
+			_ = os.RemoveAll(tmp)
+			return fmt.Errorf("ditto -x %s: %w: %s", archPath, err, strings.TrimSpace(string(out)))
+		}
+		unpacked[archPath] = tmp
+		dir = tmp
+	}
+	cleanMember := strings.TrimLeft(filepath.ToSlash(member), "/")
+	cleanTo := strings.TrimLeft(filepath.ToSlash(item.To), "/")
+	if err := CheckRelPath(cleanMember); err != nil {
+		return err
+	}
+	if err := CheckRelPath(cleanTo); err != nil {
+		return err
+	}
+	srcPath := filepath.Join(dir, filepath.FromSlash(cleanMember))
+	dstPath := filepath.Join(root, filepath.FromSlash(cleanTo))
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return err
+	}
+	if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", srcPath, dstPath).CombinedOutput(); err != nil {
+		return fmt.Errorf("ditto %s -> %s: %w: %s", cleanMember, cleanTo, err, strings.TrimSpace(string(out)))
+	}
+	for _, ex := range item.Exclude {
+		exClean := strings.TrimLeft(filepath.ToSlash(ex), "/")
+		if exClean != "" && !strings.Contains(exClean, "..") {
+			_ = os.RemoveAll(filepath.Join(dstPath, filepath.FromSlash(exClean)))
+		}
+	}
+	for _, xa := range item.DropXattrs {
+		if xa != "" {
+			_ = exec.CommandContext(ctx, "/usr/bin/xattr", "-r", "-d", xa, dstPath).Run()
+		}
+	}
+	if attrs != nil && attrs.privileged {
+		uid, gid, err := attrs.resolveOwner(item.Owner)
+		if err == nil {
+			_ = exec.CommandContext(ctx, "/usr/sbin/chown", "-Rh", fmt.Sprintf("%d:%d", uid, gid), dstPath).Run()
+		}
+	}
+	return nil
 }

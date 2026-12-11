@@ -120,15 +120,28 @@ func (a *assembler) schema3Patch(id string) *schema3.Patch {
 	if a.schema3ByID == nil {
 		return nil
 	}
-	return a.schema3ByID[id]
+	if p := a.schema3ByID[id]; p != nil {
+		return p
+	}
+	if id == "golden-gate-hd4000-planes" {
+		return a.schema3ByID["hd4000-planes"]
+	}
+	return nil
 }
 
 func (a *assembler) schema3Source() schema3.SourceResolver {
 	if a.build != nil && a.build.Schema3Source != nil {
 		return a.build.Schema3Source
 	}
+	donors := map[string]string{}
+	for k, v := range a.config.Donors {
+		donors[k] = v
+	}
+	if a.config.Hardware != nil && a.config.Hardware.Artifact != "" {
+		donors["oclp"] = a.config.Hardware.Artifact
+	}
 	ks := &schema3.KitSource{
-		Donors: a.config.Donors,
+		Donors: donors,
 		Pack:   a.pack,
 	}
 	if a.config.Schema3 != nil {

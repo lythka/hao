@@ -83,6 +83,7 @@ func TestRealKitMakeAndRender(t *testing.T) {
 	for _, p := range allPatches {
 		digests[p.ID] = strings.Repeat("a", 64)
 	}
+	digests["golden-gate-hd4000-planes"] = strings.Repeat("a", 64)
 	plan := work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: work.StepKit, Layer: "kit"}}}
 	task := work.Begin(t.Context(), plan, func(r *work.Run) error {
 		return r.Step(work.StepKit, func(ctx context.Context, rep *work.Report) error {

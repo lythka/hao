@@ -61,6 +61,12 @@ type target struct {
 		GPU      []string `json:"gpu"`
 		Firmware string   `json:"firmware"`
 	} `json:"facts"`
+	HardwareProfile struct {
+		CPU struct {
+			Flags []string `json:"flags"`
+			Leafs []string `json:"leafs"`
+		} `json:"cpu"`
+	} `json:"oclp_hardware_profile"`
 }
 type rowFlight struct {
 	done chan struct{}
