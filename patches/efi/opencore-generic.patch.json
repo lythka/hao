@@ -1,0 +1,175 @@
+{
+  "schema": 3,
+  "id": "opencore-generic",
+  "version": 1,
+  "summary": "The generic model's part of the image's OpenCore (pack `generic`): the image for **virtual machines and non-Apple PCs**,",
+  "status": "experimental",
+  "pack": "generic",
+  "stage": "efi",
+  "part": "efi",
+  "after": [
+    {
+      "patch": "opencore-base",
+      "reason": "Requires standard OpenCore EFI layout and base config.plist"
+    },
+    {
+      "patch": "hao-opencore",
+      "reason": "Layered on top of hao-opencore kernel repairs and HaoExec"
+    }
+  ],
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": [
+      "ssse3",
+      "sse4.1",
+      "sse4.2",
+      "popcnt"
+    ],
+    "gpu": "any",
+    "firmware": [
+      "none"
+    ]
+  },
+  "install": [
+    {
+      "to": "EFI/OC/Kexts/VirtualSMC.kext",
+      "from": "generated:opencore-generic/EFI/OC/Kexts/VirtualSMC.kext",
+      "origin": {
+        "kind": "hao",
+        "name": "Acidanthera VirtualSMC 1.3.8",
+        "note": "made by the step: copied from row qemu_reference_efi (EFI/OC/Kexts/VirtualSMC.kext) over the base's own copy; non-Apple firmware has no SMC and macOS needs one. Never for Mac hardware"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/Lilu.kext",
+      "from": "oclp:EFI/OC/Kexts/Lilu.kext",
+      "origin": {
+        "kind": "oclp",
+        "name": "Acidanthera Lilu 1.7.2",
+        "note": "made by the step: unpacked from row oclp_source (payloads/Kexts/Acidanthera/Lilu-v1.7.2-RELEASE.zip) over the base's own copy, so both images load the same Lilu"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/CryptexFixup.kext",
+      "from": "oclp:EFI/OC/Kexts/CryptexFixup.kext",
+      "origin": {
+        "kind": "oclp",
+        "name": "Acidanthera CryptexFixup 1.0.5",
+        "note": "made by the step: unpacked from row oclp_source (payloads/Kexts/Acidanthera/CryptexFixup-v1.0.5-RELEASE.zip); without it APFS requires the root hash of the modified OS cryptex and the boot stops at its graft"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/BOOT",
+      "from": "artifact:qemu_reference_efi",
+      "origin": {
+        "kind": "oclp",
+        "row": "qemu_reference_efi",
+        "note": "the removable-media boot path: BOOTx64.efi is the OpenCore release's launcher (row opencore_release) in place of the reference's, with the file that hides it in the picker"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/OpenCore.efi",
+      "from": "artifact:opencore_release",
+      "origin": {
+        "kind": "oclp",
+        "row": "opencore_release",
+        "note": "OpenCore, the boot loader: the release binary in place of the reference's"
+      }
+    },
+    {
+      "to": "EFI/OC/Drivers",
+      "from": "artifact:qemu_reference_efi",
+      "origin": {
+        "kind": "oclp",
+        "row": "qemu_reference_efi",
+        "note": "the drivers of the OpenCore tree tested on OVMF: OpenRuntime (the release's binary), HfsPlus and apfs_aligned, which firmware without APFS needs to see the disk"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext",
+      "from": "artifact:qemu_reference_efi",
+      "origin": {
+        "kind": "oclp",
+        "row": "qemu_reference_efi",
+        "note": "OCLP (firmware.py): Ivy Bridge CPU power management, removed from macOS 13; patched to attach whatever intel_cpupm_matching says"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext",
+      "from": "artifact:qemu_reference_efi",
+      "origin": {
+        "kind": "oclp",
+        "row": "qemu_reference_efi",
+        "note": "OCLP (firmware.py): the client half of AppleIntelCPUPowerManagement"
+      },
+      "tree": true
+    }
+  ],
+  "edit": [
+    {
+      "path": "EFI/OC/config.plist",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenCore config.plist"
+      },
+      "ops": [
+        {
+          "id": "virtualsmc",
+          "op": "opencore.kernel-add",
+          "args": {
+            "after": "Lilu.kext",
+            "bundles": [
+              "VirtualSMC.kext"
+            ],
+            "entry": {
+              "Enabled": true
+            }
+          },
+          "reason": "macOS finds the SMC that non-Apple firmware does not have; the entry is the reference's"
+        },
+        {
+          "id": "cryptexfixup",
+          "op": "opencore.kernel-add",
+          "args": {
+            "after": "Lilu.kext",
+            "bundles": [
+              "CryptexFixup.kext"
+            ],
+            "entry": {
+              "Arch": "x86_64",
+              "Comment": "CryptexFixup",
+              "Enabled": true,
+              "ExecutablePath": "Contents/MacOS/CryptexFixup",
+              "MaxKernel": "",
+              "MinKernel": "20.0.0",
+              "PlistPath": "Contents/Info.plist"
+            }
+          },
+          "reason": "the image's modified OS cryptex grafts at boot; OCLP's own entry"
+        }
+      ]
+    }
+  ],
+  "late": [
+    {
+      "id": "config",
+      "op": "oc.bind-kernel-repairs",
+      "path": "EFI/OC/config.plist",
+      "args": {
+        "changes": "[{\"do\":\"opencore.kernel-add\",\"group\":0,\"after\":\"Lilu.kext\",\"bundles\":[\"VirtualSMC.kext\"],\"entry\":{\"Enabled\":true}},{\"do\":\"opencore.kernel-add\",\"group\":0,\"after\":\"Lilu.kext\",\"bundles\":[\"CryptexFixup.kext\"],\"entry\":{\"Arch\":\"x86_64\",\"Comment\":\"CryptexFixup\",\"Enabled\":true,\"ExecutablePath\":\"Contents/MacOS/CryptexFixup\",\"MaxKernel\":\"\",\"MinKernel\":\"20.0.0\",\"PlistPath\":\"Contents/Info.plist\"}}]"
+      },
+      "reason": "OpenCore finds the macOS volumes although a container made on another Mac may have no usable APFS driver of its own; the boot loader's and kernel's workarounds that non-Apple firmware needs, as tested on OVMF; macOS finds the SMC that non-Apple firmware does not have; the entry is the reference's; the image's modified OS cryptex grafts at boot; OCLP's own entry; CryptexFixup does nothing on a CPU with AVX2 unless -crypt_force_avx is set, and most machines this image is for have AVX2; macOS sees a Mac model it supports on a machine whose firmware names none; each image has its own identity; Apple services that check it need the user's own values"
+    }
+  ]
+}

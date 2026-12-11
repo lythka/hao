@@ -1,0 +1,52 @@
+{
+  "schema": 3,
+  "id": "golden-gate-font-registry",
+  "version": 1,
+  "summary": "fontd's font registries of this OS build, so Setup and each new account do not wait while fontd scans every font",
+  "status": "tested",
+  "pack": "base",
+  "stage": "post",
+  "optional": "caches",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.FontRegistry/fontregistry.user",
+      "from": "artifact:font_registry_golden_gate/setup.tar!private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.FontRegistry/fontregistry.user",
+      "origin": {
+        "kind": "hao",
+        "row": "font_registry_golden_gate",
+        "note": "Setup account's fontd registry, from setup.tar (owner 248)"
+      },
+      "content": "seed",
+      "reason": "fontd rewrites this registry at runtime as fonts are activated and caches are checked, so its bytes after first boot are not the shipped ones"
+    },
+    {
+      "to": "Library/Application Support/PerUserSeed/fonts/fontregistry.user",
+      "from": "artifact:font_registry_golden_gate/user/fontregistry.user",
+      "origin": {
+        "kind": "hao",
+        "row": "font_registry_golden_gate",
+        "note": "account-neutral user registry from user/; golden-gate-user-seed's seed.zsh places it into each new account"
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "bdcf6fc9db5c48c79e65e71e1aacf090a76c58585d427d0e06d749c96c31aee9",
+      "evidence": "laptop boot 2026-11-11, image 4d1c48c: fonts render in Setup and apps"
+    }
+  ]
+}

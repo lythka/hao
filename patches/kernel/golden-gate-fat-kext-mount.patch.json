@@ -1,0 +1,59 @@
+{
+  "schema": 3,
+  "id": "golden-gate-fat-kext-mount",
+  "version": 1,
+  "summary": "DiskArbitration mounts FAT (msdos) and exFAT volumes with the kernel drivers (`msdosfs.kext`, `exfat.kext`)",
+  "status": "tested",
+  "pack": "base",
+  "stage": "post",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": "any",
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+      "from": "file:patches/golden-gate-fat-kext-mount/src/FSKit.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/golden-gate-fat-kext-mount/src/FSKit.plist",
+        "note": "Data volume; the feature flag override FSKit/msdosUseFSKitModule Enabled false, read at boot by init_featureflags: diskarbitrationd keeps msdos.fs instead of skipping it for the FSKit msdos module; root:wheel 0644"
+      },
+      "content": "seed",
+      "mode": "0644",
+      "owner": "root:wheel",
+      "reason": "an override file the owner of the Mac may edit or remove; nothing else writes it"
+    },
+    {
+      "to": "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+      "from": "file:patches/golden-gate-fat-kext-mount/src/DiskArbitration.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/golden-gate-fat-kext-mount/src/DiskArbitration.plist",
+        "note": "Data volume; the feature flag override DiskArbitration/FSKitModulesProbe Enabled false, read at boot by init_featureflags: diskarbitrationd keeps msdos.fs and exfat.fs; root:wheel 0644"
+      },
+      "content": "seed",
+      "mode": "0644",
+      "owner": "root:wheel",
+      "reason": "an override file the owner of the Mac may edit or remove; nothing else writes it"
+    },
+    {
+      "to": "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+      "from": "file:patches/golden-gate-fat-kext-mount/src/com.apple.DiskArbitration.diskarbitrationd.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/golden-gate-fat-kext-mount/src/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "note": "Data volume; diskarbitrationd's preference DAMountMethod = kext: a file system bundle that offers both UserFS and kext (msdos.fs, exfat.fs) mounts with its kext; root:wheel 0644"
+      },
+      "content": "seed",
+      "mode": "0644",
+      "owner": "root:wheel",
+      "reason": "diskarbitrationd's own preferences file (SCPreferences), which the owner of the Mac may change"
+    }
+  ]
+}

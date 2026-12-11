@@ -1,0 +1,35 @@
+{
+  "schema": 3,
+  "id": "golden-gate-guest-region",
+  "version": 1,
+  "summary": "Installs the guest metadata region file for the shared-cache family that golden-gate-shared-cache-install builds:",
+  "status": "tested",
+  "pack": "base",
+  "stage": "oclp-hook",
+  "variant": "cache-install",
+  "optional": "app-metadata",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/lib/hao/aot/e3e1e2c9baab33fcb38edf50d11a34a2.region",
+      "from": "artifact:swift_guest_region_26B131",
+      "origin": {
+        "kind": "hao",
+        "row": "swift_guest_region_26B131",
+        "note": "new file: prebuilt Swift metadata of apps' own types for the family golden-gate-shared-cache-install installs, named by its cache UUID; the runtime reads it from its system AOT folder (pipeline/guest-region makes it)"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

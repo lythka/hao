@@ -108,8 +108,15 @@ def directory(name, root):
     return os.path.join(root, name)
 
 
+SCHEMA3_DIRS = {'system', 'kernel', 'cryptex', 'metal', 'intel', 'efi', 'recovery'}
+
+
 def patch_names(root):
-    return sorted(n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n)))
+    return sorted(
+        n for n in os.listdir(root)
+        if os.path.isdir(os.path.join(root, n))
+        and not (n in SCHEMA3_DIRS and not os.path.isfile(os.path.join(root, n, 'patch.json')))
+    )
 
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGES = ('oclp-hook', 'post', 'recovery')

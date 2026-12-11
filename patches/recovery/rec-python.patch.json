@@ -1,0 +1,92 @@
+{
+  "schema": 3,
+  "id": "rec-python",
+  "version": 1,
+  "summary": "Puts the pinned x86_64 CPython (row `python_x86_64`, the kit's own Python) into the installer's Recovery at",
+  "status": "tested",
+  "pack": "recovery",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/local/hao/python",
+      "from": "artifact:python_x86_64/!python",
+      "origin": {
+        "kind": "hao",
+        "row": "python_x86_64",
+        "note": "python-build-standalone CPython 3.12.14 x86_64 (install_only), the kit's own pinned Python: unpacked as tar -xp does, then root:wheel (chown -R 0:0); the Recovery runs hao (the finish, waydown.py, build-image) with it when no installer drive is attached (NetBoot)"
+      },
+      "tree": true,
+      "unpack": true,
+      "owner": "0:0"
+    },
+    {
+      "to": "usr/local/hao/bin/fl",
+      "from": "artifact:fl",
+      "origin": {
+        "kind": "hao",
+        "row": "fl",
+        "note": "the firmlink tool (src/build fl, universal, signed with its entitlement), unchanged: the finish sets the firmlinks a build on an everyday macOS left to the target"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    }
+  ],
+  "edit": [
+    {
+      "path": "usr/local/hao/python/bin/python3.12",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "hao",
+        "name": "python-build-standalone CPython 3.12.14 x86_64 (install_only): bin/python3.12, unsigned as published",
+        "row": "python_x86_64",
+        "note": "the same three load commands pipeline/stages/weaken-dylibs.py makes weak in the kit's copy"
+      },
+      "ops": [
+        {
+          "id": "weak-libedit",
+          "op": "macho.weaken-dylib",
+          "args": {
+            "path": "/usr/lib/libedit.3.dylib"
+          },
+          "reason": "LC_LOAD_DYLIB /usr/lib/libedit.3.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libedit.3.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not"
+        },
+        {
+          "id": "weak-libncurses",
+          "op": "macho.weaken-dylib",
+          "args": {
+            "path": "/usr/lib/libncurses.5.4.dylib"
+          },
+          "reason": "LC_LOAD_DYLIB /usr/lib/libncurses.5.4.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libncurses.5.4.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not"
+        },
+        {
+          "id": "weak-libpanel",
+          "op": "macho.weaken-dylib",
+          "args": {
+            "path": "/usr/lib/libpanel.5.4.dylib"
+          },
+          "reason": "LC_LOAD_DYLIB /usr/lib/libpanel.5.4.dylib becomes LC_LOAD_WEAK_DYLIB: Tahoe's Recovery has no /usr/lib/libpanel.5.4.dylib, and dyld stopped python3.12 before it ran (\"Library not loaded: /usr/lib/libpanel.5.4.dylib\", abort). Only the readline and curses modules use it; json, ssl and hashlib do not"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "identifier": "python3.12"
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "0:0"
+      }
+    }
+  ]
+}

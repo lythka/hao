@@ -56,7 +56,7 @@ var (
 	reMode    = regexp.MustCompile(`^0?[0-7]{3,4}$`)
 	reOwner   = regexp.MustCompile(`^[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+$`)
 	reSHA256  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	reFrom    = regexp.MustCompile(`^(artifact|donor|oclp|file|opencore):.+`)
+	reFrom    = regexp.MustCompile(`^(artifact|donor|oclp|file|opencore|apple|tahoe|generated):.+`)
 )
 
 // Patch is one unified *.patch.json (schema: 3) document.
@@ -69,6 +69,10 @@ type Patch struct {
 	Pack     string        `json:"pack"`
 	Stage    string        `json:"stage"`
 	Part     delta.Part    `json:"part,omitempty"`
+	Variant  string        `json:"variant,omitempty"`
+	Replaces string        `json:"replaces,omitempty"`
+	Optional string        `json:"optional,omitempty"`
+	NeedsAny string        `json:"needs_any,omitempty"`
 	After    []AfterDep    `json:"after,omitempty"`
 	Requires Requires      `json:"requires"`
 	Mkdir    []MkdirItem   `json:"mkdir,omitempty"`
@@ -270,27 +274,34 @@ type MkdirItem struct {
 	Reason string   `json:"reason"`
 }
 
-// InstallItem declares a whole file installed onto the target root (Group 1 install).
+// InstallItem declares a whole file or directory tree installed onto the target root (Group 1 install).
 type InstallItem struct {
-	To     string   `json:"to"`
-	From   string   `json:"from"`
-	Origin Origin   `json:"origin"`
-	Mode   string   `json:"mode,omitempty"`
-	Owner  string   `json:"owner,omitempty"`
-	Flags  []string `json:"flags,omitempty"`
-	Reason string   `json:"reason,omitempty"`
+	To         string   `json:"to"`
+	From       string   `json:"from"`
+	Origin     Origin   `json:"origin"`
+	Tree       bool     `json:"tree,omitempty"`
+	Unpack     bool     `json:"unpack,omitempty"`
+	Exclude    []string `json:"exclude,omitempty"`
+	Content    string   `json:"content,omitempty"`
+	Mode       string   `json:"mode,omitempty"`
+	Owner      string   `json:"owner,omitempty"`
+	Flags      []string `json:"flags,omitempty"`
+	DropXattrs []string `json:"drop_xattrs,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
 }
 
 // EditTarget declares one or more Group 1 edits applied to an existing file on the target root.
 type EditTarget struct {
-	Path     string        `json:"path"`
-	Arch     string        `json:"arch,omitempty"`
-	Origin   Origin        `json:"origin"`
-	Ops      []EditOp      `json:"ops"`
-	Sign     *mk.Sign      `json:"sign,omitempty"`
-	Holds    string        `json:"holds,omitempty"`
-	HoldsWhy string        `json:"holds_why,omitempty"`
-	Install  *InstallAttrs `json:"install,omitempty"`
+	Path       string        `json:"path"`
+	Arch       string        `json:"arch,omitempty"`
+	InputFrom  string        `json:"input_from,omitempty"`
+	WhenTarget string        `json:"when_target,omitempty"`
+	Origin     Origin        `json:"origin"`
+	Ops        []EditOp      `json:"ops"`
+	Sign       *mk.Sign      `json:"sign,omitempty"`
+	Holds      string        `json:"holds,omitempty"`
+	HoldsWhy   string        `json:"holds_why,omitempty"`
+	Install    *InstallAttrs `json:"install,omitempty"`
 }
 
 // EditOp is one Group 1 operation inside EditTarget.Ops.
@@ -325,7 +336,7 @@ type ProofRecord struct {
 	Donor    string `json:"donor"`
 	Version  int    `json:"version,omitempty"`
 	Digest   string `json:"digest"`
-	Output   string `json:"output"`
+	Output   string `json:"output,omitempty"`
 	Evidence string `json:"evidence"`
 }
 
@@ -562,8 +573,8 @@ func (p *Patch) Validate() error {
 		if !reSHA256.MatchString(pr.Digest) {
 			add("proven_on[%d]: digest must be 64 lowercase hex chars", i)
 		}
-		if !reSHA256.MatchString(pr.Output) {
-			add("proven_on[%d]: output must be 64 lowercase hex chars", i)
+		if pr.Output != "" && !reSHA256.MatchString(pr.Output) {
+			add("proven_on[%d]: output must be 64 lowercase hex chars when set", i)
 		}
 		if strings.TrimSpace(pr.Evidence) == "" {
 			add("proven_on[%d]: evidence is required", i)

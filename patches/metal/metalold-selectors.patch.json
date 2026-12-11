@@ -1,0 +1,87 @@
+{
+  "schema": 3,
+  "id": "metalold-selectors",
+  "version": 1,
+  "summary": "Adds the Metal selectors that newer macOS frameworks send but OCLP's legacy Metal",
+  "status": "tested",
+  "pack": "intel-hd4000",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/lib/libmetalold-selectors.dylib",
+      "from": "artifact:metalold_selectors/libmetalold-selectors.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "metalold_selectors",
+        "note": "new file: Metal selector shim built by src/build metalold-selectors, ad hoc signed"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "oclp",
+        "name": "AppleIntelHD4000GraphicsMTLDriver",
+        "note": "OCLP's HD 4000 Metal driver (PatcherSupportPkg 2.0.5, hardware overlay)"
+      },
+      "ops": [
+        {
+          "id": "weak-load-metalold-selectors",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/libmetalold-selectors.dylib",
+            "weak": true,
+            "timestamp": 2,
+            "current_version": 0,
+            "compat_version": 0
+          },
+          "reason": "the driver loads the Metal selector shim, so frameworks that send newer Metal selectors get an answer instead of an unrecognized-selector crash; weak, so the driver still loads without the library"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "identifier": "AppleIntelHD4000GraphicsMTLDriver"
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "4c85092ce879262d66f5957dbfe58d0deacf7687cc199335720cd8d4517735b4",
+      "output": "255c357afdc5eb401b2ce8cc869151e86853abb7dc03bfbf88a40bd4a092205a",
+      "evidence": "laptop 2026-11-18, v0.0.1 candidate C3 (26B131) with r10's dylib 36faea40"
+    }
+  ]
+}

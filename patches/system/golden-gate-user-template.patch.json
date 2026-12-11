@@ -1,0 +1,80 @@
+{
+  "schema": 3,
+  "id": "golden-gate-user-template",
+  "version": 1,
+  "summary": "Puts what macOS makes in a new user's Library during the first login into `/Library/User Template/Non_localized`,",
+  "status": "tested",
+  "pack": "base",
+  "stage": "post",
+  "optional": "caches",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "Library/User Template/Non_localized/Library/Containers",
+      "from": "artifact:user_template_golden_gate/user-template.cpio!Library/User Template/Non_localized/Library/Containers",
+      "origin": {
+        "kind": "hao",
+        "row": "user_template_golden_gate",
+        "note": "app and widget containers of a first-login harvest, cleaned by src/cache/seeds/template (metadata plists, xattrs, chrono placeholders), without Mail's containers (#47: containermanagerd makes them at first use with their schema run and links); unpacked as ditto -x does (each entry's mode and mtime, the extended attributes of its AppleDouble entry and its Finder info), then root:wheel (chown -R 0:0) without com.apple.provenance or com.apple.quarantine (xattr -r -d); Data volume; macOS copies it into each new home at account creation"
+      },
+      "tree": true,
+      "unpack": true,
+      "exclude": [
+        "com.apple.mail",
+        "com.apple.mail.DiagnosticExtension",
+        "com.apple.mail.MailNotificationContentExtension",
+        "com.apple.mail.SpotlightIndexExtension",
+        "com.apple.MailCacheDelete",
+        "com.apple.MailShareExtension",
+        "com.apple.share.Mail.compose",
+        "com.apple.share.Mail.compose-back-to-sender"
+      ],
+      "owner": "root:wheel",
+      "drop_xattrs": [
+        "com.apple.provenance",
+        "com.apple.quarantine"
+      ]
+    },
+    {
+      "to": "Library/User Template/Non_localized/Library/Group Containers",
+      "from": "artifact:user_template_golden_gate/user-template.cpio!Library/User Template/Non_localized/Library/Group Containers",
+      "origin": {
+        "kind": "hao",
+        "row": "user_template_golden_gate",
+        "note": "group.com.apple.chronod (descriptor cache) and group.com.apple.reminders (local stores); unpacked as ditto -x does (each entry's mode and mtime, the extended attributes of its AppleDouble entry and its Finder info), then root:wheel (chown -R 0:0) without com.apple.provenance or com.apple.quarantine (xattr -r -d); Data volume; macOS copies it into each new home at account creation"
+      },
+      "tree": true,
+      "unpack": true,
+      "owner": "root:wheel",
+      "drop_xattrs": [
+        "com.apple.provenance",
+        "com.apple.quarantine"
+      ]
+    },
+    {
+      "to": "Library/User Template/Non_localized/Library/Preferences/com.apple.chronod.plist",
+      "from": "artifact:user_template_golden_gate/user-template.cpio!Library/User Template/Non_localized/Library/Preferences/com.apple.chronod.plist",
+      "origin": {
+        "kind": "hao",
+        "row": "user_template_golden_gate",
+        "note": "chronod's preferences without per-boot keys; unpacked as ditto -x does (each entry's mode and mtime, the extended attributes of its AppleDouble entry and its Finder info), then root:wheel (chown -R 0:0) without com.apple.provenance or com.apple.quarantine (xattr -r -d); Data volume; macOS copies it into each new home at account creation"
+      },
+      "unpack": true,
+      "owner": "root:wheel",
+      "drop_xattrs": [
+        "com.apple.provenance",
+        "com.apple.quarantine"
+      ]
+    }
+  ]
+}

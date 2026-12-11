@@ -1,0 +1,87 @@
+{
+  "schema": 3,
+  "id": "golden-gate-metal-framebuffer",
+  "version": 1,
+  "summary": "Restores Metal fragment framebuffer reads (color attachment inputs) on the legacy",
+  "status": "tested",
+  "pack": "intel-hd4000",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/lib/libmetal-framebuffer.dylib",
+      "from": "artifact:metal_framebuffer/libmetal-framebuffer.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "metal_framebuffer",
+        "note": "new file: framebuffer-read adapter built by src/build metal-framebuffer"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "oclp",
+        "name": "AppleIntelHD4000GraphicsMTLDriver",
+        "note": "after metalold-selectors: OCLP's HD 4000 Metal driver with that recipe's weak load command already added"
+      },
+      "ops": [
+        {
+          "id": "weak-load-metal-framebuffer",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/libmetal-framebuffer.dylib",
+            "weak": true,
+            "timestamp": 2,
+            "current_version": 0,
+            "compat_version": 0
+          },
+          "reason": "the driver loads the framebuffer-read adapter, so RenderBox symbols (Wi-Fi, Control Center) draw on the HD 4000; weak, so the driver still loads without the library"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "identifier": "AppleIntelHD4000GraphicsMTLDriver"
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "33be9ea4db011d05648442ded27d8e7bd73147c21722c002b9746ddf407f3b8d",
+      "output": "b7689645f7495065f5b7bdee168bdb6d858e215bd611de4b05445087d2b43790",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r13), 48-app sweep"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "schema": 3,
+  "id": "golden-gate-control-center-guards",
+  "version": 1,
+  "summary": "Control Center's modules expand and collapse in steps, and on a slow CPU a step can run after the user has already",
+  "status": "tested",
+  "pack": "base",
+  "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "hao-runtime",
+      "reason": "Requires hao-runtime stub embedding to write usr/lib/hao/install.json first"
+    }
+  ],
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+      "from": "apple:System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+      "origin": {
+        "kind": "apple",
+        "note": "Golden Gate's ControlCenter (26B131) as hao-runtime embedded it, remade by src/cc_guards.py install on the target: the arm64e slice with the six transition-step guards (src/ccguard.py) and their LC_FUNCTION_STARTS entries, signed ad hoc (identifier com.apple.controlcenter, Apple's entitlements, hardened runtime, Info.plist and resource seal bound as Apple binds them); the installed x86_64 stub names that slice; the arm64e.x1 slice is Apple's; mode, owner and flags kept"
+      }
+    },
+    {
+      "to": "System/Library/CoreServices/golden-gate-control-center-guards.json",
+      "from": "generated:golden-gate-control-center-guards/System/Library/CoreServices/golden-gate-control-center-guards.json",
+      "origin": {
+        "kind": "hao",
+        "note": "record written by src/cc_guards.py install: the original's, installed and new sha256, the slices' cdhashes, the stub's LC_UUID and the guards' addresses; 0644"
+      }
+    }
+  ],
+  "late": [
+    {
+      "id": "rebind-control-center-stub",
+      "op": "hao.embed-stubs",
+      "path": "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+      "args": {
+        "manifest": "embed/manifest.json",
+        "row": "hao_runtime",
+        "verify_unbound": true
+      },
+      "reason": "Rebind ControlCenter x86_64 launcher stub to guarded arm64e slice"
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "schema": 3,
+  "id": "golden-gate-hello",
+  "version": 1,
+  "summary": "Plays the first-boot cursive **hello** (Language Chooser) and **Welcome to Mac** (Setup Assistant) on the Intel HD 4000",
+  "status": "tested",
+  "pack": "metal-3802",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
+      "from": "artifact:hello_metallib_golden_gate",
+      "origin": {
+        "kind": "hao",
+        "row": "hello_metallib_golden_gate",
+        "note": "the build's own library rewritten by src/cache/metallib (profiles/hello-golden-gate.txt)"
+      },
+      "mode": "0644",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "usr/lib/libhelloblur.dylib",
+      "from": "artifact:libhelloblur",
+      "origin": {
+        "kind": "hao",
+        "row": "libhelloblur",
+        "note": "new file: blur cache and Continue-button warm-up"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "oclp",
+        "name": "Metal 3802 Common",
+        "note": "OCLP's legacy Metal wrapper (PatcherSupportPkg 2.0.5)"
+      },
+      "ops": [
+        {
+          "id": "hello-not-skipped",
+          "op": "bytes.replace",
+          "args": {
+            "find": "B0 01 0F BE C0 48 83 C4 10 5D C3",
+            "replace": "B0 00 0F BE C0 48 83 C4 10 5D C3",
+            "base": "_fake_LCAUtilities_shouldSkipHello",
+            "limit": 64
+          },
+          "reason": "Language Chooser plays the hello animation: the wrapper's +[LCAUtilities shouldSkipHello] stub answers NO"
+        },
+        {
+          "id": "setup-not-swizzled",
+          "op": "bytes.replace",
+          "args": {
+            "find": "3C 00 74 48 48 8D 3D",
+            "replace": "3C 00 EB 48 48 8D 3D",
+            "base": "_helloSetup",
+            "limit": 64
+          },
+          "reason": "Setup Assistant is not swizzled, so Apple's own hello and Welcome to Mac logic runs"
+        },
+        {
+          "id": "weak-load-libhelloblur",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/libhelloblur.dylib",
+            "weak": true,
+            "timestamp": 2
+          },
+          "reason": "loads the blur cache and Continue-button warm-up; weak, so Metal still loads without the library"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "identifier": "Metal"
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ]
+}

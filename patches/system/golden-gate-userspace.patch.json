@@ -1,0 +1,2060 @@
+{
+  "schema": 3,
+  "id": "golden-gate-userspace",
+  "version": 1,
+  "summary": "Makes the Golden Gate userspace (macOS 27.0 26A428 or 27.2.1 26B131, whichever build the assembly selects) run",
+  "status": "tested",
+  "pack": "base",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+      "from": "apple:System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+      "origin": {
+        "kind": "apple",
+        "note": "the file of Golden Gate's own cache family, its code signature made again with 4 KiB pages (cache_pages.resign_file), as every file of the family: an Intel Mac checks code in 4 KiB pages; nothing else in it changes"
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+      "from": "apple:System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+      "origin": {
+        "kind": "apple",
+        "note": "the file of Golden Gate's own cache family, its code signature made again with 4 KiB pages (cache_pages.resign_file), as every file of the family: an Intel Mac checks code in 4 KiB pages; nothing else in it changes"
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+      "from": "apple:System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+      "origin": {
+        "kind": "apple",
+        "note": "a copy of the System's SystemVersion.plist, in the volume group's folder on Preboot"
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+      "from": "apple:System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+      "origin": {
+        "kind": "apple",
+        "note": "a copy of the System's SystemVersion.plist, in the volume group's folder on Preboot"
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+      "from": "apple:System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+      "origin": {
+        "kind": "apple",
+        "note": "a copy of the System's SystemVersion.plist, in the volume group's folder on Preboot"
+      }
+    },
+    {
+      "to": "usr/lib/dss_shim.dylib",
+      "from": "artifact:display_state_shim",
+      "origin": {
+        "kind": "hao",
+        "row": "display_state_shim",
+        "note": "new file: the display-state shim (src/shims/display-state), installed by the display installer helper; WindowServer loads it"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+      "from": "artifact:corewifi_compat",
+      "origin": {
+        "kind": "hao",
+        "row": "corewifi_compat",
+        "note": "the CoreWiFi compatibility library (src/shims/corewifi), installed under the framework's own name in front of Tahoe's CoreWiFi from the native donors; it re-exports Tahoe's, kept as CoreWiFiTahoe.dylib"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+      "from": "generated:golden-gate-userspace/System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+      "origin": {
+        "kind": "hao",
+        "note": "symbolic link to ../../../OS/System/Library/dyld (src/cryptex-cache-alias.sh): native dyld still looks for the cache in the Rosetta cryptex"
+      }
+    },
+    {
+      "to": "System/Library/CoreServices/golden-gate-userspace.json",
+      "from": "generated:golden-gate-userspace/System/Library/CoreServices/golden-gate-userspace.json",
+      "origin": {
+        "kind": "hao",
+        "note": "the install record, written by install.py from the userspace payload's userspace.json plus what this recipe did (root:wheel 0644)"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+      "origin": {
+        "kind": "apple",
+        "name": "Golden Gate System volume"
+      },
+      "ops": [
+        {
+          "id": "hybridsearchd-disabled",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "Disabled"
+            ],
+            "value": true
+          },
+          "reason": "hybridsearchd stops itself on any Mac without Apple silicon and launchd restarts it in a loop, so the job ships disabled (Disabled is Apple's own key for a job it does not start; Apple's feature-flag condition becomes the plain boolean)"
+        }
+      ],
+      "holds": "ours",
+      "install": {
+        "mode": "0644",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/xpc/launchd.plist",
+      "origin": {
+        "kind": "apple",
+        "name": "Golden Gate System volume"
+      },
+      "ops": [
+        {
+          "id": "hybridsearchd-disabled",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "LaunchDaemons",
+              "/System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+              "Disabled"
+            ],
+            "value": true
+          },
+          "reason": "hybridsearchd stops itself on any Mac without Apple silicon and launchd restarts it in a loop, so the job ships disabled (Disabled is Apple's own key for a job it does not start; Apple's feature-flag condition becomes the plain boolean); launchd's job cache carries the same entry"
+        }
+      ],
+      "holds": "ours",
+      "install": {
+        "mode": "0644",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+      "arch": "x86_64",
+      "input_from": "tahoe:System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+      "origin": {
+        "kind": "hao",
+        "name": "Tahoe 25G342's CoreWiFi (cut from its x86_64h OS cache by the native donors), kept under a new name"
+      },
+      "ops": [
+        {
+          "id": "install-name-corewifitahoe",
+          "op": "macho.set-install-name",
+          "args": {
+            "path": "/System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib"
+          },
+          "reason": "The compat library installed under the original name re-exports this one, so every symbol still resolves; this copy takes the new install name and is signed again with its own identifier; airportd and every client then share Tahoe's CoreWiFi"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "tahoe",
+        "name": "Tahoe's WindowServer (native donors)"
+      },
+      "ops": [
+        {
+          "id": "info-plist-27",
+          "op": "macho.set-info-plist",
+          "args": {
+            "xml": "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?\u003e\u003c!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"\u003e\u003cplist version=\"1.0\"\u003e\u003cdict\u003e\u003ckey\u003eBSServiceDomains\u003c/key\u003e\u003cdict\u003e\u003ckey\u003eBKSHIDServices\u003c/key\u003e\u003cdict\u003e\u003ckey\u003eMachName\u003c/key\u003e\u003cstring\u003ecom.apple.backboard.hid-services.xpc\u003c/string\u003e\u003ckey\u003eServices\u003c/key\u003e\u003cdict\u003e\u003ckey\u003eBKTouchStream\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003eBKHIDEventDeliveryManager\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003eBKHIDEventDeliveryObserver\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003eBKTouchDeliveryObservation\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003eBKTouchEvents\u003c/key\u003e\u003cdict/\u003e\u003ckey\u003ecom.apple.windowserver.remote-view-events\u003c/key\u003e\u003cdict/\u003e\u003c/dict\u003e\u003c/dict\u003e\u003c/dict\u003e\u003ckey\u003eCFBundleExecutable\u003c/key\u003e\u003cstring\u003eWindowServer\u003c/string\u003e\u003ckey\u003eCFBundleIdentifier\u003c/key\u003e\u003cstring\u003ecom.apple.WindowServer\u003c/string\u003e\u003ckey\u003eCFBundleName\u003c/key\u003e\u003cstring\u003eWindowServer\u003c/string\u003e\u003ckey\u003eCFBundleShortVersionString\u003c/key\u003e\u003cstring\u003e600.00\u003c/string\u003e\u003c/dict\u003e\u003c/plist\u003e"
+          },
+          "reason": "Tahoe's WindowServer takes the 27.x WindowServer's embedded Info.plist (same __TEXT,__info_plist section, in each slice): 27.x's SkyLight listens on a BoardServices service that only the 27.x plist declares, and Tahoe's launcher otherwise traps"
+        },
+        {
+          "id": "load-dss-shim",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/dss_shim.dylib",
+            "weak": false,
+            "timestamp": 2,
+            "current_version": 65536,
+            "compat_version": 65536
+          },
+          "reason": "WindowServer loads the display-state shim, which supplies the flag byte 27.x's clients need and the x86_64 server omits"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "identifier": "com.apple.WindowServer",
+        "entitlements_from": {
+          "kind": "apple",
+          "note": "the 27.x WindowServer this Tahoe one serves for: src/install.py resign_with_entitlements signs with its entitlements (codesign -d --entitlements - --xml) and its identifier",
+          "path": "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer"
+        }
+      },
+      "holds": "ours"
+    },
+    {
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+      "origin": {
+        "kind": "apple",
+        "name": "RosettaOS x86_64 shared cache (26B131)",
+        "row": "golden_gate_userspace"
+      },
+      "ops": [
+        {
+          "id": "code-identity-carrier",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "1ea9e2cfcec5b03603415d4f5e0f8f59884f7786a3f3a027e783847f3ef25057": [
+                {
+                  "at": 670507008,
+                  "before": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                  "after": "68616f2d636f646569642d6361727269657200cccccccccccccccccccccccccc554889e54157415653504889cb4989d64989ffe8e80c00004c89ff4c89f689c24889d94883c4085b415e415f5de94e00000066666666662e0f1f840000000000554889e54157415653504889cb4989d64989ffe8b80c00004c89ff4c89f689c24889d94883c4085b415e415f5de90e000000cccccccccccccccccccccccccccc554889e54157415641554154534883ec58488d0548fe441b488b00488945d04885f60f848d0100004989fe4885ff0f848101000048894d8081fa16fafeff0f85710100004889f34c89f7e81f4775e04989c7e8a35d54e04939c775194c89f731f631d2e8687354e0ba16fafeff85c00f8540010000488d75904c89f7e8af010000ba16fafeff84c00f8427010000488d7d90e8590200004885c00f84100100004989c64c8d78384c89ffe8d55a75e031ff4c89fe4889c231c9e8444975e04989c4498d762831ffba00010008e8174875e04989c748c74588000000004d85e40f95c04d85ff0f95c120c180f9017563488d053ac56618488b00488945b04c897dc84c8d0538534f184c8d0d91534f18488d75b0488d55c8b90100000031ffe8c14575e04885c0742f4989c5488d4d884c89e731f64889c2e8c0bd54e085c0740848c74588000000004c89efe8c64675e0eb054d85e474084c89e7e8b74675e04d85ff74084c89ffe8aa4675e0488b7d884885ff743b488d75b0e8b200000084c07425f3410f6f4614660f6e4dc066410f6e5624660fef45b0660fefd1660febc2660f3817c0742f488b7d88e8664675e0ba16fafeff488d05a4fc441b488b00483b45d0756389d04883c4585b415c415d415e415f5dc34c8b75884d85f674d14c89f7be060000004889da31c9e87bc154e089c34c89f7e81b4675e085dbba16fafeff75b1488b45804885c07417488b384885ff740f4889c3e8f94575e048c7030000000031d2eb8de8f34a75e00f1f00554889e54157415653504889f348c745e000000000488d55e0be02000000e85a7554e085c00f94c0488b7de04885ff0f95c120c180f9017552488d0580c16618488b30e8964475e04885c074474989c64889c7e8e64475e04989c7e8ee4375e04939c7752f4c89f7e8d54375e04883f8147c214c89f7e8bb4375e00f10000f11038b4010894310b301eb0b31db4885ff750deb1031db488b7de04885ff7405e8424575e089d84883c4085b415e415f5dc3cccccccccccccccccccccccccccccc554889e553504889fb488d3da06d621c488d3549000000e8565675e0488b159d71621c4885d27421488b359971621c4c8d050a090000b9380400004889df4883c4085b5de9d57a6ddb31c04883c4085b5dc366666666662e0f1f840000000000554889e54157415641554154534881ec18050000488d05f5fa441b488b00488945d0488d15f1080000488d0d306d621c488dbd90fbffffbe0004000031c0e8ad5675e080bd90fbffff2f7525488d9d90fbffff4889dfe8d95775e04989c6488db5c0faffff4889dfe8d55275e085c07426488d0598fa441b488b00483b45d00f854e0800004881c4180500005b415c415d415e415f5dc34d8d242e4981c490fbffff4c8d3d740800004c8db5c0faffffeb3066666666662e0f1f8400000000004989dc41c604240080bd90fbffff004889df490f44ff4c89f6e8645275e085c0758f0fb785c4faffff89c181e100f0000081f9004000000f8574ffffffa8120f856cffffff83bdd0faffff000f855fffffff80bd90fbffff004889df490f44ffbe00010000e8b52871db4885c0752980bd90fbffff00742d4939dc76860f1f0041803c242f0f8478ffffff49ffcc4939dc77ede968ffffff4889c7e8f2f26ddbe90cffffff41b6014c8d3d8107000031c048c78560fbffff000000004531e431dbeb2c4889c7e8c7f26ddb31ffe8c05075e04489efe8b44e75e0b80100000041f6c60141be000000000f84520500004d6304874d01f8be400400004c8dad90fbffff4c89ef488d1553070000488d0d8d6b621c31c0e8165575e04c89efbe0001000131c0e83f5375e085c078ad4189c589c7488db5c0faffffe86c5075e00fb78dc4faffff0fbfd181fa0090ffff0f9cc20b85d0faffff0f94c0f6c1120f94c120c120d180f9010f855effffff488dbd90fbffffbe00010000e8a12771db4885c00f853cffffff488bbd20fbffff4881ff000000010f8f30ffffff48ffc7e8ede405dd48898568fbffff4885c00f8418ffffff4489b57cfbffff4531f6488b8568fbffff4e8d3c300f1f840000000000488b9520fbffff4c29f276274489ef4c89fe4c89f1e8145375e04885c0790ce8fe4675e083380474d7eb084901c64885c075ba4d85f64c8bbd68fbffff0f84f70300004d89f94d01f14c898d80fbffffeb124889c349ffc64d89f74d39ce0f83f30300004c89ca4c29fa4c89ffbe0a000000e8b35075e04c8b8d80fbffff4989c64885c04d0f44f141803f2374c74c3ba560fbffff75414b8d0c244d85e4b800010000480f44c848898d60fbffff4869f1380400004889dfe8a20106dd4c8b8d80fbffff4885c048b900220000010000007512e9780300004889d848b900220000010000004c89f34d39fe41b8ffffffff76284c89f3662e0f1f8400000000000fb653ff4883fa207711480fa3d1730b48ffcb4c39fb77e84c89fb4889d94c29f94883f9280f8c27ffffff4c89a588fbffff4d69e4380400004901c431ff6690410fbe0c7f8d51d080fa09771383c1d0eb2b66666666662e0f1f8400000000008d519f80fa05770883c1a9eb100f1f008d51bf83c1c980fa06410f43c8410fbe547f018d72d04080fe09771483c2d0eb2d6666666666662e0f1f8400000000008d729f4080fe05770783c2a9eb1066908d72bf83c2c94080fe06410f43d085c9785a85d27856c1e10409ca4188143c48ffc74883ff140f8564ffffff4983c7284939df73374d89faeb0e660f1f44000049ffc24939da7410410fb60a83f92074ef83f90974eaeb034989da4d39fa760c4889d94c29d14883f9287d0f4889c34c8ba588fbffffe92afeffff31c9410fbe144a8d72d04080fe09770583c2d0eb1c8d729f4080fe05770583c2a9eb0e8d72bf83c2c94080fe06410f43d0410fbe744a018d7ed04080ff09770583c6d0eb1c8d7e9f4080ff05770583c6a9eb0e8d7ebf83c6c94080ff06410f43f085d2788c85f67888c1e20409d64188740c1448ffc14883f91475864983c2284939da0f8368ffffff4c89d6eb0848ffc64839de740f0fb60e83f92074f083f90974ebeb034889de4c39d60f8640ffffff4839de0f8337ffffff4889da4829f24531ff420fb60c3e83f909741483f920740f49ffc74c39fa75e931c94989dfeb054901f7b1014c89fa4829f20f84fffeffff4883fa0f0f87f5feffff48898570fbffff498d7c242848899550fbffff898d5cfbffffe8f14d75e0488b8550fbffff41c6440428004c89fe80bd5cfbffff00741f4c89feeb0848ffc64839de740f0fb60683f82074f083f80974ebeb034889de4c39feb800000000480f47c64885c0744e4839d87449803e2f74444829c3488d8301fcffff483dfffbffff72324d8d7c243841c64424382f498d7c24394889dae8744d75e042c6442339004c89ff488d35c3020000e8035275e04885c0741a488b9d70fbffff4c8ba588fbffff4c8b8d80fbffffe95ffcfffff3410f6f0424f3410f6f4c2414660fefc866410f6e44241066410f6e542424660fefd0660febd131c0660f3817d20f95c04c8ba588fbffff4901c4488b9d70fbffffebb0448bb57cfbffff4c89ff4c8d3d15020000e9adfaffff4c89a560fbffff448bb57cfbffff4c8d3dfb010000488bbd68fbffffe98cfaffff4d85e4744c4c8d35d3010000ba380400004889df4c89e64c89f1e8344f75e0488d7b14b9380400004889de4c89e24d89f0e887736ddb4885c0742348c78580fbffff000000004d89e74983fc017421eb724889dfe8f84a75e0e912f9ffffb80100000048898580fbffff4983fc01751a48891df069621c488b8580fbffff488905da69621ce9e6f8ffff4d89e7f30f6f03f30f6f8b38040000660fefc8660f6e4310660f6e9348040000660fefd0660febd131c0660f3817d20f95c048898580fbffff41bc010000004d29fc41bd020000004531f6eb534a8d34334881c638040000488b8580fbffff4869f83804000048ffc048898580fbffff4801dfba38040000e8be4b75e00f1f8400000000004b8d042c48ffc049ffc54981c6380400004883f8020f8446ffffff4a8d3c334881c74c040000b9380400004889de4c89fa4c8d0598000000e871726ddb4885c075bef3420f6f843338040000f3420f6f0c33660fefc866420f6e84334804000066420f6e543310660fefd0660febd1660f3817d2748a4d39fd0f8349fffffff3420f6f843338040000f3420f6f8c3370080000660fefc866420f6e84334804000066420f6e943380080000660fefd0660febd1660f3817d20f850affffffe93dffffffe8f84075e00f1f840000000000554889e5ba140000005de9d14a75e0cc0800000018000000737475622d6964656e746974696573006e61746976652d6964656e746974696573002573002f0025732f2573002f2e2e2f00cccccccccccc554889e54157e9576754e0cccccccccc554889e54157e9d7b654e0",
+                  "reason": "code identity carrier text"
+                },
+                {
+                  "at": 743493952,
+                  "before": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                  "after": "babcb1300000000000000000000000002f7573722f6c69622f68616f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                  "reason": "code identity carrier data"
+                },
+                {
+                  "at": 139170940,
+                  "before": "554889e54157",
+                  "after": "e99f8bab1fcc",
+                  "reason": "SecCodeCheckValidityWithErrors -\u003e hao_carrier_SecCodeCheckValidityWithErrors"
+                },
+                {
+                  "at": 139191308,
+                  "before": "554889e54157",
+                  "after": "e94f3cab1fcc",
+                  "reason": "SecStaticCodeCheckValidityWithErrors -\u003e hao_carrier_SecStaticCodeCheckValidityWithErrors"
+                }
+              ]
+            }
+          },
+          "reason": "Code requirement checks (anchor apple) are decided by hao's code identity lists for hao stubs and re-signed native programs: the carrier is linked into Security's free space and entered from the two validity checks (src/codeid_carrier.py)"
+        },
+        {
+          "id": "prespecialization-overrides",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "1ea9e2cfcec5b03603415d4f5e0f8f59884f7786a3f3a027e783847f3ef25057": [
+                {
+                  "at": 57865044,
+                  "before": "e88bb14b00",
+                  "after": "31c00f1f00",
+                  "reason": "_dyld_shared_cache_some_image_overridden() no longer turns prespecialized metadata off (image-loaded); the gate checked that no pointer-keyed entry references an overridden image"
+                },
+                {
+                  "at": 61777907,
+                  "before": "e8ecfc0f00",
+                  "after": "31c00f1f00",
+                  "reason": "_dyld_shared_cache_some_image_overridden() no longer turns prespecialized metadata off (state-setup); the gate checked that no pointer-keyed entry references an overridden image"
+                }
+              ]
+            }
+          },
+          "reason": "Swift prespecialized metadata stays on in every process although files override cache images (OCLP's Metal and Wi-Fi libraries, this recipe's CoreWiFi compat library, Apple's libsystem_kernel/platform/pthread): the two reads of _dyld_shared_cache_some_image_overridden() in libswiftCore answer false, and the descriptor-map slots of the overridden images are emptied so their names take the runtime's ordinary path (src/prespecialization.py; install.py refuses an image whose overridden set differs)"
+        }
+      ],
+      "holds": "ours"
+    },
+    {
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+      "origin": {
+        "kind": "apple",
+        "name": "RosettaOS x86_64 shared cache (26B131)",
+        "row": "golden_gate_userspace"
+      },
+      "ops": [
+        {
+          "id": "legacy-trackpad-v3",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "2992c56ec67804a411c973c715dd86984bde657f52e5aa07dfefec69fa5bd9d5": [
+                {
+                  "at": 196771530,
+                  "before": "83f973752a488d3dca280100e8655b030084c07416",
+                  "after": "8d518d83fa01772790909090909090909090909090",
+                  "reason": "dispatch V3 reports 0x73 and 0x74"
+                },
+                {
+                  "at": 196780923,
+                  "before": "0f8422010000",
+                  "after": "909090909090",
+                  "reason": "allow the V3 frame header on public OS variants"
+                },
+                {
+                  "at": 196781418,
+                  "before": "0f849e020000",
+                  "after": "909090909090",
+                  "reason": "allow V3 contact decoding on public OS variants"
+                },
+                {
+                  "at": 196771984,
+                  "before": "410fb6470883c0d883f81c0f8786010000b9030600100fa3c10f8378010000",
+                  "after": "410fb647083c7474162c283c1c770ab9030600100fa3c17206e97901000090",
+                  "reason": "send decoded 0x74 frames to contact processing"
+                },
+                {
+                  "at": 196775076,
+                  "before": "7475",
+                  "after": "9090",
+                  "reason": "deliver legacy V3 frame header callbacks"
+                },
+                {
+                  "at": 196787675,
+                  "before": "7461",
+                  "after": "9090",
+                  "reason": "convert legacy V3 headers for callbacks"
+                }
+              ]
+            }
+          },
+          "reason": "The built-in trackpad works: restores the V3 touch report path (0x73 and 0x74) that Tahoe's USB multitouch driver sends and 27.x's MultitouchSupport dropped or limited to internal OS variants"
+        },
+        {
+          "id": "core-routine-console-uid",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "2992c56ec67804a411c973c715dd86984bde657f52e5aa07dfefec69fa5bd9d5": [
+                {
+                  "at": 354349496,
+                  "before": "0000000000000000000000",
+                  "after": "c70600000000e92d030900",
+                  "reason": "initialize local console UID before lookup"
+                },
+                {
+                  "at": 354405864,
+                  "before": "e803270800",
+                  "after": "e8cb23ffff",
+                  "reason": "route console lookup through local-output initializer"
+                }
+              ]
+            }
+          },
+          "reason": "CoreRoutine no longer reads an uninitialised console user ID when no user is logged in"
+        },
+        {
+          "id": "audio-no-console-notification",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "2992c56ec67804a411c973c715dd86984bde657f52e5aa07dfefec69fa5bd9d5": [
+                {
+                  "at": 571995499,
+                  "before": "ff15cf6ff11d",
+                  "after": "660f1f440000",
+                  "reason": "do not broadcast server death when no console user exists"
+                }
+              ]
+            }
+          },
+          "reason": "Audio stops retrying with configd before login: no false server-death notification is sent when no console user exists (tools/audiomxd-fix)"
+        }
+      ],
+      "holds": "ours"
+    },
+    {
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+      "origin": {
+        "kind": "apple",
+        "name": "RosettaOS x86_64 shared cache (26B131)",
+        "row": "golden_gate_userspace"
+      },
+      "ops": [
+        {
+          "id": "mps-matrix-initializer",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "632488d4a2c36e459c6da077ea0d2c412dc46da1b545fd32f9863d42e3e379c6": [
+                {
+                  "at": 141118995,
+                  "before": "4a8b043b8b80c005000083c0e683f8f77744488b3ddcd09837e8639c1f00488b35f08957380f57c00f110424f20f1005e9131a004889c74c89f231c94531c04531c90f28c8ff152a56a537488b0d335ba93b4889040b",
+                  "after": "4a8b043b8b80c005000083c0e783f8f87744488b3ddcd09837e8639c1f00488b35f08957380f57c00f110424f20f1005e9131a004889c74c89f231c94531c04531c90f28c8ff152a56a537488b0d335ba93b4889040b",
+                  "reason": "initialize native MPSMatrix fallback for Intel device family 25"
+                }
+              ]
+            }
+          },
+          "reason": "MPSMatrix works on the legacy Intel GPUs (device family 25): the native fallback initializer is used for Intel device family 25 (src: tools/metal-fixes mps-plan)"
+        },
+        {
+          "id": "swift-conformance-types",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "632488d4a2c36e459c6da077ea0d2c412dc46da1b545fd32f9863d42e3e379c6": [
+                {
+                  "at": 428368252,
+                  "before": "c4fcffff",
+                  "after": "fc870200",
+                  "reason": "PaperKit PaperKit.SharedPaperPage.Tag: Swift.Hashable type reference"
+                },
+                {
+                  "at": 428368316,
+                  "before": "84fcffff",
+                  "after": "bc870200",
+                  "reason": "PaperKit PaperKit.SharedPaperPage.Tag: Swift.Equatable type reference"
+                },
+                {
+                  "at": 428431372,
+                  "before": "04faffff",
+                  "after": "88910100",
+                  "reason": "PaperKit PaperKit.SharedCanvasElement.Tag: Swift.Hashable type reference"
+                },
+                {
+                  "at": 428431436,
+                  "before": "c4f9ffff",
+                  "after": "48910100",
+                  "reason": "PaperKit PaperKit.SharedCanvasElement.Tag: Swift.Equatable type reference"
+                },
+                {
+                  "at": 625620044,
+                  "before": "34ffffff",
+                  "after": "6c690000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: Swift.Equatable type reference"
+                },
+                {
+                  "at": 625620084,
+                  "before": "0cffffff",
+                  "after": "44690000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: Swift.Hashable type reference"
+                },
+                {
+                  "at": 625620148,
+                  "before": "ccfeffff",
+                  "after": "04690000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: Swift.RawRepresentable type reference"
+                },
+                {
+                  "at": 625620204,
+                  "before": "94feffff",
+                  "after": "cc680000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: AppIntents.AppUnionValueCasesProviding type reference"
+                },
+                {
+                  "at": 625620260,
+                  "before": "5cfeffff",
+                  "after": "94680000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: AppIntents.AppEnum type reference"
+                },
+                {
+                  "at": 625620324,
+                  "before": "1cfeffff",
+                  "after": "54680000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: AppIntents.AppValue type reference"
+                },
+                {
+                  "at": 625620380,
+                  "before": "e4fdffff",
+                  "after": "1c680000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: AppIntents.StaticDisplayRepresentable type reference"
+                },
+                {
+                  "at": 625620428,
+                  "before": "b4fdffff",
+                  "after": "ec670000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: AppIntents.PersistentlyIdentifiable type reference"
+                },
+                {
+                  "at": 625620468,
+                  "before": "8cfdffff",
+                  "after": "c4670000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: AppIntents.TypeDisplayRepresentable type reference"
+                },
+                {
+                  "at": 625620508,
+                  "before": "64fdffff",
+                  "after": "9c670000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: AppIntents._IntentValue type reference"
+                },
+                {
+                  "at": 625620596,
+                  "before": "0cfdffff",
+                  "after": "44670000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: AppIntents.CaseDisplayRepresentable type reference"
+                },
+                {
+                  "at": 625620660,
+                  "before": "ccfcffff",
+                  "after": "04670000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: Foundation.CustomLocalizedStringResourceConvertible type reference"
+                },
+                {
+                  "at": 625620708,
+                  "before": "9cfcffff",
+                  "after": "d4660000",
+                  "reason": "PhoneAppIntents PhoneAppIntents.CallDestination.CallDestinationCases: Swift.CaseIterable type reference"
+                }
+              ]
+            }
+          },
+          "reason": "Swift lookups by name no longer fault: Apple's broken direct conformance type references in the x86_64 cache (PaperKit, PhoneAppIntents, _MusicKitInternal_AppIntents) point at their type descriptors (src/swift_refs.py)"
+        }
+      ],
+      "holds": "ours"
+    },
+    {
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+      "origin": {
+        "kind": "apple",
+        "name": "RosettaOS x86_64 shared cache (26B131)",
+        "row": "golden_gate_userspace"
+      },
+      "ops": [
+        {
+          "id": "endpoint-security-selectors",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "97749bf6a11619be23782e6e6f4c495d8079dbb5b52a6ae8a5632d9ddfb19f4b": [
+                {
+                  "at": 198928482,
+                  "before": "be0c000000",
+                  "after": "be0f000000",
+                  "reason": "EndpointSecurity selector 12 -\u003e 15"
+                },
+                {
+                  "at": 198928834,
+                  "before": "be0d000000",
+                  "after": "be10000000",
+                  "reason": "EndpointSecurity selector 13 -\u003e 16"
+                },
+                {
+                  "at": 198928991,
+                  "before": "be0c000000",
+                  "after": "be0f000000",
+                  "reason": "EndpointSecurity selector 12 -\u003e 15"
+                },
+                {
+                  "at": 198929119,
+                  "before": "be0d000000",
+                  "after": "be10000000",
+                  "reason": "EndpointSecurity selector 13 -\u003e 16"
+                },
+                {
+                  "at": 198929669,
+                  "before": "be0d000000",
+                  "after": "be10000000",
+                  "reason": "EndpointSecurity selector 13 -\u003e 16"
+                },
+                {
+                  "at": 198930044,
+                  "before": "be05000000",
+                  "after": "be07000000",
+                  "reason": "EndpointSecurity selector 5 -\u003e 7"
+                },
+                {
+                  "at": 198930661,
+                  "before": "be0e000000",
+                  "after": "be11000000",
+                  "reason": "EndpointSecurity selector 14 -\u003e 17"
+                },
+                {
+                  "at": 198932705,
+                  "before": "be09000000",
+                  "after": "be0c000000",
+                  "reason": "EndpointSecurity selector 9 -\u003e 12"
+                },
+                {
+                  "at": 198933844,
+                  "before": "be0a000000",
+                  "after": "be0d000000",
+                  "reason": "EndpointSecurity selector 10 -\u003e 13"
+                },
+                {
+                  "at": 198933988,
+                  "before": "be12000000",
+                  "after": "be15000000",
+                  "reason": "EndpointSecurity selector 18 -\u003e 21"
+                },
+                {
+                  "at": 198934855,
+                  "before": "be0b000000",
+                  "after": "be0e000000",
+                  "reason": "EndpointSecurity selector 11 -\u003e 14"
+                },
+                {
+                  "at": 198936352,
+                  "before": "be1b000000",
+                  "after": "be1e000000",
+                  "reason": "EndpointSecurity selector 27 -\u003e 30"
+                },
+                {
+                  "at": 198936667,
+                  "before": "be0f000000",
+                  "after": "be12000000",
+                  "reason": "EndpointSecurity selector 15 -\u003e 18"
+                },
+                {
+                  "at": 198936745,
+                  "before": "be0f000000",
+                  "after": "be12000000",
+                  "reason": "EndpointSecurity selector 15 -\u003e 18"
+                },
+                {
+                  "at": 198937843,
+                  "before": "be06000000",
+                  "after": "be09000000",
+                  "reason": "EndpointSecurity selector 6 -\u003e 9"
+                },
+                {
+                  "at": 198939655,
+                  "before": "be08000000",
+                  "after": "be0b000000",
+                  "reason": "EndpointSecurity selector 8 -\u003e 11"
+                },
+                {
+                  "at": 198941803,
+                  "before": "be11000000",
+                  "after": "be14000000",
+                  "reason": "EndpointSecurity selector 17 -\u003e 20"
+                },
+                {
+                  "at": 198941883,
+                  "before": "be11000000",
+                  "after": "be14000000",
+                  "reason": "EndpointSecurity selector 17 -\u003e 20"
+                },
+                {
+                  "at": 198941990,
+                  "before": "be10000000",
+                  "after": "be13000000",
+                  "reason": "EndpointSecurity selector 16 -\u003e 19"
+                },
+                {
+                  "at": 198942075,
+                  "before": "be13000000",
+                  "after": "be16000000",
+                  "reason": "EndpointSecurity selector 19 -\u003e 22"
+                },
+                {
+                  "at": 198942155,
+                  "before": "be13000000",
+                  "after": "be16000000",
+                  "reason": "EndpointSecurity selector 19 -\u003e 22"
+                },
+                {
+                  "at": 198942233,
+                  "before": "be14000000",
+                  "after": "be17000000",
+                  "reason": "EndpointSecurity selector 20 -\u003e 23"
+                },
+                {
+                  "at": 198942346,
+                  "before": "be15000000",
+                  "after": "be18000000",
+                  "reason": "EndpointSecurity selector 21 -\u003e 24"
+                },
+                {
+                  "at": 198942473,
+                  "before": "be16000000",
+                  "after": "be19000000",
+                  "reason": "EndpointSecurity selector 22 -\u003e 25"
+                },
+                {
+                  "at": 198942582,
+                  "before": "be17000000",
+                  "after": "be1a000000",
+                  "reason": "EndpointSecurity selector 23 -\u003e 26"
+                },
+                {
+                  "at": 198942697,
+                  "before": "be19000000",
+                  "after": "be1c000000",
+                  "reason": "EndpointSecurity selector 25 -\u003e 28"
+                },
+                {
+                  "at": 198942806,
+                  "before": "be1a000000",
+                  "after": "be1d000000",
+                  "reason": "EndpointSecurity selector 26 -\u003e 29"
+                },
+                {
+                  "at": 198942875,
+                  "before": "be14000000",
+                  "after": "be17000000",
+                  "reason": "EndpointSecurity selector 20 -\u003e 23"
+                },
+                {
+                  "at": 198942955,
+                  "before": "be14000000",
+                  "after": "be17000000",
+                  "reason": "EndpointSecurity selector 20 -\u003e 23"
+                },
+                {
+                  "at": 198943040,
+                  "before": "be18000000",
+                  "after": "be1b000000",
+                  "reason": "EndpointSecurity selector 24 -\u003e 27"
+                },
+                {
+                  "at": 198943517,
+                  "before": "be07000000",
+                  "after": "be0a000000",
+                  "reason": "EndpointSecurity selector 7 -\u003e 10"
+                }
+              ]
+            }
+          },
+          "reason": "Programs that use EndpointSecurity reach Tahoe's provider: the selector numbers in 27.x's libEndpointSecurity are renumbered to the provider's table"
+        }
+      ],
+      "holds": "ours"
+    },
+    {
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+      "origin": {
+        "kind": "apple",
+        "name": "RosettaOS x86_64 shared cache (26B131)",
+        "row": "golden_gate_userspace"
+      },
+      "ops": [
+        {
+          "id": "swift-conformance-types",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "fcb3ac956b68df8107dc8adea2e3357c1477c6f2fa3c5d3c48abb23b54a758b7": [
+                {
+                  "at": 132545168,
+                  "before": "e0f9ffff",
+                  "after": "30f80000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: Swift.Equatable type reference"
+                },
+                {
+                  "at": 132545208,
+                  "before": "b8f9ffff",
+                  "after": "08f80000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: Swift.Hashable type reference"
+                },
+                {
+                  "at": 132545272,
+                  "before": "78f9ffff",
+                  "after": "c8f70000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: Swift.RawRepresentable type reference"
+                },
+                {
+                  "at": 132545328,
+                  "before": "40f9ffff",
+                  "after": "90f70000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: AppIntents.AppUnionValueCasesProviding type reference"
+                },
+                {
+                  "at": 132545384,
+                  "before": "08f9ffff",
+                  "after": "58f70000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: AppIntents.AppEnum type reference"
+                },
+                {
+                  "at": 132545448,
+                  "before": "c8f8ffff",
+                  "after": "18f70000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: AppIntents.AppValue type reference"
+                },
+                {
+                  "at": 132545504,
+                  "before": "90f8ffff",
+                  "after": "e0f60000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: AppIntents.StaticDisplayRepresentable type reference"
+                },
+                {
+                  "at": 132545552,
+                  "before": "60f8ffff",
+                  "after": "b0f60000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: AppIntents.PersistentlyIdentifiable type reference"
+                },
+                {
+                  "at": 132545592,
+                  "before": "38f8ffff",
+                  "after": "88f60000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: AppIntents.TypeDisplayRepresentable type reference"
+                },
+                {
+                  "at": 132545632,
+                  "before": "10f8ffff",
+                  "after": "60f60000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: AppIntents._IntentValue type reference"
+                },
+                {
+                  "at": 132545720,
+                  "before": "b8f7ffff",
+                  "after": "08f60000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: AppIntents.CaseDisplayRepresentable type reference"
+                },
+                {
+                  "at": 132545784,
+                  "before": "78f7ffff",
+                  "after": "c8f50000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: Foundation.CustomLocalizedStringResourceConvertible type reference"
+                },
+                {
+                  "at": 132545836,
+                  "before": "44f7ffff",
+                  "after": "94f50000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.PlaylistOwnerSiriUnion.PlaylistOwnerSiriUnionCases: Swift.CaseIterable type reference"
+                },
+                {
+                  "at": 132554596,
+                  "before": "bcfeffff",
+                  "after": "78d30000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: Swift.Equatable type reference"
+                },
+                {
+                  "at": 132554636,
+                  "before": "94feffff",
+                  "after": "50d30000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: Swift.Hashable type reference"
+                },
+                {
+                  "at": 132554700,
+                  "before": "54feffff",
+                  "after": "10d30000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: Swift.RawRepresentable type reference"
+                },
+                {
+                  "at": 132554756,
+                  "before": "1cfeffff",
+                  "after": "d8d20000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: AppIntents.AppUnionValueCasesProviding type reference"
+                },
+                {
+                  "at": 132554812,
+                  "before": "e4fdffff",
+                  "after": "a0d20000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: AppIntents.AppEnum type reference"
+                },
+                {
+                  "at": 132554876,
+                  "before": "a4fdffff",
+                  "after": "60d20000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: AppIntents.AppValue type reference"
+                },
+                {
+                  "at": 132554932,
+                  "before": "6cfdffff",
+                  "after": "28d20000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: AppIntents.StaticDisplayRepresentable type reference"
+                },
+                {
+                  "at": 132554980,
+                  "before": "3cfdffff",
+                  "after": "f8d10000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: AppIntents.PersistentlyIdentifiable type reference"
+                },
+                {
+                  "at": 132555020,
+                  "before": "14fdffff",
+                  "after": "d0d10000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: AppIntents.TypeDisplayRepresentable type reference"
+                },
+                {
+                  "at": 132555060,
+                  "before": "ecfcffff",
+                  "after": "a8d10000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: AppIntents._IntentValue type reference"
+                },
+                {
+                  "at": 132555148,
+                  "before": "94fcffff",
+                  "after": "50d10000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: AppIntents.CaseDisplayRepresentable type reference"
+                },
+                {
+                  "at": 132555212,
+                  "before": "54fcffff",
+                  "after": "10d10000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: Foundation.CustomLocalizedStringResourceConvertible type reference"
+                },
+                {
+                  "at": 132555260,
+                  "before": "24fcffff",
+                  "after": "e0d00000",
+                  "reason": "_MusicKitInternal_AppIntents _MusicKitInternal_AppIntents.MusicItemSiriUnion.MusicItemSiriUnionCases: Swift.CaseIterable type reference"
+                },
+                {
+                  "at": 265679196,
+                  "before": "04faffff",
+                  "after": "74380300",
+                  "reason": "PaperKit PaperKit.SharedCanvasElement.Tag: Swift.Hashable type reference"
+                },
+                {
+                  "at": 265679260,
+                  "before": "c4f9ffff",
+                  "after": "34380300",
+                  "reason": "PaperKit PaperKit.SharedCanvasElement.Tag: Swift.Equatable type reference"
+                },
+                {
+                  "at": 265703868,
+                  "before": "c4fcffff",
+                  "after": "30d80200",
+                  "reason": "PaperKit PaperKit.SharedPaperPage.Tag: Swift.Hashable type reference"
+                },
+                {
+                  "at": 265703932,
+                  "before": "84fcffff",
+                  "after": "f0d70200",
+                  "reason": "PaperKit PaperKit.SharedPaperPage.Tag: Swift.Equatable type reference"
+                }
+              ]
+            }
+          },
+          "reason": "Swift lookups by name no longer fault: Apple's broken direct conformance type references in the x86_64 cache (PaperKit, PhoneAppIntents, _MusicKitInternal_AppIntents) point at their type descriptors (src/swift_refs.py)"
+        },
+        {
+          "id": "prespecialization-overrides",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "fcb3ac956b68df8107dc8adea2e3357c1477c6f2fa3c5d3c48abb23b54a758b7": [
+                {
+                  "at": 629586336,
+                  "before": "78aa2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629606200,
+                  "before": "7cb02e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629653448,
+                  "before": "4ca52e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629663296,
+                  "before": "0cb02e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629762008,
+                  "before": "84a72e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629800712,
+                  "before": "68a42e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629926576,
+                  "before": "acae2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629941712,
+                  "before": "aca42e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629948752,
+                  "before": "1ca32e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629963088,
+                  "before": "bcaa2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 629983688,
+                  "before": "f0ac2e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630005104,
+                  "before": "00a12e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630062840,
+                  "before": "44a12e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630177048,
+                  "before": "0caa2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630182912,
+                  "before": "b4a22e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630195488,
+                  "before": "90ae2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630215192,
+                  "before": "3ca62e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630276080,
+                  "before": "6ca12e1f00000000",
+                  "after": "0000000000000000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630280624,
+                  "before": "fcad2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630336432,
+                  "before": "68ae2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630349672,
+                  "before": "f4a32e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630352096,
+                  "before": "5caf2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630365288,
+                  "before": "38a22e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630382584,
+                  "before": "d4a42e1f00000000",
+                  "after": "0000000000000000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630436456,
+                  "before": "34a72e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630437160,
+                  "before": "e0ae2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630447048,
+                  "before": "70a22e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630598016,
+                  "before": "2ca42e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630632848,
+                  "before": "00a22e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630641784,
+                  "before": "78a92e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630695936,
+                  "before": "8ca62e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630720048,
+                  "before": "78af2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630788520,
+                  "before": "4ca82e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630812696,
+                  "before": "90ad2e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 630974824,
+                  "before": "1ca12e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631005400,
+                  "before": "28f9161f01020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631024136,
+                  "before": "5caa2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631059296,
+                  "before": "bca92e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631096848,
+                  "before": "c4a52e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631138296,
+                  "before": "64a62e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631165624,
+                  "before": "68ad2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631168728,
+                  "before": "fca22e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631189584,
+                  "before": "aca82e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631239576,
+                  "before": "34a92e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631251232,
+                  "before": "bcab2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631274480,
+                  "before": "9ca52e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631305904,
+                  "before": "d4a72e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631320344,
+                  "before": "0cac2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631331688,
+                  "before": "dca22e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631340304,
+                  "before": "24ae2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631383568,
+                  "before": "7ca32e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631455240,
+                  "before": "24a52e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631572752,
+                  "before": "94a12e1f000c0000",
+                  "after": "00000000000c0000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631598768,
+                  "before": "24a82e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631599696,
+                  "before": "f8a62e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631642120,
+                  "before": "84ac2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631657248,
+                  "before": "54a22e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631673792,
+                  "before": "c8af2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631720656,
+                  "before": "74a82e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631746368,
+                  "before": "14a62e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631774248,
+                  "before": "fca42e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631796920,
+                  "before": "84ab2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631812320,
+                  "before": "94aa2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631956080,
+                  "before": "5cab2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 631977816,
+                  "before": "8ca22e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632022184,
+                  "before": "0cab2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632176552,
+                  "before": "bca12e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632193888,
+                  "before": "38a32e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632226568,
+                  "before": "40af2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632226728,
+                  "before": "18ad2e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632264376,
+                  "before": "b8ad2e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632349640,
+                  "before": "50a92e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632357904,
+                  "before": "5cb02e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632376752,
+                  "before": "10a42e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632394096,
+                  "before": "1ca22e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632418416,
+                  "before": "40ad2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632433096,
+                  "before": "18af2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632483848,
+                  "before": "94a92e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632500416,
+                  "before": "34aa2e1f00080000",
+                  "after": "0000000000080000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632506960,
+                  "before": "e4aa2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632518912,
+                  "before": "e4a92e1f000e0000",
+                  "after": "00000000000e0000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632527576,
+                  "before": "e0ad2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632535648,
+                  "before": "b4a62e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632542920,
+                  "before": "84a42e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632560968,
+                  "before": "34ac2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632703704,
+                  "before": "b8b02e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632714000,
+                  "before": "a4a32e1f000a0000",
+                  "after": "00000000000a0000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632733176,
+                  "before": "fcae2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632734856,
+                  "before": "e4a12e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632758848,
+                  "before": "34ab2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632783512,
+                  "before": "e0b02e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632830024,
+                  "before": "e4ab2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632875032,
+                  "before": "a0ab2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632898320,
+                  "before": "f0a82e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632919864,
+                  "before": "0ca92e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632922944,
+                  "before": "cca32e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632953064,
+                  "before": "acac2e1f00040000",
+                  "after": "0000000000040000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632974712,
+                  "before": "60f9161f01020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 632991632,
+                  "before": "dca62e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633002680,
+                  "before": "eca52e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633043608,
+                  "before": "a0af2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633045640,
+                  "before": "40ae2e1f00060000",
+                  "after": "0000000000060000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633055480,
+                  "before": "74a52e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633224752,
+                  "before": "aca72e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633250272,
+                  "before": "fca72e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633262432,
+                  "before": "54a32e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633286544,
+                  "before": "90a82e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633294000,
+                  "before": "d4ac2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633361640,
+                  "before": "f0af2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633450680,
+                  "before": "c8a82e1f00080000",
+                  "after": "0000000000080000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633452984,
+                  "before": "40b02e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633458192,
+                  "before": "5ca72e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                },
+                {
+                  "at": 633473408,
+                  "before": "5cac2e1f00020000",
+                  "after": "0000000000020000",
+                  "reason": "descriptor in overridden /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi: the slot reads as empty, so the name takes the normal runtime path"
+                }
+              ]
+            }
+          },
+          "reason": "Swift prespecialized metadata stays on in every process although files override cache images (OCLP's Metal and Wi-Fi libraries, this recipe's CoreWiFi compat library, Apple's libsystem_kernel/platform/pthread): the two reads of _dyld_shared_cache_some_image_overridden() in libswiftCore answer false, and the descriptor-map slots of the overridden images are emptied so their names take the runtime's ordinary path (src/prespecialization.py; install.py refuses an image whose overridden set differs)"
+        }
+      ],
+      "holds": "ours"
+    }
+  ],
+  "late": [
+    {
+      "id": "cache-main-build",
+      "op": "cryptex.rebuild",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+      "args": {
+        "cryptex": "os",
+        "step": "resign-cache-4k-pages"
+      },
+      "reason": "The x86_64 kernel registers only 4 KiB code-signature pages for the cache; RosettaOS signs it with 16 KiB pages for Apple silicon, so the signature is made again with 4 KiB pages after the edits"
+    },
+    {
+      "id": "cache-01-build",
+      "op": "cryptex.rebuild",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+      "args": {
+        "cryptex": "os",
+        "step": "resign-cache-4k-pages"
+      },
+      "reason": "The x86_64 kernel registers only 4 KiB code-signature pages for the cache; RosettaOS signs it with 16 KiB pages for Apple silicon, so the signature is made again with 4 KiB pages after the edits"
+    },
+    {
+      "id": "cache-03-build",
+      "op": "cryptex.rebuild",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+      "args": {
+        "cryptex": "os",
+        "step": "resign-cache-4k-pages"
+      },
+      "reason": "The x86_64 kernel registers only 4 KiB code-signature pages for the cache; RosettaOS signs it with 16 KiB pages for Apple silicon, so the signature is made again with 4 KiB pages after the edits"
+    },
+    {
+      "id": "cache-04-build",
+      "op": "cryptex.rebuild",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+      "args": {
+        "cryptex": "os",
+        "step": "resign-cache-4k-pages"
+      },
+      "reason": "The x86_64 kernel registers only 4 KiB code-signature pages for the cache; RosettaOS signs it with 16 KiB pages for Apple silicon, so the signature is made again with 4 KiB pages after the edits"
+    },
+    {
+      "id": "cache-06-build",
+      "op": "cryptex.rebuild",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+      "args": {
+        "cryptex": "os",
+        "step": "resign-cache-4k-pages"
+      },
+      "reason": "The x86_64 kernel registers only 4 KiB code-signature pages for the cache; RosettaOS signs it with 16 KiB pages for Apple silicon, so the signature is made again with 4 KiB pages after the edits"
+    },
+    {
+      "id": "cryptex-os",
+      "op": "cryptex.rebuild",
+      "path": "System/Volumes/Preboot/Cryptexes/OS",
+      "args": {
+        "cryptex": "os",
+        "step": "new-raw-image,copy-tree,embed-stubs,merge-rosetta,install-driverkit,apfs_prepare_cryptex"
+      },
+      "reason": "A fresh raw APFS container (sized for SystemOS and RosettaOS) holds the combined image; an existing container is never resized; Golden Gate's SystemOS files, copied whole with owners and flags; The arm64-only programs in SystemOS (Safari's and WebKit's XPC services) get hao's stubs before sealing; the per-file declarations are edits/embed-os-*.json; RosettaOS's native Intel dyld cache and its x86_64 slices are merged in, so 27.x runs natively on Intel; the cache files are repaired in cache-*.json; Tahoe's generic x86_64 DriverKit cache is added: 27.x ships DriverKit only for arm64e; The image is sealed, because 27.0's launchd refuses to graft an unsealed one"
+    },
+    {
+      "id": "cryptex-app",
+      "op": "cryptex.rebuild",
+      "path": "System/Volumes/Preboot/Cryptexes/App",
+      "args": {
+        "cryptex": "app",
+        "step": "new-raw-image,embed-stubs,apfs_prepare_cryptex"
+      },
+      "reason": "With stubs for the App cryptex in the hao payload, the image is rebuilt: a fresh raw APFS container with AppOS's files; with none, Apple's app.dmg is installed unchanged; Safari's two arm64-only agents get hao's stubs; the per-file declarations are edits/embed-app-*.json; The image is sealed so it grafts"
+    },
+    {
+      "id": "embed-app-com-apple-safari-passwordbreachagent",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/App/usr/libexec/PasswordBreachAgent",
+      "args": {
+        "identifier": "com.apple.Safari.PasswordBreachAgent",
+        "result_sha256": "f89e9f6e8098efe544140a595225af65fde19848609a2ef192d8cf3d66a4919d",
+        "source_sha256": "8258adce00e891dd18892dc9897177a6c9a7809bca67a2654207445d61107f79",
+        "stub": "stubs/c93cd5c819e66b6e3b5bb325.stub",
+        "stub_sha256": "cc7719cffb69808817d3270c418d2303a1a97a6d28292d38b04601b8a3e3ff3f"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-app-com-apple-safari-history",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/App/usr/libexec/com.apple.Safari.History",
+      "args": {
+        "identifier": "com.apple.Safari.History",
+        "result_sha256": "3cf18793811835d6ee1f01e188ddc487b17e616624b0a57a6dd7d79e0f782c49",
+        "source_sha256": "2b7fac62f8b753f761035356e2fbf4a07b68d2a433e5e02b4718dc9fb7bacf45",
+        "stub": "stubs/c952a44e30aa76cea6f23d7e.stub",
+        "stub_sha256": "c540f8a079ca42cb28f0e9fb4e46c3b6e05401e8d437bedc0454ed9d6c16021b"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-authenticationservices-helper",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/AuthenticationServices.framework/Versions/A/XPCServices/com.apple.AuthenticationServices.Helper.xpc/Contents/MacOS/com.apple.AuthenticationServices.Helper",
+      "args": {
+        "identifier": "com.apple.AuthenticationServices.Helper",
+        "result_sha256": "0226865b89dd8b16ebdbd840581abd17ea3c780716285db80d25599001d95a16",
+        "source_sha256": "e6ee0d34bf13a46ac74c34b02584a9356d7f0a1b2ba545e5989af2368b32d87d",
+        "stub": "stubs/9b08c5f62e5bb555f357f2d3.stub",
+        "stub_sha256": "30ad96de907814616e363675331d7861cee9a9b9501ecb47fd5c764daa4c30a0"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-jsc",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc",
+      "args": {
+        "identifier": "com.apple.jsc",
+        "result_sha256": "1848c2e9c0e7c7bb0aa0d0787c12c6e41e1891a4f08c068a1d53ca74f222565c",
+        "source_sha256": "cbf505bc4138b5350dcaba65f47b551054d256931f5fbb38f7a729f1b8faee73",
+        "stub": "stubs/e5e954f0cd70d44412d01efa.stub",
+        "stub_sha256": "bb39c0cb5c9e12c5c20a2498cbf32a225c3e06889e4a8f946e24e1e18b3a724b"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-safariservices-extensionhelper",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/SafariServices.framework/Versions/A/XPCServices/com.apple.SafariServices.ExtensionHelper.xpc/Contents/MacOS/com.apple.SafariServices.ExtensionHelper",
+      "args": {
+        "identifier": "com.apple.SafariServices.ExtensionHelper",
+        "result_sha256": "01d0a1e0636b18aa3d317d9c5235c70a95967d53899a4bdb0debdccfbe7927e7",
+        "source_sha256": "6cda19e658b1cdad32340d228a566b846338096e0b0da1ae29339465f7c85f2e",
+        "stub": "stubs/c4a41dfa8c31b0728aaadd09.stub",
+        "stub_sha256": "9b178238f631043969a4188535137d1326dfb2edaad10f2e8fc8a087ac905fc7"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-safariservices",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/SafariServices.framework/Versions/A/XPCServices/com.apple.SafariServices.xpc/Contents/MacOS/com.apple.SafariServices",
+      "args": {
+        "identifier": "com.apple.SafariServices",
+        "result_sha256": "76ac2bb3f253ff63ae9d7743b84c62f9f5a88d7f1112f9956ebadca3bed6b4a4",
+        "source_sha256": "7ccefbca1801d818ceed092ec328546313a601197949c7e301cbb8bea4f67dea",
+        "stub": "stubs/ece63f90f98c6134c4bf57e7.stub",
+        "stub_sha256": "0a3e29c6c902a3ff541d8ca27809eb6b9c82d6bcc2af31428389255b32fff8f7"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-gpu",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU",
+      "args": {
+        "identifier": "com.apple.WebKit.GPU",
+        "result_sha256": "fac15e94e91e017ebd10c923134120f0b1a1107cd89287a5985038e7e8aaa79a",
+        "source_sha256": "4100fd74d4483709ceb6abae03a80b8d638c99c866ecf519b58f776d112d7a47",
+        "stub": "stubs/5615439ad8efc52f4d7d9c74.stub",
+        "stub_sha256": "d04def7635a9032fae531d15f9c9030ddb1e28fc2380f497faeb4291759c256c"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-networking",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking",
+      "args": {
+        "identifier": "com.apple.WebKit.Networking",
+        "result_sha256": "5764b2e2c0615abef6d192893a16518f8c2c82616da2580d84663553134d52f6",
+        "source_sha256": "141d5bbf076a46421a7c3b4ba846f112b43b4b9e89bb989fcda3977edf500b08",
+        "stub": "stubs/7282d644cbebc0426639b991.stub",
+        "stub_sha256": "8e0211c045bc35d04b00d8969a141a2d86f1a73d8a14b8469176e93fd47ca080"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-webcontent-captiveportal",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.CaptivePortal.xpc/Contents/MacOS/com.apple.WebKit.WebContent.CaptivePortal",
+      "args": {
+        "identifier": "com.apple.WebKit.WebContent.CaptivePortal",
+        "result_sha256": "9f5deb1634a04177cfde704e1eaf255a56b4893af48b87b2aab1b4613fefefe5",
+        "source_sha256": "e4a443e35e3a275779fb254627330abcb7a02a58c6b2ccefeed9761125677ba3",
+        "stub": "stubs/7aa5c23c3e694f5172d3f927.stub",
+        "stub_sha256": "e072d96e46d1c840e5f46716e4f3cdab71c638d38dbaf4cc45fc845bcdcfff9e"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-webcontent-development",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.Development.xpc/Contents/MacOS/com.apple.WebKit.WebContent.Development",
+      "args": {
+        "identifier": "com.apple.WebKit.WebContent.Development",
+        "result_sha256": "ef492d06ca258dacc52d12bd82c48a5bc206caa323d283976317f9ec2e9475f7",
+        "source_sha256": "1bdafad81d83ca0b9040cce5c9a6c0a841b6e29f0697643f69d63d5109544e02",
+        "stub": "stubs/f8dbe61ecab95a5b4a0c7505.stub",
+        "stub_sha256": "ad8fae22a6340deb1af3405ad96461fd5b59e2ab44db67f93bf58d7501173c27"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-webcontent-enhancedsecurity",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.EnhancedSecurity.xpc/Contents/MacOS/com.apple.WebKit.WebContent.EnhancedSecurity",
+      "args": {
+        "identifier": "com.apple.WebKit.WebContent.EnhancedSecurity",
+        "result_sha256": "b23086cdb5542b14154d9318da5da28306e4d91405fc579862d89e8deb425c1b",
+        "source_sha256": "ccf568760f0e7da376d501a45ae90e1b6bfc6f9eb4799af3b357480b06641c86",
+        "stub": "stubs/fe7b78c4552862e11be476a0.stub",
+        "stub_sha256": "b46845d74fc8794f8f8d0a064d7a124542c21d2211c8d3dec6fb320ec0b433f4"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-webcontent",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+      "args": {
+        "identifier": "com.apple.WebKit.WebContent",
+        "result_sha256": "20c1ea6ce334d20f3f796db66abe0fe2e28922f26c9ab53815636f8502d534f0",
+        "source_sha256": "0c7f03c403503e7cfb73fad21ef9245389484ecac912f318c1f84541d5946a1c",
+        "stub": "stubs/bb00bebb27cd92db5c4bb18e.stub",
+        "stub_sha256": "080be602defc65ef1831840a169adc27cedd1c46395564da6329b6c5c7f4e872"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-safarifoundation-credentialproviderextensionhelper",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariFoundation.framework/Versions/A/XPCServices/CredentialProviderExtensionHelper.xpc/Contents/MacOS/CredentialProviderExtensionHelper",
+      "args": {
+        "identifier": "com.apple.SafariFoundation.CredentialProviderExtensionHelper",
+        "result_sha256": "94a6c539bd543a2429a1473d864b140c50a164c2220d60272785ae2425145cfc",
+        "source_sha256": "d40f390835dd3edc289e3a6eca754d80b665174f0c5d8f4d383e0c672d2f7eb9",
+        "stub": "stubs/0c1a85542e2a12b9cf02c984.stub",
+        "stub_sha256": "36ae49e4c1f9254ee21cc2998f8859f3ddd4810f3a03c67bdfa5dbce5b0dbdcb"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-safarishared-safariconfigurationsubscriber",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariFoundation.framework/Versions/A/XPCServices/SafariConfigurationSubscriber.xpc/Contents/MacOS/SafariConfigurationSubscriber",
+      "args": {
+        "identifier": "com.apple.SafariShared.SafariConfigurationSubscriber",
+        "result_sha256": "94cdb5b49f23d0baa039eb25628050af22155270691f50419e63c971fae3951d",
+        "source_sha256": "afd2650b0a625f6cdf72fd3a4028dd2ac447a252784f05fa623792d3c1f7ba52",
+        "stub": "stubs/8a0f604f410f71012d7d1614.stub",
+        "stub_sha256": "a8319c58324d00b560efb59395fca273d0d5749fb31c7de853619ddd1f60d9a8"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-safariplatformsupport-helper",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariPlatformSupport.framework/Versions/A/XPCServices/com.apple.SafariPlatformSupport.Helper.xpc/Contents/MacOS/com.apple.SafariPlatformSupport.Helper",
+      "args": {
+        "identifier": "com.apple.SafariPlatformSupport.Helper",
+        "result_sha256": "b8d12fd2ef30cd18b81ce206a2bce264d28221228ce5a5efe38198927ea66154",
+        "source_sha256": "8153e3b014f3775876b85af97b8f3626d0b9f76a56addef45cfe52dde18029aa",
+        "stub": "stubs/076dc6ae85c99f250a4e3966.stub",
+        "stub_sha256": "de13bba621259301c4ab10722c01d30c077a1efab0d4111fc4d5f25dfeed4673"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-safari-credentialextractionhelper",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariShared.framework/Versions/A/XPCServices/com.apple.Safari.CredentialExtractionHelper.xpc/Contents/MacOS/com.apple.Safari.CredentialExtractionHelper",
+      "args": {
+        "identifier": "com.apple.Safari.CredentialExtractionHelper",
+        "result_sha256": "7589d369c720ac63f6d110d36b1b3b02c9cc8d138a54ad8bab0a78e50eba1cdb",
+        "source_sha256": "307aa0906eacd11ca1e1697eb8142e784c5c97ae527ce8c2b422b4ff604d728e",
+        "stub": "stubs/1e24445243ef91134d32685a.stub",
+        "stub_sha256": "cb64f54a9caf3b7aa52f11b68ff4337735d582d3cb76d907c3b945b245734e3c"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-safari-searchhelper",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariShared.framework/Versions/A/XPCServices/com.apple.Safari.SearchHelper.xpc/Contents/MacOS/com.apple.Safari.SearchHelper",
+      "args": {
+        "identifier": "com.apple.Safari.SearchHelper",
+        "result_sha256": "78f7d7879aee9712cc4ffe7e512467bd93fdab5cca2163350b4bb2f8d84681da",
+        "source_sha256": "41c9cc39cd9ba18bc60cae0c75a968afdd6d0861baf711e7efcbdccb3398c97a",
+        "stub": "stubs/899f13688e1edf04fb593aa6.stub",
+        "stub_sha256": "b59b7d90879a28ba65fed4ce3398ba65ce9895612d628ec115e5f422a3124cae"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webdriver-httpservice",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/WebDriver.framework/Versions/A/XPCServices/com.apple.WebDriver.HTTPService.xpc/Contents/MacOS/com.apple.WebDriver.HTTPService",
+      "args": {
+        "identifier": "com.apple.WebDriver.HTTPService",
+        "result_sha256": "e7e8526e5f0a5b6050e4923e0e28ff6cd94853b8f000ac255abcede3c92cb382",
+        "source_sha256": "7a593ed716c0ec6cea30b6e1d1390293e797b46a06929006984e8cb0c24bc793",
+        "stub": "stubs/ccf2ae450dff568122a55bc9.stub",
+        "stub_sha256": "794d278f506816087f2c3e9798f442643ba5b42b30d07e7977e95479b2c64ed2"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webdriver-mcpservice",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/WebDriver.framework/Versions/A/XPCServices/com.apple.WebDriver.MCPService.xpc/Contents/MacOS/com.apple.WebDriver.MCPService",
+      "args": {
+        "identifier": "com.apple.WebDriver.MCPService",
+        "result_sha256": "5bff028f2c1ac823728f3e9043a733e673b37915fe641fe825a706e36501981b",
+        "source_sha256": "a0949da99b44ee911252abe8da54ca9ce832a4f7d8d4a76d153eccf49ce8c3d0",
+        "stub": "stubs/5b6371e6511fefd5fcfa065a.stub",
+        "stub_sha256": "1b3ed208f3ebf0c8fa0ab7cae07bacd15577894b32dd53d1cc3902858325ab5a"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-jsc-ios",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc",
+      "args": {
+        "identifier": "com.apple.jsc",
+        "result_sha256": "1083b63a9a0630a553777c2741a357f4e9b0af412b681f4e37d1d0e63fcd41bf",
+        "source_sha256": "e3d116e189b53e49620b82e610a478f41132044399a55ff2507af9563df34579",
+        "stub": "stubs/6aa7c059d34a0e5c677b5678.stub",
+        "stub_sha256": "10397540f0929f0e4a5135230ed481e0d65bf7e853ee036a0ea8018113c7a7cf"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-gpu-ios",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU",
+      "args": {
+        "identifier": "com.apple.WebKit.GPU",
+        "result_sha256": "c69e6bf26eb589c33afa277a08427888ce9a1b72d0b6e68f5c3a78741061b613",
+        "source_sha256": "c4a57fb9efa49fb4d3c0e56339b5e66319e7aeb5f63006235b33de61c3e865e4",
+        "stub": "stubs/0131718a06d0d130fa90c73a.stub",
+        "stub_sha256": "078604abd25d97fe398a514a9f95755f0c5561535cb52f342506f2a0c2f768b4"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-networking-ios",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking",
+      "args": {
+        "identifier": "com.apple.WebKit.Networking",
+        "result_sha256": "e66e894bda23356e0efa5617b3e143f439a51d9f5ea1b13769f96933967d8dfc",
+        "source_sha256": "34d2aa6a01e75254c79941b0922be06bb0654b02387b9f2c581ba11b14cd686d",
+        "stub": "stubs/3b53a151664c4dcd0928089c.stub",
+        "stub_sha256": "e40c953d5eb20625e673801c9d20b2301edf22e440debcf349607f8e8c9bde2e"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-webcontent-captiveportal-ios",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.CaptivePortal.xpc/Contents/MacOS/com.apple.WebKit.WebContent.CaptivePortal",
+      "args": {
+        "identifier": "com.apple.WebKit.WebContent.CaptivePortal",
+        "result_sha256": "8278716c56394116964fd65bee9a680800bacacd820dfc5b09729e989acfbd13",
+        "source_sha256": "a48ff0ed2f22778bad96310dc2e44e05a48453a36e44714b8a2281dc9c4bb256",
+        "stub": "stubs/6efa808ed174769dedce7871.stub",
+        "stub_sha256": "60d0b1f8cf0c0524433577f0d1f32689b87e6c173f88ebf95f7870a296fa6878"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-webcontent-development-ios",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.Development.xpc/Contents/MacOS/com.apple.WebKit.WebContent.Development",
+      "args": {
+        "identifier": "com.apple.WebKit.WebContent.Development",
+        "result_sha256": "6c1dca0befcf42174224367d7d63deaac7957c8cc63bd69afe31f9ce46bfac20",
+        "source_sha256": "1cd65c6959b7cbf492aa7f0d46929fe2828dc55be26d88d00601e8cd41b7cf81",
+        "stub": "stubs/04acc46e129a71472e592190.stub",
+        "stub_sha256": "6009438bd5ca65dd9ba0021ce5927a550996576bd4ead4d741f88ca500ce21a8"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-webcontent-enhancedsecurity-ios",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.EnhancedSecurity.xpc/Contents/MacOS/com.apple.WebKit.WebContent.EnhancedSecurity",
+      "args": {
+        "identifier": "com.apple.WebKit.WebContent.EnhancedSecurity",
+        "result_sha256": "a10021206c62c4587ffc25b62692296b17030f7534570e746e9db98623057f6f",
+        "source_sha256": "74ad09cf3c93c5811bd46b019f23c9749d02886cc15801bdddbf96f0f43c84af",
+        "stub": "stubs/a2d005bb9c8cf5b498ec7ca4.stub",
+        "stub_sha256": "3ef0703695134cbd62a70e197981aa7d87ab823935bf7994fcbb5de3318ee3a1"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    },
+    {
+      "id": "embed-os-com-apple-webkit-webcontent-ios",
+      "op": "hao.embed-stubs",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/iOSSupport/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+      "args": {
+        "identifier": "com.apple.WebKit.WebContent",
+        "result_sha256": "804eb19e607fb99699ff4cf613057f974e4b7c6eda0f0901904eb95544396fb6",
+        "source_sha256": "b7230c24bdd310aaaa0c7dd1852d8645c9b18507308c55a2b6f1a9b46f1cfae4",
+        "stub": "stubs/75e2ff8075fd6aedb14e70e7.stub",
+        "stub_sha256": "c702d72a8f49a073701ccac5f20cd5769096a83ffeb4d399c3eef26933b9d3e0"
+      },
+      "reason": "This arm64-only program gets an x86_64 launcher slice that runs it through hao with its own identity (without it, launchd starts it through /usr/libexec/hao with hao's identity and its container and entitlement lookups fail)"
+    }
+  ]
+}

@@ -1,0 +1,178 @@
+{
+  "schema": 3,
+  "id": "golden-gate-live-text-shared",
+  "version": 1,
+  "summary": "Live Text on the HD 4000: installs the `src/metal/live-text` runtime in `/usr/lib/hao-live-text` and attaches it to",
+  "status": "tested",
+  "pack": "metal-3802",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/lib/hao-live-text/LiveText.dylib",
+      "from": "artifact:live_text_framework/runtime/LiveText.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "umbrella that loads the helpers; the one load command libhelloblur gains"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/MPSNDArray.metallib",
+      "from": "artifact:live_text_framework/runtime/MPSNDArray.metallib",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "the build's own MPSNDArray library repaired by src/cache/metallib --legacy-sync-only; Intel HD 4000 devices load it instead of Apple's"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/detector/analytics/coremldata.bin",
+      "from": "artifact:live_text_framework/runtime/detector/analytics/coremldata.bin",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "Live Text detector model file"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/detector/coremldata.bin",
+      "from": "artifact:live_text_framework/runtime/detector/coremldata.bin",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "Live Text detector model file"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/detector/metadata.json",
+      "from": "artifact:live_text_framework/runtime/detector/metadata.json",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "Live Text detector model file"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/detector/model.mil",
+      "from": "artifact:live_text_framework/runtime/detector/model.mil",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "Live Text detector model file"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/detector/weights/weight.bin",
+      "from": "artifact:live_text_framework/runtime/detector/weights/weight.bin",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "Live Text detector model file"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/gpu-client.dylib",
+      "from": "artifact:live_text_framework/runtime/gpu-client.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "src/cache/metallib's GPU-client adapter for translated shaders"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/libLiveTextConfig.dylib",
+      "from": "artifact:live_text_framework/runtime/libLiveTextConfig.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "sets HAO_LIVE_TEXT_ROOT and VISION_MPSNDARRAY_LIBRARY in the process"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/libLiveTextLibrary.dylib",
+      "from": "artifact:live_text_framework/runtime/libLiveTextLibrary.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "makes Intel HD Graphics 4000 devices load the runtime MPSNDArray.metallib"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/libLiveTextPolicy.dylib",
+      "from": "artifact:live_text_framework/runtime/libLiveTextPolicy.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "compiles TextRecognition's models for the GPU with the runtime's detector"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/libhao_input_coherence.dylib",
+      "from": "artifact:live_text_framework/runtime/libhao_input_coherence.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "locks and unlocks the detector's input IOSurfaces before each execution"
+      }
+    },
+    {
+      "to": "usr/lib/hao-live-text/build.json",
+      "from": "artifact:live_text_framework/runtime/build.json",
+      "origin": {
+        "kind": "hao",
+        "row": "live_text_framework",
+        "note": "the runtime's manifest (file hashes, load paths); golden-gate-live-text-service reads it"
+      }
+    }
+  ],
+  "edit": [
+    {
+      "path": "usr/lib/libhelloblur.dylib",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "hao",
+        "name": "libhelloblur",
+        "note": "golden-gate-hello's prebuilt blur helper (input row libhelloblur of that patch, sha256 9c273f39...); one load command is added to its copy"
+      },
+      "ops": [
+        {
+          "id": "load-live-text-runtime",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/hao-live-text/LiveText.dylib",
+            "weak": false,
+            "timestamp": 0
+          },
+          "reason": "every Metal client already loads libhelloblur, so it now also loads the Live Text runtime: Vision text recognition works on the HD 4000 in mediaanalysisd, Photos and any other Metal client, and no Apple binary changes"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "identifier": "local.libhelloblur",
+        "layout": "host"
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ]
+}

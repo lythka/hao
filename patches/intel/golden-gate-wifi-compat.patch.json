@@ -1,0 +1,136 @@
+{
+  "schema": 3,
+  "id": "golden-gate-wifi-compat",
+  "version": 1,
+  "summary": "The IO80211 and WiFiPeerToPeer compatibility libraries in front of OCLP's Modern Wireless wrappers (pack",
+  "status": "tested",
+  "pack": "wifi-broadcom-modern",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+      "from": "artifact:io80211_compat",
+      "origin": {
+        "kind": "hao",
+        "row": "io80211_compat",
+        "note": "the IO80211 compatibility library (src/shims/io80211), installed under the framework's own name over OCLP's Modern Wireless wrapper; it re-exports the wrapper, kept as IO80211OCLP.dylib"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+      "from": "artifact:wifip2p_compat",
+      "origin": {
+        "kind": "hao",
+        "row": "wifip2p_compat",
+        "note": "the WiFiPeerToPeer compatibility library (src/shims/wifip2p), installed under the framework's own name over OCLP's wrapper; it re-exports the wrapper, kept as WiFiPeerToPeerOCLP.dylib"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+      "arch": "x86_64",
+      "input_from": "oclp:System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+      "origin": {
+        "kind": "oclp",
+        "name": "OCLP Modern Wireless IO80211 wrapper (13.7.2-25)"
+      },
+      "ops": [
+        {
+          "id": "install-name-io80211oclp",
+          "op": "macho.set-install-name",
+          "args": {
+            "path": "/System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib"
+          },
+          "reason": "The compat library installed under the original name re-exports this one, so every symbol still resolves; this copy takes the new install name and is signed again with its own identifier"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+      "arch": "x86_64",
+      "input_from": "oclp:System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+      "origin": {
+        "kind": "oclp",
+        "name": "OCLP Modern Wireless WiFiPeerToPeer wrapper (13.7.2-25)"
+      },
+      "ops": [
+        {
+          "id": "install-name-wifipeertopeeroclp",
+          "op": "macho.set-install-name",
+          "args": {
+            "path": "/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib"
+          },
+          "reason": "The compat library installed under the original name re-exports this one, so every symbol still resolves; this copy takes the new install name and is signed again with its own identifier"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "89d204a3c6d4fcfc6e6feaff3fb1ad3f2e0b7c217ea1322d35a515d7b5c7619b",
+      "output": "3d5ce9091727685e06d72550625dddc7ceab9be9b272ce4bc133f528bd0ef894",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"
+    }
+  ]
+}

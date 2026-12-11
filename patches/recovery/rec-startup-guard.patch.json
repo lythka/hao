@@ -1,0 +1,66 @@
+{
+  "schema": 3,
+  "id": "rec-startup-guard",
+  "version": 1,
+  "summary": "Prevents the Recovery's Startup Disk from leaving the Mac unbootable. Startup Disk runs `bless --setBoot` on the",
+  "status": "tested",
+  "pack": "recovery",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/local/ssdtools/bootguard",
+      "from": "artifact:rec_bootguard",
+      "origin": {
+        "kind": "hao",
+        "row": "rec_bootguard",
+        "note": "new file built by src/build from src/recovery/bootguard/bootguard.c (x86_64, ad hoc signed); the release asset row rec_bootguard pins it"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "usr/local/ssdtools/bootguard.sh",
+      "from": "file:patches/rec-startup-guard/src/bootguard.sh",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/rec-startup-guard/src/bootguard.sh",
+        "note": "new file, copied from src/bootguard.sh: finds the internal OpenCore and runs bootguard"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "usr/local/ssdtools/internal-esp",
+      "from": "file:patches/rec-startup-guard/src/internal-esp",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/rec-startup-guard/src/internal-esp",
+        "note": "new file, copied from src/internal-esp: finds the internal disks' ESP (also used by rec-reinstall)"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "System/Library/LaunchDaemons/local.bootguard.plist",
+      "from": "file:patches/rec-startup-guard/src/local.bootguard.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/rec-startup-guard/src/local.bootguard.plist",
+        "note": "new file, copied from src/local.bootguard.plist: runs bootguard.sh at boot"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

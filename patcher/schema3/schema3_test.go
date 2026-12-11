@@ -101,7 +101,7 @@ func syntheticDriver(t *testing.T, identifier string) []byte {
 func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 	ctx := context.Background()
 	repoRoot := filepath.Join("..", "..")
-	v3Path := filepath.Join(repoRoot, "patches", "hd4000-planes.patch.json")
+	v3Path := filepath.Join(repoRoot, "patches", "metal", "hd4000-planes.patch.json")
 	legacyPatchPath := filepath.Join(repoRoot, "patches", "golden-gate-hd4000-planes", "patch.json")
 	legacyDriverSpecPath := filepath.Join(repoRoot, "patches", "golden-gate-hd4000-planes", "changes", "driver.json")
 

@@ -1,0 +1,391 @@
+{
+  "schema": 3,
+  "id": "oclp-metal-3802",
+  "version": 1,
+  "summary": "OCLP's Metal, video and OpenCL support for GPUs whose newest shader compiler is version 3802 (pack `metal-3802`).",
+  "status": "tested",
+  "pack": "metal-3802",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the sandbox profile the legacy Metal compiler service runs under (macOS 12.5) (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's Metal wrapper in front of macOS 13's Metal (MetalOld), the last one the HD 4000 driver works with, and its compiler service; merged into Golden Gate's framework (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's Metal wrapper in front of macOS 13's Metal (MetalOld), the last one the HD 4000 driver works with, and its compiler service; merged into Golden Gate's framework (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's Metal wrapper in front of macOS 13's Metal (MetalOld), the last one the HD 4000 driver works with, and its compiler service; merged into Golden Gate's framework (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's Metal wrapper in front of macOS 13's Metal (MetalOld), the last one the HD 4000 driver works with, and its compiler service; merged into Golden Gate's framework (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's Metal wrapper in front of macOS 13's Metal (MetalOld), the last one the HD 4000 driver works with, and its compiler service; merged into Golden Gate's framework (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's Metal wrapper in front of macOS 13's Metal (MetalOld), the last one the HD 4000 driver works with, and its compiler service; merged into Golden Gate's framework (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the 3802 shader compiler and the 31001 front end macOS 13's Metal calls; merged beside Golden Gate's own versions (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Resources",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the 3802 shader compiler and the 31001 front end macOS 13's Metal calls; merged beside Golden Gate's own versions (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the 3802 shader compiler and the 31001 front end macOS 13's Metal calls; merged beside Golden Gate's own versions (Metal 3802 Common)"
+      },
+      "tree": true
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the 3802 shader compiler and the 31001 front end macOS 13's Metal calls; merged beside Golden Gate's own versions (Metal 3802 Common)"
+      },
+      "tree": true
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/GPUCompiler.framework/GPUCompiler",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the compiler libraries of those two versions; merged beside Golden Gate's own (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the compiler libraries of those two versions; merged beside Golden Gate's own (Metal 3802 Common)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the compiler libraries of those two versions; merged beside Golden Gate's own (Metal 3802 Common)"
+      },
+      "tree": true
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the compiler libraries of those two versions; merged beside Golden Gate's own (Metal 3802 Common)"
+      },
+      "tree": true
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "Tungsten's shaders compiled for the 3802 compiler; golden-gate-metal-libraries replaces it with Golden Gate's own, repaired (Metal 3802 .metallibs Tahoe)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "RenderBox's shaders compiled for the 3802 compiler; golden-gate-metal-libraries replaces it with Golden Gate's own, repaired (Metal 3802 .metallibs Tahoe)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "VFX's shaders compiled for the 3802 compiler; golden-gate-metal-libraries replaces it with Golden Gate's own, repaired (Metal 3802 .metallibs Tahoe)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "Maps' shaders compiled for the 3802 compiler; golden-gate-metal-libraries replaces it with Golden Gate's own, repaired (Metal 3802 .metallibs Tahoe)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "Maps' shaders compiled for the 3802 compiler; golden-gate-metal-libraries replaces it with Golden Gate's own, repaired (Metal 3802 .metallibs Tahoe)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "macOS 11's video acceleration, which drives the HD 4000's decoder (Big Sur GVA)"
+      }
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "macOS 11's video acceleration, which drives the HD 4000's decoder (Big Sur GVA)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/IGIL.dylib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGCPlugin.dylib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGILPlugin.dylib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.fmath.pch",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.pch",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.fmath.pch",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.pch",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil32.bc",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil64.bc",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Monterey OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/NVPTX.dylib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Big Sur OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMNVPTXPlugin.dylib",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Big Sur OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm2x.bc",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Big Sur OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm3x.bc",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Big Sur OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm5x.bc",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Big Sur OpenCL)"
+      }
+    },
+    {
+      "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm6x.bc",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OpenCL's compiler plug-ins for older Intel and NVIDIA GPUs (macOS 12.5, then 11.6 over it); merged into Golden Gate's framework (Big Sur OpenCL)"
+      }
+    },
+    {
+      "to": "private/etc/rc.server",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's RSRRepair (payload RSRRepair): re-copies the Preboot kernel collection after a Rapid Security Response and restarts; comes with every OCLP overlay (README)"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+      "from": "oclp:System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+      "origin": {
+        "kind": "oclp",
+        "note": "OCLP's record of the patch sets installed and when, written by src/host-tools/oclp-hardware; comes with every OCLP overlay"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "Library/Relocated Extensions",
+      "from": "oclp:Library/Relocated Extensions",
+      "origin": {
+        "kind": "oclp",
+        "note": "an empty folder, made by OCLP's cleanup of old kernel extensions; comes with every OCLP overlay"
+      },
+      "tree": true
+    }
+  ]
+}

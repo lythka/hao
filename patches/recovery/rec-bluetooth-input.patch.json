@@ -1,0 +1,104 @@
+{
+  "schema": 3,
+  "id": "rec-bluetooth-input",
+  "version": 1,
+  "summary": "Makes external keyboards, mice and trackpads (USB and Bluetooth) work in the Recovery and turns Bluetooth on at boot.",
+  "status": "tested",
+  "pack": "recovery-mbp92",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "EFI/OC/Kexts/IOHIDEventDriver.kext",
+      "from": "artifact:kdk/System/Library/Extensions/IOHIDFamily.kext/Contents/PlugIns/IOHIDEventDriver.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "Tahoe's (the build's KDK, with its executable) IOHIDEventDriver (an IOHIDFamily plug-in); on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleHIDKeyboard.kext",
+      "from": "artifact:kdk/System/Library/Extensions/AppleHIDKeyboard.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "external keyboards; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleHIDMouse.kext",
+      "from": "artifact:kdk/System/Library/Extensions/AppleHIDMouse.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "external mice; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/IOBluetoothHIDDriver.kext",
+      "from": "artifact:kdk/System/Library/Extensions/IOBluetoothHIDDriver.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "Bluetooth HID; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleMultitouchDriver.kext",
+      "from": "artifact:kdk/System/Library/Extensions/AppleMultitouchDriver.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "multitouch; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleBluetoothMultitouch.kext",
+      "from": "artifact:kdk/System/Library/Extensions/AppleBluetoothMultitouch.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "Bluetooth trackpads; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+      },
+      "tree": true
+    },
+    {
+      "to": "usr/local/ssdtools/btpower",
+      "from": "artifact:rec_btpower",
+      "origin": {
+        "kind": "hao",
+        "row": "rec_btpower",
+        "note": "built from src/recovery/btpower/btpower.c by src/build (x86_64, ad hoc signed with src/recovery/btpower/bt.entitlements); turns the Bluetooth controller on at boot; the release asset row rec_btpower pins it"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "System/Library/LaunchDaemons/local.btpower.plist",
+      "from": "file:patches/rec-bluetooth-input/src/local.btpower.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/rec-bluetooth-input/src/local.btpower.plist",
+        "note": "src/local.btpower.plist: starts btpower once at boot"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

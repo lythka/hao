@@ -1,0 +1,41 @@
+{
+  "schema": 3,
+  "id": "golden-gate-deep-sleep-off",
+  "version": 1,
+  "summary": "Deep sleep (standby, autopoweroff and hibernation) is off by default in v0.0.1. Ordinary sleep and wake, from the menu",
+  "status": "tested",
+  "pack": "base",
+  "stage": "post",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": "any",
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+      "from": "file:patches/golden-gate-deep-sleep-off/src/local.hao.deep-sleep-off.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/golden-gate-deep-sleep-off/src/local.hao.deep-sleep-off.plist",
+        "note": "launchd daemon (root 644, Data volume): runs pmset -a standby 0 autopoweroff 0 hibernatemode 0 once, retrying until it succeeds, then leaves the marker /private/var/db/.hao-deep-sleep-off"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "a78aab1c44649927b84e17f6828f8bd83680a728a9314afe42518a6b38d307f4",
+      "output": "39e2380f0b35a3419076cfb3a310dbb523dfd9a201020488a4daa0c64b68761b",
+      "evidence": "laptop 2026-11-18, v0.0.1 candidate C2 with r1's file installed, two boots and three sleep/wake cycles"
+    }
+  ]
+}

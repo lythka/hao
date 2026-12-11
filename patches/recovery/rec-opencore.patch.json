@@ -1,0 +1,131 @@
+{
+  "schema": 3,
+  "id": "rec-opencore",
+  "version": 1,
+  "summary": "The OpenCore configuration of the USB installer and the NetBoot Recovery (stage `recovery`, any Intel Mac). The base is the",
+  "status": "tested",
+  "pack": "recovery",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "EFI/BOOT/BOOTX64.EFI",
+      "from": "oclp:EFI/BOOT/BOOTX64.EFI",
+      "origin": {
+        "kind": "oclp",
+        "note": "a copy of the partition's own OpenCore launcher on the path a firmware starts from a removable drive; in the NetBoot Recovery, OpenCore itself"
+      }
+    }
+  ],
+  "edit": [
+    {
+      "path": "EFI/OC/config.plist",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenCore config.plist"
+      },
+      "ops": [
+        {
+          "id": "unsigned-recovery",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "Misc",
+              "Security",
+              "DmgLoading"
+            ],
+            "value": "Any"
+          },
+          "reason": "OpenCore starts the Recovery although hao changed its disk image"
+        },
+        {
+          "id": "scan-policy",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "Misc",
+              "Security",
+              "ScanPolicy"
+            ],
+            "value": 2049
+          },
+          "reason": "OpenCore looks only at Basic Data partitions, where the Recovery is, so it never offers a system on the Mac's own disk"
+        },
+        {
+          "id": "bless-override",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "Misc",
+              "BlessOverride"
+            ],
+            "value": [
+              "\\com.apple.recovery.boot\\"
+            ]
+          },
+          "reason": "OpenCore finds the Recovery in its folder on the installer's partition"
+        },
+        {
+          "id": "no-firmware-entry",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "Misc",
+              "Boot",
+              "LauncherOption"
+            ],
+            "value": "Disabled"
+          },
+          "reason": "the installer adds no boot entry to the Mac's firmware"
+        },
+        {
+          "id": "show-the-recovery",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "Misc",
+              "Boot",
+              "HideAuxiliary"
+            ],
+            "value": false
+          },
+          "reason": "OpenCore counts a Recovery as auxiliary and would hide it"
+        },
+        {
+          "id": "no-boot-variable-routing",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "UEFI",
+              "Quirks",
+              "RequestBootVarRouting"
+            ],
+            "value": false
+          },
+          "reason": "the Mac's own startup disk choice stays as it is"
+        }
+      ]
+    }
+  ],
+  "late": [
+    {
+      "id": "config",
+      "op": "oc.bind-kernel-repairs",
+      "path": "EFI/OC/config.plist",
+      "args": {
+        "changes": "[{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"Misc\",\"Security\",\"DmgLoading\"],\"value\":\"Any\"},{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"Misc\",\"Security\",\"ScanPolicy\"],\"value\":2049},{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"Misc\",\"BlessOverride\"],\"value\":[\"\\\\com.apple.recovery.boot\\\\\"]},{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"Misc\",\"Boot\",\"LauncherOption\"],\"value\":\"Disabled\"},{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"Misc\",\"Boot\",\"HideAuxiliary\"],\"value\":false},{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"UEFI\",\"Quirks\",\"RequestBootVarRouting\"],\"value\":false},{\"do\":\"opencore.kernel-add\",\"group\":0,\"bundles\":[\"the kexts of the recovery recipes' kexts.txt, in set order\"],\"entry\":{\"Arch\":\"x86_64\",\"Enabled\":true,\"MinKernel\":\"\",\"MaxKernel\":\"\",\"PlistPath\":\"Contents/Info.plist\"}}]"
+      },
+      "reason": "OpenCore starts the Recovery although hao changed its disk image; OpenCore looks only at Basic Data partitions, where the Recovery is, so it never offers a system on the Mac's own disk; OpenCore finds the Recovery in its folder on the installer's partition; the installer adds no boot entry to the Mac's firmware; OpenCore counts a Recovery as auxiliary and would hide it; the Mac's own startup disk choice stays as it is; OCLP's installer of its own application does not run in hao's Recovery; the Recovery's changed programs start (amfi=0x80), and Lilu's plug-ins load on the generic installer, whose window never draws without them; macOS needs a machine identity, and the tracked base has none; RestrictEvents' sbvmm, for software updates of an installed system, has no use in the Recovery; the Recovery shows one progress bar of its own (rec-progress-phase) and its own background, not what OCLP sets for an installed system's update; the progress bar under the Apple logo moves evenly while the Recovery starts; only for the Recovery's Darwin 25 kernel (MinKernel 25.0.0, MaxKernel 25.99.99); the Recovery starts by itself; without the startup files OpenCore's picker shows for 5 seconds, so the Mac never looks frozen; the Mac shows that the installer is loading while OpenCore reads the Recovery (HaoLoading.efi, first in the driver list); Escape still opens the built-in picker; the Recovery is the only thing to start: OpenCore's tools and its NVRAM reset entry are off; no OpenCore log: writing it through the firmware lengthens the pause after EFI Boot; the Recovery gets its display, sound, network and Bluetooth drivers from OpenCore, so its kernel collection is not rebuilt; each recipe (rec-display-ethernet, rec-audio, rec-wifi, rec-bluetooth-input) declares its kexts"
+    }
+  ]
+}

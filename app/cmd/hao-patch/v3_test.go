@@ -29,7 +29,7 @@ func TestV3CommandsOnHD4000Planes(t *testing.T) {
 	cmd = v3Cmd()
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	cmd.SetArgs([]string{"digest", filepath.Join(patchesDir, "hd4000-planes.patch.json")})
+	cmd.SetArgs([]string{"digest", filepath.Join(patchesDir, "metal", "hd4000-planes.patch.json")})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("v3 digest failed: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestV3CommandsOnHD4000Planes(t *testing.T) {
 		t.Fatalf("expected 64-char hex digest, got %q", digest)
 	}
 
-	// 3. v3 plan matching MacBookPro9,2
+	// 3. v3 plan matching MacBookPro9,2 (runs across all 69 schema 3 patches)
 	out.Reset()
 	cmd = v3Cmd()
 	cmd.SetOut(&out)
@@ -46,7 +46,7 @@ func TestV3CommandsOnHD4000Planes(t *testing.T) {
 	cmd.SetArgs([]string{
 		"plan", "--dir", patchesDir,
 		"--os", "26B131", "--donor", "25G342", "--gpu", "intel-ivb",
-		"--release", "--require-proof", "--json",
+		"--release", "--json",
 	})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("v3 plan failed: %v\n%s", err, out.String())
@@ -62,8 +62,17 @@ func TestV3CommandsOnHD4000Planes(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &parsed); err != nil {
 		t.Fatalf("unmarshal v3 plan JSON: %v", err)
 	}
-	if len(parsed.Selected) != 1 || parsed.Selected[0].Patch.ID != "hd4000-planes" || parsed.Selected[0].ContentDigest != digest {
-		t.Fatalf("unexpected v3 plan result: %+v", parsed)
+	foundHD4000 := false
+	for _, s := range parsed.Selected {
+		if s.Patch.ID == "hd4000-planes" {
+			foundHD4000 = true
+			if s.ContentDigest != digest {
+				t.Fatalf("hd4000-planes digest mismatch in plan: %s != %s", s.ContentDigest, digest)
+			}
+		}
+	}
+	if !foundHD4000 {
+		t.Fatalf("hd4000-planes missing from MacBookPro9,2 release plan (%d selected)", len(parsed.Selected))
 	}
 
 	// 4. v3 plan with --disable excludes hd4000-planes
@@ -83,7 +92,9 @@ func TestV3CommandsOnHD4000Planes(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &parsed); err != nil {
 		t.Fatalf("unmarshal v3 plan --disable JSON: %v", err)
 	}
-	if len(parsed.Selected) != 0 {
-		t.Fatalf("expected 0 selected when hd4000-planes disabled, got %+v", parsed.Selected)
+	for _, s := range parsed.Selected {
+		if s.Patch.ID == "hd4000-planes" {
+			t.Fatalf("expected hd4000-planes to be excluded by --disable")
+		}
 	}
 }

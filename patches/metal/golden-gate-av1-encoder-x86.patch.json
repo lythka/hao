@@ -1,0 +1,68 @@
+{
+  "schema": 3,
+  "id": "golden-gate-av1-encoder-x86",
+  "version": 1,
+  "summary": "VideoToolbox offers Apple's AV1 software encoder (`AV1EncoderSW.bundle`) to arm64 programs only, so an x86_64",
+  "status": "tested",
+  "pack": "intel-hd4000",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": [
+      "!avx2"
+    ],
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "edit": [
+    {
+      "path": "System/Library/Video/Plug-Ins/AV1EncoderSW.bundle/Contents/Info.plist",
+      "origin": {
+        "kind": "apple",
+        "name": "Golden Gate System volume"
+      },
+      "ops": [
+        {
+          "id": "av1-encoder-arm64-only",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "CMClassImplementations",
+              0,
+              "CMExecutableArchitectures"
+            ],
+            "value": [
+              "arm64"
+            ]
+          },
+          "reason": "VideoToolbox offers the AV1 software encoder to arm64 programs only: its x86_64 once-only table setup (+0x158b50) is AVX2 code without a CPU check (vpmovsxwd ymm at +0x158b7f), so on a CPU without AVX2 the first AV1 encode dies with SIGILL (diag#0053)"
+        }
+      ],
+      "holds": "ours",
+      "install": {
+        "mode": "0644",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "17ac732ee8d65509a7e6da656a13e1ed00d493781c131d63266018f671ec4b51",
+      "output": "3335b8afc790b205066ddc7523877befbf441e903b7f0a5ea2474bcce91f505b",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r4)"
+    }
+  ]
+}

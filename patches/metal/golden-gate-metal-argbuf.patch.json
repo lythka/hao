@@ -1,0 +1,113 @@
+{
+  "schema": 3,
+  "id": "golden-gate-metal-argbuf",
+  "version": 1,
+  "summary": "Native Metal argument buffers and ASTC textures for the HD 4000, which OCLP's legacy Metal stack lacks",
+  "status": "tested",
+  "pack": "intel-hd4000",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+      "from": "artifact:metal_argbuf/libargbuf.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "metal_argbuf",
+        "note": "new file: device side of src/shims/argbuf (argument buffers, ASTC, render-target adaptations)"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+      "from": "artifact:metal_argbuf/iCBE.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "metal_argbuf",
+        "note": "replaces the repaired iCBE (golden-gate-metal-libraries) with the src/shims/argbuf wrapper, which re-exports iCBE-real.dylib"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib",
+      "from": "artifact:metal_argbuf/iCBE-real.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "metal_argbuf",
+        "note": "new file: the repaired iCBE the wrapper was linked against; the materialised iCBE.dylib it replaces has these bytes"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "oclp",
+        "name": "AppleIntelHD4000GraphicsMTLDriver",
+        "note": "after golden-gate-metal-framebuffer: OCLP's HD 4000 Metal driver with metalold-selectors' and that recipe's weak load commands already added"
+      },
+      "ops": [
+        {
+          "id": "weak-load-libargbuf",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+            "weak": true,
+            "timestamp": 2,
+            "current_version": 0,
+            "compat_version": 0
+          },
+          "reason": "the driver loads libargbuf, so argument buffers, ASTC textures and the render-target adaptations work on the HD 4000; weak, so the driver still loads without the library"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "identifier": "AppleIntelHD4000GraphicsMTLDriver"
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "a535c1ebc212e296c161499a2b4ee354b0bfcfceef2620a32038c8a2402bec81",
+      "output": "1800d1c3c9183798e48a74ad7de81f095382a6e7d4b7ec8189871da4950154dc",
+      "evidence": "laptop 2026-11-20, image 5e30343 (26B131) with r12's iCBE.dylib (f18394a2) in place, RealityKit probe"
+    }
+  ]
+}

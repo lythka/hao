@@ -1,0 +1,62 @@
+{
+  "schema": 3,
+  "id": "rec-installer-startup",
+  "version": 1,
+  "summary": "Starts the installer's session when the installer's Recovery starts, with no window: the session script and the Aqua",
+  "status": "tested",
+  "pack": "recovery",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/CoreServices/hao-installer/session.sh",
+      "from": "artifact:installer_boot/!session.sh",
+      "origin": {
+        "kind": "hao",
+        "row": "installer_boot",
+        "note": "member session.sh of the installer startup tar (src/build installer-boot): the installer's session, with no window: finds hao on the installer drive or fetches it from the NetBoot server for Install macOS Golden Gate, and logs to /private/var/log/hao-installer-session.log"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "System/Library/LaunchAgents/org.hao.installer.plist",
+      "from": "artifact:installer_boot/!org.hao.installer.plist",
+      "origin": {
+        "kind": "hao",
+        "row": "installer_boot",
+        "note": "member org.hao.installer.plist of the installer startup tar (src/build installer-boot): the Aqua launch agent that runs the session once, with no window"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "EFI/OC/Drivers/HaoLoading.efi",
+      "from": "artifact:installer_boot",
+      "origin": {
+        "kind": "hao",
+        "row": "installer_boot",
+        "note": "member HaoLoading.efi of the installer startup tar: says that the installer is loading while OpenCore reads the Recovery (rec-opencore puts it first in OpenCore's driver list); USB installer only"
+      }
+    },
+    {
+      "to": "\u003cESP\u003e/.VolumeIcon.icns",
+      "from": "artifact:installer_boot",
+      "origin": {
+        "kind": "hao",
+        "row": "installer_boot",
+        "note": "member hao.icns of the installer startup tar: the installer's icon in the Mac's startup picker; also on the HAOBOOT volume and beside its Recovery"
+      }
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "schema": 3,
+  "id": "opencore-base",
+  "version": 1,
+  "summary": "Install standard OpenCore bootloader layout and baseline config.plist onto a pristine empty EFI System Partition.",
+  "status": "tested",
+  "pack": "base",
+  "stage": "efi",
+  "part": "efi",
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "mkdir": [
+    {
+      "path": "EFI/OC/ACPI",
+      "mode": "0755",
+      "owner": "root:wheel",
+      "reason": "OpenCore ACPI table directory"
+    },
+    {
+      "path": "EFI/OC/Kexts",
+      "mode": "0755",
+      "owner": "root:wheel",
+      "reason": "OpenCore kernel extension directory"
+    },
+    {
+      "path": "EFI/OC/Tools",
+      "mode": "0755",
+      "owner": "root:wheel",
+      "reason": "OpenCore UEFI tools directory"
+    }
+  ],
+  "install": [
+    {
+      "to": "EFI/BOOT/BOOTx64.efi",
+      "from": "opencore:X64/EFI/BOOT/BOOTx64.efi",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenCore BOOTx64.efi",
+        "note": "Standard UEFI x64 bootstrapper from pinned OpenCore release"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "EFI/OC/OpenCore.efi",
+      "from": "opencore:X64/EFI/OC/OpenCore.efi",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenCore.efi",
+        "note": "Standard OpenCore bootloader binary from pinned OpenCore release"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "EFI/OC/Drivers/OpenRuntime.efi",
+      "from": "opencore:X64/EFI/OC/Drivers/OpenRuntime.efi",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenRuntime.efi",
+        "note": "OpenCore UEFI runtime services driver"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "EFI/OC/Drivers/OpenHfsPlus.efi",
+      "from": "opencore:X64/EFI/OC/Drivers/OpenHfsPlus.efi",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenHfsPlus.efi",
+        "note": "OpenCore HFS+ filesystem driver"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "EFI/OC/config.plist",
+      "from": "opencore:base/config.plist",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenCore baseline config.plist",
+        "note": "Baseline OpenCore config.plist before Hao and model-specific declarative patches"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

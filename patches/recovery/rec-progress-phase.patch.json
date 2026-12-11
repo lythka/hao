@@ -1,0 +1,44 @@
+{
+  "schema": 3,
+  "id": "rec-progress-phase",
+  "version": 1,
+  "summary": "Keeps the boot progress bar from jumping back when a NetBoot hands over to the Recovery's progress window. A NetBoot",
+  "status": "tested",
+  "pack": "recovery",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/local/ssdtools/iasphase.sh",
+      "from": "file:patches/rec-progress-phase/src/iasphase.sh",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/rec-progress-phase/src/iasphase.sh",
+        "note": "new file, copied from src/iasphase.sh: moves the install phase from Boot 1 to Language Chooser"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "System/Library/LaunchDaemons/local.iasphase.plist",
+      "from": "file:patches/rec-progress-phase/src/local.iasphase.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/rec-progress-phase/src/local.iasphase.plist",
+        "note": "new file, copied from src/local.iasphase.plist: runs iasphase.sh once at boot"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

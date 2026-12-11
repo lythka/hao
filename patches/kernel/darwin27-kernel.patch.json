@@ -1,0 +1,102 @@
+{
+  "schema": 3,
+  "id": "darwin27-kernel",
+  "version": 1,
+  "summary": "Boots the Intel Mac or PC on Apple's own macOS 27 x86_64 kernel: 27.0 (26A428) or 27.2.1 (26B131), whichever build the",
+  "status": "tested",
+  "pack": "base",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/Kernels/kernel",
+      "from": "artifact:darwin27_kernel",
+      "origin": {
+        "kind": "apple",
+        "row": "darwin27_kernel",
+        "note": "Golden Gate's own x86_64 kernel from the IPSW, unchanged; installed once by the base layer (golden-pristine.sh finalize) and only checked by the kc-hook"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+      "from": "generated:darwin27-kernel/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+      "origin": {
+        "kind": "hao",
+        "name": "Boot collection member list",
+        "note": "the bundle identifiers of the BootKC's fileset members except com.apple.kernel, one per line, written by src/members.py; the System collection elides them"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+      "from": "generated:darwin27-kernel/Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+      "origin": {
+        "kind": "hao",
+        "name": "Preboot copy of the BootKC",
+        "note": "on the Preboot volume, in the volume group's boot folder (GROUP is the group UUID); byte-identical to the BootKC in the System volume"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+      "from": "generated:darwin27-kernel/Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+      "origin": {
+        "kind": "hao",
+        "name": "Preboot copy of the member list",
+        "note": "on the Preboot volume next to the BootKC; byte-identical to the System volume's"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ],
+  "late": [
+    {
+      "id": "boot-kc",
+      "op": "kc.link",
+      "path": "System/Library/KernelCollections/BootKernelExtensions.kc",
+      "args": {
+        "allow_missing_kdk": true,
+        "arch": "x86_64",
+        "collection": "boot"
+      },
+      "reason": "the Intel Mac boots Apple's own Darwin 27 kernel with Tahoe's Intel drivers (Ethernet, graphics, and the rest of the boot-time set) linked into one boot collection"
+    },
+    {
+      "id": "system-kc",
+      "op": "kc.link",
+      "path": "System/Library/KernelCollections/SystemKernelExtensions.kc",
+      "args": {
+        "allow_missing_kdk": true,
+        "arch": "x86_64",
+        "collection": "system"
+      },
+      "reason": "the rest of the Intel drivers load from a system collection that repeats nothing the boot collection already holds"
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "735a7b94631ca836d38cdceb1d0eb6b873bdcacfff06cd3e8849b0cf2453aaa5",
+      "output": "786941bb14daf2437fe0b453fb0cfb8c2b9500550e89e6a5fda07ef72c900b3e",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15)"
+    }
+  ]
+}

@@ -1,0 +1,336 @@
+{
+  "schema": 3,
+  "id": "opencore-mbp92",
+  "version": 1,
+  "summary": "The MacBookPro9,2's part of the image's OpenCore (pack `mbp92`): the base EFI partition that OCLP's build for this model",
+  "status": "tested",
+  "pack": "mbp92",
+  "stage": "efi",
+  "part": "efi",
+  "after": [
+    {
+      "patch": "opencore-base",
+      "reason": "Requires standard OpenCore EFI layout and base config.plist"
+    },
+    {
+      "patch": "hao-opencore",
+      "reason": "Layered on top of hao-opencore kernel repairs and HaoExec"
+    }
+  ],
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": [
+      "none"
+    ]
+  },
+  "install": [
+    {
+      "to": "EFI/OC/OpenCore.efi",
+      "from": "artifact:opencore_release",
+      "origin": {
+        "kind": "oclp",
+        "row": "opencore_release",
+        "note": "OpenCore, the boot loader: the release binary in place of the one OCLP bundles"
+      }
+    },
+    {
+      "to": "EFI/OC/Drivers",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "the UEFI drivers OCLP selects: OpenRuntime (OpenCore's runtime), OpenCanopy (the picker's pictures), ResetNvramEntry, OpenLinuxBoot and apfs_aligned (macOS 15's APFS driver: OCLP replaces macOS 26's, whose FileVault unlock is broken); those the OpenCore release also has are the release's binaries (row opencore_release)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Tools",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OpenCore's OpenShell and BootKicker, as OCLP selects them; the release's binaries (row opencore_release)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/ACPI/SSDT-PCI.aml",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (firmware.py, Sandy and Ivy Bridge Macs): corrects the PCI root bridge resources the firmware reports, so devices behind it get their memory (DSDT error 12 fix)"
+      }
+    },
+    {
+      "to": "EFI/OC/Resources",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "the pictures, labels and font of OpenCore's boot picker (OpenCanopy), with the .DS_Store files of OCLP's archive; the picker is hidden (showpicker false)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/.contentFlavour",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "names this entry for OpenCore's picker"
+      }
+    },
+    {
+      "to": "EFI/OC/.contentVisibility",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "hides OpenCore's own folder from its picker"
+      }
+    },
+    {
+      "to": "\u003cESP\u003e/System/Library/CoreServices",
+      "from": "artifact:opencore_release",
+      "origin": {
+        "kind": "oclp",
+        "row": "opencore_release",
+        "note": "the EFI partition's System/Library/CoreServices: boot.efi is OpenCore's launcher (the release's BOOTx64.efi) under the name this Mac's firmware starts, with the two files that name and hide it in the picker"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AMFIPass.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (security.py: Macs whose last supported macOS is before Sonoma): lets AMFI accept OCLP's root-patched, ad hoc signed libraries; with amfi_get_out_of_my_way=1 (hao-opencore arg_reasons)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AirPortBrcmNIC-Tahoe.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP Wi-Fi: Tahoe's Broadcom AirPort driver for this Mac's BCM4331 on macOS 26/27"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AirportBrcmFixup.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (Acidanthera AirportBrcmFixup): Broadcom Wi-Fi fixes for the legacy AirPort stack"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (firmware.py): Ivy Bridge CPU power management, removed from macOS 13; patched to attach whatever intel_cpupm_matching says"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (firmware.py): the client half of AppleIntelCPUPowerManagement"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleUSBMultitouch.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (misc.py): the legacy multitouch driver this Mac's USB trackpad needs; removed from newer macOS"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleUSBTopCase.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (misc.py): the legacy USB keyboard and trackpad (top case) driver of this Mac; removed from newer macOS"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/BlueToolFixup.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (Acidanthera BrcmPatchRAM's BlueToolFixup): Broadcom Bluetooth on macOS 12+ with this Mac's controller"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/CatalinaIntelI210Ethernet.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP: an Intel I210 Ethernet driver (networking/wired.py), a chip this Mac does not have; stays on the partition, hao-opencore turns its Kernel.Add entry off"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/CryptexFixup.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (CPUs without AVX2): needed on this image. Without it APFS requires the root hash of the modified OS cryptex, the graft fails (graftdmg 80) and the boot stops before userspace. QEMU 2026-11-17: the image's config without it failed there, with it passed"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/ECM-Override.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (codeless): ECM (USB Ethernet) matching override, no executable"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/IO80211FamilyLegacy.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP Wi-Fi: the legacy IO80211 family for Broadcom cards on macOS 14+"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/IOSkywalkFamily.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP Wi-Fi: an IOSkywalkFamily the legacy AirPort stack works with (the OS's is blocked, kernel-block above)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/KDKlessWorkaround.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP, for GPUs whose drivers need no Kernel Debug Kit (graphics_audio.py); stays on the partition, hao-opencore turns its Kernel.Add entry off"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/Lilu.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP: the plug-in host for RestrictEvents, CryptexFixup and RSRHelper; loads on Darwin 27 through -lilubetaall (arg_reasons)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/RSRHelper.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "the kernel half of OCLP's Rapid Security Response support (/etc/rc.server is the other); stays on the partition, hao-opencore turns its Kernel.Add entry off"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/RestrictEvents.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP (misc.py): revpatch f16c fixes CoreGraphics crashes on Ivy Bridge from macOS 13.3 (RestrictEvents PR 12); revblock media is metal's LS4. Not removed: f16c is a crash fix"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/RestrictEvents.kext.dSYM",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "debug symbols in OCLP's RestrictEvents archive; nothing loads them (a leftover of the archive, kept because the bytes are OCLP's)"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/USB-Map-Tahoe.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP usb_map.py (codeless): this Mac's USB port map for macOS 26+"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/USB-Map.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "OCLP usb_map.py (codeless): this Mac's USB port map"
+      },
+      "tree": true
+    }
+  ],
+  "late": [
+    {
+      "id": "config",
+      "op": "oc.bind-kernel-repairs",
+      "path": "EFI/OC/config.plist",
+      "args": {
+        "changes": "[{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"#hao\"],\"value\":\"placeholder until the function is written\"}]"
+      },
+      "reason": "the partition says which OCLP source and which OpenCore release it was made from (a comment key: OpenCore ignores it); OpenCore finds Windows at that standard path by itself, and both pinned OpenCore validators reject the redundant entry; the display and wired network work from the first second even if a kernel collection was linked without these drivers"
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "56804ebc1efb42c243f65fb1640d03e4adbd0d9de91b083ae8a7aa022d7a23e4",
+      "output": "50d64d889a5b2e028e3638dde9144a25ba3bb3c69e8a1460fae3fb4601e936e9",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r5)"
+    }
+  ]
+}

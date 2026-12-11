@@ -1,0 +1,56 @@
+{
+  "schema": 3,
+  "id": "golden-gate-user-seed",
+  "version": 1,
+  "summary": "Gives every new account the seeded caches before its apps first need them: a launchd daemon runs",
+  "status": "tested",
+  "pack": "base",
+  "stage": "post",
+  "optional": "caches",
+  "needs_any": "caches",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "Library/LaunchDaemons/local.peruser-seed.plist",
+      "from": "file:patches/golden-gate-user-seed/src/local.peruser-seed.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/golden-gate-user-seed/src/local.peruser-seed.plist",
+        "note": "launchd daemon (root 644), made from src/seed.zsh by src/plist.sh, which escapes the script into the plist: places the seeded caches into each new account"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "Library/Application Support/PerUserSeed/build",
+      "from": "file:patches/golden-gate-user-seed/src/build",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/golden-gate-user-seed/src/build",
+        "note": "the System's ProductBuildVersion, 26B131 (the one build in requires; root 644): seed.zsh places nothing on another build"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "17a6226f9d6d8391011a50e0b1e659deb8bb4a0711fef5c88e61726690bec431",
+      "output": "7aee4bcf127674567499e84655787af146242e619bf69b78598f4bcbdcec0157",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15)"
+    }
+  ]
+}

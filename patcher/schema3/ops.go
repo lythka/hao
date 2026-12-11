@@ -37,12 +37,13 @@ var Group1Ops = []string{
 // Group 2 (typed late) operations allowed in Patch.Late.
 // This closed allowlist replaces all legacy target_step shell hooks.
 const (
-	LateKCLink               = "kc.link"
-	LateHaoEmbedStubs        = "hao.embed-stubs"
-	LateHaoRecordIdentities  = "hao.record-identities"
-	LateOCBindKernelRepairs  = "oc.bind-kernel-repairs"
-	LateCryptexRebuild       = "cryptex.rebuild"
-	LateAOTBuild             = "aot.build"
+	LateKCLink              = "kc.link"
+	LateHaoEmbedStubs       = "hao.embed-stubs"
+	LateHaoRecordIdentities = "hao.record-identities"
+	LateHaoStamp            = "hao.stamp"
+	LateOCBindKernelRepairs = "oc.bind-kernel-repairs"
+	LateCryptexRebuild      = "cryptex.rebuild"
+	LateAOTBuild            = "aot.build"
 )
 
 // Group2LateOps lists the closed set of typed late operations.
@@ -50,6 +51,7 @@ var Group2LateOps = []string{
 	LateKCLink,
 	LateHaoEmbedStubs,
 	LateHaoRecordIdentities,
+	LateHaoStamp,
 	LateOCBindKernelRepairs,
 	LateCryptexRebuild,
 	LateAOTBuild,
@@ -82,17 +84,21 @@ func isExtendedPlistOp(op string) bool {
 
 // bytesReplaceArgs are the structured arguments for bytes.replace and dsc.replace.
 type bytesReplaceArgs struct {
-	Find        string          `json:"find"`
-	Replace     string          `json:"replace"`
-	Mask        string          `json:"mask,omitempty"`
-	ReplaceMask string          `json:"replace_mask,omitempty"`
-	Count       *int            `json:"count,omitempty"`
-	At          json.RawMessage `json:"at,omitempty"`
-	Base        string          `json:"base,omitempty"`
-	Limit       *int            `json:"limit,omitempty"`
-	Section     string          `json:"section,omitempty"`
+	Find        string               `json:"find,omitempty"`
+	Replace     string               `json:"replace,omitempty"`
+	Mask        string               `json:"mask,omitempty"`
+	ReplaceMask string               `json:"replace_mask,omitempty"`
+	Count       *int                 `json:"count,omitempty"`
+	At          json.RawMessage      `json:"at,omitempty"`
+	Base        string               `json:"base,omitempty"`
+	Limit       *int                 `json:"limit,omitempty"`
+	Section     string               `json:"section,omitempty"`
 	// Image is an optional sub-image label for dsc.replace (e.g. RosettaOS cache image path).
 	Image string `json:"image,omitempty"`
+	// Resolved holds input-sha256 -> pre-resolved byte patch sites for dsc.replace.
+	Resolved map[string][]mk.Site `json:"resolved,omitempty"`
+	// Fn is an optional matcher function label when Resolved is populated.
+	Fn string `json:"fn,omitempty"`
 }
 
 func decodeBytesReplaceArgs(raw json.RawMessage, allowImage bool) (*bytesReplaceArgs, error) {
@@ -103,8 +109,19 @@ func decodeBytesReplaceArgs(raw json.RawMessage, allowImage bool) (*bytesReplace
 	if err := dec.Decode(&a); err != nil {
 		return nil, err
 	}
-	if !allowImage && a.Image != "" {
-		return nil, errors.New("bytes.replace does not take image (use dsc.replace)")
+	if !allowImage && (a.Image != "" || len(a.Resolved) > 0 || a.Fn != "") {
+		return nil, errors.New("bytes.replace does not take image/resolved (use dsc.replace)")
+	}
+	if len(a.Resolved) > 0 {
+		for sha, sites := range a.Resolved {
+			if !reSHA256.MatchString(sha) {
+				return nil, fmt.Errorf("dsc.replace: resolved key %q must be 64 lowercase hex chars", sha)
+			}
+			if len(sites) == 0 {
+				return nil, fmt.Errorf("dsc.replace: resolved[%s] must be non-empty", sha)
+			}
+		}
+		return &a, nil
 	}
 	if strings.TrimSpace(a.Find) == "" || strings.TrimSpace(a.Replace) == "" {
 		return nil, errors.New("find and replace hex bytes are required")
@@ -277,15 +294,16 @@ func ConvertEditToMakeSpec(p *Patch, target EditTarget) (*mk.Spec, error) {
 	}
 
 	spec := &mk.Spec{
-		Format:   2,
-		Path:     target.Path,
-		Kind:     kind,
-		Arch:     arch,
-		Origin:   origin,
-		Sign:     target.Sign,
-		Holds:    holds,
-		HoldsWhy: target.HoldsWhy,
-		Edits:    make([]mk.Edit, 0, len(target.Ops)),
+		Format:     2,
+		Path:       target.Path,
+		Kind:       kind,
+		Arch:       arch,
+		Origin:     origin,
+		WhenTarget: target.WhenTarget,
+		Sign:       target.Sign,
+		Holds:      holds,
+		HoldsWhy:   target.HoldsWhy,
+		Edits:      make([]mk.Edit, 0, len(target.Ops)),
 	}
 
 	for _, op := range target.Ops {
@@ -295,21 +313,32 @@ func ConvertEditToMakeSpec(p *Patch, target EditTarget) (*mk.Spec, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", op.ID, err)
 			}
-			spec.Edits = append(spec.Edits, mk.Edit{
-				ID:          op.ID,
-				Kind:        "literal",
-				Reason:      op.Reason,
-				Evidence:    op.Evidence,
-				Find:        a.Find,
-				Replace:     a.Replace,
-				Mask:        a.Mask,
-				ReplaceMask: a.ReplaceMask,
-				Count:       a.Count,
-				At:          a.At,
-				Base:        a.Base,
-				Limit:       a.Limit,
-				Section:     a.Section,
-			})
+			if len(a.Resolved) > 0 {
+				spec.Edits = append(spec.Edits, mk.Edit{
+					ID:       op.ID,
+					Kind:     "matcher",
+					Reason:   op.Reason,
+					Evidence: op.Evidence,
+					Fn:       a.Fn,
+					Resolved: a.Resolved,
+				})
+			} else {
+				spec.Edits = append(spec.Edits, mk.Edit{
+					ID:          op.ID,
+					Kind:        "literal",
+					Reason:      op.Reason,
+					Evidence:    op.Evidence,
+					Find:        a.Find,
+					Replace:     a.Replace,
+					Mask:        a.Mask,
+					ReplaceMask: a.ReplaceMask,
+					Count:       a.Count,
+					At:          a.At,
+					Base:        a.Base,
+					Limit:       a.Limit,
+					Section:     a.Section,
+				})
+			}
 		default:
 			spec.Edits = append(spec.Edits, mk.Edit{
 				ID:         op.ID,
@@ -354,6 +383,10 @@ func ValidateLateOp(lo LateOp) error {
 		}
 		return checkAllowedKeys(lo.Op, lo.Args, "collection", "arch", "allow_missing_kdk")
 	case LateHaoEmbedStubs:
+		// Supports either single-binary stub binding (identifier+stub+hashes) or manifest-driven system stub embedding (row+manifest).
+		if row, hasRow := lo.Args["row"].(string); hasRow && strings.TrimSpace(row) != "" {
+			return checkAllowedKeys(lo.Op, lo.Args, "row", "manifest", "verify_unbound")
+		}
 		for _, k := range []string{"identifier", "stub", "stub_sha256", "source_sha256", "result_sha256"} {
 			v, ok := lo.Args[k].(string)
 			if !ok || strings.TrimSpace(v) == "" {
@@ -375,17 +408,33 @@ func ValidateLateOp(lo LateOp) error {
 			}
 		}
 		return checkAllowedKeys(lo.Op, lo.Args, "programs")
-	case LateOCBindKernelRepairs:
+	case LateHaoStamp:
 		kc, ok := lo.Args["kernel_collection"].(string)
 		if !ok || !patch.PlainPath(kc) {
-			return errors.New("oc.bind-kernel-repairs requires relative path args.kernel_collection")
+			return errors.New("hao.stamp requires relative path args.kernel_collection")
+		}
+		sec, ok := lo.Args["section"].(string)
+		if !ok || strings.TrimSpace(sec) == "" {
+			return errors.New("hao.stamp requires args.section")
+		}
+		return checkAllowedKeys(lo.Op, lo.Args, "kernel_collection", "section")
+	case LateOCBindKernelRepairs:
+		if kc, hasKC := lo.Args["kernel_collection"]; hasKC {
+			s, ok := kc.(string)
+			if !ok || !patch.PlainPath(s) {
+				return errors.New("oc.bind-kernel-repairs: args.kernel_collection must be a relative path")
+			}
+		} else if _, hasMode := lo.Args["mode"]; !hasMode {
+			if _, hasChanges := lo.Args["changes"]; !hasChanges {
+				return errors.New("oc.bind-kernel-repairs requires args.kernel_collection, args.changes, or args.mode")
+			}
 		}
 		if rawAdd, has := lo.Args["add"]; has {
 			if _, ok := stringSliceArg(rawAdd); !ok {
 				return errors.New("oc.bind-kernel-repairs: args.add must be a list of kext names")
 			}
 		}
-		return checkAllowedKeys(lo.Op, lo.Args, "kernel_collection", "add")
+		return checkAllowedKeys(lo.Op, lo.Args, "kernel_collection", "add", "changes", "mode", "preserve_user_config")
 	case LateCryptexRebuild:
 		cx, ok := lo.Args["cryptex"].(string)
 		if !ok || (cx != "os" && cx != "app") {
@@ -434,6 +483,7 @@ func (lo LateOp) ToLateCall() (*patch.LateCall, error) {
 		LateKCLink:              "kc.link",
 		LateHaoEmbedStubs:       "cryptex.stub",
 		LateHaoRecordIdentities: "identities.record",
+		LateHaoStamp:            "hao.stamp",
 		LateOCBindKernelRepairs: "kc.bind",
 		LateCryptexRebuild:      "cryptex.build",
 	}

@@ -1,0 +1,72 @@
+{
+  "schema": 3,
+  "id": "dev-session",
+  "version": 1,
+  "summary": "Dev images only: the test account comes up logged in, with no lock screen, no password prompts and the GUI helper",
+  "status": "dev",
+  "pack": "dev",
+  "stage": "post",
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "private/var/db/hao-dev",
+      "from": "generated:dev-session/private/var/db/hao-dev",
+      "origin": {
+        "kind": "hao",
+        "note": "Data volume; holds session.conf (the test account and GUI helper): root:wheel 0700"
+      },
+      "mode": "0700",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "usr/local/libexec/dev-session",
+      "from": "file:patches/dev-session/src/dev-session.zsh",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/dev-session/src/dev-session.zsh",
+        "note": "Data volume; src/dev-session.zsh, root:wheel 0755: makes the test account (random password, root-only), automatic login, Setup panes seen, screen lock off, GUI helper TCC grants"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "Library/LaunchDaemons/dev.hao.session.plist",
+      "from": "file:patches/dev-session/src/dev.hao.session.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/dev-session/src/dev.hao.session.plist",
+        "note": "Data volume; runs dev-session at every boot (idempotent); root:wheel 0644"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "private/var/db/hao-dev/session.conf",
+      "from": "artifact:dev_session_config",
+      "origin": {
+        "kind": "hao",
+        "row": "dev_session_config",
+        "note": "Data volume; the account name and the GUI helper's path and identifier (private input), root:wheel 0600"
+      },
+      "mode": "0600",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "private/var/db/.AppleSetupDone",
+      "from": "file:patches/dev-session/src/AppleSetupDone",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/dev-session/src/AppleSetupDone",
+        "note": "Data volume; empty marker, root:wheel 0644: the dev image skips Setup Assistant (the script makes the account)"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

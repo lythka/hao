@@ -1,0 +1,55 @@
+{
+  "schema": 3,
+  "id": "rec-wifi-autojoin",
+  "version": 1,
+  "summary": "Lets the Recovery rejoin the Wi-Fi network it saved in NVRAM (at boot, after wake and when Wi-Fi is turned on). The",
+  "status": "tested",
+  "pack": "recovery-mbp92",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/local/ssdtools/wifijoin.dylib",
+      "from": "artifact:rec_wifijoin",
+      "origin": {
+        "kind": "hao",
+        "row": "rec_wifijoin",
+        "note": "new file built by src/build from src/recovery/wifijoin/wifijoin.m (x86_64, ad hoc signed); the release asset row rec_wifijoin pins it"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "usr/local/ssdtools/wifijoin.sh",
+      "from": "file:patches/rec-wifi-autojoin/src/wifijoin.sh",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/rec-wifi-autojoin/src/wifijoin.sh",
+        "note": "new file, copied from src/wifijoin.sh: restarts airportd with the dylib inserted"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "System/Library/LaunchDaemons/local.wifijoin.plist",
+      "from": "file:patches/rec-wifi-autojoin/src/local.wifijoin.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/rec-wifi-autojoin/src/local.wifijoin.plist",
+        "note": "new file, copied from src/local.wifijoin.plist: runs wifijoin.sh once at boot"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

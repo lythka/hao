@@ -1,0 +1,72 @@
+{
+  "schema": 3,
+  "id": "golden-gate-live-text-service",
+  "version": 1,
+  "summary": "Lets `mediaanalysisd` start, so Photos' Live Text gets an answer: removes only the `media` token from RestrictEvents'",
+  "status": "tested",
+  "pack": "metal-3802",
+  "stage": "post",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "edit": [
+    {
+      "path": "EFI/OC/config.plist",
+      "origin": {
+        "kind": "oclp",
+        "name": "OCLP's OpenCore config.plist for MacBookPro9,2, after hao-opencore",
+        "note": "in the image's EFI partition, not in the System volume; OCLP 3.0.0 writes NVRAM revblock=media (disable_mediaanalysisd), its NVRAM/Delete already lists revblock, and hao-opencore never sets a revblock boot argument"
+      },
+      "ops": [
+        {
+          "id": "revblock-without-media",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "NVRAM",
+              "Add",
+              "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102",
+              "revblock"
+            ],
+            "value": "none"
+          },
+          "reason": "RestrictEvents stops refusing to start mediaanalysisd, so Photos' Live Text gets an answer; media was the only token, so none says nothing is blocked"
+        }
+      ],
+      "holds": "ours"
+    }
+  ],
+  "late": [
+    {
+      "id": "live-text-cryptex",
+      "op": "cryptex.rebuild",
+      "path": "System/Library/CoreServices/golden-gate-live-text-service.json",
+      "args": {
+        "cryptex": "os",
+        "step": "live-text-bind"
+      },
+      "reason": "Bind Live Text x86_64 service shim against rebuilt OS cryptex shared cache"
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "a68107b83aabcae6d9db796e89eaed65db89eb81aefafeb893108a9bf73b7224",
+      "output": "8fa57d78ab467c0d730002222dcf9a39118565df057cdb9acf2eb71ce5c48380",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r7)"
+    }
+  ]
+}

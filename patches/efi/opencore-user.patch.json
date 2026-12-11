@@ -1,0 +1,82 @@
+{
+  "schema": 3,
+  "id": "opencore-user",
+  "version": 1,
+  "summary": "A machine's own OpenCore stays theirs (pack `user-opencore`): for a PC, or a Mac with a hand-made OpenCore, made with",
+  "status": "experimental",
+  "pack": "user-opencore",
+  "stage": "efi",
+  "part": "efi",
+  "after": [
+    {
+      "patch": "opencore-base",
+      "reason": "Requires standard OpenCore EFI layout and base config.plist"
+    },
+    {
+      "patch": "hao-opencore",
+      "reason": "Layered on top of hao-opencore kernel repairs and HaoExec"
+    }
+  ],
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "EFI/OC/config-yours.plist",
+      "from": "generated:opencore-user/EFI/OC/config-yours.plist",
+      "origin": {
+        "kind": "hao",
+        "note": "the user's own OpenCore configuration as it was, kept for this recipe and for them"
+      }
+    },
+    {
+      "to": "EFI/OC/Kexts/Lilu.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "only when their EFI has none: CryptexFixup and AMFIPass are Lilu plug-ins"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/CryptexFixup.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "only when their EFI has none: without it the modified OS cryptex does not graft at boot"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AMFIPass.kext",
+      "from": "artifact:oclp_source",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_source",
+        "note": "only when their EFI has none: AMFI accepts the image's ad hoc signed System files"
+      },
+      "tree": true
+    }
+  ],
+  "late": [
+    {
+      "id": "config",
+      "op": "oc.bind-kernel-repairs",
+      "path": "EFI/OC/config.plist",
+      "args": {
+        "changes": "[{\"do\":\"opencore.set\",\"group\":0,\"key\":[\"#hao\"],\"value\":\"placeholder until the function is written\"}]"
+      },
+      "reason": "only what macOS 27 needs is merged into their OpenCore; hao-opencore sets both values whole; the user's own choices win"
+    }
+  ]
+}

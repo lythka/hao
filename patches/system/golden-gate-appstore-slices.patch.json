@@ -1,0 +1,40 @@
+{
+  "schema": 3,
+  "id": "golden-gate-appstore-slices",
+  "version": 1,
+  "summary": "Checks App Store apps for missing Intel code. After each App Store install or update, it logs every Mach-O file of",
+  "status": "dev",
+  "pack": "os-extras",
+  "stage": "post",
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/local/libexec/hao-slice-guard",
+      "from": "artifact:appstore_slice_guard/hao-slice-guard",
+      "origin": {
+        "kind": "hao",
+        "row": "appstore_slice_guard",
+        "note": "Data volume; x86_64 tool built by src/build slice-guard from src/shims/slice-guard/slice_guard.c, ad hoc signed; root:wheel 0755"
+      },
+      "mode": "0755",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "Library/LaunchDaemons/org.hao.slice-guard.plist",
+      "from": "file:patches/golden-gate-appstore-slices/src/org.hao.slice-guard.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/golden-gate-appstore-slices/src/org.hao.slice-guard.plist",
+        "note": "Data volume; src/org.hao.slice-guard.plist: runs the guard when /Applications changes and every 10 minutes, background priority; root:wheel 0644"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "schema": 3,
+  "id": "golden-gate-metal27",
+  "version": 1,
+  "summary": "Experimental, for v0.0.2 (opt-in pack `metal27`, never detected; no profile, set or assembly selects it): every",
+  "status": "dev",
+  "pack": "metal27",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+      "from": "artifact:metal27_installed",
+      "origin": {
+        "kind": "hao",
+        "row": "metal27_installed",
+        "note": "new file over a dyld cache image (an on-disk root): src/metal/adapter's stand-in, installed build; routes 27's in-process compiles to OCLP's 31001 and 3802"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+      "from": "artifact:metal27_installed",
+      "origin": {
+        "kind": "hao",
+        "row": "metal27_installed",
+        "note": "new file over a dyld cache image: the same stand-in for 27's other compiler version"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "usr/lib/libHaoMetalShim.dylib",
+      "from": "artifact:metal27_installed",
+      "origin": {
+        "kind": "hao",
+        "row": "metal27_installed",
+        "note": "new file: src/metal/adapter's shim, installed build (ivar offsets, descriptor layouts for the HD 4000 driver, the in-process compiler switch)"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+      "from": "artifact:metal27_installed",
+      "origin": {
+        "kind": "hao",
+        "row": "metal27_installed",
+        "note": "27.2.1's own x86_64 Metal cut from the 26B131 cache with LC_REEXPORT_DYLIB of the shim (the laptop bundle's file byte for byte); replaces OCLP's wrapper and golden-gate-hello's edits to it"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ]
+}

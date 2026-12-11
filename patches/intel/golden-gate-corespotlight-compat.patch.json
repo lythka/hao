@@ -1,0 +1,127 @@
+{
+  "schema": 3,
+  "id": "golden-gate-corespotlight-compat",
+  "version": 1,
+  "summary": "Adds `-[CSSearchQueryContext compiledRankingFactsConfiguration]` to Darwin 27.0's x86_64 CoreSpotlight, loaded into",
+  "status": "tested",
+  "pack": "base",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "usr/lib/corespotlight_compat.dylib",
+      "from": "artifact:corespotlight_compat_shim",
+      "origin": {
+        "kind": "hao",
+        "row": "corespotlight_compat_shim",
+        "note": "new file: adds -[CSSearchQueryContext compiledRankingFactsConfiguration] (src/shims/corespotlight/corespotlight_compat.m, built by src/build corespotlight)"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "apple",
+        "note": "Golden Gate's own universal daemon (26A428 and 26B131 alike)"
+      },
+      "ops": [
+        {
+          "id": "load-corespotlight-compat",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/corespotlight_compat.dylib",
+            "weak": false,
+            "timestamp": 2,
+            "current_version": 65536,
+            "compat_version": 65536
+          },
+          "reason": "Spotlight queries stop crashing the daemon: the compat library adds the CoreSpotlight getter 27.x's SpotlightDaemon calls and x86_64 CoreSpotlight lacks. Required (not weak) load; the x86_64 slice only"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "apple",
+        "note": "Golden Gate's own universal daemon (26A428 and 26B131 alike)"
+      },
+      "ops": [
+        {
+          "id": "load-corespotlight-compat",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/corespotlight_compat.dylib",
+            "weak": false,
+            "timestamp": 2,
+            "current_version": 65536,
+            "compat_version": 65536
+          },
+          "reason": "Spotlight queries stop crashing the daemon: the compat library adds the CoreSpotlight getter 27.x's SpotlightDaemon calls and x86_64 CoreSpotlight lacks. Required (not weak) load; the x86_64 slice only"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "e09b052b44ee27429d222cde13c2d279fa22413c62cf59cf265d36638e33f489",
+      "evidence": "laptop boot 2026-11-11, image 4d1c48c: Spotlight queries return results"
+    }
+  ]
+}

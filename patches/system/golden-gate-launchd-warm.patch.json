@@ -1,0 +1,230 @@
+{
+  "schema": 3,
+  "id": "golden-gate-launchd-warm",
+  "version": 1,
+  "summary": "Starts Apple LaunchDaemons that the boot waits on with launchd, at Interactive priority, instead of on demand at",
+  "status": "tested",
+  "pack": "base",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26A428",
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "edit": [
+    {
+      "path": "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+      "origin": {
+        "kind": "apple",
+        "name": "Golden Gate System volume"
+      },
+      "ops": [
+        {
+          "id": "helper-run-at-load",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "RunAtLoad"
+            ],
+            "value": true
+          },
+          "reason": "kernelmanager_helper starts with launchd, so it has finished its start-up when kernelmanagerd asks it about the kexts OpenCore injects, instead of starting then (10 s under hao) while the kernel's driver requests wait"
+        },
+        {
+          "id": "helper-interactive",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "POSIXSpawnType"
+            ],
+            "value": "Interactive"
+          },
+          "reason": "the helper runs at the priority of kernelmanagerd itself, not at background priority, while it serves the boot's kext requests"
+        }
+      ],
+      "holds": "ours",
+      "install": {
+        "mode": "0644",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+      "origin": {
+        "kind": "apple",
+        "name": "Golden Gate System volume"
+      },
+      "ops": [
+        {
+          "id": "setup-service-until-setup-done",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "KeepAlive"
+            ],
+            "value": {
+              "PathState": {
+                "/private/var/db/.AppleSetupDone": false
+              }
+            }
+          },
+          "reason": "while Setup has not been done (/private/var/db/.AppleSetupDone missing), Setup Assistant's system service starts with launchd, so it is listening when loginwindow asks for it before the first Setup pane, instead of starting then (4.2 s under hao) while the screen waits; once Setup is done it starts on demand, as Apple's"
+        },
+        {
+          "id": "setup-service-interactive",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "POSIXSpawnType"
+            ],
+            "value": "Interactive"
+          },
+          "reason": "the service starts at the priority of the loginwindow that waits for it, not at background priority"
+        }
+      ],
+      "holds": "ours",
+      "install": {
+        "mode": "0644",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+      "origin": {
+        "kind": "apple",
+        "name": "Golden Gate System volume"
+      },
+      "ops": [
+        {
+          "id": "parental-controls-run-at-load",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "RunAtLoad"
+            ],
+            "value": true
+          },
+          "reason": "parentalcontrolsd starts with launchd, so it is running when the first login turns on Screen Time's app launch checks (mcxalr) and answers the first check, instead of starting then (on demand, under the first login's load) and missing mcxalr's deadline, which denies the program (the Home widget) and shows 'You don't have permission to use the application'; it keeps Apple's ProcessType (Adaptive), so its start does not compete with the boot"
+        }
+      ],
+      "holds": "ours",
+      "install": {
+        "mode": "0644",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/xpc/launchd.plist",
+      "origin": {
+        "kind": "apple",
+        "name": "Golden Gate System volume, after golden-gate-userspace (hybridsearchd disabled)"
+      },
+      "ops": [
+        {
+          "id": "helper-run-at-load",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "LaunchDaemons",
+              "/System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+              "RunAtLoad"
+            ],
+            "value": true
+          },
+          "reason": "kernelmanager_helper starts with launchd, so it has finished its start-up when kernelmanagerd asks it about the kexts OpenCore injects, instead of starting then (10 s under hao) while the kernel's driver requests wait; launchd's job cache carries the same entry as the job plist"
+        },
+        {
+          "id": "helper-interactive",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "LaunchDaemons",
+              "/System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+              "POSIXSpawnType"
+            ],
+            "value": "Interactive"
+          },
+          "reason": "the helper runs at the priority of kernelmanagerd itself, not at background priority, while it serves the boot's kext requests; launchd's job cache carries the same entry as the job plist"
+        },
+        {
+          "id": "setup-service-until-setup-done",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "LaunchDaemons",
+              "/System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+              "KeepAlive"
+            ],
+            "value": {
+              "PathState": {
+                "/private/var/db/.AppleSetupDone": false
+              }
+            }
+          },
+          "reason": "while Setup has not been done (/private/var/db/.AppleSetupDone missing), Setup Assistant's system service starts with launchd, so it is listening when loginwindow asks for it before the first Setup pane, instead of starting then (4.2 s under hao) while the screen waits; once Setup is done it starts on demand, as Apple's; launchd's job cache carries the same entry as the job plist"
+        },
+        {
+          "id": "setup-service-interactive",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "LaunchDaemons",
+              "/System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+              "POSIXSpawnType"
+            ],
+            "value": "Interactive"
+          },
+          "reason": "the service starts at the priority of the loginwindow that waits for it, not at background priority; launchd's job cache carries the same entry as the job plist"
+        },
+        {
+          "id": "parental-controls-run-at-load",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "LaunchDaemons",
+              "/System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+              "RunAtLoad"
+            ],
+            "value": true
+          },
+          "reason": "parentalcontrolsd starts with launchd, so it is running when the first login turns on Screen Time's app launch checks (mcxalr) and answers the first check, instead of starting then (on demand, under the first login's load) and missing mcxalr's deadline, which denies the program (the Home widget) and shows 'You don't have permission to use the application'; it keeps Apple's ProcessType (Adaptive), so its start does not compete with the boot; launchd's job cache carries the same entry as the job plist"
+        }
+      ],
+      "holds": "ours",
+      "install": {
+        "mode": "0644",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "d960a8bcbd2f3eb17f3a9b031b4a61860fd5e8d738b602182f9da8d41cbd1649",
+      "output": "d95ab5e0d2502ed60bf99e76333900c5e6377d8a8c07a8a2342c5b30207caa8f",
+      "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6)"
+    }
+  ]
+}

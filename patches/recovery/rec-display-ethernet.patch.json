@@ -1,0 +1,54 @@
+{
+  "schema": 3,
+  "id": "rec-display-ethernet",
+  "version": 1,
+  "summary": "Gives the Recovery an accelerated display at native resolution and the built-in Ethernet. Apple's Recovery has",
+  "status": "tested",
+  "pack": "recovery-mbp92",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "EFI/OC/Kexts/AppleIntelFramebufferCapri.kext",
+      "from": "artifact:oclp_hardware/payload/11.7.10-23.4/System/Library/Extensions/AppleIntelFramebufferCapri.kext",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's Ivy Bridge framebuffer (11.7.10); on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleIntelHD4000Graphics.kext",
+      "from": "artifact:oclp_hardware/payload/11.7.10-23.4/System/Library/Extensions/AppleIntelHD4000Graphics.kext",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's HD 4000 accelerator (11.7.10); on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleBCM5701Ethernet.kext",
+      "from": "artifact:kdk/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleBCM5701Ethernet.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "Tahoe's (the build's KDK, with its executable) Broadcom Ethernet (an IONetworkingFamily plug-in): the NetBoot Recovery's network; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+      },
+      "tree": true
+    }
+  ]
+}

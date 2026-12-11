@@ -1,0 +1,32 @@
+{
+  "schema": 3,
+  "id": "oclp-audio-modern",
+  "version": 1,
+  "summary": "OCLP's driver for the built-in sound (pack `audio-modern`).",
+  "status": "tested",
+  "pack": "audio-modern",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/Extensions/AppleHDA.kext",
+      "from": "artifact:oclp_hardware",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "the built-in sound driver: macOS 26.0 beta 1's, the last release with it (Modern Audio)"
+      },
+      "tree": true
+    }
+  ]
+}

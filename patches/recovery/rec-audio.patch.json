@@ -1,0 +1,52 @@
+{
+  "schema": 3,
+  "id": "rec-audio",
+  "version": 1,
+  "summary": "Sound in the Recovery (speakers, headphones, HDMI/DisplayPort audio). Apple's Recovery has no AppleHDA stack for this",
+  "status": "tested",
+  "pack": "recovery-mbp92",
+  "stage": "recovery",
+  "part": "recovery",
+  "requires": {
+    "os": "any",
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "EFI/OC/Kexts/IOAudioFamily.kext",
+      "from": "artifact:kdk/System/Library/Extensions/IOAudioFamily.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "Tahoe's (the build's KDK, with its executable) IOAudioFamily: the HDA chain's audio family; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleHDA.kext",
+      "from": "artifact:oclp_hardware/payload/26.0 Beta 1/System/Library/Extensions/AppleHDA.kext",
+      "origin": {
+        "kind": "oclp",
+        "row": "oclp_hardware",
+        "note": "OCLP's AppleHDA (26.0 Beta 1) with its plug-ins (IOHDAFamily, AppleHDAController, DspFuncLib, AppleHDAHardwareConfigDriver, AppleMikeyDriver); on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+      },
+      "tree": true
+    },
+    {
+      "to": "EFI/OC/Kexts/AppleGFXHDA.kext",
+      "from": "artifact:kdk/System/Library/Extensions/AppleGFXHDA.kext",
+      "origin": {
+        "kind": "tahoe",
+        "row": "kdk",
+        "note": "Tahoe's (the build's KDK, with its executable) AppleGFXHDA: HDMI/DisplayPort audio; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+      },
+      "tree": true
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "schema": 3,
+  "id": "golden-gate-unsupported-daemons",
+  "version": 1,
+  "summary": "Apple services that cannot work on an Intel Mac do not start. Each is disabled with launchd's own override (what",
+  "status": "tested",
+  "pack": "base",
+  "stage": "post",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": "any",
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "private/var/db/com.apple.xpc.launchd/disabled.plist",
+      "from": "file:patches/golden-gate-unsupported-daemons/src/disabled.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/golden-gate-unsupported-daemons/src/disabled.plist",
+        "note": "Data volume; launchd's disable override with each label of src/disabled-daemons.txt set to true (the file launchctl disable writes; the build's Data volume has none before this recipe); root:wheel 0644"
+      },
+      "content": "seed",
+      "mode": "0644",
+      "owner": "root:wheel",
+      "reason": "launchd adds Apple's own entries at first boot, and the user can change any entry with launchctl enable/disable"
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "cb100398f9e931e01af4a3408e8c95194ade72b650943e6ba1bebf3830f36dc3",
+      "output": "645b79e53b2677b86d2ef6fff1a0cce8824e0df5a7094103d9747b9fbef354e2",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"
+    }
+  ]
+}

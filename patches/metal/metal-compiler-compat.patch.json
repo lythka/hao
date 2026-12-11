@@ -1,0 +1,98 @@
+{
+  "schema": 3,
+  "id": "metal-compiler-compat",
+  "version": 1,
+  "summary": "OCLP's legacy `MTLCompilerService` (the 3802 compiler the HD 4000 uses) loads `src/cache/metallib`'s `compat.dylib` at",
+  "status": "tested",
+  "pack": "metal-3802",
+  "stage": "oclp-hook",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G332",
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+      "from": "artifact:metal_compiler_compat",
+      "origin": {
+        "kind": "hao",
+        "row": "metal_compiler_compat",
+        "note": "OCLP's legacy MTLCompilerService with a load command for libhaoMetalCompilerCompat.dylib added and re-signed ad hoc, made by src/metal/live-text compiler-service; installed whole from the overlays; made from OCLP's service of the same build"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+      "from": "artifact:metal_compiler_compat",
+      "origin": {
+        "kind": "hao",
+        "row": "metal_compiler_compat",
+        "note": "new file: the shader repair library the service loads at startup"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "oclp",
+        "name": "GPUCompiler 31001",
+        "note": "OCLP's 31001 GPUCompiler libLLVM.dylib (PatcherSupportPkg 2.0.5, hardware overlay), which links libLLVM_helper by a relative path"
+      },
+      "ops": [
+        {
+          "id": "llvm-helper-absolute",
+          "op": "bytes.replace",
+          "args": {
+            "find": "53 79 73 74 65 6D 2F 4C 69 62 72 61 72 79 2F 50 72 69 76 61 74 65 46 72 61 6D 65 77 6F 72 6B 73 2F 47 50 55 43 6F 6D 70 69 6C 65 72 2E 66 72 61 6D 65 77 6F 72 6B 2F 56 65 72 73 69 6F 6E 73 2F 33 31 30 30 31 2F 4C 69 62 72 61 72 69 65 73 2F 6C 69 62 4C 4C 56 4D 5F 68 65 6C 70 65 72 2E 64 79 6C 69 62 00 00 00 00",
+            "replace": "2F 53 79 73 74 65 6D 2F 4C 69 62 72 61 72 79 2F 50 72 69 76 61 74 65 46 72 61 6D 65 77 6F 72 6B 73 2F 47 50 55 43 6F 6D 70 69 6C 65 72 2E 66 72 61 6D 65 77 6F 72 6B 2F 56 65 72 73 69 6F 6E 73 2F 33 31 30 30 31 2F 4C 69 62 72 61 72 69 65 73 2F 6C 69 62 4C 4C 56 4D 5F 68 65 6C 70 65 72 2E 64 79 6C 69 62 00 00 00",
+            "at": "0x780"
+          },
+          "reason": "Metal shaders that need the 31001 compiler build: MTLCompilerService runs hardened and dyld refuses the relative helper path, so the service crashed on every such request (Setup's shader effects vanished)"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "identifier": "libLLVM"
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "f122c472a9bce6cd036912c238db1c3a58a0f1d22b528150f68e1eced24669ed",
+      "output": "adb08030af15d9444f00422bd0e820fb08d6ed44045d9c71f3b97c1b65848a2f",
+      "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r12), 48-app sweep"
+    }
+  ]
+}

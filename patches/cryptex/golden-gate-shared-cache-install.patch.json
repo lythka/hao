@@ -1,0 +1,363 @@
+{
+  "schema": 3,
+  "id": "golden-gate-shared-cache-install",
+  "version": 1,
+  "summary": "This recipe gives installer users the verified rebuilt cache before their first boot.",
+  "status": "tested",
+  "pack": "base",
+  "stage": "oclp-hook",
+  "variant": "cache-install",
+  "replaces": "golden-gate-shared-cache-catalog",
+  "requires": {
+    "os": [
+      "26B131"
+    ],
+    "donor": [
+      "25G342"
+    ],
+    "cpu": "any",
+    "gpu": "any",
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.07",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.07",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.08",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.08",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.09",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.09",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.10",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.10",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.11",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.11",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.12",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.12",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.13",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.13",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.14",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.14",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.15",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.15",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.16",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.16",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.17",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.17",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.18",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.18",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.19",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.19",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.20",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.20",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.21",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.21",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.22",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.22",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.23",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.23",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.24",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.24",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.25",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.25",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.26",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.26",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.27",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.27",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.28",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.28",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.29",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.29",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.30",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.30",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.31",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.31",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.32",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.32",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.33",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.33",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      }
+    },
+    {
+      "to": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/hao-cache-provider",
+      "from": "generated:golden-gate-shared-cache-install/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/hao-cache-provider",
+      "origin": {
+        "kind": "hao",
+        "note": "48 bytes beside the cache family: its UUID and where the guest metadata provider is in it (src/cache/shared-cache, guest_region.py); hao-runtime finds the provider by it. Made with the family on the target; owner, mode without execute and flags of the main cache file."
+      }
+    },
+    {
+      "to": "private/var/db/hao/manifests/shared-cache-family.json",
+      "from": "generated:golden-gate-shared-cache-install/private/var/db/hao/manifests/shared-cache-family.json",
+      "origin": {
+        "kind": "hao",
+        "note": "the installed family's files with their SHA256, mode and owner, for hao verify: written by the install phase from the sealed cryptex"
+      },
+      "content": "seed",
+      "mode": "0644",
+      "owner": "root:wheel",
+      "reason": "a development image's cache loop replaces it with the family it installs"
+    },
+    {
+      "to": "System/Library/CoreServices/golden-gate-shared-cache.json",
+      "from": "generated:golden-gate-shared-cache-install/System/Library/CoreServices/golden-gate-shared-cache.json",
+      "origin": {
+        "kind": "hao",
+        "note": "Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe."
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ],
+  "late": [
+    {
+      "id": "cryptex-rebuild",
+      "op": "cryptex.rebuild",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+      "args": {
+        "cryptex": "os",
+        "step": "install-rebuilt-cache"
+      },
+      "reason": "Rebuild OS cryptex x86_64 dyld shared cache with folded providers and swmd"
+    }
+  ],
+  "proven_on": [
+    {
+      "model": "MacBookPro9,2",
+      "os": "26B131",
+      "donor": "25G342",
+      "digest": "0e574d779a85532e9d62454fd6fa11d44080e0ca6b34a39b591b036321940e1b",
+      "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r1)"
+    }
+  ]
+}
