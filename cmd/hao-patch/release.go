@@ -13,14 +13,15 @@ import (
 
 	"github.com/lythka/hao/internal/core/release"
 	mk "github.com/lythka/hao/internal/engine/make"
+	"github.com/lythka/hao/internal/image/kit"
 )
 
 func releaseCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "release",
-		Short: "manage per-row release/inputs/*.json manifests and 4-bundle release plans",
+		Short: "manage per-row release/inputs/*.json manifests, 4-bundle plans, and release cuts",
 	}
-	cmd.AddCommand(releaseInputsCmd(), releasePlanCmd())
+	cmd.AddCommand(releaseInputsCmd(), releasePlanCmd(), releaseCutCmd())
 	return cmd
 }
 
@@ -169,5 +170,85 @@ func releasePlanCmd() *cobra.Command {
 	f.StringVar(&tag, "tag", "v0.1.0", "release tag (e.g. v0.1.0)")
 	f.StringVar(&commit, "commit", "", "git commit SHA")
 	f.BoolVar(&asJSON, "json", false, "output release.json (schema 2)")
+	return cmd
+}
+
+func releaseCutCmd() *cobra.Command {
+	var top, assembly, tag, commit, stageDir, signKey string
+	var allowMissing, asJSON bool
+	cmd := &cobra.Command{
+		Use:   "cut",
+		Short: "validate assembly row closure and cut/stage a release in Go (single source of truth with kit)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var required []string
+			if assembly != "" {
+				asmPath := assembly
+				if !filepath.IsAbs(asmPath) {
+					asmPath = filepath.Join(top, "release", "assemblies", strings.TrimSuffix(asmPath, ".json")+".json")
+				}
+				var err error
+				required, err = kit.RequiredRows(cmd.Context(), top, asmPath)
+				if err != nil {
+					return &mk.Refused{Why: err.Error()}
+				}
+			}
+			cacheReqsDir := filepath.Join(top, "release", "cache-requests")
+			var cacheRefs []release.CacheRequestRef
+			if entries, err := os.ReadDir(cacheReqsDir); err == nil {
+				for _, e := range entries {
+					if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+						continue
+					}
+					raw, err := os.ReadFile(filepath.Join(cacheReqsDir, e.Name()))
+					if err != nil {
+						return err
+					}
+					sum := sha256.Sum256(raw)
+					cacheRefs = append(cacheRefs, release.CacheRequestRef{
+						Kind:   strings.TrimSuffix(e.Name(), ".json"),
+						Path:   filepath.ToSlash(filepath.Join("release", "cache-requests", e.Name())),
+						SHA256: hex.EncodeToString(sum[:]),
+					})
+				}
+			}
+			res, err := release.Cut(cmd.Context(), release.CutOptions{
+				Top:          top,
+				Tag:          tag,
+				Commit:       commit,
+				Assembly:     assembly,
+				RequiredRows: required,
+				CacheReqs:    cacheRefs,
+				StageDir:     stageDir,
+				SignKey:      signKey,
+				AllowMissing: allowMissing,
+			})
+			if err != nil {
+				return &mk.Refused{Why: err.Error()}
+			}
+			if asJSON {
+				raw, _ := json.MarshalIndent(res, "", "  ")
+				fmt.Fprintln(cmd.OutOrStdout(), string(raw))
+				return nil
+			}
+			w := cmd.OutOrStdout()
+			fmt.Fprintf(w, "ok: cut %s (required_rows=%d bundles=%d made_on_mac=%d downloads=%d staged=%d signed=%v)\n",
+				res.Manifest.Tag, res.RequiredRows, len(res.Manifest.Bundles),
+				len(res.Manifest.MadeOnMac), len(res.Manifest.Downloads), len(res.StagedFiles), res.Signed)
+			if len(res.MissingFiles) > 0 {
+				fmt.Fprintf(w, "warn: %d missing store payload(s): %s\n", len(res.MissingFiles), strings.Join(res.MissingFiles, ", "))
+			}
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&top, "top", ".", "repository root")
+	f.StringVar(&assembly, "assembly", "", "assembly name or path (validates exact kit.RequiredRows closure)")
+	f.StringVar(&tag, "version", "v0.1.0", "release version tag (e.g. v0.1.0-beta.1)")
+	f.StringVar(&commit, "commit", "", "git commit SHA")
+	f.StringVar(&stageDir, "stage", "", "output directory for staged bundles, release.json, and SHA256SUMS")
+	f.StringVar(&signKey, "sign-key", "", "OpenSSH Ed25519 private key path to sign release.json and SHA256SUMS")
+	f.BoolVar(&allowMissing, "allow-missing", false, "allow staging when some ours payloads are absent from store/")
+	f.BoolVar(&asJSON, "json", false, "output JSON summary")
 	return cmd
 }
