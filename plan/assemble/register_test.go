@@ -8,11 +8,27 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"testing"
 
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/core/producer"
 )
+
+// Only the test doubles allow substituting a runner. Their dispatch keys stay fixed.
+type testProducer struct{ producer.Producer }
+
+func overrideProducer(t *testing.T, name string, run func(context.Context, producer.Request) (producer.Result, error)) {
+	t.Helper()
+	p, _ := producer.Default().Get(name)
+	fake, ok := p.(*testProducer)
+	if !ok {
+		t.Fatalf("missing test double for %q", name)
+	}
+	original := fake.Producer
+	t.Cleanup(func() { fake.Producer = original })
+	fake.Producer = producer.NewFunc(original.Spec(), run)
+}
 
 func init() {
 	registerTestDoubles(producer.Default())
@@ -21,7 +37,8 @@ func init() {
 // registerTestDoubles registers lightweight fake producers so plan/assemble unit tests
 // run without importing the producers module or root register wiring.
 func registerTestDoubles(reg *producer.Registry) {
-	reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
+	register := func(p producer.Producer) { reg.MustRegister(&testProducer{p}) }
+	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpTahoeInstall,
 		Family: "inputs",
 	}, func(_ context.Context, req producer.Request) (producer.Result, error) {
@@ -95,7 +112,7 @@ func registerTestDoubles(reg *producer.Registry) {
 		return producer.Result{}, nil
 	}))
 
-	reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
+	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpHardwareIntelKDK,
 		Family: "inputs",
 	}, func(_ context.Context, req producer.Request) (producer.Result, error) {
@@ -121,14 +138,14 @@ func registerTestDoubles(reg *producer.Registry) {
 		return producer.Result{Output: producer.HardwareIntelKDKResult{}}, err
 	}))
 
-	reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
+	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpHardwareApply,
 		Family: "inputs",
 	}, func(context.Context, producer.Request) (producer.Result, error) {
 		return producer.Result{Output: producer.HardwareApplyResult{}}, nil
 	}))
 
-	reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
+	register(producer.NewFunc(producer.Spec{
 		Name:        producer.OpKernelLink,
 		Family:      "kernel",
 		HookRecipes: []string{"darwin27-kernel"},
@@ -156,7 +173,7 @@ func registerTestDoubles(reg *producer.Registry) {
 		return producer.Result{}, nil
 	}))
 
-	reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
+	register(producer.NewFunc(producer.Spec{
 		Name:        producer.OpCryptexSeal,
 		Family:      "cryptex",
 		HookRecipes: []string{"golden-gate-userspace", "golden-gate-shared-cache-install"},
@@ -164,21 +181,21 @@ func registerTestDoubles(reg *producer.Registry) {
 		return producer.Result{}, nil
 	}))
 
-	reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
+	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpCryptexPreflight,
 		Family: "cryptex",
 	}, func(context.Context, producer.Request) (producer.Result, error) {
 		return producer.Result{}, nil
 	}))
 
-	reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
+	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpOpenCoreAudit,
 		Family: "efi",
 	}, func(context.Context, producer.Request) (producer.Result, error) {
 		return producer.Result{}, nil
 	}))
 
-	reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
+	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpOpenCoreDropAppleDbl,
 		Family: "efi",
 	}, func(context.Context, producer.Request) (producer.Result, error) {

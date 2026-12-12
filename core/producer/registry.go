@@ -58,6 +58,22 @@ func (r *Registry) Register(p Producer) error {
 	if _, exists := r.byName[sp.Name]; exists {
 		return fmt.Errorf("producer %q already registered", sp.Name)
 	}
+	// Validate all dispatch keys before publishing any of them.
+	for _, index := range []struct {
+		kind   string
+		keys   []string
+		owners map[string]string
+	}{
+		{"hook", sp.HookRecipes, r.byHook},
+		{"post", sp.PostRecipes, r.byPost},
+		{"row", sp.Rows, r.byRow},
+	} {
+		for _, key := range index.keys {
+			if owner, exists := index.owners[key]; exists {
+				return fmt.Errorf("producer %q: %s %q already owned by %q", sp.Name, index.kind, key, owner)
+			}
+		}
+	}
 	r.byName[sp.Name] = p
 	for _, h := range sp.HookRecipes {
 		r.byHook[h] = sp.Name
@@ -90,52 +106,12 @@ func (r *Registry) MustRegister(p Producer) {
 	}
 }
 
-// RegisterOrReplace adds or replaces p (intended for tests substituting fakes).
-func (r *Registry) RegisterOrReplace(p Producer) {
-	sp := p.Spec()
+// RegisterStageRecipes records data-only recipes without an assemble-time hook.
+func (r *Registry) RegisterStageRecipes(names ...string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.byName[sp.Name] = p
-	for _, h := range sp.HookRecipes {
-		r.byHook[h] = sp.Name
-	}
-	for _, post := range sp.PostRecipes {
-		r.byPost[post] = sp.Name
-	}
-	for _, row := range sp.Rows {
-		r.byRow[row] = sp.Name
-	}
-	for _, sr := range sp.StageRecipes {
-		r.stageRecipes[sr] = true
-	}
-	for _, br := range sp.BuildRecipes {
-		r.buildRecipes[br] = true
-	}
-	for rec, txt := range sp.ReadFromShare {
-		r.readFromShare[rec] = txt
-	}
-	for rec, assets := range sp.StageAssets {
-		r.stageAssets[rec] = append([]StageAsset(nil), assets...)
-	}
-}
-
-// RegisterStageMetadata records kit staging metadata for recipes that do not have an
-// assemble-time Go hook (e.g. data-only/scripted stage recipes) so kit never maintains
-// hardcoded recipe name tables.
-func (r *Registry) RegisterStageMetadata(stageRecipes, buildRecipes []string, readFromShare map[string]string, assets map[string][]StageAsset) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, sr := range stageRecipes {
-		r.stageRecipes[sr] = true
-	}
-	for _, br := range buildRecipes {
-		r.buildRecipes[br] = true
-	}
-	for rec, txt := range readFromShare {
-		r.readFromShare[rec] = txt
-	}
-	for rec, list := range assets {
-		r.stageAssets[rec] = append([]StageAsset(nil), list...)
+	for _, name := range names {
+		r.stageRecipes[name] = true
 	}
 }
 
@@ -279,23 +255,4 @@ func (r *Registry) All() []Spec {
 		out = append(out, r.byName[n].Spec())
 	}
 	return out
-}
-
-// Clone copies all registrations and stamps into a fresh Registry (for isolated tests).
-func (r *Registry) Clone() *Registry {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	c := NewRegistry()
-	maps.Copy(c.byName, r.byName)
-	maps.Copy(c.byHook, r.byHook)
-	maps.Copy(c.byPost, r.byPost)
-	maps.Copy(c.byRow, r.byRow)
-	maps.Copy(c.stageRecipes, r.stageRecipes)
-	maps.Copy(c.buildRecipes, r.buildRecipes)
-	maps.Copy(c.readFromShare, r.readFromShare)
-	for k, v := range r.stageAssets {
-		c.stageAssets[k] = append([]StageAsset(nil), v...)
-	}
-	maps.Copy(c.stamps, r.stamps)
-	return c
 }

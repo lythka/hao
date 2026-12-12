@@ -11,7 +11,6 @@ package register
 import (
 	"context"
 	"os"
-	"sync"
 
 	"github.com/lythka/hao/core/diskio"
 	"github.com/lythka/hao/core/producer"
@@ -47,25 +46,13 @@ import (
 	hrt "github.com/lythka/hao/producers/runtime/step"
 )
 
-var once sync.Once
-
 func init() {
-	RegisterAll(producer.Default())
-}
-
-// RegisterAll registers all hao producers and loads their build-time identity stamps into reg.
-// When called on producer.Default(), registration happens at most once.
-func RegisterAll(reg *producer.Registry) {
-	if reg == producer.Default() {
-		once.Do(func() { registerInto(reg) })
-		return
-	}
-	registerInto(reg)
+	registerInto(producer.Default())
 }
 
 func registerAll(reg *producer.Registry, list ...producer.Producer) {
 	for _, p := range list {
-		reg.RegisterOrReplace(p)
+		reg.MustRegister(p)
 	}
 }
 
@@ -73,10 +60,7 @@ func registerInto(reg *producer.Registry) {
 	reg.SetStamps(producerStamps)
 
 	// Stage-only metadata for recipes without an assemble-time Go hook.
-	reg.RegisterStageMetadata(
-		[]string{"dev-capture", "dev-diagnostics"},
-		nil, nil, nil,
-	)
+	reg.RegisterStageRecipes("dev-capture", "dev-diagnostics")
 
 	// External worker helpers (KindHelper, Standard C):
 	// Only non-Go (C++/LLVM) or cross-architecture (Rosetta x86_64) operations run as separate helpers;
@@ -114,11 +98,8 @@ func registerInto(reg *producer.Registry) {
 		controlcenter.Producer(),
 		folders.Producer(),
 		icons.Producer(),
-
 		seeds.Producer(),
-
 		shaderreq.Producer(),
-
 		editapply.Producer(),
 		codesig.Producer(),
 		haoruntimepkg.Producer(),

@@ -12,7 +12,7 @@ import (
 
 func TestAllRegisteredProducersHaveValidStamps(t *testing.T) {
 	reg := producer.NewRegistry()
-	RegisterAll(reg)
+	registerInto(reg)
 
 	specs := reg.All()
 	if len(specs) < 30 {

@@ -33,21 +33,12 @@ func TestStockIPSWOnlyBuild(t *testing.T) {
 
 	// Trap every registered producer during AssemblePristine to prove a stock IPSW-only build
 	// invokes ZERO Intel/Tahoe/OCLP/OpenCore/cryptex/runtime producers.
-	saved := producer.Default().Clone()
-	for _, sp := range saved.All() {
-		name := sp.Name
-		producer.Default().RegisterOrReplace(producer.NewFunc(sp, func(context.Context, producer.Request) (producer.Result, error) {
-			t.Errorf("stock IPSW-only build unexpectedly invoked producer %q", name)
+	for _, sp := range producer.Default().All() {
+		overrideProducer(t, sp.Name, func(context.Context, producer.Request) (producer.Result, error) {
+			t.Errorf("stock IPSW-only build unexpectedly invoked producer %q", sp.Name)
 			return producer.Result{}, nil
-		}))
+		})
 	}
-	t.Cleanup(func() {
-		for _, sp := range saved.All() {
-			if orig, ok := saved.Get(sp.Name); ok {
-				producer.Default().RegisterOrReplace(orig)
-			}
-		}
-	})
 
 	testAltName(t)
 	c := &Config{Work: workDir, Image: imgPath, Payload: payload, VolGroup: volgroupBin, Name: "macOS"}

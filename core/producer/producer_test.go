@@ -39,3 +39,21 @@ func TestRegistryRegisterLookupAndStamps(t *testing.T) {
 		t.Fatalf("Identity = %q %v, want %q", got, ok, stamp)
 	}
 }
+
+func TestSingleDispatchOwner(t *testing.T) {
+	reg := NewRegistry()
+	reg.MustRegister(NewFunc(Spec{Name: "first", HookRecipes: []string{"h"}, PostRecipes: []string{"p"}, Rows: []string{"r"}}, nil))
+	for _, spec := range []Spec{
+		{Name: "first"},
+		{Name: "second", HookRecipes: []string{"h"}},
+		{Name: "second", PostRecipes: []string{"p"}},
+		{Name: "second", HookRecipes: []string{"fresh"}, Rows: []string{"r"}},
+	} {
+		if err := reg.Register(NewFunc(spec, nil)); err == nil {
+			t.Errorf("accepted conflicting registration %+v", spec)
+		}
+	}
+	if len(reg.All()) != 1 || reg.HasHook("fresh") {
+		t.Fatal("failed registration left a partial entry")
+	}
+}
