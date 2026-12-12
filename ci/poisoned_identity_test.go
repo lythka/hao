@@ -640,6 +640,8 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpOpenCoreAudit:        testPoisonedOpenCoreAudit,
 		producer.OpOpenCoreGeneric:      testPoisonedOpenCoreGeneric,
 		producer.OpOpenCoreBindRepairs:  testPoisonedOpenCoreBindRepairs,
+		producer.OpEFIMake:              testPoisonedEFIMake,
+		producer.OpEFIQEMUReference:     testPoisonedEFIQEMUReference,
 		producer.OpControlCenterGuards:  testPoisonedControlCenterGuards,
 		producer.OpAOTLook:              testPoisonedAOTLook,
 		producer.OpAOTInstall:           testPoisonedAOTInstall,
@@ -665,8 +667,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpDonorMetal27:         true,
 		producer.OpDonorOCLP:            true,
 		producer.OpDonorTahoe:           true,
-		producer.OpEFIMake:              true,
-		producer.OpEFIQEMUReference:     true,
 		producer.OpHardwareApply:        true,
 		producer.OpKernelLink:           true,
 		producer.OpMetalMetallib:        true,
@@ -1687,5 +1687,223 @@ func testPoisonedOpenCoreBindRepairs(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpOpenCoreBindRepairs decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedEFIMake(t *testing.T) {
+	ctx := context.Background()
+	makeZip := func(files map[string]string) []byte {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for _, name := range []string{"X64/EFI/OC/OpenCore.efi"} {
+			if body, ok := files[name]; ok {
+				w, err := zw.Create(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _ = w.Write([]byte(body))
+			}
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	shaHex := func(b []byte) string {
+		s := sha256.Sum256(b)
+		return hex.EncodeToString(s[:])
+	}
+	run := func(poison bool) string {
+		inDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		coreBytes := []byte("synthetic-opencore-efi")
+		ocZip := makeZip(map[string]string{"X64/EFI/OC/OpenCore.efi": string(coreBytes)})
+		ocSHA := shaHex(ocZip)
+		coreSHA := shaHex(coreBytes)
+		cfgBytes := []byte("<plist><dict/></plist>\n")
+		cfgSHA := shaHex(cfgBytes)
+		rec := map[string]any{
+			"format": 1,
+			"archives": map[string]any{
+				"opencore": map[string]any{"sha256": ocSHA, "size": len(ocZip), "kind": "zip"},
+			},
+			"blobs": map[string]any{
+				coreSHA: map[string]any{"size": len(coreBytes), "from": []string{"opencore", "X64/EFI/OC/OpenCore.efi"}},
+				cfgSHA:  map[string]any{"size": len(cfgBytes), "text": string(cfgBytes)},
+			},
+			"parts": map[string]any{
+				"root": [][]any{
+					{"EFI", 0o755, nil},
+					{"EFI/OC", 0o755, nil},
+					{"EFI/OC/OpenCore.efi", 0o644, coreSHA},
+					{"EFI/OC/config.plist", 0o644, cfgSHA},
+				},
+			},
+			"trees": map[string]any{
+				"qemu_reference/generic": map[string]any{
+					"base":  "qemu_reference",
+					"model": "iMac20,1",
+					"parts": map[string]string{"": "root"},
+				},
+			},
+		}
+		recBytes, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(inDir, "opencore.zip"), ocZip, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(inDir, "efi-record.json"), recBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, inDir, ts)
+		recView, _ := diskimg.OpenReadOnlyView("record", inDir)
+		ocView, _ := diskimg.OpenReadOnlyView("archive:opencore", inDir)
+		defer recView.Close()
+		defer ocView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpEFIMake, producer.Request{
+			Views: map[string]artifact.View{
+				"record":           recView,
+				"archive:opencore": ocView,
+			},
+			StageDir: stage,
+			Settings: producer.EFIMakeSettings{
+				RecordFile: "efi-record.json",
+				RecordPin:  artifact.Pin{SHA256: shaHex(recBytes)},
+				Base:       producer.EFIBaseTested,
+				Name:       "generic",
+				Archives: map[string]producer.EFIArchive{
+					"opencore": {File: "opencore.zip", Pin: artifact.Pin{SHA256: ocSHA}},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("OpEFIMake(poison=%v): %v", poison, err)
+		}
+		if len(res.Artifacts) != 2 {
+			t.Fatalf("OpEFIMake artifacts = %d, want 2", len(res.Artifacts))
+		}
+		return canonicalDirDigest(t, stage)
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpEFIMake drifted under poisoned identity: %s != %s", a, b)
+	}
+}
+
+func testPoisonedEFIQEMUReference(t *testing.T) {
+	ctx := context.Background()
+	makeZip := func(files map[string]string) []byte {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		keys := make([]string, 0, len(files))
+		for k := range files {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
+			w, err := zw.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write([]byte(files[name]))
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	makeTar := func(files map[string][]byte) []byte {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		keys := make([]string, 0, len(files))
+		for k := range files {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
+			data := files[name]
+			if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(data))}); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = tw.Write(data)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	run := func(poison bool) string {
+		inDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		ocZip := makeZip(map[string]string{
+			"X64/EFI/BOOT/BOOTx64.efi":           "bootx64",
+			"X64/EFI/BOOT/.contentVisibility":    "Auxiliary",
+			"X64/EFI/OC/OpenCore.efi":            "opencore",
+			"X64/EFI/OC/Drivers/OpenRuntime.efi": "openruntime",
+		})
+		oclpTar := makeTar(map[string][]byte{
+			"payloads/Drivers/apfs_aligned.efi":                                 []byte("apfs"),
+			"payloads/Kexts/Misc/AppleIntelCPUPowerManagement-v1.0.0.zip":       makeZip(map[string]string{"AppleIntelCPUPowerManagement.kext/Contents/Info.plist": "aicpm"}),
+			"payloads/Kexts/Misc/AppleIntelCPUPowerManagementClient-v1.0.0.zip": makeZip(map[string]string{"AppleIntelCPUPowerManagementClient.kext/Contents/Info.plist": "aicpmc"}),
+			"payloads/Kexts/Acidanthera/Lilu-v1.7.2-RELEASE.zip":                makeZip(map[string]string{"Lilu.kext/Contents/Info.plist": "lilu"}),
+		})
+		vsmcZip := makeZip(map[string]string{
+			"Kexts/VirtualSMC.kext/Contents/Info.plist": "vsmc",
+		})
+		cfg := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>PlatformInfo</key><dict><key>Generic</key><dict><key>SystemSerialNumber</key><string></string><key>MLB</key><string></string><key>SystemUUID</key><string></string><key>ROM</key><data></data></dict></dict></dict></plist>`
+		for name, body := range map[string][]byte{
+			"OpenCore.zip":         ocZip,
+			"oclp-source.tar":      oclpTar,
+			"HfsPlus.efi":          []byte("hfsplus"),
+			"VirtualSMC.zip":       vsmcZip,
+			"qemu-reference.plist": []byte(cfg),
+		} {
+			if err := os.WriteFile(filepath.Join(inDir, name), body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, inDir, ts)
+		views := map[string]artifact.View{}
+		for _, k := range []string{"opencore", "oclp_source", "hfsplus", "virtualsmc", "config"} {
+			v, _ := diskimg.OpenReadOnlyView(k, inDir)
+			defer v.Close()
+			views[k] = v
+		}
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpEFIQEMUReference, producer.Request{
+			Views:    views,
+			StageDir: stage,
+			Settings: producer.EFIQEMUSettings{
+				OpenCoreFile:   "OpenCore.zip",
+				OCLPSourceFile: "oclp-source.tar",
+				HFSPlusFile:    "HfsPlus.efi",
+				VirtualSMCFile: "VirtualSMC.zip",
+				ConfigFile:     "qemu-reference.plist",
+			},
+		})
+		if err != nil {
+			t.Fatalf("OpEFIQEMUReference(poison=%v): %v", poison, err)
+		}
+		if len(res.Artifacts) < 6 {
+			t.Fatalf("OpEFIQEMUReference artifacts = %d, want >= 6", len(res.Artifacts))
+		}
+		return canonicalDirDigest(t, stage)
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpEFIQEMUReference drifted under poisoned identity: %s != %s", a, b)
 	}
 }

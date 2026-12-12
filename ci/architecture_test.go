@@ -417,8 +417,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			producer.OpDonorMetal27:         true,
 			producer.OpDonorOCLP:            true,
 			producer.OpDonorTahoe:           true,
-			producer.OpEFIMake:              true,
-			producer.OpEFIQEMUReference:     true,
 			producer.OpFoldersSecure:        true,
 			producer.OpHardwareApply:        true,
 			producer.OpKernelLink:           true,

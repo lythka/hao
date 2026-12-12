@@ -27,6 +27,7 @@ import (
 	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
+	diskimg "github.com/lythka/hao/disk/image"
 	planjobs "github.com/lythka/hao/plan/jobs"
 	"github.com/lythka/hao/plan/kit/files"
 	"github.com/lythka/hao/plan/place"
@@ -804,22 +805,39 @@ func (m *maker) openCore() error {
 		name = m.a.Target
 	}
 	settings, _ := m.target.EFI["settings"].(map[string]any)
-	c := producer.EFIMakeRequest{
-		Record:    record,
-		RecordPin: artifact.Pin{SHA256: r.SHA256},
-		Base:      base,
-		Name:      name,
-		Settings:  settings,
-		Work:      m.temp,
-		Out:       m.at("assembly-source", "esp"),
-		Archives:  map[string]producer.EFIArchive{},
+	views := map[string]artifact.View{}
+	var closers []func() error
+	defer func() {
+		for _, fn := range closers {
+			_ = fn()
+		}
+	}()
+	recView, err := diskimg.OpenReadOnlyView("record", filepath.Dir(record))
+	if err != nil {
+		return err
+	}
+	views["record"] = recView
+	closers = append(closers, recView.Close)
+	c := producer.EFIMakeSettings{
+		RecordFile: filepath.Base(record),
+		RecordPin:  artifact.Pin{SHA256: r.SHA256},
+		Base:       base,
+		Name:       name,
+		Settings:   settings,
+		Archives:   map[string]producer.EFIArchive{},
 	}
 	for id, n := range efiArchiveRows(m.a.OpenCore) {
 		r, err := m.row(n)
 		if err != nil {
 			return err
 		}
-		c.Archives[id] = producer.EFIArchive{Path: r.Path, Pin: artifact.Pin{SHA256: r.SHA256}}
+		av, err := diskimg.OpenReadOnlyView("archive:"+id, filepath.Dir(r.Path))
+		if err != nil {
+			return err
+		}
+		views["archive:"+id] = av
+		closers = append(closers, av.Close)
+		c.Archives[id] = producer.EFIArchive{File: filepath.Base(r.Path), Pin: artifact.Pin{SHA256: r.SHA256}}
 	}
 	var metadata struct {
 		Builder struct {
@@ -835,6 +853,8 @@ func (m *maker) openCore() error {
 	}
 	_, err = producer.Default().Run(m.ctx, producer.OpEFIMake, producer.Request{
 		Report:   m.rep,
+		Views:    views,
+		StageDir: m.at("assembly-source", "esp"),
 		Settings: c,
 	})
 	return err

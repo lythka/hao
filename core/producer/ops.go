@@ -181,32 +181,29 @@ type KDKCheckSettings struct {
 	DonorName string
 }
 
-// EFIArchive describes a pinned archive input for OpEFIMake.
+// EFIArchive describes a pinned archive input inside its read-only view for pure OpEFIMake.
 type EFIArchive struct {
-	Path string
+	File string
 	Pin  artifact.Pin
 }
 
-// EFIMakeRequest holds inputs for OpEFIMake.
-type EFIMakeRequest struct {
-	Record    string
-	RecordPin artifact.Pin
-	Base      string
-	Name      string
-	Settings  map[string]any
-	Archives  map[string]EFIArchive
-	Work      string
-	Out       string
+// EFIMakeSettings holds typed inputs for pure OpEFIMake (files come via read-only Views, output via StageDir).
+type EFIMakeSettings struct {
+	RecordFile string
+	RecordPin  artifact.Pin
+	Base       string
+	Name       string
+	Settings   map[string]any
+	Archives   map[string]EFIArchive
 }
 
-// EFIQEMURequest holds inputs for OpEFIQEMUReference.
-type EFIQEMURequest struct {
-	Out        string
-	OpenCore   string
-	OCLPSource string
-	HFSPlus    string
-	VirtualSMC string
-	ConfigPath string
+// EFIQEMUSettings holds typed filenames inside read-only Views for pure OpEFIQEMUReference.
+type EFIQEMUSettings struct {
+	OpenCoreFile   string
+	OCLPSourceFile string
+	HFSPlusFile    string
+	VirtualSMCFile string
+	ConfigFile     string
 }
 
 // Apple27Request holds inputs for OpDonorApple27.

@@ -21,6 +21,7 @@ import (
 	"github.com/lythka/hao/core/program"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/disk/dmg"
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/disk/priv"
 	"github.com/lythka/hao/plan/recipe"
 	"github.com/lythka/hao/plan/kit"
@@ -376,15 +377,38 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 				if err != nil {
 					return err
 				}
+				cfgPath := filepath.Join(j.Top, "release", "unpack", "qemu-reference.plist")
+				views := map[string]artifact.View{}
+				var closers []func() error
+				defer func() {
+					for _, fn := range closers {
+						_ = fn()
+					}
+				}()
+				for k, p := range map[string]string{
+					"opencore":    oc,
+					"oclp_source": oclpSrc,
+					"hfsplus":     hfs,
+					"virtualsmc":  vsmc,
+					"config":      cfgPath,
+				} {
+					v, verr := diskimg.OpenReadOnlyView(k, filepath.Dir(p))
+					if verr != nil {
+						return verr
+					}
+					views[k] = v
+					closers = append(closers, v.Close)
+				}
 				_, err = producer.Default().Run(ctx, producer.OpEFIQEMUReference, producer.Request{
-					Report: rep,
-					Settings: producer.EFIQEMURequest{
-						Out:        out,
-						OpenCore:   oc,
-						OCLPSource: oclpSrc,
-						HFSPlus:    hfs,
-						VirtualSMC: vsmc,
-						ConfigPath: filepath.Join(j.Top, "release", "unpack", "qemu-reference.plist"),
+					Report:   rep,
+					Views:    views,
+					StageDir: out,
+					Settings: producer.EFIQEMUSettings{
+						OpenCoreFile:   filepath.Base(oc),
+						OCLPSourceFile: filepath.Base(oclpSrc),
+						HFSPlusFile:    filepath.Base(hfs),
+						VirtualSMCFile: filepath.Base(vsmc),
+						ConfigFile:     filepath.Base(cfgPath),
 					},
 				})
 				return err
