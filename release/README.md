@@ -71,6 +71,7 @@ in the Recovery keep the interpreter they run with there.
 
 The laptop swap tool records every file it puts on the laptop, on this Mac (a ledger with the bytes beside it,
 named by `HAO_SWAP_LEDGER` or the first line of `~/.config/hao/swap-ledger`); the laptop's own log is lost at each
-push. `hao build-image` runs `swaps.py check` first and stops while a swapped path's newest swap has no resolution: a line in
+push. Before building from a checkout, run `python3.14 -I release/swaps.py check`. It fails if the newest swap for
+any path is unresolved. The Go builder does not run this check. Resolve each swap with a line in
 `live-swaps.tsv` (`SHA256<TAB>PATH<TAB>row NAME | recipe NAME | dropped: WHY`), or, under `/usr/lib/hao/`, the same bytes
 in the hao_runtime row's payload. `swaps.py status` lists them.

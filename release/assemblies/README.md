@@ -1,11 +1,11 @@
 # Assemblies
 
 An assembly is one buildable image: target model, OS build, donors, OCLP revision, patch set and image repository.
-Switch OS or model by building another assembly:
+From the checkout root, check the laptop swap ledger and preview a build. Remove `--dry-run` to build it.
 
 ```sh
-go run ./cmd/hao-app build-image --checkout . --assembly mbp92-26B131-beta-v0.0.1 --dry-run
-# Remove --dry-run to build the image.
+python3.14 -I release/swaps.py check && \
+  go run ./cmd/hao-app build-image --checkout . --assembly mbp92-26B131-beta-v0.0.1 --dry-run
 ```
 
 | Assembly | Runner | Image |
@@ -19,9 +19,8 @@ go run ./cmd/hao-app build-image --checkout . --assembly mbp92-26B131-beta-v0.0.
 | `blank-26B131.json` | golden | experimental, unproven: the OS layer alone (set `blank`), what every target starts from, never booted alone (`docs/layout.md#blank-image`) |
 | `dev-26B131-bootstrap.json` | golden | not bootable: the kernel collection row `darwin27_boot_kc` and the repair binding are derived from it (set `dev-golden-bootstrap`) |
 
-Every assembly runs `release/golden-run`. `"repo"` is the image repository, relative to the checkout
-(`--repo` overrides it). `--latest` first runs `release/latest` (below) and stops if it moved the row, so the change
-is committed before the image is built.
+The Go builder uses the pinned inputs. To update the runtime first, run `release/latest` as shown below.
+For the maintainer workflow, pass the assembly JSON and an explicit image repository to `release/golden-run`.
 
 ## Golden Gate assembly recipe
 
