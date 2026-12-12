@@ -7,14 +7,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/delta"
-	"github.com/lythka/hao/plan/schema3"
 	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/schema3"
 )
 
-func TestApplySchema3StageDirectNoOverlayAndZeroDrift(t *testing.T) {
+func checkpointFixture(t *testing.T, volume, target string, stock *delta.StockManifest, src schema3.MapSource) *assembler {
+	t.Helper()
+	return &assembler{
+		build: &Build{Schema3Source: src, StockManifests: map[delta.Part]*delta.StockManifest{stock.Part: stock}},
+		cmd:   &commands{say: func(string) {}}, work: t.TempDir(),
+		mounts: map[string]string{volume: target},
+		deltas: delta.NewLedger("26B131", "25G342", "MacBookPro9,2"),
+	}
+}
+
+func TestAssemblerOpenCoreCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	repoRoot := filepath.Join("..", "..")
 
@@ -38,7 +48,6 @@ func TestApplySchema3StageDirectNoOverlayAndZeroDrift(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SnapshotRoot: %v", err)
 	}
-	led := delta.NewLedger("26B131", "25G342", "MacBookPro9,2")
 
 	baseConfig := `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -67,19 +76,21 @@ func TestApplySchema3StageDirectNoOverlayAndZeroDrift(t *testing.T) {
 		"artifact:hao_runtime":                                   []byte("haoexec-kext"),
 	}
 
-	res, err := ApplySchema3Stage(ctx, plan, schema3.StageEFI, espRoot, stock, led, src)
-	if err != nil {
-		t.Fatalf("ApplySchema3Stage(efi): %v", err)
+	a := checkpointFixture(t, "esp", espRoot, stock, src)
+	if len(plan.Selected) != 2 {
+		t.Fatalf("expected 2 EFI patches, got %d", len(plan.Selected))
 	}
-	if len(res.Applied) != 2 {
-		t.Fatalf("expected 2 applied EFI patches, got %d", len(res.Applied))
+	var late []string
+	for _, entry := range plan.Selected {
+		must(t, a.applySchema3Patch(ctx, nil, entry.Patch))
+		for _, op := range entry.Patch.Late {
+			late = append(late, op.Op)
+		}
 	}
-	if len(res.LateOps) != 2 {
-		t.Fatalf("expected 2 late ops (oc.bind-kernel-repairs + hao.stamp), got %+v", res.LateOps)
+	if strings.Join(late, ",") != "oc.bind-kernel-repairs,hao.stamp" {
+		t.Fatalf("unexpected late operations: %v", late)
 	}
-	if res.Checkpoint == nil || len(res.Checkpoint.Findings) != 0 {
-		t.Fatalf("expected clean checkpoint with 0 findings, got %+v", res.Checkpoint)
-	}
+	must(t, a.verifyStageCheckpoint(ctx, "esp", delta.PartEFI))
 	gotCfg, err := os.ReadFile(filepath.Join(espRoot, "EFI", "OC", "config.plist"))
 	if err != nil {
 		t.Fatal(err)

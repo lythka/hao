@@ -48,15 +48,15 @@ func TestStockIPSWOnlyBuild(t *testing.T) {
 	if err := goldenSource(source); err != nil {
 		t.Fatal(err)
 	}
-	stockMan, err := delta.SnapshotRoot(context.Background(), delta.PartSystem, "26A428", source, delta.DefaultIgnorePrefixes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stockMan, err := delta.SnapshotRoot(t.Context(), delta.PartSystem, "26A428", source, delta.DefaultIgnorePrefixes)
+	must(t, err)
+	template, err := delta.SnapshotRoot(t.Context(), delta.PartData, "26A428", filepath.Join(source, "System/Library/Templates/Data"), delta.DefaultIgnorePrefixes)
+	must(t, err)
 	var audited bool
 	w.before = func(call Call) error {
 		if slices.Equal(call.Argv, []string{"sync"}) && !audited {
 			audited = true
-			auditStock(t, stockMan, filepath.Join(workDir, "mnt/system"), filepath.Join(workDir, "mnt/data"))
+			auditStock(t, stockMan, template, filepath.Join(workDir, "mnt/system"), filepath.Join(workDir, "mnt/data"))
 		}
 		return nil
 	}
@@ -99,13 +99,8 @@ func TestStockIPSWOnlyBuild(t *testing.T) {
 	}
 }
 
-func auditStock(t *testing.T, stockMan *delta.StockManifest, auditSys, auditData string) {
+func auditStock(t *testing.T, stockMan, template *delta.StockManifest, auditSys, auditData string) {
 	t.Helper()
-	// Verify Data template files landed on Data.
-	if _, err := os.Stat(filepath.Join(auditData, "Library/golden-data")); err != nil {
-		t.Fatalf("Data template file missing on stock Data volume: %v", err)
-	}
-
 	// Audit System and Data volumes via internal/disk/image: zero Intel/Tahoe/OCLP/OpenCore leakage.
 	audit, err := diskimg.VerifyStockZeroIntelLeakage(context.Background(), auditSys, auditData)
 	if err != nil {
@@ -116,12 +111,12 @@ func auditStock(t *testing.T, stockMan *delta.StockManifest, auditSys, auditData
 	}
 
 	led := delta.NewLedger("26A428", "", "stock-arm64")
-	rep, err := diskimg.VerifyPartCheckpoint(context.Background(), stockMan, auditSys, led)
-	if err != nil {
-		t.Fatalf("VerifyPartCheckpoint: %v", err)
-	}
-	if len(rep.Findings) != 0 || rep.Declared.Added != 0 || rep.Declared.Modified != 0 || rep.Declared.Removed != 0 {
-		t.Fatalf("expected 0 diffs on stock System volume, got %+v", rep)
+	for stock, root := range map[*delta.StockManifest]string{stockMan: auditSys, template: auditData} {
+		rep, err := diskimg.VerifyPartCheckpoint(t.Context(), stock, root, led)
+		must(t, err)
+		if rep.Declared.Total != 0 || rep.ActualFiles == 0 {
+			t.Fatalf("unexpected stock %s checkpoint: %+v", stock.Part, rep)
+		}
 	}
 
 	// Verify read-only artifact.View over the stock System volume via internal/disk/image.

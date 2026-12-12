@@ -104,24 +104,16 @@ func TestSchema3InstallDeltaCheckpoint(t *testing.T) {
 		"artifact:driver":        []byte("patched-driver-bytes"),
 	}
 
-	// 3. Apply directly via ApplySchema3Stage and verify 0 unexplained diffs.
-	led := delta.NewLedger("26B131", "25G342", "MacBookPro9,2")
-	res, err := ApplySchema3Stage(ctx, plan, schema3.StageOCLPHook, target, stock, led, src)
-	if err != nil {
-		t.Fatalf("ApplySchema3Stage: %v", err)
+	a := checkpointFixture(t, "system", target, stock, src)
+	if len(plan.Selected) != 1 {
+		t.Fatalf("expected the driver patch, got %v", plan.Selected)
 	}
-	if res.Checkpoint.Declared != (delta.Counts{Added: 1, Replaced: 1, Total: 2}) {
-		t.Fatalf("unexpected delta counts: %+v", res.Checkpoint.Declared)
-	}
-
-	// 4. Write delta.json to disk and confirm round-trip read.
-	outDir := filepath.Join(t.TempDir(), "deltas")
-	written, err := led.WriteAll(outDir)
-	if err != nil || len(written) != 1 {
-		t.Fatalf("WriteAll: written=%v err=%v", written, err)
-	}
-	if _, err := delta.ReadFile(written[0]); err != nil {
-		t.Fatalf("ReadFile: %v", err)
+	must(t, a.applySchema3Patch(ctx, nil, plan.Selected[0].Patch))
+	must(t, a.verifyStageCheckpoint(ctx, "system", delta.PartSystem))
+	d, err := delta.ReadFile(filepath.Join(a.work, "deltas", "system.delta.json"))
+	must(t, err)
+	if d.Summary() != (delta.Counts{Added: 1, Replaced: 1, Total: 2}) {
+		t.Fatalf("unexpected delta counts: %+v", d.Summary())
 	}
 
 	// Tamper with permissions without changing bytes on a new, replaced and untouched file.
@@ -132,7 +124,7 @@ func TestSchema3InstallDeltaCheckpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 		must(t, os.Chmod(full, 0600))
-		_, err = diskimg.VerifyPartCheckpoint(ctx, stock, target, led)
+		err = a.verifyStageCheckpoint(ctx, "system", delta.PartSystem)
 		var drift *delta.DriftError
 		if !errors.As(err, &drift) || len(drift.Report.Findings) != 1 || drift.Report.Findings[0].Kind != delta.FindingModeMismatch || drift.Report.Findings[0].Path != rel {
 			t.Fatalf("expected mode drift at %s, got %v", rel, err)
@@ -140,9 +132,9 @@ func TestSchema3InstallDeltaCheckpoint(t *testing.T) {
 		must(t, os.Chmod(full, st.Mode().Perm()))
 	}
 
-	// 5. Drop an undeclared stray file onto target -> checkpoint MUST fail!
+	// The assembler must also reject undeclared files.
 	seed("usr/local/unexplained.bin", "sneaky")
-	_, err = diskimg.VerifyPartCheckpoint(ctx, stock, target, led)
+	err = a.verifyStageCheckpoint(ctx, "system", delta.PartSystem)
 	var drift *delta.DriftError
 	if !errors.As(err, &drift) || len(drift.Report.Findings) != 1 || drift.Report.Findings[0].Kind != delta.FindingUnexplainedAdded {
 		t.Fatalf("expected unexplained_added drift error, got: %v", err)
