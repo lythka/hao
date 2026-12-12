@@ -168,6 +168,47 @@ type TahoeInstallPlan struct {
 	Entries      []TahoeInstallEntry
 }
 
+// KernelLinkSettings holds typed inputs for pure OpKernelLink.
+type KernelLinkSettings struct {
+	Group string // Preboot volume group UUID
+}
+
+// KernelLinkPlan is the pure plan emitted by OpKernelLink. When Prelinked is true, the three
+// verified kernel collections are staged under StageDir/System/Library/KernelCollections/;
+// otherwise the patched kmutil tool (and optional kcbuilder.dylib) is staged under StageDir/tool/.
+type KernelLinkPlan struct {
+	Group             string
+	Prelinked         bool
+	NeedsTahoeBuilder bool
+	KernelPath        string
+	CollectionsDir    string
+	BuildDir          string
+	Names             []string
+	BootNames         []string
+}
+
+// RuntimeEmbedSettings holds typed inputs for pure OpRuntimeEmbed.
+type RuntimeEmbedSettings struct {
+	Recipe string // recipe name (e.g. "hao-runtime", "hao-runtime-fold")
+}
+
+// RuntimeInstallFile describes one file staged under StageDir to install onto System.
+type RuntimeInstallFile struct {
+	Path     string
+	Mode     uint32
+	Restrict bool
+	SHA256   string
+}
+
+// RuntimeEmbedPlan is the pure plan emitted by OpRuntimeEmbed and executed by disk/image.
+type RuntimeEmbedPlan struct {
+	Installs   []RuntimeInstallFile // root/, replace/, and usr/lib/hao/install.json staged under StageDir
+	Rewrites   []string             // fat-embedded programs staged under StageDir, rewritten in-place to preserve hard-link inodes
+	EnsureDirs []string             // AOT directories to mkdir 0755 root:wheel
+	Removals   []string             // stale AOT cache files to remove
+	StopErr    error                // non-nil when install.json recorded errors (returned AFTER applying install.json)
+}
+
 // AOTProgram describes one program checked or refreshed by AOT producers.
 type AOTProgram struct {
 	Path string

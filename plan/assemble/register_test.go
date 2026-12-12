@@ -140,32 +140,47 @@ func registerTestDoubles(reg *producer.Registry) {
 	register(producer.NewFunc(producer.Spec{
 		Name:        producer.OpKernelLink,
 		Family:      "kernel",
+		Pure:        true,
+		Reads:       []string{"system", "recipe"},
+		Writes:      []string{"system", "preboot"},
 		HookRecipes: []string{"darwin27-kernel"},
 	}, func(_ context.Context, req producer.Request) (producer.Result, error) {
-		hc := req.Settings.(producer.HookContext)
+		ks := req.Settings.(producer.KernelLinkSettings)
+		recDir := req.Views["recipe"].Root().Name()
 		if testKernelLinkHook != nil {
-			testKernelLinkHook(hc)
+			testKernelLinkHook(ks, filepath.Base(recDir))
 		}
-		pre := filepath.Join(hc.Folder, "prelinked")
-		for _, name := range []string{"BootKernelExtensions.kc", "BootKernelExtensions.kc.elides", "SystemKernelExtensions.kc"} {
+		pre := filepath.Join(recDir, "prelinked")
+		names := []string{"BootKernelExtensions.kc", "BootKernelExtensions.kc.elides", "SystemKernelExtensions.kc"}
+		var present []string
+		for _, name := range names {
 			b, err := os.ReadFile(filepath.Join(pre, name))
 			if err != nil {
 				continue
 			}
-			dsts := []string{filepath.Join(hc.SystemRoot.Name(), "System/Library/KernelCollections", name)}
-			if name != "SystemKernelExtensions.kc" {
-				dsts = append(dsts, filepath.Join(hc.PrebootRoot.Name(), hc.Group, "boot", "System/Library/KernelCollections", name))
+			dst := filepath.Join(req.StageDir, "System/Library/KernelCollections", name)
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return producer.Result{}, err
 			}
-			for _, dst := range dsts {
-				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-					return producer.Result{}, err
-				}
-				if err := os.WriteFile(dst, b, 0o644); err != nil {
-					return producer.Result{}, err
-				}
+			if err := os.WriteFile(dst, b, 0o644); err != nil {
+				return producer.Result{}, err
 			}
+			present = append(present, name)
 		}
-		return producer.Result{}, nil
+		if len(present) == 0 {
+			return producer.Result{}, nil
+		}
+		boot := present
+		if len(boot) > 2 {
+			boot = boot[:2]
+		}
+		return producer.Result{Output: &producer.KernelLinkPlan{
+			Group:          ks.Group,
+			Prelinked:      true,
+			CollectionsDir: "System/Library/KernelCollections",
+			Names:          present,
+			BootNames:      boot,
+		}}, nil
 	}))
 
 	register(producer.NewFunc(producer.Spec{

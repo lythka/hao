@@ -209,16 +209,16 @@ type fnRunner func(context.Context, Call) ([]byte, error)
 
 func (f fnRunner) Run(ctx context.Context, c Call) ([]byte, error) { return f(ctx, c) }
 
-var testKernelLinkHook func(producer.HookContext)
+var testKernelLinkHook func(producer.KernelLinkSettings, string)
 
 func TestKernelLinkCoalescing(t *testing.T) {
 	ctx := context.Background()
 	var calls []string
-	testKernelLinkHook = func(hc producer.HookContext) {
-		if hc.PrebootRoot == nil {
-			t.Errorf("OpKernelLink for %q missing refreshed PrebootRoot", hc.Recipe)
+	testKernelLinkHook = func(ks producer.KernelLinkSettings, recipe string) {
+		if ks.Group == "" {
+			t.Errorf("OpKernelLink missing Preboot group")
 		}
-		calls = append(calls, hc.Recipe)
+		calls = append(calls, recipe)
 	}
 	t.Cleanup(func() { testKernelLinkHook = nil })
 
@@ -247,6 +247,7 @@ func TestKernelLinkCoalescing(t *testing.T) {
 			config:      &Config{},
 			cmd:         &commands{runner: runner, now: time.Now, say: func(string) {}},
 			work:        t.TempDir(),
+			group:       "test-group",
 			mounts:      map[string]string{"system": sysDir, "preboot": preDir},
 			roots:       map[string]*os.Root{},
 			devices:     map[string]string{"system": "disk9s1", "preboot": "disk9s2"},
@@ -265,7 +266,12 @@ func TestKernelLinkCoalescing(t *testing.T) {
 			{ID: "system-kc", Op: schema3.LateKCLink, Path: "System/Library/KernelCollections/SystemKernelExtensions.kc"},
 		},
 	}
-	itSingle := item{step: "recipe custom-kernel-patch", recipe: pSingle.ID, kind: "schema3-late"}
+	mkFolder := func(id string) string {
+		d := filepath.Join(t.TempDir(), id)
+		must(t, os.MkdirAll(d, 0o755))
+		return d
+	}
+	itSingle := item{step: "recipe custom-kernel-patch", recipe: pSingle.ID, kind: "schema3-late", folder: mkFolder(pSingle.ID)}
 	a1 := makeAssembler([]*schema3.Patch{pSingle}, []item{itSingle})
 	must(t, a1.dispatchSchema3Late(ctx, nil, itSingle, nil))
 	if len(calls) != 1 || calls[0] != "custom-kernel-patch" {
@@ -282,8 +288,8 @@ func TestKernelLinkCoalescing(t *testing.T) {
 		ID:   "kext-pack-b",
 		Late: []schema3.LateOp{{ID: "link-b", Op: schema3.LateKCLink}},
 	}
-	itA := item{step: "recipe kext-pack-a", recipe: pA.ID, kind: "schema3-late"}
-	itB := item{step: "recipe kext-pack-b", recipe: pB.ID, kind: "schema3-late"}
+	itA := item{step: "recipe kext-pack-a", recipe: pA.ID, kind: "schema3-late", folder: mkFolder(pA.ID)}
+	itB := item{step: "recipe kext-pack-b", recipe: pB.ID, kind: "schema3-late", folder: mkFolder(pB.ID)}
 	a2 := makeAssembler([]*schema3.Patch{pA, pB}, []item{itA, itB})
 	must(t, a2.dispatchSchema3Late(ctx, nil, itA, nil))
 	must(t, a2.dispatchSchema3Late(ctx, nil, itB, nil))

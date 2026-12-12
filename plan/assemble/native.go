@@ -191,17 +191,61 @@ func (a *assembler) runPureOp(ctx context.Context, rep *work.Report, op string, 
 	}
 
 	execAndApply := func(pctx context.Context) error {
+		var settings any
+		switch op {
+		case producer.OpKernelLink:
+			settings = producer.KernelLinkSettings{Group: a.group}
+		case producer.OpRuntimeEmbed:
+			settings = producer.RuntimeEmbedSettings{Recipe: it.recipe}
+		}
 		res, rerr := producer.Default().Run(pctx, op, producer.Request{
 			Views:    views,
 			StageDir: stageDir,
 			Report:   rep,
 			Say:      a.cmd.say,
+			Settings: settings,
 		})
 		for _, line := range res.Lines {
 			a.cmd.say(line)
 		}
 		if rerr != nil {
 			return rerr
+		}
+		if kp, ok := res.Output.(*producer.KernelLinkPlan); ok {
+			if err := a.refreshMount(pctx, "preboot"); err != nil {
+				return err
+			}
+			sysRoot, err := a.root(pctx, "system")
+			if err != nil {
+				return err
+			}
+			preRoot, err := a.root(pctx, "preboot")
+			if err != nil {
+				return err
+			}
+			if stock, serr := a.schema3Stock(delta.PartSystem); serr == nil && stock != nil && a.deltas != nil {
+				a.deltas.AttachStock(stock)
+			}
+			runTool := func(tctx context.Context, tool string, args ...string) error {
+				if filepath.IsAbs(tool) {
+					return a.kit(tctx, a.environment, append([]string{tool}, args...)...)
+				}
+				return a.cmd.run(tctx, append([]string{tool}, args...)...)
+			}
+			if err := diskimg.ApplyKernelLinkPlan(pctx, stageDir, sysRoot, preRoot, kp, runTool, a.deltas, it.recipe); err != nil {
+				return err
+			}
+			return a.writeDeltas()
+		}
+		if rp, ok := res.Output.(*producer.RuntimeEmbedPlan); ok {
+			if stock, serr := a.schema3Stock(delta.PartSystem); serr == nil && stock != nil && a.deltas != nil {
+				a.deltas.AttachStock(stock)
+			}
+			applyErr := diskimg.ApplyRuntimeEmbedPlan(pctx, stageDir, a.mounts["system"], rp, a.deltas, it.recipe)
+			if werr := a.writeDeltas(); werr != nil && applyErr == nil {
+				return werr
+			}
+			return applyErr
 		}
 		if res.Delta != nil && len(res.Delta.Entries) > 0 {
 			volKey := volumeKeyForPart(res.Delta.Part)

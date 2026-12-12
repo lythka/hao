@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -19,14 +20,15 @@ func EmbedCryptex(payloadDir, cryptexName, mountDir string) (embedded, already i
 	return l.Embed(cryptexName, mountDir)
 }
 
-// Producers returns the stamped B2 Producers for runtime stub embedding and HaoExec stamping.
+// Producers returns the pure stamped B2 Producers for runtime stub embedding.
 func Producers() []producer.Producer {
 	return []producer.Producer{
 		producer.NewFunc(producer.Spec{
 			Name:         producer.OpRuntimeEmbed,
 			Family:       "runtime",
 			Package:      "producers/runtime/step",
-			Reads:        []string{"system", "payload"},
+			Pure:         true,
+			Reads:        []string{"system", "recipe"},
 			Writes:       []string{"system"},
 			HookRecipes:  []string{"hao-runtime", "hao-runtime-fold", "hao-runtime-fold-catalog"},
 			StageRecipes: []string{"hao-runtime", "hao-runtime-fold", "hao-runtime-fold-catalog"},
@@ -34,16 +36,19 @@ func Producers() []producer.Producer {
 				"hao-runtime": "hao_runtime\n",
 			},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			hc, ok := req.Settings.(producer.HookContext)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("runtime.embed: expected HookContext, got %T", req.Settings)
+			if req.StageDir == "" {
+				return producer.Result{}, errors.New("runtime.embed: private StageDir is required")
 			}
-			payload := filepath.Join(hc.Folder, "inputs", strings.ReplaceAll(hc.Recipe, "-", "_"))
-			installed, err := InstallFiles(ctx, req.Report, hc.SystemPath, payload)
-			if err != nil {
-				return producer.Result{}, err
+			sysView, recView := req.Views["system"], req.Views["recipe"]
+			if sysView == nil || sysView.Root() == nil || recView == nil || recView.Root() == nil {
+				return producer.Result{}, errors.New("runtime.embed: read-only system and recipe views are required")
 			}
-			done, err := Embed(ctx, req.Report, hc.SystemPath, payload)
+			rs, ok := req.Settings.(producer.RuntimeEmbedSettings)
+			if !ok || rs.Recipe == "" {
+				return producer.Result{}, fmt.Errorf("runtime.embed: expected RuntimeEmbedSettings with Recipe, got %T", req.Settings)
+			}
+			payload := filepath.Join(recView.Root().Name(), "inputs", strings.ReplaceAll(rs.Recipe, "-", "_"))
+			done, plan, err := StageEmbed(ctx, req.Report, sysView.Root().Name(), payload, req.StageDir)
 			var lines []string
 			if done.Line != "" {
 				lines = append(lines, done.Line)
@@ -52,7 +57,7 @@ func Producers() []producer.Producer {
 				return producer.Result{Lines: lines}, err
 			}
 			seen := map[string]bool{}
-			entries := make([]delta.Entry, 0, len(installed)+len(done.Modified)+len(done.Removed))
+			entries := make([]delta.Entry, 0, len(plan.Installs)+len(done.Modified)+len(done.Removed))
 			addPath := func(p, reason string, verb delta.Verb) {
 				p = strings.TrimPrefix(filepath.ToSlash(p), "/")
 				if p == "" || seen[p] {
@@ -61,8 +66,8 @@ func Producers() []producer.Producer {
 				seen[p] = true
 				entries = append(entries, delta.Entry{Path: p, Verb: verb, Reason: reason})
 			}
-			for _, p := range installed {
-				addPath(p, "hao runtime payload file", "")
+			for _, f := range plan.Installs {
+				addPath(f.Path, "hao runtime payload file", "")
 			}
 			for _, p := range done.Modified {
 				addPath(p, "hao runtime x86_64 launcher stub", "")
@@ -71,8 +76,9 @@ func Producers() []producer.Producer {
 				addPath(p, "stale AOT cache removed by hao runtime", delta.VerbRemoved)
 			}
 			return producer.Result{
-				Lines: lines,
-				Delta: &delta.Delta{Part: delta.PartSystem, Entries: entries},
+				Lines:  lines,
+				Output: plan,
+				Delta:  &delta.Delta{Part: delta.PartSystem, Entries: entries},
 			}, nil
 		}),
 	}

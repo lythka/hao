@@ -480,25 +480,73 @@ func regionFileKept(dir int, name string, st *unix.Stat_t) bool {
 // payload's caches just installed into usr/lib/hao/aot) and guest-record region files. What is in a folder already
 // is not adopted: hao trusts a cache there because root owns it, so a file someone else left there must not become
 // root's.
-func ensureAOTDirs(system string, errs *[]string, keep map[string]bool) ([]string, []string) {
+func ensureAOTDirs(system, stageDir string, errs *[]string, keep map[string]bool, dryRun bool, plannedDirs *[]string) ([]string, []string) {
 	done := []string{}
 	removedPaths := []string{}
 	root := os.Geteuid() == 0
 	for _, rel := range aotDirs {
 		d := filepath.Join(system, rel)
 		parent := filepath.Dir(d)
-		if _, err := inside(system, path.Dir(rel), false); err != nil {
-			*errs = append(*errs, fmt.Sprintf("%s (%s)", rel, err))
-			continue
-		}
-		if !isDir(parent) || isLink(parent) {
-			r, _ := filepath.Rel(system, parent)
-			done = append(done, rel+" (skipped: no "+r+")")
-			continue
+		parentWillExist := stageDir != "" && isDir(filepath.Join(stageDir, filepath.Dir(rel)))
+		if !parentWillExist {
+			if _, err := inside(system, path.Dir(rel), false); err != nil {
+				*errs = append(*errs, fmt.Sprintf("%s (%s)", rel, err))
+				continue
+			}
+			if !isDir(parent) || isLink(parent) {
+				r, _ := filepath.Rel(system, parent)
+				done = append(done, rel+" (skipped: no "+r+")")
+				continue
+			}
 		}
 		var st unix.Stat_t
 		if isLink(d) || unix.Stat(d, &st) == nil && !isDir(d) {
 			*errs = append(*errs, rel+" (exists and is not a directory)")
+			continue
+		}
+		if dryRun {
+			if plannedDirs != nil {
+				*plannedDirs = append(*plannedDirs, rel)
+			}
+			removed, regions := 0, 0
+			if isDir(d) {
+				if fd, err := unix.Open(d, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0); err == nil {
+					f := os.NewFile(uintptr(fd), d)
+					names, _ := f.Readdirnames(-1)
+					slices.Sort(names)
+					for _, name := range names {
+						if rel == aotDirs[0] && keep[name] {
+							continue
+						}
+						var est unix.Stat_t
+						if err := unix.Fstatat(fd, name, &est, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+							continue
+						}
+						if est.Mode&unix.S_IFMT == unix.S_IFDIR {
+							*errs = append(*errs, path.Join(rel, name)+" (a directory: not removed)")
+							continue
+						}
+						if regionFileKept(fd, name, &est) {
+							regions++
+							continue
+						}
+						removed++
+						removedPaths = append(removedPaths, path.Join(rel, name))
+					}
+					f.Close()
+				}
+			}
+			if removed != 0 {
+				done = append(done, fmt.Sprintf("%s (%d earlier files removed)", rel, removed))
+			}
+			if regions != 0 {
+				done = append(done, fmt.Sprintf("%s (%d region files kept)", rel, regions))
+			}
+			uid := uint32(os.Geteuid())
+			if root {
+				uid = 0
+			}
+			done = append(done, fmt.Sprintf("%s (uid %d, mode %o)", rel, uid, 0o755))
 			continue
 		}
 		if !isDir(d) {
@@ -607,9 +655,15 @@ func fileSize(p string) int64 {
 // header): it keeps those of the installed libhao that are bound to a signed guest's cdhash and need no CPU feature
 // beyond the baseline, and removes the rest; then the mapped-code companions and retired metadata files. It gives
 // the record.
-func checkAOTCaches(system string, errs *[]string) *pyjson.Object {
+func checkAOTCaches(system, stageDir string, errs *[]string, dryRun bool, plannedRemovals *[]string) *pyjson.Object {
 	d := filepath.Join(system, aotDirs[0])
-	gen, haveGen := machoUUID(filepath.Join(system, "usr/lib/hao/libhao.dylib"))
+	libPath := filepath.Join(system, "usr/lib/hao/libhao.dylib")
+	if stageDir != "" {
+		if sp := filepath.Join(stageDir, "usr/lib/hao/libhao.dylib"); plainFile(sp) {
+			libPath = sp
+		}
+	}
+	gen, haveGen := machoUUID(libPath)
 	var genValue any
 	if haveGen {
 		genValue = gen
@@ -619,6 +673,16 @@ func checkAOTCaches(system string, errs *[]string) *pyjson.Object {
 	record := func() *pyjson.Object {
 		return pyjson.New().Set("libhao_uuid", genValue).Set("caches", caches).Set("bytes", size).
 			Set("removed_stale", removed)
+	}
+	rmFile := func(full, name string) {
+		if dryRun {
+			if plannedRemovals != nil {
+				*plannedRemovals = append(*plannedRemovals, path.Join(aotDirs[0], name))
+			}
+		} else {
+			os.Remove(full)
+		}
+		removed = append(removed, name)
 	}
 	if !isDir(d) || isLink(d) {
 		return record()
@@ -648,8 +712,7 @@ func checkAOTCaches(system string, errs *[]string) *pyjson.Object {
 			caches++
 			size += fileSize(f)
 		} else {
-			os.Remove(f)
-			removed = append(removed, name)
+			rmFile(f, name)
 		}
 	}
 	// Mapped code and its pin are one optional companion pair. An orphan, stale generator, bad embedded identity or
@@ -677,8 +740,7 @@ func checkAOTCaches(system string, errs *[]string) *pyjson.Object {
 		}
 		for i, name := range pair {
 			if slices.Contains(names, name) && plainFile(paths[i]) {
-				os.Remove(paths[i])
-				removed = append(removed, name)
+				rmFile(paths[i], name)
 			}
 		}
 	}
@@ -686,8 +748,7 @@ func checkAOTCaches(system string, errs *[]string) *pyjson.Object {
 	// by an older install is removed like a stale cache.
 	for _, name := range names {
 		if p := filepath.Join(d, name); strings.HasSuffix(name, ".swmd") && plainFile(p) {
-			os.Remove(p)
-			removed = append(removed, name)
+			rmFile(p, name)
 		}
 	}
 	if !haveGen && len(removed) != 0 {
@@ -839,7 +900,7 @@ func rewrite(f *os.File, data []byte) error {
 }
 
 type embedded struct {
-	done, already, native, missing, bound, restubbed, keptStubs []string
+	done, already, native, missing, bound, restubbed, keptStubs, staged []string
 }
 
 func text(e *pyjson.Object, key string) (string, error) {
@@ -857,7 +918,7 @@ func text(e *pyjson.Object, key string) (string, error) {
 // Unique single-link entries run in parallel across up to 8 workers and are assembled in exact manifest order;
 // duplicate paths and multi-link inodes fall back to a sequential pass in manifest order so hard-link and repeat
 // behavior is identical.
-func embedPrograms(ctx context.Context, rep *work.Report, system string, manifest *pyjson.Object, staged *staging, errs *[]string) (*embedded, error) {
+func embedPrograms(ctx context.Context, rep *work.Report, system, stageDir string, manifest *pyjson.Object, staged *staging, errs *[]string) (*embedded, error) {
 	list, err := entries(manifest)
 	if err != nil {
 		return nil, err
@@ -881,6 +942,10 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 		}
 	}
 
+	type inodeKey struct{ dev, ino uint64 }
+	var stagedInodesMu sync.Mutex
+	stagedInodes := map[inodeKey]string{}
+
 	type outcome struct {
 		deferred  bool // duplicate path or multi-link inode: handled sequentially in manifest order
 		done      bool
@@ -890,6 +955,7 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 		bound     bool
 		restubbed bool
 		keptStubs bool
+		staged    bool
 		errMsg    string
 	}
 	processOne := func(e *pyjson.Object, p string, deferMultiLink bool) (outcome, error) {
@@ -898,17 +964,29 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 			o.errMsg = fmt.Sprintf("%s (%s; not embedded)", p, err)
 			return o, nil
 		}
-		f := openTarget(system, p, true)
+		f := openTarget(system, p, stageDir == "")
 		if f == nil {
 			o.missing = true
 			return o, nil
 		}
 		defer f.Close()
-		if deferMultiLink {
-			var st unix.Stat_t
-			if err := unix.Fstat(int(f.Fd()), &st); err == nil && st.Nlink > 1 {
-				o.deferred = true
-				return o, nil
+		var st unix.Stat_t
+		_ = unix.Fstat(int(f.Fd()), &st)
+		if deferMultiLink && st.Nlink > 1 {
+			o.deferred = true
+			return o, nil
+		}
+		ik := inodeKey{uint64(st.Dev), st.Ino}
+		if stageDir != "" {
+			stagedInodesMu.Lock()
+			prevPath, seen := stagedInodes[ik]
+			stagedInodesMu.Unlock()
+			if seen && prevPath != p {
+				result, _ := text(e, "result_sha256")
+				if b, rerr := os.ReadFile(filepath.Join(stageDir, filepath.FromSlash(prevPath))); rerr == nil && work.SHA256(b) == result {
+					o.done, o.already = true, true
+					return o, nil
+				}
 			}
 		}
 		data, err := io.ReadAll(f)
@@ -987,8 +1065,22 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 			o.errMsg = fmt.Sprintf("%s (the payload's stub is %s; not embedded)", p, why)
 			return o, nil
 		}
-		if err := rewrite(f, merged); err != nil {
-			return o, err
+		if stageDir != "" {
+			dst := filepath.Join(stageDir, filepath.FromSlash(p))
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return o, err
+			}
+			if err := os.WriteFile(dst, merged, 0o755); err != nil {
+				return o, err
+			}
+			stagedInodesMu.Lock()
+			stagedInodes[ik] = p
+			stagedInodesMu.Unlock()
+			o.staged = true
+		} else {
+			if err := rewrite(f, merged); err != nil {
+				return o, err
+			}
 		}
 		o.done = true
 		return o, nil
@@ -1048,6 +1140,9 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 			out.done = append(out.done, p)
 			doneSet[p] = true
 		}
+		if o.staged {
+			out.staged = append(out.staged, p)
+		}
 		if o.errMsg != "" {
 			*errs = append(*errs, o.errMsg)
 		}
@@ -1073,7 +1168,7 @@ func embedPrograms(ctx context.Context, rep *work.Report, system string, manifes
 		}
 		record(p, o)
 	}
-	if len(out.done) > len(out.already) {
+	if stageDir == "" && len(out.done) > len(out.already) {
 		unix.Sync()
 	}
 	return out, nil

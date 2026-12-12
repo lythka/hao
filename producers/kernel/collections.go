@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 )
 
@@ -300,6 +301,80 @@ func build(ctx context.Context, sys, h *os.Root, run Run) error {
 		args = append(args, "--elide-identifier", id)
 	}
 	return run(ctx, tool, args...)
+}
+
+// StageLink validates the target kernel against the kit kernel and stages either the verified
+// prelinked collections (under stageDir/System/Library/KernelCollections/) or the patched
+// kmutil toolchain (under stageDir/tool/) without touching System or Preboot.
+func StageLink(ctx context.Context, sys, h *os.Root, group, stageDir string) (*producer.KernelLinkPlan, error) {
+	if group == "" || group == "." || group == ".." || path.Base(group) != group {
+		return nil, errors.New("invalid preboot group")
+	}
+	want, err := digest(ctx, h, "inputs/darwin27_kernel")
+	if err != nil {
+		return nil, err
+	}
+	got, err := digest(ctx, sys, kernelPath)
+	if err != nil {
+		return nil, err
+	}
+	if want != got {
+		return nil, errors.New("target kernel differs from kit kernel")
+	}
+	plan := &producer.KernelLinkPlan{
+		Group:          group,
+		KernelPath:     kernelPath,
+		CollectionsDir: collections,
+		BuildDir:       buildDir,
+		Names:          slices.Clone(names),
+		BootNames:      slices.Clone(names[:2]),
+	}
+	if _, err = h.Stat("prelinked/prelinked.json"); err == nil {
+		if err = checkPrelinked(ctx, h, got); err != nil {
+			return nil, err
+		}
+		stageRoot, err := os.OpenRoot(stageDir)
+		if err != nil {
+			return nil, err
+		}
+		defer stageRoot.Close()
+		for _, name := range names {
+			if err := install(h, path.Join("prelinked", name), stageRoot, path.Join(collections, name), 0644); err != nil {
+				return nil, err
+			}
+		}
+		plan.Prelinked = true
+		return plan, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	toolDir := filepath.Join(stageDir, "tool")
+	if err := os.MkdirAll(toolDir, 0o755); err != nil {
+		return nil, err
+	}
+	w, err := os.OpenRoot(toolDir)
+	if err != nil {
+		return nil, err
+	}
+	defer w.Close()
+	b, err := h.ReadFile("inputs/tahoe_kmutil")
+	if err != nil {
+		return nil, err
+	}
+	if needsTahoeBuilder(runtime.GOARCH, hostDarwinMajor()) {
+		plan.NeedsTahoeBuilder = true
+		b, err = intelTool(b)
+		if err != nil {
+			return nil, err
+		}
+		if err = install(h, "inputs/tahoe_kc_builder", w, "kcbuilder.dylib", 0644); err != nil {
+			return nil, err
+		}
+	}
+	if err = w.WriteFile("kmutil", b, 0755); err != nil {
+		return nil, err
+	}
+	return plan, nil
 }
 
 // Link checks the kernel and installs verified prelinked or newly linked collections on both roots.

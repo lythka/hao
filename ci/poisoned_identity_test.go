@@ -629,6 +629,8 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpDonorTahoe:           testPoisonedDonorTahoe,
 		producer.OpTahoeInstall:         testPoisonedTahoeInstall,
 		producer.OpHardwareApply:        testPoisonedHardwareApply,
+		producer.OpKernelLink:           testPoisonedKernelLink,
+		producer.OpRuntimeEmbed:         testPoisonedRuntimeEmbed,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -638,9 +640,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	// Pure: true producers with offline fixtures in Step 7).
 	// ANY NEW producer added to the registry MUST have a fixture in `fixtures` above!
 	legacyHostImageProducers := map[string]bool{
-		producer.OpCryptexSeal:  true,
-		producer.OpKernelLink:   true,
-		producer.OpRuntimeEmbed: true,
+		producer.OpCryptexSeal: true,
 	}
 
 	seenLegacy := map[string]bool{}
@@ -2619,5 +2619,139 @@ func testPoisonedHardwareApply(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpHardwareApply output drifted under poisoned identity: %s vs %s", a, b)
+	}
+}
+
+func testPoisonedKernelLink(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		sysDir := t.TempDir()
+		recDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		kbytes := []byte("synthetic-darwin27-kernel-bytes")
+		ksha := strings.TrimPrefix(string(artifact.DigestBytes(kbytes)), "sha256:")
+		files := map[string]string{}
+		for _, n := range []string{"BootKernelExtensions.kc", "BootKernelExtensions.kc.elides", "SystemKernelExtensions.kc"} {
+			body := []byte("prelinked-" + n)
+			p := filepath.Join(recDir, "prelinked", n)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			files[n] = strings.TrimPrefix(string(artifact.DigestBytes(body)), "sha256:")
+		}
+		preJSON, _ := json.Marshal(map[string]any{"kernel_sha256": ksha, "files": files})
+		for p, body := range map[string][]byte{
+			filepath.Join(sysDir, "System/Library/Kernels/kernel"): kbytes,
+			filepath.Join(recDir, "inputs/darwin27_kernel"):        kbytes,
+			filepath.Join(recDir, "prelinked/prelinked.json"):      preJSON,
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, recDir, ts)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		recView, _ := diskimg.OpenReadOnlyView("recipe", recDir)
+		defer sysView.Close()
+		defer recView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpKernelLink, producer.Request{
+			Views:    map[string]artifact.View{"system": sysView, "recipe": recView},
+			StageDir: stage,
+			Settings: producer.KernelLinkSettings{Group: "test-group-uuid"},
+		})
+		if err != nil {
+			t.Fatalf("OpKernelLink failed (poison=%v): %v", poison, err)
+		}
+		plan, ok := res.Output.(*producer.KernelLinkPlan)
+		if !ok || !plan.Prelinked || len(res.Artifacts) != 3 {
+			t.Fatalf("unexpected plan/artifacts: %+v %+v", res.Output, res.Artifacts)
+		}
+		return canonicalDirDigest(t, stage)
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpKernelLink staged output drifted under poisoned identity: %s vs %s", a, b)
+	}
+}
+
+func testPoisonedRuntimeEmbed(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		sysDir := t.TempDir()
+		recDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		payDir := filepath.Join(recDir, "inputs/hao_runtime")
+		cliBytes := []byte("hao-cli-bytes")
+		libBytes := []byte("libhao-bytes")
+		embedManifest := []byte(`{"stub_sha256":"` + strings.Repeat("a", 64) + `","required":[],"files":[]}` + "\n")
+		payManifest, _ := json.Marshal(map[string]any{
+			"files": map[string]string{
+				"root/usr/libexec/hao":          strings.TrimPrefix(string(artifact.DigestBytes(cliBytes)), "sha256:"),
+				"root/usr/lib/hao/libhao.dylib": strings.TrimPrefix(string(artifact.DigestBytes(libBytes)), "sha256:"),
+				"embed/manifest.json":           strings.TrimPrefix(string(artifact.DigestBytes(embedManifest)), "sha256:"),
+			},
+		})
+		for p, body := range map[string][]byte{
+			filepath.Join(payDir, "payload-manifest.json"):       payManifest,
+			filepath.Join(payDir, "root/usr/libexec/hao"):        cliBytes,
+			filepath.Join(payDir, "root/usr/lib/hao/libhao.dylib"): libBytes,
+			filepath.Join(payDir, "embed/manifest.json"):         embedManifest,
+			filepath.Join(sysDir, "private/var/db/.keep"):        []byte(""),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, recDir, ts)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		recView, _ := diskimg.OpenReadOnlyView("recipe", recDir)
+		defer sysView.Close()
+		defer recView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpRuntimeEmbed, producer.Request{
+			Views:    map[string]artifact.View{"system": sysView, "recipe": recView},
+			StageDir: stage,
+			Settings: producer.RuntimeEmbedSettings{Recipe: "hao-runtime"},
+		})
+		if err != nil {
+			t.Fatalf("OpRuntimeEmbed failed (poison=%v): %v", poison, err)
+		}
+		plan, ok := res.Output.(*producer.RuntimeEmbedPlan)
+		if !ok || plan.StopErr != nil || len(plan.Installs) < 3 {
+			t.Fatalf("unexpected plan: %+v", res.Output)
+		}
+		return canonicalDirDigest(t, stage)
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpRuntimeEmbed staged output drifted under poisoned identity: %s vs %s", a, b)
 	}
 }
