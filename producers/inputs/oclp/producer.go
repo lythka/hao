@@ -26,6 +26,7 @@ func Producer() producer.Producer {
 			c.ImagePin, _ = rb.Extra["image_pin"].(apple27.Pin)
 			c.Source, _ = rb.Extra["source"].(string)
 			c.SourcePin, _ = rb.Extra["source_pin"].(apple27.Pin)
+			c.Profile, _ = rb.Extra["profile"].(string)
 		}
 		return producer.Result{}, Make(ctx, req.Report, c)
 	})

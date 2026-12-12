@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/work"
@@ -37,6 +38,7 @@ type Config struct {
 	SourcePin apple27.Pin
 	Work      string // a folder of this user's on the row's volume; the row's size is used there until it is checked
 	Commit    string // hao's commit, for the row's record
+	Profile   string // hardware profile name under release/host-tools/oclp-hardware/profiles/<Profile>.json (defaults to "mbp92")
 
 	mounted func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error // a test gives a folder
 	staged  func(artifact.RowHandle)                                                                                         // and looks at the row before it is checked
@@ -77,7 +79,14 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if ok, err := m.kept(ctx); ok || err != nil {
 		return err
 	}
-	if m.profile, err = readProfile(filepath.Join(c.Top, unit, "profiles/mbp92.json")); err != nil {
+	profileName := c.Profile
+	if profileName == "" {
+		profileName = "mbp92"
+	}
+	if strings.ContainsAny(profileName, "/\\") || profileName == "." || profileName == ".." {
+		return fmt.Errorf("invalid OCLP hardware profile name %q", profileName)
+	}
+	if m.profile, err = readProfile(filepath.Join(c.Top, unit, "profiles", profileName+".json")); err != nil {
 		return err
 	}
 	if m.dir, err = os.MkdirTemp(c.Work, "oclp-"); err != nil {

@@ -42,7 +42,7 @@ func Producers(w Wiring) []producer.Producer {
 				"golden-gate-userspace": {
 					{Src: "cryptex/seal/cachefix/data/compat-locators.json", Dst: "compat-locators.json"},
 					{Src: "cryptex/seal/cachefix/data/model-gates.json", Dst: "model-gates.json"},
-					{Src: "cryptex/seal/cachefix/data/prespecialization-26B131.json", Dst: "prespecialization-26B131.json"},
+					{Src: "cryptex/seal/cachefix/data/prespecialization-26B131.json", Dst: "prespecialization.json"},
 				},
 			},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {

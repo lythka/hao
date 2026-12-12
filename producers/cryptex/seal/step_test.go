@@ -823,3 +823,27 @@ func TestLoadArtifactAcceptsSymlinkedSystemAndRejectsEscape(t *testing.T) {
 		t.Fatalf("expected escape refusal, got %v", err)
 	}
 }
+
+func TestLoadPrespecializationRoleAndFallback(t *testing.T) {
+	body := `{"cache_uuid": "` + strings.Repeat("AB", 16) + `", "overridden": [], "descriptor_slots_dropped": {}, "blocked": {"apple_entries": 0}, "files": {}}`
+
+	// Canonical role filename (build-agnostic).
+	d1 := t.TempDir()
+	put(t, filepath.Join(d1, "prespecialization.json"), body)
+	if got, err := loadPrespecialization(d1); err != nil || got.UUID == "" {
+		t.Fatalf("canonical prespecialization.json failed: %v %+v", err, got)
+	}
+
+	// Unique legacy fallback filename (works for any build ID, not hardcoded to 26B131).
+	d2 := t.TempDir()
+	put(t, filepath.Join(d2, "prespecialization-99Z999.json"), body)
+	if got, err := loadPrespecialization(d2); err != nil || got.UUID == "" {
+		t.Fatalf("fallback prespecialization-99Z999.json failed: %v %+v", err, got)
+	}
+
+	// Ambiguous multiple legacy files must be rejected.
+	put(t, filepath.Join(d2, "prespecialization-99Z998.json"), body)
+	if _, err := loadPrespecialization(d2); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("expected ambiguous error, got %v", err)
+	}
+}

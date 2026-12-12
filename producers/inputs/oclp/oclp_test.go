@@ -439,3 +439,29 @@ func TestPythonJSONOfTheMaps(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomProfileAndTraversalRefusal(t *testing.T) {
+	pin := learn(t)
+	f := newConfig(t, pin)
+	orig := filepath.Join(f.Top, unit, "profiles", "mbp92.json")
+	custom := filepath.Join(f.Top, unit, "profiles", "synthetic99.json")
+	data, err := os.ReadFile(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, custom, data, 0o644)
+	if err := os.Remove(orig); err != nil {
+		t.Fatal(err)
+	}
+	f.Profile = "synthetic99"
+	if end, err := run(t, f.Config, nil); err != nil || end.State != work.Done {
+		t.Fatalf("custom profile failed: %v %v", end.State, err)
+	}
+
+	// Path traversal in Profile name must be refused.
+	f2 := newConfig(t, pin)
+	f2.Profile = "../evil"
+	if _, err := run(t, f2.Config, nil); err == nil || !strings.Contains(err.Error(), "invalid OCLP hardware profile") {
+		t.Fatalf("expected traversal refusal, got %v", err)
+	}
+}

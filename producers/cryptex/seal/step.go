@@ -194,8 +194,8 @@ func (s *Step) Prepare(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	var data cachefix.Prespecialization
-	if err := readJSON(filepath.Join(s.Recipe, "prespecialization-26B131.json"), &data); err != nil {
+	data, err := loadPrespecialization(s.Recipe)
+	if err != nil {
 		return err
 	}
 	var v views
@@ -816,11 +816,14 @@ func (s *Step) sealedFamily(ctx context.Context, work, mounts string, spec []byt
 func (s *Step) repair(ctx context.Context, dyld, arm64e string, counts *pyjson.Object) error {
 	var locators cachefix.Locators
 	var gates cachefix.Gates
-	var data cachefix.Prespecialization
-	for name, v := range map[string]any{"compat-locators.json": &locators, "model-gates.json": &gates, "prespecialization-26B131.json": &data} {
+	for name, v := range map[string]any{"compat-locators.json": &locators, "model-gates.json": &gates} {
 		if err := readJSON(filepath.Join(s.Recipe, name), v); err != nil {
 			return err
 		}
+	}
+	data, err := loadPrespecialization(s.Recipe)
+	if err != nil {
+		return err
 	}
 	all := &cachefix.Plan{}
 	x, err := cachefix.OpenX86(dyld)
@@ -985,4 +988,27 @@ func (s *Step) arch() string {
 		return s.machine
 	}
 	return map[string]string{"amd64": "x86_64", "arm64": "arm64"}[runtime.GOARCH]
+}
+
+// loadPrespecialization loads the staged prespecialization mapping by canonical role filename
+// ("prespecialization.json"), falling back to a unique legacy "prespecialization-*.json" file
+// so build numbers are never hardcoded in producer code.
+func loadPrespecialization(recipeDir string) (cachefix.Prespecialization, error) {
+	var data cachefix.Prespecialization
+	canonical := filepath.Join(recipeDir, "prespecialization.json")
+	if _, err := os.Stat(canonical); err == nil {
+		return data, readJSON(canonical, &data)
+	}
+	matches, err := filepath.Glob(filepath.Join(recipeDir, "prespecialization-*.json"))
+	if err != nil {
+		return data, err
+	}
+	switch len(matches) {
+	case 0:
+		return data, fmt.Errorf("no prespecialization.json found in %s", recipeDir)
+	case 1:
+		return data, readJSON(matches[0], &data)
+	default:
+		return data, fmt.Errorf("ambiguous prespecialization mappings in %s: %v", recipeDir, matches)
+	}
 }
