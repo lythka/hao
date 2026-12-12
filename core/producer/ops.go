@@ -85,16 +85,13 @@ type HookContext struct {
 	SystemPath      string
 	PrebootPath     string
 	DataPath        string
-	ESPPath         string
 	SystemRoot      *os.Root
 	PrebootRoot     *os.Root
 	DataRoot        *os.Root
-	ESPRoot         *os.Root
 	PrebootDevice   string
 	DataDevice      string
 	Group           string
 	WorkDir         string
-	OutputDir       string
 	DriverKitDir    string
 	CacheFamilyDir  string
 	CacheRecipeDir  string
@@ -104,7 +101,6 @@ type HookContext struct {
 	TargetModel     string // transitional: retired in Step 7 (D)
 	TargetData      []byte // transitional: retired in Step 7 (D)
 	RunTool         func(ctx context.Context, tool string, args ...string) error
-	RunArgv         func(ctx context.Context, argv ...string) error
 	RunApple        func(ctx context.Context, name string, args ...string) ([]byte, error)
 	CheckPrivate    func(ctx context.Context, path string) (string, error)
 }
@@ -267,6 +263,11 @@ type CarrierEdit struct {
 type CarrierFile struct {
 	Name  string
 	Edits []CarrierEdit
+}
+
+// OpenCoreBindRepairsResult holds diagnostic JSON records emitted by pure OpOpenCoreBindRepairs.
+type OpenCoreBindRepairsResult struct {
+	Records map[string][]byte
 }
 
 // IdentityCarrierResult is the carrier plan passed from runtime/identity to cryptex/seal via wiring.

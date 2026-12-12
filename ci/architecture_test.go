@@ -424,7 +424,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			producer.OpKernelLink:           true,
 			producer.OpMetalMetallib:        true,
 			producer.OpMetalQuad:            true,
-			producer.OpOpenCoreBindRepairs:  true,
 			producer.OpRuntimeArchive:       true,
 			producer.OpRuntimeEmbed:         true,
 			producer.OpTahoeInstall:         true,

@@ -639,6 +639,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpOpenCoreEarlyKexts:   testPoisonedOpenCoreEarlyKexts,
 		producer.OpOpenCoreAudit:        testPoisonedOpenCoreAudit,
 		producer.OpOpenCoreGeneric:      testPoisonedOpenCoreGeneric,
+		producer.OpOpenCoreBindRepairs:  testPoisonedOpenCoreBindRepairs,
 		producer.OpControlCenterGuards:  testPoisonedControlCenterGuards,
 		producer.OpAOTLook:              testPoisonedAOTLook,
 		producer.OpAOTInstall:           testPoisonedAOTInstall,
@@ -670,7 +671,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpKernelLink:           true,
 		producer.OpMetalMetallib:        true,
 		producer.OpMetalQuad:            true,
-		producer.OpOpenCoreBindRepairs:  true,
 		producer.OpRuntimeArchive:       true,
 		producer.OpRuntimeEmbed:         true,
 		producer.OpTahoeInstall:         true,
@@ -1627,5 +1627,65 @@ func testPoisonedHardwareIntelKDK(t *testing.T) {
 	dB, outB := run(true)
 	if dA != dB || !reflect.DeepEqual(outA, outB) {
 		t.Fatalf("OpHardwareIntelKDK drifted under poisoned identity: %s != %s", dA, dB)
+	}
+}
+
+func testPoisonedOpenCoreBindRepairs(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		sysDir := t.TempDir()
+		espDir := t.TempDir()
+		recDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		for p, body := range map[string][]byte{
+			filepath.Join(sysDir, "System/Library/KernelCollections/BootKernelExtensions.kc"): []byte("synthetic-kc"),
+			filepath.Join(sysDir, "usr/lib/dyld"):                                             []byte("synthetic-dyld"),
+			filepath.Join(espDir, "EFI/OC/config.plist"):                                      []byte(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>`),
+			filepath.Join(recDir, "inputs/kernel_repair_efi/build.json"):                      []byte(`{}`),
+			filepath.Join(recDir, "inputs/kernel_repair_binding/profile.json"):                []byte(`{}`),
+			filepath.Join(recDir, "inputs/intel_commpage_abi"):                                []byte("// abi\n"),
+			filepath.Join(recDir, "inputs/hao_runtime/HaoExec.kext/Contents/MacOS/HaoExec"):   []byte("haoexec"),
+			filepath.Join(recDir, "build/placeholder"):                                        []byte("build"),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, espDir, ts)
+		setAllMtimes(t, recDir, ts)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		espView, _ := diskimg.OpenReadOnlyView("esp", espDir)
+		recView, _ := diskimg.OpenReadOnlyView("recipe", recDir)
+		defer sysView.Close()
+		defer espView.Close()
+		defer recView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpOpenCoreBindRepairs, producer.Request{
+			Views:    map[string]artifact.View{"system": sysView, "esp": espView, "recipe": recView},
+			StageDir: stage,
+		})
+		if err == nil {
+			t.Fatalf("expected synthetic BootKC refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpOpenCoreBindRepairs left files in StageDir: %v", entries)
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpOpenCoreBindRepairs decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
 	}
 }

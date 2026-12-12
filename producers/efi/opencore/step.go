@@ -193,10 +193,42 @@ func (s Step) say(text string) {
 	}
 }
 
-// Apply runs the step. Every check of the binding is made before the EFI partition is written to: a collection that is
-// refused leaves it as it was. After that the kext files are copied and the configuration is replaced whole at each
-// change, so a stop leaves a configuration that is complete but may lack the later changes; the step can be run again.
+// Apply runs the step in place on s.ESP and runs post-write plutil/AppleDouble/Audit checks.
 func (s Step) Apply(ctx context.Context) error {
+	records, err := s.stageTo(ctx, s.ESP)
+	if err != nil {
+		return err
+	}
+	if s.Output != "" {
+		for name, body := range records {
+			if err := os.WriteFile(filepath.Join(s.Output, name), body, 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	if err := s.Run(ctx, "plutil", "-lint", filepath.Join(s.ESPPath, Config)); err != nil {
+		return err
+	}
+	if err := DropAppleDouble(ctx, s.ESP); err != nil {
+		return err
+	}
+	recipe, err := os.OpenRoot(s.RecipePath)
+	if err != nil {
+		return err
+	}
+	defer recipe.Close()
+	reasons, err := recipe.OpenRoot("src")
+	if err != nil {
+		return err
+	}
+	defer reasons.Close()
+	return Audit(ctx, s.ESP, reasons, s.Target)
+}
+
+// stageTo performs all kernel repair binding, HaoExec stamping, AMFI dyld policy patching, and
+// OpenCore config edits using read-only reads from s.System, s.ESP, and s.RecipePath, writing
+// ONLY the resulting EFI/OC kexts and config.plist into stageOut and returning diagnostic JSON records.
+func (s Step) stageTo(ctx context.Context, stageOut *os.Root) (map[string][]byte, error) {
 	if s.Now == nil {
 		s.Now = time.Now
 	}
@@ -209,18 +241,18 @@ func (s Step) Apply(ctx context.Context) error {
 	}
 	workDir, err := os.MkdirTemp(scratch, "kernel-repairs.")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.RemoveAll(workDir)
 	collection, err := s.System.ReadFile(bootCollection)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	collectionSHA := work.SHA256(collection)
 	collectionPath := filepath.Join(s.SystemPath, bootCollection)
 	recipe, err := os.OpenRoot(s.RecipePath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer recipe.Close()
 	// an input is a folder or file of the kit, or a link to one: it is entered where it really is
@@ -229,47 +261,48 @@ func (s Step) Apply(ctx context.Context) error {
 	}
 	rowPath, err := input("kernel_repair_efi")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	row, err := os.OpenRoot(rowPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer row.Close()
 	profilePath, err := input("kernel_repair_binding")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	profile, err := os.ReadFile(filepath.Join(profilePath, "profile.json"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	headerPath, err := input("intel_commpage_abi")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	header, err := os.ReadFile(headerPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	runtimePath, err := input("hao_runtime")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	runtime, err := os.OpenRoot(runtimePath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer runtime.Close()
 	stage, err := recipe.OpenRoot("build")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer stage.Close()
 	if err := context.Cause(ctx); err != nil {
-		return err
+		return nil, err
 	}
 
+	records := map[string][]byte{}
 	// kmutil writes its build folder and a new UUID into every collection. The recorded repairs bind unchanged only
 	// after every member they use was found identical.
 	rowBound := filepath.Join(workDir, "artifact")
@@ -280,8 +313,8 @@ func (s Step) Apply(ctx context.Context) error {
 		s.say("hao-opencore: " + err.Error())
 		s.say("hao-opencore: the recorded repairs do not bind to this BootKC; kc-binder binds it on its own")
 		rowBound = ""
-	} else if err := os.WriteFile(filepath.Join(s.Output, "kernel-repair-binding.json"), record, 0o644); err != nil {
-		return err
+	} else {
+		records["kernel-repair-binding.json"] = record
 	}
 	// The binder computes the repairs from this collection. It refuses unless they equal the recorded repairs bound
 	// above or, when those were refused, unless IntelCommpage's compiled facts hold for this collection.
@@ -289,99 +322,83 @@ func (s Step) Apply(ctx context.Context) error {
 	record, mode, err := Binding{Stage: stage, Collection: collection, CollectionSHA: collectionSHA, Row: row, Profile: profile, Header: header,
 		RowBound: rowBound, Out: boundPath, Now: s.Now}.Bind()
 	if err != nil {
-		return fmt.Errorf("kc_bind: %w", err)
+		return nil, fmt.Errorf("kc_bind: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(s.Output, "kc-binder.json"), record, 0o644); err != nil {
-		return err
-	}
+	records["kc-binder.json"] = record
 	s.say(fmt.Sprintf("kc_bind: %s (%s)", mode, boundPath))
 	bound, err := os.OpenRoot(boundPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer bound.Close()
 	config, err := s.ESP.ReadFile(Config)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	repaired, count, err := installRepairs(config, bound, collectionSHA)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	dyld, err := s.System.ReadFile("usr/lib/dyld")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pattern, _ := hex.DecodeString(internalInstall)
 	if !bytes.Contains(dyld, pattern) {
 		// Without that dyld, an image without the ic_csr_internal boot argument would run 27's Metal in place of OCLP's.
-		return fmt.Errorf("hao-opencore: %s lacks the internalInstall edit (golden-gate-dyld-internal missing from the set): OCLP's Metal roots would not load without ic_csr_internal",
+		return nil, fmt.Errorf("hao-opencore: %s lacks the internalInstall edit (golden-gate-dyld-internal missing from the set): OCLP's Metal roots would not load without ic_csr_internal",
 			filepath.Join(s.SystemPath, "usr/lib/dyld"))
 	}
 	// HaoExec's executable is the row's, stamped for this collection; then AMFI's patch and the boot settings. All of it
-	// is made before the EFI partition changes.
+	// is made before the staging root changes.
 	exe, err := runtime.ReadFile(path.Join("HaoExec.kext", haoExecBinary))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	stampFn := s.Stamp
 	if stampFn == nil {
 		stampFn = stampHaoExec
 	}
 	if stampFn == nil {
-		return fmt.Errorf("hao-opencore: Stamp callback is required")
+		return nil, fmt.Errorf("hao-opencore: Stamp callback is required")
 	}
 	stamped, stampLine, err := stampFn(collection, exe, filepath.Join(s.ESPPath, haoExec))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	withAMFI, policy, err := amfiDyld(collection, collectionSHA, repaired)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	final, err := BootSettings(withAMFI)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := context.Cause(ctx); err != nil {
-		return err
+		return nil, err
 	}
 
-	// From here the EFI partition changes. It keeps data only.
-	if err := copyData(bound, commpageKext, s.ESP, commpageKext); err != nil {
-		return err
+	if err := copyData(bound, commpageKext, stageOut, commpageKext); err != nil {
+		return nil, err
 	}
-	// Copy HaoExec.kext's bundle metadata (Info.plist, etc.) from hao_runtime before writing the stamped binary.
-	if err := copyData(runtime, "HaoExec.kext", s.ESP, haoExec); err != nil {
-		return err
+	if err := copyData(runtime, "HaoExec.kext", stageOut, haoExec); err != nil {
+		return nil, err
 	}
-	if err := s.ESP.MkdirAll(path.Join(haoExec, "Contents/MacOS"), 0o755); err != nil {
-		return err
+	if err := stageOut.MkdirAll(path.Join(haoExec, "Contents/MacOS"), 0o755); err != nil {
+		return nil, err
 	}
-	if err := s.ESP.WriteFile(path.Join(haoExec, haoExecBinary), stamped, 0o644); err != nil {
-		return err
+	if err := stageOut.WriteFile(path.Join(haoExec, haoExecBinary), stamped, 0o644); err != nil {
+		return nil, err
 	}
 	s.say(stampLine)
-	if err := replaceFile(s.ESP, Config, final); err != nil {
-		return err
+	if err := stageOut.MkdirAll(path.Dir(Config), 0o755); err != nil {
+		return nil, err
+	}
+	if err := replaceFile(stageOut, Config, final); err != nil {
+		return nil, err
 	}
 	s.say(fmt.Sprintf("Installed %d recorded kernel repairs and IntelCommpage.kext; retained target OCLP settings", count))
-	if err := os.WriteFile(filepath.Join(s.Output, "amfi-dyld.json"), policy.Record, 0o644); err != nil {
-		return err
-	}
+	records["amfi-dyld.json"] = policy.Record
 	s.say(policy.Line)
-	if err := s.Run(ctx, "plutil", "-lint", filepath.Join(s.ESPPath, Config)); err != nil {
-		return err
-	}
-	if err := DropAppleDouble(ctx, s.ESP); err != nil {
-		return err
-	}
-	// Every enabled kext, kernel patch, quirk, security value and NVRAM key of the finished configuration has a recorded
-	// reason, and every enabled third-party kext is its pinned upstream release.
-	reasons, err := recipe.OpenRoot("src")
-	if err != nil {
-		return err
-	}
-	defer reasons.Close()
-	return Audit(ctx, s.ESP, reasons, s.Target)
+	return records, nil
 }

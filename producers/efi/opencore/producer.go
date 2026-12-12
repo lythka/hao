@@ -16,38 +16,6 @@ import (
 	"github.com/lythka/hao/core/work"
 )
 
-func collectESPFiles(esp *os.Root, dirs []string, files []string, removed []string, reason string) *delta.Delta {
-	var entries []delta.Entry
-	seen := map[string]bool{}
-	add := func(p string, verb delta.Verb) {
-		p = path.Clean(p)
-		if p == "" || p == "." || seen[p] {
-			return
-		}
-		seen[p] = true
-		entries = append(entries, delta.Entry{Path: p, Verb: verb, Reason: reason})
-	}
-	for _, dir := range dirs {
-		if esp == nil {
-			continue
-		}
-		_ = fs.WalkDir(esp.FS(), dir, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			add(p, "")
-			return nil
-		})
-	}
-	for _, f := range files {
-		add(f, "")
-	}
-	for _, r := range removed {
-		add(r, delta.VerbRemoved)
-	}
-	return &delta.Delta{Part: delta.PartEFI, Entries: entries}
-}
-
 // stageStagedFile writes data into req.StageDir/rel and returns a validated Artifact + Delta Entry.
 func stageStagedFile(stageDir, rel string, data, stockBytes []byte, patchName, opLabel, reason string) (artifact.Artifact, delta.Entry, error) {
 	if stageDir == "" {
@@ -338,6 +306,7 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 			Name:         producer.OpOpenCoreBindRepairs,
 			Family:       "efi",
 			Package:      "producers/efi/opencore",
+			Pure:         true,
 			Reads:        []string{"system", "esp", "recipe"},
 			Writes:       []string{"esp"},
 			PostRecipes:  []string{"hao-opencore"},
@@ -353,43 +322,79 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 				},
 			},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			hc, ok := req.Settings.(producer.HookContext)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("efi.opencore.bind_repairs: expected HookContext, got %T", req.Settings)
+			if req.StageDir == "" {
+				return producer.Result{}, errors.New("efi.opencore.bind_repairs: private StageDir is required")
 			}
-			var beforeAppleDouble []string
-			if hc.ESPRoot != nil {
-				_ = fs.WalkDir(hc.ESPRoot.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-					if err == nil && !d.IsDir() && strings.HasPrefix(path.Base(p), "._") {
-						beforeAppleDouble = append(beforeAppleDouble, p)
-					}
-					return nil
-				})
+			sysView, espView, recView := req.Views["system"], req.Views["esp"], req.Views["recipe"]
+			if sysView == nil || sysView.Root() == nil || espView == nil || espView.Root() == nil || recView == nil || recView.Root() == nil {
+				return producer.Result{}, errors.New("efi.opencore.bind_repairs: read-only system, esp, and recipe views are required")
 			}
-			if err := (Step{
-				System:     hc.SystemRoot,
-				ESP:        hc.ESPRoot,
-				SystemPath: hc.SystemPath,
-				ESPPath:    hc.ESPPath,
-				RecipePath: hc.Folder,
-				Output:     hc.OutputDir,
-				Target:     hc.TargetData,
-				Run:        hc.RunArgv,
-				Say:        req.Say,
-				Stamp:      stampFn,
-			}).Apply(ctx); err != nil {
+			stageRoot, err := os.OpenRoot(req.StageDir)
+			if err != nil {
 				return producer.Result{}, err
 			}
-			var removed []string
-			if hc.ESPRoot != nil {
-				for _, p := range beforeAppleDouble {
-					if _, err := hc.ESPRoot.Lstat(p); os.IsNotExist(err) {
-						removed = append(removed, p)
+			defer stageRoot.Close()
+			records, err := (Step{
+				System:     sysView.Root(),
+				ESP:        espView.Root(),
+				SystemPath: sysView.Root().Name(),
+				ESPPath:    espView.Root().Name(),
+				RecipePath: recView.Root().Name(),
+				Scratch:    filepath.Dir(req.StageDir),
+				Say:        req.Say,
+				Stamp:      stampFn,
+			}).stageTo(ctx, stageRoot)
+			if err != nil {
+				return producer.Result{}, err
+			}
+			var arts []artifact.Artifact
+			var entries []delta.Entry
+			err = fs.WalkDir(stageRoot.FS(), ".", func(p string, d fs.DirEntry, werr error) error {
+				if werr != nil || d.IsDir() {
+					return werr
+				}
+				raw, rerr := stageRoot.ReadFile(p)
+				if rerr != nil {
+					return rerr
+				}
+				dig := artifact.DigestBytes(raw)
+				verb := delta.VerbAdded
+				var stockSHA string
+				var ops []string
+				if orig, oerr := espView.ReadFile(p); oerr == nil {
+					stockSHA = work.SHA256(orig)
+					if p == Config {
+						verb = delta.VerbModified
+						ops = []string{"opencore.bind-repairs"}
+					} else {
+						verb = delta.VerbReplaced
 					}
 				}
+				arts = append(arts, artifact.Artifact{
+					Name: p, Kind: artifact.ArtifactBlob, Scope: artifact.ScopeFile,
+					Digest: dig, Size: int64(len(raw)), Path: p,
+				})
+				entries = append(entries, delta.Entry{
+					Path: p, Verb: verb, Kind: delta.KindFile,
+					Patch: "hao-opencore", Status: delta.StatusTested,
+					Reason:      "bound kernel repairs, IntelCommpage/HaoExec kexts, and OpenCore config",
+					Ops:         ops,
+					SHA256:      string(dig),
+					Size:        int64(len(raw)),
+					Mode:        "0644",
+					StockSHA256: stockSHA,
+				})
+				return nil
+			})
+			if err != nil {
+				return producer.Result{}, err
 			}
+			d := &delta.Delta{Schema: delta.SchemaVersion, Part: delta.PartEFI, Entries: entries}
+			d.Canonicalize()
 			return producer.Result{
-				Delta: collectESPFiles(hc.ESPRoot, []string{commpageKext, haoExec}, []string{Config}, removed, "bound kernel repairs, IntelCommpage/HaoExec kexts, and OpenCore config"),
+				Artifacts: arts,
+				Delta:     d,
+				Output:    producer.OpenCoreBindRepairsResult{Records: records},
 			}, nil
 		}),
 		producer.NewFunc(producer.Spec{

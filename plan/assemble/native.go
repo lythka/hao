@@ -57,7 +57,7 @@ func isUserspaceHook(recipe string) bool {
 func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item) error {
 	if op, ok := producer.Default().HookOp(it.recipe); ok {
 		if p, found := producer.Default().Get(op); found && p.Spec().Pure {
-			return a.runPureOp(ctx, rep, op, p.Spec(), it)
+			return a.runPureOp(ctx, rep, op, p.Spec(), it, nil)
 		}
 	}
 	if isUserspaceHook(it.recipe) {
@@ -86,7 +86,7 @@ func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item
 func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item, env map[string]string) error {
 	if op, ok := producer.Default().PostOp(it.recipe); ok {
 		if p, found := producer.Default().Get(op); found && p.Spec().Pure {
-			return a.runPureOp(ctx, rep, op, p.Spec(), it)
+			return a.runPureOp(ctx, rep, op, p.Spec(), it, env)
 		}
 	}
 	hc, err := a.buildHookContext(ctx, "", it, env)
@@ -109,7 +109,7 @@ func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item
 
 func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it item, env map[string]string) error {
 	if p, found := producer.Default().Get(op); found && p.Spec().Pure {
-		return a.runPureOp(ctx, rep, op, p.Spec(), it)
+		return a.runPureOp(ctx, rep, op, p.Spec(), it, env)
 	}
 	hc, err := a.buildHookContext(ctx, op, it, env)
 	if err != nil {
@@ -132,7 +132,7 @@ func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it i
 // runPureOp executes a Pure: true producer strictly through read-only artifact.Views and a
 // private StageDir, then hands its returned Delta to disk/image.ApplyDelta (exclusive disk
 // ownership of mounted volume mutations).
-func (a *assembler) runPureOp(ctx context.Context, rep *work.Report, op string, sp producer.Spec, it item) error {
+func (a *assembler) runPureOp(ctx context.Context, rep *work.Report, op string, sp producer.Spec, it item, env map[string]string) error {
 	stageBase := a.work
 	if stageBase == "" {
 		stageBase = os.TempDir()
@@ -228,6 +228,35 @@ func (a *assembler) runPureOp(ctx context.Context, rep *work.Report, op string, 
 				if err := diskimg.CleanAppleDouble(pctx, mountPath); err != nil {
 					return err
 				}
+			}
+		}
+		if br, ok := res.Output.(producer.OpenCoreBindRepairsResult); ok {
+			if outDir := env["PATCH_OUTPUT_DIR"]; outDir != "" {
+				for name, body := range br.Records {
+					if err := os.WriteFile(filepath.Join(outDir, name), body, 0o644); err != nil {
+						return err
+					}
+				}
+			}
+			_, targetData, err := readTargetInfo(env)
+			if err != nil {
+				return err
+			}
+			espView, err := diskimg.OpenReadOnlyView("esp", a.mounts["esp"])
+			if err != nil {
+				return err
+			}
+			defer espView.Close()
+			reasonsView, err := diskimg.OpenReadOnlyView("reasons", filepath.Join(hookDir(it), "src"))
+			if err != nil {
+				return err
+			}
+			defer reasonsView.Close()
+			if _, err := producer.Default().Run(pctx, producer.OpOpenCoreAudit, producer.Request{
+				Views:    map[string]artifact.View{"esp": espView, "reasons": reasonsView},
+				Settings: producer.OpenCoreAuditSettings{TargetData: targetData},
+			}); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -347,7 +376,6 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 		SystemPath:     a.mounts["system"],
 		PrebootPath:    a.mounts["preboot"],
 		DataPath:       a.mounts["data"],
-		ESPPath:        a.mounts["esp"],
 		Group:          a.group,
 		WorkDir:        a.work,
 		CacheFamilyDir: a.config.CacheFamily,
@@ -356,9 +384,6 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 				return a.kit(tctx, a.environment, append([]string{tool}, args...)...)
 			}
 			return a.cmd.run(tctx, append([]string{tool}, args...)...)
-		},
-		RunArgv: func(tctx context.Context, argv ...string) error {
-			return a.cmd.run(tctx, argv...)
 		},
 		RunApple: func(actx context.Context, name string, args ...string) ([]byte, error) {
 			if places[filepath.Base(name)] == name {
@@ -379,11 +404,6 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 	if a.mounts["data"] != "" {
 		if r, err := a.root(ctx, "data"); err == nil {
 			hc.DataRoot = r
-		}
-	}
-	if a.mounts["esp"] != "" {
-		if r, err := a.root(ctx, "esp"); err == nil {
-			hc.ESPRoot = r
 		}
 	}
 
@@ -439,7 +459,6 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 	}
 
 	if env != nil {
-		hc.OutputDir = env["PATCH_OUTPUT_DIR"]
 		targetModel, targetData, err := readTargetInfo(env)
 		if err != nil {
 			return hc, err
