@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	coreplist "github.com/lythka/hao/core/plist"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 )
@@ -51,6 +53,176 @@ var nonMetalKeys = []string{"Moraea_DarkMenuBar", "Moraea_BlurBeta", "Moraea.Ena
 var recordOperations = []string{"Overwrite System Volume", "Overwrite Data Volume", "Merge System Volume", "Merge Data Volume"}
 
 var darwinVersion = regexp.MustCompile(`Darwin Kernel Version (\d+)\.(\d+)\.(\d+)`)
+
+// PlanApply validates the OCLP hardware overlay against read-only art, sys, and data roots,
+// stages generated plists strictly into stageDir, and returns a HardwareApplyPlan for disk/image.
+func PlanApply(art, sys, data *os.Root, stageDir string, now func() time.Time) (*producer.HardwareApplyPlan, error) {
+	profile, err := readObject(art, "install-map.json")
+	if err != nil {
+		return nil, err
+	}
+	build, err := readObject(art, "build.json")
+	if err != nil {
+		return nil, err
+	}
+	entries, ok := profile.Get("entries").([]any)
+	if !ok {
+		return nil, errors.New("the hardware map has no list of entries")
+	}
+	id, err := identity(sys)
+	if err != nil {
+		return nil, err
+	}
+	want, _ := profile.Get("target_darwin_major").(json.Number)
+	if f, err := want.Float64(); err != nil || f != float64(id.major) {
+		return nil, fmt.Errorf("hardware map applies to Darwin %s", want)
+	}
+	plan := &producer.HardwareApplyPlan{
+		DataRelocateDir: "Library/Relocated Extensions",
+		RepairSrcRel:    "payload/RSRRepair",
+		RepairDstRel:    repairPath,
+		RecordStageRel:  path.Join("system", recordPath),
+		RecordDstRel:    recordPath,
+	}
+	var removed []string
+	prefs := pyjson.New()
+	const plugins = "Library/Application Support/SkyLightPlugins"
+	if exists(data, plugins) {
+		plan.DataRemovals = append(plan.DataRemovals, plugins)
+		removed = append(removed, plugins)
+	}
+	for _, p := range []struct {
+		name    string
+		keys    []string
+		limited bool
+	}{{"com.apple.CoreDisplay.plist", []string{"useMetal", "useIOP"}, true}, {".GlobalPreferences.plist", nonMetalKeys, false}} {
+		rel := "Library/Preferences/" + p.name
+		changed, out, err := planPreferenceEdit(data, rel, p.keys, p.limited)
+		if err != nil {
+			return nil, err
+		}
+		if len(changed) > 0 {
+			dst := filepath.Join(stageDir, "data", filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(dst, out, 0o644); err != nil {
+				return nil, err
+			}
+			plan.DataPrefWrites = append(plan.DataPrefWrites, rel)
+			prefs.Set(p.name, changed)
+		}
+	}
+	if exists(sys, recordPath) {
+		kexts, err := recordKexts(sys)
+		if err != nil {
+			return nil, err
+		}
+		for _, rel := range kexts {
+			if exists(data, rel) {
+				plan.DataRemovals = append(plan.DataRemovals, rel)
+				removed = append(removed, rel)
+			}
+		}
+	}
+	before := time.Date(2021, 10, 1, 0, 0, 0, 0, time.Local)
+	for _, name := range kextNames(data) {
+		from, to := "Library/Extensions/"+name, plan.DataRelocateDir+"/"+name
+		st, err := data.Stat(from)
+		if err != nil {
+			return nil, err
+		}
+		if !st.ModTime().Before(before) {
+			continue
+		}
+		plan.DataRenames = append(plan.DataRenames, producer.HardwareRename{From: from, To: to})
+		removed = append(removed, from+" -> "+to)
+	}
+	clean := pyjson.New().Set("removed", removed).Set("preferences", prefs)
+
+	var installed []string
+	for i, e := range entries {
+		o, _ := e.(*pyjson.Object)
+		if o == nil || o.Str("destination") == "" || o.Str("support_package_relative_path") == "" {
+			return nil, fmt.Errorf("the hardware map's entry %d is incomplete", i)
+		}
+		dest := o.Str("destination")
+		parent := path.Dir(path.Clean(strings.TrimLeft(dest, "/")))
+		if st, err := sys.Stat(parent); err != nil || !st.IsDir() {
+			return nil, errors.New("hardware destination parent missing: " + path.Join(sys.Name(), parent))
+		}
+		plan.SystemOps = append(plan.SystemOps, producer.HardwareInstallOp{
+			Operation: o.Str("operation"),
+			SrcRel:    path.Join("payload", o.Str("support_package_relative_path")),
+			ParentRel: parent,
+			Dest:      dest,
+		})
+		installed = append(installed, dest)
+	}
+	sn, err := nodeAt(art, "payload/RSRRepair")
+	if err != nil {
+		return nil, err
+	}
+	r, err := sn.OpenFile()
+	sn.Close()
+	if err != nil {
+		return nil, err
+	}
+	repairSum, _, err := work.Hash(context.Background(), r, nil)
+	r.Close()
+	if err != nil {
+		return nil, err
+	}
+	recBody, err := buildRecordPlist(profile, build, id, now)
+	if err != nil {
+		return nil, err
+	}
+	recStage := filepath.Join(stageDir, filepath.FromSlash(plan.RecordStageRel))
+	if err := os.MkdirAll(filepath.Dir(recStage), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(recStage, recBody, 0o644); err != nil {
+		return nil, err
+	}
+	plan.Body = append(pyjson.Dumps(pyjson.New().Set("operation", "apply-oclp-hardware").Set("actual_target", id.json()).
+		Set("donor_policy", profile.Get("donor_policy")).Set("installed", installed).Set("cleanup", clean).
+		Set("rsrrepair_sha256", repairSum).
+		Set("finalization", "REQUIRED: declared donor KDK, final Boot/System KC, Preboot and snapshot stages"), 2, false), '\n')
+	return plan, nil
+}
+
+func planPreferenceEdit(data *os.Root, name string, keys []string, limited bool) ([]string, []byte, error) {
+	if !exists(data, name) {
+		return nil, nil, nil
+	}
+	raw, err := data.ReadFile(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	v, _, err := coreplist.ReadPlist(raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("Data's %s: %w", name, err)
+	}
+	d, _ := v.(*coreplist.PlistDict)
+	if d == nil {
+		return nil, nil, nil
+	}
+	var changed []string
+	for _, k := range keys {
+		if x, ok := d.Get(k); ok && (!limited || yesNo(x)) {
+			changed = append(changed, k)
+		}
+	}
+	if len(changed) == 0 {
+		return nil, nil, nil
+	}
+	for _, k := range changed {
+		i := slices.Index(d.Keys, k)
+		d.Keys, d.Values = slices.Delete(d.Keys, i, i+1), slices.Delete(d.Values, i, i+1)
+	}
+	out, err := coreplist.WritePlist(d, bytes.HasPrefix(raw, []byte("bplist")))
+	return changed, out, err
+}
 
 // Apply installs the overlay's files on c.System in the map's order, takes out what an older OCLP left on c.Data, puts
 // OCLP's RSRRepair at Data's private/etc/rc.server, writes OCLP's record of the patch sets, and then the report, whose
@@ -749,9 +921,7 @@ func (in *installer) repair(data *os.Root) (string, error) {
 	return sum, dataIn.own(repairPath, false)
 }
 
-// record writes OCLP's record of what it installed, which OCLP's own app reads: its versions, the time, the target and
-// the patch sets with their files.
-func (in *installer) record(profile, build *pyjson.Object, id target, now func() time.Time) error {
+func buildRecordPlist(profile, build *pyjson.Object, id target, now func() time.Time) ([]byte, error) {
 	if now == nil {
 		now = time.Now
 	}
@@ -763,7 +933,7 @@ func (in *installer) record(profile, build *pyjson.Object, id target, now func()
 	oclp, _ := profile.Get("oclp_version").(string)
 	psp, _ := profile.Get("psp_version").(string)
 	if oclp == "" || psp == "" {
-		return errors.New("the hardware map names no OCLP or PatcherSupportPkg version")
+		return nil, errors.New("the hardware map names no OCLP or PatcherSupportPkg version")
 	}
 	d := &coreplist.PlistDict{}
 	for _, kv := range []struct {
@@ -779,22 +949,28 @@ func (in *installer) record(profile, build *pyjson.Object, id target, now func()
 	} {
 		v, err := plistOf(kv.v)
 		if err != nil {
-			return fmt.Errorf("OCLP's record, %s: %w", kv.k, err)
+			return nil, fmt.Errorf("OCLP's record, %s: %w", kv.k, err)
 		}
 		d.Set(kv.k, v)
 	}
 	patches := profile.Obj("patches")
 	if patches == nil {
-		return errors.New("the hardware map has no patch sets")
+		return nil, errors.New("the hardware map has no patch sets")
 	}
 	for k, v := range patches.All() {
 		p, err := plistOf(v)
 		if err != nil {
-			return fmt.Errorf("OCLP's record, %s: %w", k, err)
+			return nil, fmt.Errorf("OCLP's record, %s: %w", k, err)
 		}
 		d.Set(k, p)
 	}
-	body, err := coreplist.WritePlist(d, false)
+	return coreplist.WritePlist(d, false)
+}
+
+// record writes OCLP's record of what it installed, which OCLP's own app reads: its versions, the time, the target and
+// the patch sets with their files.
+func (in *installer) record(profile, build *pyjson.Object, id target, now func() time.Time) error {
+	body, err := buildRecordPlist(profile, build, id, now)
 	if err != nil {
 		return err
 	}

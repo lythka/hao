@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 )
 
@@ -143,6 +144,110 @@ func unlockRoot(root *os.Root, name string) error {
 	})
 }
 
+// PlanInstall validates a read-only Tahoe donor artifact's manifest.json for ROLE and returns
+// a deterministic, sorted TahoeInstallPlan without touching any mounted target root.
+func PlanInstall(art *os.Root, role string) (*producer.TahoeInstallPlan, error) {
+	f, err := openPlainFile(art, "manifest.json")
+	if err != nil {
+		return nil, err
+	}
+	data, err := readAllBounded(f, 1<<30)
+	f.Close()
+	if err != nil {
+		return nil, err
+	}
+	var m manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("%s: its manifest cannot be read: %w", art.Name(), err)
+	}
+	var rows []*record
+	for _, r := range m.Entries {
+		if r.Role == role {
+			rows = append(rows, r)
+		}
+	}
+	if len(rows) == 0 {
+		return nil, errors.New("artifact has no requested donor role: " + role)
+	}
+	if m.Policy != "" && m.Policy != "replace-maximal-declared-roots" {
+		return nil, errors.New("unsupported donor replacement policy")
+	}
+	if role == "driverkit-cache" {
+		for _, family := range m.DriverKit {
+			if !slices.ContainsFunc(rows, func(r *record) bool { return r.Path == family }) {
+				return nil, errors.New("required DriverKit family missing: " + family)
+			}
+		}
+	}
+	for _, r := range rows {
+		clean := path.Clean(r.Path)
+		if r.Path == "" || strings.HasPrefix(r.Path, "/") || clean == "." || slices.Contains(strings.Split(r.Path, "/"), "..") {
+			return nil, errors.New("expected relative donor path: " + r.Path)
+		}
+		r.Path = clean
+	}
+	depth := func(p string) int { return strings.Count(p, "/") + 1 }
+	slices.SortStableFunc(rows, func(x, y *record) int {
+		if d := depth(x.Path) - depth(y.Path); d != 0 {
+			return d
+		}
+		return strings.Compare(x.Path, y.Path)
+	})
+	declared := map[string]bool{}
+	for _, r := range rows {
+		declared[r.Path] = true
+	}
+	var replaceRoots []string
+	for _, r := range rows {
+		below := false
+		for p := path.Dir(r.Path); p != "."; p = path.Dir(p) {
+			below = below || declared[p]
+		}
+		if !below {
+			replaceRoots = append(replaceRoots, r.Path)
+		}
+	}
+	entries := make([]producer.TahoeInstallEntry, 0, len(rows))
+	for _, r := range rows {
+		mode, err := strconv.ParseUint(r.Mode, 8, 32)
+		if err != nil {
+			return nil, fmt.Errorf("/%s: mode %q", r.Path, r.Mode)
+		}
+		flags, err := strconv.ParseUint(r.Flags, 16, 32)
+		if err != nil {
+			return nil, fmt.Errorf("/%s: flags %q", r.Path, r.Flags)
+		}
+		var xattrs map[string][]byte
+		if len(r.Xattrs) > 0 {
+			xattrs = make(map[string][]byte, len(r.Xattrs))
+			for _, name := range slices.Sorted(maps.Keys(r.Xattrs)) {
+				val, err := hex.DecodeString(r.Xattrs[name])
+				if err != nil {
+					return nil, fmt.Errorf("/%s: attribute %s is no hexadecimal", r.Path, name)
+				}
+				xattrs[name] = val
+			}
+		}
+		entries = append(entries, producer.TahoeInstallEntry{
+			Path:       r.Path,
+			Kind:       r.Kind,
+			LinkTarget: r.LinkTarget,
+			SHA256:     r.SHA256,
+			UID:        r.UID,
+			GID:        r.GID,
+			Mode:       uint32(mode),
+			Flags:      uint32(flags),
+			MtimeNS:    r.MtimeNS,
+			Xattrs:     xattrs,
+		})
+	}
+	return &producer.TahoeInstallPlan{
+		Role:         role,
+		ReplaceRoots: replaceRoots,
+		Entries:      entries,
+	}, nil
+}
+
 // Install installs the entries of ROLE from the donor folder ARTIFACT into ROOT, with the owners, modes, attributes
 // and flags its manifest records (release/host-tools/tahoe-donors/make install_native: install-native, install-extensions,
 // install-role and install-driverkit). What a declared top entry replaces is removed first, whole. Every file is
@@ -157,161 +262,94 @@ func Install(ctx context.Context, rep *work.Report, artifact string, root *os.Ro
 		return err
 	}
 	defer art.Close()
-	f, err := openPlainFile(art, "manifest.json")
+	plan, err := PlanInstall(art, role)
 	if err != nil {
 		return err
 	}
-	data, err := readAllBounded(f, 1<<30)
-	f.Close()
-	if err != nil {
-		return err
-	}
-	var m manifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return fmt.Errorf("%s: its manifest cannot be read: %w", artifact, err)
-	}
-	var rows []*record
-	for _, r := range m.Entries {
-		if r.Role == role {
-			rows = append(rows, r)
-		}
-	}
-	if len(rows) == 0 {
-		return errors.New("artifact has no requested donor role: " + role)
-	}
-	if m.Policy != "" && m.Policy != "replace-maximal-declared-roots" {
-		return errors.New("unsupported donor replacement policy")
-	}
-	if role == "driverkit-cache" {
-		for _, family := range m.DriverKit {
-			if !slices.ContainsFunc(rows, func(r *record) bool { return r.Path == family }) {
-				return errors.New("required DriverKit family missing: " + family)
-			}
-		}
-	}
-	for _, r := range rows {
-		clean := path.Clean(r.Path)
-		if r.Path == "" || strings.HasPrefix(r.Path, "/") || clean == "." || slices.Contains(strings.Split(r.Path, "/"), "..") {
-			return errors.New("expected relative donor path: " + r.Path)
-		}
-		r.Path = clean
-	}
-	depth := func(p string) int { return strings.Count(p, "/") + 1 }
-	slices.SortStableFunc(rows, func(x, y *record) int {
-		if d := depth(x.Path) - depth(y.Path); d != 0 {
-			return d
-		}
-		return strings.Compare(x.Path, y.Path)
-	})
 	var count func(int64)
 	if rep != nil {
 		count = rep.Add
 	}
-	declared := map[string]bool{}
-	for _, r := range rows {
-		declared[r.Path] = true
-	}
-	for _, r := range rows {
-		below := false
-		for p := path.Dir(r.Path); p != "."; p = path.Dir(p) {
-			below = below || declared[p]
-		}
-		if below {
-			continue
-		}
-		if err := root.MkdirAll(path.Dir(r.Path), 0o755); err != nil {
+	for _, rel := range plan.ReplaceRoots {
+		if err := root.MkdirAll(path.Dir(rel), 0o755); err != nil {
 			return err
 		}
-		if _, err := root.Lstat(r.Path); err == nil {
-			if err := unlockRoot(root, r.Path); err != nil {
+		if _, err := root.Lstat(rel); err == nil {
+			if err := unlockRoot(root, rel); err != nil {
 				return err
 			}
-			if err := root.RemoveAll(r.Path); err != nil {
+			if err := root.RemoveAll(rel); err != nil {
 				return err
 			}
 		}
 	}
-	for _, r := range rows {
+	for _, e := range plan.Entries {
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
-		if err := root.MkdirAll(path.Dir(r.Path), 0o755); err != nil {
+		if err := root.MkdirAll(path.Dir(e.Path), 0o755); err != nil {
 			return err
 		}
-		switch r.Kind {
+		switch e.Kind {
 		case "directory":
-			if err := root.MkdirAll(r.Path, 0o755); err != nil {
+			if err := root.MkdirAll(e.Path, 0o755); err != nil {
 				return err
 			}
 		case "symlink":
-			if err := root.Symlink(r.LinkTarget, r.Path); err != nil {
+			if err := root.Symlink(e.LinkTarget, e.Path); err != nil {
 				return err
 			}
 		case "file":
-			src, err := openPlainFile(art, path.Join("payload", role, r.Path))
+			src, err := openPlainFile(art, path.Join("payload", role, e.Path))
 			if err != nil {
 				return err
 			}
-			sum, _, err := work.NewFile(ctx, root, r.Path, 0o644, src, count)
+			sum, _, err := work.NewFile(ctx, root, e.Path, 0o644, src, count)
 			src.Close()
 			if err != nil {
 				return err
 			}
-			if sum != r.SHA256 {
-				return errors.New("donor file differs from manifest: " + path.Join(artifact, "payload", role, r.Path))
+			if sum != e.SHA256 {
+				return errors.New("donor file differs from manifest: " + path.Join(artifact, "payload", role, e.Path))
 			}
 		default:
-			return errors.New("unknown donor entry kind: " + r.Kind)
+			return errors.New("unknown donor entry kind: " + e.Kind)
 		}
 	}
-	for _, r := range slices.Backward(rows) { // what is inside before the folder that holds it
-		if err := metadata(root, r); err != nil {
-			return fmt.Errorf("/%s: %w", r.Path, err)
+	for _, e := range slices.Backward(plan.Entries) {
+		if err := metadataEntry(root, e); err != nil {
+			return fmt.Errorf("/%s: %w", e.Path, err)
 		}
 	}
 	return nil
 }
 
-// metadata gives the installed node of R its owner, mode, attributes, time and flags, without following a link.
-func metadata(root *os.Root, r *record) error {
-	n, err := nodeAt(root, r.Path)
+func metadataEntry(root *os.Root, e producer.TahoeInstallEntry) error {
+	n, err := nodeAt(root, e.Path)
 	if err != nil {
 		return err
 	}
 	defer n.close()
-	if err := n.chown(int(r.UID), int(r.GID)); err != nil {
+	if err := n.chown(int(e.UID), int(e.GID)); err != nil {
 		return err
 	}
-	mode, err := strconv.ParseUint(r.Mode, 8, 32)
-	if err != nil {
-		return fmt.Errorf("mode %q", r.Mode)
-	}
-	if err := n.chmod(uint32(mode)); err != nil {
+	if err := n.chmod(e.Mode); err != nil {
 		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(r.Xattrs)) {
-		value, err := hex.DecodeString(r.Xattrs[name])
-		if err != nil {
-			return fmt.Errorf("attribute %s is no hexadecimal", name)
-		}
-		if err := n.setxattr(name, value); err != nil {
+	for _, name := range slices.Sorted(maps.Keys(e.Xattrs)) {
+		if err := n.setxattr(name, e.Xattrs[name]); err != nil {
 			return fmt.Errorf("attribute %s: %w", name, err)
 		}
 	}
-	if r.MtimeNS != nil {
-		ts := unix.NsecToTimespec(*r.MtimeNS)
+	if e.MtimeNS != nil {
+		ts := unix.NsecToTimespec(*e.MtimeNS)
 		if err := unix.UtimesNanoAt(n.fd(), n.leaf, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			return err
 		}
-	}
-	flags, err := strconv.ParseUint(r.Flags, 16, 32)
-	if err != nil {
-		return fmt.Errorf("flags %q", r.Flags)
 	}
 	st, err := n.lstat()
 	if err != nil {
 		return err
 	}
-	// as the System copy: the file's own compression state stays, and a firmlink is made by APFS
-	return n.chflags(uint32(flags)&^(flagUFCompressed|flagSFFirmlink) | st.Flags&flagUFCompressed)
+	return n.chflags(e.Flags&^(flagUFCompressed|flagSFFirmlink) | st.Flags&flagUFCompressed)
 }

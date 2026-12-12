@@ -28,14 +28,23 @@ func Producers() []producer.Producer {
 			Name:    producer.OpTahoeInstall,
 			Family:  "inputs",
 			Package: "producers/inputs/tahoe",
+			Pure:    true,
 			Reads:   []string{"artifact"},
 			Writes:  []string{"target"},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			tr, ok := req.Settings.(producer.TahoeInstallRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("donor.tahoe.install: expected TahoeInstallRequest, got %T", req.Settings)
+			artView := req.Views["artifact"]
+			if artView == nil || artView.Root() == nil {
+				return producer.Result{}, errors.New("donor.tahoe.install: read-only artifact view is required")
 			}
-			return producer.Result{}, Install(ctx, req.Report, tr.ArtifactDir, tr.TargetRoot, tr.Role)
+			ts, ok := req.Settings.(producer.TahoeInstallSettings)
+			if !ok || ts.Role == "" {
+				return producer.Result{}, fmt.Errorf("donor.tahoe.install: expected TahoeInstallSettings with Role, got %T", req.Settings)
+			}
+			plan, err := PlanInstall(artView.Root(), ts.Role)
+			if err != nil {
+				return producer.Result{}, err
+			}
+			return producer.Result{Output: plan}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:    producer.OpDonorTahoe,

@@ -3,6 +3,7 @@ package producer
 import (
 	"context"
 	"os"
+	"time"
 
 	"github.com/lythka/hao/core/artifact"
 )
@@ -102,19 +103,37 @@ type HookContext struct {
 	CheckPrivate    func(ctx context.Context, path string) (string, error)
 }
 
-// HardwareApplyRequest holds inputs for OpHardwareApply.
-type HardwareApplyRequest struct {
-	Artifact string
-	System   *os.Root
-	Data     *os.Root
-	Report   string
-	UID      int
-	GID      int
+// HardwareApplySettings holds typed inputs for pure OpHardwareApply.
+type HardwareApplySettings struct {
+	Now time.Time // optional timestamp for "Time Patched" (zero uses time.Now)
 }
 
-// HardwareApplyResult holds the JSON summary body from OpHardwareApply.
-type HardwareApplyResult struct {
-	Body []byte
+// HardwareInstallOp describes one overlay entry from install-map.json to copy/merge onto System.
+type HardwareInstallOp struct {
+	Operation string
+	SrcRel    string
+	ParentRel string
+	Dest      string
+}
+
+// HardwareRename describes a kext relocation on Data.
+type HardwareRename struct {
+	From string
+	To   string
+}
+
+// HardwareApplyPlan is the pure plan emitted by OpHardwareApply and executed exclusively by disk/image.
+type HardwareApplyPlan struct {
+	Body            []byte
+	DataRemovals    []string
+	DataPrefWrites  []string // relative paths staged under StageDir/data/<rel>
+	DataRelocateDir string
+	DataRenames     []HardwareRename
+	SystemOps       []HardwareInstallOp
+	RepairSrcRel    string
+	RepairDstRel    string
+	RecordStageRel  string
+	RecordDstRel    string
 }
 
 // HardwareIntelKDKResult holds the excluded and thinned bundle lists from OpHardwareIntelKDK.
@@ -123,11 +142,30 @@ type HardwareIntelKDKResult struct {
 	Thinned  []string
 }
 
-// TahoeInstallRequest holds inputs for OpTahoeInstall.
-type TahoeInstallRequest struct {
-	ArtifactDir string
-	TargetRoot  *os.Root
-	Role        string
+// TahoeInstallSettings holds typed inputs for pure OpTahoeInstall.
+type TahoeInstallSettings struct {
+	Role string
+}
+
+// TahoeInstallEntry describes one verified donor manifest entry to install onto a target root.
+type TahoeInstallEntry struct {
+	Path       string
+	Kind       string
+	LinkTarget string
+	SHA256     string
+	UID        uint64
+	GID        uint64
+	Mode       uint32
+	Flags      uint32
+	MtimeNS    *int64
+	Xattrs     map[string][]byte
+}
+
+// TahoeInstallPlan is the verified, sorted plan emitted by pure OpTahoeInstall and executed by disk/image.
+type TahoeInstallPlan struct {
+	Role         string
+	ReplaceRoots []string
+	Entries      []TahoeInstallEntry
 }
 
 // AOTProgram describes one program checked or refreshed by AOT producers.

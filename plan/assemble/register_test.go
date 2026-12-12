@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"testing"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/producer"
 )
@@ -42,9 +40,13 @@ func registerTestDoubles(reg *producer.Registry) {
 	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpTahoeInstall,
 		Family: "inputs",
+		Pure:   true,
+		Reads:  []string{"artifact"},
+		Writes: []string{"target"},
 	}, func(_ context.Context, req producer.Request) (producer.Result, error) {
-		tr := req.Settings.(producer.TahoeInstallRequest)
-		raw, err := os.ReadFile(filepath.Join(tr.ArtifactDir, "manifest.json"))
+		ts := req.Settings.(producer.TahoeInstallSettings)
+		artRoot := req.Views["artifact"].Root()
+		raw, err := artRoot.ReadFile("manifest.json")
 		if err != nil {
 			return producer.Result{}, err
 		}
@@ -53,6 +55,9 @@ func registerTestDoubles(reg *producer.Registry) {
 				Role       string            `json:"role"`
 				Path       string            `json:"path"`
 				Kind       string            `json:"kind"`
+				SHA256     string            `json:"sha256"`
+				UID        uint64            `json:"uid"`
+				GID        uint64            `json:"gid"`
 				Mode       string            `json:"mode"`
 				Flags      string            `json:"flags"`
 				LinkTarget string            `json:"link_target"`
@@ -62,55 +67,35 @@ func registerTestDoubles(reg *producer.Registry) {
 		if err := json.Unmarshal(raw, &m); err != nil {
 			return producer.Result{}, err
 		}
+		plan := &producer.TahoeInstallPlan{Role: ts.Role}
 		for _, e := range m.Entries {
-			if e.Role != tr.Role {
+			if e.Role != ts.Role {
 				continue
 			}
-			dst := filepath.Join(tr.TargetRoot.Name(), filepath.FromSlash(e.Path))
-			switch e.Kind {
-			case "directory":
-				if err := os.MkdirAll(dst, 0o755); err != nil {
-					return producer.Result{}, err
-				}
-			case "symlink":
-				_ = os.Remove(dst)
-				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-					return producer.Result{}, err
-				}
-				if err := os.Symlink(e.LinkTarget, dst); err != nil {
-					return producer.Result{}, err
-				}
-			case "file":
-				src := filepath.Join(tr.ArtifactDir, "payload", e.Role, filepath.FromSlash(e.Path))
-				b, err := os.ReadFile(src)
-				if err != nil {
-					return producer.Result{}, err
-				}
-				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-					return producer.Result{}, err
-				}
-				_ = os.Remove(dst)
-				if err := os.WriteFile(dst, b, 0o644); err != nil {
-					return producer.Result{}, err
-				}
-				if e.Mode != "" {
-					if mode, err := strconv.ParseUint(e.Mode, 8, 32); err == nil {
-						_ = os.Chmod(dst, fs.FileMode(mode))
-					}
-				}
-				for k, hexVal := range e.Xattrs {
-					if val, err := hex.DecodeString(hexVal); err == nil {
-						_ = unix.Setxattr(dst, k, val, 0)
-					}
-				}
-				if e.Flags != "" {
-					if flags, err := strconv.ParseUint(e.Flags, 16, 32); err == nil && flags != 0 {
-						_ = unix.Chflags(dst, int(flags))
-					}
+			var mode uint32 = 0o644
+			if e.Mode != "" {
+				if v, err := strconv.ParseUint(e.Mode, 8, 32); err == nil {
+					mode = uint32(v)
 				}
 			}
+			var flags uint32
+			if e.Flags != "" {
+				if v, err := strconv.ParseUint(e.Flags, 16, 32); err == nil {
+					flags = uint32(v)
+				}
+			}
+			xattrs := map[string][]byte{}
+			for k, hexVal := range e.Xattrs {
+				if val, err := hex.DecodeString(hexVal); err == nil {
+					xattrs[k] = val
+				}
+			}
+			plan.Entries = append(plan.Entries, producer.TahoeInstallEntry{
+				Path: e.Path, Kind: e.Kind, LinkTarget: e.LinkTarget, SHA256: e.SHA256,
+				UID: e.UID, GID: e.GID, Mode: mode, Flags: flags, Xattrs: xattrs,
+			})
 		}
-		return producer.Result{}, nil
+		return producer.Result{Output: plan}, nil
 	}))
 
 	register(producer.NewFunc(producer.Spec{
@@ -145,8 +130,11 @@ func registerTestDoubles(reg *producer.Registry) {
 	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpHardwareApply,
 		Family: "inputs",
+		Pure:   true,
+		Reads:  []string{"artifact", "system", "data"},
+		Writes: []string{"system", "data"},
 	}, func(context.Context, producer.Request) (producer.Result, error) {
-		return producer.Result{Output: producer.HardwareApplyResult{}}, nil
+		return producer.Result{Output: &producer.HardwareApplyPlan{}}, nil
 	}))
 
 	register(producer.NewFunc(producer.Spec{

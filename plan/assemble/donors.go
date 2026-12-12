@@ -177,10 +177,7 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	rep.Item("Tahoe extensions")
-	if _, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
-		Report:   rep,
-		Settings: producer.TahoeInstallRequest{ArtifactDir: c.Donors["extensions"], TargetRoot: system, Role: "extensions"},
-	}); err != nil {
+	if err := a.installTahoeDonor(ctx, rep, c.Donors["extensions"], system, "extensions"); err != nil {
 		return err
 	}
 	rep.Item("Intel kexts of the KDK")
@@ -195,14 +192,35 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 	}
 	if native := c.Donors["native"]; native != "" {
 		rep.Item("Tahoe native roots")
-		if _, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
-			Report:   rep,
-			Settings: producer.TahoeInstallRequest{ArtifactDir: native, TargetRoot: system, Role: "system"},
-		}); err != nil {
+		if err := a.installTahoeDonor(ctx, rep, native, system, "system"); err != nil {
 			return err
 		}
 	}
 	return a.cmd.run(ctx, "sync")
+}
+
+func (a *assembler) installTahoeDonor(ctx context.Context, rep *work.Report, artifactDir string, targetRoot *os.Root, role string) error {
+	if artifactDir == "" {
+		return fmt.Errorf("the kit names no donor folder for %s", role)
+	}
+	artView, err := diskimg.OpenReadOnlyView("artifact", artifactDir)
+	if err != nil {
+		return err
+	}
+	defer artView.Close()
+	res, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
+		Report:   rep,
+		Views:    map[string]artifact.View{"artifact": artView},
+		Settings: producer.TahoeInstallSettings{Role: role},
+	})
+	if err != nil {
+		return err
+	}
+	plan, ok := res.Output.(*producer.TahoeInstallPlan)
+	if !ok {
+		return fmt.Errorf("donor.tahoe.install returned %T, want *TahoeInstallPlan", res.Output)
+	}
+	return diskimg.ApplyTahoePlan(ctx, rep, artView.Root(), targetRoot, plan)
 }
 
 // splitDataTemplateDirs expands only the heavy top-level Data template folders
@@ -725,11 +743,7 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			MountState: jobs.MountSystemRW,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe extensions")
-				_, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
-					Report:   rep,
-					Settings: producer.TahoeInstallRequest{ArtifactDir: c.Donors["extensions"], TargetRoot: system, Role: "extensions"},
-				})
-				return err
+				return a.installTahoeDonor(ctx, rep, c.Donors["extensions"], system, "extensions")
 			},
 		},
 		{
@@ -785,11 +799,7 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			CPU: 2, Disk: jobs.DiskMed, Weight: 4.0, MountState: jobs.MountSystemRW,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe native roots")
-				_, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
-					Report:   rep,
-					Settings: producer.TahoeInstallRequest{ArtifactDir: native, TargetRoot: system, Role: "system"},
-				})
-				return err
+				return a.installTahoeDonor(ctx, rep, native, system, "system")
 			},
 		})
 	}
@@ -918,11 +928,7 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 			ID: work.StepID("boot:" + r.role), Outputs: []string{"vol:" + r.role}, CPU: 2, Disk: jobs.DiskMed, Weight: 2.0,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Tahoe " + r.role + " files")
-				_, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
-					Report:   rep,
-					Settings: producer.TahoeInstallRequest{ArtifactDir: r.artifact, TargetRoot: r.folder, Role: r.role},
-				})
-				return err
+				return a.installTahoeDonor(ctx, rep, r.artifact, r.folder, r.role)
 			},
 		})
 	}
@@ -974,22 +980,46 @@ func (a *assembler) hardware(ctx context.Context, rep *work.Report) error {
 		if os.Geteuid() != 0 { // an ordinary account's test, as asRoot
 			uid, gid = os.Getuid(), os.Getgid()
 		}
+		artView, err := diskimg.OpenReadOnlyView("artifact", c.Hardware.Artifact)
+		if err != nil {
+			return err
+		}
+		defer artView.Close()
+		stageDir, err := os.MkdirTemp(a.work, "hardware-stage-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(stageDir)
 		res, err := producer.Default().Run(ctx, producer.OpHardwareApply, producer.Request{
 			Report: rep,
-			Settings: producer.HardwareApplyRequest{
-				Artifact: c.Hardware.Artifact,
-				System:   system,
-				Data:     data,
-				Report:   report,
-				UID:      uid,
-				GID:      gid,
+			Views: map[string]artifact.View{
+				"artifact": artView,
+				"system":   artifact.WrapRoot("system", system),
+				"data":     artifact.WrapRoot("data", data),
 			},
+			StageDir: stageDir,
+			Settings: producer.HardwareApplySettings{Now: a.build.now()},
 		})
 		if err != nil {
 			return err
 		}
-		if hr, ok := res.Output.(producer.HardwareApplyResult); ok {
-			a.cmd.say(strings.TrimSuffix(string(hr.Body), "\n"))
+		plan, ok := res.Output.(*producer.HardwareApplyPlan)
+		if !ok {
+			return fmt.Errorf("hardware.apply returned %T, want *HardwareApplyPlan", res.Output)
+		}
+		if err := diskimg.ApplyHardwarePlan(ctx, rep, artView.Root(), stageDir, system, data, uid, gid, plan); err != nil {
+			return err
+		}
+		if len(plan.Body) > 0 {
+			f, err := os.OpenFile(report, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+			if err != nil {
+				return err
+			}
+			_, werr := f.Write(plan.Body)
+			if err := errors.Join(werr, f.Close()); err != nil {
+				return err
+			}
+			a.cmd.say(strings.TrimSuffix(string(plan.Body), "\n"))
 		}
 	}
 	return a.fixOwners(ctx, "base layers", baseVolumes)

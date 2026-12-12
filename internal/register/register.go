@@ -12,11 +12,13 @@ import (
 	"context"
 	"os"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/diskio"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/worker"
 	"github.com/lythka/hao/disk/dmg"
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/producers/caches/icons"
 	"github.com/lythka/hao/producers/caches/seeds"
 	shaderreq "github.com/lythka/hao/producers/caches/shaders"
@@ -116,7 +118,21 @@ func registerInto(reg *producer.Registry) {
 			return hrt.EmbedCryptex(payloadDir, cryptexName, mountDir)
 		},
 		InstallDriverKit: func(ctx context.Context, rep *work.Report, artifactDir string, targetRoot *os.Root) error {
-			return tahoe.Install(ctx, rep, artifactDir, targetRoot, "driverkit-cache")
+			artView, err := diskimg.OpenReadOnlyView("artifact", artifactDir)
+			if err != nil {
+				return err
+			}
+			defer artView.Close()
+			res, err := reg.Run(ctx, producer.OpTahoeInstall, producer.Request{
+				Report:   rep,
+				Views:    map[string]artifact.View{"artifact": artView},
+				Settings: producer.TahoeInstallSettings{Role: "driverkit-cache"},
+			})
+			if err != nil {
+				return err
+			}
+			plan, _ := res.Output.(*producer.TahoeInstallPlan)
+			return diskimg.ApplyTahoePlan(ctx, rep, artView.Root(), targetRoot, plan)
 		},
 		PlanCarrier: identity.PlanCarrierForProducer,
 		RunRebuild: func(ctx context.Context, rep *work.Report, w worker.Worker, payload any, outDir string) (*worker.Result, error) {

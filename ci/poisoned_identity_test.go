@@ -627,6 +627,8 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpDonorOCLP:            testPoisonedDonorOCLP,
 		producer.OpDonorApple27:         testPoisonedDonorApple27,
 		producer.OpDonorTahoe:           testPoisonedDonorTahoe,
+		producer.OpTahoeInstall:         testPoisonedTahoeInstall,
+		producer.OpHardwareApply:        testPoisonedHardwareApply,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -636,11 +638,9 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	// Pure: true producers with offline fixtures in Step 7).
 	// ANY NEW producer added to the registry MUST have a fixture in `fixtures` above!
 	legacyHostImageProducers := map[string]bool{
-		producer.OpCryptexSeal:   true,
-		producer.OpHardwareApply: true,
-		producer.OpKernelLink:    true,
-		producer.OpRuntimeEmbed:  true,
-		producer.OpTahoeInstall:  true,
+		producer.OpCryptexSeal:  true,
+		producer.OpKernelLink:   true,
+		producer.OpRuntimeEmbed: true,
 	}
 
 	seenLegacy := map[string]bool{}
@@ -2508,5 +2508,116 @@ func testPoisonedDonorTahoe(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpDonorTahoe decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedTahoeInstall(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		artDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		fileBody := []byte("hello-tahoe-donor")
+		fileSHA := strings.TrimPrefix(string(artifact.DigestBytes(fileBody)), "sha256:")
+		manifest := fmt.Sprintf(`{
+  "schema": 1,
+  "replacement_policy": "replace-maximal-declared-roots",
+  "entries": [
+    {"role": "extensions", "path": "System/Library/Extensions/Demo.kext", "kind": "directory", "uid": 0, "gid": 0, "mode": "0755", "flags": "0", "xattrs": {}},
+    {"role": "extensions", "path": "System/Library/Extensions/Demo.kext/Info.plist", "kind": "file", "sha256": %q, "uid": 0, "gid": 0, "mode": "0644", "flags": "0", "xattrs": {}}
+  ]
+}`, fileSHA)
+		if err := os.WriteFile(filepath.Join(artDir, "manifest.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, artDir, ts)
+		artView, err := diskimg.OpenReadOnlyView("artifact", artDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer artView.Close()
+		res, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
+			Views:    map[string]artifact.View{"artifact": artView},
+			Settings: producer.TahoeInstallSettings{Role: "extensions"},
+		})
+		if err != nil {
+			t.Fatalf("OpTahoeInstall failed (poison=%v): %v", poison, err)
+		}
+		plan, ok := res.Output.(*producer.TahoeInstallPlan)
+		if !ok || len(plan.Entries) != 2 || len(plan.ReplaceRoots) != 1 {
+			t.Fatalf("unexpected plan: %+v", res.Output)
+		}
+		b, _ := json.Marshal(plan)
+		return string(artifact.DigestBytes(b))
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpTahoeInstall plan drifted under poisoned identity: %s vs %s", a, b)
+	}
+}
+
+func testPoisonedHardwareApply(t *testing.T) {
+	ctx := context.Background()
+	fixedNow := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	run := func(poison bool) string {
+		artDir := t.TempDir()
+		sysDir := t.TempDir()
+		dataDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		// HardwareApply reads actual SystemVersion.plist + kernel Darwin version to verify target_darwin_major.
+		// Keep both baseline and poisoned on the same Darwin 26 kernel & SystemVersion while poisoning env + mtimes.
+		writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		for p, body := range map[string][]byte{
+			filepath.Join(sysDir, "System/Library/Kernels/kernel"):               []byte("Darwin Kernel Version 26.0.0: root:xnu"),
+			filepath.Join(sysDir, "System/Library/Extensions/.keep"):             []byte(""),
+			filepath.Join(artDir, "install-map.json"):                            []byte(`{"target_darwin_major":26,"oclp_version":"2.4.0","psp_version":"2.0.5","source_commit":"abc","donor_policy":"explicit","patches":{"Graphics":{"Overwrite System Volume":{"/System/Library/Extensions":["Demo.kext"]}}},"entries":[{"operation":"Overwrite System Volume","destination":"/System/Library/Extensions/Demo.kext","support_package_relative_path":"11.7.10/Demo.kext"}]}`),
+			filepath.Join(artDir, "build.json"):                                  []byte(`{"psp_custom_signature":false}`),
+			filepath.Join(artDir, "payload/RSRRepair"):                           []byte("rsr-repair-bytes"),
+			filepath.Join(artDir, "payload/11.7.10/Demo.kext/Info.plist"):        []byte("plist"),
+			filepath.Join(dataDir, "Library/Extensions/.keep"):                   []byte(""),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		for _, d := range []string{artDir, sysDir, dataDir} {
+			setAllMtimes(t, d, ts)
+		}
+		artView, _ := diskimg.OpenReadOnlyView("artifact", artDir)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		dataView, _ := diskimg.OpenReadOnlyView("data", dataDir)
+		defer artView.Close()
+		defer sysView.Close()
+		defer dataView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpHardwareApply, producer.Request{
+			Views:    map[string]artifact.View{"artifact": artView, "system": sysView, "data": dataView},
+			StageDir: stage,
+			Settings: producer.HardwareApplySettings{Now: fixedNow},
+		})
+		if err != nil {
+			t.Fatalf("OpHardwareApply failed (poison=%v): %v", poison, err)
+		}
+		plan, ok := res.Output.(*producer.HardwareApplyPlan)
+		if !ok || len(plan.SystemOps) != 1 || len(res.Artifacts) != 1 {
+			t.Fatalf("unexpected plan/artifacts: %+v %+v", res.Output, res.Artifacts)
+		}
+		return string(artifact.DigestBytes(plan.Body)) + ":" + string(res.Artifacts[0].Digest)
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpHardwareApply output drifted under poisoned identity: %s vs %s", a, b)
 	}
 }
