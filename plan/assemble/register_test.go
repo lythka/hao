@@ -90,6 +90,7 @@ func registerTestDoubles(reg *producer.Registry) {
 					xattrs[k] = val
 				}
 			}
+			plan.ReplaceRoots = append(plan.ReplaceRoots, e.Path)
 			plan.Entries = append(plan.Entries, producer.TahoeInstallEntry{
 				Path: e.Path, Kind: e.Kind, LinkTarget: e.LinkTarget, SHA256: e.SHA256,
 				UID: e.UID, GID: e.GID, Mode: mode, Flags: flags, Xattrs: xattrs,
@@ -186,6 +187,7 @@ func registerTestDoubles(reg *producer.Registry) {
 	register(producer.NewFunc(producer.Spec{
 		Name:        producer.OpCryptexSeal,
 		Family:      "cryptex",
+		Pure:        true,
 		HookRecipes: []string{"golden-gate-userspace", "golden-gate-shared-cache-install"},
 	}, func(context.Context, producer.Request) (producer.Result, error) {
 		return producer.Result{}, nil

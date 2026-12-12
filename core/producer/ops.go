@@ -1,8 +1,6 @@
 package producer
 
 import (
-	"context"
-	"os"
 	"time"
 
 	"github.com/lythka/hao/core/artifact"
@@ -76,31 +74,25 @@ const (
 	EFIHFSPlus     = "ocbinarydata_hfsplus"
 )
 
-// HookContext carries structured inputs for assemble-time hook and post operations.
-type HookContext struct {
-	Recipe          string
+// CryptexSealSettings holds typed settings for pure OpCryptexSeal (zero mutable roots or callbacks).
+type CryptexSealSettings struct {
+	Recipe          string // "golden-gate-userspace" or "golden-gate-shared-cache-install"
 	Phase           string // "prepare", "apply", or ""
-	Folder          string // staged recipe folder (if any)
-	SystemPath      string
-	PrebootPath     string
-	DataPath        string
-	SystemRoot      *os.Root
-	PrebootRoot     *os.Root
+	Group           string // Preboot volume group UUID
 	PrebootDevice   string
 	DataDevice      string
-	Group           string
-	WorkDir         string
-	DriverKitDir    string
-	CacheFamilyDir  string
-	CacheRecipeDir  string
-	UserspaceDir    string
+	TargetModel     string
+	TargetData      []byte
 	SealedCacheDir  string
 	KitInputsDigest string
-	TargetModel     string // transitional: retired in Step 7 (D)
-	TargetData      []byte // transitional: retired in Step 7 (D)
-	RunTool         func(ctx context.Context, tool string, args ...string) error
-	RunApple        func(ctx context.Context, name string, args ...string) ([]byte, error)
-	CheckPrivate    func(ctx context.Context, path string) (string, error)
+}
+
+// CryptexPreparePlan is emitted when OpCryptexSeal runs in pure prepare mode with a read-only
+// rosetta view: golden-gate-userspace.json is staged in StageDir and Preboot SystemVersion.plist
+// copy destinations are declared for disk/image to apply.
+type CryptexPreparePlan struct {
+	Group                 string
+	PrebootVersionTargets []string
 }
 
 // HardwareApplySettings holds typed inputs for pure OpHardwareApply.

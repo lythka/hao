@@ -631,17 +631,15 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpHardwareApply:        testPoisonedHardwareApply,
 		producer.OpKernelLink:           testPoisonedKernelLink,
 		producer.OpRuntimeEmbed:         testPoisonedRuntimeEmbed,
+		producer.OpCryptexSeal:          testPoisonedCryptexSeal,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
 
 	// Explicit, non-growing, zero-stale transitional ledger for legacy host-image/DMG
-	// producers that still depend on real Apple/OCLP/KDK images (to be converted to
-	// Pure: true producers with offline fixtures in Step 7).
+	// producers (driven to zero in Step 7).
 	// ANY NEW producer added to the registry MUST have a fixture in `fixtures` above!
-	legacyHostImageProducers := map[string]bool{
-		producer.OpCryptexSeal: true,
-	}
+	legacyHostImageProducers := map[string]bool{}
 
 	seenLegacy := map[string]bool{}
 	for _, sp := range producer.Default().All() {
@@ -2753,5 +2751,65 @@ func testPoisonedRuntimeEmbed(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpRuntimeEmbed staged output drifted under poisoned identity: %s vs %s", a, b)
+	}
+}
+
+func testPoisonedCryptexSeal(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		sysDir := t.TempDir()
+		recDir := t.TempDir()
+		rosettaDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		for p, body := range map[string][]byte{
+			filepath.Join(recDir, "inputs/golden_gate_userspace/userspace.json"): []byte(`{"build":"26B131"}`),
+			filepath.Join(recDir, "prespecialization.json"):                      []byte(`{"overridden":[],"blocked":[]}`),
+			filepath.Join(rosettaDir, "System/Library/dyld/.keep"):               []byte(""),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		for _, d := range []string{sysDir, recDir, rosettaDir} {
+			setAllMtimes(t, d, ts)
+		}
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		recView, _ := diskimg.OpenReadOnlyView("recipe", recDir)
+		rosView, _ := diskimg.OpenReadOnlyView("rosetta", rosettaDir)
+		defer sysView.Close()
+		defer recView.Close()
+		defer rosView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpCryptexSeal, producer.Request{
+			Views:    map[string]artifact.View{"system": sysView, "recipe": recView, "rosetta": rosView},
+			StageDir: stage,
+			Settings: producer.CryptexSealSettings{
+				Recipe: "golden-gate-userspace",
+				Phase:  "prepare",
+				Group:  "test-group-uuid",
+			},
+		})
+		if err == nil {
+			t.Fatalf("expected missing x86_64 shared cache refusal in rosetta view")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpCryptexSeal staged files: %v", entries)
+		}
+		return strings.ReplaceAll(err.Error(), rosettaDir, "<rosetta>")
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpCryptexSeal decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
 	}
 }

@@ -19,6 +19,8 @@ import (
 	"github.com/lythka/hao/core/worker"
 	"github.com/lythka/hao/disk/dmg"
 	diskimg "github.com/lythka/hao/disk/image"
+	"github.com/lythka/hao/plan/detect"
+	engine "github.com/lythka/hao/plan/sys"
 	"github.com/lythka/hao/producers/caches/icons"
 	"github.com/lythka/hao/producers/caches/seeds"
 	shaderreq "github.com/lythka/hao/producers/caches/shaders"
@@ -138,6 +140,9 @@ func registerInto(reg *producer.Registry) {
 		RunRebuild: func(ctx context.Context, rep *work.Report, w worker.Worker, payload any, outDir string) (*worker.Result, error) {
 			wres, _, err := producer.RunHelper(ctx, reg, producer.OpHelperCacheRebuild, rep, w, payload, outDir)
 			return wres, err
+		},
+		CheckPrivate: func(ctx context.Context, path string) (string, error) {
+			return detect.OthersCanChange(ctx, engine.System{}, path, 0)
 		},
 		ProducerStamps: func() map[string]string {
 			out := map[string]string{}

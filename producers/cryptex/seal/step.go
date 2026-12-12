@@ -181,6 +181,62 @@ func (s *Step) current() (string, error) {
 	return current, nil
 }
 
+// PrepareToStage runs the pure Prepare phase against read-only System, Rosetta, and Recipe roots,
+// staging golden-gate-userspace.json strictly into stageDir and returning the Preboot
+// SystemVersion.plist targets for disk/image to copy.
+func PrepareToStage(ctx context.Context, sysDir, rosettaDir, recipeDir, group, stageDir string) (*producer.CryptexPreparePlan, error) {
+	if group == "" || strings.Contains(group, "/") || group == "." || group == ".." {
+		return nil, halt(5, "invalid target volume group")
+	}
+	metadata, err := readObject(filepath.Join(recipeDir, "inputs/golden_gate_userspace/userspace.json"))
+	if err != nil {
+		return nil, err
+	}
+	data, err := loadPrespecialization(recipeDir)
+	if err != nil {
+		return nil, err
+	}
+	corewifi := "not installed: the overlays installed no CoreWiFiTahoe.dylib (27.x cached CoreWiFi kept)"
+	if regular(filepath.Join(sysDir, coreWiFi)) {
+		corewifi = "Tahoe CoreWiFi (native donor) as CoreWiFiTahoe.dylib, under the compat library"
+	}
+	gate, err := cachefix.GatePrespecialization(sysDir, filepath.Join(rosettaDir, dyldDir), &data)
+	if err != nil {
+		var refused *cachefix.Refused
+		if errors.As(err, &refused) {
+			return nil, &work.Stop{What: "the System overrides shared-cache libraries the Swift metadata edits were not made for",
+				Why: refused.Text, Left: "Nothing on the target was changed.", Err: err, Do: []string{"Make the edits again for this set of files, as the message says."}}
+		}
+		return nil, err
+	}
+	blocked, err := pyjson.Decode(gate.Blocked)
+	if err != nil {
+		return nil, fmt.Errorf("prespecialization data: blocked: %w", err)
+	}
+	metadata.Set("installation_order", "golden-first").
+		Set("disabled_jobs", pyjson.New().Set("com.apple.hybridsearchd", []any{"System/Library/LaunchAgents/com.apple.hybridsearchd.plist", "System/Library/xpc/launchd.plist"})).
+		Set("corewifi", corewifi).
+		Set("prespecialization", pyjson.New().Set("overridden", gate.Overridden).Set("descriptor_slots_dropped", gate.Dropped).
+			Set("blocked", blocked).Set("ignored_without_swift", gate.Without).Set("gone_null_slots", gate.Gone)).
+		Set("boot_metadata", "Tahoe Intel bootloader, collection layout and cryptex tickets retained").
+		Set("validation", "Built only; full Golden Gate boot and desktop untested")
+	dst := filepath.Join(stageDir, filepath.FromSlash(recordPath))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return nil, err
+	}
+	if err := writeNew(dst, append(pyjson.Dumps(metadata, 2, false), '\n'), 0o644); err != nil {
+		return nil, err
+	}
+	return &producer.CryptexPreparePlan{
+		Group: group,
+		PrebootVersionTargets: []string{
+			filepath.ToSlash(filepath.Join(group, versionPlist)),
+			filepath.ToSlash(filepath.Join(group, "boot", versionPlist)),
+			filepath.ToSlash(filepath.Join(group, "cryptex1/current/SystemVersion.plist")),
+		},
+	}, nil
+}
+
 // Prepare is what the step does at golden-gate-userspace's own turn, on the System as it is then: the check that the
 // System overrides only the cache libraries the Swift metadata edits were made for, the copies of SystemVersion.plist
 // on Preboot, and the step's record without the cryptex, which Apply completes.

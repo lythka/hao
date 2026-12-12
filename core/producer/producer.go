@@ -105,9 +105,6 @@ func (p *FuncProducer) Run(ctx context.Context, req Request) (Result, error) {
 		if req.Exec != nil {
 			return Result{}, fmt.Errorf("pure producer %q forbids unrestricted Exec callback", p.spec.Name)
 		}
-		if _, isHook := req.Settings.(HookContext); isHook {
-			return Result{}, fmt.Errorf("pure producer %q forbids mutable HookContext settings", p.spec.Name)
-		}
 	}
 	if req.Operation == "" {
 		req.Operation = p.spec.Name

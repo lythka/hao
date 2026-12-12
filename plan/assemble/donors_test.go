@@ -458,14 +458,15 @@ func TestRenderedKitInstallsCheckedCollections(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(c.KDK, "System/Library/Extensions"), 0755))
 	c.Hardware = nil
 	// a kit's userspace step is this program's too; here it only has to be reached, with its recipe's folder
+	userspaceDir := t.TempDir()
+	c.Hooks[1].Folder = userspaceDir
 	var reached []string
 	overrideProducer(t, producer.OpCryptexSeal, func(_ context.Context, req producer.Request) (producer.Result, error) {
-		hc := req.Settings.(producer.HookContext)
-		reached = append(reached, hc.Folder)
+		reached = append(reached, req.Views["recipe"].Root().Name())
 		return producer.Result{}, nil
 	})
 	must(t, began(t, b))
-	if !producer.Default().HasHook("golden-gate-shared-cache-install") || !slices.Equal(reached, []string{"/staged/userspace"}) {
+	if !producer.Default().HasHook("golden-gate-shared-cache-install") || !slices.Equal(reached, []string{userspaceDir}) {
 		t.Fatalf("the kit's userspace step was not this program's: %v", reached)
 	}
 	if read(t, c.Work, "kc/BootKernelExtensions.kc") != "checked boot" || read(t, c.Work, "mnt/preboot/DATA-UUID/boot/System/Library/KernelCollections/BootKernelExtensions.kc") != "checked boot" {
