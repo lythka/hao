@@ -49,7 +49,7 @@ Run from any directory; every input is given explicitly.
 Build IntelCommpage:
 
 ```sh
-python3 -I src/kernel/fixes/kernel-fixes commpage-kext \
+python3 -I intel/kernel/fixes/kernel-fixes commpage-kext \
   --kernel /path/to/kernel-27.0 --boot-kc /path/to/BootKernelExtensions.kc \
   --donor-amfi /path/to/AppleMobileFileIntegrity \
   --donor-sandbox /path/to/Sandbox \
@@ -61,7 +61,7 @@ The three Tahoe donors (and IOSurface, for `iosurface-layout`) come from Apple's
 that KdkSupportPkg mirrors:
 
 ```sh
-python3 -I src/kernel/fixes/kernel-fixes kdk-donors /path/to/mounted/KDK /path/to/new-donors --build 25G342
+python3 -I intel/kernel/fixes/kernel-fixes kdk-donors /path/to/mounted/KDK /path/to/new-donors --build 25G342
 ```
 
 It writes each kext's x86_64 slice exactly as `lipo -thin x86_64` does, plus a `build.json` with no date or host path,
@@ -74,11 +74,11 @@ and `build.json` with input and output hashes.
 Build the kernel repairs and install them into a mounted, writable offline ESP:
 
 ```sh
-python3 -I src/kernel/fixes/kernel-fixes build-repairs \
+python3 -I intel/kernel/fixes/kernel-fixes build-repairs \
   --boot-kc /path/to/BootKernelExtensions.kc \
   --commpage-artifact /path/to/commpage-artifact --output /path/to/new-repairs
 
-python3 -I src/kernel/fixes/kernel-fixes install-kernel \
+python3 -I intel/kernel/fixes/kernel-fixes install-kernel \
   --esp-root /path/to/esp --boot-kc /path/to/BootKernelExtensions.kc \
   --artifact /path/to/repairs
 ```
@@ -92,7 +92,7 @@ Other subcommands (each takes `--help`):
 |---|---|
 | `sandbox-layout`, `iosurface-layout` | regenerate those profile definitions from new Apple inputs |
 | `repair-binding profile`, `repair-binding bind` | rebind the repairs to a freshly linked collection (below) |
-| `early-kexts SYSTEM ESP ROOTS_FILE` | inject Tahoe display and network kexts missing from the collections ([`patches/hao-opencore`](../../../patches/hao-opencore)) |
+| `early-kexts SYSTEM ESP ROOTS_FILE` | run the Go helper (build first with `make build`) to inject Tahoe display and network kexts missing from the collections ([`patches/hao-opencore`](../../../patches/hao-opencore)) |
 
 ## Per-image collection binding
 
@@ -101,14 +101,14 @@ embeds the build directory in codeless-kext paths, while the compiled members st
 `repair-binding` lets the reviewed repairs follow such a collection without a new capture:
 
 ```sh
-python3 -I src/kernel/fixes/kernel-fixes repair-binding profile \
+python3 -I intel/kernel/fixes/kernel-fixes repair-binding profile \
   --artifact /path/to/original-repairs \
   --boot-kc /path/to/original-BootKernelExtensions.kc \
   --metadata-kc /path/to/reference-BootKernelExtensions.kc \
   --abi-header /path/to/commpage-artifact/build/commpage_abi.hpp \
   --output /path/to/new-binding-profile
 
-python3 -I src/kernel/fixes/kernel-fixes repair-binding bind \
+python3 -I intel/kernel/fixes/kernel-fixes repair-binding bind \
   --profile /path/to/binding-profile/profile.json \
   --artifact /path/to/original-repairs \
   --boot-kc /path/to/image/BootKernelExtensions.kc \
@@ -152,7 +152,7 @@ comparison and marks collection-dependent definitions pending. It never installs
 an unfinished recipe. To build with an existing recipe:
 
 ```sh
-python3.14 -I src/kernel/fixes/kernel-fixes complete-profile \
+python3.14 -I intel/kernel/fixes/kernel-fixes complete-profile \
   --profile src/kernel/fixes/profiles/26B131 --kernel KERNEL --boot-kc BOOT_KC \
   --dyld-cache X86_CACHE --donor-sandbox SANDBOX --donor-iosurface IOSURFACE \
   --out NEW_PROFILE

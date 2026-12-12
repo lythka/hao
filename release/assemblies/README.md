@@ -4,8 +4,8 @@ An assembly is one buildable image: target model, OS build, donors, OCLP revisio
 Switch OS or model by building another assembly:
 
 ```sh
-python3.14 -I legacy/build mbp92-26B131-beta-v0.0.1 --latest   # macOS 27.2.1 + hao, newest finished hao payload
-python3.14 -I legacy/build NAME --dry-run                       # print the command only
+go run ./cmd/hao-app build-image --checkout . --assembly mbp92-26B131-beta-v0.0.1 --dry-run
+# Remove --dry-run to build the image.
 ```
 
 | Assembly | Runner | Image |

@@ -231,7 +231,7 @@ class StartupTests(unittest.TestCase):
 
 
 class RecoveryOverlay(unittest.TestCase):
-    """prepare installs the Recovery's overlays with the one overlay installer (tools/hao livepatch) and does no file
+    """prepare installs the Recovery's overlays with the one overlay installer (disk/priv) and does no file
     work of its own."""
 
     def overlay(self, root):
@@ -247,16 +247,19 @@ class RecoveryOverlay(unittest.TestCase):
         (folder/'manifest.json').write_text(json.dumps(dict(format=1, pack='recovery', phase='installer', files=meta)))
         return folder
 
-    def test_installs_through_livepatch(self):
+    def test_installs_through_go(self):
         with tempfile.TemporaryDirectory() as d:
+            tool = Path(d)/'hao-patch'
+            subprocess.run(['go', 'build', '-o', tool, './cmd/hao-patch'], cwd=ROOT.resolve().parents[3], check=True)
+            self.enterContext(patch.object(PREPARE, 'PATCH', tool))
             mount = Path(d)/'mount'
             mount.mkdir()
             overlay = self.overlay(d)
             if os.geteuid() == 0:
-                PREPARE.install_overlays(mount, [overlay], Path(d)/'state')
+                PREPARE.install_overlays(mount, [overlay])
             else:       # owners cannot be set without root: the files are written, then prepare stops
-                with self.assertRaisesRegex(RuntimeError, 'not root'):
-                    PREPARE.install_overlays(mount, [overlay], Path(d)/'state')
+                with self.assertRaisesRegex(RuntimeError, 'owners or flags were not set'):
+                    PREPARE.install_overlays(mount, [overlay])
             tool = mount/'usr/local/ssdtools/tool'
             self.assertEqual((tool.read_bytes(), oct(tool.stat().st_mode & 0o777)), (b'tool', '0o755'))
             self.assertFalse((mount/'private/var/db/hao').exists())       # the record stays outside the image

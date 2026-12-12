@@ -15,7 +15,7 @@ var producerStamps = map[string]string{
 	"producers/edit/apply":             "fda1de2ab3017f43b95a0b90dc4c1da312c2a6c2e57486113beb39c48a1ede58",
 	"producers/edit/codesig":           "d9bbc4a9edfc451a33c448cf45ea1bcdd4623e676001854f56deb1797cbca78b",
 	"producers/efi":                    "8baed0dc39ef6fb681b83b124c73ee3cf6673bcc3278c34cd2d19207871ff83d",
-	"producers/efi/opencore":           "84ec565f17685768b12a72bdca478f77586fe559cd6a8a173cadc85d5145fa25",
+	"producers/efi/opencore":           "4ac4996b1282581b3dfd99c1fde0cc45cbf0f87f5f27c4e783efbe60fdf20fc2",
 	"producers/inputs/apple27":         "5eaabab4b7ea62065db747afeca5e4947f7845abdd59fdeb14b8d89ff94493b5",
 	"producers/inputs/compilerservice": "a4bbeb77871a6c0dc3be695cda9c51780f456853ea28e56e39c52e7e834768d0",
 	"producers/inputs/dsc":             "00659f71b76d3907099bb708744b2e3c50dd0c283992f5c6cf0c2243f090767e",

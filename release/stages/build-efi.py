@@ -11,13 +11,14 @@ The target's "efi_build" says which base:
   vm_esp.py loads it. No OCLP configuration is generated; "settings" is refused.
 - "base": "user" (a composed target for a machine with its own OpenCore, hao create-installer --opencore EFI): the
   user's EFI folder ("folder", the one holding OC/), its *.efi replaced by the release's, and only what macOS 27 needs
-  merged into its config.plist (tools/hao/src/byo_opencore.py: Lilu, CryptexFixup and AMFIPass from the pinned OCLP
+  merged into its config.plist (release/data/opencore-merge.json: Lilu, CryptexFixup and AMFIPass from the pinned OCLP
   source's payloads when the user has none, boot arguments, SIP, two settings); their ACPI, Booter, DeviceProperties,
   PlatformInfo and UEFI sections stay byte for byte. Their configuration as it was is kept beside it
   (EFI/OC/config-yours.plist) for opencore-user, which restores their boot arguments after hao-opencore.
 The set's post recipes then complete the ESP (opencore-<model>, hao-opencore).
 """
 import argparse
+import copy
 import hashlib
 import json
 import logging
@@ -117,15 +118,125 @@ def payload_kext(source, bundle):
     return found[0]
 
 
+BOOT_GUID = '7C436110-AB2A-4BBB-A880-FE41995C9F82'
+SIP_BITS = 0x803
+
+
+class MergeError(RuntimeError):
+    pass
+
+
+def hao_boot_args(r):
+    """hao's boot arguments, from the patch declaration that sets them in hao's own image (one source for both)."""
+    spec = json.loads((ROOT / r['boot_args_from']).read_text())
+    ops = list(spec.get('edits', []))
+    for target in spec.get('edit', []):
+        ops.extend(target.get('ops', []))
+    for e in ops:
+        if e.get('id') == 'boot-args':
+            return e['args']['value'].split(), e.get('arg_reasons', {})
+    raise MergeError('%s has no boot-args edit' % r['boot_args_from'])
+
+
+def _get(d, dotted):
+    for k in dotted.split('.'):
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d
+
+
+def _frozen(config, protected):
+    return {k: plistlib.dumps({'v': _get(config, k)}) if _get(config, k) is not None else None for k in protected}
+
+
+def _kext_entry(k):
+    e = {'Arch': 'x86_64', 'BundlePath': k['bundle'], 'Comment': 'hao: ' + k['reason'], 'Enabled': True,
+         'ExecutablePath': k['executable'], 'MaxKernel': k.get('max_kernel', ''), 'MinKernel': k.get('min_kernel', ''),
+         'PlistPath': 'Contents/Info.plist'}
+    return e
+
+
+def merge_user(user, cpu_avx2, r):
+    """(merged config, [change lines], [at-install lines]) for USER (a parsed config.plist). CPU_AVX2: the machine's
+    CPU has AVX2 (adds -crypt_force_avx)."""
+    if not isinstance(user, dict) or not all(isinstance(user.get(k), dict) for k in ('Kernel', 'Misc', 'NVRAM')):
+        raise MergeError('not an OpenCore config.plist: it needs Kernel, Misc and NVRAM sections')
+    before = _frozen(user, r['protected'])
+    c = copy.deepcopy(user)
+    changes, later = [], []
+    add = c['Kernel'].setdefault('Add', [])
+    have = {e.get('BundlePath') for e in add if isinstance(e, dict)}
+    for k in r['kexts']:
+        if k.get('at_install'):
+            later.append('Kernel.Add %s: %s' % (k['bundle'], k['reason']))
+            continue
+        if k['bundle'] in have and k.get('keep_user'):
+            changes.append('= Kernel.Add %s: yours is kept' % k['bundle'])
+            continue
+        at = len(add)
+        if k.get('after'):
+            idx = [i for i, e in enumerate(add) if isinstance(e, dict) and e.get('BundlePath') == k['after']]
+            at = idx[-1] + 1 if idx else len(add)
+        add.insert(at, _kext_entry(k))
+        have.add(k['bundle'])
+        changes.append('+ Kernel.Add %s (file from the release): %s' % (k['bundle'], k['reason']))
+    for name in r['kernel_patches_at_install']:
+        later.append('Kernel.Patch "%s": bound to the linked kernel collection' % name)
+    quirks = c['Kernel'].setdefault('Quirks', {})
+    for q, v in r['kernel_quirks'].items():
+        if quirks.get(q) != v['value']:
+            changes.append('~ Kernel.Quirks %s: %s -> %s: %s' % (q, quirks.get(q), v['value'], v['reason']))
+            quirks[q] = v['value']
+    sec = c['Misc'].setdefault('Security', {})
+    for q, v in r['security'].items():
+        if sec.get(q) != v['value']:
+            changes.append('~ Misc.Security %s: %s -> %s: %s' % (q, sec.get(q), v['value'], v['reason']))
+            sec[q] = v['value']
+    nv = c['NVRAM'].setdefault('Add', {}).setdefault(BOOT_GUID, {})
+    mine, reasons = hao_boot_args(r)
+    if cpu_avx2:
+        mine = mine + [r['boot_args_avx2']['arg']]
+        reasons = dict(reasons, **{r['boot_args_avx2']['arg']: r['boot_args_avx2']['reason']})
+    theirs = str(nv.get('boot-args', '')).split()
+    names = {a.split('=', 1)[0] for a in theirs}
+    added = [a for a in mine if a.split('=', 1)[0] not in names]
+    for a in mine:
+        if a not in theirs and a.split('=', 1)[0] in names:
+            changes.append('= boot-args %s: yours (%s) is kept' % (a.split('=', 1)[0],
+                                                                    next(t for t in theirs if t.split('=', 1)[0] ==
+                                                                         a.split('=', 1)[0])))
+    if added:
+        nv['boot-args'] = ' '.join(theirs + added)
+        for a in added:
+            changes.append('+ boot-args %s: %s' % (a, reasons.get(a, 'hao-opencore')))
+    csr = nv.get('csr-active-config')
+    value = int.from_bytes(bytes(csr), 'little') if isinstance(csr, (bytes, bytearray)) else 0
+    if value & SIP_BITS != SIP_BITS:
+        new = value | SIP_BITS
+        nv['csr-active-config'] = new.to_bytes(4, 'little')
+        changes.append('~ csr-active-config: 0x%x -> 0x%x: %s' % (value, new, r['csr_active_config']['reason']))
+    delete = c['NVRAM'].setdefault('Delete', {}).setdefault(BOOT_GUID, [])
+    for key in r['nvram_delete']:
+        if key not in delete:
+            delete.append(key)
+            changes.append('+ NVRAM.Delete %s: OpenCore writes the value above at every boot' % key)
+    after = _frozen(c, r['protected'])
+    touched = [k for k in r['protected'] if before[k] != after[k]]
+    if touched:   # cannot happen through the rules above; a guard for any later rule
+        raise MergeError('the merge would change %s: refused' % ', '.join(touched))
+    return c, changes, later
+
+
 def build_user(recipe, target, opencore, selected, source, out):
     """Base user: the user's EFI folder with only what macOS 27 needs merged in (see the module docstring)."""
     folder = Path(recipe['efi_build']['folder']).expanduser().resolve()
     efi = folder if (folder/'OC/config.plist').is_file() else folder/'EFI'
     if not (efi/'OC/config.plist').is_file():
         raise ValueError('target %s: %s holds no OC/config.plist' % (target.stem, folder))
-    merge = runpy.run_path(str(ROOT/'legacy/byo_opencore.py'))
+    rules = json.loads((ROOT/'release/data/opencore-merge.json').read_text())
     # -crypt_force_avx always: a composed target's CPU flags are often assumed, not probed (a Skylake read as
-    # lacking AVX2 restarted on every boot), and a CPU without AVX2 never reads it (byo_opencore.plan does the same)
+    # lacking AVX2 restarted on every boot), and a CPU without AVX2 never reads it
     avx2 = True
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='efi-build-', dir=out.parent) as temporary:
@@ -133,9 +244,9 @@ def build_user(recipe, target, opencore, selected, source, out):
         shutil.copytree(efi, tree/'EFI', ignore=shutil.ignore_patterns('.DS_Store', '._*'))
         replaced = release_binaries(tree, opencore)
         user = plistlib.loads((tree/'EFI/OC/config.plist').read_bytes())
-        merged, changes, later = merge['merge'](user, avx2, top=ROOT)
+        merged, changes, later = merge_user(user, avx2, rules)
         added = []
-        for k in merge['rules']()['kexts']:
+        for k in rules['kexts']:
             if k.get('at_install') or (tree/'EFI/OC/Kexts'/k['bundle']).exists():
                 continue
             with zipfile.ZipFile(payload_kext(source, k['bundle'])) as z:

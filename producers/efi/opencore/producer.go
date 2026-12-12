@@ -31,7 +31,13 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 			if !ok {
 				return producer.Result{}, fmt.Errorf("efi.opencore.early_kexts: expected HookContext, got %T", req.Settings)
 			}
-			roots, err := os.ReadFile(filepath.Join(hc.Folder, "src/early-kexts.txt"))
+			var roots []byte
+			var err error
+			if v := req.Views["recipe"]; v != nil {
+				roots, err = v.ReadFile("src/early-kexts.txt")
+			} else {
+				roots, err = os.ReadFile(filepath.Join(hc.Folder, "src/early-kexts.txt"))
+			}
 			if err != nil {
 				return producer.Result{}, err
 			}

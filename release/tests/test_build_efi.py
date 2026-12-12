@@ -43,6 +43,17 @@ def fixtures(root):
     return ref, archive, target
 
 
+class UserMerge(unittest.TestCase):
+    def test_merge_keeps_protected_settings_and_original(self):
+        rules = json.loads((TOP/'release/data/opencore-merge.json').read_text())
+        user = {'Kernel': {}, 'NVRAM': {}, 'Misc': {}, 'ACPI': {'User': True}}
+        original = plistlib.dumps(user)
+        merged, changes, _ = BUILD['merge_user'](user, True, rules)
+        self.assertEqual(plistlib.dumps(user), original)
+        self.assertEqual(merged['ACPI'], user['ACPI'])
+        self.assertTrue(changes)
+
+
 class QemuReference(unittest.TestCase):
     def test_layout_and_record(self):
         with tempfile.TemporaryDirectory() as folder:

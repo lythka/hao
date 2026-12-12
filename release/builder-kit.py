@@ -15,7 +15,7 @@ import tarfile
 ROOTS = ('release/', 'patches/',
          'ci/contract/', 'intel/kernel/foundation/',
          'intel/kernel/kc-binder/', 'metal/live-text/', 'cryptex/rebuild/',
-         'cryptex/seal/cachefix/data/', 'internal/install/efi/opencore/data/', 'legacy/',
+         'cryptex/seal/cachefix/data/', 'internal/install/efi/opencore/data/',
          'release/seeds/first-boot-seeds/', 'internal/install/recovery/gg-recovery/', 'metal/shaders/metallib/',
          'internal/install/recovery/installer-boot/')
 ROOTS += ('intel/audio/audiomxd-fix/', 'metal/fixes/', 'metal/adapter/')

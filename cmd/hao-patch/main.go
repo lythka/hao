@@ -17,9 +17,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/plan/patch"
-	mk "github.com/lythka/hao/plan/make"
 	_ "github.com/lythka/hao/internal/register"
+	mk "github.com/lythka/hao/plan/make"
+	"github.com/lythka/hao/plan/patch"
 )
 
 // Exit codes, as hao documents them (docs/commands.md).
@@ -32,7 +32,7 @@ const (
 
 func main() {
 	root := &cobra.Command{Use: "hao-patch", Short: "make, list, explain and apply hao's patches", SilenceUsage: true, SilenceErrors: true}
-	root.AddCommand(fromSpec(), fromChain(), makeCmd(), packCmd(), list(), explain(), apply(), convert(), chain(), checkSpecsCmd(), convertTreeCmd(), buildPackCmd(), deltaCmd(), v3Cmd(), releaseCmd())
+	root.AddCommand(fromSpec(), fromChain(), makeCmd(), packCmd(), list(), explain(), apply(), convert(), chain(), checkSpecsCmd(), convertTreeCmd(), buildPackCmd(), deltaCmd(), v3Cmd(), releaseCmd(), earlyKextsCmd(), recoveryOverlaysCmd(), definitionsIndexCmd())
 	if err := root.ExecuteContext(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "hao-patch:", text(err))
 		var refused *mk.Refused

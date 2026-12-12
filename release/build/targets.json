@@ -1254,7 +1254,7 @@
    "note": "kernel-fixes repair-binding profile of the kernel_repair_efi repairs against the pinned Boot KC (row darwin27_boot_kc, also the metadata reference) and row intel_commpage_abi; binding/ is the row's folder",
    "sources": [
     "kernel-fixes",
-    "/legacy/repair_binding.py"
+    "repair_binding.py"
    ],
    "outputs": [
     "binding/metadata-review.json",

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Open a private copy of Recovery, install the Recovery's overlays into it (the recovery recipes' declared files,
-made by release/materialize.py; the one overlay installer, tools/hao livepatch), close it. Requires root. prepare does
+applied by the same Go installer as hao-app, built with make build), close it. Requires root. prepare does
 no file work of its own.
 
 Only the disk image created in this invocation is mounted writable. Never
@@ -132,23 +132,18 @@ def workspace(parent):
             shutil.rmtree(work)
 
 
-HAO_SRC = Path(__file__).resolve().parents[4] / 'legacy'    # livepatch: the one overlay installer
+PATCH = Path(__file__).resolve().parents[4]/'build/bin'/os.uname().machine.replace('x86_64', 'amd64')/'hao-patch'
 
 
-def install_overlays(mount, overlays, state):
-    """The Recovery's overlays (release/materialize.py's pack folders: files/ + manifest.json) into the mounted
-    BaseSystem MOUNT, by the one overlay installer (tools/hao livepatch.apply, as `hao patch --installer --root`):
-    every file written and checked against its manifest sha256, with its mode, owner and flags, folders made with the
-    manifest's attributes. STATE (outside the image) keeps the patch record. Returns the record."""
-    sys.path.insert(0, str(HAO_SRC))
-    import livepatch as LP
-    loaded = [LP.load_overlay(o) for o in overlays]
-    events = []
-    record = LP.apply(loaded, mount, state, mode='installer', on_event=events.append)
-    problems = [f['path'] for f in (record or {}).get('files', []) if f.get('not_set')]
-    if problems:
-        raise RuntimeError('owners or flags were not set on %d Recovery files (not root?)' % len(problems))
-    return record
+def install_overlays(mount, overlays):
+    if not overlays:
+        return
+    if not PATCH.is_file():
+        raise RuntimeError('Recovery overlays require hao-patch. Run make build in the checkout first.')
+    try:
+        run(PATCH, 'recovery-overlays', '--', mount, *overlays)
+    except subprocess.CalledProcessError as err:
+        raise RuntimeError(err.stderr.decode(errors='replace').strip()) from err
 
 
 def prepare(source, overlays, output, grow=None):
@@ -185,7 +180,7 @@ def prepare(source, overlays, output, grow=None):
                 run('/usr/sbin/diskutil', 'apfs', 'resizeContainer', whole + 's1', '0')
             try:
                 run('/sbin/mount', '-t', 'apfs', '-o', 'nobrowse', system, str(mount))
-                install_overlays(mount, overlays, work/'state')
+                install_overlays(mount, overlays)
                 run('/bin/sync')
             finally:
                 if mount.is_mount():

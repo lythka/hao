@@ -15,7 +15,7 @@ import unittest
 
 TOP = Path(__file__).resolve().parents[2]
 KIT = runpy.run_path(str(TOP / 'release' / 'builder-kit.py'))
-HEADS = ('src', 'tools', 'pipeline', 'patches', 'packs', 'third_party', 'release', 'legacy', 'cmd', 'internal',
+HEADS = ('src', 'tools', 'pipeline', 'patches', 'packs', 'third_party', 'release', 'cmd', 'internal',
          'app', 'ci', 'core', 'cryptex', 'gen', 'image', 'installer', 'intel', 'metal', 'netboot', 'patcher')
 IMPORT_IN_TEXT = re.compile(r'\bfrom ([A-Za-z_]\w*)[\w.]* import\b|^\s*import ([A-Za-z_]\w*)', re.M)
 

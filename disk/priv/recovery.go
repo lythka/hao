@@ -344,6 +344,27 @@ func (r *recovery) applyOverlays(ctx context.Context, dir, mount string, overlay
 	if r.apply != nil {
 		return r.apply(ctx, mount, dirs)
 	}
+	return r.installPacks(ctx, mount, dirs)
+}
+
+// InstallRecoveryOverlays applies declared packs to a developer's offline Recovery tree.
+func InstallRecoveryOverlays(ctx context.Context, mount string, dirs []string) error {
+	target, err := filepath.EvalSymlinks(mount)
+	if err != nil {
+		return err
+	}
+	target, err = filepath.Abs(target)
+	if err != nil {
+		return err
+	}
+	if target == "/" || target == "/System/Volumes/Data" {
+		return errors.New("Recovery requires an offline target")
+	}
+	quiet := func(string) {}
+	return newRecovery(system(quiet), nil, quiet).installPacks(ctx, target, dirs)
+}
+
+func (r *recovery) installPacks(ctx context.Context, mount string, dirs []string) error {
 	tool := func(ctx context.Context, argv ...string) error {
 		if len(argv) == 0 || argv[0] != "/usr/bin/ditto" {
 			return fmt.Errorf("%v is not a program hao runs", argv)

@@ -1,16 +1,11 @@
 package targetcli
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/lythka/hao/plan/trust"
@@ -22,77 +17,14 @@ const (
 	// DefaultBaselineDefsDir holds the image's baseline .haodefs on the System volume.
 	DefaultBaselineDefsDir = "/usr/lib/hao/definitions"
 	defsPreviousSubdir     = "previous"
-	defsSuffix             = ".haodefs"
-	defsFileLimit          = 64 << 20
 )
-
-var (
-	reDefsHeader = regexp.MustCompile(`^hao-defs ([0-9]{1,4}) build=([0-9A-Za-z]{4,16}) version=([0-9]{1,9})$`)
-	reDefsDigest = regexp.MustCompile(`^sha256 ([0-9a-f]{64})$`)
-)
-
-// DefsHeader is the parsed, body-verified metadata of one `<build>-<version>.haodefs` file.
-type DefsHeader struct {
-	Format  int    `json:"format"`
-	Build   string `json:"build"`
-	Version int    `json:"version"`
-	SHA256  string `json:"sha256"`
-	Path    string `json:"path,omitempty"`
-}
-
-// CanonicalName returns the strict installed filename `<build>-<version>.haodefs`.
-func (d DefsHeader) CanonicalName() string {
-	return fmt.Sprintf("%s-%d%s", d.Build, d.Version, defsSuffix)
-}
-
-// ParseDefs parses and verifies a .haodefs file's header lines and internal body SHA-256.
-// Line 1: `hao-defs <format> build=<build> version=<N>`
-// Line 2: `sha256 <hex of everything after line 2's newline>`
-func ParseDefs(raw []byte) (*DefsHeader, error) {
-	if len(raw) == 0 || len(raw) > defsFileLimit {
-		return nil, fmt.Errorf("definitions file size %d out of range", len(raw))
-	}
-	nl1 := bytes.IndexByte(raw, '\n')
-	if nl1 < 0 {
-		return nil, errors.New("definitions file missing header line")
-	}
-	line1 := strings.TrimSuffix(string(raw[:nl1]), "\r")
-	m1 := reDefsHeader.FindStringSubmatch(line1)
-	if m1 == nil {
-		return nil, fmt.Errorf("invalid hao-defs header: %.60q", line1)
-	}
-	rest1 := raw[nl1+1:]
-	nl2 := bytes.IndexByte(rest1, '\n')
-	if nl2 < 0 {
-		return nil, errors.New("definitions file missing sha256 line")
-	}
-	line2 := strings.TrimSuffix(string(rest1[:nl2]), "\r")
-	m2 := reDefsDigest.FindStringSubmatch(line2)
-	if m2 == nil {
-		return nil, fmt.Errorf("invalid hao-defs sha256 line: %.60q", line2)
-	}
-	body := rest1[nl2+1:]
-	bodySum := sha256.Sum256(body)
-	if hex.EncodeToString(bodySum[:]) != m2[1] {
-		return nil, fmt.Errorf("definitions body sha256 mismatch: header has %s, body has %s", m2[1], hex.EncodeToString(bodySum[:]))
-	}
-	formatNum, _ := strconv.Atoi(m1[1])
-	verNum, _ := strconv.Atoi(m1[3])
-	fullSum := sha256.Sum256(raw)
-	return &DefsHeader{
-		Format:  formatNum,
-		Build:   m1[2],
-		Version: verNum,
-		SHA256:  hex.EncodeToString(fullSum[:]),
-	}, nil
-}
 
 // DefsStatus describes the currently active, previous (revertible), and baseline definitions.
 type DefsStatus struct {
-	Build    string      `json:"build"`
-	Active   *DefsHeader `json:"active,omitempty"`
-	Previous *DefsHeader `json:"previous,omitempty"`
-	Baseline *DefsHeader `json:"baseline,omitempty"`
+	Build    string            `json:"build"`
+	Active   *trust.DefsHeader `json:"active,omitempty"`
+	Previous *trust.DefsHeader `json:"previous,omitempty"`
+	Baseline *trust.DefsHeader `json:"baseline,omitempty"`
 }
 
 // InspectDefs inspects active, previous, and baseline .haodefs for osBuild (or any build if empty).
@@ -124,14 +56,14 @@ func DefsSummary(defsDir, baselineDir, osBuild string) string {
 	}
 }
 
-func newestDefsIn(dir, osBuild string) *DefsHeader {
+func newestDefsIn(dir, osBuild string) *trust.DefsHeader {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	var best *DefsHeader
+	var best *trust.DefsHeader
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), defsSuffix) {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), trust.DefsSuffix) {
 			continue
 		}
 		full := filepath.Join(dir, e.Name())
@@ -139,7 +71,7 @@ func newestDefsIn(dir, osBuild string) *DefsHeader {
 		if err != nil {
 			continue
 		}
-		h, err := ParseDefs(raw)
+		h, err := trust.ParseDefs(raw)
 		if err != nil {
 			continue
 		}
@@ -172,7 +104,7 @@ type UpgradeOptions struct {
 // checks header + body SHA-256 + target OS build, validates via `<launcher> --defs-check`
 // when launcher is present, preserves any current active file under previous/, and atomically
 // installs `<build>-<version>.haodefs`.
-func InstallDefsFromFile(ctx context.Context, opt UpgradeOptions) (*DefsHeader, error) {
+func InstallDefsFromFile(ctx context.Context, opt UpgradeOptions) (*trust.DefsHeader, error) {
 	if opt.EUID != 0 {
 		return nil, fmt.Errorf("%w: run as sudo hao upgrade", ErrNeedRoot)
 	}
@@ -205,7 +137,7 @@ func InstallDefsFromFile(ctx context.Context, opt UpgradeOptions) (*DefsHeader, 
 		return nil, fmt.Errorf("definitions signature rejected: %w", err)
 	}
 
-	hdr, err := ParseDefs(raw)
+	hdr, err := trust.ParseDefs(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +204,7 @@ func InstallDefsFromFile(ctx context.Context, opt UpgradeOptions) (*DefsHeader, 
 	return hdr, nil
 }
 
-func revertDefs(defsDir, osBuild string) (*DefsHeader, error) {
+func revertDefs(defsDir, osBuild string) (*trust.DefsHeader, error) {
 	prevDir := filepath.Join(defsDir, defsPreviousSubdir)
 	prev := newestDefsIn(prevDir, osBuild)
 	cur := newestDefsIn(defsDir, osBuild)
