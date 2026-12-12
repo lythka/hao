@@ -62,16 +62,32 @@ type Config struct {
 	reserve func(b []byte) ([]byte, error)
 }
 
+func wrapErr(ctx context.Context, errp *error) {
+	var s *work.Stop
+	if *errp != nil && ctx.Err() != nil {
+		*errp = context.Cause(ctx)
+	} else if *errp != nil && !errors.As(*errp, &s) {
+		*errp = work.StopFailed(what+" could not be made", *errp)
+	}
+}
+
+func workerRunner(path, sha string) func(ctx context.Context, rep *work.Report, r Request, out string) (map[string]string, error) {
+	return func(ctx context.Context, rep *work.Report, r Request, out string) (map[string]string, error) {
+		res, err := worker.Worker{Path: path, SHA256: sha, Phases: Phases, Stops: Stops}.Run(ctx, rep, r, out)
+		if err != nil {
+			return nil, err
+		}
+		sums := map[string]string{}
+		for _, f := range res.Files {
+			sums[f.Path] = f.SHA256
+		}
+		return sums, nil
+	}
+}
+
 // Make makes the row, or keeps it when it is whole.
 func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
-	defer func() {
-		var s *work.Stop
-		if err != nil && ctx.Err() != nil {
-			err = context.Cause(ctx)
-		} else if err != nil && !errors.As(err, &s) {
-			err = work.StopFailed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	row, ok := c.Store.Find(Row)
 	if !ok {
 		return fmt.Errorf("hao's files have no row %s", Row)
@@ -85,17 +101,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		if !ok || len(w.SHA256()) != 64 {
 			return fmt.Errorf("hao's files have no checksum for %s", WorkerRow)
 		}
-		c.run = func(ctx context.Context, rep *work.Report, r Request, out string) (map[string]string, error) {
-			res, err := worker.Worker{Path: w.Path(), SHA256: w.SHA256(), Phases: Phases, Stops: Stops}.Run(ctx, rep, r, out)
-			if err != nil {
-				return nil, err
-			}
-			sums := map[string]string{}
-			for _, f := range res.Files {
-				sums[f.Path] = f.SHA256 // read back by work/worker
-			}
-			return sums, nil
-		}
+		c.run = workerRunner(w.Path(), w.SHA256())
 	}
 	dir, err := os.MkdirTemp(c.Work, "quad-")
 	if err != nil {
@@ -130,29 +136,11 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 // Stage builds the HD 4000 quad GPU runtime + signed iCBE.dylib + SHA256SUMS into stageDir
 // using read-only inputs from oclpDir and the verified worker binary at workerPath.
 func Stage(ctx context.Context, rep *work.Report, oclpDir, workerPath, workerSHA, stageDir string) (err error) {
-	defer func() {
-		var s *work.Stop
-		if err != nil && ctx.Err() != nil {
-			err = context.Cause(ctx)
-		} else if err != nil && !errors.As(err, &s) {
-			err = work.StopFailed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	if len(workerSHA) != 64 {
 		return fmt.Errorf("hao's files have no checksum for %s", WorkerRow)
 	}
-	runFn := func(ctx context.Context, rep *work.Report, r Request, out string) (map[string]string, error) {
-		res, err := worker.Worker{Path: workerPath, SHA256: workerSHA, Phases: Phases, Stops: Stops}.Run(ctx, rep, r, out)
-		if err != nil {
-			return nil, err
-		}
-		sums := map[string]string{}
-		for _, f := range res.Files {
-			sums[f.Path] = f.SHA256
-		}
-		return sums, nil
-	}
-	return stageWith(ctx, rep, oclpDir, stageDir, runFn, nil)
+	return stageWith(ctx, rep, oclpDir, stageDir, workerRunner(workerPath, workerSHA), nil)
 }
 
 func stageWith(

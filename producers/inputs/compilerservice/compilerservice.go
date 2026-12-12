@@ -40,17 +40,19 @@ type Config struct {
 	Work  string            // a folder of this user's on the row's volume
 }
 
+func wrapErr(ctx context.Context, errp *error) {
+	var s *work.Stop
+	if *errp != nil && ctx.Err() != nil {
+		*errp = context.Cause(ctx)
+	} else if *errp != nil && !errors.As(*errp, &s) {
+		*errp = apple27.Failed(what+" could not be made", *errp)
+	}
+}
+
 // Make completes the row, or keeps it when it is whole. The service takes its place only when it is what the row's
 // build.json pins.
 func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
-	defer func() {
-		var s *work.Stop
-		if err != nil && ctx.Err() != nil {
-			err = context.Cause(ctx)
-		} else if err != nil && !errors.As(err, &s) {
-			err = apple27.Failed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	row, ok := c.Store.Find(Row)
 	if !ok {
 		return fmt.Errorf("hao's files have no row %s", Row)
@@ -80,14 +82,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 // Stage builds, signs, and pins MTLCompilerService from read-only rowDir and oclpDir into stageDir,
 // returning the relative path within stageDir.
 func Stage(ctx context.Context, rep *work.Report, rowDir, oclpDir, stageDir string) (rel string, err error) {
-	defer func() {
-		var s *work.Stop
-		if err != nil && ctx.Err() != nil {
-			err = context.Cause(ctx)
-		} else if err != nil && !errors.As(err, &s) {
-			err = apple27.Failed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	var record struct{ Inputs, Files map[string]string }
 	b, err := os.ReadFile(filepath.Join(rowDir, "build.json"))
 	if err == nil {

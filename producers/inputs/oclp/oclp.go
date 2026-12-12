@@ -56,22 +56,34 @@ type maker struct {
 	inputs  map[string]any
 }
 
+func wrapErr(ctx context.Context, errp *error) {
+	var s *work.Stop
+	switch {
+	case *errp == nil:
+	case ctx.Err() != nil:
+		*errp = context.Cause(ctx)
+	case !errors.As(*errp, &s):
+		*errp = apple27.Failed("the files for this Mac's older hardware could not be made", *errp)
+	}
+}
+
+func loadProfile(top, name string) (*profile, error) {
+	if name == "" {
+		name = "mbp92"
+	}
+	if strings.ContainsAny(name, "/\\") || name == "." || name == ".." {
+		return nil, fmt.Errorf("invalid OCLP hardware profile name %q", name)
+	}
+	return readProfile(filepath.Join(top, unit, "profiles", name+".json"))
+}
+
 // Make makes the row, or keeps it when an earlier run did. It takes its place only when it is what hao's rows say.
 func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	m := &maker{Config: c, rep: rep, inputs: map[string]any{}}
 	if m.mounted == nil {
 		m.mounted = apple27.Mounted
 	}
-	defer func() {
-		var s *work.Stop
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			err = context.Cause(ctx)
-		case !errors.As(err, &s):
-			err = apple27.Failed("the files for this Mac's older hardware could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	var ok bool
 	if m.row, ok = c.Store.Find(Row); !ok || len(m.row.SHA256()) != 64 {
 		return fmt.Errorf("hao's files have no checksum for %s", Row)
@@ -79,14 +91,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if ok, err := m.kept(ctx); ok || err != nil {
 		return err
 	}
-	profileName := c.Profile
-	if profileName == "" {
-		profileName = "mbp92"
-	}
-	if strings.ContainsAny(profileName, "/\\") || profileName == "." || profileName == ".." {
-		return fmt.Errorf("invalid OCLP hardware profile name %q", profileName)
-	}
-	if m.profile, err = readProfile(filepath.Join(c.Top, unit, "profiles", profileName+".json")); err != nil {
+	if m.profile, err = loadProfile(c.Top, c.Profile); err != nil {
 		return err
 	}
 	if m.dir, err = os.MkdirTemp(c.Work, "oclp-"); err != nil {
@@ -127,35 +132,13 @@ func StageFromMount(
 	imagePath, imageSHA, profileName, commit, stageDir string,
 ) (err error) {
 	m := &maker{
-		Config: Config{
-			Top:       repoDir,
-			Image:     imagePath,
-			Source:    sourcePath,
-			SourcePin: sourcePin,
-			Commit:    commit,
-			Profile:   profileName,
-		},
+		Config: Config{Top: repoDir, Image: imagePath, Source: sourcePath, SourcePin: sourcePin, Commit: commit, Profile: profileName},
 		rep:    rep,
 		out:    stageDir,
 		inputs: map[string]any{},
 	}
-	defer func() {
-		var s *work.Stop
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			err = context.Cause(ctx)
-		case !errors.As(err, &s):
-			err = apple27.Failed("the files for this Mac's older hardware could not be made", err)
-		}
-	}()
-	if profileName == "" {
-		profileName = "mbp92"
-	}
-	if strings.ContainsAny(profileName, "/\\") || profileName == "." || profileName == ".." {
-		return fmt.Errorf("invalid OCLP hardware profile name %q", profileName)
-	}
-	if m.profile, err = readProfile(filepath.Join(repoDir, unit, "profiles", profileName+".json")); err != nil {
+	defer wrapErr(ctx, &err)
+	if m.profile, err = loadProfile(repoDir, profileName); err != nil {
 		return err
 	}
 	if imageSHA != m.profile.Image {

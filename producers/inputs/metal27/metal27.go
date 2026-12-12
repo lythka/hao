@@ -46,14 +46,7 @@ type Config struct {
 
 // Make completes the row, or keeps it when it is whole. Each file takes its place only when it is what the pins say.
 func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
-	defer func() {
-		var s *work.Stop
-		if err != nil && ctx.Err() != nil {
-			err = context.Cause(ctx)
-		} else if err != nil && !errors.As(err, &s) {
-			err = apple27.Failed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	if c.mount == nil {
 		c.mount = apple27.Mounted
 	}
@@ -68,83 +61,19 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		rep.Keep()
 		return nil
 	}
-	var in struct {
-		Cache struct {
-			UUID string `json:"uuid"`
-		} `json:"x86_64_cache"`
-		Metal27 struct {
-			Image     string            `json:"image"`
-			Cut       string            `json:"cut_sha256"`
-			Installed map[string]string `json:"installed"`
-		} `json:"metal27"`
-	}
-	b, err := os.ReadFile(filepath.Join(c.Top, pins))
-	if err == nil {
-		err = json.Unmarshal(b, &in)
-	}
+	stageDir, err := os.MkdirTemp(c.Work, "metal27-")
 	if err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(c.Work, "metal27-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	rep.Item(filepath.Base(metal))
-	var data []byte
-	var r *dsc.Report
-	err = c.mount(ctx, rep, c.Work, c.Rosetta, func(root *os.Root) error { // beside DIR: removing DIR never reaches into it
-		uuid, cut, cr, err := c.cut(ctx, filepath.Join(root.Name(), "System/Library/dyld"), in.Metal27.Image)
-		if uuid != "" && uuid != in.Cache.UUID {
-			return &work.Stop{What: what + " cannot be made from this Rosetta image", Why: "its shared cache is not the one this release was made for",
-				Left: "nothing was put in place", Do: []string{"Start again: hao makes the macOS 27 images again when they are not the right ones."},
-				Err: fmt.Errorf("cache %s, the pins name %s", uuid, in.Cache.UUID)}
-		}
-		data, r = cut, cr
-		return err
+	defer os.RemoveAll(stageDir)
+	err = c.mount(ctx, rep, c.Work, c.Rosetta, func(root *os.Root) error { // beside stageDir: removing stageDir never reaches into it
+		return stageFromRosettaWith(ctx, rep, c.Top, root, c.cut, stageDir)
 	})
 	if err != nil {
 		return err
 	}
-	differs := func(name, got, want string) error {
-		return &work.Stop{What: what + " did not come out as this release expects", Why: "the checksum of " + filepath.Base(name) + " is different",
-			Left: "nothing was put in place", Do: []string{redo}, Err: fmt.Errorf("%s: made %s, the pins name %q", name, got, want)}
-	}
-	if got := work.SHA256(data); got != in.Metal27.Cut {
-		return differs("the cut", got, in.Metal27.Cut)
-	}
-	r.Cache.Directory = "cache" // the cache by its role, not where this Mac attached it
-	text, err := r.JSON(2)
-	if err != nil {
-		return err
-	}
-	if got := work.SHA256(text); got != in.Metal27.Installed[report] {
-		return differs(report, got, in.Metal27.Installed[report])
-	}
-	if data, err = codesig.AddDylib(data, codesig.LCReexportDylib, shim, 0x10000, 0x10000, 16); err != nil {
-		return err
-	}
-	file := filepath.Join(dir, filepath.Base(metal)) // codesign names the signature after the file
-	if err := write(file, data); err != nil {
-		return err
-	}
-	if err := codesig.Codesign(ctx, "-f", "-s", "-", file); err != nil {
-		return err
-	}
-	if data, err = os.ReadFile(file); err == nil {
-		data, err = codesig.Reserve(data)
-	}
-	if err != nil {
-		return err
-	}
-	if got := work.SHA256(data); got != in.Metal27.Installed[metal] {
-		return differs(metal, got, in.Metal27.Installed[metal])
-	}
-	if err := errors.Join(write(file, data), write(filepath.Join(dir, "report"), text)); err != nil {
-		return err
-	}
-	for _, f := range [][2]string{{report, filepath.Join(dir, "report")}, {metal, file}} {
-		if err := row.Complete(f[0], f[1]); err != nil {
+	for _, rel := range []string{report, metal} {
+		if err := row.Complete(rel, filepath.Join(stageDir, filepath.FromSlash(rel))); err != nil {
 			return err
 		}
 	}
@@ -154,15 +83,28 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 
 // StageFromRosetta cuts, signs, pins, and stages Metal27 and its extraction report from a
 // read-only repo root and mounted Rosetta root strictly into stageDir.
-func StageFromRosetta(ctx context.Context, rep *work.Report, repoDir string, rosettaRoot *os.Root, stageDir string) (err error) {
-	defer func() {
-		var s *work.Stop
-		if err != nil && ctx.Err() != nil {
-			err = context.Cause(ctx)
-		} else if err != nil && !errors.As(err, &s) {
-			err = apple27.Failed(what+" could not be made", err)
-		}
-	}()
+func StageFromRosetta(ctx context.Context, rep *work.Report, repoDir string, rosettaRoot *os.Root, stageDir string) error {
+	return stageFromRosettaWith(ctx, rep, repoDir, rosettaRoot, cut, stageDir)
+}
+
+func wrapErr(ctx context.Context, errp *error) {
+	var s *work.Stop
+	if *errp != nil && ctx.Err() != nil {
+		*errp = context.Cause(ctx)
+	} else if *errp != nil && !errors.As(*errp, &s) {
+		*errp = apple27.Failed(what+" could not be made", *errp)
+	}
+}
+
+func stageFromRosettaWith(
+	ctx context.Context,
+	rep *work.Report,
+	repoDir string,
+	rosettaRoot *os.Root,
+	cutFn func(ctx context.Context, dir, image string) (string, []byte, *dsc.Report, error),
+	stageDir string,
+) (err error) {
+	defer wrapErr(ctx, &err)
 	var in struct {
 		Cache struct {
 			UUID string `json:"uuid"`
@@ -183,7 +125,7 @@ func StageFromRosetta(ctx context.Context, rep *work.Report, repoDir string, ros
 	if rep != nil {
 		rep.Item(filepath.Base(metal))
 	}
-	uuid, data, r, err := cut(ctx, filepath.Join(rosettaRoot.Name(), "System/Library/dyld"), in.Metal27.Image)
+	uuid, data, r, err := cutFn(ctx, filepath.Join(rosettaRoot.Name(), "System/Library/dyld"), in.Metal27.Image)
 	if uuid != "" && uuid != in.Cache.UUID {
 		return &work.Stop{What: what + " cannot be made from this Rosetta image", Why: "its shared cache is not the one this release was made for",
 			Left: "nothing was put in place", Do: []string{"Start again: hao makes the macOS 27 images again when they are not the right ones."},

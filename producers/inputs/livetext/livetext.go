@@ -58,14 +58,7 @@ type Config struct {
 
 // Make completes the row, or keeps it when it is whole. Each part takes its place only when it is what the row pins.
 func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
-	defer func() {
-		var s *work.Stop
-		if err != nil && ctx.Err() != nil {
-			err = context.Cause(ctx)
-		} else if err != nil && !errors.As(err, &s) {
-			err = apple27.Failed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	if c.mount == nil {
 		c.mount = apple27.Mounted
 	}
@@ -80,66 +73,19 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		rep.Keep()
 		return nil
 	}
-	var record struct {
-		Files  map[string]string `json:"files"`
-		Inputs struct {
-			Library struct {
-				Source string `json:"source_sha256"`
-			} `json:"MPSNDArray.metallib"`
-		} `json:"inputs"`
-	}
-	b, err := os.ReadFile(filepath.Join(row.Path(), "runtime", "build.json"))
-	if err == nil {
-		err = json.Unmarshal(b, &record)
-	}
+	stageDir, err := os.MkdirTemp(c.Work, "live-text-")
 	if err != nil {
 		return err
 	}
-	wanted := map[string]string{}
-	for k, v := range record.Files {
-		if rel, ok := strings.CutPrefix(k, "detector/"); ok {
-			wanted[rel] = v
-		}
-	}
-	dir, err := os.MkdirTemp(c.Work, "live-text-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	made, repaired := filepath.Join(dir, "detector"), filepath.Join(dir, "repair")
-	err = c.mount(ctx, rep, c.Work, c.System, func(sys *os.Root) error { // beside DIR: removing DIR never reaches into it
-		rep.Item(filepath.Base(detector))
-		sum, err := work.HashFile(ctx, sys, library, nil)
-		if err != nil {
-			return err
-		}
-		if sum != record.Inputs.Library.Source {
-			return &work.Stop{What: what + " cannot be made from this System", Why: "its MPSNDArray library is not the one this release was made from",
-				Left: "nothing was put in place", Do: []string{"Start again: hao makes the macOS 27 images again when they are not the right ones."},
-				Err: fmt.Errorf("%s: sha256 %s, the row records %s", library, sum, record.Inputs.Library.Source)}
-		}
-		got, err := copyDetector(sys, made)
-		if err != nil {
-			return err
-		}
-		if !maps.Equal(got, wanted) {
-			return &work.Stop{What: what + " did not come out as this release expects", Why: "the text detector is different",
-				Left: "nothing was put in place", Do: []string{redo}, Err: fmt.Errorf("made %v, the row records %v", got, wanted)}
-		}
-		if err := os.Mkdir(repaired, 0o700); err != nil {
-			return err
-		}
-		return c.repair(ctx, rep, filepath.Join(sys.Name(), library), repaired, record.Files["MPSNDArray.metallib"])
+	defer os.RemoveAll(stageDir)
+	err = c.mount(ctx, rep, c.Work, c.System, func(sys *os.Root) error { // beside stageDir: removing stageDir never reaches into it
+		return stageFromSystemWith(ctx, rep, row.Path(), sys, c.repair, stageDir)
 	})
 	if err != nil {
 		return err
 	}
-	lib := filepath.Join(repaired, "MPSNDArray.metallib")
-	if err := os.Chmod(lib, 0o644); err != nil { // the mode the row's sha256 records
-		return err
-	}
-	for _, f := range [][2]string{{"runtime/MPSNDArray.metallib", lib}, {"runtime/detector", made}} {
-		if err := row.Complete(f[0], f[1]); err != nil {
+	for _, rel := range []string{"runtime/MPSNDArray.metallib", "runtime/detector"} {
+		if err := row.Complete(rel, filepath.Join(stageDir, filepath.FromSlash(rel))); err != nil {
 			return err
 		}
 	}
@@ -157,15 +103,29 @@ func StageFromSystem(
 	w worker.Worker,
 	runWorker func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error),
 	stageDir string,
+) error {
+	c := Config{Repair: w, RunWorker: runWorker}
+	return stageFromSystemWith(ctx, rep, rowDir, sys, c.run, stageDir)
+}
+
+func wrapErr(ctx context.Context, errp *error) {
+	var s *work.Stop
+	if *errp != nil && ctx.Err() != nil {
+		*errp = context.Cause(ctx)
+	} else if *errp != nil && !errors.As(*errp, &s) {
+		*errp = apple27.Failed(what+" could not be made", *errp)
+	}
+}
+
+func stageFromSystemWith(
+	ctx context.Context,
+	rep *work.Report,
+	rowDir string,
+	sys *os.Root,
+	repair func(ctx context.Context, rep *work.Report, source, out, want string) error,
+	stageDir string,
 ) (err error) {
-	defer func() {
-		var s *work.Stop
-		if err != nil && ctx.Err() != nil {
-			err = context.Cause(ctx)
-		} else if err != nil && !errors.As(err, &s) {
-			err = apple27.Failed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	var record struct {
 		Files  map[string]string `json:"files"`
 		Inputs struct {
@@ -217,8 +177,7 @@ func StageFromSystem(
 		return err
 	}
 	defer os.RemoveAll(repaired)
-	c := Config{Repair: w, RunWorker: runWorker}
-	if err := c.run(ctx, rep, filepath.Join(sys.Name(), library), repaired, record.Files["MPSNDArray.metallib"]); err != nil {
+	if err := repair(ctx, rep, filepath.Join(sys.Name(), library), repaired, record.Files["MPSNDArray.metallib"]); err != nil {
 		return err
 	}
 	libSrc := filepath.Join(repaired, "MPSNDArray.metallib")

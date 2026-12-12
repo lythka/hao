@@ -202,6 +202,26 @@ func (j *job) input(name string) (string, artifact.Pin, error) {
 	return row.Path, pin, nil
 }
 
+func openViews(paths map[string]string) (map[string]artifact.View, func(), error) {
+	views := make(map[string]artifact.View, len(paths))
+	var closers []func() error
+	cleanup := func() {
+		for _, fn := range closers {
+			_ = fn()
+		}
+	}
+	for k, p := range paths {
+		v, err := diskimg.OpenReadOnlyView(k, p)
+		if err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		views[k] = v
+		closers = append(closers, v.Close)
+	}
+	return views, cleanup, nil
+}
+
 func (j *job) runApple27Userspace(ctx context.Context, rep *work.Report, dir string, pin artifact.Pin) error {
 	if row, ok := j.tree.RowStore().Find(userspace); ok {
 		if _, err := os.Stat(filepath.Join(dir, "userspace.json")); err == nil && row.At(dir).Check(ctx, rep.Add) == nil {
@@ -217,19 +237,14 @@ func (j *job) runApple27Userspace(ctx context.Context, rep *work.Report, dir str
 		return err
 	}
 	defer os.RemoveAll(stageDir)
-	ipswView, err := diskimg.OpenReadOnlyView("ipsw", filepath.Dir(j.ipsw))
+	views, closeViews, err := openViews(map[string]string{"ipsw": filepath.Dir(j.ipsw), "tool": filepath.Dir(j.toolBin)})
 	if err != nil {
 		return err
 	}
-	defer ipswView.Close()
-	toolView, err := diskimg.OpenReadOnlyView("tool", filepath.Dir(j.toolBin))
-	if err != nil {
-		return err
-	}
-	defer toolView.Close()
+	defer closeViews()
 	if _, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
 		Report:   rep,
-		Views:    map[string]artifact.View{"ipsw": ipswView, "tool": toolView},
+		Views:    views,
 		StageDir: stageDir,
 		Settings: producer.Apple27Settings{
 			Action:   "userspace",
@@ -295,19 +310,14 @@ func (j *job) runApple27File(ctx context.Context, rep *work.Report, rowName, act
 			return rerr
 		})
 	} else {
-		ipswView, ierr := diskimg.OpenReadOnlyView("ipsw", filepath.Dir(j.ipsw))
-		if ierr != nil {
-			return ierr
+		views, closeViews, verr := openViews(map[string]string{"ipsw": filepath.Dir(j.ipsw), "tool": filepath.Dir(j.toolBin)})
+		if verr != nil {
+			return verr
 		}
-		defer ipswView.Close()
-		toolView, terr := diskimg.OpenReadOnlyView("tool", filepath.Dir(j.toolBin))
-		if terr != nil {
-			return terr
-		}
-		defer toolView.Close()
+		defer closeViews()
 		_, err = producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
 			Report:   rep,
-			Views:    map[string]artifact.View{"ipsw": ipswView, "tool": toolView},
+			Views:    views,
 			StageDir: stageDir,
 			Settings: settings,
 		})
@@ -393,29 +403,21 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 				if err != nil {
 					return err
 				}
-				repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+				views, closeViews, err := openViews(map[string]string{"repo": j.Top, "worker": filepath.Dir(w.Path())})
 				if err != nil {
 					return err
 				}
-				defer repoView.Close()
-				workerView, err := diskimg.OpenReadOnlyView("worker", filepath.Dir(w.Path()))
-				if err != nil {
-					return err
-				}
-				defer workerView.Close()
+				defer closeViews()
 				stageDir, err := os.MkdirTemp(j.dir, "metallib-stage-")
 				if err != nil {
 					return err
 				}
 				defer os.RemoveAll(stageDir)
 				if err := dmg.Mounted(ctx, rep, j.dir, filepath.Join(images, "filesystem.dmg"), func(sys *os.Root) error {
+					views["system"] = artifact.WrapRoot("system", sys)
 					_, rerr := producer.Default().Run(ctx, producer.OpMetalMetallib, producer.Request{
-						Report: rep,
-						Views: map[string]artifact.View{
-							"repo":   repoView,
-							"system": artifact.WrapRoot("system", sys),
-							"worker": workerView,
-						},
+						Report:   rep,
+						Views:    views,
 						StageDir: stageDir,
 						Settings: producer.MetalMetallibSettings{
 							Rows:         needNames,
@@ -463,29 +465,21 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 				if err != nil {
 					return err
 				}
-				rowView, err := diskimg.OpenReadOnlyView("row", row.Path())
+				views, closeViews, err := openViews(map[string]string{"row": row.Path(), "worker": filepath.Dir(w.Path())})
 				if err != nil {
 					return err
 				}
-				defer rowView.Close()
-				workerView, err := diskimg.OpenReadOnlyView("worker", filepath.Dir(w.Path()))
-				if err != nil {
-					return err
-				}
-				defer workerView.Close()
+				defer closeViews()
 				stageDir, err := os.MkdirTemp(j.dir, "livetext-stage-")
 				if err != nil {
 					return err
 				}
 				defer os.RemoveAll(stageDir)
 				if err := dmg.Mounted(ctx, rep, j.dir, filepath.Join(images, "filesystem.dmg"), func(sys *os.Root) error {
+					views["system"] = artifact.WrapRoot("system", sys)
 					_, rerr := producer.Default().Run(ctx, producer.OpDonorLiveText, producer.Request{
-						Report: rep,
-						Views: map[string]artifact.View{
-							"row":    rowView,
-							"system": artifact.WrapRoot("system", sys),
-							"worker": workerView,
-						},
+						Report:   rep,
+						Views:    views,
 						StageDir: stageDir,
 						Settings: producer.LiveTextSettings{WorkerFile: filepath.Base(w.Path()), WorkerSHA256: w.SHA256()},
 					})
@@ -520,16 +514,11 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 				if err != nil {
 					return err
 				}
-				oclpView, err := diskimg.OpenReadOnlyView("oclp", hardware)
+				views, closeViews, err := openViews(map[string]string{"oclp": hardware, "worker": filepath.Dir(w.Path())})
 				if err != nil {
 					return err
 				}
-				defer oclpView.Close()
-				workerView, err := diskimg.OpenReadOnlyView("worker", filepath.Dir(w.Path()))
-				if err != nil {
-					return err
-				}
-				defer workerView.Close()
+				defer closeViews()
 				stageDir, err := os.MkdirTemp(j.dir, "quad-stage-")
 				if err != nil {
 					return err
@@ -537,7 +526,7 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 				defer os.RemoveAll(stageDir)
 				if _, err := producer.Default().Run(ctx, producer.OpMetalQuad, producer.Request{
 					Report:   rep,
-					Views:    map[string]artifact.View{"oclp": oclpView, "worker": workerView},
+					Views:    views,
 					StageDir: stageDir,
 					Settings: producer.MetalQuadSettings{WorkerFile: filepath.Base(w.Path()), WorkerSHA256: w.SHA256()},
 				}); err != nil {
@@ -571,16 +560,11 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 				if err != nil {
 					return err
 				}
-				rowView, err := diskimg.OpenReadOnlyView("row", row.Path())
+				views, closeViews, err := openViews(map[string]string{"row": row.Path(), "oclp": hardware})
 				if err != nil {
 					return err
 				}
-				defer rowView.Close()
-				oclpView, err := diskimg.OpenReadOnlyView("oclp", hardware)
-				if err != nil {
-					return err
-				}
-				defer oclpView.Close()
+				defer closeViews()
 				stageDir, err := os.MkdirTemp(j.dir, "compilerservice-stage-")
 				if err != nil {
 					return err
@@ -588,7 +572,7 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 				defer os.RemoveAll(stageDir)
 				res, err := producer.Default().Run(ctx, producer.OpDonorCompilerService, producer.Request{
 					Report:   rep,
-					Views:    map[string]artifact.View{"row": rowView, "oclp": oclpView},
+					Views:    views,
 					StageDir: stageDir,
 				})
 				if err != nil {
@@ -676,27 +660,17 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 					return err
 				}
 				cfgPath := filepath.Join(j.Top, "release", "unpack", "qemu-reference.plist")
-				views := map[string]artifact.View{}
-				var closers []func() error
-				defer func() {
-					for _, fn := range closers {
-						_ = fn()
-					}
-				}()
-				for k, p := range map[string]string{
-					"opencore":    oc,
-					"oclp_source": oclpSrc,
-					"hfsplus":     hfs,
-					"virtualsmc":  vsmc,
-					"config":      cfgPath,
-				} {
-					v, verr := diskimg.OpenReadOnlyView(k, filepath.Dir(p))
-					if verr != nil {
-						return verr
-					}
-					views[k] = v
-					closers = append(closers, v.Close)
+				views, closeViews, err := openViews(map[string]string{
+					"opencore":    filepath.Dir(oc),
+					"oclp_source": filepath.Dir(oclpSrc),
+					"hfsplus":     filepath.Dir(hfs),
+					"virtualsmc":  filepath.Dir(vsmc),
+					"config":      filepath.Dir(cfgPath),
+				})
+				if err != nil {
+					return err
 				}
+				defer closeViews()
 				_, err = producer.Default().Run(ctx, producer.OpEFIQEMUReference, producer.Request{
 					Report:   rep,
 					Views:    views,
@@ -885,45 +859,25 @@ func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return err
 	}
-	repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+	views, closeViews, err := openViews(map[string]string{
+		"repo":    j.Top,
+		"package": filepath.Dir(pkg),
+		"images":  j.images.Dir,
+		"kdk":     filepath.Dir(kdkPath),
+		"tool":    filepath.Dir(tool),
+	})
 	if err != nil {
 		return err
 	}
-	defer repoView.Close()
-	pkgView, err := diskimg.OpenReadOnlyView("package", filepath.Dir(pkg))
-	if err != nil {
-		return err
-	}
-	defer pkgView.Close()
-	imgView, err := diskimg.OpenReadOnlyView("images", j.images.Dir)
-	if err != nil {
-		return err
-	}
-	defer imgView.Close()
-	kdkView, err := diskimg.OpenReadOnlyView("kdk", filepath.Dir(kdkPath))
-	if err != nil {
-		return err
-	}
-	defer kdkView.Close()
-	toolView, err := diskimg.OpenReadOnlyView("tool", filepath.Dir(tool))
-	if err != nil {
-		return err
-	}
-	defer toolView.Close()
+	defer closeViews()
 	stageDir, err := os.MkdirTemp(j.dir, "tahoe-stage-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = removeAll(stageDir) }()
 	if _, err := producer.Default().Run(ctx, producer.OpDonorTahoe, producer.Request{
-		Report: rep,
-		Views: map[string]artifact.View{
-			"repo":    repoView,
-			"package": pkgView,
-			"images":  imgView,
-			"kdk":     kdkView,
-			"tool":    toolView,
-		},
+		Report:   rep,
+		Views:    views,
 		StageDir: stageDir,
 		Settings: producer.DonorTahoeSettings{
 			PackageFile: filepath.Base(pkg),
@@ -995,16 +949,11 @@ func (j *job) kcbuilder(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return err
 	}
-	repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+	views, closeViews, err := openViews(map[string]string{"repo": j.Top, "cache": filepath.Dir(cache)})
 	if err != nil {
 		return err
 	}
-	defer repoView.Close()
-	cacheView, err := diskimg.OpenReadOnlyView("cache", filepath.Dir(cache))
-	if err != nil {
-		return err
-	}
-	defer cacheView.Close()
+	defer closeViews()
 	stageDir, err := os.MkdirTemp(j.dir, "kcbuilder-stage-")
 	if err != nil {
 		return err
@@ -1012,7 +961,7 @@ func (j *job) kcbuilder(ctx context.Context, rep *work.Report) error {
 	defer os.RemoveAll(stageDir)
 	if _, err := producer.Default().Run(ctx, producer.OpDonorKCBuilder, producer.Request{
 		Report:   rep,
-		Views:    map[string]artifact.View{"repo": repoView, "cache": cacheView},
+		Views:    views,
 		StageDir: stageDir,
 		Settings: producer.KCBuilderSettings{
 			CacheFile: filepath.Base(cache),
@@ -1062,29 +1011,21 @@ func (j *job) oclp(ctx context.Context, rep *work.Report) error {
 	if imgSum != imagePin.SHA256 {
 		return fmt.Errorf("%s: sha256 %s, want %s", image, imgSum, imagePin.SHA256)
 	}
-	repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+	views, closeViews, err := openViews(map[string]string{"repo": j.Top, "source": filepath.Dir(source)})
 	if err != nil {
 		return err
 	}
-	defer repoView.Close()
-	srcView, err := diskimg.OpenReadOnlyView("source", filepath.Dir(source))
-	if err != nil {
-		return err
-	}
-	defer srcView.Close()
+	defer closeViews()
 	stageDir, err := os.MkdirTemp(j.dir, "oclp-stage-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(stageDir)
 	if err := dmg.Mounted(ctx, rep, j.dir, image, func(pspRoot *os.Root) error {
+		views["psp"] = artifact.WrapRoot("psp", pspRoot)
 		_, rerr := producer.Default().Run(ctx, producer.OpDonorOCLP, producer.Request{
-			Report: rep,
-			Views: map[string]artifact.View{
-				"repo":   repoView,
-				"psp":    artifact.WrapRoot("psp", pspRoot),
-				"source": srcView,
-			},
+			Report:   rep,
+			Views:    views,
 			StageDir: stageDir,
 			Settings: producer.DonorOCLPSettings{
 				SourceFile: filepath.Base(source),

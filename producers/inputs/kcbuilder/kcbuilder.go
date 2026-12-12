@@ -48,27 +48,20 @@ type Config struct {
 	staged func(artifact.RowHandle) // and looks at the row before it is checked
 }
 
+func wrapErr(ctx context.Context, errp *error) {
+	var s *work.Stop
+	switch {
+	case *errp == nil:
+	case ctx.Err() != nil:
+		*errp = context.Cause(ctx)
+	case !errors.As(*errp, &s):
+		*errp = apple27.Failed(what+" could not be made", *errp)
+	}
+}
+
 // Make makes the row, or keeps it when an earlier run did. It takes its place only when it is what hao's rows say.
 func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
-	defer func() {
-		var s *work.Stop
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			err = context.Cause(ctx)
-		case !errors.As(err, &s):
-			err = apple27.Failed(what+" could not be made", err)
-		}
-	}()
-	if c.cut == nil {
-		c.cut = cut
-	}
-	if c.sign == nil {
-		c.sign = dsc.Sign
-	}
-	if c.check == nil {
-		c.check = dsc.Check
-	}
+	defer wrapErr(ctx, &err)
 	row, ok := c.Store.Find(Row)
 	if !ok || len(row.SHA256()) != 64 {
 		return fmt.Errorf("hao's files have no checksum for %s", Row)
@@ -86,7 +79,6 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if dir, err = filepath.Abs(dir); err != nil {
 		return err
 	}
-	// Undo again at the job's end: after a fault in hao, or when something still held a file now. It says what failed.
 	rep.Undo("remove "+dir, func(context.Context) error { return os.RemoveAll(dir) })
 	defer func() { _ = os.RemoveAll(dir) }()
 	out := filepath.Join(dir, "row")
@@ -96,7 +88,6 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if err := Stage(ctx, rep, c, row, out); err != nil {
 		return err
 	}
-	// The row is one file in a folder of its own, its records beside it: the folder takes its place whole.
 	place := filepath.Dir(row.Path())
 	if err := os.MkdirAll(filepath.Dir(place), 0o755); err != nil {
 		return apple27.Failed(what+" could not be put in place", err)
@@ -113,16 +104,7 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 // Stage cuts, signs, verifies, and records libKernelCollectionBuilder.dylib strictly into outDir
 // without mutating any row store. If row is non-nil it checks via row.At(file); otherwise it checks expectedSHA.
 func Stage(ctx context.Context, rep *work.Report, c Config, row artifact.RowHandle, out string) (err error) {
-	defer func() {
-		var s *work.Stop
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			err = context.Cause(ctx)
-		case !errors.As(err, &s):
-			err = apple27.Failed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	if c.cut == nil {
 		c.cut = cut
 	}

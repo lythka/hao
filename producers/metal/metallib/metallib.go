@@ -54,50 +54,32 @@ type Config struct {
 	Image   string            // macOS 27's System image: filesystem.dmg of the row golden_gate_userspace
 	Work    string            // a folder of this user's on the rows' volume; about 100 MB are used until the rows are in place
 	Commit  string            // hao's commit, for the rows' records
-	Threads   int // modules repaired at once, 1 to 16; 0: this Mac's processors
-	Mount     func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error
-	RunWorker func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error)
+	Threads int               // modules repaired at once, 1 to 16; 0: this Mac's processors
 
 	mount func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error // tests
 	run   func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error)
 }
 
-// part is one row to make and its libraries: their paths in the System and the worker's profile for each.
-type part struct {
-	row  artifact.RowHandle
-	libs []shaderrepair.Library
+func wrapErr(ctx context.Context, errp *error) {
+	var s *work.Stop
+	switch {
+	case *errp == nil:
+	case ctx.Err() != nil:
+		*errp = context.Cause(ctx)
+	case !errors.As(*errp, &s):
+		*errp = work.StopFailed(what+" could not be made", *errp)
+	}
 }
 
 // Make makes the rows of C.Rows that are not there yet, and keeps those an earlier run made. A row takes its place only
 // when it is what hao's rows say.
 func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
-	defer func() {
-		var s *work.Stop
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			err = context.Cause(ctx)
-		case !errors.As(err, &s):
-			err = work.StopFailed(what+" could not be made", err)
-		}
-	}()
+	defer wrapErr(ctx, &err)
 	if c.mount == nil {
-		if c.Mount != nil {
-			c.mount = c.Mount
-		} else {
-			return fmt.Errorf("metallib: Mount callback is required")
-		}
+		return fmt.Errorf("metallib: mount callback is required")
 	}
-	if c.run == nil {
-		if c.RunWorker != nil {
-			c.run = c.RunWorker
-		} else {
-			c.run = func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error) {
-				return w.Run(ctx, rep, req, out)
-			}
-		}
-	}
-	var parts []part
+	var need []artifact.RowHandle
+	var needNames []string
 	for _, name := range c.Rows {
 		row, ok := c.Store.Find(name)
 		if !ok || len(row.SHA256()) != 64 || profile[name] == "" {
@@ -109,14 +91,10 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 			}
 			continue
 		}
-		libs, err := read(filepath.Join(c.Top, profiles, profile[name]), name)
-		if err != nil {
-			return &work.Stop{What: what + " cannot be made", Why: "hao's list of them cannot be used", Left: "nothing was put in place",
-				Do: []string{"Send a report: it is a fault in this release of hao."}, Err: err}
-		}
-		parts = append(parts, part{row, libs})
+		need = append(need, row)
+		needNames = append(needNames, name)
 	}
-	if len(parts) == 0 {
+	if len(need) == 0 {
 		rep.Keep()
 		return nil
 	}
@@ -127,52 +105,46 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if dir, err = filepath.Abs(dir); err != nil {
 		return err
 	}
-	// Undo again at the job's end: after a fault in hao, or when something still held a file now.
 	rep.Undo("remove "+dir, func(context.Context) error { return os.RemoveAll(dir) })
 	defer func() { _ = os.RemoveAll(dir) }()
 	out := filepath.Join(dir, "rows")
 	if err := os.Mkdir(out, 0o755); err != nil {
 		return err
 	}
-	threads := c.Threads
-	if threads <= 0 {
-		threads = min(runtime.NumCPU(), 16)
-	}
-	var sums map[string]string // path below OUT: sha256 of the repairs, read back
-	var sources map[string]string
-	err = c.mount(ctx, rep, dir, c.Image, func(sys *os.Root) error {
-		req := shaderrepair.Request{Threads: threads}
-		for _, p := range parts {
-			for _, l := range p.libs {
-				req.Libraries = append(req.Libraries, shaderrepair.Library{Source: filepath.Join(sys.Name(), l.Path), Path: p.row.Name() + "/" + l.Path, Profile: l.Profile})
-			}
-		}
-		res, err := c.run(ctx, rep, c.Repair, req, out)
-		if err != nil {
-			return err
-		}
-		sums = map[string]string{}
-		for _, f := range res.Files {
-			sums[f.Path] = f.SHA256
-		}
-		// The System's own libraries, for SOURCES: just read by the worker, so read from memory.
-		sources, err = hashSources(ctx, rep, sys, parts)
-		return err
+	var knownByRow map[string]map[string]string
+	var countByRow map[string]int
+	err = c.mount(ctx, rep, dir, c.Image, func(sys *os.Root) (merr error) {
+		knownByRow, countByRow, merr = stageFromSystemWith(ctx, rep, c.Top, sys, c.Repair, c.run, needNames, c.Commit, c.Threads, out, false)
+		return merr
 	})
 	if err != nil {
 		return err
 	}
-	for _, p := range parts {
-		if err := finish(ctx, rep, c, p, filepath.Join(out, p.row.Name()), sums, sources); err != nil {
+	for _, row := range need {
+		rep.Item(row.Name())
+		rowDir := filepath.Join(out, row.Name())
+		known := knownByRow[row.Name()]
+		got, err := row.HashKnown(ctx, rowDir, known, rep.Add)
+		if err != nil {
+			return err
+		}
+		if got != row.SHA256() {
+			for _, name := range slices.Sorted(maps.Keys(known)) {
+				rep.Log(work.Error, fmt.Sprintf("%s: %s  %s", row.Name(), known[name], name))
+			}
+			return &work.Stop{What: what + " did not come out as this release expects", Why: "a checksum is different", Left: "they were removed",
+				Do: []string{again}, Err: fmt.Errorf("%s: %s, want %s", row.Name(), got, row.SHA256())}
+		}
+		if err := writeBuildRecord(ctx, rowDir, row.Name(), c.Commit, c.Repair.SHA256, countByRow[row.Name()], got); err != nil {
 			return err
 		}
 	}
 	n := 0
-	for _, p := range parts {
-		if err := put(filepath.Join(out, p.row.Name()), p.row.Path()); err != nil {
+	for _, row := range need {
+		if err := put(filepath.Join(out, row.Name()), row.Path()); err != nil {
 			return work.StopFailed(what+" could not be put in place", err)
 		}
-		n += len(p.libs)
+		n += countByRow[row.Name()]
 	}
 	rep.Item("")
 	rep.Note(fmt.Sprintf("%d libraries repaired and checked", n))
@@ -191,17 +163,25 @@ func StageFromSystem(
 	rows []string,
 	commit string,
 	stageDir string,
-) (err error) {
-	defer func() {
-		var s *work.Stop
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			err = context.Cause(ctx)
-		case !errors.As(err, &s):
-			err = work.StopFailed(what+" could not be made", err)
-		}
-	}()
+) error {
+	_, _, err := stageFromSystemWith(ctx, rep, repoDir, sys, w, runWorker, rows, commit, 0, stageDir, true)
+	return err
+}
+
+func stageFromSystemWith(
+	ctx context.Context,
+	rep *work.Report,
+	repoDir string,
+	sys *os.Root,
+	w worker.Worker,
+	runWorker func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error),
+	rows []string,
+	commit string,
+	threads int,
+	stageDir string,
+	writeBuild bool,
+) (knownByRow map[string]map[string]string, countByRow map[string]int, err error) {
+	defer wrapErr(ctx, &err)
 	if runWorker == nil {
 		runWorker = func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error) {
 			return w.Run(ctx, rep, req, out)
@@ -214,19 +194,21 @@ func StageFromSystem(
 	var parts []stagedPart
 	for _, name := range rows {
 		if profile[name] == "" {
-			return fmt.Errorf("hao's files have no list of libraries for %s", name)
+			return nil, nil, fmt.Errorf("hao's files have no list of libraries for %s", name)
 		}
 		libs, err := read(filepath.Join(repoDir, profiles, profile[name]), name)
 		if err != nil {
-			return &work.Stop{What: what + " cannot be made", Why: "hao's list of them cannot be used", Left: "nothing was put in place",
+			return nil, nil, &work.Stop{What: what + " cannot be made", Why: "hao's list of them cannot be used", Left: "nothing was put in place",
 				Do: []string{"Send a report: it is a fault in this release of hao."}, Err: err}
 		}
 		parts = append(parts, stagedPart{name: name, libs: libs})
 	}
 	if len(parts) == 0 {
-		return nil
+		return map[string]map[string]string{}, map[string]int{}, nil
 	}
-	threads := min(runtime.NumCPU(), 16)
+	if threads <= 0 {
+		threads = min(runtime.NumCPU(), 16)
+	}
 	req := shaderrepair.Request{Threads: threads}
 	for _, p := range parts {
 		for _, l := range p.libs {
@@ -235,7 +217,7 @@ func StageFromSystem(
 	}
 	res, err := runWorker(ctx, rep, w, req, stageDir)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	sums := map[string]string{}
 	for _, f := range res.Files {
@@ -251,49 +233,68 @@ func StageFromSystem(
 		for _, l := range p.libs {
 			sum, err := work.HashFile(ctx, sys, l.Path, add)
 			if err != nil {
-				return failed("a library of macOS 27 could not be read", err)
+				return nil, nil, failed("a library of macOS 27 could not be read", err)
 			}
 			sources[l.Path] = sum
 		}
 	}
+	knownByRow = map[string]map[string]string{}
+	countByRow = map[string]int{}
 	for _, p := range parts {
 		dir := filepath.Join(stageDir, p.name)
 		var sumBuf, srcBuf strings.Builder
+		known := map[string]string{}
 		for _, l := range p.libs {
 			got, ok := sums[p.name+"/"+l.Path]
 			if !ok {
-				return failed(what+" are not all there", fmt.Errorf("the worker made no %s for %s", l.Path, p.name))
+				return nil, nil, failed(what+" are not all there", fmt.Errorf("the worker made no %s for %s", l.Path, p.name))
 			}
+			known[l.Path] = got
 			fmt.Fprintf(&sumBuf, "%s  %s\n", got, l.Path)
 			fmt.Fprintf(&srcBuf, "%s  %s\n", sources[l.Path], l.Path)
 		}
-		writeRec := func(name, text string) error {
-			file := filepath.Join(dir, name)
-			if _, _, err := work.NewFile(ctx, nil, file, 0o644, strings.NewReader(text), nil); err != nil {
-				return err
-			}
-			return os.Chmod(file, 0o644)
-		}
 		for name, text := range map[string]string{"SHA256SUMS": sumBuf.String(), "SOURCES": srcBuf.String()} {
-			if err := writeRec(name, text); err != nil {
-				return err
+			sum, err := writeRecord(ctx, filepath.Join(dir, name), text)
+			if err != nil {
+				return nil, nil, err
+			}
+			known[name] = sum
+		}
+		if writeBuild {
+			if err := writeBuildRecord(ctx, dir, p.name, commit, w.SHA256, len(p.libs), ""); err != nil {
+				return nil, nil, err
 			}
 		}
-		b, err := json.MarshalIndent(map[string]any{
-			"unit":          "src/installer/hao-tui/work/metallib",
-			"commit":        commit,
-			"worker_sha256": w.SHA256,
-			"profile":       filepath.Join(profiles, profile[p.name]),
-			"libraries":     len(p.libs),
-		}, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := writeRec("build.json", string(b)+"\n"); err != nil {
-			return err
-		}
+		knownByRow[p.name] = known
+		countByRow[p.name] = len(p.libs)
 	}
-	return nil
+	return knownByRow, countByRow, nil
+}
+
+func writeRecord(ctx context.Context, file, text string) (sum string, err error) {
+	if sum, _, err = work.NewFile(ctx, nil, file, 0o644, strings.NewReader(text), nil); err == nil {
+		err = os.Chmod(file, 0o644)
+	}
+	return sum, err
+}
+
+func writeBuildRecord(ctx context.Context, dir, rowName, commit, workerSHA string, nLibs int, contentSHA string) error {
+	rec := map[string]any{
+		"unit":          "src/installer/hao-tui/work/metallib",
+		"commit":        commit,
+		"worker_sha256": workerSHA,
+		"profile":       filepath.Join(profiles, profile[rowName]),
+		"libraries":     nLibs,
+	}
+	if contentSHA != "" {
+		rec["content_sha256"] = contentSHA
+	}
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = writeRecord(ctx, filepath.Join(dir, "build.json"), string(b)+"\n")
+	return err
 }
 
 // read is the list of libraries FILE gives the row ROW: "RECIPE PATH" lines, # for a comment.
@@ -318,70 +319,6 @@ func read(file, row string) ([]shaderrepair.Library, error) {
 		return nil, fmt.Errorf("%s names no library for %s", file, row)
 	}
 	return out, nil
-}
-
-// hashSources is the sha256 of each System library the parts repair, by its path in the System.
-func hashSources(ctx context.Context, rep *work.Report, sys *os.Root, parts []part) (map[string]string, error) {
-	rep.Phase("checking", 0)
-	out := map[string]string{}
-	for _, p := range parts {
-		for _, l := range p.libs {
-			sum, err := work.HashFile(ctx, sys, l.Path, rep.Add)
-			if err != nil {
-				return nil, failed("a library of macOS 27 could not be read", err)
-			}
-			out[l.Path] = sum
-		}
-	}
-	return out, nil
-}
-
-// finish writes the records of the row P at DIR, the worker's repairs below it, and checks it: it is what its row says.
-func finish(ctx context.Context, rep *work.Report, c Config, p part, dir string, sums, sources map[string]string) (err error) {
-	rep.Item(p.row.Name())
-	var sum, src strings.Builder
-	known := map[string]string{}
-	for _, l := range p.libs {
-		got, ok := sums[p.row.Name()+"/"+l.Path]
-		if !ok {
-			return failed(what+" are not all there", fmt.Errorf("the worker made no %s for %s", l.Path, p.row.Name()))
-		}
-		known[l.Path] = got
-		fmt.Fprintf(&sum, "%s  %s\n", got, l.Path)
-		fmt.Fprintf(&src, "%s  %s\n", sources[l.Path], l.Path)
-	}
-	// A new file, 0644 whatever the person's umask is.
-	record := func(name, text string) (sum string, err error) {
-		file := filepath.Join(dir, name)
-		if sum, _, err = work.NewFile(ctx, nil, file, 0o644, strings.NewReader(text), nil); err == nil {
-			err = os.Chmod(file, 0o644)
-		}
-		return sum, err
-	}
-	for name, text := range map[string]string{"SHA256SUMS": sum.String(), "SOURCES": src.String()} {
-		if known[name], err = record(name, text); err != nil {
-			return err
-		}
-	}
-	got, err := p.row.HashKnown(ctx, dir, known, rep.Add)
-	if err != nil {
-		return err
-	}
-	if got != p.row.SHA256() {
-		for _, name := range slices.Sorted(maps.Keys(known)) {
-			rep.Log(work.Error, fmt.Sprintf("%s: %s  %s", p.row.Name(), known[name], name))
-		}
-		return &work.Stop{What: what + " did not come out as this release expects", Why: "a checksum is different", Left: "they were removed",
-			Do: []string{again}, Err: fmt.Errorf("%s: %s, want %s", p.row.Name(), got, p.row.SHA256())}
-	}
-	// What made the row: not in its sha256.
-	b, err := json.MarshalIndent(map[string]any{"unit": "src/installer/hao-tui/work/metallib", "commit": c.Commit,
-		"worker_sha256": c.Repair.SHA256, "profile": filepath.Join(profiles, profile[p.row.Name()]), "libraries": len(p.libs),
-		"content_sha256": got}, "", "  ")
-	if err == nil {
-		_, err = record("build.json", string(b)+"\n")
-	}
-	return err
 }
 
 // kept reports a row of an earlier run that is there and right. One that is there and not right is refused: it is not
