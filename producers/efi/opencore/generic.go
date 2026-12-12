@@ -30,7 +30,11 @@ const (
 // VirtualSMC.kext from REFERENCE, pinned Lilu.kext and CryptexFixup.kext from OCLP_TAR, -crypt_force_avx,
 // and SMBIOS iMac20,1 with a generated identity when absent.
 func Generic(esp, refRoot *os.Root, oclpTar string) (string, error) {
-	cfgBytes, err := esp.ReadFile(Config)
+	return genericTo(esp, esp, refRoot, oclpTar)
+}
+
+func genericTo(espIn, stageOut, refRoot *os.Root, oclpTar string) (string, error) {
+	cfgBytes, err := espIn.ReadFile(Config)
 	if err != nil {
 		return "", err
 	}
@@ -96,13 +100,13 @@ func Generic(esp, refRoot *os.Root, oclpTar string) (string, error) {
 		}
 	}
 
-	if err := addVirtualSMC(cfg, esp, ref, refRoot); err != nil {
+	if err := addVirtualSMC(cfg, stageOut, ref, refRoot); err != nil {
 		return "", err
 	}
-	if err := extractOCLPKext(esp, oclpTar, liluZip, "Lilu.kext"); err != nil {
+	if err := extractOCLPKext(stageOut, oclpTar, liluZip, "Lilu.kext"); err != nil {
 		return "", err
 	}
-	if err := addCryptexFixup(cfg, esp, oclpTar); err != nil {
+	if err := addCryptexFixup(cfg, stageOut, oclpTar); err != nil {
 		return "", err
 	}
 	if err := appendForceAVX(cfg); err != nil {
@@ -116,7 +120,10 @@ func Generic(esp, refRoot *os.Root, oclpTar string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := writeRootFile(esp, Config, out); err != nil {
+	if err := stageOut.MkdirAll(path.Dir(Config), 0o755); err != nil {
+		return "", err
+	}
+	if err := writeRootFile(stageOut, Config, out); err != nil {
 		return "", err
 	}
 	idState := "identity kept"

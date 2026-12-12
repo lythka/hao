@@ -190,21 +190,31 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 			Name:         producer.OpOpenCoreGeneric,
 			Family:       "efi",
 			Package:      "producers/efi/opencore",
+			Pure:         true,
 			Reads:        []string{"esp", "recipe"},
 			Writes:       []string{"esp"},
 			PostRecipes:  []string{"opencore-generic"},
 			StageRecipes: []string{"opencore-generic"},
-		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			hc, ok := req.Settings.(producer.HookContext)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("efi.opencore.generic: expected HookContext, got %T", req.Settings)
+		}, func(_ context.Context, req producer.Request) (producer.Result, error) {
+			if req.StageDir == "" {
+				return producer.Result{}, errors.New("efi.opencore.generic: private StageDir is required")
 			}
-			ref, err := os.OpenRoot(filepath.Join(hc.Folder, "inputs/qemu_reference_efi"))
+			espView, recView := req.Views["esp"], req.Views["recipe"]
+			if espView == nil || espView.Root() == nil || recView == nil || recView.Path() == "" {
+				return producer.Result{}, errors.New("efi.opencore.generic: read-only esp and recipe views are required")
+			}
+			ref, err := os.OpenRoot(filepath.Join(recView.Path(), "inputs/qemu_reference_efi"))
 			if err != nil {
 				return producer.Result{}, err
 			}
 			defer ref.Close()
-			line, err := Generic(hc.ESPRoot, ref, filepath.Join(hc.Folder, "inputs/oclp_source"))
+			origCfg, _ := espView.ReadFile(Config)
+			stageRoot, err := os.OpenRoot(req.StageDir)
+			if err != nil {
+				return producer.Result{}, err
+			}
+			defer stageRoot.Close()
+			line, err := genericTo(espView.Root(), stageRoot, ref, filepath.Join(recView.Path(), "inputs/oclp_source"))
 			var lines []string
 			if line != "" {
 				lines = append(lines, line)
@@ -212,19 +222,45 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 			if err != nil {
 				return producer.Result{Lines: lines}, err
 			}
-			if hc.LintConfig != nil {
-				if err = hc.LintConfig(ctx); err != nil {
-					return producer.Result{Lines: lines}, err
+			var arts []artifact.Artifact
+			var entries []delta.Entry
+			err = fs.WalkDir(stageRoot.FS(), ".", func(p string, d fs.DirEntry, werr error) error {
+				if werr != nil || d.IsDir() {
+					return werr
 				}
-			}
-			removed, err := dropAppleDouble(ctx, hc.ESPRoot)
+				raw, rerr := stageRoot.ReadFile(p)
+				if rerr != nil {
+					return rerr
+				}
+				dig := artifact.DigestBytes(raw)
+				verb := delta.VerbAdded
+				var stockSHA string
+				var ops []string
+				if p == Config && len(origCfg) > 0 {
+					verb = delta.VerbModified
+					stockSHA = work.SHA256(origCfg)
+					ops = []string{"opencore.generic"}
+				} else if existing, eerr := espView.ReadFile(p); eerr == nil {
+					verb = delta.VerbReplaced
+					stockSHA = work.SHA256(existing)
+				}
+				arts = append(arts, artifact.Artifact{
+					Name: p, Kind: artifact.ArtifactBlob, Scope: artifact.ScopeFile,
+					Digest: dig, Size: int64(len(raw)), Path: p,
+				})
+				entries = append(entries, delta.Entry{
+					Path: p, Verb: verb, Kind: delta.KindFile, Patch: "opencore-generic",
+					Status: delta.StatusTested, Reason: "generic OpenCore kexts and config",
+					StockSHA256: stockSHA, SHA256: string(dig), Size: int64(len(raw)), Mode: "0644", Ops: ops,
+				})
+				return nil
+			})
 			if err != nil {
 				return producer.Result{Lines: lines}, err
 			}
-			return producer.Result{
-				Lines: lines,
-				Delta: collectESPFiles(hc.ESPRoot, []string{path.Join(kextDir, smcKext), path.Join(kextDir, "CryptexFixup.kext")}, []string{Config}, removed, "generic OpenCore kexts and config"),
-			}, nil
+			d := &delta.Delta{Schema: delta.SchemaVersion, Part: delta.PartEFI, Entries: entries}
+			d.Canonicalize()
+			return producer.Result{Artifacts: arts, Delta: d, Lines: lines}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:        producer.OpOpenCoreMergeBack,

@@ -1,6 +1,8 @@
 package ci_test
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -636,6 +638,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpOpenCoreLiveText:     testPoisonedOpenCoreLiveText,
 		producer.OpOpenCoreEarlyKexts:   testPoisonedOpenCoreEarlyKexts,
 		producer.OpOpenCoreAudit:        testPoisonedOpenCoreAudit,
+		producer.OpOpenCoreGeneric:      testPoisonedOpenCoreGeneric,
 		producer.OpControlCenterGuards:  testPoisonedControlCenterGuards,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
@@ -669,7 +672,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpMetalShaderRepair:    true,
 		producer.OpNativeIdentities:     true,
 		producer.OpOpenCoreBindRepairs:  true,
-		producer.OpOpenCoreGeneric:      true,
 		producer.OpRuntimeArchive:       true,
 		producer.OpRuntimeEmbed:         true,
 		producer.OpTahoeInstall:         true,
@@ -1188,5 +1190,131 @@ func testPoisonedControlCenterGuards(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpControlCenterGuards decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedOpenCoreGeneric(t *testing.T) {
+	ctx := context.Background()
+	makeZip := func(files map[string]string) []byte {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for name, body := range files {
+			w, err := zw.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write([]byte(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	makeOCLPTar := func(path string) {
+		lilu := makeZip(map[string]string{
+			"Lilu.kext/Contents/Info.plist": "<plist/>",
+			"Lilu.kext/Contents/MacOS/Lilu": "lilu-bin",
+		})
+		cf := makeZip(map[string]string{
+			"CryptexFixup.kext/Contents/Info.plist":         "<plist/>",
+			"CryptexFixup.kext/Contents/MacOS/CryptexFixup": "cf-bin",
+		})
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		for name, data := range map[string][]byte{
+			"payloads/Kexts/Acidanthera/Lilu-v1.7.2-RELEASE.zip":         lilu,
+			"payloads/Kexts/Acidanthera/CryptexFixup-v1.0.5-RELEASE.zip": cf,
+		} {
+			hdr := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(data))}
+			if err := tw.WriteHeader(hdr); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tw.Write(data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(poison bool) string {
+		espDir := t.TempDir()
+		recDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		// Keep a fixed PlatformInfo.Generic identity so SMBIOS generation stays deterministic.
+		espCfg := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Booter</key><dict><key>Quirks</key><dict><key>AvoidRuntimeDefrag</key><false/></dict></dict>
+  <key>Kernel</key><dict>
+    <key>Add</key><array><dict><key>BundlePath</key><string>Lilu.kext</string><key>Enabled</key><true/></dict></array>
+    <key>Quirks</key><dict/>
+  </dict>
+  <key>UEFI</key><dict><key>Quirks</key><dict/></dict>
+  <key>NVRAM</key><dict><key>Add</key><dict><key>7C436110-AB2A-4BBB-A880-FE41995C9F82</key><dict><key>boot-args</key><string>-v</string></dict></dict></dict>
+  <key>PlatformInfo</key><dict><key>Generic</key><dict>
+    <key>MLB</key><string>C0200000000000001</string>
+    <key>ROM</key><data>ESIzRFVm</data>
+    <key>SystemProductName</key><string>iMac20,1</string>
+    <key>SystemSerialNumber</key><string>C02TESTSERIAL</string>
+    <key>SystemUUID</key><string>11111111-2222-3333-4444-555555555555</string>
+  </dict></dict>
+</dict></plist>`
+		refCfg := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Booter</key><dict><key>Quirks</key><dict><key>AvoidRuntimeDefrag</key><true/></dict></dict>
+  <key>Kernel</key><dict>
+    <key>Add</key><array><dict><key>BundlePath</key><string>VirtualSMC.kext</string><key>Enabled</key><true/></dict></array>
+    <key>Quirks</key><dict/>
+  </dict>
+  <key>UEFI</key><dict><key>Quirks</key><dict/></dict>
+</dict></plist>`
+		for p, body := range map[string][]byte{
+			filepath.Join(espDir, "EFI/OC/config.plist"):                                                    []byte(espCfg),
+			filepath.Join(recDir, "inputs/qemu_reference_efi/EFI/OC/config.plist"):                          []byte(refCfg),
+			filepath.Join(recDir, "inputs/qemu_reference_efi/EFI/OC/Kexts/VirtualSMC.kext/Contents/Info.plist"): []byte("<plist/>"),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		makeOCLPTar(filepath.Join(recDir, "inputs/oclp_source"))
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, espDir, ts)
+		setAllMtimes(t, recDir, ts)
+		espView, _ := diskimg.OpenReadOnlyView("esp", espDir)
+		recView, _ := diskimg.OpenReadOnlyView("recipe", recDir)
+		defer espView.Close()
+		defer recView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpOpenCoreGeneric, producer.Request{
+			Views:    map[string]artifact.View{"esp": espView, "recipe": recView},
+			StageDir: stage,
+		})
+		if err != nil {
+			t.Fatalf("OpOpenCoreGeneric(poison=%v): %v", poison, err)
+		}
+		if res.Delta == nil || len(res.Delta.Entries) < 4 {
+			t.Fatalf("unexpected delta: %+v", res.Delta)
+		}
+		return canonicalDirDigest(t, stage)
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpOpenCoreGeneric drifted under poisoned identity: %s != %s", a, b)
 	}
 }

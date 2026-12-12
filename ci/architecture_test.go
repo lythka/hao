@@ -432,7 +432,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			producer.OpMetalShaderRepair:    true,
 			producer.OpNativeIdentities:     true,
 			producer.OpOpenCoreBindRepairs:  true,
-			producer.OpOpenCoreGeneric:      true,
 			producer.OpRuntimeArchive:       true,
 			producer.OpRuntimeEmbed:         true,
 			producer.OpTahoeInstall:         true,

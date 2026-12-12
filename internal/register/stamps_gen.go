@@ -16,7 +16,7 @@ var producerStamps = map[string]string{
 	"producers/cryptex/swift":          "a21450cab9523092dbde7c3eb1ba679374e3d9deca9b0ce4b369ac5e05869977",
 	"producers/edit/codesig":           "a96ddfd370dc640af5e2659f0feb6e99e5cb7e632a0f49cd80b68e707d10502f",
 	"producers/efi":                    "1fa081581a262063e25dd46369c55ab13ec0ce7cdcc8bd9d967725289e07be43",
-	"producers/efi/opencore":           "81c047e6b5b3b8496eab27c1ea4a7210baf5e7f3de963b5975c23560c960997f",
+	"producers/efi/opencore":           "d9ce7babe53fd0aebb2967b56b7c47bcc3ec520d62216e9b013110bce283b407",
 	"producers/inputs/apple27":         "ae66516b7ad15fc80450a08826a3b8ec4bf2ffae54a930d512d20de9dc1ee18d",
 	"producers/inputs/compilerservice": "d1218ac76c5ac1b383031d22241eff0a11c6ff693e9a303afea39a9e972ad1ea",
 	"producers/inputs/dsc":             "00659f71b76d3907099bb708744b2e3c50dd0c283992f5c6cf0c2243f090767e",
