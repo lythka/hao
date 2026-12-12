@@ -1,0 +1,2889 @@
+{
+  "schema": 1,
+  "assemblies": [
+    {
+      "name": "blank-26B131",
+      "target": "generic",
+      "patch_set": "blank",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 85899345920,
+      "required_rows": [
+        "codeid_carrier",
+        "corespotlight_compat_shim",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_app",
+        "hao_runtime",
+        "intel_commpage_abi",
+        "kdk",
+        "kernel_repair_binding",
+        "kernel_repair_efi",
+        "ocbinarydata_hfsplus",
+        "oclp_source",
+        "opencore_release",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors",
+        "tahoe_recovery_donors",
+        "virtualsmc_release",
+        "volgroup",
+        "windowserver_filter_shim"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "hao-runtime",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-dyld-internal",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-launchd-warm",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-windowserver-filter",
+          "stage": "oclp-hook",
+          "inputs": [
+            "windowserver_filter_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-corespotlight-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "corespotlight_compat_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-control-center-guards",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "golden-gate-native-identities",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "hao-opencore",
+          "stage": "post",
+          "inputs": [
+            "hao_runtime",
+            "intel_commpage_abi",
+            "kernel_repair_binding",
+            "kernel_repair_efi"
+          ]
+        },
+        {
+          "name": "golden-gate-update-policy",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-deep-sleep-off",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-unsupported-daemons",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-fat-kext-mount",
+          "stage": "post"
+        },
+        {
+          "name": "hao-command",
+          "stage": "post",
+          "inputs": [
+            "hao_app"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "EFI/OC/Kexts/HaoExec.kext",
+        "EFI/OC/Kexts/IntelCommpage.kext",
+        "EFI/OC/config.plist",
+        "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+        "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+        "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+        "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "Library/Preferences/com.apple.SoftwareUpdate.plist",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "System/Library/CoreServices/golden-gate-control-center-guards.json",
+        "System/Library/CoreServices/golden-gate-native-identities.json",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+        "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+        "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+        "System/Library/LaunchDaemons/hao.aot.plist",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "private/var/db/hao/deltas",
+        "private/var/log/hao",
+        "usr/lib/corespotlight_compat.dylib",
+        "usr/lib/dss_shim.dylib",
+        "usr/lib/dyld",
+        "usr/lib/hao/aot",
+        "usr/lib/hao/aot-list",
+        "usr/lib/hao/async-contract.json",
+        "usr/lib/hao/if",
+        "usr/lib/hao/install.json",
+        "usr/lib/hao/libhao.dylib",
+        "usr/lib/hao/libhao_async_contract.dylib",
+        "usr/lib/hao/libhao_identity.dylib",
+        "usr/lib/hao/libhao_swift_compat.dylib",
+        "usr/lib/hao/native-identities",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "usr/lib/hao/stub-identities",
+        "usr/lib/hao/trusted-cdhashes",
+        "usr/lib/windowserver_filter.dylib",
+        "usr/libexec/hao",
+        "usr/local/bin",
+        "usr/local/bin/hao"
+      ],
+      "plan_digest": "df0ed66a6a2627c1252b342534f4d8b4b4e272c1606fd2f75e832be59b48a909"
+    },
+    {
+      "name": "dev-26B131-bootstrap",
+      "target": "mbp92",
+      "patch_set": "dev-golden-bootstrap",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 85899345920,
+      "required_rows": [
+        "codeid_carrier",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_runtime",
+        "io80211_compat",
+        "kdk",
+        "ocbinarydata_hfsplus",
+        "oclp_hardware",
+        "oclp_source",
+        "opencore_release",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors_27first",
+        "tahoe_recovery_donors",
+        "virtualsmc_release",
+        "volgroup",
+        "wifip2p_compat"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-wifi-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "io80211_compat",
+            "wifip2p_compat"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "usr/lib/dss_shim.dylib"
+      ],
+      "plan_digest": "0273c2289a42b7fde3d53866070f156ff7dae220ed4ff48038dc37c90791bbe7"
+    },
+    {
+      "name": "dev-generic-26B131",
+      "target": "generic",
+      "patch_set": "dev-generic",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 85899345920,
+      "required_rows": [
+        "codeid_carrier",
+        "corespotlight_compat_shim",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_app",
+        "hao_runtime",
+        "intel_commpage_abi",
+        "kdk",
+        "kernel_repair_binding",
+        "kernel_repair_efi",
+        "ocbinarydata_hfsplus",
+        "oclp_source",
+        "opencore_release",
+        "qemu_reference_efi",
+        "screensharing_users",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors",
+        "tahoe_recovery_donors",
+        "test_authorized_key",
+        "test_host_key",
+        "virtualsmc_release",
+        "volgroup",
+        "windowserver_filter_shim"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "hao-runtime",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-dyld-internal",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-launchd-warm",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-windowserver-filter",
+          "stage": "oclp-hook",
+          "inputs": [
+            "windowserver_filter_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-corespotlight-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "corespotlight_compat_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-control-center-guards",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "golden-gate-native-identities",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "opencore-generic",
+          "stage": "post",
+          "inputs": [
+            "oclp_source",
+            "qemu_reference_efi"
+          ]
+        },
+        {
+          "name": "hao-opencore",
+          "stage": "post",
+          "inputs": [
+            "hao_runtime",
+            "intel_commpage_abi",
+            "kernel_repair_binding",
+            "kernel_repair_efi"
+          ]
+        },
+        {
+          "name": "golden-gate-update-policy",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-deep-sleep-off",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-unsupported-daemons",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-fat-kext-mount",
+          "stage": "post"
+        },
+        {
+          "name": "generic-skip-hello",
+          "stage": "post"
+        },
+        {
+          "name": "dev-access",
+          "stage": "post",
+          "inputs": [
+            "screensharing_users",
+            "test_authorized_key",
+            "test_host_key"
+          ]
+        },
+        {
+          "name": "hao-command",
+          "stage": "post",
+          "inputs": [
+            "hao_app"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "EFI/BOOT",
+        "EFI/OC/Drivers",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext",
+        "EFI/OC/Kexts/CryptexFixup.kext",
+        "EFI/OC/Kexts/HaoExec.kext",
+        "EFI/OC/Kexts/IntelCommpage.kext",
+        "EFI/OC/Kexts/Lilu.kext",
+        "EFI/OC/Kexts/VirtualSMC.kext",
+        "EFI/OC/OpenCore.efi",
+        "EFI/OC/config.plist",
+        "Library/LaunchDaemons/dev.hao.screensharing.plist",
+        "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+        "Library/LaunchDaemons/local.hao.skip-hello.plist",
+        "Library/LaunchDaemons/local.testssh.plist",
+        "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+        "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+        "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "Library/Preferences/com.apple.SoftwareUpdate.plist",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "System/Library/CoreServices/golden-gate-control-center-guards.json",
+        "System/Library/CoreServices/golden-gate-native-identities.json",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+        "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+        "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+        "System/Library/LaunchDaemons/hao.aot.plist",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "private/var/db/hao/deltas",
+        "private/var/log/hao",
+        "private/var/root/.testssh",
+        "private/var/root/.testssh/authorized_keys",
+        "private/var/root/.testssh/screensharing-users",
+        "private/var/root/.testssh/ssh_host_ed25519_key",
+        "private/var/root/.testssh/sshd_config",
+        "usr/lib/corespotlight_compat.dylib",
+        "usr/lib/dss_shim.dylib",
+        "usr/lib/dyld",
+        "usr/lib/hao/aot",
+        "usr/lib/hao/aot-list",
+        "usr/lib/hao/async-contract.json",
+        "usr/lib/hao/if",
+        "usr/lib/hao/install.json",
+        "usr/lib/hao/libhao.dylib",
+        "usr/lib/hao/libhao_async_contract.dylib",
+        "usr/lib/hao/libhao_identity.dylib",
+        "usr/lib/hao/libhao_swift_compat.dylib",
+        "usr/lib/hao/native-identities",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "usr/lib/hao/stub-identities",
+        "usr/lib/hao/trusted-cdhashes",
+        "usr/lib/windowserver_filter.dylib",
+        "usr/libexec/hao",
+        "usr/local/bin",
+        "usr/local/bin/hao"
+      ],
+      "plan_digest": "97376c6fc8d9de4e59425790882c08e7473feff1d1920b1c7e45b308c504f746"
+    },
+    {
+      "name": "dev-mbp92-26B131-beta-v0.0.1",
+      "target": "mbp92",
+      "patch_set": "dev-beta-v0.0.1",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 110000000000,
+      "cache_rebuild_hook": "golden-gate-shared-cache-install",
+      "required_rows": [
+        "cache_rebuild_worker",
+        "codeid_carrier",
+        "corespotlight_compat_shim",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_app",
+        "hao_runtime",
+        "hao_runtime_fold_catalog",
+        "hd4000_planes",
+        "hello_metallib_golden_gate",
+        "intel_commpage_abi",
+        "io80211_compat",
+        "kdk",
+        "kernel_repair_binding",
+        "kernel_repair_efi",
+        "libhelloblur",
+        "live_text_framework",
+        "llvm_disasm",
+        "metal_argbuf",
+        "metal_compiler_compat",
+        "metal_framebuffer",
+        "metal_quad_runtime_golden_gate",
+        "metallib_repairs_golden_gate",
+        "metalold_selectors",
+        "ocbinarydata_hfsplus",
+        "oclp_hardware",
+        "oclp_source",
+        "opencore_release",
+        "screensharing_users",
+        "shared_cache_builder",
+        "shared_cache_generator",
+        "shared_cache_objc_writer",
+        "shared_cache_relocate",
+        "shared_cache_runtime_object",
+        "shared_cache_swift_conformance_writer",
+        "shared_cache_swift_table_writer",
+        "shared_cache_witness_template",
+        "swift_metadata_catalog",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors",
+        "tahoe_recovery_donors",
+        "test_authorized_key",
+        "test_host_key",
+        "virtualsmc_release",
+        "volgroup",
+        "wifip2p_compat",
+        "windowserver_filter_shim"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-wifi-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "io80211_compat",
+            "wifip2p_compat"
+          ]
+        },
+        {
+          "name": "golden-gate-model-gates-mbp92",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-metal-3802",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-intel-hd4000",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-wireless-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-audio-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "hao-runtime-fold-catalog",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hao_runtime_fold_catalog"
+          ]
+        },
+        {
+          "name": "golden-gate-dyld-internal",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-launchd-warm",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-av1-encoder-x86",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-metal-libraries",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_quad_runtime_golden_gate",
+            "metallib_repairs_golden_gate"
+          ]
+        },
+        {
+          "name": "golden-gate-hello",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hello_metallib_golden_gate",
+            "libhelloblur"
+          ]
+        },
+        {
+          "name": "golden-gate-windowserver-filter",
+          "stage": "oclp-hook",
+          "inputs": [
+            "windowserver_filter_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-corespotlight-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "corespotlight_compat_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-control-center-guards",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "metalold-selectors",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metalold_selectors"
+          ]
+        },
+        {
+          "name": "golden-gate-metal-framebuffer",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_framebuffer"
+          ]
+        },
+        {
+          "name": "golden-gate-metal-argbuf",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_argbuf"
+          ]
+        },
+        {
+          "name": "golden-gate-hd4000-planes",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hd4000_planes"
+          ]
+        },
+        {
+          "name": "metal-compiler-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_compiler_compat"
+          ]
+        },
+        {
+          "name": "golden-gate-live-text-shared",
+          "stage": "oclp-hook",
+          "inputs": [
+            "live_text_framework"
+          ]
+        },
+        {
+          "name": "golden-gate-shared-cache-install",
+          "stage": "oclp-hook",
+          "inputs": [
+            "cache_rebuild_worker",
+            "llvm_disasm",
+            "shared_cache_builder",
+            "shared_cache_generator",
+            "shared_cache_objc_writer",
+            "shared_cache_relocate",
+            "shared_cache_runtime_object",
+            "shared_cache_swift_conformance_writer",
+            "shared_cache_swift_table_writer",
+            "shared_cache_witness_template",
+            "swift_metadata_catalog"
+          ]
+        },
+        {
+          "name": "golden-gate-native-identities",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "opencore-mbp92",
+          "stage": "post"
+        },
+        {
+          "name": "hao-opencore",
+          "stage": "post",
+          "inputs": [
+            "hao_runtime",
+            "intel_commpage_abi",
+            "kernel_repair_binding",
+            "kernel_repair_efi"
+          ]
+        },
+        {
+          "name": "golden-gate-live-text-service",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-update-policy",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-deep-sleep-off",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-unsupported-daemons",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-fat-kext-mount",
+          "stage": "post"
+        },
+        {
+          "name": "dev-access",
+          "stage": "post",
+          "inputs": [
+            "screensharing_users",
+            "test_authorized_key",
+            "test_host_key"
+          ]
+        },
+        {
+          "name": "hao-command",
+          "stage": "post",
+          "inputs": [
+            "hao_app"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "\u003cESP\u003e/System/Library/CoreServices",
+        "EFI/OC/.contentFlavour",
+        "EFI/OC/.contentVisibility",
+        "EFI/OC/ACPI/SSDT-PCI.aml",
+        "EFI/OC/Drivers",
+        "EFI/OC/Kexts/AMFIPass.kext",
+        "EFI/OC/Kexts/AirPortBrcmNIC-Tahoe.kext",
+        "EFI/OC/Kexts/AirportBrcmFixup.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext",
+        "EFI/OC/Kexts/AppleUSBMultitouch.kext",
+        "EFI/OC/Kexts/AppleUSBTopCase.kext",
+        "EFI/OC/Kexts/BlueToolFixup.kext",
+        "EFI/OC/Kexts/CatalinaIntelI210Ethernet.kext",
+        "EFI/OC/Kexts/CryptexFixup.kext",
+        "EFI/OC/Kexts/ECM-Override.kext",
+        "EFI/OC/Kexts/HaoExec.kext",
+        "EFI/OC/Kexts/IO80211FamilyLegacy.kext",
+        "EFI/OC/Kexts/IOSkywalkFamily.kext",
+        "EFI/OC/Kexts/IntelCommpage.kext",
+        "EFI/OC/Kexts/KDKlessWorkaround.kext",
+        "EFI/OC/Kexts/Lilu.kext",
+        "EFI/OC/Kexts/RSRHelper.kext",
+        "EFI/OC/Kexts/RestrictEvents.kext",
+        "EFI/OC/Kexts/RestrictEvents.kext.dSYM",
+        "EFI/OC/Kexts/USB-Map-Tahoe.kext",
+        "EFI/OC/Kexts/USB-Map.kext",
+        "EFI/OC/OpenCore.efi",
+        "EFI/OC/Resources",
+        "EFI/OC/Tools",
+        "EFI/OC/config.plist",
+        "Library/LaunchDaemons/dev.hao.screensharing.plist",
+        "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+        "Library/LaunchDaemons/local.testssh.plist",
+        "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+        "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+        "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "Library/Preferences/com.apple.SoftwareUpdate.plist",
+        "Library/Relocated Extensions",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+        "System/Library/CoreServices/golden-gate-control-center-guards.json",
+        "System/Library/CoreServices/golden-gate-native-identities.json",
+        "System/Library/CoreServices/golden-gate-shared-cache.json",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/Extensions/AppleHDA.kext",
+        "System/Library/Extensions/AppleIntelFramebufferCapri.kext",
+        "System/Library/Extensions/AppleIntelGraphicsShared.bundle",
+        "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+        "System/Library/Extensions/AppleIntelHD4000Graphics.kext",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsVADriver.bundle",
+        "System/Library/Extensions/AppleIntelIVBVA.bundle",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+        "System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist",
+        "System/Library/Frameworks/MetalFX.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/IGIL.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/NVPTX.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGCPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGILPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMNVPTXPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.fmath.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.fmath.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil32.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil64.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm2x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm3x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm5x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm6x.bc",
+        "System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+        "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+        "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+        "System/Library/LaunchDaemons/hao.aot.plist",
+        "System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+        "System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore",
+        "System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/GPUCompiler",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211Old.dylib",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Resources",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+        "System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib",
+        "System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb",
+        "System/Library/Video/Plug-Ins/AV1EncoderSW.bundle/Contents/Info.plist",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.07",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.08",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.09",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.10",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.11",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.12",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.13",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.14",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.15",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.16",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.17",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.18",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.19",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.20",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.21",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.22",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.23",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.24",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.25",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.26",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.27",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.28",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.29",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.30",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.31",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.32",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.33",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/hao-cache-provider",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+        "private/etc/rc.server",
+        "private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "private/var/db/hao/deltas",
+        "private/var/db/hao/manifests/shared-cache-family.json",
+        "private/var/log/hao",
+        "private/var/root/.testssh",
+        "private/var/root/.testssh/authorized_keys",
+        "private/var/root/.testssh/screensharing-users",
+        "private/var/root/.testssh/ssh_host_ed25519_key",
+        "private/var/root/.testssh/sshd_config",
+        "usr/lib/corespotlight_compat.dylib",
+        "usr/lib/dss_shim.dylib",
+        "usr/lib/dyld",
+        "usr/lib/hao-live-text/LiveText.dylib",
+        "usr/lib/hao-live-text/MPSNDArray.metallib",
+        "usr/lib/hao-live-text/build.json",
+        "usr/lib/hao-live-text/detector/analytics/coremldata.bin",
+        "usr/lib/hao-live-text/detector/coremldata.bin",
+        "usr/lib/hao-live-text/detector/metadata.json",
+        "usr/lib/hao-live-text/detector/model.mil",
+        "usr/lib/hao-live-text/detector/weights/weight.bin",
+        "usr/lib/hao-live-text/gpu-client.dylib",
+        "usr/lib/hao-live-text/libLiveTextConfig.dylib",
+        "usr/lib/hao-live-text/libLiveTextLibrary.dylib",
+        "usr/lib/hao-live-text/libLiveTextPolicy.dylib",
+        "usr/lib/hao-live-text/libhao_input_coherence.dylib",
+        "usr/lib/hao/aot",
+        "usr/lib/hao/aot-list",
+        "usr/lib/hao/async-contract.json",
+        "usr/lib/hao/if",
+        "usr/lib/hao/install.json",
+        "usr/lib/hao/libhao.dylib",
+        "usr/lib/hao/libhao_async_contract.dylib",
+        "usr/lib/hao/libhao_identity.dylib",
+        "usr/lib/hao/libhao_swift_compat.dylib",
+        "usr/lib/hao/native-identities",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "usr/lib/hao/stub-identities",
+        "usr/lib/hao/trusted-cdhashes",
+        "usr/lib/libhd4000-planes.dylib",
+        "usr/lib/libhelloblur.dylib",
+        "usr/lib/libmetal-framebuffer.dylib",
+        "usr/lib/libmetalold-selectors.dylib",
+        "usr/lib/windowserver_filter.dylib",
+        "usr/libexec/hao",
+        "usr/libexec/wifip2pd",
+        "usr/local/bin",
+        "usr/local/bin/hao"
+      ],
+      "plan_digest": "ac2569cae1b9e6c78a6864b43343066e10874cfcbf087b2029e5e1ebf42ab8fc"
+    },
+    {
+      "name": "generic-26B131",
+      "target": "generic",
+      "patch_set": "generic",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 85899345920,
+      "required_rows": [
+        "codeid_carrier",
+        "corespotlight_compat_shim",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_app",
+        "hao_runtime",
+        "intel_commpage_abi",
+        "kdk",
+        "kernel_repair_binding",
+        "kernel_repair_efi",
+        "ocbinarydata_hfsplus",
+        "oclp_source",
+        "opencore_release",
+        "qemu_reference_efi",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors",
+        "tahoe_recovery_donors",
+        "virtualsmc_release",
+        "volgroup",
+        "windowserver_filter_shim"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "hao-runtime",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-dyld-internal",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-launchd-warm",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-windowserver-filter",
+          "stage": "oclp-hook",
+          "inputs": [
+            "windowserver_filter_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-corespotlight-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "corespotlight_compat_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-control-center-guards",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "golden-gate-native-identities",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "opencore-generic",
+          "stage": "post",
+          "inputs": [
+            "oclp_source",
+            "qemu_reference_efi"
+          ]
+        },
+        {
+          "name": "hao-opencore",
+          "stage": "post",
+          "inputs": [
+            "hao_runtime",
+            "intel_commpage_abi",
+            "kernel_repair_binding",
+            "kernel_repair_efi"
+          ]
+        },
+        {
+          "name": "golden-gate-update-policy",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-deep-sleep-off",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-unsupported-daemons",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-fat-kext-mount",
+          "stage": "post"
+        },
+        {
+          "name": "generic-skip-hello",
+          "stage": "post"
+        },
+        {
+          "name": "hao-command",
+          "stage": "post",
+          "inputs": [
+            "hao_app"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "EFI/BOOT",
+        "EFI/OC/Drivers",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext",
+        "EFI/OC/Kexts/CryptexFixup.kext",
+        "EFI/OC/Kexts/HaoExec.kext",
+        "EFI/OC/Kexts/IntelCommpage.kext",
+        "EFI/OC/Kexts/Lilu.kext",
+        "EFI/OC/Kexts/VirtualSMC.kext",
+        "EFI/OC/OpenCore.efi",
+        "EFI/OC/config.plist",
+        "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+        "Library/LaunchDaemons/local.hao.skip-hello.plist",
+        "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+        "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+        "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "Library/Preferences/com.apple.SoftwareUpdate.plist",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "System/Library/CoreServices/golden-gate-control-center-guards.json",
+        "System/Library/CoreServices/golden-gate-native-identities.json",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+        "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+        "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+        "System/Library/LaunchDaemons/hao.aot.plist",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "private/var/db/hao/deltas",
+        "private/var/log/hao",
+        "usr/lib/corespotlight_compat.dylib",
+        "usr/lib/dss_shim.dylib",
+        "usr/lib/dyld",
+        "usr/lib/hao/aot",
+        "usr/lib/hao/aot-list",
+        "usr/lib/hao/async-contract.json",
+        "usr/lib/hao/if",
+        "usr/lib/hao/install.json",
+        "usr/lib/hao/libhao.dylib",
+        "usr/lib/hao/libhao_async_contract.dylib",
+        "usr/lib/hao/libhao_identity.dylib",
+        "usr/lib/hao/libhao_swift_compat.dylib",
+        "usr/lib/hao/native-identities",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "usr/lib/hao/stub-identities",
+        "usr/lib/hao/trusted-cdhashes",
+        "usr/lib/windowserver_filter.dylib",
+        "usr/libexec/hao",
+        "usr/local/bin",
+        "usr/local/bin/hao"
+      ],
+      "plan_digest": "1105b3f1123f7b2f07436ddfbf50d8ea88b338d272d96efd67744f39b1a35055"
+    },
+    {
+      "name": "mbp92-26B131-beta-v0.0.1",
+      "target": "mbp92",
+      "patch_set": "beta-v0.0.1",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 110000000000,
+      "cache_rebuild_hook": "golden-gate-shared-cache-install",
+      "required_rows": [
+        "cache_rebuild_worker",
+        "codeid_carrier",
+        "corespotlight_compat_shim",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_app",
+        "hao_runtime",
+        "hao_runtime_fold_catalog",
+        "hd4000_planes",
+        "hello_metallib_golden_gate",
+        "intel_commpage_abi",
+        "io80211_compat",
+        "kdk",
+        "kernel_repair_binding",
+        "kernel_repair_efi",
+        "libhelloblur",
+        "live_text_framework",
+        "llvm_disasm",
+        "metal_argbuf",
+        "metal_compiler_compat",
+        "metal_framebuffer",
+        "metal_quad_runtime_golden_gate",
+        "metallib_repairs_golden_gate",
+        "metalold_selectors",
+        "ocbinarydata_hfsplus",
+        "oclp_hardware",
+        "oclp_source",
+        "opencore_release",
+        "shared_cache_builder",
+        "shared_cache_generator",
+        "shared_cache_objc_writer",
+        "shared_cache_relocate",
+        "shared_cache_runtime_object",
+        "shared_cache_swift_conformance_writer",
+        "shared_cache_swift_table_writer",
+        "shared_cache_witness_template",
+        "swift_metadata_catalog",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors",
+        "tahoe_recovery_donors",
+        "virtualsmc_release",
+        "volgroup",
+        "wifip2p_compat",
+        "windowserver_filter_shim"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-wifi-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "io80211_compat",
+            "wifip2p_compat"
+          ]
+        },
+        {
+          "name": "golden-gate-model-gates-mbp92",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-metal-3802",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-intel-hd4000",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-wireless-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-audio-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "hao-runtime-fold-catalog",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hao_runtime_fold_catalog"
+          ]
+        },
+        {
+          "name": "golden-gate-dyld-internal",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-launchd-warm",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-av1-encoder-x86",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-metal-libraries",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_quad_runtime_golden_gate",
+            "metallib_repairs_golden_gate"
+          ]
+        },
+        {
+          "name": "golden-gate-hello",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hello_metallib_golden_gate",
+            "libhelloblur"
+          ]
+        },
+        {
+          "name": "golden-gate-windowserver-filter",
+          "stage": "oclp-hook",
+          "inputs": [
+            "windowserver_filter_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-corespotlight-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "corespotlight_compat_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-control-center-guards",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "metalold-selectors",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metalold_selectors"
+          ]
+        },
+        {
+          "name": "golden-gate-metal-framebuffer",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_framebuffer"
+          ]
+        },
+        {
+          "name": "golden-gate-metal-argbuf",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_argbuf"
+          ]
+        },
+        {
+          "name": "golden-gate-hd4000-planes",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hd4000_planes"
+          ]
+        },
+        {
+          "name": "metal-compiler-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_compiler_compat"
+          ]
+        },
+        {
+          "name": "golden-gate-live-text-shared",
+          "stage": "oclp-hook",
+          "inputs": [
+            "live_text_framework"
+          ]
+        },
+        {
+          "name": "golden-gate-shared-cache-install",
+          "stage": "oclp-hook",
+          "inputs": [
+            "cache_rebuild_worker",
+            "llvm_disasm",
+            "shared_cache_builder",
+            "shared_cache_generator",
+            "shared_cache_objc_writer",
+            "shared_cache_relocate",
+            "shared_cache_runtime_object",
+            "shared_cache_swift_conformance_writer",
+            "shared_cache_swift_table_writer",
+            "shared_cache_witness_template",
+            "swift_metadata_catalog"
+          ]
+        },
+        {
+          "name": "golden-gate-native-identities",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "opencore-mbp92",
+          "stage": "post"
+        },
+        {
+          "name": "hao-opencore",
+          "stage": "post",
+          "inputs": [
+            "hao_runtime",
+            "intel_commpage_abi",
+            "kernel_repair_binding",
+            "kernel_repair_efi"
+          ]
+        },
+        {
+          "name": "golden-gate-live-text-service",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-update-policy",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-deep-sleep-off",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-unsupported-daemons",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-fat-kext-mount",
+          "stage": "post"
+        },
+        {
+          "name": "hao-command",
+          "stage": "post",
+          "inputs": [
+            "hao_app"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "\u003cESP\u003e/System/Library/CoreServices",
+        "EFI/OC/.contentFlavour",
+        "EFI/OC/.contentVisibility",
+        "EFI/OC/ACPI/SSDT-PCI.aml",
+        "EFI/OC/Drivers",
+        "EFI/OC/Kexts/AMFIPass.kext",
+        "EFI/OC/Kexts/AirPortBrcmNIC-Tahoe.kext",
+        "EFI/OC/Kexts/AirportBrcmFixup.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext",
+        "EFI/OC/Kexts/AppleUSBMultitouch.kext",
+        "EFI/OC/Kexts/AppleUSBTopCase.kext",
+        "EFI/OC/Kexts/BlueToolFixup.kext",
+        "EFI/OC/Kexts/CatalinaIntelI210Ethernet.kext",
+        "EFI/OC/Kexts/CryptexFixup.kext",
+        "EFI/OC/Kexts/ECM-Override.kext",
+        "EFI/OC/Kexts/HaoExec.kext",
+        "EFI/OC/Kexts/IO80211FamilyLegacy.kext",
+        "EFI/OC/Kexts/IOSkywalkFamily.kext",
+        "EFI/OC/Kexts/IntelCommpage.kext",
+        "EFI/OC/Kexts/KDKlessWorkaround.kext",
+        "EFI/OC/Kexts/Lilu.kext",
+        "EFI/OC/Kexts/RSRHelper.kext",
+        "EFI/OC/Kexts/RestrictEvents.kext",
+        "EFI/OC/Kexts/RestrictEvents.kext.dSYM",
+        "EFI/OC/Kexts/USB-Map-Tahoe.kext",
+        "EFI/OC/Kexts/USB-Map.kext",
+        "EFI/OC/OpenCore.efi",
+        "EFI/OC/Resources",
+        "EFI/OC/Tools",
+        "EFI/OC/config.plist",
+        "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+        "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+        "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+        "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "Library/Preferences/com.apple.SoftwareUpdate.plist",
+        "Library/Relocated Extensions",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+        "System/Library/CoreServices/golden-gate-control-center-guards.json",
+        "System/Library/CoreServices/golden-gate-native-identities.json",
+        "System/Library/CoreServices/golden-gate-shared-cache.json",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/Extensions/AppleHDA.kext",
+        "System/Library/Extensions/AppleIntelFramebufferCapri.kext",
+        "System/Library/Extensions/AppleIntelGraphicsShared.bundle",
+        "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+        "System/Library/Extensions/AppleIntelHD4000Graphics.kext",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsVADriver.bundle",
+        "System/Library/Extensions/AppleIntelIVBVA.bundle",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+        "System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist",
+        "System/Library/Frameworks/MetalFX.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/IGIL.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/NVPTX.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGCPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGILPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMNVPTXPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.fmath.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.fmath.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil32.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil64.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm2x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm3x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm5x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm6x.bc",
+        "System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+        "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+        "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+        "System/Library/LaunchDaemons/hao.aot.plist",
+        "System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+        "System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore",
+        "System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/GPUCompiler",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211Old.dylib",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Resources",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+        "System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib",
+        "System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb",
+        "System/Library/Video/Plug-Ins/AV1EncoderSW.bundle/Contents/Info.plist",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.07",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.08",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.09",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.10",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.11",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.12",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.13",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.14",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.15",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.16",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.17",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.18",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.19",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.20",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.21",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.22",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.23",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.24",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.25",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.26",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.27",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.28",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.29",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.30",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.31",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.32",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.33",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/hao-cache-provider",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+        "private/etc/rc.server",
+        "private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "private/var/db/hao/deltas",
+        "private/var/db/hao/manifests/shared-cache-family.json",
+        "private/var/log/hao",
+        "usr/lib/corespotlight_compat.dylib",
+        "usr/lib/dss_shim.dylib",
+        "usr/lib/dyld",
+        "usr/lib/hao-live-text/LiveText.dylib",
+        "usr/lib/hao-live-text/MPSNDArray.metallib",
+        "usr/lib/hao-live-text/build.json",
+        "usr/lib/hao-live-text/detector/analytics/coremldata.bin",
+        "usr/lib/hao-live-text/detector/coremldata.bin",
+        "usr/lib/hao-live-text/detector/metadata.json",
+        "usr/lib/hao-live-text/detector/model.mil",
+        "usr/lib/hao-live-text/detector/weights/weight.bin",
+        "usr/lib/hao-live-text/gpu-client.dylib",
+        "usr/lib/hao-live-text/libLiveTextConfig.dylib",
+        "usr/lib/hao-live-text/libLiveTextLibrary.dylib",
+        "usr/lib/hao-live-text/libLiveTextPolicy.dylib",
+        "usr/lib/hao-live-text/libhao_input_coherence.dylib",
+        "usr/lib/hao/aot",
+        "usr/lib/hao/aot-list",
+        "usr/lib/hao/async-contract.json",
+        "usr/lib/hao/if",
+        "usr/lib/hao/install.json",
+        "usr/lib/hao/libhao.dylib",
+        "usr/lib/hao/libhao_async_contract.dylib",
+        "usr/lib/hao/libhao_identity.dylib",
+        "usr/lib/hao/libhao_swift_compat.dylib",
+        "usr/lib/hao/native-identities",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "usr/lib/hao/stub-identities",
+        "usr/lib/hao/trusted-cdhashes",
+        "usr/lib/libhd4000-planes.dylib",
+        "usr/lib/libhelloblur.dylib",
+        "usr/lib/libmetal-framebuffer.dylib",
+        "usr/lib/libmetalold-selectors.dylib",
+        "usr/lib/windowserver_filter.dylib",
+        "usr/libexec/hao",
+        "usr/libexec/wifip2pd",
+        "usr/local/bin",
+        "usr/local/bin/hao"
+      ],
+      "plan_digest": "2e62a30fc32f5f569b5a01df8ab12613f09ed0344c46e5e60b5e1eea9a25a4bc"
+    },
+    {
+      "name": "mbp92-26B131-dev-ssh-alpha-v0.1.0",
+      "target": "mbp92",
+      "patch_set": "dev-ssh-alpha-v0.1.0",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 85899345920,
+      "required_rows": [
+        "codeid_carrier",
+        "corespotlight_compat_shim",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_app",
+        "hao_runtime",
+        "hd4000_planes",
+        "hello_metallib_golden_gate",
+        "intel_commpage_abi",
+        "io80211_compat",
+        "kdk",
+        "kernel_repair_binding",
+        "kernel_repair_efi",
+        "libhelloblur",
+        "live_text_framework",
+        "metal_argbuf",
+        "metal_compiler_compat",
+        "metal_framebuffer",
+        "metal_quad_runtime_golden_gate",
+        "metallib_repairs_golden_gate",
+        "metalold_selectors",
+        "ocbinarydata_hfsplus",
+        "oclp_hardware",
+        "oclp_source",
+        "opencore_release",
+        "screensharing_users",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors",
+        "tahoe_recovery_donors",
+        "test_authorized_key",
+        "test_host_key",
+        "virtualsmc_release",
+        "volgroup",
+        "wifip2p_compat",
+        "windowserver_filter_shim"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-wifi-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "io80211_compat",
+            "wifip2p_compat"
+          ]
+        },
+        {
+          "name": "golden-gate-model-gates-mbp92",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-metal-3802",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-intel-hd4000",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-wireless-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-audio-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "hao-runtime",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-dyld-internal",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-launchd-warm",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-av1-encoder-x86",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-metal-libraries",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_quad_runtime_golden_gate",
+            "metallib_repairs_golden_gate"
+          ]
+        },
+        {
+          "name": "golden-gate-hello",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hello_metallib_golden_gate",
+            "libhelloblur"
+          ]
+        },
+        {
+          "name": "golden-gate-windowserver-filter",
+          "stage": "oclp-hook",
+          "inputs": [
+            "windowserver_filter_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-corespotlight-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "corespotlight_compat_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-control-center-guards",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "metalold-selectors",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metalold_selectors"
+          ]
+        },
+        {
+          "name": "golden-gate-metal-framebuffer",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_framebuffer"
+          ]
+        },
+        {
+          "name": "golden-gate-metal-argbuf",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_argbuf"
+          ]
+        },
+        {
+          "name": "golden-gate-hd4000-planes",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hd4000_planes"
+          ]
+        },
+        {
+          "name": "metal-compiler-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_compiler_compat"
+          ]
+        },
+        {
+          "name": "golden-gate-live-text-shared",
+          "stage": "oclp-hook",
+          "inputs": [
+            "live_text_framework"
+          ]
+        },
+        {
+          "name": "golden-gate-native-identities",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "opencore-mbp92",
+          "stage": "post"
+        },
+        {
+          "name": "hao-opencore",
+          "stage": "post",
+          "inputs": [
+            "hao_runtime",
+            "intel_commpage_abi",
+            "kernel_repair_binding",
+            "kernel_repair_efi"
+          ]
+        },
+        {
+          "name": "golden-gate-live-text-service",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-update-policy",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-deep-sleep-off",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-unsupported-daemons",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-fat-kext-mount",
+          "stage": "post"
+        },
+        {
+          "name": "dev-access",
+          "stage": "post",
+          "inputs": [
+            "screensharing_users",
+            "test_authorized_key",
+            "test_host_key"
+          ]
+        },
+        {
+          "name": "hao-command",
+          "stage": "post",
+          "inputs": [
+            "hao_app"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "\u003cESP\u003e/System/Library/CoreServices",
+        "EFI/OC/.contentFlavour",
+        "EFI/OC/.contentVisibility",
+        "EFI/OC/ACPI/SSDT-PCI.aml",
+        "EFI/OC/Drivers",
+        "EFI/OC/Kexts/AMFIPass.kext",
+        "EFI/OC/Kexts/AirPortBrcmNIC-Tahoe.kext",
+        "EFI/OC/Kexts/AirportBrcmFixup.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext",
+        "EFI/OC/Kexts/AppleUSBMultitouch.kext",
+        "EFI/OC/Kexts/AppleUSBTopCase.kext",
+        "EFI/OC/Kexts/BlueToolFixup.kext",
+        "EFI/OC/Kexts/CatalinaIntelI210Ethernet.kext",
+        "EFI/OC/Kexts/CryptexFixup.kext",
+        "EFI/OC/Kexts/ECM-Override.kext",
+        "EFI/OC/Kexts/HaoExec.kext",
+        "EFI/OC/Kexts/IO80211FamilyLegacy.kext",
+        "EFI/OC/Kexts/IOSkywalkFamily.kext",
+        "EFI/OC/Kexts/IntelCommpage.kext",
+        "EFI/OC/Kexts/KDKlessWorkaround.kext",
+        "EFI/OC/Kexts/Lilu.kext",
+        "EFI/OC/Kexts/RSRHelper.kext",
+        "EFI/OC/Kexts/RestrictEvents.kext",
+        "EFI/OC/Kexts/RestrictEvents.kext.dSYM",
+        "EFI/OC/Kexts/USB-Map-Tahoe.kext",
+        "EFI/OC/Kexts/USB-Map.kext",
+        "EFI/OC/OpenCore.efi",
+        "EFI/OC/Resources",
+        "EFI/OC/Tools",
+        "EFI/OC/config.plist",
+        "Library/LaunchDaemons/dev.hao.screensharing.plist",
+        "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+        "Library/LaunchDaemons/local.testssh.plist",
+        "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+        "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+        "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "Library/Preferences/com.apple.SoftwareUpdate.plist",
+        "Library/Relocated Extensions",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+        "System/Library/CoreServices/golden-gate-control-center-guards.json",
+        "System/Library/CoreServices/golden-gate-native-identities.json",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/Extensions/AppleHDA.kext",
+        "System/Library/Extensions/AppleIntelFramebufferCapri.kext",
+        "System/Library/Extensions/AppleIntelGraphicsShared.bundle",
+        "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+        "System/Library/Extensions/AppleIntelHD4000Graphics.kext",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsVADriver.bundle",
+        "System/Library/Extensions/AppleIntelIVBVA.bundle",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+        "System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist",
+        "System/Library/Frameworks/MetalFX.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/IGIL.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/NVPTX.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGCPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGILPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMNVPTXPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.fmath.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.fmath.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil32.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil64.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm2x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm3x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm5x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm6x.bc",
+        "System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+        "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+        "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+        "System/Library/LaunchDaemons/hao.aot.plist",
+        "System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+        "System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore",
+        "System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/GPUCompiler",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211Old.dylib",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Resources",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+        "System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib",
+        "System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb",
+        "System/Library/Video/Plug-Ins/AV1EncoderSW.bundle/Contents/Info.plist",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+        "private/etc/rc.server",
+        "private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "private/var/db/hao/deltas",
+        "private/var/log/hao",
+        "private/var/root/.testssh",
+        "private/var/root/.testssh/authorized_keys",
+        "private/var/root/.testssh/screensharing-users",
+        "private/var/root/.testssh/ssh_host_ed25519_key",
+        "private/var/root/.testssh/sshd_config",
+        "usr/lib/corespotlight_compat.dylib",
+        "usr/lib/dss_shim.dylib",
+        "usr/lib/dyld",
+        "usr/lib/hao-live-text/LiveText.dylib",
+        "usr/lib/hao-live-text/MPSNDArray.metallib",
+        "usr/lib/hao-live-text/build.json",
+        "usr/lib/hao-live-text/detector/analytics/coremldata.bin",
+        "usr/lib/hao-live-text/detector/coremldata.bin",
+        "usr/lib/hao-live-text/detector/metadata.json",
+        "usr/lib/hao-live-text/detector/model.mil",
+        "usr/lib/hao-live-text/detector/weights/weight.bin",
+        "usr/lib/hao-live-text/gpu-client.dylib",
+        "usr/lib/hao-live-text/libLiveTextConfig.dylib",
+        "usr/lib/hao-live-text/libLiveTextLibrary.dylib",
+        "usr/lib/hao-live-text/libLiveTextPolicy.dylib",
+        "usr/lib/hao-live-text/libhao_input_coherence.dylib",
+        "usr/lib/hao/aot",
+        "usr/lib/hao/aot-list",
+        "usr/lib/hao/async-contract.json",
+        "usr/lib/hao/if",
+        "usr/lib/hao/install.json",
+        "usr/lib/hao/libhao.dylib",
+        "usr/lib/hao/libhao_async_contract.dylib",
+        "usr/lib/hao/libhao_identity.dylib",
+        "usr/lib/hao/libhao_swift_compat.dylib",
+        "usr/lib/hao/native-identities",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "usr/lib/hao/stub-identities",
+        "usr/lib/hao/trusted-cdhashes",
+        "usr/lib/libhd4000-planes.dylib",
+        "usr/lib/libhelloblur.dylib",
+        "usr/lib/libmetal-framebuffer.dylib",
+        "usr/lib/libmetalold-selectors.dylib",
+        "usr/lib/windowserver_filter.dylib",
+        "usr/libexec/hao",
+        "usr/libexec/wifip2pd",
+        "usr/local/bin",
+        "usr/local/bin/hao"
+      ],
+      "plan_digest": "047132e066e1e3faec5037585124d101cbd0b361d219ae1da864f83258bedc6f"
+    },
+    {
+      "name": "mbp92-26B131",
+      "target": "mbp92",
+      "patch_set": "golden-gate-26B131",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 85899345920,
+      "required_rows": [
+        "codeid_carrier",
+        "corespotlight_compat_shim",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_app",
+        "hao_runtime",
+        "hd4000_planes",
+        "hello_metallib_golden_gate",
+        "intel_commpage_abi",
+        "io80211_compat",
+        "kdk",
+        "kernel_repair_binding",
+        "kernel_repair_efi",
+        "libhelloblur",
+        "live_text_framework",
+        "metal_argbuf",
+        "metal_compiler_compat",
+        "metal_framebuffer",
+        "metal_quad_runtime_golden_gate",
+        "metallib_repairs_golden_gate",
+        "metalold_selectors",
+        "ocbinarydata_hfsplus",
+        "oclp_hardware",
+        "oclp_source",
+        "opencore_release",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors",
+        "tahoe_recovery_donors",
+        "virtualsmc_release",
+        "volgroup",
+        "wifip2p_compat",
+        "windowserver_filter_shim"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-wifi-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "io80211_compat",
+            "wifip2p_compat"
+          ]
+        },
+        {
+          "name": "golden-gate-model-gates-mbp92",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-metal-3802",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-intel-hd4000",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-wireless-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-audio-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "hao-runtime",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-dyld-internal",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-launchd-warm",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-av1-encoder-x86",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-metal-libraries",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_quad_runtime_golden_gate",
+            "metallib_repairs_golden_gate"
+          ]
+        },
+        {
+          "name": "golden-gate-hello",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hello_metallib_golden_gate",
+            "libhelloblur"
+          ]
+        },
+        {
+          "name": "golden-gate-windowserver-filter",
+          "stage": "oclp-hook",
+          "inputs": [
+            "windowserver_filter_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-corespotlight-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "corespotlight_compat_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-control-center-guards",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "metalold-selectors",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metalold_selectors"
+          ]
+        },
+        {
+          "name": "golden-gate-metal-framebuffer",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_framebuffer"
+          ]
+        },
+        {
+          "name": "golden-gate-metal-argbuf",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_argbuf"
+          ]
+        },
+        {
+          "name": "golden-gate-hd4000-planes",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hd4000_planes"
+          ]
+        },
+        {
+          "name": "metal-compiler-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "metal_compiler_compat"
+          ]
+        },
+        {
+          "name": "golden-gate-live-text-shared",
+          "stage": "oclp-hook",
+          "inputs": [
+            "live_text_framework"
+          ]
+        },
+        {
+          "name": "golden-gate-native-identities",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "opencore-mbp92",
+          "stage": "post"
+        },
+        {
+          "name": "hao-opencore",
+          "stage": "post",
+          "inputs": [
+            "hao_runtime",
+            "intel_commpage_abi",
+            "kernel_repair_binding",
+            "kernel_repair_efi"
+          ]
+        },
+        {
+          "name": "golden-gate-live-text-service",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-update-policy",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-deep-sleep-off",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-unsupported-daemons",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-fat-kext-mount",
+          "stage": "post"
+        },
+        {
+          "name": "hao-command",
+          "stage": "post",
+          "inputs": [
+            "hao_app"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "\u003cESP\u003e/System/Library/CoreServices",
+        "EFI/OC/.contentFlavour",
+        "EFI/OC/.contentVisibility",
+        "EFI/OC/ACPI/SSDT-PCI.aml",
+        "EFI/OC/Drivers",
+        "EFI/OC/Kexts/AMFIPass.kext",
+        "EFI/OC/Kexts/AirPortBrcmNIC-Tahoe.kext",
+        "EFI/OC/Kexts/AirportBrcmFixup.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagement.kext",
+        "EFI/OC/Kexts/AppleIntelCPUPowerManagementClient.kext",
+        "EFI/OC/Kexts/AppleUSBMultitouch.kext",
+        "EFI/OC/Kexts/AppleUSBTopCase.kext",
+        "EFI/OC/Kexts/BlueToolFixup.kext",
+        "EFI/OC/Kexts/CatalinaIntelI210Ethernet.kext",
+        "EFI/OC/Kexts/CryptexFixup.kext",
+        "EFI/OC/Kexts/ECM-Override.kext",
+        "EFI/OC/Kexts/HaoExec.kext",
+        "EFI/OC/Kexts/IO80211FamilyLegacy.kext",
+        "EFI/OC/Kexts/IOSkywalkFamily.kext",
+        "EFI/OC/Kexts/IntelCommpage.kext",
+        "EFI/OC/Kexts/KDKlessWorkaround.kext",
+        "EFI/OC/Kexts/Lilu.kext",
+        "EFI/OC/Kexts/RSRHelper.kext",
+        "EFI/OC/Kexts/RestrictEvents.kext",
+        "EFI/OC/Kexts/RestrictEvents.kext.dSYM",
+        "EFI/OC/Kexts/USB-Map-Tahoe.kext",
+        "EFI/OC/Kexts/USB-Map.kext",
+        "EFI/OC/OpenCore.efi",
+        "EFI/OC/Resources",
+        "EFI/OC/Tools",
+        "EFI/OC/config.plist",
+        "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+        "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+        "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+        "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "Library/Preferences/com.apple.SoftwareUpdate.plist",
+        "Library/Relocated Extensions",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+        "System/Library/CoreServices/golden-gate-control-center-guards.json",
+        "System/Library/CoreServices/golden-gate-native-identities.json",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/Extensions/AppleHDA.kext",
+        "System/Library/Extensions/AppleIntelFramebufferCapri.kext",
+        "System/Library/Extensions/AppleIntelGraphicsShared.bundle",
+        "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+        "System/Library/Extensions/AppleIntelHD4000Graphics.kext",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+        "System/Library/Extensions/AppleIntelHD4000GraphicsVADriver.bundle",
+        "System/Library/Extensions/AppleIntelIVBVA.bundle",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+        "System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources",
+        "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist",
+        "System/Library/Frameworks/MetalFX.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/IGIL.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/NVPTX.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGCPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGILPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMNVPTXPlugin.dylib",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.fmath.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.fmath.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.pch",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil32.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil64.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm2x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm3x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm5x.bc",
+        "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.nvptx.sm6x.bc",
+        "System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+        "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+        "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+        "System/Library/LaunchDaemons/hao.aot.plist",
+        "System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+        "System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore",
+        "System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/GPUCompiler",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib",
+        "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211Old.dylib",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Resources",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802",
+        "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+        "System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+        "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib",
+        "System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb",
+        "System/Library/Video/Plug-Ins/AV1EncoderSW.bundle/Contents/Info.plist",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+        "private/etc/rc.server",
+        "private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "private/var/db/hao/deltas",
+        "private/var/log/hao",
+        "usr/lib/corespotlight_compat.dylib",
+        "usr/lib/dss_shim.dylib",
+        "usr/lib/dyld",
+        "usr/lib/hao-live-text/LiveText.dylib",
+        "usr/lib/hao-live-text/MPSNDArray.metallib",
+        "usr/lib/hao-live-text/build.json",
+        "usr/lib/hao-live-text/detector/analytics/coremldata.bin",
+        "usr/lib/hao-live-text/detector/coremldata.bin",
+        "usr/lib/hao-live-text/detector/metadata.json",
+        "usr/lib/hao-live-text/detector/model.mil",
+        "usr/lib/hao-live-text/detector/weights/weight.bin",
+        "usr/lib/hao-live-text/gpu-client.dylib",
+        "usr/lib/hao-live-text/libLiveTextConfig.dylib",
+        "usr/lib/hao-live-text/libLiveTextLibrary.dylib",
+        "usr/lib/hao-live-text/libLiveTextPolicy.dylib",
+        "usr/lib/hao-live-text/libhao_input_coherence.dylib",
+        "usr/lib/hao/aot",
+        "usr/lib/hao/aot-list",
+        "usr/lib/hao/async-contract.json",
+        "usr/lib/hao/if",
+        "usr/lib/hao/install.json",
+        "usr/lib/hao/libhao.dylib",
+        "usr/lib/hao/libhao_async_contract.dylib",
+        "usr/lib/hao/libhao_identity.dylib",
+        "usr/lib/hao/libhao_swift_compat.dylib",
+        "usr/lib/hao/native-identities",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "usr/lib/hao/stub-identities",
+        "usr/lib/hao/trusted-cdhashes",
+        "usr/lib/libhd4000-planes.dylib",
+        "usr/lib/libhelloblur.dylib",
+        "usr/lib/libmetal-framebuffer.dylib",
+        "usr/lib/libmetalold-selectors.dylib",
+        "usr/lib/windowserver_filter.dylib",
+        "usr/libexec/hao",
+        "usr/libexec/wifip2pd",
+        "usr/local/bin",
+        "usr/local/bin/hao"
+      ],
+      "plan_digest": "ee8b3b874b42a21bd32485faaa705d6474d35ca8a483bd0fe999781105290269"
+    }
+  ],
+  "recovery": [
+    {
+      "set": "recovery",
+      "steps": [
+        {
+          "name": "rec-display-ethernet",
+          "stage": "recovery",
+          "inputs": [
+            "kdk",
+            "oclp_hardware"
+          ]
+        },
+        {
+          "name": "rec-audio",
+          "stage": "recovery",
+          "inputs": [
+            "kdk",
+            "oclp_hardware"
+          ]
+        },
+        {
+          "name": "rec-bluetooth-input",
+          "stage": "recovery",
+          "inputs": [
+            "kdk",
+            "rec_btpower"
+          ]
+        },
+        {
+          "name": "rec-wifi",
+          "stage": "recovery",
+          "inputs": [
+            "oclp_hardware"
+          ]
+        },
+        {
+          "name": "rec-wifi-autojoin",
+          "stage": "recovery",
+          "inputs": [
+            "rec_wifijoin"
+          ]
+        },
+        {
+          "name": "rec-brightness-keys",
+          "stage": "recovery",
+          "inputs": [
+            "rec_brightkeys"
+          ]
+        },
+        {
+          "name": "rec-language-list",
+          "stage": "recovery",
+          "inputs": [
+            "rec_lcfast",
+            "rec_lcwrap"
+          ]
+        },
+        {
+          "name": "rec-progress-phase",
+          "stage": "recovery"
+        },
+        {
+          "name": "rec-startup-guard",
+          "stage": "recovery",
+          "inputs": [
+            "rec_bootguard"
+          ]
+        },
+        {
+          "name": "rec-power",
+          "stage": "recovery"
+        },
+        {
+          "name": "rec-reinstall",
+          "stage": "recovery",
+          "inputs": [
+            "golden_gate_installer_art",
+            "rec_install_assistant",
+            "ssdinstall",
+            "ssdpush_agent_x86_64"
+          ]
+        },
+        {
+          "name": "rec-installer-startup",
+          "stage": "recovery",
+          "inputs": [
+            "installer_boot"
+          ]
+        },
+        {
+          "name": "rec-opencore",
+          "stage": "recovery"
+        },
+        {
+          "name": "rec-python",
+          "stage": "recovery",
+          "inputs": [
+            "fl",
+            "python_x86_64"
+          ]
+        }
+      ]
+    },
+    {
+      "set": "dev-recovery",
+      "steps": [
+        {
+          "name": "rec-display-ethernet",
+          "stage": "recovery",
+          "inputs": [
+            "kdk",
+            "oclp_hardware"
+          ]
+        },
+        {
+          "name": "rec-audio",
+          "stage": "recovery",
+          "inputs": [
+            "kdk",
+            "oclp_hardware"
+          ]
+        },
+        {
+          "name": "rec-bluetooth-input",
+          "stage": "recovery",
+          "inputs": [
+            "kdk",
+            "rec_btpower"
+          ]
+        },
+        {
+          "name": "rec-wifi",
+          "stage": "recovery",
+          "inputs": [
+            "oclp_hardware"
+          ]
+        },
+        {
+          "name": "rec-wifi-autojoin",
+          "stage": "recovery",
+          "inputs": [
+            "rec_wifijoin"
+          ]
+        },
+        {
+          "name": "rec-brightness-keys",
+          "stage": "recovery",
+          "inputs": [
+            "rec_brightkeys"
+          ]
+        },
+        {
+          "name": "rec-language-list",
+          "stage": "recovery",
+          "inputs": [
+            "rec_lcfast",
+            "rec_lcwrap"
+          ]
+        },
+        {
+          "name": "rec-progress-phase",
+          "stage": "recovery"
+        },
+        {
+          "name": "rec-startup-guard",
+          "stage": "recovery",
+          "inputs": [
+            "rec_bootguard"
+          ]
+        },
+        {
+          "name": "rec-power",
+          "stage": "recovery"
+        },
+        {
+          "name": "rec-reinstall",
+          "stage": "recovery",
+          "inputs": [
+            "golden_gate_installer_art",
+            "rec_install_assistant",
+            "ssdinstall",
+            "ssdpush_agent_x86_64"
+          ]
+        },
+        {
+          "name": "rec-installer-startup",
+          "stage": "recovery",
+          "inputs": [
+            "installer_boot"
+          ]
+        },
+        {
+          "name": "rec-opencore",
+          "stage": "recovery"
+        },
+        {
+          "name": "rec-python",
+          "stage": "recovery",
+          "inputs": [
+            "fl",
+            "python_x86_64"
+          ]
+        },
+        {
+          "name": "rec-dev-ssh",
+          "stage": "recovery",
+          "inputs": [
+            "test_authorized_key",
+            "test_host_key"
+          ]
+        }
+      ]
+    }
+  ]
+}
