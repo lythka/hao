@@ -166,14 +166,6 @@ type OpenCoreAuditSettings struct {
 	TargetData []byte
 }
 
-// KDKExpandRequest holds inputs for OpDonorKDKExpand.
-type KDKExpandRequest struct {
-	Image string
-	Pin   artifact.Pin
-	Work  string
-	Out   string
-}
-
 // KDKCheckSettings holds typed inputs for pure OpDonorKDKCheck.
 type KDKCheckSettings struct {
 	DonorName string
@@ -269,6 +261,12 @@ type KCBuilderSettings struct {
 	CachePin  artifact.Pin
 	RowSHA256 string
 	Commit    string
+}
+
+// LiveTextSettings holds typed inputs for pure OpDonorLiveText.
+type LiveTextSettings struct {
+	WorkerFile   string
+	WorkerSHA256 string
 }
 
 // IdentityCarrierResult is the carrier plan passed from runtime/identity to cryptex/seal via wiring.

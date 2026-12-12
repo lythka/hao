@@ -27,6 +27,7 @@ import (
 	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/disk/dmg"
 	diskimg "github.com/lythka/hao/disk/image"
 	planjobs "github.com/lythka/hao/plan/jobs"
 	"github.com/lythka/hao/plan/kit/files"
@@ -578,15 +579,26 @@ func (m *maker) expandKDK() error {
 			_ = os.RemoveAll(outDir)
 		}
 	}
-	if _, err := producer.Default().Run(m.ctx, producer.OpDonorKDKExpand, producer.Request{
-		Report: m.rep,
-		Settings: producer.KDKExpandRequest{
-			Image: r.Path,
-			Pin:   artifact.Pin{SHA256: r.SHA256},
-			Work:  m.temp,
-			Out:   outDir,
-		},
+	if err := os.MkdirAll(filepath.Dir(outDir), 0o755); err != nil {
+		return err
+	}
+	partDir, err := os.MkdirTemp(filepath.Dir(outDir), ".kdk-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(partDir)
+	treeDir := filepath.Join(partDir, "kdk")
+	if err := dmg.MountedChecked(m.ctx, m.rep, m.temp, r.Path, r.SHA256, func(root *os.Root) error {
+		_, rerr := producer.Default().Run(m.ctx, producer.OpDonorKDKExpand, producer.Request{
+			Report:   m.rep,
+			Views:    map[string]artifact.View{"dmg": artifact.WrapRoot("dmg", root)},
+			StageDir: treeDir,
+		})
+		return rerr
 	}); err != nil {
+		return err
+	}
+	if err := os.Rename(treeDir, outDir); err != nil {
 		return err
 	}
 	if cacheRoot != "" {

@@ -147,6 +147,87 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	return nil
 }
 
+// StageFromSystem repairs MPSNDArray.metallib and rewrites the TextRecognition detector from a
+// read-only mounted System root and partial rowDir strictly into stageDir.
+func StageFromSystem(
+	ctx context.Context,
+	rep *work.Report,
+	rowDir string,
+	sys *os.Root,
+	w worker.Worker,
+	runWorker func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error),
+	stageDir string,
+) (err error) {
+	defer func() {
+		var s *work.Stop
+		if err != nil && ctx.Err() != nil {
+			err = context.Cause(ctx)
+		} else if err != nil && !errors.As(err, &s) {
+			err = apple27.Failed(what+" could not be made", err)
+		}
+	}()
+	var record struct {
+		Files  map[string]string `json:"files"`
+		Inputs struct {
+			Library struct {
+				Source string `json:"source_sha256"`
+			} `json:"MPSNDArray.metallib"`
+		} `json:"inputs"`
+	}
+	b, err := os.ReadFile(filepath.Join(rowDir, "runtime", "build.json"))
+	if err == nil {
+		err = json.Unmarshal(b, &record)
+	}
+	if err != nil {
+		return err
+	}
+	wanted := map[string]string{}
+	for k, v := range record.Files {
+		if rel, ok := strings.CutPrefix(k, "detector/"); ok {
+			wanted[rel] = v
+		}
+	}
+	if rep != nil {
+		rep.Item(filepath.Base(detector))
+	}
+	sum, err := work.HashFile(ctx, sys, library, nil)
+	if err != nil {
+		return err
+	}
+	if sum != record.Inputs.Library.Source {
+		return &work.Stop{What: what + " cannot be made from this System", Why: "its MPSNDArray library is not the one this release was made from",
+			Left: "nothing was put in place", Do: []string{"Start again: hao makes the macOS 27 images again when they are not the right ones."},
+			Err: fmt.Errorf("%s: sha256 %s, the row records %s", library, sum, record.Inputs.Library.Source)}
+	}
+	rtDir := filepath.Join(stageDir, "runtime")
+	if err := os.MkdirAll(rtDir, 0o755); err != nil {
+		return err
+	}
+	detDir := filepath.Join(rtDir, "detector")
+	got, err := copyDetector(sys, detDir)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(got, wanted) {
+		return &work.Stop{What: what + " did not come out as this release expects", Why: "the text detector is different",
+			Left: "nothing was put in place", Do: []string{redo}, Err: fmt.Errorf("made %v, the row records %v", got, wanted)}
+	}
+	repaired, err := os.MkdirTemp(filepath.Dir(stageDir), "livetext-repair-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(repaired)
+	c := Config{Repair: w, RunWorker: runWorker}
+	if err := c.run(ctx, rep, filepath.Join(sys.Name(), library), repaired, record.Files["MPSNDArray.metallib"]); err != nil {
+		return err
+	}
+	libSrc := filepath.Join(repaired, "MPSNDArray.metallib")
+	if err := os.Chmod(libSrc, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(libSrc, filepath.Join(rtDir, "MPSNDArray.metallib"))
+}
+
 // run has the shader-repair worker repair SOURCE's legacy synchronization into OUT/MPSNDArray.metallib, which must be WANT.
 func (c Config) run(ctx context.Context, rep *work.Report, source, out, want string) error {
 	type repairLibrary struct {

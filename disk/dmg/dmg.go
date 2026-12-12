@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/lythka/hao/core/diskio"
 	"github.com/lythka/hao/core/plist"
 	"github.com/lythka/hao/core/work"
@@ -344,6 +346,46 @@ func Mounted(ctx context.Context, rep *work.Report, workDir, image string, fn fu
 		}
 	}
 	return errors.Join(err, detach(context.WithoutCancel(ctx)))
+}
+
+// MountedChecked clones (or copies) image into a private temp directory under workDir, verifies
+// its SHA-256 against wantSHA (when non-empty), and mounts it read-only via Mounted.
+func MountedChecked(ctx context.Context, rep *work.Report, workDir, image, wantSHA string, fn func(*os.Root) error, options ...string) error {
+	st, err := os.Stat(image)
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", image)
+	}
+	dir, err := os.MkdirTemp(workDir, "dmg-checked-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	copyPath := filepath.Join(dir, filepath.Base(image))
+	var add func(int64)
+	if rep != nil {
+		rep.Phase("checking", st.Size())
+		add = rep.Add
+	}
+	var got string
+	if unix.Clonefile(image, copyPath, unix.CLONE_NOOWNERCOPY) == nil {
+		got, err = work.HashFile(ctx, nil, copyPath, add)
+	} else {
+		var in *os.File
+		if in, err = os.Open(image); err == nil {
+			got, _, err = work.NewFile(ctx, nil, copyPath, 0o600, in, add)
+			in.Close()
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if wantSHA != "" && got != wantSHA {
+		return fmt.Errorf("%s: sha256 %s, want %s", image, got, wantSHA)
+	}
+	return Mounted(ctx, rep, dir, copyPath, fn, options...)
 }
 
 func mountedHere(listed plist.Dict, device, dir string) bool {

@@ -296,19 +296,60 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 			}
 		case producer.OpDonorLiveText:
 			return func(ctx context.Context, rep *work.Report) error {
+				store := j.tree.RowStore()
+				row, ok := store.Find("live_text_framework")
+				if !ok {
+					return errors.New("hao's files have no row live_text_framework")
+				}
+				if row.Check(ctx, nil) == nil {
+					rep.Keep()
+					return nil
+				}
+				w, ok := store.Find("shader_repair")
+				if !ok || len(w.SHA256()) != 64 {
+					return errors.New("hao's files have no checksum for shader_repair")
+				}
 				images, _, err := j.input(userspace)
 				if err != nil {
 					return err
 				}
-				_, err = producer.Default().Run(ctx, producer.OpDonorLiveText, producer.Request{
-					Report: rep,
-					Settings: producer.RowBuildRequest{
-						Store:     j.tree.RowStore(),
-						ImagePath: filepath.Join(images, "filesystem.dmg"),
-						WorkDir:   j.dir,
-					},
-				})
-				return err
+				rowView, err := diskimg.OpenReadOnlyView("row", row.Path())
+				if err != nil {
+					return err
+				}
+				defer rowView.Close()
+				workerView, err := diskimg.OpenReadOnlyView("worker", filepath.Dir(w.Path()))
+				if err != nil {
+					return err
+				}
+				defer workerView.Close()
+				stageDir, err := os.MkdirTemp(j.dir, "livetext-stage-")
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(stageDir)
+				if err := dmg.Mounted(ctx, rep, j.dir, filepath.Join(images, "filesystem.dmg"), func(sys *os.Root) error {
+					_, rerr := producer.Default().Run(ctx, producer.OpDonorLiveText, producer.Request{
+						Report: rep,
+						Views: map[string]artifact.View{
+							"row":    rowView,
+							"system": artifact.WrapRoot("system", sys),
+							"worker": workerView,
+						},
+						StageDir: stageDir,
+						Settings: producer.LiveTextSettings{WorkerFile: filepath.Base(w.Path()), WorkerSHA256: w.SHA256()},
+					})
+					return rerr
+				}); err != nil {
+					return err
+				}
+				for _, rel := range []string{"runtime/MPSNDArray.metallib", "runtime/detector"} {
+					if err := row.Complete(rel, filepath.Join(stageDir, filepath.FromSlash(rel))); err != nil {
+						return err
+					}
+				}
+				rep.Note("repaired, rewritten and checked")
+				return nil
 			}
 		case producer.OpMetalQuad:
 			return func(ctx context.Context, rep *work.Report) error {
@@ -415,20 +456,56 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 			}
 		case producer.OpDonorMetal27:
 			return func(ctx context.Context, rep *work.Report) error {
+				store := j.tree.RowStore()
+				row, ok := store.Find("metal27_runtime")
+				if !ok {
+					return errors.New("hao's files have no row metal27_runtime")
+				}
+				if row.Check(ctx, nil) == nil {
+					rep.Keep()
+					return nil
+				}
 				images, _, err := j.input(userspace)
 				if err != nil {
 					return err
 				}
-				_, err = producer.Default().Run(ctx, producer.OpDonorMetal27, producer.Request{
-					Report: rep,
-					Settings: producer.RowBuildRequest{
-						Top:       j.Top,
-						Store:     j.tree.RowStore(),
-						ImagePath: filepath.Join(images, "rosetta.dmg"),
-						WorkDir:   j.dir,
-					},
-				})
-				return err
+				repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+				if err != nil {
+					return err
+				}
+				defer repoView.Close()
+				stageDir, err := os.MkdirTemp(j.dir, "metal27-stage-")
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(stageDir)
+				var staged []string
+				if err := dmg.Mounted(ctx, rep, j.dir, filepath.Join(images, "rosetta.dmg"), func(root *os.Root) error {
+					res, rerr := producer.Default().Run(ctx, producer.OpDonorMetal27, producer.Request{
+						Report: rep,
+						Views: map[string]artifact.View{
+							"repo":    repoView,
+							"rosetta": artifact.WrapRoot("rosetta", root),
+						},
+						StageDir: stageDir,
+					})
+					if rerr != nil {
+						return rerr
+					}
+					for _, a := range res.Artifacts {
+						staged = append(staged, a.Path)
+					}
+					return nil
+				}); err != nil {
+					return err
+				}
+				for _, rel := range staged {
+					if err := row.Complete(filepath.FromSlash(rel), filepath.Join(stageDir, filepath.FromSlash(rel))); err != nil {
+						return err
+					}
+				}
+				rep.Note("cut, signed and checked")
+				return nil
 			}
 		case producer.OpEFIQEMUReference:
 			return made(func(ctx context.Context, rep *work.Report, out string, _ artifact.Pin) error {
@@ -795,10 +872,23 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	out := filepath.Join(j.dir, "kdk")
-	if _, err := producer.Default().Run(ctx, producer.OpDonorKDKExpand, producer.Request{
-		Report:   rep,
-		Settings: producer.KDKExpandRequest{Image: image, Pin: pin, Work: j.dir, Out: out},
+	partDir, err := os.MkdirTemp(j.dir, ".kdk-")
+	if err != nil {
+		return failed(ctx, "the Kernel Debug Kit could not be used", err)
+	}
+	defer os.RemoveAll(partDir)
+	treeDir := filepath.Join(partDir, "kdk")
+	if err := dmg.MountedChecked(ctx, rep, j.dir, image, pin.SHA256, func(root *os.Root) error {
+		_, rerr := producer.Default().Run(ctx, producer.OpDonorKDKExpand, producer.Request{
+			Report:   rep,
+			Views:    map[string]artifact.View{"dmg": artifact.WrapRoot("dmg", root)},
+			StageDir: treeDir,
+		})
+		return rerr
 	}); err != nil {
+		return failed(ctx, "the Kernel Debug Kit could not be used", err)
+	}
+	if err := os.Rename(treeDir, out); err != nil {
 		return failed(ctx, "the Kernel Debug Kit could not be used", err)
 	}
 	j.kdk = out

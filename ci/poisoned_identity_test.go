@@ -620,6 +620,9 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpMetalQuad:            testPoisonedMetalQuad,
 		producer.OpDonorKCBuilder:       testPoisonedDonorKCBuilder,
 		producer.OpRuntimeArchive:       testPoisonedRuntimeArchive,
+		producer.OpDonorKDKExpand:       testPoisonedDonorKDKExpand,
+		producer.OpDonorLiveText:        testPoisonedDonorLiveText,
+		producer.OpDonorMetal27:         testPoisonedDonorMetal27,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -631,9 +634,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	legacyHostImageProducers := map[string]bool{
 		producer.OpCryptexSeal:          true,
 		producer.OpDonorApple27:         true,
-		producer.OpDonorKDKExpand:       true,
-		producer.OpDonorLiveText:        true,
-		producer.OpDonorMetal27:         true,
 		producer.OpDonorOCLP:            true,
 		producer.OpDonorTahoe:           true,
 		producer.OpHardwareApply:        true,
@@ -2088,5 +2088,150 @@ func testPoisonedRuntimeArchive(t *testing.T) {
 	dB, deltaB := run(true)
 	if dA != dB || !reflect.DeepEqual(deltaA, deltaB) {
 		t.Fatalf("OpRuntimeArchive drifted under poisoned identity: %s != %s", dA, dB)
+	}
+}
+
+func testPoisonedDonorKDKExpand(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		dmgDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		if err := os.WriteFile(filepath.Join(dmgDir, "KernelDebugKit.pkg"), []byte("not-a-xar"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, dmgDir, ts)
+		dmgView, _ := diskimg.OpenReadOnlyView("dmg", dmgDir)
+		defer dmgView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpDonorKDKExpand, producer.Request{
+			Views:    map[string]artifact.View{"dmg": dmgView},
+			StageDir: stage,
+		})
+		if err == nil {
+			t.Fatalf("expected invalid xar refusal")
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpDonorKDKExpand decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedDonorLiveText(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		rowDir := t.TempDir()
+		sysDir := t.TempDir()
+		workerDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		for p, body := range map[string][]byte{
+			filepath.Join(rowDir, "runtime/build.json"): []byte(`{"files":{"MPSNDArray.metallib":"aaaa"},"inputs":{"MPSNDArray.metallib":{"source_sha256":"bbbb"}}}`),
+			filepath.Join(sysDir, "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/Resources/default.metallib"): []byte("wrong-metallib"),
+			filepath.Join(workerDir, "shader-repair"): []byte("worker"),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, rowDir, ts)
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, workerDir, ts)
+		rowView, _ := diskimg.OpenReadOnlyView("row", rowDir)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		workerView, _ := diskimg.OpenReadOnlyView("worker", workerDir)
+		defer rowView.Close()
+		defer sysView.Close()
+		defer workerView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpDonorLiveText, producer.Request{
+			Views: map[string]artifact.View{
+				"row":    rowView,
+				"system": sysView,
+				"worker": workerView,
+			},
+			StageDir: stage,
+			Settings: producer.LiveTextSettings{
+				WorkerFile:   "shader-repair",
+				WorkerSHA256: strings.Repeat("a", 64),
+			},
+		})
+		if err == nil {
+			t.Fatalf("expected source_sha256 mismatch refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpDonorLiveText staged files: %v", entries)
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpDonorLiveText decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedDonorMetal27(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		repoDir := t.TempDir()
+		rosettaDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		pinsPath := filepath.Join(repoDir, "metal/adapter/inputs.json")
+		if err := os.MkdirAll(filepath.Dir(pinsPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(pinsPath, []byte(`{"x86_64_cache":{"uuid":"aaaa"},"metal27":{"image":"/System/Library/Frameworks/Metal.framework/Metal","cut_sha256":"bbbb","installed":{}}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cachePath := filepath.Join(rosettaDir, "System/Library/dyld/dyld_shared_cache_x86_64")
+		if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cachePath, []byte("not-a-dyld-shared-cache"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, repoDir, ts)
+		setAllMtimes(t, rosettaDir, ts)
+		repoView, _ := diskimg.OpenReadOnlyView("repo", repoDir)
+		rosettaView, _ := diskimg.OpenReadOnlyView("rosetta", rosettaDir)
+		defer repoView.Close()
+		defer rosettaView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpDonorMetal27, producer.Request{
+			Views:    map[string]artifact.View{"repo": repoView, "rosetta": rosettaView},
+			StageDir: stage,
+		})
+		if err == nil {
+			t.Fatalf("expected missing shared cache refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpDonorMetal27 staged files: %v", entries)
+		}
+		return strings.ReplaceAll(err.Error(), rosettaDir, "<rosetta>")
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpDonorMetal27 decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
 	}
 }

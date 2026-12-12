@@ -15,17 +15,18 @@ func Producers() []producer.Producer {
 			Name:    producer.OpDonorKDKExpand,
 			Family:  "inputs",
 			Package: "producers/inputs/kdk",
+			Pure:    true,
+			Reads:   []string{"dmg"},
+			Writes:  []string{"kdk"},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			kr, ok := req.Settings.(producer.KDKExpandRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("donor.kdk.expand: expected KDKExpandRequest, got %T", req.Settings)
+			if req.StageDir == "" {
+				return producer.Result{}, errors.New("donor.kdk.expand: private StageDir is required")
 			}
-			return producer.Result{}, Expand(ctx, req.Report, Config{
-				Image: kr.Image,
-				Pin:   kr.Pin,
-				Work:  kr.Work,
-				Out:   kr.Out,
-			})
+			dmgView := req.Views["dmg"]
+			if dmgView == nil || dmgView.Root() == nil {
+				return producer.Result{}, errors.New("donor.kdk.expand: read-only dmg view is required")
+			}
+			return producer.Result{}, StageFromMount(ctx, req.Report, dmgView.Root(), req.StageDir)
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:    producer.OpDonorKDKCheck,

@@ -35,7 +35,6 @@ import (
 	"github.com/lythka/hao/producers/kernel"
 	"github.com/lythka/hao/producers/metal/metallib"
 	"github.com/lythka/hao/producers/metal/quad"
-	shaderrepair "github.com/lythka/hao/producers/metal/repair"
 	"github.com/lythka/hao/producers/runtime/aot"
 	haoruntimepkg "github.com/lythka/hao/producers/runtime/archive"
 	"github.com/lythka/hao/producers/runtime/controlcenter"
@@ -103,7 +102,7 @@ func registerInto(reg *producer.Registry) {
 		quad.Producer(),
 		oclp.Producer(),
 		kcbuilder.Producer(),
-		livetext.Producer(shaderrepair.New, runShaderHelper),
+		livetext.Producer(runShaderHelper),
 		compilerservice.Producer(),
 		metal27.Producer(),
 	)

@@ -116,6 +116,21 @@ func Expand(ctx context.Context, rep *work.Report, c Config) (err error) {
 	return nil
 }
 
+// StageFromMount unpacks KernelDebugKit.pkg from an already-mounted read-only KDK DMG root
+// directly into stageDir and verifies the unpacked layout.
+func StageFromMount(ctx context.Context, rep *work.Report, dmgRoot *os.Root, stageDir string) error {
+	if err := unpack(ctx, rep, "/usr/bin/aa", dmgRoot, stageDir); err != nil {
+		return err
+	}
+	if err := layout(stageDir, true); err != nil {
+		return err
+	}
+	if rep != nil {
+		rep.Log(work.Info, "the Kernel Debug Kit's kernel extensions are unpacked")
+	}
+	return nil
+}
+
 const (
 	notRead     = "the Kernel Debug Kit could not be read"
 	notExpanded = "the Kernel Debug Kit could not be expanded"
