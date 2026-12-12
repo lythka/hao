@@ -312,35 +312,106 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 			}
 		case producer.OpMetalQuad:
 			return func(ctx context.Context, rep *work.Report) error {
+				store := j.tree.RowStore()
+				row, ok := store.Find("metal_quad_runtime_golden_gate")
+				if !ok {
+					return errors.New("hao's files have no row metal_quad_runtime_golden_gate")
+				}
+				if row.Check(ctx, nil) == nil {
+					rep.Keep()
+					return nil
+				}
+				w, ok := store.Find("quad_runtime")
+				if !ok || len(w.SHA256()) != 64 {
+					return errors.New("hao's files have no checksum for quad_runtime")
+				}
 				hardware, _, err := j.input("oclp_hardware")
 				if err != nil {
 					return err
 				}
-				_, err = producer.Default().Run(ctx, producer.OpMetalQuad, producer.Request{
-					Report: rep,
-					Settings: producer.RowBuildRequest{
-						Store:    j.tree.RowStore(),
-						OCLPPath: hardware,
-						WorkDir:  j.dir,
-					},
-				})
-				return err
+				oclpView, err := diskimg.OpenReadOnlyView("oclp", hardware)
+				if err != nil {
+					return err
+				}
+				defer oclpView.Close()
+				workerView, err := diskimg.OpenReadOnlyView("worker", filepath.Dir(w.Path()))
+				if err != nil {
+					return err
+				}
+				defer workerView.Close()
+				stageDir, err := os.MkdirTemp(j.dir, "quad-stage-")
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(stageDir)
+				if _, err := producer.Default().Run(ctx, producer.OpMetalQuad, producer.Request{
+					Report:   rep,
+					Views:    map[string]artifact.View{"oclp": oclpView, "worker": workerView},
+					StageDir: stageDir,
+					Settings: producer.MetalQuadSettings{WorkerFile: filepath.Base(w.Path()), WorkerSHA256: w.SHA256()},
+				}); err != nil {
+					return err
+				}
+				if err := row.At(stageDir).Check(ctx, nil); err != nil {
+					return &work.Stop{What: "the HD 4000's GPU runtime did not come out as this release expects", Why: "a checksum is different", Left: "nothing was put in place",
+						Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: err}
+				}
+				if err := errors.Join(os.RemoveAll(row.Path()), os.MkdirAll(filepath.Dir(row.Path()), 0o755)); err != nil {
+					return err
+				}
+				if err := os.Rename(stageDir, row.Path()); err != nil {
+					return err
+				}
+				rep.Note("assembled, repaired, signed and checked")
+				return nil
 			}
 		case producer.OpDonorCompilerService:
 			return func(ctx context.Context, rep *work.Report) error {
+				store := j.tree.RowStore()
+				row, ok := store.Find("metal_compiler_compat")
+				if !ok {
+					return errors.New("hao's files have no row metal_compiler_compat")
+				}
+				if row.Check(ctx, nil) == nil {
+					rep.Keep()
+					return nil
+				}
 				hardware, _, err := j.input("oclp_hardware")
 				if err != nil {
 					return err
 				}
-				_, err = producer.Default().Run(ctx, producer.OpDonorCompilerService, producer.Request{
-					Report: rep,
-					Settings: producer.RowBuildRequest{
-						Store:    j.tree.RowStore(),
-						OCLPPath: hardware,
-						WorkDir:  j.dir,
-					},
+				rowView, err := diskimg.OpenReadOnlyView("row", row.Path())
+				if err != nil {
+					return err
+				}
+				defer rowView.Close()
+				oclpView, err := diskimg.OpenReadOnlyView("oclp", hardware)
+				if err != nil {
+					return err
+				}
+				defer oclpView.Close()
+				stageDir, err := os.MkdirTemp(j.dir, "compilerservice-stage-")
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(stageDir)
+				res, err := producer.Default().Run(ctx, producer.OpDonorCompilerService, producer.Request{
+					Report:   rep,
+					Views:    map[string]artifact.View{"row": rowView, "oclp": oclpView},
+					StageDir: stageDir,
 				})
-				return err
+				if err != nil {
+					return err
+				}
+				rs, ok := res.Output.(producer.RowStageResult)
+				if !ok || rs.RelPath == "" {
+					return errors.New("donor.compilerservice returned no staged path")
+				}
+				if err := row.Complete(filepath.FromSlash(rs.RelPath), filepath.Join(stageDir, filepath.FromSlash(rs.RelPath))); err != nil {
+					return err
+				}
+				rep.Note("made, signed and checked")
+				return nil
 			}
 		case producer.OpDonorMetal27:
 			return func(ctx context.Context, rep *work.Report) error {

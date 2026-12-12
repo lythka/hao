@@ -265,6 +265,17 @@ type OpenCoreBindRepairsResult struct {
 	Records map[string][]byte
 }
 
+// RowStageResult holds the relative file path staged inside StageDir by pure row-completion producers.
+type RowStageResult struct {
+	RelPath string
+}
+
+// MetalQuadSettings holds typed inputs for pure OpMetalQuad.
+type MetalQuadSettings struct {
+	WorkerFile   string
+	WorkerSHA256 string
+}
+
 // IdentityCarrierResult is the carrier plan passed from runtime/identity to cryptex/seal via wiring.
 type IdentityCarrierResult struct {
 	Files []CarrierFile

@@ -616,6 +616,8 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpCryptexPreflight:     testPoisonedCryptexPreflight,
 		producer.OpDonorKDKCheck:        testPoisonedDonorKDKCheck,
 		producer.OpHardwareIntelKDK:     testPoisonedHardwareIntelKDK,
+		producer.OpDonorCompilerService: testPoisonedDonorCompilerService,
+		producer.OpMetalQuad:            testPoisonedMetalQuad,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -627,7 +629,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	legacyHostImageProducers := map[string]bool{
 		producer.OpCryptexSeal:          true,
 		producer.OpDonorApple27:         true,
-		producer.OpDonorCompilerService: true,
 		producer.OpDonorKCBuilder:       true,
 		producer.OpDonorKDKExpand:       true,
 		producer.OpDonorLiveText:        true,
@@ -637,7 +638,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpHardwareApply:        true,
 		producer.OpKernelLink:           true,
 		producer.OpMetalMetallib:        true,
-		producer.OpMetalQuad:            true,
 		producer.OpRuntimeArchive:       true,
 		producer.OpRuntimeEmbed:         true,
 		producer.OpTahoeInstall:         true,
@@ -1872,5 +1872,101 @@ func testPoisonedEFIQEMUReference(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpEFIQEMUReference drifted under poisoned identity: %s != %s", a, b)
+	}
+}
+
+func testPoisonedDonorCompilerService(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		rowDir := t.TempDir()
+		oclpDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		if err := os.WriteFile(filepath.Join(rowDir, "build.json"), []byte(`{"inputs":{"service/MTLCompilerService":"aaaa","service/Info.plist":"bbbb","service/CodeResources":"cccc"},"files":{}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		base := filepath.Join(oclpDir, "payload/0/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents")
+		for rel, body := range map[string]string{
+			"MacOS/MTLCompilerService":      "bin",
+			"Info.plist":                    "plist",
+			"_CodeSignature/CodeResources":  "seal",
+		} {
+			p := filepath.Join(base, rel)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, rowDir, ts)
+		setAllMtimes(t, oclpDir, ts)
+		rowView, _ := diskimg.OpenReadOnlyView("row", rowDir)
+		oclpView, _ := diskimg.OpenReadOnlyView("oclp", oclpDir)
+		defer rowView.Close()
+		defer oclpView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpDonorCompilerService, producer.Request{
+			Views:    map[string]artifact.View{"row": rowView, "oclp": oclpView},
+			StageDir: stage,
+		})
+		if err == nil {
+			t.Fatalf("expected synthetic input pin mismatch refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpDonorCompilerService staged files: %v", entries)
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpDonorCompilerService decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedMetalQuad(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		oclpDir := t.TempDir()
+		workerDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		if err := os.WriteFile(filepath.Join(workerDir, "quad-worker"), []byte("not-the-pinned-worker"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, oclpDir, ts)
+		setAllMtimes(t, workerDir, ts)
+		oclpView, _ := diskimg.OpenReadOnlyView("oclp", oclpDir)
+		workerView, _ := diskimg.OpenReadOnlyView("worker", workerDir)
+		defer oclpView.Close()
+		defer workerView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpMetalQuad, producer.Request{
+			Views:    map[string]artifact.View{"oclp": oclpView, "worker": workerView},
+			StageDir: stage,
+			Settings: producer.MetalQuadSettings{
+				WorkerFile:   "quad-worker",
+				WorkerSHA256: strings.Repeat("a", 64),
+			},
+		})
+		if err == nil {
+			t.Fatalf("expected worker pin mismatch refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpMetalQuad staged files: %v", entries)
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpMetalQuad decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
 	}
 }

@@ -59,51 +59,81 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		rep.Keep()
 		return nil
 	}
+	stageDir, err := os.MkdirTemp(c.Work, "service-stage-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+	rel, err := Stage(ctx, rep, row.Path(), c.OCLP, stageDir)
+	if err != nil {
+		return err
+	}
+	if err = row.Complete(rel, filepath.Join(stageDir, rel)); err != nil {
+		return err
+	}
+	if rep != nil {
+		rep.Note("made, signed and checked")
+	}
+	return nil
+}
+
+// Stage builds, signs, and pins MTLCompilerService from read-only rowDir and oclpDir into stageDir,
+// returning the relative path within stageDir.
+func Stage(ctx context.Context, rep *work.Report, rowDir, oclpDir, stageDir string) (rel string, err error) {
+	defer func() {
+		var s *work.Stop
+		if err != nil && ctx.Err() != nil {
+			err = context.Cause(ctx)
+		} else if err != nil && !errors.As(err, &s) {
+			err = apple27.Failed(what+" could not be made", err)
+		}
+	}()
 	var record struct{ Inputs, Files map[string]string }
-	b, err := os.ReadFile(filepath.Join(row.Path(), "build.json"))
+	b, err := os.ReadFile(filepath.Join(rowDir, "build.json"))
 	if err == nil {
 		err = json.Unmarshal(b, &record)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	rep.Item(path.Base(service))
-	found, err := filepath.Glob(filepath.Join(c.OCLP, "payload", "*", path.Dir(path.Dir(service))))
+	if rep != nil {
+		rep.Item(path.Base(service))
+	}
+	found, err := filepath.Glob(filepath.Join(oclpDir, "payload", "*", path.Dir(path.Dir(service))))
 	if err != nil || len(found) != 1 {
-		return errors.Join(err, fmt.Errorf("%s: %d copies of the service, not one", c.OCLP, len(found)))
+		return "", errors.Join(err, fmt.Errorf("%s: %d copies of the service, not one", oclpDir, len(found)))
 	}
 	var files [3][]byte
 	for i, in := range inputs {
 		if files[i], err = os.ReadFile(filepath.Join(found[0], in[1])); err != nil {
-			return err
+			return "", err
 		}
 		if got := work.SHA256(files[i]); got != record.Inputs[in[0]] {
-			return &work.Stop{What: what + " cannot be made from this OCLP", Why: in[1] + " is not the file this release was made from",
+			return "", &work.Stop{What: what + " cannot be made from this OCLP", Why: in[1] + " is not the file this release was made from",
 				Left: "nothing was put in place", Do: []string{"Start again: hao makes OCLP's part again when it is not the right one."},
 				Err: fmt.Errorf("%s: sha256 %s, the row records %s", filepath.Join(found[0], in[1]), got, record.Inputs[in[0]])}
 		}
 	}
-	signed, err := sign(ctx, c.Work, files)
+	signed, err := sign(ctx, filepath.Dir(stageDir), files)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if got := work.SHA256(signed); got != record.Files[service] {
-		return &work.Stop{What: what + " did not come out as this release expects", Why: "the checksum is different", Left: "nothing was put in place",
+		return "", &work.Stop{What: what + " did not come out as this release expects", Why: "the checksum is different", Left: "nothing was put in place",
 			Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: fmt.Errorf("made %s, the row records %q", got, record.Files[service])}
 	}
-	made, err := os.CreateTemp(c.Work, "service-")
-	if err == nil {
-		defer os.Remove(made.Name())
-		_, err = made.Write(signed)
-		err = errors.Join(err, made.Chmod(0o755), made.Close())
+	rel = filepath.Join("replace", service)
+	dst := filepath.Join(stageDir, rel)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
 	}
-	if err == nil {
-		err = row.Complete(filepath.Join("replace", service), made.Name())
+	if err := os.WriteFile(dst, signed, 0o755); err != nil {
+		return "", err
 	}
-	if err == nil {
-		rep.Note("made, signed and checked")
+	if err := os.Chmod(dst, 0o755); err != nil {
+		return "", err
 	}
-	return err
+	return filepath.ToSlash(rel), nil
 }
 
 // sign is the service with the library's load command, signed ad hoc by codesign in a bundle of the service's files as

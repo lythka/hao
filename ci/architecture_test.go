@@ -410,7 +410,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 		allowedLegacyNonPure := map[string]bool{
 			producer.OpCryptexSeal:          true,
 			producer.OpDonorApple27:         true,
-			producer.OpDonorCompilerService: true,
 			producer.OpDonorKCBuilder:       true,
 			producer.OpDonorKDKExpand:       true,
 			producer.OpDonorLiveText:        true,
@@ -420,7 +419,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			producer.OpHardwareApply:        true,
 			producer.OpKernelLink:           true,
 			producer.OpMetalMetallib:        true,
-			producer.OpMetalQuad:            true,
 			producer.OpRuntimeArchive:       true,
 			producer.OpRuntimeEmbed:         true,
 			producer.OpTahoeInstall:         true,
