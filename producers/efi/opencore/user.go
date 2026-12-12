@@ -2,10 +2,8 @@ package opencore
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -17,29 +15,6 @@ const YoursConfig = "EFI/OC/config-yours.plist"
 var userProtected = []string{
 	"ACPI", "Booter", "DeviceProperties", "PlatformInfo", "UEFI",
 	"Kernel.Block", "Kernel.Emulate", "Kernel.Force",
-}
-
-// MergeBack implements patches/opencore-user/src/merge_back.py in place on ESP: verifies every
-// protected section still matches EFI/OC/config-yours.plist byte-for-byte, then merges the user's
-// boot-args first (keeping hao's non-conflicting ones plus -crypt_force_avx) and NVRAM Delete keys.
-func MergeBack(esp *os.Root) (string, error) {
-	cfgBytes, err := esp.ReadFile(Config)
-	if err != nil {
-		return "", err
-	}
-	yoursBytes, err := esp.ReadFile(YoursConfig)
-	if err != nil {
-		return "", err
-	}
-	out, bootArgs, err := mergeUserConfig(cfgBytes, yoursBytes)
-	if err != nil {
-		return "", err
-	}
-	if err := writeRootFile(esp, Config, out); err != nil {
-		return "", err
-	}
-	quoted, _ := json.Marshal(bootArgs)
-	return fmt.Sprintf("opencore-user: boot-args %s", string(quoted)), nil
 }
 
 func mergeUserConfig(cfgBytes, yoursBytes []byte) ([]byte, string, error) {

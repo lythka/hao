@@ -41,9 +41,6 @@ type Config struct {
 	Rows               *place.Tree
 	InPlace            string            // the checked userspace row already on the installer drive
 	Digests            map[string]string // release recipe digests, for MANIFEST.txt
-	Edits              recipe.Edits
-	PackPath           string // optional pre-compiled patches.haop pack (applied via work/patch.Pack)
-	PackSHA256         string // optional expected sha256 of PackPath
 }
 type assembly struct {
 	Schema                       int

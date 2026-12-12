@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/plist"
+	"github.com/lythka/hao/core/producer"
 )
 
 func makeZip(t *testing.T, files map[string]string) []byte {
@@ -115,7 +117,7 @@ func TestGeneric(t *testing.T) {
 	}
 	defer refRoot.Close()
 
-	line, err := Generic(esp, refRoot, tarPath)
+	line, err := genericTo(esp, esp, refRoot, tarPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +149,7 @@ func TestGeneric(t *testing.T) {
 		t.Errorf("product = %q", gotProd)
 	}
 	// Second run keeps identity
-	line2, err := Generic(esp, refRoot, tarPath)
+	line2, err := genericTo(esp, esp, refRoot, tarPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,10 +205,20 @@ func TestMergeBack(t *testing.T) {
 	}
 	defer esp.Close()
 
-	line, err := MergeBack(esp)
+	var mergeProd producer.Producer
+	for _, p := range Producers(nil) {
+		if p.Spec().Name == producer.OpOpenCoreMergeBack {
+			mergeProd = p
+		}
+	}
+	res, err := mergeProd.Run(t.Context(), producer.Request{
+		Views:    map[string]artifact.View{"esp": artifact.WrapRoot("esp", esp)},
+		StageDir: t.TempDir(),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	line := strings.Join(res.Lines, "\n")
 	wantArgs := "keepsyms=1 debug=0x144 amfi=0x80 -crypt_force_avx"
 	if !strings.Contains(line, wantArgs) {
 		t.Errorf("got %s, want %q", line, wantArgs)
@@ -214,7 +226,10 @@ func TestMergeBack(t *testing.T) {
 	// Protected section tamper is refused
 	cfg["ACPI"] = map[string]any{"Add": []any{"TAMPERED.aml"}}
 	write(Config, cfg)
-	if _, err := MergeBack(esp); err == nil || !strings.Contains(err.Error(), "ACPI changed: refused") {
+	if _, err := mergeProd.Run(t.Context(), producer.Request{
+		Views:    map[string]artifact.View{"esp": artifact.WrapRoot("esp", esp)},
+		StageDir: t.TempDir(),
+	}); err == nil || !strings.Contains(err.Error(), "ACPI changed: refused") {
 		t.Fatalf("expected refusal, got %v", err)
 	}
 }

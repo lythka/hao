@@ -26,13 +26,6 @@ const (
 	serialAlnum    = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 )
 
-// Generic applies patches/opencore-generic/src/generic.py in place on ESP: quirks from REFERENCE,
-// VirtualSMC.kext from REFERENCE, pinned Lilu.kext and CryptexFixup.kext from OCLP_TAR, -crypt_force_avx,
-// and SMBIOS iMac20,1 with a generated identity when absent.
-func Generic(esp, refRoot *os.Root, oclpTar string) (string, error) {
-	return genericTo(esp, esp, refRoot, oclpTar)
-}
-
 func genericTo(espIn, stageOut, refRoot *os.Root, oclpTar string) (string, error) {
 	cfgBytes, err := espIn.ReadFile(Config)
 	if err != nil {

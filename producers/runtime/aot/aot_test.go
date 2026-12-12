@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/delta"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/producers/edit/codesig"
 )
 
@@ -144,37 +147,61 @@ func TestNoListNothingToDo(t *testing.T) {
 	}
 }
 
-// Install puts the generator's file in place of the old cache with its mode, and the old mapped-code pair goes.
+// OpAOTInstall stages the generator's file with its mode and emits removals for superseded .aot9 sidecars.
 func TestInstall(t *testing.T) {
-	sys, dir := system(t)
+	sys, _ := system(t)
 	uuid, ht, cd := identity(t, sys, "usr/bin/guest")
 	gen, _ := libhaoUUID(sys)
-	aot := filepath.Join(dir, Dir)
-	cache(t, aot, uuid, strings.Repeat("0", 32), ht, cd)
-	for _, old := range []string{uuid + ".aot9", uuid + ".aot9.sha256"} {
-		_ = os.WriteFile(filepath.Join(aot, old), []byte("old"), 0o644)
-	}
 	from := t.TempDir()
 	made := cache(t, from, uuid, gen, ht, cd)
 	_ = os.Chmod(made, 0o444)
-	if err := Install(sys, from, []Program{{"usr/bin/guest", uuid, "test"}}); err != nil {
+
+	var inst producer.Producer
+	for _, p := range Producers() {
+		if p.Spec().Name == producer.OpAOTInstall {
+			inst = p
+		}
+	}
+	fromView, err := artifact.OpenDirView("scratch", from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fromView.Close()
+	stage := t.TempDir()
+	res, err := inst.Run(t.Context(), producer.Request{
+		Views:    map[string]artifact.View{"scratch": fromView},
+		StageDir: stage,
+		Settings: producer.AOTInstallSettings{Programs: []producer.AOTProgram{{Path: "usr/bin/guest", UUID: uuid, Why: "test"}}},
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	want, _ := os.ReadFile(made)
-	got, _ := os.ReadFile(filepath.Join(aot, uuid+".aot"))
-	st, _ := os.Stat(filepath.Join(aot, uuid+".aot"))
+	got, _ := os.ReadFile(filepath.Join(stage, Dir, uuid+".aot"))
+	st, _ := os.Stat(filepath.Join(stage, Dir, uuid+".aot"))
 	if string(got) != string(want) || st.Mode().Perm() != 0o444 {
-		t.Fatalf("installed %d bytes, mode %v", len(got), st.Mode())
+		t.Fatalf("staged %d bytes, mode %v", len(got), st.Mode())
 	}
-	entries, _ := os.ReadDir(aot)
-	if len(entries) != 1 {
-		t.Fatalf("left in the folder: %v", entries)
+	if res.Delta == nil || len(res.Delta.Entries) != 3 {
+		t.Fatalf("unexpected delta: %+v", res.Delta)
 	}
-	if s, _ := Look(t.Context(), nil, sys); s.Valid != 1 {
-		t.Fatalf("after Install: %+v", s)
+	removals := 0
+	for _, e := range res.Delta.Entries {
+		if e.Verb == delta.VerbRemoved {
+			removals++
+		}
 	}
-	// a program the generator wrote nothing for is an error, and nothing is half written
-	if err := Install(sys, t.TempDir(), []Program{{"usr/bin/guest", uuid, "test"}}); err == nil || !strings.Contains(err.Error(), "wrote no") {
+	if removals != 2 {
+		t.Fatalf("expected 2 sidecar removals, got %d", removals)
+	}
+	// a program the generator wrote nothing for is an error
+	emptyView, _ := artifact.OpenDirView("scratch", t.TempDir())
+	defer emptyView.Close()
+	if _, err := inst.Run(t.Context(), producer.Request{
+		Views:    map[string]artifact.View{"scratch": emptyView},
+		StageDir: t.TempDir(),
+		Settings: producer.AOTInstallSettings{Programs: []producer.AOTProgram{{Path: "usr/bin/guest", UUID: uuid, Why: "test"}}},
+	}); err == nil || !strings.Contains(err.Error(), "wrote no") {
 		t.Fatalf("want an error, got %v", err)
 	}
 }

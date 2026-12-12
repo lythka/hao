@@ -14,7 +14,6 @@ import (
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/plan/kit"
 	"github.com/lythka/hao/plan/place"
-	"github.com/lythka/hao/plan/recipe"
 	"github.com/lythka/hao/disk/priv"
 	"github.com/lythka/hao/disk/usb"
 )
@@ -73,16 +72,12 @@ func (ij *imageJob) stageCheckoutKit(ctx context.Context, rep *work.Report) erro
 	if err != nil {
 		return failed(ctx, "The recipes' digests could not be read", err)
 	}
-	// the checkout's own change specs (patches/*/changes), or an optional pre-compiled patches.haop pack
 	c := kit.Config{
-		Top:        ij.Top,
-		Assembly:   ij.assembly,
-		Out:        ij.share(),
-		Rows:       ij.checkout,
-		Digests:    digests,
-		Edits:      recipe.SpecEdits{},
-		PackPath:   ij.opts.PackPath,
-		PackSHA256: ij.opts.PackSHA256,
+		Top:      ij.Top,
+		Assembly: ij.assembly,
+		Out:      ij.share(),
+		Rows:     ij.checkout,
+		Digests:  digests,
 	}
 	if err := kit.Make(ctx, rep, c); err != nil {
 		return failed(ctx, "The installation files could not be put together", err)

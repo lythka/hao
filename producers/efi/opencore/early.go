@@ -94,12 +94,6 @@ func copyBundle(sys, esp *os.Root, src, dst string, depth int) error {
 	return errors.Join(err, out.Close())
 }
 
-// EarlyKexts supplies only the early drivers absent from the linked collections and enabled EFI bundles.
-func EarlyKexts(sys, esp *os.Root, roots []byte) error {
-	_, err := earlyKextsTo(sys, esp, esp, roots)
-	return err
-}
-
 func earlyKextsTo(sys, espIn, stageOut *os.Root, roots []byte) ([]string, error) {
 	b, err := espIn.ReadFile(Config)
 	if err != nil {

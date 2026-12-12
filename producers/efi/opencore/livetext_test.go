@@ -8,6 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/producer"
 )
 
 func TestLiveText(t *testing.T) {
@@ -48,10 +51,23 @@ func TestLiveText(t *testing.T) {
 	if err = esp.WriteFile(Config, cfg, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err = LiveText(sys, esp); err != nil {
+	var liveTextProd producer.Producer
+	for _, p := range Producers(nil) {
+		if p.Spec().Name == producer.OpOpenCoreLiveText {
+			liveTextProd = p
+		}
+	}
+	stage := t.TempDir()
+	if _, err = liveTextProd.Run(t.Context(), producer.Request{
+		Views: map[string]artifact.View{
+			"system": artifact.WrapRoot("system", sys),
+			"esp":    artifact.WrapRoot("esp", esp),
+		},
+		StageDir: stage,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := esp.ReadFile(Config)
+	got, err := os.ReadFile(filepath.Join(stage, Config))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,14 +75,20 @@ func TestLiveText(t *testing.T) {
 		t.Fatalf("unexpected LiveText config:\n%s", string(got))
 	}
 	if tool := os.Getenv("HAO_TEST_OCVALIDATE"); tool != "" {
-		if b, err := exec.Command(tool, filepath.Join(esp.Name(), Config)).CombinedOutput(); err != nil {
+		if b, err := exec.Command(tool, filepath.Join(stage, Config)).CombinedOutput(); err != nil {
 			t.Fatalf("ocvalidate: %v: %s", err, b)
 		}
 	}
 	if err = sys.WriteFile("usr/lib/hao-live-text/LiveText.dylib", []byte("changed"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err = LiveText(sys, esp); err == nil {
+	if _, err = liveTextProd.Run(t.Context(), producer.Request{
+		Views: map[string]artifact.View{
+			"system": artifact.WrapRoot("system", sys),
+			"esp":    artifact.WrapRoot("esp", esp),
+		},
+		StageDir: t.TempDir(),
+	}); err == nil {
 		t.Fatal("accepted altered runtime")
 	}
 }

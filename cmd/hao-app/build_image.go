@@ -17,7 +17,7 @@ import (
 )
 
 func (f *flags) buildImageCommand() *cobra.Command {
-	var name, model, profile, target, toDir, kitDir, volgroup, baseCache, packPath, packSHA256, logFmt, checkout string
+	var name, model, profile, target, toDir, kitDir, volgroup, baseCache, logFmt, checkout string
 	var dryRun, quiet, verbose bool
 
 	cmd := &cobra.Command{
@@ -32,7 +32,7 @@ func (f *flags) buildImageCommand() *cobra.Command {
 			}
 			plainOpts := tui.PlainOptions{Quiet: quiet, Verbose: verbose, JSON: logFmt == "json"}
 			if checkout != "" || f.assembly != "" {
-				return f.buildFromCheckout(cmd, cmp.Or(checkout, f.top), f.assembly, name, toDir, volgroup, baseCache, packPath, packSHA256, dryRun, plainOpts)
+				return f.buildFromCheckout(cmd, cmp.Or(checkout, f.top), f.assembly, name, toDir, volgroup, baseCache, dryRun, plainOpts)
 			}
 			a, err := f.app()
 			if err != nil {
@@ -78,8 +78,6 @@ func (f *flags) buildImageCommand() *cobra.Command {
 					KitDir:       kitDir,
 					VolGroup:     volgroup,
 					BaseCacheDir: baseCache,
-					PackPath:     packPath,
-					PackSHA256:   packSHA256,
 				}),
 			}
 			out := tui.PlainWithOptions(cmd.Context(), cmd.OutOrStdout(), task, plainOpts)
@@ -97,8 +95,6 @@ func (f *flags) buildImageCommand() *cobra.Command {
 	fl.StringVar(&kitDir, "kit", "", "pre-staged kit folder (skips downloads and kit staging)")
 	fl.StringVar(&volgroup, "volgroup", "", "path to volgroup helper")
 	fl.StringVar(&baseCache, "base-cache", "", "content-addressed APFS base-image cache folder (or HAO_BASE_IMAGE_CACHE; 'off' disables)")
-	fl.StringVar(&packPath, "pack", "", "pre-compiled patches.haop archive for recipe edits")
-	fl.StringVar(&packSHA256, "pack-sha256", "", "expected sha256 hex digest of --pack")
 	fl.StringVar(&checkout, "checkout", "", "build from this hao checkout's own files, with no release; --assembly NAME says what")
 	fl.BoolVar(&dryRun, "dry-run", false, "show the build plan without building")
 	fl.BoolVar(&quiet, "quiet", false, "less output")
@@ -133,7 +129,7 @@ func chooseImageMac(choices []engine.Choice, model, profile, target string) engi
 }
 
 // buildFromCheckout builds ASSEMBLY from the checkout TOP's own files: no release, no download (installer.CheckoutOrder).
-func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir, volgroup, baseCache, packPath, packSHA256 string, dryRun bool, plainOpts tui.PlainOptions) error {
+func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir, volgroup, baseCache string, dryRun bool, plainOpts tui.PlainOptions) error {
 	if assembly == "" {
 		exitCode = exitUsage
 		return errors.New("say which profile to build with --assembly NAME (a file of profiles/, without .json)")
@@ -184,8 +180,6 @@ func (f *flags) buildFromCheckout(cmd *cobra.Command, top, assembly, name, toDir
 			OutDir:       outDir,
 			VolGroup:     volgroup,
 			BaseCacheDir: baseCache,
-			PackPath:     packPath,
-			PackSHA256:   packSHA256,
 		}),
 	}
 	exitCode = code(tui.PlainWithOptions(cmd.Context(), cmd.OutOrStdout(), task, plainOpts))

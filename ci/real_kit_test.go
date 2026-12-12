@@ -14,7 +14,6 @@ import (
 	"github.com/lythka/hao/plan/kit"
 	"github.com/lythka/hao/plan/kit/files"
 	"github.com/lythka/hao/plan/place"
-	"github.com/lythka/hao/plan/recipe"
 	"github.com/lythka/hao/plan/schema3"
 )
 
@@ -50,7 +49,6 @@ func TestRealKitMakeAndRender(t *testing.T) {
 				Assembly: asmPath,
 				Rows:     rows,
 				Digests:  digests,
-				Edits:    recipe.SpecEdits{},
 				Out:      out,
 			})
 		})

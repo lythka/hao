@@ -647,12 +647,9 @@ func (j *job) kit(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	if c, ready := j.goKit(); ready {
-		edits, err := j.signedEdits(ctx)
-		if err != nil {
+		if _, err := j.signedEdits(ctx); err != nil {
 			return failed(ctx, "The signed recipe files could not be read", err)
 		}
-		c.Edits = edits
-
 		if err := os.MkdirAll(filepath.Dir(c.Out), 0700); err != nil {
 			return failed(ctx, "The staging folder could not be made", err)
 		}

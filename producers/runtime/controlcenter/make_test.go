@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 )
 
@@ -380,54 +382,53 @@ func inode(t *testing.T, root *os.Root, name string) (uint64, os.FileMode) {
 	return st.Sys().(*syscall.Stat_t).Ino, st.Mode()
 }
 
-// install in a folder with copies of the real files: Go, then the Python on a second copy.
+func runPureInstall(ctx context.Context, sys, pristine *os.Root, stage string) (producer.Result, error) {
+	return Producer().Run(ctx, producer.Request{
+		Views: map[string]artifact.View{
+			"system":   artifact.WrapRoot("system", sys),
+			"pristine": artifact.WrapRoot("pristine", pristine),
+		},
+		StageDir: stage,
+	})
+}
+
+// install in a folder with copies of the real files via the pure B2 producer.
 func TestInstallRealProgram(t *testing.T) {
 	r := realInputs(t)
 	ctx := context.Background()
 	sys, pristine := copyTree(t, r, 0755)
-	ino, mode := inode(t, sys, Path)
-	done, err := Install(ctx, nil, sys, pristine, "")
+	stage := t.TempDir()
+	res, err := runPureInstall(ctx, sys, pristine, stage)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := sys.ReadFile(Path)
-	record, _ := sys.ReadFile(Record)
-	if after, m := inode(t, sys, Path); after != ino || m != mode || work.SHA256(got) != done.Facts.SHA256 || !bytes.Equal(record, done.Facts.JSON()) {
-		t.Fatal("not written in place with its record")
+	got, err := os.ReadFile(filepath.Join(stage, Path))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, m := inode(t, sys, Record); m.Perm() != 0644 {
-		t.Fatalf("the record's mode is %v", m)
+	record, err := os.ReadFile(filepath.Join(stage, Record))
+	if err != nil {
+		t.Fatal(err)
 	}
 	var parsed map[string]any
-	if err = json.Unmarshal(record, &parsed); err != nil || parsed["path"] != Path || parsed["sha256"] != done.Facts.SHA256 {
+	if err = json.Unmarshal(record, &parsed); err != nil || parsed["path"] != Path || parsed["sha256"] != work.SHA256(got) {
 		t.Fatalf("%s: %v", record, err)
 	}
-	t.Logf("program %s, record %s", done.Facts.SHA256, work.SHA256(record))
-	// A second run writes nothing.
-	if err = sys.Remove(Record); err != nil {
+	if res.Delta == nil || len(res.Delta.Entries) != 2 {
+		t.Fatalf("unexpected delta: %+v", res.Delta)
+	}
+	t.Logf("program %s, record %s", work.SHA256(got), work.SHA256(record))
+	// A second run on the already-guarded program writes nothing.
+	if err := sys.WriteFile(Path, got, 0755); err != nil {
 		t.Fatal(err)
 	}
-	again, err := Install(ctx, nil, sys, pristine, "")
-	if err != nil || again.Facts != nil || len(again.Lines) != 1 || !strings.Contains(again.Lines[0], "already has the guards (the installed file is not Apple's slices followed by one x86_64 stub); nothing written") {
+	stage2 := t.TempDir()
+	again, err := runPureInstall(ctx, sys, pristine, stage2)
+	if err != nil || again.Delta != nil || len(again.Lines) != 1 || !strings.Contains(again.Lines[0], "already has the guards (the installed file is not Apple's slices followed by one x86_64 stub); nothing written") {
 		t.Fatalf("%+v %v", again, err)
 	}
-	if now, _ := sys.ReadFile(Path); !bytes.Equal(now, got) {
-		t.Fatal("a second run changed the program")
-	}
-	if _, err = sys.Lstat(Record); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a second run wrote a record")
-	}
-	// The record elsewhere, when asked.
-	sys2, pristine2 := copyTree(t, r, 0755)
-	elsewhere := filepath.Join(t.TempDir(), "record.json")
-	if _, err = Install(ctx, nil, sys2, pristine2, elsewhere); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(elsewhere); !bytes.Equal(b, record) {
-		t.Fatal("the record elsewhere differs")
-	}
-	if _, err = sys2.Lstat(Record); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("the record was also written into the System")
+	if entries, _ := os.ReadDir(stage2); len(entries) != 0 {
+		t.Fatalf("second run staged files: %v", entries)
 	}
 	// Apple's codesign accepts both slices' signatures against their bytes.
 	for _, arch := range []string{"arm64e", "x86_64"} {
@@ -443,18 +444,19 @@ func TestInstallRefusalsLeaveTheSystem(t *testing.T) {
 	ctx := context.Background()
 	check := func(name string, sys, pristine *os.Root, want string, target []byte) {
 		t.Helper()
-		_, err := Install(ctx, nil, sys, pristine, "")
+		stage := t.TempDir()
+		_, err := runPureInstall(ctx, sys, pristine, stage)
 		var stop *work.Stop
 		if !errors.As(err, &stop) || !strings.Contains(stop.Why, want) {
 			t.Errorf("%s: %v", name, err)
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Errorf("%s: refusal staged files: %v", name, entries)
 		}
 		if target != nil {
 			if now, _ := sys.ReadFile(Path); !bytes.Equal(now, target) {
 				t.Errorf("%s: the program changed", name)
 			}
-		}
-		if _, err = sys.Lstat(Record); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s: a record was written", name)
 		}
 	}
 	sys, pristine := copyTree(t, r, 0755)
@@ -490,7 +492,7 @@ func TestInstallRefusalsLeaveTheSystem(t *testing.T) {
 	sys, pristine = copyTree(t, r, 0755)
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := Install(cancelled, nil, sys, pristine, ""); !errors.Is(err, context.Canceled) {
+	if _, err := runPureInstall(cancelled, sys, pristine, t.TempDir()); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: %v", err)
 	}
 	if now, _ := sys.ReadFile(Path); !bytes.Equal(now, r.embedded) {
@@ -507,16 +509,14 @@ func TestInstallRefusalOfAnUnguardedProgramEndsAsAlready(t *testing.T) {
 	if err := sys.WriteFile(Contents+"/Info.plist", append(bytes.Clone(r.info), '\n'), 0644); err != nil {
 		t.Fatal(err)
 	}
-	done, err := Install(context.Background(), nil, sys, pristine, "")
+	stage := t.TempDir()
+	done, err := runPureInstall(context.Background(), sys, pristine, stage)
 	const line = "cc-guards: " + Path + " already has the guards (the bundle file of special slot -1 is not the one Apple's signature binds); nothing written"
-	if err != nil || done.Facts != nil || len(done.Lines) != 1 || done.Lines[0] != line {
+	if err != nil || done.Delta != nil || len(done.Lines) != 1 || done.Lines[0] != line {
 		t.Fatalf("%+v %v", done, err)
 	}
-	if now, _ := sys.ReadFile(Path); !bytes.Equal(now, r.embedded) {
-		t.Fatal("the program changed")
-	}
-	if _, err = sys.Lstat(Record); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a record was written")
+	if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+		t.Fatalf("staged files: %v", entries)
 	}
 }
 

@@ -233,19 +233,3 @@ func checkRuntime(sys interface {
 	}
 	return nil
 }
-
-// LiveText enables mediaanalysisd after checking the installed or folded runtime.
-func LiveText(sys, esp *os.Root) error {
-	if err := checkRuntime(sys); err != nil {
-		return err
-	}
-	b, err := esp.ReadFile(Config)
-	if err != nil {
-		return err
-	}
-	b, err = editLiveText(b)
-	if err != nil {
-		return err
-	}
-	return esp.WriteFile(Config, b, 0644)
-}

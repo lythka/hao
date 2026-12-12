@@ -46,8 +46,6 @@ type ImageOptions struct {
 	VolGroup     string // optional explicit path to volgroup helper
 	KitDir       string // optional pre-staged kit directory (skips download/place/parts/kit steps)
 	BaseCacheDir string // optional content-addressed APFS base-image cache directory (or HAO_BASE_IMAGE_CACHE env)
-	PackPath     string // optional pre-compiled patches.haop archive
-	PackSHA256   string // optional expected sha256 of PackPath
 	DryRun       bool
 }
 
@@ -457,23 +455,14 @@ func (ij *imageJob) stageKit(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	c := kit.Config{
-		Top:        ij.Top,
-		Assembly:   ij.assembly,
-		Out:        ij.share(),
-		Rows:       ij.tree,
-		Digests:    map[string]string{},
-		PackPath:   ij.opts.PackPath,
-		PackSHA256: ij.opts.PackSHA256,
+		Top:      ij.Top,
+		Assembly: ij.assembly,
+		Out:      ij.share(),
+		Rows:     ij.tree,
+		Digests:  map[string]string{},
 	}
 	for name, digest := range ij.Release.Recipes {
 		c.Digests[name] = string(digest)
-	}
-	if ij.set != nil && ij.set.SourceKit != nil {
-		edits, err := ij.signedEdits(ctx)
-		if err != nil {
-			return failed(ctx, "The signed recipe files could not be read", err)
-		}
-		c.Edits = edits
 	}
 	if err := os.MkdirAll(filepath.Dir(c.Out), 0o700); err != nil {
 		return failed(ctx, "The staging folder could not be made", err)

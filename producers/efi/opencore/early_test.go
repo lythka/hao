@@ -99,7 +99,7 @@ func TestEarlyKextsReal(t *testing.T) {
 	if err = sys.WriteFile(dir+"/MacOS/Fixture", []byte("driver"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err = EarlyKexts(sys, target, roots); err != nil {
+	if _, err = earlyKextsTo(sys, target, target, roots); err != nil {
 		t.Fatal(err)
 	}
 	gotDriver, err := target.ReadFile("EFI/OC/Kexts/Fixture.kext/Contents/MacOS/Fixture")
