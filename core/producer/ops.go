@@ -49,7 +49,6 @@ const (
 	OpEFIQEMUReference     = "efi.qemu_reference"
 	OpMetalMetallib        = "metal.metallib"
 	OpMetalQuad            = "metal.quad"
-	OpMetalShaderRepair    = "metal.shader_repair"
 
 	// External worker helpers (KindHelper, verified against cryptex/conformance)
 	OpHelperCacheRebuild = "helper.cache_rebuild"
@@ -125,12 +124,6 @@ type HardwareApplyResult struct {
 	Body []byte
 }
 
-// HardwareIntelKDKRequest holds inputs for OpHardwareIntelKDK.
-type HardwareIntelKDKRequest struct {
-	ExtensionsDir string
-	OutDir        string
-}
-
 // HardwareIntelKDKResult holds the excluded and thinned bundle lists from OpHardwareIntelKDK.
 type HardwareIntelKDKResult struct {
 	Excluded []string
@@ -187,10 +180,9 @@ type KDKExpandRequest struct {
 	Out   string
 }
 
-// KDKCheckRequest holds inputs for OpDonorKDKCheck.
-type KDKCheckRequest struct {
-	KDKDir    string
-	DonorPath string
+// KDKCheckSettings holds typed inputs for pure OpDonorKDKCheck.
+type KDKCheckSettings struct {
+	DonorName string
 }
 
 // EFIArchive describes a pinned archive input for OpEFIMake.
@@ -247,16 +239,6 @@ type RuntimeArchiveRequest struct {
 // RuntimeArchiveResult holds the log lines returned by OpRuntimeArchive.
 type RuntimeArchiveResult struct {
 	Log []string
-}
-
-// ShaderRepairWorkerRequest holds inputs for OpMetalShaderRepair (building the worker.Worker config).
-type ShaderRepairWorkerRequest struct {
-	Store artifact.RowStore
-}
-
-// ShaderRepairWorkerResult holds the constructed worker.Worker.
-type ShaderRepairWorkerResult struct {
-	Worker worker.Worker
 }
 
 // RowBuildRequest holds uniform inputs for host-side donor/shader row builders.

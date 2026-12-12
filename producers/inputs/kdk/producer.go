@@ -2,6 +2,7 @@ package kdk
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/lythka/hao/core/producer"
@@ -30,12 +31,18 @@ func Producers() []producer.Producer {
 			Name:    producer.OpDonorKDKCheck,
 			Family:  "inputs",
 			Package: "producers/inputs/kdk",
+			Pure:    true,
+			Reads:   []string{"kdk"},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			kr, ok := req.Settings.(producer.KDKCheckRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("donor.kdk.check: expected KDKCheckRequest, got %T", req.Settings)
+			kdkView := req.Views["kdk"]
+			if kdkView == nil || kdkView.Root() == nil {
+				return producer.Result{}, errors.New("donor.kdk.check: read-only kdk view is required")
 			}
-			return producer.Result{}, CheckExpanded(ctx, kr.KDKDir, kr.DonorPath)
+			ks, ok := req.Settings.(producer.KDKCheckSettings)
+			if !ok || ks.DonorName == "" {
+				return producer.Result{}, fmt.Errorf("donor.kdk.check: expected KDKCheckSettings with DonorName, got %T", req.Settings)
+			}
+			return producer.Result{}, CheckExpanded(ctx, kdkView.Root().Name(), ks.DonorName)
 		}),
 	}
 }

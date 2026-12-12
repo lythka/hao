@@ -116,17 +116,20 @@ func registerTestDoubles(reg *producer.Registry) {
 	register(producer.NewFunc(producer.Spec{
 		Name:   producer.OpHardwareIntelKDK,
 		Family: "inputs",
+		Pure:   true,
+		Reads:  []string{"kdk"},
+		Writes: []string{"system"},
 	}, func(_ context.Context, req producer.Request) (producer.Result, error) {
-		kr := req.Settings.(producer.HardwareIntelKDKRequest)
-		err := filepath.WalkDir(kr.ExtensionsDir, func(p string, d fs.DirEntry, err error) error {
+		srcDir := req.Views["kdk"].Root().Name()
+		err := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			rel, _ := filepath.Rel(kr.ExtensionsDir, p)
+			rel, _ := filepath.Rel(srcDir, p)
 			if rel == "." {
-				return os.MkdirAll(kr.OutDir, 0o755)
+				return os.MkdirAll(req.StageDir, 0o755)
 			}
-			dst := filepath.Join(kr.OutDir, rel)
+			dst := filepath.Join(req.StageDir, rel)
 			if d.IsDir() {
 				return os.MkdirAll(dst, 0o755)
 			}

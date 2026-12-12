@@ -101,7 +101,6 @@ func registerInto(reg *producer.Registry) {
 		seeds.Producer(),
 		shaderreq.Producer(),
 		haoruntimepkg.Producer(),
-		shaderrepair.Producer(),
 		metallib.Producer(dmg.Mounted, runShaderHelper),
 		quad.Producer(),
 		oclp.Producer(),

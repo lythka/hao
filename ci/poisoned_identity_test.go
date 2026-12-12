@@ -644,6 +644,8 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpAOTInstall:           testPoisonedAOTInstall,
 		producer.OpNativeIdentities:     testPoisonedNativeIdentities,
 		producer.OpCryptexPreflight:     testPoisonedCryptexPreflight,
+		producer.OpDonorKDKCheck:        testPoisonedDonorKDKCheck,
+		producer.OpHardwareIntelKDK:     testPoisonedHardwareIntelKDK,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -657,7 +659,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpDonorApple27:         true,
 		producer.OpDonorCompilerService: true,
 		producer.OpDonorKCBuilder:       true,
-		producer.OpDonorKDKCheck:        true,
 		producer.OpDonorKDKExpand:       true,
 		producer.OpDonorLiveText:        true,
 		producer.OpDonorMetal27:         true,
@@ -666,11 +667,9 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpEFIMake:              true,
 		producer.OpEFIQEMUReference:     true,
 		producer.OpHardwareApply:        true,
-		producer.OpHardwareIntelKDK:     true,
 		producer.OpKernelLink:           true,
 		producer.OpMetalMetallib:        true,
 		producer.OpMetalQuad:            true,
-		producer.OpMetalShaderRepair:    true,
 		producer.OpOpenCoreBindRepairs:  true,
 		producer.OpRuntimeArchive:       true,
 		producer.OpRuntimeEmbed:         true,
@@ -1537,5 +1536,96 @@ func testPoisonedCryptexPreflight(t *testing.T) {
 	}
 	if err := run(true); err != nil {
 		t.Fatalf("OpCryptexPreflight(poison): %v", err)
+	}
+}
+
+func testPoisonedDonorKDKCheck(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) error {
+		dir := t.TempDir()
+		build, ver := "25G342", "26.7.3"
+		if poison {
+			setPoisonEnv(t)
+			build, ver = poisonBuildVersion, poisonProductVersion
+		}
+		for _, sub := range []string{
+			"System/Library/CoreServices",
+			"System/Library/Extensions/Demo.kext",
+		} {
+			if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writeSystemVersion(t, dir, build, ver, poisonProductName)
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, dir, ts)
+		kdkView, err := diskimg.OpenReadOnlyView("kdk", dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer kdkView.Close()
+		_, err = producer.Default().Run(ctx, producer.OpDonorKDKCheck, producer.Request{
+			Views:    map[string]artifact.View{"kdk": kdkView},
+			Settings: producer.KDKCheckSettings{DonorName: fmt.Sprintf("Kernel_Debug_Kit_%s_build_%s.dmg", ver, build)},
+		})
+		return err
+	}
+	if err := run(false); err != nil {
+		t.Fatalf("OpDonorKDKCheck(base): %v", err)
+	}
+	if err := run(true); err != nil {
+		t.Fatalf("OpDonorKDKCheck(poison): %v", err)
+	}
+}
+
+func testPoisonedHardwareIntelKDK(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) (string, producer.HardwareIntelKDKResult) {
+		kdkExt := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		// Minimal valid thin x86_64 Mach-O kext so IntelKDK copies it cleanly without thinning.
+		macho := make([]byte, 32)
+		binary.LittleEndian.PutUint32(macho[0:4], 0xfeedfacf) // MH_MAGIC_64
+		binary.LittleEndian.PutUint32(macho[4:8], 0x01000007) // CPU_TYPE_X86_64
+		for p, body := range map[string][]byte{
+			filepath.Join(kdkExt, "Demo.kext/Contents/Info.plist"): []byte("<plist/>"),
+			filepath.Join(kdkExt, "Demo.kext/Contents/MacOS/Demo"): macho,
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, kdkExt, ts)
+		kdkView, err := diskimg.OpenReadOnlyView("kdk", kdkExt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer kdkView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpHardwareIntelKDK, producer.Request{
+			Views:    map[string]artifact.View{"kdk": kdkView},
+			StageDir: stage,
+		})
+		if err != nil {
+			t.Fatalf("OpHardwareIntelKDK(poison=%v): %v", poison, err)
+		}
+		return canonicalDirDigest(t, stage), res.Output.(producer.HardwareIntelKDKResult)
+	}
+	dA, outA := run(false)
+	dB, outB := run(true)
+	if dA != dB || !reflect.DeepEqual(outA, outB) {
+		t.Fatalf("OpHardwareIntelKDK drifted under poisoned identity: %s != %s", dA, dB)
 	}
 }

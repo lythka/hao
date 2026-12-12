@@ -737,11 +737,14 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			MountState: jobs.MountSystemRW,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
 				rep.Item("Intel kexts of the KDK")
+				kdkView, err := diskimg.OpenReadOnlyView("kdk", filepath.Join(c.KDK, "System/Library/Extensions"))
+				if err != nil {
+					return err
+				}
+				defer kdkView.Close()
 				res, err := producer.Default().Run(ctx, producer.OpHardwareIntelKDK, producer.Request{
-					Settings: producer.HardwareIntelKDKRequest{
-						ExtensionsDir: filepath.Join(c.KDK, "System/Library/Extensions"),
-						OutDir:        kdkOut,
-					},
+					Views:    map[string]artifact.View{"kdk": kdkView},
+					StageDir: kdkOut,
 				})
 				if err != nil {
 					return err
@@ -804,11 +807,14 @@ func (a *assembler) intelKDK(ctx context.Context, sys string) (err error) {
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	out := filepath.Join(scratch, "kdk-intel")
+	kdkView, err := diskimg.OpenReadOnlyView("kdk", filepath.Join(c.KDK, "System/Library/Extensions"))
+	if err != nil {
+		return err
+	}
+	defer kdkView.Close()
 	res, err := producer.Default().Run(ctx, producer.OpHardwareIntelKDK, producer.Request{
-		Settings: producer.HardwareIntelKDKRequest{
-			ExtensionsDir: filepath.Join(c.KDK, "System/Library/Extensions"),
-			OutDir:        out,
-		},
+		Views:    map[string]artifact.View{"kdk": kdkView},
+		StageDir: out,
 	})
 	if err != nil {
 		return err

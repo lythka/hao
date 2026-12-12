@@ -10,8 +10,10 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/plan/recipe"
 	"github.com/lythka/hao/plan/sys"
 	"howett.net/plist"
@@ -39,8 +41,14 @@ func (j *job) recoveryFiles(ctx context.Context, rep *work.Report) (string, *rec
 	if err := donor.Check(ctx, rep.Add); err != nil {
 		return "", nil, err
 	}
+	kdkView, err := diskimg.OpenReadOnlyView("kdk", j.kdk)
+	if err != nil {
+		return "", nil, err
+	}
+	defer kdkView.Close()
 	if _, err := producer.Default().Run(ctx, producer.OpDonorKDKCheck, producer.Request{
-		Settings: producer.KDKCheckRequest{KDKDir: j.kdk, DonorPath: donor.Path},
+		Views:    map[string]artifact.View{"kdk": kdkView},
+		Settings: producer.KDKCheckSettings{DonorName: filepath.Base(donor.Path)},
 	}); err != nil {
 		return "", nil, err
 	}
