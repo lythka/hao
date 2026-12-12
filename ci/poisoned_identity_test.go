@@ -618,6 +618,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpHardwareIntelKDK:     testPoisonedHardwareIntelKDK,
 		producer.OpDonorCompilerService: testPoisonedDonorCompilerService,
 		producer.OpMetalQuad:            testPoisonedMetalQuad,
+		producer.OpDonorKCBuilder:       testPoisonedDonorKCBuilder,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -629,7 +630,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	legacyHostImageProducers := map[string]bool{
 		producer.OpCryptexSeal:          true,
 		producer.OpDonorApple27:         true,
-		producer.OpDonorKCBuilder:       true,
 		producer.OpDonorKDKExpand:       true,
 		producer.OpDonorLiveText:        true,
 		producer.OpDonorMetal27:         true,
@@ -1968,5 +1968,49 @@ func testPoisonedMetalQuad(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpMetalQuad decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedDonorKCBuilder(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		repoDir := t.TempDir()
+		cacheDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		if err := os.WriteFile(filepath.Join(cacheDir, "dyld_shared_cache_x86_64h"), []byte("synthetic-cache"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, repoDir, ts)
+		setAllMtimes(t, cacheDir, ts)
+		repoView, _ := diskimg.OpenReadOnlyView("repo", repoDir)
+		cacheView, _ := diskimg.OpenReadOnlyView("cache", cacheDir)
+		defer repoView.Close()
+		defer cacheView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpDonorKCBuilder, producer.Request{
+			Views:    map[string]artifact.View{"repo": repoView, "cache": cacheView},
+			StageDir: stage,
+			Settings: producer.KCBuilderSettings{
+				CacheFile: "dyld_shared_cache_x86_64h",
+				CachePin:  artifact.Pin{SHA256: strings.Repeat("b", 64)},
+				RowSHA256: strings.Repeat("c", 64),
+			},
+		})
+		if err == nil {
+			t.Fatalf("expected synthetic cache pin mismatch refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpDonorKCBuilder staged files: %v", entries)
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpDonorKCBuilder decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
 	}
 }

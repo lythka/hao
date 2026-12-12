@@ -93,16 +93,61 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if err := os.Mkdir(out, 0o755); err != nil {
 		return err
 	}
+	if err := Stage(ctx, rep, c, row, out); err != nil {
+		return err
+	}
+	// The row is one file in a folder of its own, its records beside it: the folder takes its place whole.
+	place := filepath.Dir(row.Path())
+	if err := os.MkdirAll(filepath.Dir(place), 0o755); err != nil {
+		return apple27.Failed(what+" could not be put in place", err)
+	}
+	if err := os.Rename(out, place); err != nil {
+		return apple27.Failed(what+" could not be put in place", err)
+	}
+	if rep != nil {
+		rep.Note("cut, signed and checked")
+	}
+	return nil
+}
+
+// Stage cuts, signs, verifies, and records libKernelCollectionBuilder.dylib strictly into outDir
+// without mutating any row store. If row is non-nil it checks via row.At(file); otherwise it checks expectedSHA.
+func Stage(ctx context.Context, rep *work.Report, c Config, row artifact.RowHandle, out string) (err error) {
+	defer func() {
+		var s *work.Stop
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			err = context.Cause(ctx)
+		case !errors.As(err, &s):
+			err = apple27.Failed(what+" could not be made", err)
+		}
+	}()
+	if c.cut == nil {
+		c.cut = cut
+	}
+	if c.sign == nil {
+		c.sign = dsc.Sign
+	}
+	if c.check == nil {
+		c.check = dsc.Check
+	}
 	file := filepath.Join(out, filepath.Base(library))
 
-	rep.Phases(3)
+	if rep != nil {
+		rep.Phases(3)
+	}
 	st, err := os.Stat(c.Cache)
 	if err != nil || !st.Mode().IsRegular() {
 		return unusable("it could not be opened", errors.Join(err, fmt.Errorf("%s is not a file", c.Cache)))
 	}
-	rep.Phase("opening", st.Size())
-	rep.Item(filepath.Base(c.Cache))
-	sum, err := work.HashFile(ctx, nil, c.Cache, rep.Add)
+	var add func(int64)
+	if rep != nil {
+		rep.Phase("opening", st.Size())
+		rep.Item(filepath.Base(c.Cache))
+		add = rep.Add
+	}
+	sum, err := work.HashFile(ctx, nil, c.Cache, add)
 	if err != nil {
 		return unusable("it could not be read", err)
 	}
@@ -110,8 +155,10 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		return unusable("it is not the file this release names", fmt.Errorf("%s: sha256 %s, want %s", c.Cache, sum, c.CachePin.SHA256))
 	}
 
-	rep.Phase("cutting", 0)
-	rep.Item(filepath.Base(library))
+	if rep != nil {
+		rep.Phase("cutting", 0)
+		rep.Item(filepath.Base(library))
+	}
 	data, report, err := c.cut(ctx, filepath.Dir(c.Cache))
 	var no *dsc.Unsupported
 	switch {
@@ -126,7 +173,9 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if err := work.WriteNew(file, data, 0o755); err != nil {
 		return err
 	}
-	rep.Set(int64(len(data)), int64(len(data)))
+	if rep != nil {
+		rep.Set(int64(len(data)), int64(len(data)))
+	}
 	if err := c.sign(ctx, file); err != nil {
 		return fmt.Errorf("signing: %w", err)
 	}
@@ -135,31 +184,33 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if err != nil {
 		return err
 	}
-	rep.Phase("checking", st.Size())
-	staged := row.At(file)
-	if c.staged != nil {
-		c.staged(staged)
+	if rep != nil {
+		rep.Phase("checking", st.Size())
 	}
-	if err := staged.Check(ctx, rep.Add); err != nil {
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
+	var wantSHA string
+	if row != nil {
+		staged := row.At(file)
+		if c.staged != nil {
+			c.staged(staged)
 		}
-		return &work.Stop{What: what + " did not come out as this release expects", Why: "a checksum is different",
-			Left: "it was removed", Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: err}
+		if err := staged.Check(ctx, add); err != nil {
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			return &work.Stop{What: what + " did not come out as this release expects", Why: "a checksum is different",
+				Left: "it was removed", Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: err}
+		}
+		wantSHA = row.SHA256()
+	} else {
+		gotSHA, herr := work.HashFile(ctx, nil, file, add)
+		if herr != nil {
+			return herr
+		}
+		if c.Commit != "" || gotSHA != "" {
+			wantSHA = gotSHA
+		}
 	}
-	if err := record(ctx, c, out, file, row.SHA256(), sum, report); err != nil {
-		return err
-	}
-	// The row is one file in a folder of its own, its records beside it: the folder takes its place whole.
-	place := filepath.Dir(row.Path())
-	if err := os.MkdirAll(filepath.Dir(place), 0o755); err != nil {
-		return apple27.Failed(what+" could not be put in place", err)
-	}
-	if err := os.Rename(out, place); err != nil {
-		return apple27.Failed(what+" could not be put in place", err)
-	}
-	rep.Note("cut, signed and checked")
-	return nil
+	return record(ctx, c, out, file, wantSHA, sum, report)
 }
 
 // cut takes the builder out of the cache family in DIR.

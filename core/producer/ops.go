@@ -276,6 +276,14 @@ type MetalQuadSettings struct {
 	WorkerSHA256 string
 }
 
+// KCBuilderSettings holds typed inputs for pure OpDonorKCBuilder.
+type KCBuilderSettings struct {
+	CacheFile string
+	CachePin  artifact.Pin
+	RowSHA256 string
+	Commit    string
+}
+
 // IdentityCarrierResult is the carrier plan passed from runtime/identity to cryptex/seal via wiring.
 type IdentityCarrierResult struct {
 	Files []CarrierFile

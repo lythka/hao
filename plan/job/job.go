@@ -635,24 +635,59 @@ func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
 
 // kcbuilder comes after the Tahoe step, which makes the cache it reads.
 func (j *job) kcbuilder(ctx context.Context, rep *work.Report) error {
+	store := j.tree.RowStore()
+	row, ok := store.Find("tahoe_kc_builder")
+	if !ok || len(row.SHA256()) != 64 {
+		return errors.New("hao's files have no checksum for tahoe_kc_builder")
+	}
+	placeDir := filepath.Dir(row.Path())
+	if _, err := os.Lstat(placeDir); err == nil {
+		if cerr := row.Check(ctx, rep.Add); cerr == nil {
+			rep.Keep()
+			return nil
+		}
+		return &work.Stop{What: "macOS Tahoe's kernel collection builder cannot be put in place", Why: "what is at its place is not what this release expects", Left: "nothing was changed", Do: []string{"Move " + placeDir + " away and start again."}}
+	}
 	cache, cachePin, err := j.input("tahoe_os_cache_x86_64h")
 	if err != nil {
 		return err
 	}
-	_, err = producer.Default().Run(ctx, producer.OpDonorKCBuilder, producer.Request{
-		Report: rep,
-		Settings: producer.RowBuildRequest{
-			Top:     j.Top,
-			Store:   j.tree.RowStore(),
-			WorkDir: j.dir,
-			Commit:  j.record.HaoCommit,
-			Extra: map[string]any{
-				"cache":     cache,
-				"cache_pin": cachePin,
-			},
+	repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+	if err != nil {
+		return err
+	}
+	defer repoView.Close()
+	cacheView, err := diskimg.OpenReadOnlyView("cache", filepath.Dir(cache))
+	if err != nil {
+		return err
+	}
+	defer cacheView.Close()
+	stageDir, err := os.MkdirTemp(j.dir, "kcbuilder-stage-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+	if _, err := producer.Default().Run(ctx, producer.OpDonorKCBuilder, producer.Request{
+		Report:   rep,
+		Views:    map[string]artifact.View{"repo": repoView, "cache": cacheView},
+		StageDir: stageDir,
+		Settings: producer.KCBuilderSettings{
+			CacheFile: filepath.Base(cache),
+			CachePin:  cachePin,
+			RowSHA256: row.SHA256(),
+			Commit:    j.record.HaoCommit,
 		},
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(placeDir), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(stageDir, placeDir); err != nil {
+		return err
+	}
+	rep.Note("cut, signed and checked")
+	return nil
 }
 
 func (j *job) oclp(ctx context.Context, rep *work.Report) error {
