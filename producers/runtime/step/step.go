@@ -241,6 +241,11 @@ func runEmbed(ctx context.Context, rep *work.Report, system, payload, stageDir s
 	for _, p := range emb.staged {
 		stagedSet[p] = true
 	}
+	for _, p := range emb.done {
+		if !stagedSet[p] {
+			plan.RewriteAliases = append(plan.RewriteAliases, p)
+		}
+	}
 	legacyPaths := []string{}
 	for _, l := range legacy {
 		if stagedSet[l.path] {

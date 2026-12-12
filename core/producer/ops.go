@@ -194,11 +194,12 @@ type RuntimeInstallFile struct {
 
 // RuntimeEmbedPlan is the pure plan emitted by OpRuntimeEmbed and executed by disk/image.
 type RuntimeEmbedPlan struct {
-	Installs   []RuntimeInstallFile // root/, replace/, and usr/lib/hao/install.json staged under StageDir
-	Rewrites   []string             // fat-embedded programs staged under StageDir, rewritten in-place to preserve hard-link inodes
-	EnsureDirs []string             // AOT directories to mkdir 0755 root:wheel
-	Removals   []string             // stale AOT cache files to remove
-	StopErr    error                // non-nil when install.json recorded errors (returned AFTER applying install.json)
+	Installs       []RuntimeInstallFile // root/, replace/, and usr/lib/hao/install.json staged under StageDir
+	Rewrites       []string             // fat-embedded programs staged under StageDir, rewritten in-place to preserve hard-link inodes
+	RewriteAliases []string             // additional embedded/hard-link alias paths whose shared inode is rewritten in-place
+	EnsureDirs     []string             // AOT directories to mkdir 0755 root:wheel
+	Removals       []string             // stale AOT cache files to remove
+	StopErr        error                // non-nil when install.json recorded errors (returned AFTER applying install.json)
 }
 
 // AOTProgram describes one program checked or refreshed by AOT producers.

@@ -120,6 +120,30 @@ func ApplyRuntimeEmbedPlan(ctx context.Context, stageDir, systemPath string, pla
 	if len(plan.Rewrites) > 0 {
 		unix.Sync()
 	}
+	if led != nil {
+		for _, rel := range plan.RewriteAliases {
+			rel = strings.TrimPrefix(filepath.ToSlash(rel), "/")
+			if !delta.PlainPath(rel) {
+				continue
+			}
+			dst := filepath.Join(systemPath, filepath.FromSlash(rel))
+			st, err := os.Lstat(dst)
+			if err != nil {
+				return fmt.Errorf("record runtime alias %s: %w", rel, err)
+			}
+			sum, err := work.HashFile(ctx, nil, dst, nil)
+			if err != nil {
+				return fmt.Errorf("record runtime alias %s: %w", rel, err)
+			}
+			if err := led.RecordInstall(delta.PartSystem, delta.Entry{
+				Path: rel, Kind: delta.KindFile, SHA256: sum, Size: st.Size(),
+				Mode: delta.PermissionMode(st.Mode()), Patch: patchName, Status: delta.StatusTested,
+				Reason: "hao runtime x86_64 launcher stub",
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	for _, rel := range plan.EnsureDirs {
 		d := filepath.Join(systemPath, filepath.FromSlash(rel))
 		if err := os.MkdirAll(d, 0o755); err != nil {
