@@ -114,6 +114,78 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	return nil
 }
 
+// StageFromMount extracts the selected OCLP hardware payload from an already-mounted read-only
+// PatcherSupportPkg DMG root, the verified OCLP source tarball, and the checkout's hardware profile
+// strictly into stageDir without mutating any row store.
+func StageFromMount(
+	ctx context.Context,
+	rep *work.Report,
+	repoDir string,
+	pspRoot *os.Root,
+	sourcePath string,
+	sourcePin apple27.Pin,
+	imagePath, imageSHA, profileName, commit, stageDir string,
+) (err error) {
+	m := &maker{
+		Config: Config{
+			Top:       repoDir,
+			Image:     imagePath,
+			Source:    sourcePath,
+			SourcePin: sourcePin,
+			Commit:    commit,
+			Profile:   profileName,
+		},
+		rep:    rep,
+		out:    stageDir,
+		inputs: map[string]any{},
+	}
+	defer func() {
+		var s *work.Stop
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			err = context.Cause(ctx)
+		case !errors.As(err, &s):
+			err = apple27.Failed("the files for this Mac's older hardware could not be made", err)
+		}
+	}()
+	if profileName == "" {
+		profileName = "mbp92"
+	}
+	if strings.ContainsAny(profileName, "/\\") || profileName == "." || profileName == ".." {
+		return fmt.Errorf("invalid OCLP hardware profile name %q", profileName)
+	}
+	if m.profile, err = readProfile(filepath.Join(repoDir, unit, "profiles", profileName+".json")); err != nil {
+		return err
+	}
+	if imageSHA != m.profile.Image {
+		return unusable("PatcherSupportPkg's image", "it is not the file this release names", fmt.Errorf("%s: sha256 %s, want %s", imagePath, imageSHA, m.profile.Image))
+	}
+	m.inputs["psp_archive"] = map[string]string{"path": resolved(imagePath), "sha256": imageSHA}
+	if err := os.MkdirAll(filepath.Join(stageDir, "payload"), 0o755); err != nil {
+		return err
+	}
+	if rep != nil {
+		rep.Item(filepath.Base(sourcePath))
+	}
+	sum, got, err := m.takeRepair(ctx, filepath.Join(stageDir, "payload", filepath.Base(repair)))
+	if err != nil {
+		return unusable("OpenCore Legacy Patcher's source", "it could not be read", err)
+	}
+	if sum != sourcePin.SHA256 {
+		return unusable("OpenCore Legacy Patcher's source", "it is not the file this release names", fmt.Errorf("%s: sha256 %s, want %s", sourcePath, sum, sourcePin.SHA256))
+	}
+	m.inputs["rsr_repair"] = map[string]string{"path": resolved(sourcePath) + ":" + repair, "sha256": got}
+	if err := m.take(ctx, pspRoot.Name()); err != nil {
+		return err
+	}
+	if err := m.tools(); err != nil {
+		return err
+	}
+	_, err = m.record(ctx)
+	return err
+}
+
 // kept reports the row of an earlier run that is there and right. Anything else at its place is refused: it is not this
 // step's to delete, and the row is never made over it.
 func (m *maker) kept(ctx context.Context) (bool, error) {

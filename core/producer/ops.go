@@ -269,6 +269,24 @@ type LiveTextSettings struct {
 	WorkerSHA256 string
 }
 
+// MetalMetallibSettings holds typed inputs for pure OpMetalMetallib.
+type MetalMetallibSettings struct {
+	Rows         []string
+	WorkerFile   string
+	WorkerSHA256 string
+	Commit       string
+}
+
+// DonorOCLPSettings holds typed inputs for pure OpDonorOCLP.
+type DonorOCLPSettings struct {
+	SourceFile string
+	SourcePin  artifact.Pin
+	ImagePath  string
+	ImageSHA   string
+	Profile    string
+	Commit     string
+}
+
 // IdentityCarrierResult is the carrier plan passed from runtime/identity to cryptex/seal via wiring.
 type IdentityCarrierResult struct {
 	Files []CarrierFile

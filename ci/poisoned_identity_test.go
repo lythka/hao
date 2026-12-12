@@ -623,6 +623,8 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpDonorKDKExpand:       testPoisonedDonorKDKExpand,
 		producer.OpDonorLiveText:        testPoisonedDonorLiveText,
 		producer.OpDonorMetal27:         testPoisonedDonorMetal27,
+		producer.OpMetalMetallib:        testPoisonedMetalMetallib,
+		producer.OpDonorOCLP:            testPoisonedDonorOCLP,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -634,11 +636,9 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	legacyHostImageProducers := map[string]bool{
 		producer.OpCryptexSeal:          true,
 		producer.OpDonorApple27:         true,
-		producer.OpDonorOCLP:            true,
 		producer.OpDonorTahoe:           true,
 		producer.OpHardwareApply:        true,
 		producer.OpKernelLink:           true,
-		producer.OpMetalMetallib:        true,
 		producer.OpRuntimeEmbed:         true,
 		producer.OpTahoeInstall:         true,
 	}
@@ -2233,5 +2233,128 @@ func testPoisonedDonorMetal27(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpDonorMetal27 decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedMetalMetallib(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		repoDir := t.TempDir()
+		sysDir := t.TempDir()
+		workerDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		for p, body := range map[string][]byte{
+			filepath.Join(repoDir, "metal/shaders/metallib/profiles/hello-golden-gate.txt"): []byte("rewrite System/Library/Hello/default.metallib\n"),
+			filepath.Join(workerDir, "shader-repair"):                                       []byte("not-the-pinned-worker"),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, repoDir, ts)
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, workerDir, ts)
+		repoView, _ := diskimg.OpenReadOnlyView("repo", repoDir)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		workerView, _ := diskimg.OpenReadOnlyView("worker", workerDir)
+		defer repoView.Close()
+		defer sysView.Close()
+		defer workerView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpMetalMetallib, producer.Request{
+			Views: map[string]artifact.View{
+				"repo":   repoView,
+				"system": sysView,
+				"worker": workerView,
+			},
+			StageDir: stage,
+			Settings: producer.MetalMetallibSettings{
+				Rows:         []string{"hello_metallib_golden_gate"},
+				WorkerFile:   "shader-repair",
+				WorkerSHA256: strings.Repeat("a", 64),
+			},
+		})
+		if err == nil {
+			t.Fatalf("expected worker pin mismatch refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpMetalMetallib staged files: %v", entries)
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpMetalMetallib decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedDonorOCLP(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		repoDir := t.TempDir()
+		pspDir := t.TempDir()
+		srcDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		profPath := filepath.Join(repoDir, "release/host-tools/oclp-hardware/profiles/mbp92.json")
+		if err := os.MkdirAll(filepath.Dir(profPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(profPath, []byte(`{"image_sha256":"`+strings.Repeat("1", 64)+`","groups":{}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(srcDir, "oclp.tar"), []byte("tar"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, repoDir, ts)
+		setAllMtimes(t, pspDir, ts)
+		setAllMtimes(t, srcDir, ts)
+		repoView, _ := diskimg.OpenReadOnlyView("repo", repoDir)
+		pspView, _ := diskimg.OpenReadOnlyView("psp", pspDir)
+		srcView, _ := diskimg.OpenReadOnlyView("source", srcDir)
+		defer repoView.Close()
+		defer pspView.Close()
+		defer srcView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpDonorOCLP, producer.Request{
+			Views: map[string]artifact.View{
+				"repo":   repoView,
+				"psp":    pspView,
+				"source": srcView,
+			},
+			StageDir: stage,
+			Settings: producer.DonorOCLPSettings{
+				SourceFile: "oclp.tar",
+				SourcePin:  artifact.Pin{SHA256: strings.Repeat("2", 64)},
+				ImagePath:  "Universal-Binaries.dmg",
+				ImageSHA:   strings.Repeat("9", 64),
+			},
+		})
+		if err == nil {
+			t.Fatalf("expected image sha256 mismatch refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpDonorOCLP staged files: %v", entries)
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpDonorOCLP decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
 	}
 }

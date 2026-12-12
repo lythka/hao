@@ -179,6 +179,123 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	return nil
 }
 
+// StageFromSystem repairs the requested metallib rows from a read-only repo root and mounted System root
+// strictly into stageDir/<rowName>/..., writing SHA256SUMS, SOURCES, and build.json for each row.
+func StageFromSystem(
+	ctx context.Context,
+	rep *work.Report,
+	repoDir string,
+	sys *os.Root,
+	w worker.Worker,
+	runWorker func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error),
+	rows []string,
+	commit string,
+	stageDir string,
+) (err error) {
+	defer func() {
+		var s *work.Stop
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			err = context.Cause(ctx)
+		case !errors.As(err, &s):
+			err = work.StopFailed(what+" could not be made", err)
+		}
+	}()
+	if runWorker == nil {
+		runWorker = func(ctx context.Context, rep *work.Report, w worker.Worker, req any, out string) (*worker.Result, error) {
+			return w.Run(ctx, rep, req, out)
+		}
+	}
+	type stagedPart struct {
+		name string
+		libs []shaderrepair.Library
+	}
+	var parts []stagedPart
+	for _, name := range rows {
+		if profile[name] == "" {
+			return fmt.Errorf("hao's files have no list of libraries for %s", name)
+		}
+		libs, err := read(filepath.Join(repoDir, profiles, profile[name]), name)
+		if err != nil {
+			return &work.Stop{What: what + " cannot be made", Why: "hao's list of them cannot be used", Left: "nothing was put in place",
+				Do: []string{"Send a report: it is a fault in this release of hao."}, Err: err}
+		}
+		parts = append(parts, stagedPart{name: name, libs: libs})
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	threads := min(runtime.NumCPU(), 16)
+	req := shaderrepair.Request{Threads: threads}
+	for _, p := range parts {
+		for _, l := range p.libs {
+			req.Libraries = append(req.Libraries, shaderrepair.Library{Source: filepath.Join(sys.Name(), l.Path), Path: p.name + "/" + l.Path, Profile: l.Profile})
+		}
+	}
+	res, err := runWorker(ctx, rep, w, req, stageDir)
+	if err != nil {
+		return err
+	}
+	sums := map[string]string{}
+	for _, f := range res.Files {
+		sums[f.Path] = f.SHA256
+	}
+	var add func(int64)
+	if rep != nil {
+		rep.Phase("checking", 0)
+		add = rep.Add
+	}
+	sources := map[string]string{}
+	for _, p := range parts {
+		for _, l := range p.libs {
+			sum, err := work.HashFile(ctx, sys, l.Path, add)
+			if err != nil {
+				return failed("a library of macOS 27 could not be read", err)
+			}
+			sources[l.Path] = sum
+		}
+	}
+	for _, p := range parts {
+		dir := filepath.Join(stageDir, p.name)
+		var sumBuf, srcBuf strings.Builder
+		for _, l := range p.libs {
+			got, ok := sums[p.name+"/"+l.Path]
+			if !ok {
+				return failed(what+" are not all there", fmt.Errorf("the worker made no %s for %s", l.Path, p.name))
+			}
+			fmt.Fprintf(&sumBuf, "%s  %s\n", got, l.Path)
+			fmt.Fprintf(&srcBuf, "%s  %s\n", sources[l.Path], l.Path)
+		}
+		writeRec := func(name, text string) error {
+			file := filepath.Join(dir, name)
+			if _, _, err := work.NewFile(ctx, nil, file, 0o644, strings.NewReader(text), nil); err != nil {
+				return err
+			}
+			return os.Chmod(file, 0o644)
+		}
+		for name, text := range map[string]string{"SHA256SUMS": sumBuf.String(), "SOURCES": srcBuf.String()} {
+			if err := writeRec(name, text); err != nil {
+				return err
+			}
+		}
+		b, err := json.MarshalIndent(map[string]any{
+			"unit":          "src/installer/hao-tui/work/metallib",
+			"commit":        commit,
+			"worker_sha256": w.SHA256,
+			"profile":       filepath.Join(profiles, profile[p.name]),
+			"libraries":     len(p.libs),
+		}, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := writeRec("build.json", string(b)+"\n"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // read is the list of libraries FILE gives the row ROW: "RECIPE PATH" lines, # for a comment.
 func read(file, row string) ([]shaderrepair.Library, error) {
 	b, err := os.ReadFile(file)

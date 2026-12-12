@@ -277,22 +277,86 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 			return j.kcbuilder
 		case producer.OpMetalMetallib:
 			return func(ctx context.Context, rep *work.Report) error {
+				store := j.tree.RowStore()
+				var need []artifact.RowHandle
+				var needNames []string
+				for _, name := range rows {
+					row, ok := store.Find(name)
+					if !ok || len(row.SHA256()) != 64 {
+						return fmt.Errorf("hao's files have no checksum for %s", name)
+					}
+					if _, err := os.Lstat(row.Path()); err == nil {
+						if cerr := row.Check(ctx, rep.Add); cerr == nil {
+							continue
+						}
+						return &work.Stop{What: "the repaired Metal libraries that are there are not the ones this release names", Why: "a checksum is different",
+							Left: "they were not overwritten", Do: []string{"Move " + row.Path() + " away and start again: hao makes them again."}}
+					}
+					need = append(need, row)
+					needNames = append(needNames, name)
+				}
+				if len(need) == 0 {
+					rep.Keep()
+					return nil
+				}
+				w, ok := store.Find("shader_repair")
+				if !ok || len(w.SHA256()) != 64 {
+					return errors.New("hao's files have no checksum for shader_repair")
+				}
 				images, _, err := j.input(userspace)
 				if err != nil {
 					return err
 				}
-				_, err = producer.Default().Run(ctx, producer.OpMetalMetallib, producer.Request{
-					Report: rep,
-					Settings: producer.RowBuildRequest{
-						Top:       j.Top,
-						Store:     j.tree.RowStore(),
-						Rows:      rows,
-						ImagePath: filepath.Join(images, "filesystem.dmg"),
-						WorkDir:   j.dir,
-						Commit:    j.record.HaoCommit,
-					},
-				})
-				return err
+				repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+				if err != nil {
+					return err
+				}
+				defer repoView.Close()
+				workerView, err := diskimg.OpenReadOnlyView("worker", filepath.Dir(w.Path()))
+				if err != nil {
+					return err
+				}
+				defer workerView.Close()
+				stageDir, err := os.MkdirTemp(j.dir, "metallib-stage-")
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(stageDir)
+				if err := dmg.Mounted(ctx, rep, j.dir, filepath.Join(images, "filesystem.dmg"), func(sys *os.Root) error {
+					_, rerr := producer.Default().Run(ctx, producer.OpMetalMetallib, producer.Request{
+						Report: rep,
+						Views: map[string]artifact.View{
+							"repo":   repoView,
+							"system": artifact.WrapRoot("system", sys),
+							"worker": workerView,
+						},
+						StageDir: stageDir,
+						Settings: producer.MetalMetallibSettings{
+							Rows:         needNames,
+							WorkerFile:   filepath.Base(w.Path()),
+							WorkerSHA256: w.SHA256(),
+							Commit:       j.record.HaoCommit,
+						},
+					})
+					return rerr
+				}); err != nil {
+					return err
+				}
+				for _, row := range need {
+					rowStage := filepath.Join(stageDir, row.Name())
+					if err := row.At(rowStage).Check(ctx, rep.Add); err != nil {
+						return &work.Stop{What: "the repaired Metal libraries did not come out as this release expects", Why: "a checksum is different", Left: "they were removed",
+							Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: err}
+					}
+					if err := os.MkdirAll(filepath.Dir(row.Path()), 0o755); err != nil {
+						return err
+					}
+					if err := unix.RenamexNp(rowStage, row.Path(), unix.RENAME_EXCL); err != nil {
+						return err
+					}
+				}
+				rep.Note("libraries repaired and checked")
+				return nil
 			}
 		case producer.OpDonorLiveText:
 			return func(ctx context.Context, rep *work.Report) error {
@@ -786,6 +850,19 @@ func (j *job) kcbuilder(ctx context.Context, rep *work.Report) error {
 }
 
 func (j *job) oclp(ctx context.Context, rep *work.Report) error {
+	store := j.tree.RowStore()
+	row, ok := store.Find("oclp_hardware")
+	if !ok || len(row.SHA256()) != 64 {
+		return errors.New("hao's files have no checksum for oclp_hardware")
+	}
+	if _, err := os.Lstat(row.Path()); err == nil {
+		if cerr := row.Check(ctx, rep.Add); cerr == nil {
+			rep.Keep()
+			return nil
+		}
+		return &work.Stop{What: "the files for this Mac's older hardware are in the way", Why: "what is at their place is not what this release expects",
+			Left: "nothing was changed", Do: []string{"Move " + row.Path() + " away and start again."}}
+	}
 	image, imagePin, err := j.input("psp_2.0.5")
 	if err != nil {
 		return err
@@ -794,22 +871,57 @@ func (j *job) oclp(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return err
 	}
-	_, err = producer.Default().Run(ctx, producer.OpDonorOCLP, producer.Request{
-		Report: rep,
-		Settings: producer.RowBuildRequest{
-			Top:     j.Top,
-			Store:   j.tree.RowStore(),
-			WorkDir: j.dir,
-			Commit:  j.record.HaoCommit,
-			Extra: map[string]any{
-				"image":      image,
-				"image_pin":  imagePin,
-				"source":     source,
-				"source_pin": sourcePin,
+	imgSum, err := work.HashFile(ctx, nil, image, rep.Add)
+	if err != nil {
+		return err
+	}
+	if imgSum != imagePin.SHA256 {
+		return fmt.Errorf("%s: sha256 %s, want %s", image, imgSum, imagePin.SHA256)
+	}
+	repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+	if err != nil {
+		return err
+	}
+	defer repoView.Close()
+	srcView, err := diskimg.OpenReadOnlyView("source", filepath.Dir(source))
+	if err != nil {
+		return err
+	}
+	defer srcView.Close()
+	stageDir, err := os.MkdirTemp(j.dir, "oclp-stage-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+	if err := dmg.Mounted(ctx, rep, j.dir, image, func(pspRoot *os.Root) error {
+		_, rerr := producer.Default().Run(ctx, producer.OpDonorOCLP, producer.Request{
+			Report: rep,
+			Views: map[string]artifact.View{
+				"repo":   repoView,
+				"psp":    artifact.WrapRoot("psp", pspRoot),
+				"source": srcView,
 			},
-		},
-	})
-	return err
+			StageDir: stageDir,
+			Settings: producer.DonorOCLPSettings{
+				SourceFile: filepath.Base(source),
+				SourcePin:  sourcePin,
+				ImagePath:  image,
+				ImageSHA:   imgSum,
+				Commit:     j.record.HaoCommit,
+			},
+		})
+		return rerr
+	}, "-owners", "on", "-passphrase", "password"); err != nil {
+		return err
+	}
+	if err := row.At(stageDir).Check(ctx, rep.Add); err != nil {
+		return &work.Stop{What: "the files for this Mac's older hardware did not come out as this release expects", Why: "a checksum is different",
+			Left: "they were removed", Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: err}
+	}
+	if err := os.MkdirAll(filepath.Dir(row.Path()), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(stageDir, row.Path())
 }
 
 // makeOnMac makes ROWS with the Python that still does.
