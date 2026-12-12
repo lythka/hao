@@ -619,6 +619,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpDonorCompilerService: testPoisonedDonorCompilerService,
 		producer.OpMetalQuad:            testPoisonedMetalQuad,
 		producer.OpDonorKCBuilder:       testPoisonedDonorKCBuilder,
+		producer.OpRuntimeArchive:       testPoisonedRuntimeArchive,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -638,7 +639,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpHardwareApply:        true,
 		producer.OpKernelLink:           true,
 		producer.OpMetalMetallib:        true,
-		producer.OpRuntimeArchive:       true,
 		producer.OpRuntimeEmbed:         true,
 		producer.OpTahoeInstall:         true,
 	}
@@ -2012,5 +2012,81 @@ func testPoisonedDonorKCBuilder(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpDonorKCBuilder decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedRuntimeArchive(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) (string, *delta.Delta) {
+		archDir := t.TempDir()
+		sysDir := t.TempDir()
+		x86Dir := t.TempDir()
+		osDir := t.TempDir()
+		appDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		for _, sub := range []string{
+			"build/front",
+			"payload/embed/skeletons",
+		} {
+			if err := os.MkdirAll(filepath.Join(archDir, sub), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, f := range []string{"build/hao-stub", "build/front/stub.o", "build/libhao.dylib", "build/libhao_identity.dylib"} {
+			if err := os.WriteFile(filepath.Join(archDir, f), []byte("stub"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		embedManifest := []byte(`{"files":[]}`)
+		embedSHA := sha256.Sum256(embedManifest)
+		payloadManifest := fmt.Sprintf(`{"files":{"embed/manifest.json":"%s"}}`, hex.EncodeToString(embedSHA[:]))
+		if err := os.WriteFile(filepath.Join(archDir, "payload/embed/manifest.json"), embedManifest, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(archDir, "payload/payload-manifest.json"), []byte(payloadManifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, archDir, ts)
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, x86Dir, ts)
+		archView, _ := diskimg.OpenReadOnlyView("archive", archDir)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		x86View, _ := diskimg.OpenReadOnlyView("x86", x86Dir)
+		osView, _ := diskimg.OpenReadOnlyView("cryptex_os", osDir)
+		appView, _ := diskimg.OpenReadOnlyView("cryptex_app", appDir)
+		defer archView.Close()
+		defer sysView.Close()
+		defer x86View.Close()
+		defer osView.Close()
+		defer appView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpRuntimeArchive, producer.Request{
+			Views: map[string]artifact.View{
+				"archive":     archView,
+				"system":      sysView,
+				"x86":         x86View,
+				"cryptex_os":  osView,
+				"cryptex_app": appView,
+			},
+			StageDir: stage,
+		})
+		if err != nil {
+			t.Fatalf("OpRuntimeArchive(poison=%v): %v", poison, err)
+		}
+		return canonicalDirDigest(t, stage), res.Delta
+	}
+	dA, deltaA := run(false)
+	dB, deltaB := run(true)
+	if dA != dB || !reflect.DeepEqual(deltaA, deltaB) {
+		t.Fatalf("OpRuntimeArchive drifted under poisoned identity: %s != %s", dA, dB)
 	}
 }

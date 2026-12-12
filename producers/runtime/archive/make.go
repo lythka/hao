@@ -61,6 +61,12 @@ const untouched = "The runtime payload is as it was: nothing was written."
 // before the first stub is written leaves the payload as it was; one after it leaves stubs that the next run makes
 // again.
 func Make(ctx context.Context, rep *work.Report, a Archive) (Made, error) {
+	return stageTo(ctx, rep, a, "")
+}
+
+// stageTo builds stubs and optional fixed dyld from read-only inputs into stageDir (or Top/payload when stageDir == "")
+// and verifies the resulting payload against payload-manifest.json.
+func stageTo(ctx context.Context, rep *work.Report, a Archive, stageDir string) (Made, error) {
 	var made Made
 	if os.Geteuid() == 0 {
 		return made, stop("The launchers are not made as root", "this step needs no privileges and refuses them", untouched,
@@ -125,9 +131,15 @@ func Make(ctx context.Context, rep *work.Report, a Archive) (Made, error) {
 	}
 	made.Manifest = manifest
 
-	// from here the payload is written
+	// from here outputs are written strictly into outPay (stageDir when pure, or pay for in-place Make)
+	outPay := pay
+	overlayDir := ""
+	if stageDir != "" {
+		outPay = stageDir
+		overlayDir = stageDir
+	}
 	const left = "The runtime payload is not complete: run this step again."
-	dir, err := realDir(pay, "embed/stubs")
+	dir, err := realDir(outPay, "embed/stubs")
 	if err != nil {
 		return made, stop("The launchers could not be stored", err.Error(), left, err)
 	}
@@ -152,7 +164,7 @@ func Make(ctx context.Context, rep *work.Report, a Archive) (Made, error) {
 	}
 	dir.Close()
 	if want, ok := files["replace/dyld"]; ok {
-		dir, err := realDir(pay, "replace")
+		dir, err := realDir(outPay, "replace")
 		if err != nil {
 			return made, stop("The fixed dyld could not be stored", err.Error(), left, err)
 		}
@@ -178,7 +190,7 @@ func Make(ctx context.Context, rep *work.Report, a Archive) (Made, error) {
 		}
 		made.Dyld = true
 	}
-	bad, ok, later, err := inventory(ctx, rep, pay, files)
+	bad, ok, later, err := inventory(ctx, rep, pay, overlayDir, files)
 	if err != nil {
 		return made, stop("The runtime payload could not be checked", err.Error(), left, err)
 	}
@@ -480,36 +492,45 @@ func publish(data []byte, dir *os.File, name string, mode uint32) error {
 // inventory says why PAY is not exactly what its manifest lists: a file it does not list, a symbolic link or special
 // file, a listed file missing (not an AOT cache: made after the first boot) or changed. It also gives how many files
 // match and how many AOT caches are listed.
-func inventory(ctx context.Context, rep *work.Report, pay string, files map[string]string) (bad []string, ok, later int, err error) {
+func inventory(ctx context.Context, rep *work.Report, pay, overlayDir string, files map[string]string) (bad []string, ok, later int, err error) {
 	seen := map[string]int64{}
-	err = filepath.WalkDir(pay, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(pay, p)
-		if d.IsDir() || rel == "payload-manifest.json" {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		switch _, listed := files[rel]; {
-		case !info.Mode().IsRegular():
-			what := "not a regular file"
-			if info.Mode()&fs.ModeSymlink != 0 {
-				what = "a symbolic link"
+	sourcePath := map[string]string{}
+	walkRoot := func(base string) error {
+		return filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
 			}
-			bad = append(bad, rel+": "+what)
-		case !listed:
-			bad = append(bad, rel+": not in payload-manifest.json")
-		default:
-			seen[rel] = info.Size()
-		}
-		return nil
-	})
-	if err != nil {
+			rel, _ := filepath.Rel(base, p)
+			if d.IsDir() || rel == "payload-manifest.json" {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			switch _, listed := files[rel]; {
+			case !info.Mode().IsRegular():
+				what := "not a regular file"
+				if info.Mode()&fs.ModeSymlink != 0 {
+					what = "a symbolic link"
+				}
+				bad = append(bad, rel+": "+what)
+			case !listed:
+				bad = append(bad, rel+": not in payload-manifest.json")
+			default:
+				seen[rel] = info.Size()
+				sourcePath[rel] = p
+			}
+			return nil
+		})
+	}
+	if err = walkRoot(pay); err != nil {
 		return nil, 0, 0, err
+	}
+	if overlayDir != "" {
+		if err = walkRoot(overlayDir); err != nil {
+			return nil, 0, 0, err
+		}
 	}
 	var total int64
 	for _, n := range seen {
@@ -537,7 +558,7 @@ func inventory(ctx context.Context, rep *work.Report, pay string, files map[stri
 		wg.Add(1)
 		go func() {
 			defer func() { <-gate; wg.Done() }()
-			sums[i], errs[i] = work.HashFile(ctx, nil, filepath.Join(pay, rel), count)
+			sums[i], errs[i] = work.HashFile(ctx, nil, sourcePath[rel], count)
 		}()
 	}
 	wg.Wait()

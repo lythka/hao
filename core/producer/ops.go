@@ -219,19 +219,6 @@ type Apple27Request struct {
 	ImagePath string // for kernel (filesystem.dmg)
 }
 
-// RuntimeArchiveRequest holds inputs for OpRuntimeArchive.
-type RuntimeArchiveRequest struct {
-	Top     string
-	Root    string
-	X86     string
-	Cryptex map[string]string
-}
-
-// RuntimeArchiveResult holds the log lines returned by OpRuntimeArchive.
-type RuntimeArchiveResult struct {
-	Log []string
-}
-
 // RowBuildRequest holds uniform inputs for host-side donor/shader row builders.
 type RowBuildRequest struct {
 	Top       string

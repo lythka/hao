@@ -418,7 +418,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			producer.OpHardwareApply:        true,
 			producer.OpKernelLink:           true,
 			producer.OpMetalMetallib:        true,
-			producer.OpRuntimeArchive:       true,
 			producer.OpRuntimeEmbed:         true,
 			producer.OpTahoeInstall:         true,
 		}

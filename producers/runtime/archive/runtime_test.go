@@ -302,14 +302,14 @@ func TestInventory(t *testing.T) {
 	put("d/b", "2")
 	put("payload-manifest.json", "{}")
 	files := map[string]string{"a": work.SHA256([]byte("1")), "d/b": work.SHA256([]byte("2")), "root/usr/lib/hao/aot/x.aot": "0", "gone": "0"}
-	bad, ok, later, err := inventory(context.Background(), nil, pay, files)
+	bad, ok, later, err := inventory(context.Background(), nil, pay, "", files)
 	if err != nil || ok != 2 || later != 1 || len(bad) != 1 || bad[0] != "gone: missing" {
 		t.Fatal(bad, ok, later, err)
 	}
 	put("d/b", "changed")
 	put("extra", "x")
 	os.Symlink("a", pay+"/link")
-	bad, _, _, _ = inventory(context.Background(), nil, pay, files)
+	bad, _, _, _ = inventory(context.Background(), nil, pay, "", files)
 	got := strings.Join(bad, "; ")
 	for _, want := range []string{"d/b: sha256 differs", "extra: not in payload-manifest.json", "link: a symbolic link", "gone: missing"} {
 		if !strings.Contains(got, want) {

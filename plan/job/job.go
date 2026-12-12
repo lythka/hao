@@ -549,21 +549,39 @@ func makeRuntime(ctx context.Context, rep *work.Report, dir, images, payload str
 		return mount("os.dmg", func(osCryptex *os.Root) error {
 			return mount("app.dmg", func(app *os.Root) error {
 				return mount("rosetta.dmg", func(rosetta *os.Root) error {
+					archView, err := diskimg.OpenReadOnlyView("archive", filepath.Dir(payload))
+					if err != nil {
+						return err
+					}
+					defer archView.Close()
+					x86View, err := diskimg.OpenReadOnlyView("x86", filepath.Join(rosetta.Name(), "System/Library/dyld"))
+					if err != nil {
+						return err
+					}
+					defer x86View.Close()
+					stageDir, err := os.MkdirTemp(dir, "runtime-archive-stage-")
+					if err != nil {
+						return err
+					}
+					defer os.RemoveAll(stageDir)
 					res, err := producer.Default().Run(ctx, producer.OpRuntimeArchive, producer.Request{
 						Report: rep,
-						Settings: producer.RuntimeArchiveRequest{
-							Top:     filepath.Dir(payload),
-							Root:    sys.Name(),
-							X86:     filepath.Join(rosetta.Name(), "System/Library/dyld"),
-							Cryptex: map[string]string{"OS": osCryptex.Name(), "App": app.Name()},
+						Views: map[string]artifact.View{
+							"archive":     archView,
+							"system":      artifact.WrapRoot("system", sys),
+							"x86":         x86View,
+							"cryptex_os":  artifact.WrapRoot("cryptex_os", osCryptex),
+							"cryptex_app": artifact.WrapRoot("cryptex_app", app),
 						},
+						StageDir: stageDir,
 					})
-					if made, ok := res.Output.(producer.RuntimeArchiveResult); ok {
-						for _, line := range made.Log {
-							rep.Log(work.Info, line)
-						}
+					for _, line := range res.Lines {
+						rep.Log(work.Info, line)
 					}
-					return err
+					if err != nil {
+						return err
+					}
+					return diskimg.ApplyDelta(ctx, stageDir, payload, res.Delta, nil, "hao-runtime-archive")
 				})
 			})
 		})
