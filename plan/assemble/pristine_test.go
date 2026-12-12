@@ -16,8 +16,6 @@ import (
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/disk/vol"
 	"github.com/lythka/hao/core/delta"
-	mk "github.com/lythka/hao/plan/make"
-	"github.com/lythka/hao/plan/patch"
 	"github.com/lythka/hao/plan/schema3"
 	"github.com/lythka/hao/plan/jobs"
 )
@@ -304,44 +302,6 @@ func TestPosixCksum(t *testing.T) {
 	target := "../../../../../../../System/Library/Templates/Data/Library/Application Support/Apple/Photos/Print Products/Catalogs/BOOK.ppcatalog/Contents/"
 	if got := posixCksum([]byte(target)); got != 9171305 {
 		t.Errorf("posixCksum(symlink target) = %d, want 9171305", got)
-	}
-}
-
-func TestClosePreservesPatchPack(t *testing.T) {
-	dir := t.TempDir()
-	packPath := filepath.Join(dir, "patches.haop")
-	b, err := mk.NewBuilder(patch.ScopeLocal)
-	if err != nil {
-		t.Fatalf("NewBuilder: %v", err)
-	}
-	f, err := os.Create(packPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.Write(f); err != nil {
-		f.Close()
-		t.Fatalf("Write: %v", err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	a := &assembler{
-		target: &imageTarget{},
-		roots:  map[string]*os.Root{},
-		mounts: map[string]string{},
-	}
-	if err := a.openPack(packPath); err != nil {
-		t.Fatalf("openPack: %v", err)
-	}
-	if errs := a.close(context.Background()); len(errs) != 0 {
-		t.Fatalf("close: %v", errs)
-	}
-	if a.pack == nil || a.packFile == nil {
-		t.Fatal("close() unexpectedly closed patches.haop pack (breaks saveBaseCache -> recipes)")
-	}
-	a.closePack()
-	if a.pack != nil || a.packFile != nil {
-		t.Fatal("closePack() did not release patches.haop pack")
 	}
 }
 

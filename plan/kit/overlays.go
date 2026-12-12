@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,12 +19,8 @@ import (
 
 	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
-	"github.com/lythka/hao/core/pyjson"
-	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/disk/dmg"
 	"github.com/lythka/hao/plan/kit/files"
-	"github.com/lythka/hao/plan/patch"
-	"github.com/lythka/hao/plan/recipe"
 	"github.com/lythka/hao/plan/schema3"
 	"howett.net/plist"
 )
@@ -60,6 +55,9 @@ func (m *maker) overlays() error {
 		})
 	}
 	g.Go(func() error {
+		return m.emitSchema3Plan(m.at("schema3-plan.json"))
+	})
+	g.Go(func() error {
 		return dmg.Mounted(gctx, m.rep, m.temp, m.at(relative), func(root *os.Root) error {
 			var version struct {
 				Build string `plist:"ProductBuildVersion"`
@@ -75,18 +73,11 @@ func (m *maker) overlays() error {
 				return fmt.Errorf("the system image is build %s, expected %s", version.Build, m.a.Golden)
 			}
 			if inventoryCached {
-				return m.overlayFiles(gctx, root.Name())
+				return nil
 			}
-			mg, mgctx := errgroup.WithContext(gctx)
-			mg.Go(func() error {
-				return m.overlayFiles(mgctx, root.Name())
-			})
-			mg.Go(func() error {
-				var ierr error
-				inv, ierr = scanInventory(mgctx, root)
-				return ierr
-			})
-			return mg.Wait()
+			var ierr error
+			inv, ierr = scanInventory(gctx, root)
+			return ierr
 		}, "-owners", "off")
 	})
 	if err := g.Wait(); err != nil {
@@ -165,114 +156,6 @@ func (m *maker) saveCachedInventory(sum, src string) {
 	if err := os.Rename(tmpName, dst); err != nil {
 		_ = os.Remove(tmpName)
 	}
-}
-func (m *maker) overlayFiles(ctx context.Context, system string) error {
-	out := filepath.Join(m.temp, "overlays")
-	packs, err := m.tree.PlanPacks(m.plan)
-	if err != nil {
-		return err
-	}
-	expanded := map[string]string{"kdk": m.at("kdk", m.kdk)}
-	res, err := recipe.Make(ctx, m.rep, recipe.Config{Tree: m.tree, Set: m.setPath, Target: m.targetPath, Golden: m.a.Golden, Donor: m.a.Donor, Out: out, System: system, Packs: packs, Builds: m.builds, Checked: m.checked, Expanded: expanded, Edits: m.Edits})
-	if err != nil {
-		return err
-	}
-	opts := recipe.InstallOptions{System: system, Pinned: map[string]string{}}
-	if folder := m.builds[m.a.CacheHook]; folder != "" {
-		var inv struct {
-			Files []struct {
-				View, Path, SHA256 string
-				Identity           string `json:"code_identity"`
-			}
-		}
-		file := filepath.Join(folder, "cache", "inputs.json")
-		if err := read(file, &inv); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		made := map[string]string{}
-		for _, o := range res.Report {
-			for _, p := range o.Paths {
-				made[p] = o.Pack
-			}
-		}
-		for _, f := range inv.Files {
-			if f.View != "system" {
-				continue
-			}
-			p := strings.TrimLeft(f.Path, "/")
-			if !fs.ValidPath(p) {
-				return fmt.Errorf("invalid cache input path %q", p)
-			}
-			if pack := made[p]; pack != "" && f.Identity != "" {
-				bytes, err := os.ReadFile(filepath.Join(out, pack, "files", p))
-				if err != nil {
-					return err
-				}
-				id, err := codeIdentity(bytes)
-				if err != nil {
-					return fmt.Errorf("%s: %w", p, err)
-				}
-				if id == f.Identity {
-					continue
-				}
-			}
-			opts.Pinned[p] = f.SHA256
-		}
-	}
-	plan, err := m.tree.InstallPlan(m.plan.Steps, res, out, opts)
-	if err != nil {
-		return err
-	}
-	packFile := m.at("patches.haop")
-	if pk, perr := m.emitPatchPack(ctx, system, expanded, packFile); perr == nil && pk != nil {
-		direct := annotatePackFiles(plan, pk)
-		if m.rep != nil && direct > 0 {
-			m.rep.Log(work.Info, fmt.Sprintf("patches.haop: %d edited files applied directly at assembly (not duplicated in overlay-files)", direct))
-		}
-	} else if perr != nil {
-		_ = os.Remove(packFile)
-		if m.rep != nil {
-			m.rep.Log(work.Warn, "patches.haop direct-apply skipped (falling back to staged overlay-files): "+perr.Error())
-		}
-	}
-	b := pyjson.Dumps(plan, 2, false)
-	if err := os.WriteFile(m.at("overlay-plan.json"), append(b, '\n'), 0644); err != nil {
-		return err
-	}
-	var install struct {
-		Steps []struct {
-			Files []struct {
-				Path         string
-				Pack         string
-				PatchRecipes []string `json:"patch_recipes"`
-			}
-		}
-	}
-	if err := json.Unmarshal(b, &install); err != nil {
-		return err
-	}
-	for _, s := range install.Steps {
-		for _, f := range s.Files {
-			if len(f.PatchRecipes) > 0 {
-				continue // applied directly from kit/patches.haop onto the target volume
-			}
-			if !fs.ValidPath(f.Path) || f.Path == "." || !plain(f.Pack) {
-				return fmt.Errorf("invalid overlay path %q in pack %q", f.Path, f.Pack)
-			}
-			from := filepath.Join(out, f.Pack, "files", f.Path)
-			to := m.at("overlay-files", f.Path)
-			if err := os.MkdirAll(filepath.Dir(to), 0755); err != nil {
-				return err
-			}
-			if err := os.Link(from, to); err != nil {
-				return err
-			}
-		}
-	}
-	if err := m.emitSchema3Plan(m.at("schema3-plan.json")); err != nil {
-		return err
-	}
-	return nil
 }
 
 // emitSchema3Plan discovers categorized patches/{system,kernel,...}/*.patch.json under m.Top,
@@ -399,145 +282,6 @@ func (m *maker) stageSchema3Sources(plan *schema3.PlanResult) error {
 		}
 	}
 	return nil
-}
-
-// emitPatchPack writes kit/patches.haop (copying a pre-built --pack or compiling via recipe.BuildPack)
-// and returns the opened pack index so overlay-plan.json can mark pack-eligible edited files.
-func (m *maker) emitPatchPack(ctx context.Context, system string, expanded map[string]string, dst string) (*patch.Pack, error) {
-	if m.PackPath != "" {
-		raw, err := os.ReadFile(m.PackPath)
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(dst, raw, 0o644); err != nil {
-			return nil, err
-		}
-	} else {
-		bp, err := recipe.BuildPack(ctx, recipe.BuildPackConfig{
-			Tree:     m.tree,
-			Set:      m.setPath,
-			Target:   m.targetPath,
-			Golden:   m.a.Golden,
-			Donor:    m.a.Donor,
-			System:   system,
-			Scope:    patch.ScopeLocal,
-			Out:      dst,
-			Checked:  m.checked,
-			Expanded: expanded,
-			Builds:   m.builds,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if bp.Patches == 0 {
-			_ = os.Remove(dst)
-			return nil, nil
-		}
-		if bp.SHA256 != "" {
-			m.recordKnown(dst, map[string]string{"": bp.SHA256})
-		}
-	}
-	f, err := os.Open(dst)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	return patch.OpenUnchecked(f, st.Size())
-}
-
-// annotatePackFiles marks every edited file entry in PLAN that can be streamed directly from PK
-// (using only patch.InputName on the target volume) with "patch_recipes": [r1, ...], returning the count.
-func annotatePackFiles(plan *pyjson.Object, pk *patch.Pack) int {
-	if plan == nil || pk == nil {
-		return 0
-	}
-	// Index single-source InputName-only entries by path.
-	byPath := map[string][]patch.Entry{}
-	for _, e := range pk.Index().Patches {
-		if e.Input == "" || e.Kind == patch.KindLate {
-			continue
-		}
-		singleInput := len(e.Sources) > 0
-		for _, s := range e.Sources {
-			if s.Name != patch.InputName {
-				singleInput = false
-				break
-			}
-		}
-		if singleInput {
-			byPath[e.Path] = append(byPath[e.Path], e)
-		}
-	}
-	findChain := func(rel, baseSHA, wantSHA string) []string {
-		entries := byPath[rel]
-		if len(entries) == 0 {
-			return nil
-		}
-		var recipes []string
-		visited := map[string]bool{baseSHA: true}
-		cur := baseSHA
-		for len(recipes) < 16 {
-			if cur == wantSHA && len(recipes) > 0 {
-				return recipes
-			}
-			var next *patch.Entry
-			for i := range entries {
-				if entries[i].Input == cur && !visited[entries[i].Output.SHA256] {
-					next = &entries[i]
-					break
-				}
-			}
-			if next == nil {
-				return nil
-			}
-			recipes = append(recipes, next.Recipe)
-			cur = next.Output.SHA256
-			visited[cur] = true
-		}
-		return nil
-	}
-	marked := 0
-	steps, _ := plan.Get("steps").([]any)
-	for _, rawStep := range steps {
-		so, ok := rawStep.(*pyjson.Object)
-		if !ok {
-			continue
-		}
-		filesList, _ := so.Get("files").([]any)
-		for _, rawFile := range filesList {
-			fo, ok := rawFile.(*pyjson.Object)
-			if !ok {
-				continue
-			}
-			baseObj, _ := fo.Get("base").(*pyjson.Object)
-			if baseObj == nil {
-				continue
-			}
-			edited, _ := baseObj.Get("edited").(bool)
-			if !edited {
-				continue
-			}
-			rel, _ := fo.Get("path").(string)
-			wantSHA, _ := fo.Get("sha256").(string)
-			baseSHA, _ := baseObj.Get("sha256").(string)
-			if rel == "" || wantSHA == "" || baseSHA == "" {
-				continue
-			}
-			if chain := findChain(rel, baseSHA, wantSHA); len(chain) > 0 {
-				list := make([]any, len(chain))
-				for i, r := range chain {
-					list[i] = r
-				}
-				fo.Set("patch_recipes", list)
-				marked++
-			}
-		}
-	}
-	return marked
 }
 
 type invRecord struct {

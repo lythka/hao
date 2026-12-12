@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"github.com/lythka/hao/plan/patch"
 )
 
 // TargetSourceResolver optionally extends SourceResolver so directory-backed
@@ -29,7 +27,7 @@ type ArchiveSourceResolver interface {
 
 // KitSource resolves schema: 3 "from" URIs against staged kit directories,
 // repository files, input artifact rows (including "archive.tar!member"),
-// donors, generated outputs, and an optional verified patches.haop Pack.
+// donors, and generated outputs.
 type KitSource struct {
 	// RepoRoot resolves "file:<rel>" references (confined via os.OpenRoot).
 	RepoRoot string
@@ -39,8 +37,6 @@ type KitSource struct {
 	Donors map[string]string
 	// Generated maps generator/patch name to its local output directory.
 	Generated map[string]string
-	// Pack optionally provides pre-compiled file bytes from patches.haop.
-	Pack *patch.Pack
 	// Fallback is consulted if none of the structured roots match.
 	Fallback SourceResolver
 

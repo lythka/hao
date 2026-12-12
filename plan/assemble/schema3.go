@@ -86,7 +86,6 @@ func (a *assembler) schema3Source() schema3.SourceResolver {
 	}
 	ks := &schema3.KitSource{
 		Donors: donors,
-		Pack:   a.pack,
 	}
 	if a.config.Schema3 != nil {
 		ks.RepoRoot = a.config.Schema3.RepoRoot

@@ -2,9 +2,7 @@ package assemble
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -246,17 +244,37 @@ func (a *assembler) preflightAOT(ctx context.Context) (bool, error) {
 			break
 		}
 	}
-	if !hasRuntime || a.config.Overlays == nil || a.config.Overlays.Files == "" {
+	if !hasRuntime {
 		return false, nil
 	}
-	filesRoot, err := os.OpenRoot(a.config.Overlays.Files)
-	if err != nil {
+	var candidates []string
+	if a.config.Schema3 != nil {
+		if art := a.config.Schema3.Artifacts["hao_runtime"]; art != "" {
+			candidates = append(candidates, filepath.Join(art, "root"), art)
+		}
+		if gen := a.config.Schema3.Generated["hao-runtime"]; gen != "" {
+			candidates = append(candidates, gen)
+		}
+	}
+	if a.config.Overlays != nil && a.config.Overlays.Files != "" {
+		candidates = append(candidates, a.config.Overlays.Files)
+	}
+	var filesRoot *os.Root
+	for _, dir := range candidates {
+		r, err := os.OpenRoot(dir)
+		if err != nil {
+			continue
+		}
+		if _, err := r.Lstat(producer.AOTToolRel); err == nil {
+			filesRoot = r
+			break
+		}
+		r.Close()
+	}
+	if filesRoot == nil {
 		return false, nil
 	}
 	defer filesRoot.Close()
-	if _, err := filesRoot.Lstat(producer.AOTToolRel); errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
 	toolDir, tool, err := stageAOTTool(filesRoot)
 	if err != nil {
 		return false, &work.Stop{

@@ -128,14 +128,6 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if rep == nil {
 		return errors.New("kit staging requires a running installer step")
 	}
-	if c.PackPath != "" {
-		pe, closePack, perr := recipe.OpenPackEdits(c.PackPath, c.PackSHA256, c.Edits)
-		if perr != nil {
-			return perr
-		}
-		defer func() { err = errors.Join(err, closePack()) }()
-		c.Edits = pe
-	}
 	m := &maker{Config: c, ctx: ctx, rep: rep, checked: map[string]string{}, clones: map[string]string{}, builds: map[string]string{}, flights: map[string]*rowFlight{}, known: map[files.InodeKey]string{}, schema3Artifacts: map[string]string{}, schema3Generated: map[string]string{}}
 	runSpan := func(name string, fn func() error) func(context.Context, planjobs.Budget) error {
 		return func(ctx context.Context, _ planjobs.Budget) error {
