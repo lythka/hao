@@ -3,8 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -15,9 +13,9 @@ import (
 func v3Cmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "v3",
-		Short: "validate, digest, plan, and migrate unified *.patch.json (schema: 3) patches",
+		Short: "validate, digest, and plan unified *.patch.json (schema: 3) patches",
 	}
-	cmd.AddCommand(v3CheckCmd(), v3DigestCmd(), v3PlanCmd(), v3MigrateCmd())
+	cmd.AddCommand(v3CheckCmd(), v3DigestCmd(), v3PlanCmd())
 	return cmd
 }
 
@@ -160,66 +158,5 @@ func v3PlanCmd() *cobra.Command {
 	f.StringSliceVar(&opts.Disable, "disable", nil, "disable patch ID(s)")
 	f.StringSliceVar(&opts.IncludeDev, "include-dev", nil, "include dev patch ID(s) (non-release only)")
 	f.BoolVar(&asJSON, "json", false, "output JSON")
-	return cmd
-}
-
-func v3MigrateCmd() *cobra.Command {
-	var top string
-	var write bool
-	var skip []string
-	cmd := &cobra.Command{
-		Use:   "migrate [RECIPE...]",
-		Short: "convert legacy patches/<name>/ recipes into categorized *.patch.json (schema: 3) files",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			names := args
-			if len(names) == 0 {
-				var err error
-				names, err = schema3.LegacyRecipeNames(top)
-				if err != nil {
-					return err
-				}
-			}
-			skipSet := map[string]bool{}
-			for _, s := range skip {
-				skipSet[s] = true
-			}
-			count := 0
-			for _, name := range names {
-				if skipSet[name] {
-					continue
-				}
-				p, cat, err := schema3.ConvertLegacyRecipe(top, name)
-				if err != nil {
-					return &mk.Refused{Why: err.Error()}
-				}
-				dest := filepath.Join(top, "patches", cat, p.ID+".patch.json")
-				if write {
-					if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-						return err
-					}
-					raw, err := json.MarshalIndent(p, "", "  ")
-					if err != nil {
-						return err
-					}
-					raw = append(raw, '\n')
-					if err := os.WriteFile(dest, raw, 0o644); err != nil {
-						return err
-					}
-				}
-				d, err := p.ContentDigest()
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%-10s %-38s %-12s edits=%-2d installs=%-2d late=%-2d %s\n",
-					cat, p.ID, p.Status, len(p.Edit), len(p.Install), len(p.Late), d[:12])
-				count++
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "ok: migrated %d legacy recipe(s) to schema 3\n", count)
-			return nil
-		},
-	}
-	cmd.Flags().StringVar(&top, "top", ".", "repository root containing patches/")
-	cmd.Flags().BoolVar(&write, "write", false, "write generated *.patch.json files under patches/<category>/")
-	cmd.Flags().StringSliceVar(&skip, "skip", nil, "legacy recipe names to skip (e.g. already hand-authored)")
 	return cmd
 }

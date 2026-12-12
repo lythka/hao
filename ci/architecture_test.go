@@ -536,7 +536,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			"plan/kit/config.go":      true,
 			"plan/kit/make.go":        true,
 			"plan/release/cut.go":     true,
-			"plan/schema3/migrate.go": true,
 		}
 		forbiddenTokens := []string{
 			"MacBookPro9,2",
