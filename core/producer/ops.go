@@ -97,7 +97,6 @@ type HookContext struct {
 	WorkDir         string
 	OutputDir       string
 	DriverKitDir    string
-	NativeDonorDir  string
 	CacheFamilyDir  string
 	CacheRecipeDir  string
 	UserspaceDir    string
@@ -105,19 +104,10 @@ type HookContext struct {
 	KitInputsDigest string
 	TargetModel     string // transitional: retired in Step 7 (D)
 	TargetData      []byte // transitional: retired in Step 7 (D)
-	WithPristine    func(ctx context.Context, use func(*os.Root) error) error
 	RunTool         func(ctx context.Context, tool string, args ...string) error
 	RunArgv         func(ctx context.Context, argv ...string) error
 	RunApple        func(ctx context.Context, name string, args ...string) ([]byte, error)
 	CheckPrivate    func(ctx context.Context, path string) (string, error)
-	LintConfig      func(ctx context.Context) error
-}
-
-// CryptexPreflightRequest holds inputs for OpCryptexPreflight.
-type CryptexPreflightRequest struct {
-	CacheDir     string
-	OverlayFiles string
-	SystemDir    string
 }
 
 // HardwareApplyRequest holds inputs for OpHardwareApply.

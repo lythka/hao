@@ -15,10 +15,12 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/plan/jobs"
 	"github.com/lythka/hao/plan/kit/files"
 	"github.com/lythka/hao/plan/patch"
@@ -560,17 +562,26 @@ func (a *assembler) preflight(ctx context.Context) error {
 		}
 		checked = append(checked, "cryptex-tools")
 	}
-	if a.config.CacheHook != "" && a.config.Overlays != nil && a.config.Overlays.Files != "" {
+	if a.config.CacheHook != "" {
 		_, cache, _, err := a.cacheHooks()
 		if err != nil {
 			return err
 		}
 		if cache != nil {
+			cacheView, err := diskimg.OpenReadOnlyView("cache", hookPath(*cache))
+			if err != nil {
+				return err
+			}
+			defer cacheView.Close()
+			views := map[string]artifact.View{"cache": cacheView}
+			if a.config.Overlays != nil && a.config.Overlays.Files != "" {
+				if ovView, oerr := diskimg.OpenReadOnlyView("overlays", a.config.Overlays.Files); oerr == nil {
+					defer ovView.Close()
+					views["overlays"] = ovView
+				}
+			}
 			if _, err := producer.Default().Run(ctx, producer.OpCryptexPreflight, producer.Request{
-				Settings: producer.CryptexPreflightRequest{
-					CacheDir:     hookPath(*cache),
-					OverlayFiles: a.config.Overlays.Files,
-				},
+				Views: views,
 			}); err != nil {
 				return err
 			}

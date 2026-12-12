@@ -408,7 +408,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 	// in-process producer MUST set Spec.Pure = true!).
 	t.Run("NonPureInProcessProducers", func(t *testing.T) {
 		allowedLegacyNonPure := map[string]bool{
-			producer.OpCryptexPreflight:     true,
 			producer.OpCryptexSeal:          true,
 			producer.OpDonorApple27:         true,
 			producer.OpDonorCompilerService: true,

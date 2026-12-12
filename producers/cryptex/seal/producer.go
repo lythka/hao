@@ -2,6 +2,7 @@ package cryptex
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -112,13 +113,18 @@ func Producers(w Wiring) []producer.Producer {
 			Name:    producer.OpCryptexPreflight,
 			Family:  "cryptex",
 			Package: "producers/cryptex/seal",
-			Reads:   []string{"cache", "overlays"},
+			Pure:    true,
+			Reads:   []string{"cache"},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			pr, ok := req.Settings.(producer.CryptexPreflightRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("cryptex.preflight: expected CryptexPreflightRequest, got %T", req.Settings)
+			cacheView := req.Views["cache"]
+			if cacheView == nil || cacheView.Root() == nil {
+				return producer.Result{}, errors.New("cryptex.preflight: read-only cache view is required")
 			}
-			return producer.Result{}, PreflightKit(ctx, pr.CacheDir, pr.OverlayFiles, nil)
+			filesDir := ""
+			if ov := req.Views["overlays"]; ov != nil && ov.Root() != nil {
+				filesDir = ov.Root().Name()
+			}
+			return producer.Result{}, PreflightKit(ctx, cacheView.Root().Name(), filesDir, nil)
 		}),
 	}
 }

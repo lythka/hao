@@ -643,6 +643,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpAOTLook:              testPoisonedAOTLook,
 		producer.OpAOTInstall:           testPoisonedAOTInstall,
 		producer.OpNativeIdentities:     testPoisonedNativeIdentities,
+		producer.OpCryptexPreflight:     testPoisonedCryptexPreflight,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -652,7 +653,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	// Pure: true producers with offline fixtures in Step 7).
 	// ANY NEW producer added to the registry MUST have a fixture in `fixtures` above!
 	legacyHostImageProducers := map[string]bool{
-		producer.OpCryptexPreflight:     true,
 		producer.OpCryptexSeal:          true,
 		producer.OpDonorApple27:         true,
 		producer.OpDonorCompilerService: true,
@@ -1464,5 +1464,78 @@ func testPoisonedNativeIdentities(t *testing.T) {
 	dB, deltaB := run(true)
 	if dA != dB || !reflect.DeepEqual(deltaA, deltaB) {
 		t.Fatalf("OpNativeIdentities drifted under poisoned identity: %s != %s", dA, dB)
+	}
+}
+
+func testPoisonedCryptexPreflight(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) error {
+		dir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		cfgDir := filepath.Join(dir, "build/cache")
+		foldDir := filepath.Join(dir, "build/fold")
+		inDir := filepath.Join(dir, "inputs")
+		for _, d := range []string{cfgDir, foldDir, inDir} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows := map[string]string{
+			"catalog":                  "swift_metadata_catalog",
+			"worker":                   "cache_rebuild_worker",
+			"generator":                "shared_cache_generator",
+			"objc_writer":              "shared_cache_objc_writer",
+			"swift_table_writer":       "shared_cache_swift_table_writer",
+			"swift_conformance_writer": "shared_cache_swift_conformance_writer",
+			"relocate":                 "shared_cache_relocate",
+			"runtime_object":           "shared_cache_runtime_object",
+			"witness_template":         "shared_cache_witness_template",
+			"llvm_disasm":              "llvm_disasm",
+		}
+		for _, row := range rows {
+			data := []byte("asset-" + row)
+			if err := os.WriteFile(filepath.Join(inDir, row), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256(data)
+			if err := os.WriteFile(filepath.Join(cfgDir, row+".pin"), []byte(hex.EncodeToString(sum[:])+"  "+row+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		buildID := "26B131"
+		if poison {
+			buildID = poisonBuildVersion
+		}
+		cfg := `{"format":1,"build":"` + buildID + `","source_cache_uuid":"262fa161-f25b-34f2-b18b-c7ed4369d620","cache_uuid":"e3e1e2c9-baab-33fc-b38e-df50d11a34a2","features":"fold","space_bytes":55000000000,"rows":{"catalog":"swift_metadata_catalog","worker":"cache_rebuild_worker","generator":"shared_cache_generator","objc_writer":"shared_cache_objc_writer","swift_table_writer":"shared_cache_swift_table_writer","swift_conformance_writer":"shared_cache_swift_conformance_writer","relocate":"shared_cache_relocate","runtime_object":"shared_cache_runtime_object","witness_template":"shared_cache_witness_template","llvm_disasm":"llvm_disasm"},"files":{"dyld_shared_cache_x86_64":"` + strings.Repeat("a", 64) + `"}}`
+		inv := `{"format":1,"build":"` + buildID + `","install_space_bytes":40000000000,"files":[]}`
+		for name, body := range map[string]string{
+			filepath.Join(cfgDir, "config.json"):    cfg,
+			filepath.Join(cfgDir, "inputs.json"):    inv,
+			filepath.Join(cfgDir, "selection.json"): "{}",
+			filepath.Join(foldDir, "providers.txt"): "# reviewed\n",
+		} {
+			if err := os.WriteFile(name, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, dir, ts)
+		cacheView, _ := diskimg.OpenReadOnlyView("cache", dir)
+		defer cacheView.Close()
+		_, err := producer.Default().Run(ctx, producer.OpCryptexPreflight, producer.Request{
+			Views: map[string]artifact.View{"cache": cacheView},
+		})
+		return err
+	}
+	if err := run(false); err != nil {
+		t.Fatalf("OpCryptexPreflight(base): %v", err)
+	}
+	if err := run(true); err != nil {
+		t.Fatalf("OpCryptexPreflight(poison): %v", err)
 	}
 }

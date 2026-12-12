@@ -350,11 +350,7 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 		ESPPath:        a.mounts["esp"],
 		Group:          a.group,
 		WorkDir:        a.work,
-		NativeDonorDir: a.config.Donors["native"],
 		CacheFamilyDir: a.config.CacheFamily,
-		WithPristine: func(pctx context.Context, use func(*os.Root) error) error {
-			return a.withPristine(pctx, it, use)
-		},
 		RunTool: func(tctx context.Context, tool string, args ...string) error {
 			if filepath.IsAbs(tool) {
 				return a.kit(tctx, a.environment, append([]string{tool}, args...)...)
@@ -372,9 +368,6 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 		},
 		CheckPrivate: func(pctx context.Context, path string) (string, error) {
 			return detect.OthersCanChange(pctx, engine.System{}, path, 0)
-		},
-		LintConfig: func(lctx context.Context) error {
-			return a.cmd.run(lctx, "plutil", "-lint", filepath.Join(a.mounts["esp"], producer.OpenCoreConfigRel))
 		},
 	}
 
