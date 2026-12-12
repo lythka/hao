@@ -51,12 +51,6 @@ const (
 	OpMetalQuad            = "metal.quad"
 	OpMetalShaderRepair    = "metal.shader_repair"
 
-	// Cross-family producer sub-operations invoked via Registry
-	OpIdentityCarrier     = "identity.carrier"
-	OpRuntimeCryptexEmbed = "runtime.cryptex_embed"
-	OpRuntimeStamp        = "runtime.stamp"
-	OpCodesigReserve      = "codesig.reserve"
-
 	// External worker helpers (KindHelper, verified against cryptex/conformance)
 	OpHelperCacheRebuild = "helper.cache_rebuild"
 	OpHelperShaderRepair = "helper.shader_repair"
@@ -296,7 +290,7 @@ type RowBuildRequest struct {
 	Extra     map[string]any
 }
 
-// CarrierEdit describes one byte edit inside a cache file planned by OpIdentityCarrier.
+// CarrierEdit describes one byte edit inside a cache file planned by runtime/identity.
 type CarrierEdit struct {
 	Offset uint64
 	Before []byte
@@ -304,59 +298,17 @@ type CarrierEdit struct {
 	Reason string
 }
 
-// CarrierFile groups edits for one cache file planned by OpIdentityCarrier.
+// CarrierFile groups edits for one cache file planned by runtime/identity.
 type CarrierFile struct {
 	Name  string
 	Edits []CarrierEdit
 }
 
-// IdentityCarrierRequest is the Settings payload for OpIdentityCarrier.
-type IdentityCarrierRequest struct {
-	Cache *os.Root
-	Row   *os.Root
-}
-
-// IdentityCarrierResult is the Output payload for OpIdentityCarrier.
+// IdentityCarrierResult is the carrier plan passed from runtime/identity to cryptex/seal via wiring.
 type IdentityCarrierResult struct {
 	Files []CarrierFile
 	Text  string
 	Data  string
 	Stubs int
 	Hooks [][2]string
-}
-
-// RuntimeCryptexEmbedRequest is the Settings payload for OpRuntimeCryptexEmbed.
-type RuntimeCryptexEmbedRequest struct {
-	PayloadDir  string
-	CryptexName string
-	MountDir    string
-}
-
-// RuntimeCryptexEmbedResult is the Output payload for OpRuntimeCryptexEmbed.
-type RuntimeCryptexEmbedResult struct {
-	Embedded int
-	Already  int
-}
-
-// RuntimeStampRequest is the Settings payload for OpRuntimeStamp.
-type RuntimeStampRequest struct {
-	KC   []byte
-	Exe  []byte
-	Kext string
-}
-
-// RuntimeStampResult is the Output payload for OpRuntimeStamp.
-type RuntimeStampResult struct {
-	Stamped []byte
-	Line    string
-}
-
-// CodesigReserveRequest is the Settings payload for OpCodesigReserve.
-type CodesigReserveRequest struct {
-	Bytes []byte
-}
-
-// CodesigReserveResult is the Output payload for OpCodesigReserve.
-type CodesigReserveResult struct {
-	Bytes []byte
 }

@@ -87,18 +87,5 @@ func Producers() []producer.Producer {
 				Delta: &delta.Delta{Part: delta.PartSystem, Entries: entries},
 			}, nil
 		}),
-		producer.NewFunc(producer.Spec{
-			Name:    producer.OpIdentityCarrier,
-			Family:  "runtime",
-			Package: "producers/runtime/identity",
-			Reads:   []string{"cache", "carrier_row"},
-		}, func(_ context.Context, req producer.Request) (producer.Result, error) {
-			cr, ok := req.Settings.(producer.IdentityCarrierRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("identity.carrier: expected IdentityCarrierRequest, got %T", req.Settings)
-			}
-			out, err := PlanCarrierForProducer(cr.Cache, cr.Row)
-			return producer.Result{Output: out}, err
-		}),
 	}
 }

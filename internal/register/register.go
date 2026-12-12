@@ -22,7 +22,6 @@ import (
 	shaderreq "github.com/lythka/hao/producers/caches/shaders"
 	cryptex "github.com/lythka/hao/producers/cryptex/seal"
 	editapply "github.com/lythka/hao/producers/edit/apply"
-	"github.com/lythka/hao/producers/edit/codesig"
 	"github.com/lythka/hao/producers/efi"
 	"github.com/lythka/hao/producers/efi/opencore"
 	"github.com/lythka/hao/producers/inputs/apple27"
@@ -104,7 +103,6 @@ func registerInto(reg *producer.Registry) {
 		seeds.Producer(),
 		shaderreq.Producer(),
 		editapply.Producer(),
-		codesig.Producer(),
 		haoruntimepkg.Producer(),
 		shaderrepair.Producer(),
 		metallib.Producer(dmg.Mounted, runShaderHelper),
@@ -136,8 +134,8 @@ func registerInto(reg *producer.Registry) {
 			out := map[string]string{}
 			for _, op := range []string{
 				producer.OpCryptexSeal,
-				producer.OpRuntimeCryptexEmbed,
-				producer.OpIdentityCarrier,
+				producer.OpRuntimeEmbed,
+				producer.OpNativeIdentities,
 				producer.OpTahoeInstall,
 			} {
 				if d, ok := reg.Identity(op); ok && d.Valid() {

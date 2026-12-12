@@ -410,8 +410,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 		allowedLegacyNonPure := map[string]bool{
 			producer.OpAOTInstall:           true,
 			producer.OpAOTLook:              true,
-			producer.OpCodesigReserve:       true,
-			producer.OpControlCenterGuards:  true,
 			producer.OpCryptexPreflight:     true,
 			producer.OpCryptexSeal:          true,
 			producer.OpDonorApple27:         true,
@@ -428,7 +426,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			producer.OpFoldersSecure:        true,
 			producer.OpHardwareApply:        true,
 			producer.OpHardwareIntelKDK:     true,
-			producer.OpIdentityCarrier:      true,
 			producer.OpKernelLink:           true,
 			producer.OpMetalMetallib:        true,
 			producer.OpMetalQuad:            true,
@@ -437,9 +434,7 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			producer.OpOpenCoreBindRepairs:  true,
 			producer.OpOpenCoreGeneric:      true,
 			producer.OpRuntimeArchive:       true,
-			producer.OpRuntimeCryptexEmbed:  true,
 			producer.OpRuntimeEmbed:         true,
-			producer.OpRuntimeStamp:         true,
 			producer.OpTahoeInstall:         true,
 		}
 		seen := map[string]bool{}

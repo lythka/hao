@@ -655,6 +655,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpOpenCoreLiveText:     testPoisonedOpenCoreLiveText,
 		producer.OpOpenCoreEarlyKexts:   testPoisonedOpenCoreEarlyKexts,
 		producer.OpOpenCoreAudit:        testPoisonedOpenCoreAudit,
+		producer.OpControlCenterGuards:  testPoisonedControlCenterGuards,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -666,8 +667,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	legacyHostImageProducers := map[string]bool{
 		producer.OpAOTInstall:           true,
 		producer.OpAOTLook:              true,
-		producer.OpCodesigReserve:       true,
-		producer.OpControlCenterGuards:  true,
 		producer.OpCryptexPreflight:     true,
 		producer.OpCryptexSeal:          true,
 		producer.OpDonorApple27:         true,
@@ -683,7 +682,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpEFIQEMUReference:     true,
 		producer.OpHardwareApply:        true,
 		producer.OpHardwareIntelKDK:     true,
-		producer.OpIdentityCarrier:      true,
 		producer.OpKernelLink:           true,
 		producer.OpMetalMetallib:        true,
 		producer.OpMetalQuad:            true,
@@ -692,9 +690,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpOpenCoreBindRepairs:  true,
 		producer.OpOpenCoreGeneric:      true,
 		producer.OpRuntimeArchive:       true,
-		producer.OpRuntimeCryptexEmbed:  true,
 		producer.OpRuntimeEmbed:         true,
-		producer.OpRuntimeStamp:         true,
 		producer.OpTahoeInstall:         true,
 	}
 
@@ -1157,5 +1153,59 @@ func testPoisonedOpenCoreAudit(t *testing.T) {
 	}
 	if err := run(true); err != nil {
 		t.Fatalf("OpOpenCoreAudit poisoned failed: %v", err)
+	}
+}
+
+func testPoisonedControlCenterGuards(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		sysDir := t.TempDir()
+		pristDir := t.TempDir()
+		if poison {
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+			setPoisonEnv(t)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		ccBase := "System/Library/CoreServices/ControlCenter.app/Contents"
+		for p, body := range map[string][]byte{
+			filepath.Join(sysDir, ccBase+"/MacOS/ControlCenter"):              []byte("synthetic-cc-bin"),
+			filepath.Join(sysDir, ccBase+"/Info.plist"):                       []byte(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>`),
+			filepath.Join(sysDir, ccBase+"/_CodeSignature/CodeResources"):     []byte(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>`),
+			filepath.Join(pristDir, ccBase+"/MacOS/ControlCenter"):            []byte("synthetic-pristine-cc"),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, pristDir, ts)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		pristView, _ := diskimg.OpenReadOnlyView("pristine", pristDir)
+		defer sysView.Close()
+		defer pristView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpControlCenterGuards, producer.Request{
+			Views:    map[string]artifact.View{"system": sysView, "pristine": pristView},
+			StageDir: stage,
+		})
+		if err == nil {
+			t.Fatalf("expected synthetic ControlCenter refusal")
+		}
+		// Must write nothing to stage on refusal, and refusal must be identical under poisoned identity.
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpControlCenterGuards left files in StageDir: %v", entries)
+		}
+		return err.Error()
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpControlCenterGuards decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
 	}
 }

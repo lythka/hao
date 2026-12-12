@@ -16,8 +16,8 @@ import (
 
 func TestSealedCacheKeySensitivity(t *testing.T) {
 	stamps := map[string]string{
-		producer.OpCryptexSeal:         string(coreart.DigestBytes([]byte("seal-v1"))),
-		producer.OpRuntimeCryptexEmbed: string(coreart.DigestBytes([]byte("embed-v1"))),
+		producer.OpCryptexSeal:  string(coreart.DigestBytes([]byte("seal-v1"))),
+		producer.OpRuntimeEmbed: string(coreart.DigestBytes([]byte("embed-v1"))),
 	}
 	baseStep := &Step{
 		KitInputsDigest: "kit-digest-1",
@@ -64,8 +64,8 @@ func TestSealedCacheKeySensitivity(t *testing.T) {
 	// Changing a contributing producer stamp MUST invalidate the key.
 	stepImpl := *baseStep
 	stepImpl.ProducerStamps = map[string]string{
-		producer.OpCryptexSeal:         string(coreart.DigestBytes([]byte("seal-v2"))),
-		producer.OpRuntimeCryptexEmbed: stamps[producer.OpRuntimeCryptexEmbed],
+		producer.OpCryptexSeal:  string(coreart.DigestBytes([]byte("seal-v2"))),
+		producer.OpRuntimeEmbed: stamps[producer.OpRuntimeEmbed],
 	}
 	if kImpl := stepImpl.sealedCacheKey(baseRebuild, sysA); kImpl == k1 || kImpl == "" {
 		t.Fatalf("contributing producer stamp change did not invalidate key: %q vs %q", kImpl, k1)

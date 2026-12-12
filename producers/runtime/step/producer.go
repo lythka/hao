@@ -75,36 +75,5 @@ func Producers() []producer.Producer {
 				Delta: &delta.Delta{Part: delta.PartSystem, Entries: entries},
 			}, nil
 		}),
-		producer.NewFunc(producer.Spec{
-			Name:    producer.OpRuntimeCryptexEmbed,
-			Family:  "runtime",
-			Package: "producers/runtime/step",
-			Reads:   []string{"payload", "cryptex"},
-			Writes:  []string{"cryptex"},
-		}, func(_ context.Context, req producer.Request) (producer.Result, error) {
-			er, ok := req.Settings.(producer.RuntimeCryptexEmbedRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("runtime.cryptex_embed: expected RuntimeCryptexEmbedRequest, got %T", req.Settings)
-			}
-			n, already, err := EmbedCryptex(er.PayloadDir, er.CryptexName, er.MountDir)
-			return producer.Result{
-				Output: producer.RuntimeCryptexEmbedResult{Embedded: n, Already: already},
-			}, err
-		}),
-		producer.NewFunc(producer.Spec{
-			Name:    producer.OpRuntimeStamp,
-			Family:  "runtime",
-			Package: "producers/runtime/step",
-			Reads:   []string{"kc", "exe"},
-		}, func(_ context.Context, req producer.Request) (producer.Result, error) {
-			sr, ok := req.Settings.(producer.RuntimeStampRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("runtime.stamp: expected RuntimeStampRequest, got %T", req.Settings)
-			}
-			stamped, line, err := StampBytes(sr.KC, sr.Exe, sr.Kext)
-			return producer.Result{
-				Output: producer.RuntimeStampResult{Stamped: stamped, Line: line},
-			}, err
-		}),
 	}
 }
