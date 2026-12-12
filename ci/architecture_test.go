@@ -670,7 +670,6 @@ func TestBuildPackagesReachableFromCommands(t *testing.T) {
 	}
 	exceptions := map[string]bool{
 		"plan/place/placetest": true, // shared test fixtures
-		"plan/programs":        true, // existing installed.check implementation
 	}
 	for _, pkg := range list("-f", "{{if or .GoFiles .CgoFiles}}{{.ImportPath}}{{end}}", "./plan/...", "./disk/...") {
 		if reachable[pkg] {
