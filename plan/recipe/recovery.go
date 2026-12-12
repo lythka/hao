@@ -146,3 +146,10 @@ func (t *Tree) splitEFI(out string) (*Split, error) {
 	}
 	return s, nil
 }
+
+// manifestFiles are the manifests of the overlays in OUT, in the order of their folders' names.
+func manifestFiles(out string) []string {
+	found, _ := filepath.Glob(filepath.Join(out, "*", "manifest.json"))
+	slices.SortFunc(found, func(a, b string) int { return strings.Compare(filepath.Dir(a), filepath.Dir(b)) })
+	return found
+}

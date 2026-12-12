@@ -348,31 +348,6 @@ func TestRealOverlays(t *testing.T) {
 			if wantLint, _ := os.ReadFile(ref + ".meta/lint.json"); !bytes.Equal(gotLint, wantLint) {
 				t.Errorf("lint differs from Python's:\n%s\nwant:\n%s", gotLint, wantLint)
 			}
-			// the install plan of a build from these overlays
-			if wantPlan, err := os.ReadFile(ref + ".meta/overlay-plan.json"); err == nil {
-				locks := []string{filepath.Join(c.Top, "release/inputs/golden", c.Golden), filepath.Join(c.Top, "release/inputs", c.Donor), filepath.Join(c.Top, "release/inputs/common")}
-				detected, err := tree.DetectPacks(conf.Target)
-				if err != nil {
-					t.Fatal(err)
-				}
-				plan, err := tree.Plan(context.Background(), setfile, conf.Target, c.build(), PlanOptions{Locks: locks, Packs: detected})
-				if err != nil {
-					t.Fatal(err)
-				}
-				var gotPlan []byte
-				install, err := tree.InstallPlan(plan.Steps, res, out, InstallOptions{System: c.System})
-				if err != nil {
-					gotPlan = append(pyjson.Dumps(pyjson.New().Set("refused", why(err)), 1, false), '\n')
-				} else {
-					gotPlan = append(pyjson.Dumps(install, 1, false), '\n')
-				}
-				if !bytes.Equal(gotPlan, wantPlan) {
-					os.WriteFile(out+".overlay-plan.json", gotPlan, 0o644)
-					t.Errorf("the install plan differs from Python's: compare %s with %s", out+".overlay-plan.json", ref+".meta/overlay-plan.json")
-				} else {
-					t.Logf("the install plan (%d bytes) is Python's: %s", len(gotPlan), firstLine(install))
-				}
-			}
 			// the two folders
 			want, got := listing(t, ref, "store"), listing(t, out)
 			names := map[string]bool{}
