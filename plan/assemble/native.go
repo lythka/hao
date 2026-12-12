@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/plan/schema3"
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/plan/detect"
+	"github.com/lythka/hao/plan/schema3"
 	"github.com/lythka/hao/plan/sys"
 )
 
@@ -43,6 +45,11 @@ func (a *assembler) hasNativePost(recipe string) bool {
 }
 
 func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item) error {
+	if op, ok := producer.Default().HookOp(it.recipe); ok {
+		if p, found := producer.Default().Get(op); found && p.Spec().Pure {
+			return a.runPureOp(ctx, rep, op, p.Spec(), it)
+		}
+	}
 	if it.recipe == "golden-gate-userspace" {
 		if err := a.applyUserspaceFiles(ctx, it); err != nil {
 			return err
@@ -67,6 +74,11 @@ func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item
 }
 
 func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item, env map[string]string) error {
+	if op, ok := producer.Default().PostOp(it.recipe); ok {
+		if p, found := producer.Default().Get(op); found && p.Spec().Pure {
+			return a.runPureOp(ctx, rep, op, p.Spec(), it)
+		}
+	}
 	hc, err := a.buildHookContext(ctx, "", it, env)
 	if err != nil {
 		return err
@@ -86,6 +98,9 @@ func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item
 }
 
 func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it item, env map[string]string) error {
+	if p, found := producer.Default().Get(op); found && p.Spec().Pure {
+		return a.runPureOp(ctx, rep, op, p.Spec(), it)
+	}
 	hc, err := a.buildHookContext(ctx, op, it, env)
 	if err != nil {
 		return err
@@ -102,6 +117,109 @@ func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it i
 		return err
 	}
 	return a.recordProducerDelta(ctx, res.Delta, it.recipe)
+}
+
+// runPureOp executes a Pure: true producer strictly through read-only artifact.Views and a
+// private StageDir, then hands its returned Delta to disk/image.ApplyDelta (exclusive disk
+// ownership of mounted volume mutations).
+func (a *assembler) runPureOp(ctx context.Context, rep *work.Report, op string, sp producer.Spec, it item) error {
+	stageBase := a.work
+	if stageBase == "" {
+		stageBase = os.TempDir()
+	}
+	stageDir, err := os.MkdirTemp(stageBase, "stage-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+
+	views := map[string]artifact.View{}
+	var closers []func() error
+	defer func() {
+		for _, fn := range closers {
+			_ = fn()
+		}
+	}()
+	needPristine := false
+	for _, name := range sp.Reads {
+		switch name {
+		case "system", "esp", "data", "preboot", "recovery":
+			mnt := a.mounts[name]
+			if mnt == "" {
+				return fmt.Errorf("pure producer %s: required mount %q is missing", op, name)
+			}
+			v, verr := diskimg.OpenReadOnlyView(name, mnt)
+			if verr != nil {
+				return fmt.Errorf("pure producer %s: open view %q: %w", op, name, verr)
+			}
+			views[name] = v
+			closers = append(closers, v.Close)
+		case "recipe":
+			dir := hookDir(it)
+			if dir == "" {
+				return fmt.Errorf("pure producer %s: recipe folder is missing", op)
+			}
+			v, verr := diskimg.OpenReadOnlyView("recipe", dir)
+			if verr != nil {
+				return fmt.Errorf("pure producer %s: open recipe view: %w", op, verr)
+			}
+			views["recipe"] = v
+			closers = append(closers, v.Close)
+		case "pristine":
+			needPristine = true
+		}
+	}
+
+	execAndApply := func(pctx context.Context) error {
+		res, rerr := producer.Default().Run(pctx, op, producer.Request{
+			Views:    views,
+			StageDir: stageDir,
+			Report:   rep,
+			Say:      a.cmd.say,
+		})
+		for _, line := range res.Lines {
+			a.cmd.say(line)
+		}
+		if rerr != nil {
+			return rerr
+		}
+		if res.Delta != nil && len(res.Delta.Entries) > 0 {
+			volKey := volumeKeyForPart(res.Delta.Part)
+			mountPath := a.mounts[volKey]
+			if mountPath == "" {
+				return fmt.Errorf("pure producer %s: no mount for delta part %q", op, res.Delta.Part)
+			}
+			if stock, serr := a.schema3Stock(res.Delta.Part); serr == nil && stock != nil && a.deltas != nil {
+				a.deltas.AttachStock(stock)
+			}
+			if err := diskimg.ApplyDelta(pctx, stageDir, mountPath, res.Delta, a.deltas, it.recipe); err != nil {
+				return err
+			}
+			if err := a.writeDeltas(); err != nil {
+				return err
+			}
+			if res.Delta.Part == delta.PartEFI {
+				cfgPath := filepath.Join(mountPath, producer.OpenCoreConfigRel)
+				if _, serr := os.Stat(cfgPath); serr == nil {
+					if err := a.cmd.run(pctx, "plutil", "-lint", cfgPath); err != nil {
+						return err
+					}
+				}
+				if err := diskimg.CleanAppleDouble(pctx, mountPath); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+
+	if needPristine {
+		return a.withPristine(ctx, it, func(pristine *os.Root) error {
+			views["pristine"] = artifact.WrapRoot("pristine", pristine)
+			return execAndApply(ctx)
+		})
+	}
+	return execAndApply(ctx)
 }
 
 func volumeKeyForPart(part delta.Part) string {

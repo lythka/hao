@@ -96,12 +96,12 @@ func copyBundle(sys, esp *os.Root, src, dst string, depth int) error {
 
 // EarlyKexts supplies only the early drivers absent from the linked collections and enabled EFI bundles.
 func EarlyKexts(sys, esp *os.Root, roots []byte) error {
-	_, err := earlyKexts(sys, esp, roots)
+	_, err := earlyKextsTo(sys, esp, esp, roots)
 	return err
 }
 
-func earlyKexts(sys, esp *os.Root, roots []byte) ([]string, error) {
-	b, err := esp.ReadFile(Config)
+func earlyKextsTo(sys, espIn, stageOut *os.Root, roots []byte) ([]string, error) {
+	b, err := espIn.ReadFile(Config)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func earlyKexts(sys, esp *os.Root, roots []byte) ([]string, error) {
 		if !ok || !fs.ValidPath(p) {
 			return nil, errors.New("invalid enabled bundle path")
 		}
-		bi, err := info(esp, path.Join(kextDir, p))
+		bi, err := info(espIn, path.Join(kextDir, p))
 		if err != nil {
 			return nil, err
 		}
@@ -226,7 +226,7 @@ func earlyKexts(sys, esp *os.Root, roots []byte) ([]string, error) {
 			}
 			name := path.Base(bi.root)
 			dest := path.Join(kextDir, name)
-			if err = copyBundle(sys, esp, bi.root, dest, 0); err != nil {
+			if err = copyBundle(sys, stageOut, bi.root, dest, 0); err != nil {
 				return nil, err
 			}
 			installed = append(installed, dest)
@@ -238,7 +238,10 @@ func earlyKexts(sys, esp *os.Root, roots []byte) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := esp.WriteFile(Config, b, 0644); err != nil {
+	if err := stageOut.MkdirAll(path.Dir(Config), 0o755); err != nil {
+		return nil, err
+	}
+	if err := stageOut.WriteFile(Config, b, 0644); err != nil {
 		return nil, err
 	}
 	return installed, nil

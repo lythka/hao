@@ -157,7 +157,11 @@ func editLiveText(data []byte) ([]byte, error) {
 	return plist.WritePlist(cfg, false)
 }
 
-func checkRuntime(sys *os.Root) error {
+// checkRuntime reads the Live Text manifest and checks either the installed runtime or the folded cache record.
+func checkRuntime(sys interface {
+	Name() string
+	ReadFile(string) ([]byte, error)
+}) error {
 	if sys.Name() == "/" {
 		return errors.New("expected a mounted image System")
 	}

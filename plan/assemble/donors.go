@@ -22,9 +22,11 @@ import (
 	"golang.org/x/sys/unix"
 	"howett.net/plist"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/disk/vol"
 	"github.com/lythka/hao/plan/jobs"
 )
@@ -67,11 +69,11 @@ func (a *assembler) auditEFI(ctx context.Context, out *os.Root, recipe string) e
 		return err
 	}
 	_, err = producer.Default().Run(ctx, producer.OpOpenCoreAudit, producer.Request{
-		Settings: producer.OpenCoreAuditRequest{
-			ESPRoot:     out,
-			ReasonsRoot: reasons,
-			TargetData:  targetData,
+		Views: map[string]artifact.View{
+			"esp":     artifact.WrapRoot("esp", out),
+			"reasons": artifact.WrapRoot("reasons", reasons),
 		},
+		Settings: producer.OpenCoreAuditSettings{TargetData: targetData},
 	})
 	return err
 }
@@ -929,10 +931,13 @@ func (a *assembler) bootstrap(ctx context.Context, rep *work.Report) error {
 			if err != nil {
 				return err
 			}
-			_, err = producer.Default().Run(ctx, producer.OpOpenCoreDropAppleDbl, producer.Request{
-				Settings: producer.OpenCoreAuditRequest{ESPRoot: esp},
+			res, err := producer.Default().Run(ctx, producer.OpOpenCoreDropAppleDbl, producer.Request{
+				Views: map[string]artifact.View{"esp": artifact.WrapRoot("esp", esp)},
 			})
-			return err
+			if err != nil {
+				return err
+			}
+			return diskimg.ApplyDelta(ctx, "", esp.Name(), res.Delta, nil, "efi.opencore.drop_appledouble")
 		},
 	})
 	return jobs.Schedule(ctx, tasks, jobs.Pool{CPU: max(4, runtime.GOMAXPROCS(0)), DiskIO: 4})
@@ -1301,9 +1306,13 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	defer out.Close()
-	if _, err := producer.Default().Run(ctx, producer.OpOpenCoreDropAppleDbl, producer.Request{
-		Settings: producer.OpenCoreAuditRequest{ESPRoot: out},
-	}); err != nil {
+	res, err := producer.Default().Run(ctx, producer.OpOpenCoreDropAppleDbl, producer.Request{
+		Views: map[string]artifact.View{"esp": artifact.WrapRoot("esp", out)},
+	})
+	if err != nil {
+		return err
+	}
+	if err := diskimg.ApplyDelta(ctx, "", payload, res.Delta, nil, "efi.opencore.drop_appledouble"); err != nil {
 		return err
 	}
 	// Every OpenCore setting needs a recorded reason, on the partition as the last post left it.

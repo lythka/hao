@@ -197,10 +197,9 @@ type AOTInstallRequest struct {
 	Programs   []AOTProgram
 }
 
-type OpenCoreAuditRequest struct {
-	ESPRoot     *os.Root
-	ReasonsRoot *os.Root
-	TargetData  []byte
+// OpenCoreAuditSettings carries pure read-only settings for OpOpenCoreAudit (no mutable *os.Root).
+type OpenCoreAuditSettings struct {
+	TargetData []byte
 }
 
 // KDKExpandRequest holds inputs for OpDonorKDKExpand.

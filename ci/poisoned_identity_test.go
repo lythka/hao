@@ -21,6 +21,7 @@ import (
 	"github.com/lythka/hao/core/delta"
 	coreplist "github.com/lythka/hao/core/plist"
 	"github.com/lythka/hao/core/producer"
+	diskimg "github.com/lythka/hao/disk/image"
 	_ "github.com/lythka/hao/internal/register"
 	"github.com/lythka/hao/plan/schema3"
 )
@@ -299,27 +300,31 @@ func TestPoisonedIdentity_OpenCore(t *testing.T) {
 	}
 
 	runMerge := func(espDir string, poison bool) ([]byte, string) {
-		espRoot, err := os.OpenRoot(espDir)
+		espView, err := diskimg.OpenReadOnlyView("esp", espDir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer espRoot.Close()
+		defer espView.Close()
 
-		hc := producer.HookContext{
-			ESPRoot: espRoot,
-			ESPPath: espDir,
-		}
-		if poison {
-			hc.TargetModel = poisonMacModel
-			hc.TargetData = []byte(`{"model":"` + poisonMacModel + `","board":"` + poisonBoardID + `"}`)
-		}
-		if _, err := producer.Default().Run(ctx, producer.OpOpenCoreMergeBack, producer.Request{Settings: hc}); err != nil {
+		stageDir := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpOpenCoreMergeBack, producer.Request{
+			Views:    map[string]artifact.View{"esp": espView},
+			StageDir: stageDir,
+		})
+		if err != nil {
 			t.Fatalf("OpOpenCoreMergeBack(poison=%v): %v", poison, err)
 		}
-		if _, err := producer.Default().Run(ctx, producer.OpOpenCoreDropAppleDbl, producer.Request{
-			Settings: producer.OpenCoreAuditRequest{ESPRoot: espRoot},
-		}); err != nil {
+		if err := diskimg.ApplyDelta(ctx, stageDir, espDir, res.Delta, nil, "opencore-user"); err != nil {
+			t.Fatalf("ApplyDelta MergeBack(poison=%v): %v", poison, err)
+		}
+		dropRes, err := producer.Default().Run(ctx, producer.OpOpenCoreDropAppleDbl, producer.Request{
+			Views: map[string]artifact.View{"esp": espView},
+		})
+		if err != nil {
 			t.Fatalf("OpOpenCoreDropAppleDbl(poison=%v): %v", poison, err)
+		}
+		if err := diskimg.ApplyDelta(ctx, "", espDir, dropRes.Delta, nil, "efi.opencore.drop_appledouble"); err != nil {
+			t.Fatalf("ApplyDelta DropAppleDouble(poison=%v): %v", poison, err)
 		}
 		cfg, err := os.ReadFile(filepath.Join(espDir, "EFI", "OC", "config.plist"))
 		if err != nil {
@@ -647,6 +652,9 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		// Covered by dedicated tests in this file / helper_conformance_test.go:
 		producer.OpOpenCoreMergeBack:    func(t *testing.T) { /* covered in TestPoisonedIdentity_OpenCore */ },
 		producer.OpOpenCoreDropAppleDbl: func(t *testing.T) { /* covered in TestPoisonedIdentity_OpenCore */ },
+		producer.OpOpenCoreLiveText:     testPoisonedOpenCoreLiveText,
+		producer.OpOpenCoreEarlyKexts:   testPoisonedOpenCoreEarlyKexts,
+		producer.OpOpenCoreAudit:        testPoisonedOpenCoreAudit,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -681,11 +689,8 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpMetalQuad:            true,
 		producer.OpMetalShaderRepair:    true,
 		producer.OpNativeIdentities:     true,
-		producer.OpOpenCoreAudit:        true,
 		producer.OpOpenCoreBindRepairs:  true,
-		producer.OpOpenCoreEarlyKexts:   true,
 		producer.OpOpenCoreGeneric:      true,
-		producer.OpOpenCoreLiveText:     true,
 		producer.OpRuntimeArchive:       true,
 		producer.OpRuntimeCryptexEmbed:  true,
 		producer.OpRuntimeEmbed:         true,
@@ -974,4 +979,183 @@ func TestPoisonedIdentity_NegativeControls(t *testing.T) {
 			t.Fatal("negative control FAILED: build-gated patch should have drifted between baseline and poisoned OS")
 		}
 	})
+}
+
+func testPoisonedOpenCoreLiveText(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		sysDir := t.TempDir()
+		espDir := t.TempDir()
+		if poison {
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+			setPoisonEnv(t)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		libBytes := []byte("synthetic-livetext-dylib")
+		libSum := sha256.Sum256(libBytes)
+		libHex := hex.EncodeToString(libSum[:])
+		manifest, _ := json.Marshal(map[string]any{
+			"Unit":          "src/metal/live-text",
+			"compiler_mode": "shared",
+			"install_root":  "/usr/lib/hao-live-text",
+			"load_paths":    []string{"/usr/lib/hao-live-text/LiveText.dylib"},
+			"Files":         map[string]string{"LiveText.dylib": libHex},
+		})
+		for p, body := range map[string][]byte{
+			filepath.Join(sysDir, "usr/lib/hao-live-text/build.json"):     manifest,
+			filepath.Join(sysDir, "usr/lib/hao-live-text/LiveText.dylib"): libBytes,
+			filepath.Join(sysDir, "usr/lib/libhelloblur.dylib"):           []byte("prefix\x00/usr/lib/hao-live-text/LiveText.dylib\x00suffix"),
+			filepath.Join(espDir, "EFI/OC/config.plist"):                  []byte(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>NVRAM</key><dict><key>Add</key><dict><key>7C436110-AB2A-4BBB-A880-FE41995C9F82</key><dict><key>boot-args</key><string>revblock=media</string></dict></dict></dict></dict></plist>`),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if poison {
+			setAllMtimes(t, sysDir, poisonTime)
+			setAllMtimes(t, espDir, poisonTime)
+		} else {
+			setAllMtimes(t, sysDir, baselineTime)
+			setAllMtimes(t, espDir, baselineTime)
+		}
+		sysView, err := diskimg.OpenReadOnlyView("system", sysDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sysView.Close()
+		espView, err := diskimg.OpenReadOnlyView("esp", espDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer espView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpOpenCoreLiveText, producer.Request{
+			Views:    map[string]artifact.View{"system": sysView, "esp": espView},
+			StageDir: stage,
+		})
+		if err != nil {
+			t.Fatalf("OpOpenCoreLiveText(poison=%v): %v", poison, err)
+		}
+		if res.Delta == nil || len(res.Delta.Entries) != 1 {
+			t.Fatalf("unexpected delta: %+v", res.Delta)
+		}
+		return canonicalDirDigest(t, stage)
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpOpenCoreLiveText drifted under poisoned identity: %s != %s", a, b)
+	}
+}
+
+func testPoisonedOpenCoreEarlyKexts(t *testing.T) {
+	ctx := context.Background()
+	makeEmptyKC := func() []byte {
+		// Minimal valid x86_64 MH_FILESET Mach-O header with 0 load commands (0 members).
+		b := make([]byte, 32)
+		binary.LittleEndian.PutUint32(b[0:4], 0xfeedfacf)
+		binary.LittleEndian.PutUint32(b[4:8], 0x01000007)
+		binary.LittleEndian.PutUint32(b[12:16], 12) // MH_FILESET
+		return b
+	}
+	run := func(poison bool) string {
+		sysDir := t.TempDir()
+		espDir := t.TempDir()
+		recDir := t.TempDir()
+		if poison {
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+			setPoisonEnv(t)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		kc := makeEmptyKC()
+		kextPlist := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.Early</string><key>CFBundleExecutable</key><string>Early</string></dict></plist>`
+		espCfg := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Kernel</key><dict><key>Add</key><array/></dict></dict></plist>`
+		for p, body := range map[string][]byte{
+			filepath.Join(sysDir, "System/Library/KernelCollections/BootKernelExtensions.kc"):               kc,
+			filepath.Join(sysDir, "System/Library/KernelCollections/SystemKernelExtensions.kc"):             kc,
+			filepath.Join(sysDir, "System/Library/Extensions/Early.kext/Contents/Info.plist"):               []byte(kextPlist),
+			filepath.Join(sysDir, "System/Library/Extensions/Early.kext/Contents/MacOS/Early"):              []byte("early-kext-bin"),
+			filepath.Join(espDir, "EFI/OC/config.plist"):                                                    []byte(espCfg),
+			filepath.Join(recDir, "src/early-kexts.txt"):                                                    []byte("com.example.Early\n"),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, espDir, ts)
+		setAllMtimes(t, recDir, ts)
+
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		espView, _ := diskimg.OpenReadOnlyView("esp", espDir)
+		recView, _ := diskimg.OpenReadOnlyView("recipe", recDir)
+		defer sysView.Close()
+		defer espView.Close()
+		defer recView.Close()
+
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpOpenCoreEarlyKexts, producer.Request{
+			Views:    map[string]artifact.View{"system": sysView, "esp": espView, "recipe": recView},
+			StageDir: stage,
+		})
+		if err != nil {
+			t.Fatalf("OpOpenCoreEarlyKexts(poison=%v): %v", poison, err)
+		}
+		if res.Delta == nil || len(res.Delta.Entries) < 2 {
+			t.Fatalf("unexpected delta: %+v", res.Delta)
+		}
+		return canonicalDirDigest(t, stage)
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpOpenCoreEarlyKexts drifted under poisoned identity: %s != %s", a, b)
+	}
+}
+
+func testPoisonedOpenCoreAudit(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) error {
+		espDir := t.TempDir()
+		reasonsDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		espCfg := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Kernel</key><dict><key>Add</key><array/></dict><key>NVRAM</key><dict><key>WriteFlash</key><true/></dict></dict></plist>`
+		for p, body := range map[string][]byte{
+			filepath.Join(espDir, "EFI/OC/config.plist"):      []byte(espCfg),
+			filepath.Join(reasonsDir, "config-reasons.json"):  []byte(`{"nvram:WriteFlash=True":"test"}`),
+			filepath.Join(reasonsDir, "kext-provenance.json"): []byte(`{}`),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		espView, _ := diskimg.OpenReadOnlyView("esp", espDir)
+		reasonsView, _ := diskimg.OpenReadOnlyView("reasons", reasonsDir)
+		defer espView.Close()
+		defer reasonsView.Close()
+		_, err := producer.Default().Run(ctx, producer.OpOpenCoreAudit, producer.Request{
+			Views:    map[string]artifact.View{"esp": espView, "reasons": reasonsView},
+			Settings: producer.OpenCoreAuditSettings{TargetData: []byte(`{}`)},
+		})
+		return err
+	}
+	if err := run(false); err != nil {
+		t.Fatalf("OpOpenCoreAudit baseline failed: %v", err)
+	}
+	if err := run(true); err != nil {
+		t.Fatalf("OpOpenCoreAudit poisoned failed: %v", err)
+	}
 }
