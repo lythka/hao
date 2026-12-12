@@ -1089,7 +1089,7 @@ def with_cache_forms(assemblies):
         if not stock or any(Path(x).is_file() and json.loads(Path(x).read_text()).get('patch_set') == stock
                             for x in out):
             continue
-        found = [str(f) for f in sorted((TOP / 'release/assemblies').glob('*.json'))
+        found = [str(f) for f in sorted((TOP / 'profiles').glob('*.json'))
                  if json.loads(f.read_text()).get('patch_set') == stock
                  and json.loads(f.read_text()).get('golden_build') == asm['golden_build']]
         if len(found) != 1:

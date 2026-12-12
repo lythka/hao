@@ -199,7 +199,7 @@ def remove_checkout(tree):
 
 DEV_FILES = ['release/release-cut', 'release/patches.py', 'release/release-classes.json',
              'release/profiles/dev-beta-v0.0.1.json',
-             'release/assemblies/dev-mbp92-26B131-beta-v0.0.1.json']
+             'profiles/dev-mbp92-26B131-beta-v0.0.1.json']
 
 
 def git(*args, cwd=TOP, **kw):
@@ -232,7 +232,7 @@ def dev_overlay(tree, sha, rev, repo=TOP):
 
 def dev_skip(tree, assembly):
     """Why this commit cannot cut the dev stick, or None."""
-    if not (tree / 'release/assemblies' / (assembly + '.json')).is_file():
+    if not (tree / 'profiles' / (assembly + '.json')).is_file():
         return 'the commit has no release/assemblies/%s.json' % assembly
     if "'--dev'" not in (tree / 'release/release-cut').read_text():
         return 'the commit\'s release-cut has no --dev'
@@ -334,8 +334,8 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
         rel = where / 'release' / 'release.json'
         suffix = '' if kind == 'release' else '-' + kind
         step('release-cut' + suffix, [PY, '-I', 'release/release-cut', '--write', rel,
-                                      'release/assemblies/%s.json' % assembly,
-                                      *['release/assemblies/%s.json' % m for m in more], '--version', a.version,
+                                      'profiles/%s.json' % assembly,
+                                      *['profiles/%s.json' % m for m in more], '--version', a.version,
                                       *(['--channel', a.channel] if a.channel else []),
                                       '--stage', rel.parent] + extra, rec, where)
         unsigned = []

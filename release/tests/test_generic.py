@@ -13,7 +13,7 @@ P = runpy.run_path(str(TOP / 'release' / 'patches.py'))
 TARGET = TOP / 'release' / 'targets' / 'generic.json'
 PROFILE = TOP / 'release' / 'profiles' / 'generic.json'
 SET = PROFILE
-ASSEMBLY = TOP / 'release' / 'assemblies' / 'generic-26B131.json'
+ASSEMBLY = TOP / 'profiles' / 'generic-26B131.json'
 PLATFORM_KINDS = ('gpu', 'wifi', 'audio')
 
 

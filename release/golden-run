@@ -1329,7 +1329,7 @@ def resume_inputs(work, failed, folder):
         try:digests[name]=P['recipe_digest'](name)[:12]
         except (OSError,ValueError) as error:digests[name]='missing (%s)'%error
     recipe_path=Path(failed.get('recipe_path') or '')
-    candidates=[recipe_path] if failed.get('recipe_path') else sorted((TOP/'release/assemblies').glob('*.json'))
+    candidates=[recipe_path] if failed.get('recipe_path') else sorted((TOP/'profiles').glob('*.json'))
     assembly=next((digest(c) for c in candidates if c.is_file() and digest(c)==failed.get('recipe_sha256')),
                   digest(recipe_path) if recipe_path.is_file() else None)
     skip=(failed.get('optional') or {}).get('skip_optional',[])

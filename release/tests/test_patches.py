@@ -147,7 +147,7 @@ class Repo(unittest.TestCase):
         # (requires stops a set on another pair; the matrix shows those)
         golden = {d.name for d in (TOP / 'release/inputs/golden').iterdir() if d.is_dir()}
         n = 0
-        for f in sorted((TOP / 'release/assemblies').glob('*.json')):
+        for f in sorted((TOP / 'profiles').glob('*.json')):
             a = json.loads(f.read_text())
             if a.get('golden_build') not in golden:
                 continue

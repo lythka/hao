@@ -28,7 +28,7 @@ def folder(root, name='macbookpro15-1', patchsets=(), board='Mac-937A206F2EE63C0
     (root / 'oclp' / (name + '.json')).write_text(json.dumps(profile))
     (root / 'profiles' / (name + '.json')).write_text(json.dumps({'target': name, 'target_file': '../targets/%s.json'
                                                                   % name, 'recipes': []}))
-    asm = json.loads((TOP / 'release/assemblies/blank-26B131.json').read_text())
+    asm = json.loads((TOP / 'profiles/blank-26B131.json').read_text())
     asm.update(target=name, target_file='../targets/%s.json' % name, patch_set='../profiles/%s.json' % name)
     (root / 'assemblies' / (name + '-26B131.json')).write_text(json.dumps(asm))
     return root
@@ -74,7 +74,7 @@ class Composed(unittest.TestCase):
         self.assertIn('hao-opencore', [n for _, n, _ in rows])
 
     def test_a_reviewed_assembly_is_unchanged(self):
-        path = TOP / 'release/assemblies/mbp92-26B131.json'
+        path = TOP / 'profiles/mbp92-26B131.json'
         recipe = json.loads(path.read_text())
         self.assertEqual(G['composed_paths'](recipe, path), recipe)
         self.assertEqual(G['target_path'](recipe), TOP / 'release/targets/mbp92.json')
@@ -97,7 +97,7 @@ class Composed(unittest.TestCase):
         self.assertEqual(data['kext_provenance']['USB-Map.kext']['files']['Contents/Info.plist'],
                          __import__('hashlib').sha256(b'map').hexdigest())
         self.assertNotIn('Lilu.kext', data['kext_provenance'])            # pinned already: its own check applies
-        nine = json.loads((TOP / 'release/assemblies/mbp92-26B131.json').read_text())
+        nine = json.loads((TOP / 'profiles/mbp92-26B131.json').read_text())
         self.assertEqual(G['unreviewed_base'](nine, esp), {})                # a reviewed target: reviewed reasons only
 
 

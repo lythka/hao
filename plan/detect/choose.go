@@ -416,7 +416,7 @@ func (t *Tree) resolve(a *answer) (*Profile, []string, *assembly, error) {
 	for _, n := range named(t.assemblies()) {
 		doc, err := readObject(filepath.Join(t.assemblies(), n+".json"))
 		if err != nil {
-			return nil, nil, nil, damaged("release/assemblies/"+n+".json", err)
+			return nil, nil, nil, damaged("profiles/"+n+".json", err)
 		}
 		runner, _ := get(doc, "runner").(string)
 		if runner != "" && runner != "golden" {

@@ -509,7 +509,7 @@ func loadAssembly(top, name string, profile *detect.Profile, imageName string) (
 		}
 		return p, doc, nil
 	}
-	dir := filepath.Join(top, "release", "assemblies")
+	dir := filepath.Join(top, "profiles")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", nil, stopErr(ExitFailed, "assemblies folder could not be read", err.Error(), "nothing was written")
@@ -562,7 +562,7 @@ func locateAssemblyPath(top, name string) string {
 			return p
 		}
 	}
-	if p := filepath.Join(top, "release", "assemblies", name+".json"); isRegularFile(p) {
+	if p := filepath.Join(top, "profiles", name+".json"); isRegularFile(p) {
 		return p
 	}
 	return ""

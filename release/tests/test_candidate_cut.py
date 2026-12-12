@@ -27,11 +27,11 @@ class Cut(unittest.TestCase):
 
     def fake_checkout(self, dev=True):
         def make(sha, tree):
-            (tree / 'release/assemblies').mkdir(parents=True)
+            (tree / 'profiles').mkdir(parents=True)
             (tree / 'release/data').mkdir(parents=True)
             (tree / 'release/release-cut').write_text("--version\n" + ("'--dev'\n" if dev else ''))
             for name in ('mbp92-26B131-beta-v0.0.1', 'dev-mbp92-26B131-beta-v0.0.1'):
-                (tree / 'release/assemblies' / (name + '.json')).write_text('{}')
+                (tree / 'profiles' / (name + '.json')).write_text('{}')
         return make, lambda tree: None
 
     def fake_run(self, cmd, cwd, log, env):
@@ -75,7 +75,7 @@ class Cut(unittest.TestCase):
         cuts = [c for c, _ in self.calls if 'release/release-cut' in c]
         self.assertEqual(len(cuts), 2)
         self.assertIn('--dev', cuts[1])
-        self.assertIn('release/assemblies/dev-mbp92-26B131-beta-v0.0.1.json', cuts[1])
+        self.assertIn('profiles/dev-mbp92-26B131-beta-v0.0.1.json', cuts[1])
         self.assertTrue(json.loads((out / 'dev/release/release.json').read_text())['dev'])
         self.assertEqual({e for c, e in self.calls if 'create-installer' in c or 'release/release-test' in c},
                          {str(out / 'logs'), str(out / 'dev' / 'logs')})
@@ -137,8 +137,8 @@ class Cut(unittest.TestCase):
         self.assertIsNone(rec['fresh_mac'])
         self.assertEqual([s['name'] for s in rec['sticks']], ['release', 'generic'])
         cut = next(c for c, _ in self.calls if 'release/release-cut' in c)
-        self.assertIn('release/assemblies/mbp92-26B131-beta-v0.0.1.json', cut)
-        self.assertIn('release/assemblies/generic-26B131.json', cut)
+        self.assertIn('profiles/mbp92-26B131-beta-v0.0.1.json', cut)
+        self.assertIn('profiles/generic-26B131.json', cut)
         gen = [c for c, _ in self.calls if 'create-installer' in c][-1]
         self.assertEqual(gen[gen.index('--profile') + 1], 'generic')
         self.assertEqual(gen[gen.index('--image') + 1], str(out / 'generic' / 'stick.img'))

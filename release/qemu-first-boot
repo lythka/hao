@@ -132,7 +132,7 @@ class Host:
         return wait_vm_slot(limit)
 
     def build(self, assembly, repo, log):
-        return self.call([PY, '-I', 'release/golden-run', 'release/assemblies/%s.json' % assembly, '--repo', repo],
+        return self.call([PY, '-I', 'release/golden-run', 'profiles/%s.json' % assembly, '--repo', repo],
                          log)
 
     def remove_leftovers(self, left):
@@ -281,7 +281,7 @@ def first_boot(a, cfg, host, clock=time.monotonic, sleep=time.sleep):
             record['reasons'].append('ssdimg export failed (see %s)' % (out / 'export.log'))
             return record
         lap('export')
-        assembly = json.loads((TOP / 'release/assemblies' / (cfg['assembly'] + '.json')).read_text())
+        assembly = json.loads((TOP / 'profiles' / (cfg['assembly'] + '.json')).read_text())
         why = make_esp(host, cfg, repo, out, assembly['donor_build'])
         lap('esp')
         if why:

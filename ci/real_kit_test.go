@@ -32,7 +32,7 @@ func TestRealKitMakeAndRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "kit")
-	asmPath := filepath.Join(top, "release", "assemblies", asmName+".json")
+	asmPath := filepath.Join(top, "profiles", asmName+".json")
 	allPatches, err := schema3.Discover(filepath.Join(top, "patches"))
 	if err != nil {
 		t.Fatal(err)

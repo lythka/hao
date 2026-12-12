@@ -697,6 +697,7 @@ func TestRetiredLegacyArtifactsAbsent(t *testing.T) {
 	for _, rel := range []string{
 		"release/order.txt",
 		"release/sets",
+		"release/assemblies",
 	} {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
 			t.Errorf("retired legacy artifact %s must not exist (ordering/selection lives in patches/*/*.patch.json and release/profiles/)", rel)

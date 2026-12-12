@@ -16,9 +16,9 @@ import unittest
 
 TOP = Path(__file__).resolve().parents[2]
 R = runpy.run_path(str(TOP / 'release' / 'release-cut'))
-ASSEMBLY = TOP / 'release/assemblies/mbp92-26B131.json'
-RELEASE_ASSEMBLY = TOP / 'release/assemblies/mbp92-26B131-beta-v0.0.1.json'
-DEV_ASSEMBLY = TOP / 'release/assemblies/dev-mbp92-26B131-beta-v0.0.1.json'
+ASSEMBLY = TOP / 'profiles/mbp92-26B131.json'
+RELEASE_ASSEMBLY = TOP / 'profiles/mbp92-26B131-beta-v0.0.1.json'
+DEV_ASSEMBLY = TOP / 'profiles/dev-mbp92-26B131-beta-v0.0.1.json'
 CONTENT = {"ours", "made-on-mac", "download", "harvested", "in-checkout", "dev-local", "private-input", "pending"}
 STORE = not os.environ.get('HAO_CI') and (TOP / 'store/artifacts').is_dir()
 
@@ -79,7 +79,7 @@ class ReleaseCut(unittest.TestCase):
         self.assertEqual(len(rows), len(set(rows)))
 
     def test_install_profile_uses_inputs_not_a_prebuilt_apple_cache(self):
-        assembly=TOP/'release/assemblies/mbp92-26B131-beta-v0.0.1.json'
+        assembly=TOP/'profiles/mbp92-26B131-beta-v0.0.1.json'
         rows=dict(R['release_rows'](assembly))
         for row in ('shared_cache_builder','swift_metadata_catalog','hao_runtime_fold_catalog'):
             self.assertIn(row,rows);self.assertEqual(R['classes']()[row]['class'],'ours')
@@ -140,7 +140,7 @@ class Classes(unittest.TestCase):
 
     def test_every_made_on_mac_row_of_a_release_has_a_make_on_mac_step(self):
         data = R['classes']()
-        for assembly in (RELEASE_ASSEMBLY, TOP / 'release/assemblies/generic-26B131.json'):
+        for assembly in (RELEASE_ASSEMBLY, TOP / 'profiles/generic-26B131.json'):
             made = [r for r, _ in R['release_rows'](assembly) if data.get(r, {}).get('class') == 'made-on-mac']
             if assembly == RELEASE_ASSEMBLY:          # the one that names the USB installer's Recovery
                 self.assertIn('golden_gate_installer_art', made)
@@ -434,7 +434,7 @@ class HarvestedAssets(unittest.TestCase):
         data = R['classes']()
         harvested = {r for r, e in data.items() if isinstance(e, dict) and e.get('class') == 'harvested'}
         P = runpy.run_path(str(TOP / 'release/patches.py'))
-        for assembly in (TOP / 'release/assemblies').glob('mbp92-26B131*.json'):
+        for assembly in (TOP / 'profiles').glob('mbp92-26B131*.json'):
             name = json.loads(assembly.read_text())['patch_set']
             for recipe in P['names'](P['set_path'](name)):
                 patch = P['load_recipe'](recipe, str(TOP / 'patches'))
@@ -459,7 +459,7 @@ class PrivateInputs(unittest.TestCase):
             self.assertEqual(data[row]['class'], 'private-input', row)
             self.assertNotIn('publish', data[row], row)
         private = {r for r, e in data.items() if e.get('class') == 'private-input'}
-        for assembly in sorted((TOP / 'release/assemblies').glob('*.json')):
+        for assembly in sorted((TOP / 'profiles').glob('*.json')):
             with self.subTest(assembly=assembly.name):
                 self.assertEqual({r for r, _ in R['release_rows'](assembly)} & private, set())
 
@@ -979,14 +979,14 @@ class Installer(unittest.TestCase):
     """The USB installer's Recovery is part of the release: the beta assembly names its set, release.json lists each
     recipe by digest and the rows it reads, and an unproven recipe is listed (not refused) unless an installer
     waiver covers it."""
-    BETA = TOP / 'release/assemblies/mbp92-26B131-beta-v0.0.1.json'
+    BETA = TOP / 'profiles/mbp92-26B131-beta-v0.0.1.json'
 
     def test_the_stock_cache_form_is_cut_with_it(self):
         # owner 2026-11-30: the shared-cache rebuild is optional; a release carries both forms of the image
-        generic = str(TOP / 'release/assemblies/generic-26B131.json')
+        generic = str(TOP / 'profiles/generic-26B131.json')
         got = [Path(x).stem for x in R['with_cache_forms']([str(self.BETA), generic])]
         self.assertEqual(got, ['mbp92-26B131-beta-v0.0.1', 'mbp92-26B131', 'generic-26B131'])
-        stock = str(TOP / 'release/assemblies/mbp92-26B131.json')
+        stock = str(TOP / 'profiles/mbp92-26B131.json')
         self.assertEqual(len(R['with_cache_forms']([str(self.BETA), stock])), 2)
 
     def test_entry(self):
@@ -1008,7 +1008,7 @@ class Installer(unittest.TestCase):
         # 12-03: the generic release named no installer, so a Surface Book stick stopped 8 min in (rec_install_assistant
         # not resolved); it takes the Recovery packs its target's detect rules select, as hao create-installer does
         P = runpy.run_path(str(TOP / 'release' / 'patches.py'))
-        generic = str(TOP / 'release/assemblies/generic-26B131.json')
+        generic = str(TOP / 'profiles/generic-26B131.json')
         entry, problems, _ = R['installer_entry'](generic, P, P['load_packs']())
         self.assertEqual(problems, [])
         of = {r: pn for pn, pd in P['load_packs']().items() for r in pd.get('recipes', [])}

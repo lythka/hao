@@ -24,10 +24,10 @@ import (
 // each checked by its sha256 when it is read; the kit is made from them (place.OpenTree, kit.Make). Nothing is downloaded.
 func (h Hao) CheckoutOrder(name string) (*Order, error) {
 	refuse := func(err error) (*Order, error) {
-		return nil, &work.Stop{What: "the assembly " + name + " cannot be built from " + engine.Tilde(h.Top), Why: err.Error(), Err: err,
-			Left: "nothing was built", Do: []string{"Name an assembly of release/assemblies, without .json."}}
+		return nil, &work.Stop{What: "the profile " + name + " cannot be built from " + engine.Tilde(h.Top), Why: err.Error(), Err: err,
+			Left: "nothing was built", Do: []string{"Name a build profile of profiles/, without .json."}}
 	}
-	path := filepath.Join(h.Top, "release", "assemblies", name+".json")
+	path := filepath.Join(h.Top, "profiles", name+".json")
 	var a struct {
 		Target string `json:"target"`
 		Golden string `json:"golden_build"`

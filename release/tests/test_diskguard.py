@@ -54,7 +54,7 @@ class DiskGuard(unittest.TestCase):
 
     def test_golden_run_refuses_before_it_writes(self):
         with tempfile.TemporaryDirectory() as d:
-            a = json.loads((TOP / 'release/assemblies/mbp92-26B131.json').read_text())
+            a = json.loads((TOP / 'profiles/mbp92-26B131.json').read_text())
             a['disk_need_gb'] = 10 ** 12
             (Path(d) / 'a.json').write_text(json.dumps(a))
             ledger = Path(d) / 'ledger'; ledger.write_text('')

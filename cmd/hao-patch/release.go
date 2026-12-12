@@ -169,7 +169,7 @@ func releaseCutCmd() *cobra.Command {
 			if assembly != "" {
 				asmPath := assembly
 				if !filepath.IsAbs(asmPath) {
-					asmPath = filepath.Join(top, "release", "assemblies", strings.TrimSuffix(asmPath, ".json")+".json")
+					asmPath = filepath.Join(top, "profiles", strings.TrimSuffix(asmPath, ".json")+".json")
 				}
 				var err error
 				required, err = kit.RequiredRows(cmd.Context(), top, asmPath)

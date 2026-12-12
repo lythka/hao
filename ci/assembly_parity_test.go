@@ -65,13 +65,13 @@ func computeCurrentBaseline(t *testing.T, root string) frozenBaseline {
 		patchByID[p.ID] = p
 	}
 
-	asmFiles, err := filepath.Glob(filepath.Join(root, "release", "assemblies", "*.json"))
+	asmFiles, err := filepath.Glob(filepath.Join(root, "profiles", "*.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	slices.Sort(asmFiles)
 	if len(asmFiles) != 8 {
-		t.Fatalf("expected 8 assembly files in release/assemblies, got %d", len(asmFiles))
+		t.Fatalf("expected 8 build profile files in profiles/, got %d", len(asmFiles))
 	}
 
 	var out frozenBaseline

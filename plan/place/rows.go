@@ -92,7 +92,7 @@ func OpenTree(top, assembly string) (*Tree, error) {
 		Golden string `json:"golden_build"`
 		Donor  string `json:"donor_build"`
 	}
-	b, err := os.ReadFile(filepath.Join(t.top, "release", "assemblies", assembly+".json"))
+	b, err := os.ReadFile(filepath.Join(t.top, "profiles", assembly+".json"))
 	if err == nil {
 		err = json.Unmarshal(b, &a)
 	}

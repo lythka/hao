@@ -28,7 +28,7 @@ class Failed(Exception):
 
 
 def folders(release):
-    a = json.loads((TOP / 'release/assemblies' / (release['assembly'] + '.json')).read_text())
+    a = json.loads((TOP / 'profiles' / (release['assembly'] + '.json')).read_text())
     return [TOP / 'release/inputs/golden' / a['golden_build'], TOP / 'release/inputs' / a['donor_build'],
             TOP / 'release/inputs/common'], a
 

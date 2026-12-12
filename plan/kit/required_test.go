@@ -26,7 +26,7 @@ func TestRequiredRowsRealAssemblies(t *testing.T) {
 		},
 	} {
 		t.Run(tc.assembly, func(t *testing.T) {
-			rows, err := RequiredRows(context.Background(), top, filepath.Join(top, "release", "assemblies", tc.assembly))
+			rows, err := RequiredRows(context.Background(), top, filepath.Join(top, "profiles", tc.assembly))
 			if err != nil {
 				t.Fatalf("RequiredRows(%s): %v", tc.assembly, err)
 			}

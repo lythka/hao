@@ -144,7 +144,7 @@ class FirstBoot(unittest.TestCase):
         host = FakeHost(self.root)
         self.boot(host)
         args = next(c[1] for c in host.calls if c[0] == 'vm-esp')
-        assembly = json.loads((TOP / 'release/assemblies' / (CFG['assembly'] + '.json')).read_text())
+        assembly = json.loads((TOP / 'profiles' / (CFG['assembly'] + '.json')).read_text())
         self.assertIn(('row', assembly['donor_build'], CFG['reference_row']), host.calls)
         self.assertEqual(args[args.index('--reference') + 1], '/reference')
         self.assertEqual(args[args.index('--darwin-major') + 1], str(CFG['darwin_major']))

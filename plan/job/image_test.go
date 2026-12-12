@@ -285,7 +285,7 @@ func TestPreflightRowClosureFailsFast(t *testing.T) {
 			Order: &Order{
 				Hao:      Hao{Top: top},
 				Release:  &engine.Release{Version: "v0.0.1-test", Assembly: "generic-26B131"},
-				assembly: filepath.Join(top, "release", "assemblies", "generic-26B131.json"),
+				assembly: filepath.Join(top, "profiles", "generic-26B131.json"),
 			},
 		},
 	}

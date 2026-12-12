@@ -51,7 +51,7 @@ func newHao(t *testing.T) *hao {
 	d := t.TempDir()
 	h := &hao{t: t, top: filepath.Join(d, "hao"), cache: filepath.Join(d, "cache"), classes: map[string]any{},
 		release: map[string]any{"assembly": "test", "downloads": []any{}, "assets": []any{}}}
-	write(t, filepath.Join(h.top, "release/assemblies/test.json"), []byte(`{"golden_build": "27A1", "donor_build": "26A1"}`), 0o644)
+	write(t, filepath.Join(h.top, "profiles/test.json"), []byte(`{"golden_build": "27A1", "donor_build": "26A1"}`), 0o644)
 	for _, l := range []string{"golden/27A1", "26A1", "common"} {
 		if err := os.MkdirAll(filepath.Join(h.top, "release/inputs", l), 0o755); err != nil {
 			t.Fatal(err)

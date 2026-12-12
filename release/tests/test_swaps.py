@@ -160,10 +160,10 @@ class ProvenSwaps(unittest.TestCase):
 
     def test_golden_run_and_release_cut_refuse_to_start(self):
         S['prove'](self.ledger, self.path, 'bench 20261114-0100 pass', who='bench')
-        for argv in ((TOP / 'release/golden-run', TOP / 'release/assemblies/mbp92-26B131.json', '--repo', self.d / 'repo'),
-                     (TOP / 'release/golden-run', TOP / 'release/assemblies/mbp92-26B131.json', '--stage-kit',
+        for argv in ((TOP / 'release/golden-run', TOP / 'profiles/mbp92-26B131.json', '--repo', self.d / 'repo'),
+                     (TOP / 'release/golden-run', TOP / 'profiles/mbp92-26B131.json', '--stage-kit',
                       '--work', self.d / 'stage'),
-                     (TOP / 'release/release-cut', TOP / 'release/assemblies/mbp92-26B131.json', '--write',
+                     (TOP / 'release/release-cut', TOP / 'profiles/mbp92-26B131.json', '--write',
                       self.d / 'release.json', '--channel', 'dev', '--version', 'v0.0.0')):
             r = self.run_tool(*argv)
             self.assertEqual(3, r.returncode, (argv, r.stdout[-500:], r.stderr[-500:]))

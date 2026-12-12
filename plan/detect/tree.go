@@ -44,7 +44,7 @@ func (t *Tree) path(parts ...string) string {
 func (t *Tree) targets() string    { return t.path("release", "targets") }
 func (t *Tree) recorded() string   { return t.path("release", "host-tools", "oclp-hardware", "profiles") }
 func (t *Tree) images() string     { return t.path("release", "profiles") }
-func (t *Tree) assemblies() string { return t.path("release", "assemblies") }
+func (t *Tree) assemblies() string { return t.path("profiles") }
 
 // named is every NAME.json of FOLDER, by name, as Python's sorted glob gives them.
 func named(folder string) []string {

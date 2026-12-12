@@ -21,7 +21,7 @@ func Tree(t testing.TB, top string, rows map[string]Row) *place.Tree {
 		}
 	}
 	files := map[string]string{
-		"release/assemblies/test.json": `{"golden_build": "g", "donor_build": "d"}`,
+		"profiles/test.json": `{"golden_build": "g", "donor_build": "d"}`,
 		"release/release-classes.json": `{"rows": {}}`,
 	}
 	for name, r := range rows {

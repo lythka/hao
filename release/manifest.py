@@ -44,7 +44,7 @@ TOP = Path(__file__).resolve().parents[1]
 IMAGES = TOP / 'release' / 'images.json'
 LAPTOPS = TOP / 'release' / 'laptops.json'
 OUT = TOP / 'docs' / 'MANIFEST.md'
-ASSEMBLY = TOP / 'release' / 'assemblies' / 'dev-mbp92-26B131-beta-v0.0.1.json'
+ASSEMBLY = TOP / 'profiles' / 'dev-mbp92-26B131-beta-v0.0.1.json'
 PROFILES = TOP / 'release' / 'profiles'
 GROUP = 10          # more whole files than this from one origin and folder are one line
 

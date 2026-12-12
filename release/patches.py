@@ -378,7 +378,7 @@ ORDER = os.path.join(TOP, 'release', 'order.txt')
 PROFILES = os.path.join(TOP, 'release', 'profiles')
 TARGETS = os.path.join(TOP, 'release', 'targets')
 OCLP_PROFILES = os.path.join(TOP, 'release', 'host-tools', 'oclp-hardware', 'profiles')
-ASSEMBLIES = os.path.join(TOP, 'release', 'assemblies')
+ASSEMBLIES = os.path.join(TOP, 'profiles')
 
 
 def set_path(name, top=TOP):

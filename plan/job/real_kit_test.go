@@ -59,7 +59,7 @@ func TestRealInstallerKitStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := job{Order: &Order{Hao: Hao{Top: c.Top, Fetch: fetch.Options{Cache: c.Cache}}, Release: release, set: set,
-		assembly: filepath.Join(c.Top, "release", "assemblies", c.Assembly+".json"), record: write.Record{Assembly: c.Assembly, HaoCommit: meta.HaoCommit}}, tree: rows, dir: c.Out, images: &write.Images{Dir: c.InPlace}}
+		assembly: filepath.Join(c.Top, "profiles", c.Assembly+".json"), record: write.Record{Assembly: c.Assembly, HaoCommit: meta.HaoCommit}}, tree: rows, dir: c.Out, images: &write.Images{Dir: c.InPlace}}
 	step := work.Plan{Layers: []work.Layer{{ID: "kit"}}, Steps: []work.Step{{ID: jobs.StepKit, Layer: "kit"}}}
 	task := jobs.Begin(t.Context(), step, func(r *jobs.Run) error { return r.Step(jobs.StepKit, j.kit) })
 	for range task.Events() {
