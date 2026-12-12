@@ -13,7 +13,7 @@ import (
 	"github.com/lythka/hao/core/diskio"
 	"github.com/lythka/hao/core/work"
 	write "github.com/lythka/hao/disk/usb"
-	"github.com/lythka/hao/plan/kit"
+	"github.com/lythka/hao/plan/kit/files"
 )
 
 type usbFakeHost struct {
@@ -77,7 +77,7 @@ func TestInstalledListChecksTheWrittenKit(t *testing.T) {
 
 	inPlace := filepath.Join(dir, "in-place")
 	writeF(filepath.Join(inPlace, "filesystem.dmg"), "sys-img", 0o644)
-	if err := kit.RecordInstalled(t.Context(), nil, stagedKit, inPlace); err != nil {
+	if err := files.RecordInstalled(t.Context(), nil, stagedKit, inPlace); err != nil {
 		t.Fatal(err)
 	}
 	k := write.Kit{
@@ -91,7 +91,7 @@ func TestInstalledListChecksTheWrittenKit(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := filepath.Join(vols.Kit.Mount, "kit")
-	if err := kit.CheckKit(result, true)(t.Context(), nil); err != nil {
+	if err := files.CheckKit(result, true)(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(result, "cryptex-cache/in")); err == nil {

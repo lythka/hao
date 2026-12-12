@@ -1,3 +1,4 @@
+// Package kit stages the files from which hao assembles an installation.
 package kit
 
 import (
@@ -203,7 +204,7 @@ func (m *maker) publishSchedule(tasks []planjobs.Task) (err error) {
 		return fmt.Errorf("%s already exists", m.Out)
 	}
 	parent := filepath.Dir(m.Out)
-	if err := OthersCanChange(m.ctx, parent, true); err != nil {
+	if err := files.OthersCanChange(m.ctx, parent, true); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp(parent, ".stage-kit-")

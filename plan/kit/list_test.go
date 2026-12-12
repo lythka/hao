@@ -31,10 +31,10 @@ func TestWholeList(t *testing.T) {
 			if err := os.Symlink("part", link); err != nil {
 				t.Fatal(err)
 			}
-			if err := Record(t.Context(), nil, dir); err != nil {
+			if err := files.Record(t.Context(), nil, dir); err != nil {
 				t.Fatal(err)
 			}
-			verify := CheckKit(dir, true)
+			verify := files.CheckKit(dir, true)
 			if err := verify(t.Context(), nil); err != nil {
 				t.Fatal(err)
 			}
@@ -78,16 +78,16 @@ func TestStoppedListAndExistingDestination(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := Record(ctx, nil, dir); err == nil {
+	if err := files.Record(ctx, nil, dir); err == nil {
 		t.Fatal("recorded after stop")
 	}
 	if _, err := os.Stat(filepath.Join(dir, files.ListName)); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if err := Record(t.Context(), nil, dir); err != nil {
+	if err := files.Record(t.Context(), nil, dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := Record(t.Context(), nil, dir); err == nil {
+	if err := files.Record(t.Context(), nil, dir); err == nil {
 		t.Fatal("replaced a list")
 	}
 	if left, err := os.ReadDir(p); err != nil || len(left) != 1 {
@@ -148,13 +148,13 @@ func TestChecksAccessListsAlongLinks(t *testing.T) {
 	if b, err := exec.Command("/bin/chmod", "+a", "everyone deny delete", private).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, b)
 	}
-	if err := OthersCanChange(t.Context(), filepath.Join(link, "missing"), true); err != nil {
+	if err := files.OthersCanChange(t.Context(), filepath.Join(link, "missing"), true); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := exec.Command("/bin/chmod", "+a", "everyone allow add_file", private).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, b)
 	}
-	if err := OthersCanChange(t.Context(), filepath.Join(link, "missing"), true); err == nil || !strings.Contains(err.Error(), "access list") {
+	if err := files.OthersCanChange(t.Context(), filepath.Join(link, "missing"), true); err == nil || !strings.Contains(err.Error(), "access list") {
 		t.Fatalf("accepted writable ACL: %v", err)
 	}
 }
@@ -179,7 +179,7 @@ func TestInstalledInPlaceRecord(t *testing.T) {
 	if err := os.Symlink(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordInstalled(t.Context(), nil, stage, row); err != nil {
+	if err := files.RecordInstalled(t.Context(), nil, stage, row); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(stage, "__pycache__")); err != nil {
@@ -191,7 +191,7 @@ func TestInstalledInPlaceRecord(t *testing.T) {
 	if err := os.Rename(row, dst); err != nil {
 		t.Fatal(err)
 	}
-	verify := CheckKit(stage, true)
+	verify := files.CheckKit(stage, true)
 	if err := verify(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -228,13 +228,13 @@ func TestRecordWithClonesMatchesFullRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckKit(dir, true)(t.Context(), nil); err != nil {
+	if err := files.CheckKit(dir, true)(t.Context(), nil); err != nil {
 		t.Fatalf("CheckKit rejected clone-recorded list: %v", err)
 	}
 	if err := os.Remove(filepath.Join(dir, files.ListName)); err != nil {
 		t.Fatal(err)
 	}
-	if err := Record(t.Context(), nil, dir); err != nil {
+	if err := files.Record(t.Context(), nil, dir); err != nil {
 		t.Fatal(err)
 	}
 	full, err := os.ReadFile(filepath.Join(dir, files.ListName))
@@ -254,7 +254,7 @@ func TestRecordWithClonesMatchesFullRecord(t *testing.T) {
 	if err := files.RecordWithClones(t.Context(), nil, dir, clones); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckKit(dir, true)(t.Context(), nil); err != nil {
+	if err := files.CheckKit(dir, true)(t.Context(), nil); err != nil {
 		t.Fatalf("CheckKit rejected modified clone re-hash: %v", err)
 	}
 }
@@ -272,10 +272,10 @@ func TestLinkOrCloneTreeInodeDedupAndKDKCache(t *testing.T) {
 	if err := linkOrCloneTree(srcDir, dstDir); err != nil {
 		t.Fatalf("linkOrCloneTree: %v", err)
 	}
-	if err := Record(t.Context(), nil, dir); err != nil {
+	if err := files.Record(t.Context(), nil, dir); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
-	if err := CheckKit(dir, true)(t.Context(), nil); err != nil {
+	if err := files.CheckKit(dir, true)(t.Context(), nil); err != nil {
 		t.Fatalf("CheckKit on hard-linked tree: %v", err)
 	}
 	// Unlinking and replacing one copy with modified bytes must still be caught by CheckKit.
@@ -285,7 +285,7 @@ func TestLinkOrCloneTreeInodeDedupAndKDKCache(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dstDir, "payload.dmg"), []byte("tampered bytes!"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckKit(dir, true)(t.Context(), nil); err == nil {
+	if err := files.CheckKit(dir, true)(t.Context(), nil); err == nil {
 		t.Fatal("CheckKit accepted tampered copy after unlink+replace")
 	}
 

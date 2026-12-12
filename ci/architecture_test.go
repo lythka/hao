@@ -1,7 +1,7 @@
 package ci_test
 
 import (
-	"bufio"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -331,103 +331,35 @@ func TestModuleGraphInvariants(t *testing.T) {
 
 	for _, r := range rules {
 		modFile := filepath.Join("..", r.dir, "go.mod")
-		f, err := os.Open(modFile)
-		if err != nil {
-			t.Fatalf("open %s: %v", modFile, err)
+		var mod struct {
+			Require []struct {
+				Path     string
+				Indirect bool
+			}
 		}
-		inRequire := false
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
-			trimmed := strings.TrimSpace(sc.Text())
-			if trimmed == "" || strings.HasPrefix(trimmed, "//") {
-				continue
-			}
-			if strings.HasPrefix(trimmed, "require (") {
-				inRequire = true
-				continue
-			}
-			if inRequire && trimmed == ")" {
-				inRequire = false
-				continue
-			}
-			var spec string
-			if strings.HasPrefix(trimmed, "require ") && !strings.HasSuffix(trimmed, "(") {
-				spec = strings.TrimSpace(strings.TrimPrefix(trimmed, "require "))
-			} else if inRequire {
-				spec = trimmed
-			} else {
-				continue
-			}
-			indirect := strings.Contains(spec, "// indirect")
-			codePart := spec
-			if idx := strings.Index(codePart, "//"); idx >= 0 {
-				codePart = strings.TrimSpace(codePart[:idx])
-			}
-			fields := strings.Fields(codePart)
-			if len(fields) < 2 {
-				continue
-			}
-			dep := fields[0]
+		readGoManifest(t, "mod", modFile, &mod)
+		for _, req := range mod.Require {
+			dep := req.Path
 			if r.forbidAllDeps {
-				t.Errorf("%s/go.mod must have zero dependencies (stdlib only), found %s", r.dir, dep)
-				continue
+				t.Errorf("%s must have zero dependencies (stdlib only), found %s", modFile, dep)
+			} else if (dep == repoModulePrefix || strings.HasPrefix(dep, repoModulePrefix+"/")) &&
+				!r.allowedDirect[dep] && !(req.Indirect && r.allowedIndir[dep]) {
+				t.Errorf("%s has forbidden repo dependency %s (indirect=%t)", modFile, dep, req.Indirect)
 			}
-			if !strings.HasPrefix(dep, repoModulePrefix) {
-				continue
-			}
-			if indirect {
-				if !r.allowedDirect[dep] && !r.allowedIndir[dep] {
-					t.Errorf("%s/go.mod has forbidden indirect repo dependency %s", r.dir, dep)
-				}
-			} else {
-				if !r.allowedDirect[dep] {
-					t.Errorf("%s/go.mod has forbidden direct repo dependency %s", r.dir, dep)
-				}
-			}
-		}
-		_ = f.Close()
-		if err := sc.Err(); err != nil {
-			t.Fatalf("scan %s: %v", modFile, err)
 		}
 	}
 }
 
-// discoverWorkspaceModules parses go.work so newly added modules automatically
-// inherit standalone GOWORK=off verification.
-func discoverWorkspaceModules(t *testing.T, root string) []string {
+// Use Go's parser for quoted paths, directive blocks and indirect requirements.
+func readGoManifest(t *testing.T, kind, file string, dst any) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(root, "go.work"))
+	out, err := exec.Command("go", kind, "edit", "-json", file).CombinedOutput()
 	if err != nil {
-		t.Fatalf("read go.work: %v", err)
+		t.Fatalf("read %s: %v\n%s", file, err, out)
 	}
-	var mods []string
-	inUse := false
-	for _, line := range strings.Split(string(raw), "\n") {
-		s := strings.TrimSpace(line)
-		if idx := strings.Index(s, "//"); idx >= 0 {
-			s = strings.TrimSpace(s[:idx])
-		}
-		if s == "" {
-			continue
-		}
-		if s == "use (" {
-			inUse = true
-			continue
-		}
-		if inUse && s == ")" {
-			inUse = false
-			continue
-		}
-		if inUse {
-			mods = append(mods, strings.Trim(s, `"`))
-		} else if strings.HasPrefix(s, "use ") {
-			mods = append(mods, strings.Trim(strings.TrimSpace(strings.TrimPrefix(s, "use ")), `"`))
-		}
+	if err := json.Unmarshal(out, dst); err != nil {
+		t.Fatalf("parse %s: %v", file, err)
 	}
-	if len(mods) == 0 {
-		t.Fatal("go.work listed zero modules")
-	}
-	return mods
 }
 
 // TestAllWorkspaceModulesBuildStandaloneWithGoWorkOff verifies every module in
@@ -438,9 +370,13 @@ func TestAllWorkspaceModulesBuildStandaloneWithGoWorkOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mods := discoverWorkspaceModules(t, root)
-	for _, mod := range mods {
-		mod := mod
+	var workspace struct{ Use []struct{ DiskPath string } }
+	readGoManifest(t, "work", filepath.Join(root, "go.work"), &workspace)
+	if len(workspace.Use) == 0 {
+		t.Fatal("go.work listed zero modules")
+	}
+	for _, entry := range workspace.Use {
+		mod := entry.DiskPath
 		t.Run(mod, func(t *testing.T) {
 			cmd := exec.Command("go", "vet", "./...")
 			cmd.Dir = filepath.Join(root, filepath.FromSlash(mod))
