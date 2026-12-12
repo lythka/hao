@@ -4,14 +4,15 @@
 package requests
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/lythka/hao/core/producer"
+	"github.com/lythka/hao/producers/caches"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -38,12 +39,8 @@ type LibraryRequest struct {
 	Required bool   `json:"required,omitempty"`
 }
 
-// GeneratedFile describes one output file written into the target Data volume.
-type GeneratedFile struct {
-	RelPath string
-	SHA256  string
-	Size    int64
-	Reason  string
+func Producer() producer.Producer {
+	return caches.Producer(producer.OpCachesShaderRequests, "shaders", []string{"private/var/db/hao/caches/shaders"}, Generate)
 }
 
 // CompiledEntry records one resolved Metal library indexed into the local shader cache.
@@ -72,14 +69,9 @@ func LoadRequestList(path string) (*RequestList, error) {
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
 	var req RequestList
-	if err := dec.Decode(&req); err != nil {
-		return nil, fmt.Errorf("parse shader request list %s: %w", path, err)
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, fmt.Errorf("parse shader request list %s: trailing data", path)
+	if err := caches.Decode(raw, &req); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := req.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -103,7 +95,7 @@ func (r *RequestList) Validate() error {
 	}
 	seen := map[string]bool{}
 	for i, lib := range r.Libraries {
-		if strings.TrimSpace(lib.ID) == "" {
+		if strings.TrimSpace(lib.ID) == "" || filepath.Base(lib.ID) != lib.ID || lib.ID == "." || lib.ID == ".." {
 			return fmt.Errorf("libraries[%d]: id is required", i)
 		}
 		if seen[lib.ID] {
@@ -120,7 +112,7 @@ func (r *RequestList) Validate() error {
 // Generate inspects systemRoot for every Metal library declared in req, compiles deterministic
 // per-library cache entries and an overall index into dataRoot/private/var/db/hao/caches/shaders/,
 // and returns the list of generated files for Data-part delta recording.
-func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string) ([]GeneratedFile, *CacheIndex, error) {
+func Generate(ctx context.Context, req *RequestList, systemRoot fs.FS, dataRoot string) ([]caches.File, *CacheIndex, error) {
 	if err := req.Validate(); err != nil {
 		return nil, nil, err
 	}
@@ -134,23 +126,18 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 	sort.Slice(libs, func(i, j int) bool { return libs[i].ID < libs[j].ID })
 
 	var entries []CompiledEntry
-	var generated []GeneratedFile
+	var generated []caches.File
 
 	for _, lib := range libs {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		sysAbs := filepath.Join(systemRoot, filepath.FromSlash(lib.Path))
-		st, err := os.Stat(sysAbs)
+		srcBytes, err := fs.ReadFile(systemRoot, lib.Path)
 		if err != nil {
 			if os.IsNotExist(err) && !lib.Required {
 				continue
 			}
 			return nil, nil, fmt.Errorf("shader library %s (%s): %w", lib.ID, lib.Path, err)
-		}
-		srcBytes, err := os.ReadFile(sysAbs)
-		if err != nil {
-			return nil, nil, err
 		}
 		srcSum := sha256.Sum256(srcBytes)
 		srcHex := hex.EncodeToString(srcSum[:])
@@ -189,11 +176,11 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 			SystemPath:   lib.Path,
 			SourceSHA256: srcHex,
 			SourceSize:   int64(len(srcBytes)),
-			MtimeUnix:    st.ModTime().UTC().Unix(),
+			MtimeUnix:    0,
 			CacheFile:    recRel,
 			CacheSHA256:  recHex,
 		})
-		generated = append(generated, GeneratedFile{
+		generated = append(generated, caches.File{
 			RelPath: recRel,
 			SHA256:  recHex,
 			Size:    int64(len(recordBytes)),
@@ -223,7 +210,7 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 		return nil, nil, err
 	}
 	finalSum := sha256.Sum256(idxRaw)
-	generated = append(generated, GeneratedFile{
+	generated = append(generated, caches.File{
 		RelPath: idxRel,
 		SHA256:  hex.EncodeToString(finalSum[:]),
 		Size:    int64(len(idxRaw)),

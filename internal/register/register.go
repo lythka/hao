@@ -20,6 +20,7 @@ import (
 	"github.com/lythka/hao/disk/dmg"
 	"github.com/lythka/hao/producers/caches/icons"
 	"github.com/lythka/hao/producers/caches/seeds"
+	shaderreq "github.com/lythka/hao/producers/caches/shaders"
 	cryptex "github.com/lythka/hao/producers/cryptex/seal"
 	editapply "github.com/lythka/hao/producers/edit/apply"
 	"github.com/lythka/hao/producers/edit/codesig"
@@ -38,7 +39,6 @@ import (
 	"github.com/lythka/hao/producers/metal/metallib"
 	"github.com/lythka/hao/producers/metal/quad"
 	shaderrepair "github.com/lythka/hao/producers/metal/repair"
-	shaderreq "github.com/lythka/hao/producers/metal/requests"
 	"github.com/lythka/hao/producers/runtime/aot"
 	haoruntimepkg "github.com/lythka/hao/producers/runtime/archive"
 	"github.com/lythka/hao/producers/runtime/controlcenter"
@@ -114,11 +114,11 @@ func registerInto(reg *producer.Registry) {
 		controlcenter.Producer(),
 		folders.Producer(),
 		icons.Producer(),
-		icons.PureProducer(),
+
 		seeds.Producer(),
-		seeds.PureProducer(),
+
 		shaderreq.Producer(),
-		shaderreq.PureProducer(),
+
 		editapply.Producer(),
 		codesig.Producer(),
 		haoruntimepkg.Producer(),

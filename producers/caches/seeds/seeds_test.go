@@ -35,7 +35,7 @@ func TestLoadAndGenerateFontRegistryAndContainerStubs(t *testing.T) {
 		}
 	}
 
-	files, fontSeed, err := seeds.Generate(ctx, req, sysRoot, dataRoot)
+	files, fontSeed, err := seeds.Generate(ctx, req, os.DirFS(sysRoot), dataRoot)
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/core/producer"
-	"github.com/lythka/hao/core/work"
 )
 
 func init() {
@@ -186,35 +184,4 @@ func registerTestDoubles(reg *producer.Registry) {
 	}, func(context.Context, producer.Request) (producer.Result, error) {
 		return producer.Result{}, nil
 	}))
-
-	registerFakeCache := func(op, prefix string, count int) {
-		reg.RegisterOrReplace(producer.NewFunc(producer.Spec{
-			Name:   op,
-			Family: "caches",
-		}, func(_ context.Context, req producer.Request) (producer.Result, error) {
-			cr := req.Settings.(producer.CacheGenRequest)
-			var files []producer.CacheGenFile
-			for i := range count {
-				rel := fmt.Sprintf("Library/Caches/hao-test/%s-%d.dat", prefix, i)
-				abs := filepath.Join(cr.DataRoot, filepath.FromSlash(rel))
-				if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-					return producer.Result{}, err
-				}
-				data := []byte(fmt.Sprintf("%s-%d", prefix, i))
-				if err := os.WriteFile(abs, data, 0o644); err != nil {
-					return producer.Result{}, err
-				}
-				files = append(files, producer.CacheGenFile{
-					RelPath: rel,
-					SHA256:  work.SHA256(data),
-					Size:    int64(len(data)),
-					Reason:  "fake cache test output",
-				})
-			}
-			return producer.Result{Output: producer.CacheGenResult{Files: files}}, nil
-		}))
-	}
-	registerFakeCache(producer.OpCachesShaderRequests, "shader", 2)
-	registerFakeCache(producer.OpCachesIcons, "icon", 3)
-	registerFakeCache(producer.OpCachesSeeds, "seed", 6)
 }

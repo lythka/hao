@@ -198,27 +198,6 @@ type AOTInstallRequest struct {
 	Programs   []AOTProgram
 }
 
-// CacheGenFile describes one generated file from OpCachesIcons/Seeds/ShaderRequests.
-type CacheGenFile struct {
-	RelPath string
-	SHA256  string
-	Size    int64
-	Reason  string
-}
-
-// CacheGenRequest holds inputs for OpCachesIcons, OpCachesSeeds, and OpCachesShaderRequests.
-type CacheGenRequest struct {
-	ListPath   string
-	SystemRoot string
-	DataRoot   string
-}
-
-// CacheGenResult holds generated files from OpCachesIcons/Seeds/ShaderRequests.
-type CacheGenResult struct {
-	Files []CacheGenFile
-}
-
-// OpenCoreAuditRequest holds inputs for OpOpenCoreAudit and OpOpenCoreDropAppleDbl.
 type OpenCoreAuditRequest struct {
 	ESPRoot     *os.Root
 	ReasonsRoot *os.Root

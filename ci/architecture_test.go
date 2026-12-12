@@ -475,9 +475,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			producer.OpAOTInstall:           true,
 			producer.OpAOTLook:              true,
 			producer.OpApple27Mount:         true,
-			producer.OpCachesIcons:          true,
-			producer.OpCachesSeeds:          true,
-			producer.OpCachesShaderRequests: true,
 			producer.OpCodesigReserve:       true,
 			producer.OpControlCenterGuards:  true,
 			producer.OpCryptexPreflight:     true,
@@ -601,17 +598,16 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 	// (strictly forbidden in plan/pipeline and ANY new plan/ package!).
 	t.Run("LegacyHardcodedRecipeDispatchInPlan", func(t *testing.T) {
 		allowedLegacyPlanFiles := map[string]bool{
-			"plan/assemble/caches.go":   true,
-			"plan/assemble/donors.go":   true,
-			"plan/assemble/layers.go":   true,
-			"plan/assemble/native.go":   true,
-			"plan/assemble/steps.go":    true,
-			"plan/detect/words.go":      true,
-			"plan/kit/buildinputs.go":   true,
-			"plan/kit/config.go":        true,
-			"plan/kit/make.go":          true,
-			"plan/release/cut.go":       true,
-			"plan/schema3/migrate.go":   true,
+			"plan/assemble/donors.go": true,
+			"plan/assemble/layers.go": true,
+			"plan/assemble/native.go": true,
+			"plan/assemble/steps.go":  true,
+			"plan/detect/words.go":    true,
+			"plan/kit/buildinputs.go": true,
+			"plan/kit/config.go":      true,
+			"plan/kit/make.go":        true,
+			"plan/release/cut.go":     true,
+			"plan/schema3/migrate.go": true,
 		}
 		forbiddenTokens := []string{
 			"MacBookPro9,2",

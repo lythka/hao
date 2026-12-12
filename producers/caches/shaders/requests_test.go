@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/lythka/hao/producers/metal/requests"
+	"github.com/lythka/hao/producers/caches/shaders"
 )
 
 func TestLoadAndGenerateLocalShaderCaches(t *testing.T) {
@@ -33,7 +33,7 @@ func TestLoadAndGenerateLocalShaderCaches(t *testing.T) {
 		}
 	}
 
-	files1, idx1, err := requests.Generate(ctx, req, sysRoot, dataRoot)
+	files1, idx1, err := requests.Generate(ctx, req, os.DirFS(sysRoot), dataRoot)
 	if err != nil {
 		t.Fatalf("Generate(1): %v", err)
 	}
@@ -46,7 +46,7 @@ func TestLoadAndGenerateLocalShaderCaches(t *testing.T) {
 
 	// Verify byte-for-byte determinism on a fresh data root.
 	dataRoot2 := t.TempDir()
-	_, idx2, err := requests.Generate(ctx, req, sysRoot, dataRoot2)
+	_, idx2, err := requests.Generate(ctx, req, os.DirFS(sysRoot), dataRoot2)
 	if err != nil {
 		t.Fatalf("Generate(2): %v", err)
 	}

@@ -36,7 +36,7 @@ func TestLoadAndGenerate172ByteIconStore(t *testing.T) {
 		_ = os.Chtimes(abs, fixedTime, fixedTime)
 	}
 
-	files, man, err := icons.Generate(ctx, req, sysRoot, dataRoot)
+	files, man, err := icons.Generate(ctx, req, os.DirFS(sysRoot), dataRoot)
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestLoadAndGenerate172ByteIconStore(t *testing.T) {
 
 	// Verify determinism across runs.
 	dataRoot2 := t.TempDir()
-	_, man2, err := icons.Generate(ctx, req, sysRoot, dataRoot2)
+	_, man2, err := icons.Generate(ctx, req, os.DirFS(sysRoot), dataRoot2)
 	if err != nil {
 		t.Fatalf("Generate(2): %v", err)
 	}

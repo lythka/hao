@@ -11,9 +11,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lythka/hao/plan/release"
-	mk "github.com/lythka/hao/plan/make"
 	"github.com/lythka/hao/plan/kit"
+	mk "github.com/lythka/hao/plan/make"
+	"github.com/lythka/hao/plan/release"
 )
 
 func releaseCmd() *cobra.Command {
@@ -125,25 +125,9 @@ func releasePlanCmd() *cobra.Command {
 			if err != nil {
 				return &mk.Refused{Why: err.Error()}
 			}
-			var cacheRefs []release.CacheRequestRef
-			if entries, err := os.ReadDir(cacheReqsDir); err == nil {
-				for _, e := range entries {
-					if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-						continue
-					}
-					kind := strings.TrimSuffix(e.Name(), ".json")
-					full := filepath.Join(cacheReqsDir, e.Name())
-					raw, err := os.ReadFile(full)
-					if err != nil {
-						return err
-					}
-					sum := sha256.Sum256(raw)
-					cacheRefs = append(cacheRefs, release.CacheRequestRef{
-						Kind:   kind,
-						Path:   filepath.ToSlash(filepath.Join("release", "cache-requests", e.Name())),
-						SHA256: hex.EncodeToString(sum[:]),
-					})
-				}
+			cacheRefs, err := cacheRequests(cacheReqsDir)
+			if err != nil {
+				return err
 			}
 			plan, err := release.PlanRelease(tag, commit, rows, cacheRefs)
 			if err != nil {
@@ -194,23 +178,9 @@ func releaseCutCmd() *cobra.Command {
 				}
 			}
 			cacheReqsDir := filepath.Join(top, "release", "cache-requests")
-			var cacheRefs []release.CacheRequestRef
-			if entries, err := os.ReadDir(cacheReqsDir); err == nil {
-				for _, e := range entries {
-					if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-						continue
-					}
-					raw, err := os.ReadFile(filepath.Join(cacheReqsDir, e.Name()))
-					if err != nil {
-						return err
-					}
-					sum := sha256.Sum256(raw)
-					cacheRefs = append(cacheRefs, release.CacheRequestRef{
-						Kind:   strings.TrimSuffix(e.Name(), ".json"),
-						Path:   filepath.ToSlash(filepath.Join("release", "cache-requests", e.Name())),
-						SHA256: hex.EncodeToString(sum[:]),
-					})
-				}
+			cacheRefs, err := cacheRequests(cacheReqsDir)
+			if err != nil {
+				return err
 			}
 			res, err := release.Cut(cmd.Context(), release.CutOptions{
 				Top:          top,
@@ -251,4 +221,28 @@ func releaseCutCmd() *cobra.Command {
 	f.BoolVar(&allowMissing, "allow-missing", false, "allow staging when some ours payloads are absent from store/")
 	f.BoolVar(&asJSON, "json", false, "output JSON summary")
 	return cmd
+}
+
+func cacheRequests(dir string) ([]release.CacheRequestRef, error) {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var refs []release.CacheRequestRef
+	for _, e := range entries {
+		kind, ok := strings.CutSuffix(e.Name(), ".json")
+		if e.IsDir() || !ok {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(raw)
+		refs = append(refs, release.CacheRequestRef{Kind: kind, Path: "release/cache-requests/" + e.Name(), SHA256: hex.EncodeToString(sum[:])})
+	}
+	return refs, nil
 }

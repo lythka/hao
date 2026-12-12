@@ -31,10 +31,10 @@ func seedPristineIPSW(t *testing.T, sysDir, dataDir string) {
 		t.Fatal(err)
 	}
 	for rel, data := range map[string][]byte{
-		"System/Library/CoreServices/Feature.plist":                                         rawPlist,
-		"System/Library/CoreServices/Finder.app/Contents/Resources/Finder.icns":             []byte("stock-finder-icns"),
+		"System/Library/CoreServices/Feature.plist":                                            rawPlist,
+		"System/Library/CoreServices/Finder.app/Contents/Resources/Finder.icns":                []byte("stock-finder-icns"),
 		"System/Library/Frameworks/QuartzCore.framework/Versions/A/Resources/default.metallib": []byte("stock-qc-metallib"),
-		"System/Library/Fonts/SFNS.ttf":                                                     []byte("stock-sfns-ttf"),
+		"System/Library/Fonts/SFNS.ttf":                                                        []byte("stock-sfns-ttf"),
 	} {
 		p := filepath.Join(sysDir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -57,19 +57,19 @@ func syntheticX86Kernel() []byte {
 	return b
 }
 
-// TestOneProductionPathAllFiveCompositionsAndVerticalSlice proves Item 4 + Vertical Slice:
-//
-// ALL FIVE compositions execute through the EXACT SAME planner (plan/pipeline.Plan),
-// content-addressed executor (plan/pipeline.Execute), pure registered producers
-// (edit.file, kernel.stage, caches.{icons,seeds,shaders}.pure, helper.aot), and
-// disk/apply delta applier + independent pristine verifier:
-//   1. stock IPSW (0 edits, 0 Intel/EFI/donors)
-//   2. stock + one edit (plist.set via edit.file)
-//   3. stock + x86 kernel (kernel.stage)
-//   4. mbp92 (full composed feature set including optional caches + AOT helper)
-//   5. mbp92 without optional caches (same profile minus optional cache capabilities;
-//      reuses cached System/kernel/edit results with 100% cache hit!)
-func TestOneProductionPathAllFiveCompositionsAndVerticalSlice(t *testing.T) {
+func cacheSteps() []pipeline.StepSpec {
+	var steps []pipeline.StepSpec
+	for _, sp := range producer.Default().All() {
+		if sp.Family == "caches" {
+			steps = append(steps, pipeline.StepSpec{ID: sp.Name, Operation: sp.Name, Part: delta.PartData,
+				State: sp.States[0], Provides: sp.Provides, Reads: sp.Reads, Writes: sp.Writes, Effects: sp.Effects})
+		}
+	}
+	return steps
+}
+
+// Five synthetic compositions exercise the same staged operations, cache and disk verifier.
+func TestStagedCompositions(t *testing.T) {
 	ctx := context.Background()
 	root, err := filepath.Abs("..")
 	if err != nil {
@@ -181,44 +181,7 @@ func TestOneProductionPathAllFiveCompositionsAndVerticalSlice(t *testing.T) {
 			Threads:  1,
 		},
 	}
-	optionalCacheSteps := []pipeline.StepSpec{
-		{
-			ID:        "cache-icons",
-			Operation: producer.OpPureCachesIcons,
-			Part:      delta.PartData,
-			State:     "data-cache",
-			Provides:  []string{"optional.caches.icons"},
-			Inputs:    []string{"requests"},
-			Reads:     []string{"system", "requests"},
-			Writes:    []string{"Library/Caches/com.apple.iconservices.store/manifest.json"},
-			Effects:   []string{"delta:data"},
-			Settings:  producer.PureCacheSettings{ListRelPath: "icons.json", Patch: "gen-icons"},
-		},
-		{
-			ID:        "cache-seeds",
-			Operation: producer.OpPureCachesSeeds,
-			Part:      delta.PartData,
-			State:     "data-cache",
-			Provides:  []string{"optional.caches.seeds"},
-			Inputs:    []string{"requests"},
-			Reads:     []string{"system", "requests"},
-			Writes:    []string{"Library/Caches/hao/seeds-manifest.json"},
-			Effects:   []string{"delta:data"},
-			Settings:  producer.PureCacheSettings{ListRelPath: "seeds.json", Patch: "gen-seeds"},
-		},
-		{
-			ID:        "cache-shaders",
-			Operation: producer.OpPureCachesShaders,
-			Part:      delta.PartData,
-			State:     "data-cache",
-			Provides:  []string{"optional.caches.shaders"},
-			Inputs:    []string{"requests"},
-			Reads:     []string{"system", "requests"},
-			Writes:    []string{"Library/Caches/com.apple.metal/shader-index.json"},
-			Effects:   []string{"delta:data"},
-			Settings:  producer.PureCacheSettings{ListRelPath: "shaders.json", Patch: "gen-shaders"},
-		},
-	}
+	optionalCacheSteps := cacheSteps()
 
 	run := func(name string, steps []pipeline.StepSpec, wantCaps []string, withEFI bool) (*pipeline.ExecutionReport, string, string, string) {
 		t.Helper()
@@ -289,13 +252,19 @@ func TestOneProductionPathAllFiveCompositionsAndVerticalSlice(t *testing.T) {
 	if repMBP92.CacheHits < 1 {
 		t.Fatalf("mbp92 expected cache reuse of already-computed steps, got hits=%d misses=%d", repMBP92.CacheHits, repMBP92.CacheMisses)
 	}
-	if repMBP92.Checkpoints[delta.PartData].Declared.Added != 3 {
-		t.Fatalf("mbp92 expected 3 optional cache files on Data, got %+v", repMBP92.Checkpoints[delta.PartData].Declared)
+	for _, step := range repMBP92.Outcomes {
+		count, ok := map[string]int{producer.OpCachesIcons: 3, producer.OpCachesSeeds: 6, producer.OpCachesShaderRequests: 2}[step.Operation]
+		if ok && len(step.Artifacts) != count {
+			t.Errorf("%s generated %d files, want %d", step.Operation, len(step.Artifacts), count)
+		}
+	}
+	if repMBP92.Checkpoints[delta.PartData].Declared.Added != 11 {
+		t.Fatalf("mbp92 expected 11 optional cache files on Data, got %+v", repMBP92.Checkpoints[delta.PartData].Declared)
 	}
 	if _, err := os.Stat(filepath.Join(efiMBP92, "EFI/OC/config.plist")); err != nil {
 		t.Fatalf("mbp92 EFI config missing: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dataMBP92, "Library/Caches/com.apple.metal/shader-index.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dataMBP92, "private/var/db/hao/caches/shaders/index.json")); err != nil {
 		t.Fatalf("mbp92 optional shader cache missing: %v", err)
 	}
 

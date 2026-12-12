@@ -7,14 +7,14 @@
 package seeds
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/lythka/hao/core/producer"
+	"github.com/lythka/hao/producers/caches"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -47,12 +47,8 @@ type ContainerSpec struct {
 	Reason      string `json:"reason"`
 }
 
-// GeneratedFile describes one output file written into the target Data volume.
-type GeneratedFile struct {
-	RelPath string
-	SHA256  string
-	Size    int64
-	Reason  string
+func Producer() producer.Producer {
+	return caches.Producer(producer.OpCachesSeeds, "seeds", []string{"Library/Application Support/PerUserSeed/fonts", "Library/User Template"}, Generate)
 }
 
 // FontRecord captures one font file discovered in System/Library/Fonts.
@@ -76,14 +72,9 @@ func LoadRequestList(path string) (*RequestList, error) {
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
 	var req RequestList
-	if err := dec.Decode(&req); err != nil {
-		return nil, fmt.Errorf("parse seeds request list %s: %w", path, err)
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, fmt.Errorf("parse seeds request list %s: trailing data", path)
+	if err := caches.Decode(raw, &req); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := req.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -133,22 +124,22 @@ func (r *RequestList) Validate() error {
 //  1. A deterministic font registry seed at Library/Application Support/PerUserSeed/fonts/fontregistry.seed.json
 //  2. Deterministic User Template container metadata plists (with LSDataContainerPersonalityInfo)
 //     under dataRoot/<UserTemplateRoot>/{Containers,Group Containers}/<identifier>/
-func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string) ([]GeneratedFile, *FontRegistrySeed, error) {
+func Generate(ctx context.Context, req *RequestList, systemRoot fs.FS, dataRoot string) ([]caches.File, *FontRegistrySeed, error) {
 	if err := req.Validate(); err != nil {
 		return nil, nil, err
 	}
 
-	var generated []GeneratedFile
+	var generated []caches.File
 
 	// 1. Scan System fonts deterministically (deduplicated when FontDirs nest, e.g. Fonts + Fonts/Supplemental).
 	var fonts []FontRecord
 	seenFont := map[string]bool{}
 	for _, fd := range req.FontDirs {
-		absDir := filepath.Join(systemRoot, filepath.FromSlash(fd))
-		if _, err := os.Stat(absDir); os.IsNotExist(err) {
+		absDir := fd
+		if _, err := fs.Stat(systemRoot, absDir); os.IsNotExist(err) {
 			continue
 		}
-		err := filepath.WalkDir(absDir, func(p string, d fs.DirEntry, walkErr error) error {
+		err := fs.WalkDir(systemRoot, absDir, func(p string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
 			}
@@ -164,20 +155,12 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 			default:
 				return nil
 			}
-			rel, err := filepath.Rel(systemRoot, p)
-			if err != nil {
-				return err
-			}
-			relSlash := filepath.ToSlash(rel)
+			relSlash := p
 			if seenFont[relSlash] {
 				return nil
 			}
 			seenFont[relSlash] = true
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			raw, err := os.ReadFile(p)
+			raw, err := fs.ReadFile(systemRoot, p)
 			if err != nil {
 				return err
 			}
@@ -185,7 +168,7 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 			fonts = append(fonts, FontRecord{
 				SystemPath: relSlash,
 				Size:       int64(len(raw)),
-				MtimeUnix:  info.ModTime().UTC().Unix(),
+				MtimeUnix:  0,
 				SHA256:     hex.EncodeToString(sum[:]),
 			})
 			return nil
@@ -221,7 +204,7 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 		return nil, nil, err
 	}
 	fontFileSum := sha256.Sum256(fontRaw)
-	generated = append(generated, GeneratedFile{
+	generated = append(generated, caches.File{
 		RelPath: fontRel,
 		SHA256:  hex.EncodeToString(fontFileSum[:]),
 		Size:    int64(len(fontRaw)),
@@ -267,7 +250,7 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 			return nil, nil, err
 		}
 		sum := sha256.Sum256(plistBytes)
-		generated = append(generated, GeneratedFile{
+		generated = append(generated, caches.File{
 			RelPath: metaRel,
 			SHA256:  hex.EncodeToString(sum[:]),
 			Size:    int64(len(plistBytes)),

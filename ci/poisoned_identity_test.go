@@ -454,94 +454,6 @@ func TestPoisonedIdentity_Schema3AndEditEngine(t *testing.T) {
 	}
 }
 
-// TestPoisonedIdentity_CacheProducers invokes all three cache producers through
-// producer.Default() and verifies their outputs are invariant under poisoned
-// SystemVersion.plist, Mac model, and volume UUIDs.
-//
-// Note: Step 7 (D) will replace the three cache formats so they no longer embed
-// source file mtimes; at that point mtime scrambling should also be enabled here.
-func TestPoisonedIdentity_CacheProducers(t *testing.T) {
-	ctx := context.Background()
-	repoRoot, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	makeSystem := func(poison bool) string {
-		sysRoot := t.TempDir()
-		if poison {
-			writeSystemVersion(t, sysRoot, poisonBuildVersion, poisonProductVersion, poisonProductName)
-		} else {
-			writeSystemVersion(t, sysRoot, "27A220", "27.0", "macOS")
-		}
-		files := map[string]string{
-			"System/Library/CoreServices/Finder.app/Contents/Resources/Finder.icns":                      "icns-finder",
-			"System/Library/CoreServices/Dock.app/Contents/Resources/Dock.icns":                          "icns-dock",
-			"System/Library/Fonts/SFNS.ttf":                                                              "font-sfns",
-			"System/Library/Frameworks/QuartzCore.framework/Versions/A/Resources/default.metallib":       "MTLB-qc",
-			"System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/default.metallib":  "MTLB-sl",
-		}
-		for rel, content := range files {
-			abs := filepath.Join(sysRoot, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		// Keep identical mtimes for Step 2 (see TODO(Step 7 D) above) while poisoning
-		// SystemVersion.plist, ProductName, Mac model, board ID, and volume UUID.
-		setAllMtimes(t, sysRoot, baselineTime)
-		return sysRoot
-	}
-
-	cases := []struct {
-		op       string
-		listFile string
-	}{
-		{producer.OpCachesIcons, filepath.Join(repoRoot, "release", "cache-requests", "icons.json")},
-		{producer.OpCachesSeeds, filepath.Join(repoRoot, "release", "cache-requests", "seeds.json")},
-		{producer.OpCachesShaderRequests, filepath.Join(repoRoot, "release", "cache-requests", "shaders.json")},
-	}
-
-	baseSys := makeSystem(false)
-	poisonSys := makeSystem(true)
-
-	for _, tc := range cases {
-		t.Run(tc.op, func(t *testing.T) {
-			baseData := t.TempDir()
-			if _, err := producer.Default().Run(ctx, tc.op, producer.Request{
-				Settings: producer.CacheGenRequest{
-					ListPath:   tc.listFile,
-					SystemRoot: baseSys,
-					DataRoot:   baseData,
-				},
-			}); err != nil {
-				t.Fatalf("%s(baseline): %v", tc.op, err)
-			}
-
-			setPoisonEnv(t)
-			poisonData := t.TempDir()
-			if _, err := producer.Default().Run(ctx, tc.op, producer.Request{
-				Settings: producer.CacheGenRequest{
-					ListPath:   tc.listFile,
-					SystemRoot: poisonSys,
-					DataRoot:   poisonData,
-				},
-			}); err != nil {
-				t.Fatalf("%s(poison): %v", tc.op, err)
-			}
-
-			dBase := canonicalDirDigest(t, baseData)
-			dPoison := canonicalDirDigest(t, poisonData)
-			if dBase != dPoison {
-				t.Fatalf("%s output differed under poisoned identity: %s != %s", tc.op, dBase, dPoison)
-			}
-		})
-	}
-}
-
 // runPoisonCheck executes a producer through plan/pipeline.Execute under both
 // baseline identity and fully poisoned identity (build version, product name,
 // Mac model, board ID, scrambled mtimes, volume UUID, env vars) and fails if
@@ -815,57 +727,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
-		producer.OpPureCachesIcons: func(t *testing.T) {
-			step := pipeline.StepSpec{
-				ID:        "pi-icons",
-				Operation: producer.OpPureCachesIcons,
-				Part:      delta.PartData,
-				State:     "data-cache",
-				Provides:  []string{"pi.icons"},
-				Inputs:    []string{"requests"},
-				Reads:     []string{"system", "requests"},
-				Writes:    []string{"Library/Caches/com.apple.iconservices.store/manifest.json"},
-				Settings:  producer.PureCacheSettings{ListRelPath: "icons.json", Patch: "pi-icons"},
-			}
-			views := func(bool) map[string]artifact.View { return map[string]artifact.View{"requests": reqView} }
-			if err := verifyPureProducerPoisonedIdentity(ctx, producer.Default(), step, views, seedStdSystem); err != nil {
-				t.Fatal(err)
-			}
-		},
-		producer.OpPureCachesSeeds: func(t *testing.T) {
-			step := pipeline.StepSpec{
-				ID:        "pi-seeds",
-				Operation: producer.OpPureCachesSeeds,
-				Part:      delta.PartData,
-				State:     "data-cache",
-				Provides:  []string{"pi.seeds"},
-				Inputs:    []string{"requests"},
-				Reads:     []string{"system", "requests"},
-				Writes:    []string{"Library/Caches/hao/seeds-manifest.json"},
-				Settings:  producer.PureCacheSettings{ListRelPath: "seeds.json", Patch: "pi-seeds"},
-			}
-			views := func(bool) map[string]artifact.View { return map[string]artifact.View{"requests": reqView} }
-			if err := verifyPureProducerPoisonedIdentity(ctx, producer.Default(), step, views, seedStdSystem); err != nil {
-				t.Fatal(err)
-			}
-		},
-		producer.OpPureCachesShaders: func(t *testing.T) {
-			step := pipeline.StepSpec{
-				ID:        "pi-shaders",
-				Operation: producer.OpPureCachesShaders,
-				Part:      delta.PartData,
-				State:     "data-cache",
-				Provides:  []string{"pi.shaders"},
-				Inputs:    []string{"requests"},
-				Reads:     []string{"system", "requests"},
-				Writes:    []string{"Library/Caches/com.apple.metal/shader-index.json"},
-				Settings:  producer.PureCacheSettings{ListRelPath: "shaders.json", Patch: "pi-shaders"},
-			}
-			views := func(bool) map[string]artifact.View { return map[string]artifact.View{"requests": reqView} }
-			if err := verifyPureProducerPoisonedIdentity(ctx, producer.Default(), step, views, seedStdSystem); err != nil {
-				t.Fatal(err)
-			}
-		},
 		producer.OpHelperAOT: func(t *testing.T) {
 			step := pipeline.StepSpec{
 				ID:        "pi-helper-aot",
@@ -919,13 +780,19 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 			}
 		},
 		// Covered by dedicated tests in this file / helper_conformance_test.go:
-		producer.OpCachesIcons:          func(t *testing.T) { /* covered in TestPoisonedIdentity_CacheProducers */ },
-		producer.OpCachesSeeds:          func(t *testing.T) { /* covered in TestPoisonedIdentity_CacheProducers */ },
-		producer.OpCachesShaderRequests: func(t *testing.T) { /* covered in TestPoisonedIdentity_CacheProducers */ },
 		producer.OpOpenCoreMergeBack:    func(t *testing.T) { /* covered in TestPoisonedIdentity_OpenCore */ },
 		producer.OpOpenCoreDropAppleDbl: func(t *testing.T) { /* covered in TestPoisonedIdentity_OpenCore */ },
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
+	}
+
+	for _, step := range cacheSteps() {
+		fixtures[step.Operation] = func(t *testing.T) {
+			views := func(bool) map[string]artifact.View { return map[string]artifact.View{"requests": reqView} }
+			if err := verifyPureProducerPoisonedIdentity(ctx, producer.Default(), step, views, seedStdSystem); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 
 	// Explicit, non-growing, zero-stale transitional ledger for legacy host-image/DMG

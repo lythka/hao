@@ -2,7 +2,7 @@
 // System volume using a declarative request list (release/cache-requests/icons.json).
 //
 // Outputs a deterministic macOS 27 172-byte-record store.index paired with store.isdata and
-// exact source mtimes, replacing harvested icon_caches_golden_gate blobs.
+// normalized timestamps, replacing harvested icon_caches_golden_gate blobs.
 package icons
 
 import (
@@ -14,7 +14,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/lythka/hao/core/producer"
+	"github.com/lythka/hao/producers/caches"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -50,12 +52,8 @@ type IconEntry struct {
 	Required bool   `json:"required,omitempty"`
 }
 
-// GeneratedFile describes one output file written into the target Data volume.
-type GeneratedFile struct {
-	RelPath string
-	SHA256  string
-	Size    int64
-	Reason  string
+func Producer() producer.Producer {
+	return caches.Producer(producer.OpCachesIcons, "icons", []string{"private/var/db/hao/caches/icons"}, Generate)
 }
 
 // StoreManifest summarizes the generated store.index and store.isdata files.
@@ -85,14 +83,9 @@ func LoadRequestList(path string) (*RequestList, error) {
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
 	var req RequestList
-	if err := dec.Decode(&req); err != nil {
-		return nil, fmt.Errorf("parse icon request list %s: %w", path, err)
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, fmt.Errorf("parse icon request list %s: trailing data", path)
+	if err := caches.Decode(raw, &req); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := req.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -134,14 +127,15 @@ func (r *RequestList) Validate() error {
 }
 
 // encodeRecord packs one macOS 27 IconServices record into exactly 172 bytes:
-//   [0:4]     record index (uint32 LE)
-//   [4:8]     flags / size count (uint32 LE)
-//   [8:16]    data offset in store.isdata (uint64 LE)
-//   [16:20]   data length in store.isdata (uint32 LE)
-//   [20:28]   source mtime seconds (int64 LE)
-//   [28:32]   source mtime nanoseconds (int32 LE)
-//   [32:64]   source SHA-256 (32 bytes)
-//   [64:172]  UTF-8 NUL-padded bundle identifier (108 bytes)
+//
+//	[0:4]     record index (uint32 LE)
+//	[4:8]     flags / size count (uint32 LE)
+//	[8:16]    data offset in store.isdata (uint64 LE)
+//	[16:20]   data length in store.isdata (uint32 LE)
+//	[20:28]   source mtime seconds (int64 LE)
+//	[28:32]   source mtime nanoseconds (int32 LE)
+//	[32:64]   source SHA-256 (32 bytes)
+//	[64:172]  UTF-8 NUL-padded bundle identifier (108 bytes)
 func encodeRecord(idx uint32, sizeCount uint32, offset uint64, length uint32, mtimeSec int64, mtimeNsec int32, sum [32]byte, bundle string) [StoreRecordBytes]byte {
 	var rec [StoreRecordBytes]byte
 	le := binary.LittleEndian
@@ -158,7 +152,7 @@ func encodeRecord(idx uint32, sizeCount uint32, offset uint64, length uint32, mt
 
 // Generate reads icon resources from systemRoot and emits deterministic store.index (172-byte
 // records), store.isdata, and manifest.json under dataRoot/private/var/db/hao/caches/icons/.
-func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string) ([]GeneratedFile, *StoreManifest, error) {
+func Generate(ctx context.Context, req *RequestList, systemRoot fs.FS, dataRoot string) ([]caches.File, *StoreManifest, error) {
 	if err := req.Validate(); err != nil {
 		return nil, nil, err
 	}
@@ -179,17 +173,12 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		abs := filepath.Join(systemRoot, filepath.FromSlash(e.Path))
-		st, err := os.Stat(abs)
+		blob, err := fs.ReadFile(systemRoot, e.Path)
 		if err != nil {
 			if os.IsNotExist(err) && !e.Required {
 				continue
 			}
 			return nil, nil, fmt.Errorf("icon entry %s (%s): %w", e.ID, e.Path, err)
-		}
-		blob, err := os.ReadFile(abs)
-		if err != nil {
-			return nil, nil, err
 		}
 		sum := sha256.Sum256(blob)
 		off := uint64(dataBuf.Len())
@@ -198,8 +187,8 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 		if pad := (8 - (dataBuf.Len() % 8)) % 8; pad > 0 {
 			dataBuf.Write(make([]byte, pad))
 		}
-		mt := st.ModTime().UTC()
-		rec := encodeRecord(uint32(len(records)), uint32(len(e.Sizes)), off, uint32(len(blob)), mt.Unix(), int32(mt.Nanosecond()), sum, e.Bundle)
+
+		rec := encodeRecord(uint32(len(records)), uint32(len(e.Sizes)), off, uint32(len(blob)), 0, 0, sum, e.Bundle)
 		records = append(records, rec[:])
 		manifestRecs = append(manifestRecs, ManifestRecord{
 			ID:           e.ID,
@@ -207,8 +196,8 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 			SystemPath:   e.Path,
 			DataOffset:   off,
 			DataLength:   uint32(len(blob)),
-			MtimeSec:     mt.Unix(),
-			MtimeNsec:    int32(mt.Nanosecond()),
+			MtimeSec:     0,
+			MtimeNsec:    0,
 			SourceSHA256: hex.EncodeToString(sum[:]),
 		})
 	}
@@ -260,7 +249,7 @@ func Generate(ctx context.Context, req *RequestList, systemRoot, dataRoot string
 	}
 	manSum := sha256.Sum256(manRaw)
 
-	generated := []GeneratedFile{
+	generated := []caches.File{
 		{RelPath: manRel, SHA256: hex.EncodeToString(manSum[:]), Size: int64(len(manRaw)), Reason: "locally generated IconServices cache manifest"},
 		{RelPath: indexRel, SHA256: indexHex, Size: int64(len(indexBytes)), Reason: "locally generated macOS 27 172-byte IconServices store.index"},
 		{RelPath: dataRel, SHA256: dataHex, Size: int64(len(dataBytes)), Reason: "locally generated IconServices store.isdata"},
