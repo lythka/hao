@@ -4,6 +4,7 @@
 
 PYTHON ?= python3.14
 GO     ?= go
+BIN_DIR ?= build/bin
 
 .PHONY: build test ci check-specs boundaries help
 
@@ -16,18 +17,14 @@ help:
 	@printf "  make ci           Run full ci/ci --here\n"
 
 build:
-	@mkdir -p build/bin/arm64 build/bin/amd64
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o build/bin/arm64/ ./cmd/...
-	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o build/bin/amd64/ ./cmd/...
+	@mkdir -p "$(BIN_DIR)/arm64" "$(BIN_DIR)/amd64"
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o "$(BIN_DIR)/arm64"/ ./cmd/...
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 GOFLAGS=-mod=readonly $(GO) build -trimpath -buildvcs=false -o "$(BIN_DIR)/amd64"/ ./cmd/...
 
-WORKSPACE_MODS := $(shell awk '/^use \(/{u=1;next} u && /^\)/{u=0;next} u{print $$1} /^use /{print $$2}' go.work)
-WORKSPACE_PKGS := $(foreach m,$(WORKSPACE_MODS),$(if $(filter .,$(m)),./...,$(m)/...))
-
+# ./ci runs standalone vet for every go.work entry, including on make boundaries.
 test:
-	@for m in $(WORKSPACE_MODS); do \
-		(cd "$$m" && GOWORK=off GOFLAGS=-mod=readonly $(GO) vet ./...) || exit 1; \
-	done
-	GOFLAGS=-mod=readonly $(GO) test -race -count=1 $(WORKSPACE_PKGS)
+	@modules=$$($(GO) list -m -f '{{.Path}}/...') && test -n "$$modules" && \
+		GOFLAGS=-mod=readonly $(GO) test -race -count=1 $$modules
 
 boundaries:
 	GOFLAGS=-mod=readonly $(GO) test -v -count=1 ./ci/...

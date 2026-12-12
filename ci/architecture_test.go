@@ -342,7 +342,7 @@ func TestModuleGraphInvariants(t *testing.T) {
 			dep := req.Path
 			if r.forbidAllDeps {
 				t.Errorf("%s must have zero dependencies (stdlib only), found %s", modFile, dep)
-			} else if (dep == repoModulePrefix || strings.HasPrefix(dep, repoModulePrefix+"/")) &&
+			} else if isRepoImport(dep) &&
 				!r.allowedDirect[dep] && !(req.Indirect && r.allowedIndir[dep]) {
 				t.Errorf("%s has forbidden repo dependency %s (indirect=%t)", modFile, dep, req.Indirect)
 			}

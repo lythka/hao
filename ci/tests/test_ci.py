@@ -77,11 +77,17 @@ class Planted(unittest.TestCase):
         ok, out = CI['check_go_build'](self.tree, {})
         self.assertFalse(ok, out)
 
+    def test_retired_legacy_directory_stays_empty(self):
+        files = subprocess.check_output(['git', 'ls-files', '--', 'legacy'], cwd=TOP, text=True)
+        self.assertFalse(files, 'Use the owning package instead of restoring legacy/: ' + files)
+
     def test_every_tracked_go_test_is_under_the_go_module(self):
         files = subprocess.run(['git', 'ls-files'], cwd=TOP, capture_output=True, text=True, check=True).stdout.split()
         go_tests = [f for f in files if f.endswith('_test.go')]
         self.assertTrue(go_tests)
-        mods = CI['workspace_modules'](TOP)
+        work = json.loads(subprocess.check_output(['go', 'work', 'edit', '-json'], cwd=TOP))
+        mods = [entry['DiskPath'] for entry in work['Use']]
+        self.assertIn('.', mods)
         roots = tuple(sorted({'ci/', 'cmd/', 'internal/'} | {m.lstrip('./').rstrip('/') + '/' for m in mods if m != '.'}))
         outside = [f for f in go_tests if not f.startswith(roots)]
         self.assertEqual(outside, [])
