@@ -71,17 +71,31 @@ type Patch struct {
 	Part     delta.Part    `json:"part,omitempty"`
 	Variant  string        `json:"variant,omitempty"`
 	Replaces string        `json:"replaces,omitempty"`
-	Optional string        `json:"optional,omitempty"`
-	NeedsAny string        `json:"needs_any,omitempty"`
-	After    []AfterDep    `json:"after,omitempty"`
-	Requires Requires      `json:"requires"`
-	Inputs   []string      `json:"inputs,omitempty"`
-	Mkdir    []MkdirItem   `json:"mkdir,omitempty"`
-	Install  []InstallItem `json:"install,omitempty"`
-	Edit     []EditTarget  `json:"edit,omitempty"`
-	Remove   []RemoveItem  `json:"remove,omitempty"`
-	Late     []LateOp      `json:"late,omitempty"`
-	ProvenOn []ProofRecord `json:"proven_on,omitempty"`
+	Optional   string        `json:"optional,omitempty"`
+	NeedsAny   string        `json:"needs_any,omitempty"`
+	After      []AfterDep    `json:"after,omitempty"`
+	OrderGroup string        `json:"order_group,omitempty"`
+	OrderRank  int           `json:"order_rank,omitempty"`
+	Tests      []PatchTest   `json:"tests,omitempty"`
+	Effects    []string      `json:"effects,omitempty"`
+	States     []string      `json:"states,omitempty"`
+	Provides   []string      `json:"provides,omitempty"`
+	Requires   Requires      `json:"requires"`
+	Inputs     []string      `json:"inputs,omitempty"`
+	Mkdir      []MkdirItem   `json:"mkdir,omitempty"`
+	Install    []InstallItem `json:"install,omitempty"`
+	Edit       []EditTarget  `json:"edit,omitempty"`
+	Remove     []RemoveItem  `json:"remove,omitempty"`
+	Late       []LateOp      `json:"late,omitempty"`
+	ProvenOn   []ProofRecord `json:"proven_on,omitempty"`
+}
+
+// PatchTest declares an applicability or invariant check (Standard B3) decided
+// by input inventory, target bytes, or producer inspection — never build/model lists.
+type PatchTest struct {
+	Kind   string `json:"kind"` // "inventory" | "bytes" | "producer"
+	Path   string `json:"path,omitempty"`
+	Detail string `json:"detail"`
 }
 
 // AfterDep declares an ordering dependency on another patch with a reason.
@@ -604,6 +618,26 @@ func (p *Patch) Validate() error {
 		}
 		if strings.TrimSpace(pr.Evidence) == "" {
 			add("proven_on[%d]: evidence is required", i)
+		}
+	}
+
+	if p.OrderGroup != "" && p.OrderRank <= 0 {
+		add("order_group %q requires positive order_rank", p.OrderGroup)
+	}
+	if p.OrderRank != 0 && p.OrderGroup == "" {
+		add("order_rank %d requires non-empty order_group", p.OrderRank)
+	}
+	for i, pt := range p.Tests {
+		switch pt.Kind {
+		case "inventory", "bytes", "producer":
+		default:
+			add("tests[%d]: kind must be inventory, bytes, or producer, got %q", i, pt.Kind)
+		}
+		if strings.TrimSpace(pt.Detail) == "" {
+			add("tests[%d]: detail is required", i)
+		}
+		if pt.Path != "" && !patch.PlainPath(pt.Path) {
+			add("tests[%d]: invalid relative path %q", i, pt.Path)
 		}
 	}
 

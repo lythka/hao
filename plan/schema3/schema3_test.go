@@ -729,3 +729,63 @@ func TestGroup2TypedLateOpsValidationAndBridge(t *testing.T) {
 		t.Fatalf("expected error for unsupported late op shell.exec")
 	}
 }
+
+func TestB3OrderRankConflictsAndStrictSelection(t *testing.T) {
+	env := schema3.TargetEnv{CPU: "x86_64"}
+	mkWriter := func(id, group string, rank int, after []schema3.AfterDep, target string) *schema3.Patch {
+		p := makeMinimalPatch(id, delta.StatusTested, schema3.StageOCLPHook, after)
+		p.Requires = schema3.Requires{
+			OS: schema3.Constraint{Any: true}, Donor: schema3.Constraint{Any: true},
+			CPU: schema3.Constraint{Values: []string{"x86_64"}}, GPU: schema3.Constraint{Any: true}, Firmware: schema3.Constraint{Any: true},
+		}
+		p.OrderGroup = group
+		p.OrderRank = rank
+		p.Tests = []schema3.PatchTest{{Kind: "bytes", Path: target, Detail: "macho target present"}}
+		p.Effects = []string{"delta:system"}
+		p.States = []string{"system-edit"}
+		p.Provides = []string{"cap:" + id}
+		p.Install = []schema3.InstallItem{{
+			To: target, From: "artifact:" + id, Mode: "0755",
+			Origin: schema3.Origin{Kind: "hao"}, Reason: "test write",
+		}}
+		return p
+	}
+
+	// 1. OrderGroup/OrderRank orders ranked multi-writers cleanly without conflict.
+	p1 := mkWriter("metal-z-first", "hd4000-mtl-driver", 10, nil, "System/Library/Driver")
+	p2 := mkWriter("metal-a-second", "hd4000-mtl-driver", 20, nil, "System/Library/Driver")
+	plan, err := schema3.Plan([]*schema3.Patch{p2, p1}, env, schema3.SelectOptions{StrictRefs: true, CheckWriteConflicts: true})
+	if err != nil {
+		t.Fatalf("ranked Plan failed: %v", err)
+	}
+	if len(plan.Selected) != 2 || plan.Selected[0].Patch.ID != "metal-z-first" || plan.Selected[1].Patch.ID != "metal-a-second" {
+		t.Fatalf("expected rank order [metal-z-first metal-a-second], got %+v", plan.Selected)
+	}
+
+	// 2. Duplicate equal ranks in the same OrderGroup MUST fail (ambiguous order).
+	pDup := mkWriter("metal-dup", "hd4000-mtl-driver", 10, nil, "System/Library/Driver")
+	if _, err := schema3.Plan([]*schema3.Patch{p1, pDup}, env, schema3.SelectOptions{CheckWriteConflicts: true}); err == nil || !strings.Contains(err.Error(), "ambiguous order") {
+		t.Fatalf("expected ambiguous order error, got: %v", err)
+	}
+
+	// 3. Unordered conflicting writers to the same path MUST fail when CheckWriteConflicts is set.
+	u1 := mkWriter("writer-a", "", 0, nil, "usr/lib/shared.dylib")
+	u2 := mkWriter("writer-b", "", 0, nil, "usr/lib/shared.dylib")
+	if _, err := schema3.Plan([]*schema3.Patch{u1, u2}, env, schema3.SelectOptions{CheckWriteConflicts: true}); err == nil || !strings.Contains(err.Error(), "conflicting writers") {
+		t.Fatalf("expected conflicting writers error, got: %v", err)
+	}
+
+	// 4. Unknown After reference MUST fail when StrictRefs is set.
+	badRef := mkWriter("bad-ref", "", 0, []schema3.AfterDep{{Patch: "does-not-exist", Reason: "missing"}}, "usr/lib/x")
+	if _, err := schema3.Plan([]*schema3.Patch{badRef}, env, schema3.SelectOptions{StrictRefs: true}); err == nil || !strings.Contains(err.Error(), "unknown after dependency") {
+		t.Fatalf("expected unknown after dependency error, got: %v", err)
+	}
+
+	// 5. SelectByIDs rejects unknown and duplicate IDs (no silent drops).
+	if _, err := schema3.SelectByIDs([]*schema3.Patch{p1, p2}, []string{"metal-z-first", "missing-id"}); err == nil || !strings.Contains(err.Error(), "unknown patch reference") {
+		t.Fatalf("expected unknown patch reference error, got: %v", err)
+	}
+	if _, err := schema3.SelectByIDs([]*schema3.Patch{p1, p2}, []string{"metal-z-first", "metal-z-first"}); err == nil || !strings.Contains(err.Error(), "duplicate patch selection") {
+		t.Fatalf("expected duplicate patch selection error, got: %v", err)
+	}
+}

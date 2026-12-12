@@ -28,6 +28,37 @@ type SelectOptions struct {
 	Disable []string
 	// IncludeDev opts specific dev patch IDs in when Release is false.
 	IncludeDev []string
+	// StrictRefs rejects any After dependency referencing a patch ID not present in the catalog.
+	StrictRefs bool
+	// CheckWriteConflicts rejects two selected patches in the same stage that write/edit/remove
+	// the same path without an explicit ordering edge (After or distinct OrderGroup/OrderRank).
+	CheckWriteConflicts bool
+}
+
+// SelectByIDs resolves an explicit list of patch IDs against a loaded catalog,
+// rejecting unknown or duplicate patch references (never silently dropping missing selections).
+func SelectByIDs(all []*Patch, ids []string) ([]*Patch, error) {
+	byID := make(map[string]*Patch, len(all))
+	for _, p := range all {
+		if _, dup := byID[p.ID]; dup {
+			return nil, fmt.Errorf("duplicate patch id %q in catalog", p.ID)
+		}
+		byID[p.ID] = p
+	}
+	seen := make(map[string]bool, len(ids))
+	out := make([]*Patch, 0, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			return nil, fmt.Errorf("duplicate patch selection %q", id)
+		}
+		seen[id] = true
+		p, ok := byID[id]
+		if !ok {
+			return nil, fmt.Errorf("unknown patch reference %q", id)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // SkippedPatch records why a patch was excluded from a plan.
@@ -63,6 +94,16 @@ func Plan(patches []*Patch, env TargetEnv, opts SelectOptions) (*PlanResult, err
 			return nil, fmt.Errorf("duplicate patch id %q", p.ID)
 		}
 		byID[p.ID] = p
+	}
+
+	if opts.StrictRefs {
+		for _, p := range patches {
+			for _, dep := range p.After {
+				if _, ok := byID[dep.Patch]; !ok {
+					return nil, fmt.Errorf("patch %q references unknown after dependency %q", p.ID, dep.Patch)
+				}
+			}
+		}
 	}
 
 	enableExp := toSet(opts.EnableExperimental)
@@ -153,7 +194,7 @@ func Plan(patches []*Patch, env TargetEnv, opts SelectOptions) (*PlanResult, err
 		candidates = append(candidates, p)
 	}
 
-	ordered, err := topoSortByStage(candidates)
+	ordered, err := topoSortByStage(candidates, opts.CheckWriteConflicts)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +247,7 @@ func stageIndex(stage string) int {
 // external (e.g. legacy or unmigrated) patches outside the selected set are preserved as soft
 // ordering metadata, while dependencies inside the selected set are enforced strictly (including
 // cross-stage inversion and cycle detection).
-func topoSortByStage(candidates []*Patch) ([]*Patch, error) {
+func topoSortByStage(candidates []*Patch, checkConflicts bool) ([]*Patch, error) {
 	selectedMap := make(map[string]*Patch, len(candidates))
 	for _, p := range candidates {
 		selectedMap[p.ID] = p
@@ -243,15 +284,55 @@ func topoSortByStage(candidates []*Patch) ([]*Patch, error) {
 
 		inDegree := make(map[string]int, len(group))
 		dependents := make(map[string][]string, len(group))
+		edgeSeen := make(map[string]map[string]bool, len(group))
+		addEdge := func(before, after string) {
+			if edgeSeen[before] == nil {
+				edgeSeen[before] = map[string]bool{}
+			}
+			if edgeSeen[before][after] {
+				return
+			}
+			edgeSeen[before][after] = true
+			inDegree[after]++
+			dependents[before] = append(dependents[before], after)
+		}
 		for _, p := range group {
 			inDegree[p.ID] = 0
 		}
 		for _, p := range group {
 			for _, dep := range p.After {
 				if _, inStage := groupMap[dep.Patch]; inStage {
-					inDegree[p.ID]++
-					dependents[dep.Patch] = append(dependents[dep.Patch], p.ID)
+					addEdge(dep.Patch, p.ID)
 				}
+			}
+		}
+
+		// Derive strict ordering edges from OrderGroup / OrderRank (rejecting ambiguous equal ranks).
+		byOrderGroup := map[string][]*Patch{}
+		for _, p := range group {
+			if p.OrderGroup != "" {
+				byOrderGroup[p.OrderGroup] = append(byOrderGroup[p.OrderGroup], p)
+			}
+		}
+		for og, members := range byOrderGroup {
+			sort.Slice(members, func(i, j int) bool {
+				if members[i].OrderRank != members[j].OrderRank {
+					return members[i].OrderRank < members[j].OrderRank
+				}
+				return members[i].ID < members[j].ID
+			})
+			for i := 1; i < len(members); i++ {
+				if members[i-1].OrderRank == members[i].OrderRank {
+					return nil, fmt.Errorf("ambiguous order in stage %s group %q: patches %q and %q share rank %d",
+						stage, og, members[i-1].ID, members[i].ID, members[i].OrderRank)
+				}
+				addEdge(members[i-1].ID, members[i].ID)
+			}
+		}
+
+		if checkConflicts {
+			if err := checkStageWriteConflicts(stage, group, dependents); err != nil {
+				return nil, err
 			}
 		}
 
@@ -293,6 +374,73 @@ func topoSortByStage(candidates []*Patch) ([]*Patch, error) {
 	}
 
 	return result, nil
+}
+
+// checkStageWriteConflicts verifies that whenever two patches in the same stage
+// install, edit, or remove the same path, one is strictly ordered before the other
+// via After dependencies or OrderGroup/OrderRank.
+func checkStageWriteConflicts(stage string, group []*Patch, dependents map[string][]string) error {
+	reachable := func(from, to string) bool {
+		seen := map[string]bool{from: true}
+		q := []string{from}
+		for len(q) > 0 {
+			cur := q[0]
+			q = q[1:]
+			for _, nxt := range dependents[cur] {
+				if nxt == to {
+					return true
+				}
+				if !seen[nxt] {
+					seen[nxt] = true
+					q = append(q, nxt)
+				}
+			}
+		}
+		return false
+	}
+
+	writers := map[string][]string{}
+	addWriter := func(path, id string) {
+		if path == "" {
+			return
+		}
+		if !slices.Contains(writers[path], id) {
+			writers[path] = append(writers[path], id)
+		}
+	}
+	for _, p := range group {
+		for _, ins := range p.Install {
+			addWriter(ins.To, p.ID)
+		}
+		for _, ed := range p.Edit {
+			addWriter(ed.Path, p.ID)
+		}
+		for _, rm := range p.Remove {
+			addWriter(rm.Path, p.ID)
+		}
+	}
+	paths := make([]string, 0, len(writers))
+	for p := range writers {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		ids := writers[path]
+		if len(ids) < 2 {
+			continue
+		}
+		sort.Strings(ids)
+		for i := 0; i < len(ids); i++ {
+			for j := i + 1; j < len(ids); j++ {
+				a, b := ids[i], ids[j]
+				if !reachable(a, b) && !reachable(b, a) {
+					return fmt.Errorf("conflicting writers in stage %s for path %q: patches %q and %q have no ordering relation (add after or order_group/order_rank)",
+						stage, path, a, b)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func toSet(items []string) map[string]bool {

@@ -291,29 +291,29 @@ func (m *maker) emitSchema3Plan(dst string) error {
 	if err != nil || len(all) == 0 {
 		return err
 	}
-	wanted := map[string]bool{}
+	var ids []string
 	for _, s := range m.plan.Steps {
-		wanted[s.Name] = true
-		if s.Name == "golden-gate-hd4000-planes" {
-			wanted["hd4000-planes"] = true
+		id := s.Name
+		if id == "golden-gate-hd4000-planes" {
+			id = "hd4000-planes"
 		}
+		ids = append(ids, id)
 	}
-	var subset []*schema3.Patch
+	subset, err := schema3.SelectByIDs(all, ids)
+	if err != nil {
+		return err
+	}
+	if len(subset) == 0 {
+		return nil
+	}
 	var exp, dev []string
-	for _, p := range all {
-		if !wanted[p.ID] {
-			continue
-		}
-		subset = append(subset, p)
+	for _, p := range subset {
 		switch p.Status {
 		case delta.StatusExperimental:
 			exp = append(exp, p.ID)
 		case delta.StatusDev:
 			dev = append(dev, p.ID)
 		}
-	}
-	if len(subset) == 0 {
-		return nil
 	}
 	cpuFlags := append(append([]string(nil), m.target.HardwareProfile.CPU.Flags...), m.target.HardwareProfile.CPU.Leafs...)
 	env := schema3.TargetEnv{
