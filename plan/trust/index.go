@@ -18,6 +18,13 @@ type definitionEntry struct {
 	URL  string `json:"url"`
 }
 
+// Version zero is valid. An absent or null version must not silently become zero.
+func (e *definitionEntry) UnmarshalJSON(data []byte) error {
+	type entry definitionEntry
+	e.Version = -1
+	return json.Unmarshal(data, (*entry)(e))
+}
+
 type definitionsIndex struct {
 	Kind    string            `json:"kind"`
 	Format  int               `json:"format"`
@@ -56,7 +63,7 @@ func readIndex(top, path string) ([]definitionEntry, error) {
 	validBuild := regexp.MustCompile(`^[0-9A-Za-z]{4,16}$`)
 	seen := map[string]bool{}
 	for _, e := range idx.Entries {
-		if seen[e.CanonicalName()] || !validBuild.MatchString(e.Build) || e.Version < 0 || e.Format < 1 || e.Size < 1 || e.Size > DefsFileLimit || !reDefsDigest.MatchString("sha256 "+e.SHA256) || !isHTTPS(e.URL) || e.Path != "" {
+		if seen[e.CanonicalName()] || !validBuild.MatchString(e.Build) || e.Version < 0 || e.Version > 999999999 || e.Format < 1 || e.Format > 9999 || e.Size < 1 || e.Size > DefsFileLimit || !reDefsDigest.MatchString("sha256 "+e.SHA256) || !isHTTPS(e.URL) || e.Path != "" {
 			return nil, fmt.Errorf("invalid or duplicate definitions entry %q", e.CanonicalName())
 		}
 		seen[e.CanonicalName()] = true

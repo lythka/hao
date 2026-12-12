@@ -67,6 +67,9 @@ func ParseDefs(raw []byte) (*DefsHeader, error) {
 		return nil, fmt.Errorf("definitions body sha256 mismatch: header has %s, body has %s", m2[1], hex.EncodeToString(bodySum[:]))
 	}
 	formatNum, _ := strconv.Atoi(m1[1])
+	if formatNum == 0 {
+		return nil, errors.New("definitions format must be positive")
+	}
 	verNum, _ := strconv.Atoi(m1[3])
 	fullSum := sha256.Sum256(raw)
 	return &DefsHeader{
