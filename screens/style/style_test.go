@@ -1,12 +1,23 @@
 package style
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 )
+
+func matchesColor(c color.Color, hex string) bool {
+	if c == nil {
+		return false
+	}
+	r, g, b, a := c.RGBA()
+	x, y, z, alpha := lipgloss.Color(hex).RGBA()
+	return r == x && g == y && b == z && a == alpha
+}
 
 var demo = Tokens{BG: "#101010", Surface: "#181818", Text: "#f0f0f0", Muted: "#b0b0b0", Primary: "#ff60ff", Secondary: "#68ffd6",
 	Accent: "#6b50ff", OnAccent: "#fffaf1", Selection: "#6b50ff", OnSelection: "#fffaf1", Border: "#858392", Success: "#00ffb2", Warning: "#f5ef34", Error: "#ff577d"}

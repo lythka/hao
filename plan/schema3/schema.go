@@ -252,19 +252,6 @@ func (o Origin) Validate() error {
 	return nil
 }
 
-// SummaryString renders a concise human-readable origin description for delta.json.
-func (o Origin) SummaryString() string {
-	parts := []string{o.Kind}
-	if o.Source != "" {
-		parts = append(parts, o.Source)
-	} else if o.Name != "" {
-		parts = append(parts, o.Name)
-	} else if o.Row != "" {
-		parts = append(parts, "row:"+o.Row)
-	}
-	return strings.Join(parts, ":")
-}
-
 // InstallAttrs are filesystem attributes for an installed or edited file.
 type InstallAttrs struct {
 	Mode  string   `json:"mode,omitempty"`

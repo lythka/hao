@@ -4,7 +4,6 @@ import (
 	"image/color"
 	"strings"
 
-	"charm.land/bubbles/v2/progress"
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -59,27 +58,4 @@ func (s Styles) Dim(str string, w, h int) string {
 // GroundLine is Ground for one row on the canvas.
 func (s Styles) GroundLine(str string, w int) string {
 	return strings.TrimSuffix(s.Ground(str, w, 1, s.Tokens.BG), "\n")
-}
-
-// Bar is a Bubbles progress bar w cells wide at frac: the fill blends through colors, the rest is the empty colour,
-// every cell on ground bg. Without colour or Unicode it is the tier's fill and empty glyphs.
-func (s Styles) Bar(w int, frac float64, empty, bg string, colors ...string) string {
-	if w <= 0 {
-		return ""
-	}
-	full, rest := '━', '━'
-	if s.NoColor || s.Glyphs.Tier < TierUnicode {
-		full, rest = []rune(s.Glyphs.Fill)[0], []rune(s.Glyphs.Empty)[0]
-	}
-	var cols []color.Color
-	for _, c := range colors {
-		cols = append(cols, lipgloss.Color(c))
-	}
-	p := progress.New(progress.WithWidth(w), progress.WithoutPercentage(), progress.WithFillCharacters(full, rest), progress.WithColors(cols...))
-	p.EmptyColor = lipgloss.Color(empty)
-	if s.NoColor {
-		p = progress.New(progress.WithWidth(w), progress.WithoutPercentage(), progress.WithFillCharacters(full, rest))
-		p.FullColor, p.EmptyColor = nil, nil
-	}
-	return strings.TrimSuffix(s.Ground(p.ViewAs(frac), w, 1, bg), "\n")
 }

@@ -610,9 +610,7 @@ func TestBuildPackagesReachableFromCommands(t *testing.T) {
 	for _, pkg := range list("-deps", "./cmd/...") {
 		reachable[pkg] = true
 	}
-	exceptions := map[string]bool{
-		"plan/place/placetest": true, // shared test fixtures
-	}
+	exceptions := map[string]bool{}
 	for _, pkg := range list("-f", "{{if or .GoFiles .CgoFiles}}{{.ImportPath}}{{end}}", "./plan/...", "./disk/...") {
 		if reachable[pkg] {
 			continue

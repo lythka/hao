@@ -6,10 +6,7 @@
 package style
 
 import (
-	"image/color"
-
 	"charm.land/lipgloss/v2"
-	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // Tokens are the semantic colors a screen needs, as "#RRGGBB" strings. A
@@ -208,52 +205,6 @@ func (s Styles) Raised() Styles {
 		opts = append(opts, WithoutColor())
 	}
 	return New(t, opts...)
-}
-
-// OverlayContent retargets cached ANSI from canvas roles to modal roles.
-// Explicit action fills retain their own label contrast.
-func (s Styles) OverlayContent(content string, width, height int) string {
-	if width <= 0 || height <= 0 {
-		return ""
-	}
-	o := s.OnOverlay()
-	screen := uv.NewScreenBuffer(width, height)
-	uv.NewStyledString(content).Draw(screen, screen.Bounds())
-	if !s.NoColor {
-		pairs := [][2]string{{s.Tokens.Muted, o.Tokens.Muted}, {s.Tokens.Success, o.Tokens.Success},
-			{s.Tokens.Warning, o.Tokens.Warning}, {s.Tokens.Error, o.Tokens.Error}, {s.Tokens.Info, o.Tokens.Info}}
-		for y := 0; y < height; y++ {
-			for x := 0; x < width; x++ {
-				c := screen.CellAt(x, y)
-				if c == nil || c.Width == 0 {
-					continue
-				}
-				if c.Style.Bg != nil && !matchesColor(c.Style.Bg, s.Tokens.BG) && !matchesColor(c.Style.Bg, s.Tokens.Surface) {
-					continue
-				}
-				c.Style.Bg = o.Base.GetBackground()
-				if c.Style.Fg == nil {
-					c.Style.Fg = o.Base.GetForeground()
-				}
-				for _, pair := range pairs {
-					if matchesColor(c.Style.Fg, pair[0]) {
-						c.Style.Fg = lipgloss.Color(pair[1])
-						break
-					}
-				}
-			}
-		}
-	}
-	return screen.Render()
-}
-
-func matchesColor(c color.Color, hex string) bool {
-	if c == nil {
-		return false
-	}
-	r, g, b, a := c.RGBA()
-	x, y, z, alpha := lipgloss.Color(hex).RGBA()
-	return r == x && g == y && b == z && a == alpha
 }
 
 // Frame returns the frame style for a bordered region: the locked family,

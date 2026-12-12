@@ -480,18 +480,6 @@ func readLivePatches(state string) []string {
 	return lines
 }
 
-// DefaultOutput returns hao-report-DATE.txt in cwd if writable, else /private/tmp.
-func DefaultOutput(now time.Time, cwd string) string {
-	name := "hao-report-" + now.Format("20060102-150405") + ".txt"
-	if cwd == "" {
-		cwd, _ = os.Getwd()
-	}
-	if cwd != "" && unix.Access(cwd, unix.W_OK) == nil {
-		return filepath.Join(cwd, name)
-	}
-	return filepath.Join("/private/tmp", name)
-}
-
 // Write creates a new 0600 file at PATH without following symlinks or overwriting existing files.
 // When numbered is true, tries -1 .. -9 suffixes on EEXIST.
 func Write(path, text string, numbered bool) (string, error) {
