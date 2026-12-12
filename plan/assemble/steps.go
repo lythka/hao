@@ -12,10 +12,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/schema3"
 )
 
 // A recipe at its turn, in set order. Its Group 1 files/edits are applied directly via patcher/schema3
@@ -130,13 +131,22 @@ func (a *assembler) runItems(ctx context.Context, layer string, post map[string]
 		if err := a.step(ctx, it.step, fn); err != nil {
 			return err
 		}
-		if it.kind == "recipe" && it.recipe == "darwin27-kernel" {
+		if a.isKernelLinkItem(it) {
 			if err := a.keepCollections(ctx); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// isKernelLinkItem reports whether it executes the kernel collection linker (either the final
+// coalesced schema3 kc.link op in recipes or the legacy darwin27-kernel hook).
+func (a *assembler) isKernelLinkItem(it item) bool {
+	if it.kind == "schema3-late" {
+		return a.patchHasLateOp(it.recipe, schema3.LateKCLink) && a.isFinalKCLinkItem(it)
+	}
+	return it.kind == "recipe" && it.recipe == "darwin27-kernel"
 }
 
 const collections = "System/Library/KernelCollections"
@@ -275,7 +285,7 @@ func (a *assembler) buildRecipeTasks(items []item) []jobs.Task {
 		case "recipe", "schema3-late":
 			addOut("recipe:" + it.recipe)
 			switch {
-			case it.recipe == "darwin27-kernel":
+			case a.isKernelLinkItem(it):
 				addOut("vol:preboot")
 				addOut("path:system/extensions")
 				addOut("path:system/kc")
@@ -592,7 +602,7 @@ func (a *assembler) runOneItem(ctx context.Context, it item, post map[string]str
 	if err := a.step(ctx, it.step, fn); err != nil {
 		return err
 	}
-	if it.kind == "recipe" && it.recipe == "darwin27-kernel" {
+	if a.isKernelLinkItem(it) {
 		return a.keepCollections(ctx)
 	}
 	return nil

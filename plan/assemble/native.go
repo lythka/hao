@@ -48,7 +48,7 @@ func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item
 			return err
 		}
 	}
-	hc, err := a.buildHookContext(ctx, it, nil)
+	hc, err := a.buildHookContext(ctx, "", it, nil)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item
 }
 
 func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item, env map[string]string) error {
-	hc, err := a.buildHookContext(ctx, it, env)
+	hc, err := a.buildHookContext(ctx, "", it, env)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item
 }
 
 func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it item, env map[string]string) error {
-	hc, err := a.buildHookContext(ctx, it, env)
+	hc, err := a.buildHookContext(ctx, op, it, env)
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it i
 	return err
 }
 
-func (a *assembler) buildHookContext(ctx context.Context, it item, env map[string]string) (producer.HookContext, error) {
+func (a *assembler) buildHookContext(ctx context.Context, op string, it item, env map[string]string) (producer.HookContext, error) {
 	hc := producer.HookContext{
 		Recipe:         it.recipe,
 		Folder:         hookDir(it),
@@ -150,7 +150,7 @@ func (a *assembler) buildHookContext(ctx context.Context, it item, env map[strin
 	}
 
 	// Refresh mounts needed by kernel link and cryptex steps.
-	if it.recipe == "darwin27-kernel" {
+	if op == producer.OpKernelLink || it.recipe == "darwin27-kernel" {
 		if err := a.refreshMount(ctx, "preboot"); err != nil {
 			return hc, err
 		}

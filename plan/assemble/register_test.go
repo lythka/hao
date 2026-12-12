@@ -152,6 +152,9 @@ func registerTestDoubles(reg *producer.Registry) {
 		HookRecipes: []string{"darwin27-kernel"},
 	}, func(_ context.Context, req producer.Request) (producer.Result, error) {
 		hc := req.Settings.(producer.HookContext)
+		if testKernelLinkHook != nil {
+			testKernelLinkHook(hc)
+		}
 		pre := filepath.Join(hc.Folder, "prelinked")
 		for _, name := range []string{"BootKernelExtensions.kc", "BootKernelExtensions.kc.elides", "SystemKernelExtensions.kc"} {
 			b, err := os.ReadFile(filepath.Join(pre, name))

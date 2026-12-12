@@ -252,6 +252,32 @@ func (a *assembler) applySchema3Patch(ctx context.Context, _ *work.Report, p *sc
 	return nil
 }
 
+// patchHasLateOp reports whether recipe's schema3 patch declares at least one late op of kind.
+func (a *assembler) patchHasLateOp(recipe string, kind string) bool {
+	p := a.schema3Patch(recipe)
+	if p == nil {
+		return false
+	}
+	for _, op := range p.Late {
+		if op.Op == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// isFinalKCLinkItem reports whether it is the final schema3-late item in the recipes layer
+// declaring kc.link, so multiple kc.link declarations coalesce into one kmutil link pass.
+func (a *assembler) isFinalKCLinkItem(it item) bool {
+	last := ""
+	for _, cand := range a.items["recipes"] {
+		if cand.kind == "schema3-late" && a.patchHasLateOp(cand.recipe, schema3.LateKCLink) {
+			last = cand.recipe
+		}
+	}
+	return last == "" || last == it.recipe
+}
+
 // dispatchSchema3Late runs Group 2 typed late ops declared by a schema3 patch through native Go handlers.
 func (a *assembler) dispatchSchema3Late(ctx context.Context, rep *work.Report, it item, env map[string]string) error {
 	p := a.schema3Patch(it.recipe)
@@ -267,12 +293,22 @@ func (a *assembler) dispatchSchema3Late(ctx context.Context, rep *work.Report, i
 		}
 		return fmt.Errorf("schema3 patch %s has no late ops or native handler", it.recipe)
 	}
+	kcLinked := false
 	for _, op := range p.Late {
 		switch op.Op {
 		case schema3.LateKCLink:
+			if kcLinked {
+				continue
+			}
+			if !a.isFinalKCLinkItem(it) {
+				a.cmd.say(fmt.Sprintf("schema3: %s: coalescing kc.link into final kernel-linking recipe", p.ID))
+				kcLinked = true
+				continue
+			}
 			if err := a.runOp(ctx, rep, producer.OpKernelLink, it, env); err != nil {
 				return err
 			}
+			kcLinked = true
 		case schema3.LateHaoEmbedStubs:
 			if err := a.runOp(ctx, rep, producer.OpRuntimeEmbed, it, env); err != nil {
 				return err

@@ -6,8 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lythka/hao/core/delta"
+	coreplist "github.com/lythka/hao/core/plist"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/plan/jobs"
@@ -199,5 +202,92 @@ func TestAssemblerSchema3DirectRecipesAndPosts(t *testing.T) {
 	must(t, err)
 	if len(efiDelta.Entries) != 1 || efiDelta.Entries[0].Path != "EFI/BOOT/BOOTx64.efi" {
 		t.Fatalf("unexpected efi delta: %+v", efiDelta.Entries)
+	}
+}
+
+type fnRunner func(context.Context, Call) ([]byte, error)
+
+func (f fnRunner) Run(ctx context.Context, c Call) ([]byte, error) { return f(ctx, c) }
+
+var testKernelLinkHook func(producer.HookContext)
+
+func TestKernelLinkCoalescing(t *testing.T) {
+	ctx := context.Background()
+	var calls []string
+	testKernelLinkHook = func(hc producer.HookContext) {
+		if hc.PrebootRoot == nil {
+			t.Errorf("OpKernelLink for %q missing refreshed PrebootRoot", hc.Recipe)
+		}
+		calls = append(calls, hc.Recipe)
+	}
+	t.Cleanup(func() { testKernelLinkHook = nil })
+
+	makeAssembler := func(patches []*schema3.Patch, items []item) *assembler {
+		byID := map[string]*schema3.Patch{}
+		for _, p := range patches {
+			byID[p.ID] = p
+		}
+		sysDir := t.TempDir()
+		preDir := t.TempDir()
+		runner := fnRunner(func(_ context.Context, c Call) ([]byte, error) {
+			if len(c.Argv) >= 2 && c.Argv[0] == "diskutil" && c.Argv[1] == "info" {
+				target := c.Argv[len(c.Argv)-1]
+				if target == "disk9s1" || target == sysDir {
+					return coreplist.Encode(map[string]any{"MountPoint": sysDir, "DeviceIdentifier": "disk9s1", "VolumeUUID": "sys-u"}), nil
+				}
+				return coreplist.Encode(map[string]any{"MountPoint": preDir, "DeviceIdentifier": "disk9s2", "VolumeUUID": "pre-u"}), nil
+			}
+			return nil, nil
+		})
+		return &assembler{
+			build: &Build{
+				Runner: runner,
+				enter:  func(mount, _ string) (*os.Root, error) { return os.OpenRoot(mount) },
+			},
+			config:      &Config{},
+			cmd:         &commands{runner: runner, now: time.Now, say: func(string) {}},
+			work:        t.TempDir(),
+			mounts:      map[string]string{"system": sysDir, "preboot": preDir},
+			roots:       map[string]*os.Root{},
+			devices:     map[string]string{"system": "disk9s1", "preboot": "disk9s2"},
+			uuids:       map[string]string{"system": "sys-u", "preboot": "pre-u"},
+			items:       map[string][]item{"recipes": items},
+			schema3ByID: byID,
+		}
+	}
+
+	// Case 1: single patch declaring TWO kc.link late ops (boot-kc + system-kc) runs OpKernelLink ONCE.
+	calls = nil
+	pSingle := &schema3.Patch{
+		ID: "custom-kernel-patch",
+		Late: []schema3.LateOp{
+			{ID: "boot-kc", Op: schema3.LateKCLink, Path: "System/Library/KernelCollections/BootKernelExtensions.kc"},
+			{ID: "system-kc", Op: schema3.LateKCLink, Path: "System/Library/KernelCollections/SystemKernelExtensions.kc"},
+		},
+	}
+	itSingle := item{step: "recipe custom-kernel-patch", recipe: pSingle.ID, kind: "schema3-late"}
+	a1 := makeAssembler([]*schema3.Patch{pSingle}, []item{itSingle})
+	must(t, a1.dispatchSchema3Late(ctx, nil, itSingle, nil))
+	if len(calls) != 1 || calls[0] != "custom-kernel-patch" {
+		t.Fatalf("Case 1 (two kc.link ops in one patch): got calls=%v, want [custom-kernel-patch]", calls)
+	}
+
+	// Case 2: two separate kext patches in recipes both declaring kc.link coalesce into ONE OpKernelLink call on the final patch.
+	calls = nil
+	pA := &schema3.Patch{
+		ID:   "kext-pack-a",
+		Late: []schema3.LateOp{{ID: "link-a", Op: schema3.LateKCLink}},
+	}
+	pB := &schema3.Patch{
+		ID:   "kext-pack-b",
+		Late: []schema3.LateOp{{ID: "link-b", Op: schema3.LateKCLink}},
+	}
+	itA := item{step: "recipe kext-pack-a", recipe: pA.ID, kind: "schema3-late"}
+	itB := item{step: "recipe kext-pack-b", recipe: pB.ID, kind: "schema3-late"}
+	a2 := makeAssembler([]*schema3.Patch{pA, pB}, []item{itA, itB})
+	must(t, a2.dispatchSchema3Late(ctx, nil, itA, nil))
+	must(t, a2.dispatchSchema3Late(ctx, nil, itB, nil))
+	if len(calls) != 1 || calls[0] != "kext-pack-b" {
+		t.Fatalf("Case 2 (two patches declaring kc.link): got calls=%v, want [kext-pack-b]", calls)
 	}
 }
