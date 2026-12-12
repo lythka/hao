@@ -252,8 +252,15 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 
 		if ledger != nil {
 			stockSHA, existed := stockHashOf(stock, ed.Path)
+			verb := delta.VerbModified
 			if !existed {
-				stockSHA = work.SHA256(input)
+				if stock != nil {
+					// File was absent in stock (e.g. edited from a donor input): net diff from stock is added.
+					verb = delta.VerbAdded
+					stockSHA = ""
+				} else {
+					stockSHA = work.SHA256(input)
+				}
 			}
 			opLabels := make([]string, 0, len(ed.Ops))
 			reasons := make([]string, 0, len(ed.Ops))
@@ -263,7 +270,7 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 			}
 			entry := delta.Entry{
 				Path:        ed.Path,
-				Verb:        delta.VerbModified,
+				Verb:        verb,
 				Patch:       p.ID,
 				Status:      p.Status,
 				StockSHA256: stockSHA,

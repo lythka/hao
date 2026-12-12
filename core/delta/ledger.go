@@ -71,7 +71,7 @@ func (l *Ledger) Record(part Part, e Entry) error {
 	stock, _ := l.stocks[part].Lookup(e.Path)
 	modeUnchanged := e.Mode == "" || matchesMode(stock.Mode, e.Mode)
 	switch {
-	case prev.Verb == VerbAdded && (e.Verb == VerbModified || e.Verb == VerbReplaced):
+	case prev.Verb == VerbAdded && (e.Verb == VerbAdded || e.Verb == VerbModified || e.Verb == VerbReplaced):
 		merged := e
 		merged.Verb = VerbAdded
 		merged.StockSHA256 = ""

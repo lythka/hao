@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -291,6 +292,60 @@ func TestRecordProducerDeltaAndCatchUndeclaredDrift(t *testing.T) {
 	if err := a.verifyStageCheckpoint(ctx, "system", delta.PartSystem); err == nil || !containsAll(err.Error(), rogue) {
 		t.Fatalf("expected undeclared mutation to fail checkpoint, got %v", err)
 	}
+}
+
+func TestEditFromDonorAbsentInStockRecordsVerbAdded(t *testing.T) {
+	ctx := context.Background()
+	sysDir := t.TempDir()
+	stock, err := delta.SnapshotRoot(ctx, delta.PartSystem, "26B131", sysDir, delta.DefaultIgnorePrefixes)
+	must(t, err)
+	ledger := delta.NewLedger("26B131", "25G342", "mbp92")
+	ledger.AttachStock(stock)
+
+	p := &schema3.Patch{
+		Schema:  schema3.SchemaVersion,
+		ID:      "donor-edit-new",
+		Version: 1,
+		Summary: "edit donor file absent in stock",
+		Status:  delta.StatusTested,
+		Pack:    "base",
+		Stage:   schema3.StageOCLPHook,
+		Part:    delta.PartSystem,
+		Requires: schema3.Requires{
+			OS:       schema3.Constraint{Any: true},
+			Donor:    schema3.Constraint{Any: true},
+			CPU:      schema3.Constraint{Any: true},
+			GPU:      schema3.Constraint{Any: true},
+			Firmware: schema3.Constraint{Any: true},
+		},
+		Edit: []schema3.EditTarget{{
+			Path:      "System/Library/PrivateFrameworks/CoreWiFiTahoe.plist",
+			InputFrom: "donor:corewifi",
+			Origin:    schema3.Origin{Kind: "tahoe", Name: "CoreWiFi"},
+			Ops: []schema3.EditOp{{
+				ID:     "set-flag",
+				Op:     "plist.set",
+				Args:   json.RawMessage(`{"key":["Patched"],"value":true}`),
+				Reason: "test donor edit",
+			}},
+			Install: &schema3.InstallAttrs{Mode: "0644"},
+		}},
+	}
+	stockPlist := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Name</key><string>CoreWiFi</string></dict></plist>
+`
+	src := schema3.MapSource{"donor:corewifi": []byte(stockPlist)}
+	_, err = schema3.ApplyToRoot(ctx, p, sysDir, src, ledger, stock)
+	must(t, err)
+
+	d, err := ledger.Build(delta.PartSystem)
+	must(t, err)
+	if len(d.Entries) != 1 || d.Entries[0].Verb != delta.VerbAdded {
+		t.Fatalf("expected single VerbAdded entry, got %+v", d.Entries)
+	}
+	_, err = delta.VerifyRoot(ctx, stock, sysDir, delta.DefaultIgnorePrefixes, d)
+	must(t, err)
 }
 
 func containsAll(s string, subs ...string) bool {

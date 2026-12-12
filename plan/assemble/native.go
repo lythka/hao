@@ -193,7 +193,7 @@ func (a *assembler) recordProducerDelta(ctx context.Context, d *delta.Delta, rec
 			rec.Kind = delta.KindFile
 			rec.SHA256 = sum
 			rec.Size = st.Size()
-			rec.Mode = fmt.Sprintf("%04o", st.Mode().Perm())
+			rec.Mode = delta.PermissionMode(st.Mode())
 		}
 		if err := a.deltas.RecordInstall(d.Part, rec); err != nil {
 			return err

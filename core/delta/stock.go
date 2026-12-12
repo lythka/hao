@@ -224,7 +224,7 @@ func SnapshotRoot(ctx context.Context, part Part, osBuild, rootDir string, ignor
 						Kind:   KindFile,
 						SHA256: sum,
 						Size:   it.size,
-						Mode:   permissionMode(it.mode),
+						Mode:   PermissionMode(it.mode),
 					}
 				}
 			}()
@@ -303,8 +303,8 @@ func ReadStockFile(path string) (*StockManifest, error) {
 	return &m, nil
 }
 
-// FileMode stores the three special permission bits outside Perm().
-func permissionMode(m fs.FileMode) string {
+// PermissionMode formats the full 12-bit POSIX mode including setuid/setgid/sticky bits.
+func PermissionMode(m fs.FileMode) string {
 	bits := m.Perm()
 	if m&fs.ModeSetuid != 0 {
 		bits |= 04000
