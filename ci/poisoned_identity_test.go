@@ -524,11 +524,6 @@ func checkStagedIdentity(t *testing.T, reg *producer.Registry, op string, settin
 			defer req.Close()
 			views["requests"] = req
 		}
-		if op == producer.OpPureKernelStage {
-			views["kernel"] = artifact.NewMapView("kernel", map[string]artifact.MapFile{
-				"kernel": {Data: syntheticX86Kernel(), Mode: 0644, ModTime: ts},
-			})
-		}
 		stage := t.TempDir()
 		res, err := reg.Run(t.Context(), op, producer.Request{Settings: settings, Views: views, StageDir: stage})
 		if err != nil {
@@ -577,9 +572,6 @@ func checkStagedIdentity(t *testing.T, reg *producer.Registry, op string, settin
 					return fmt.Errorf("%s leaked %s", a.Path, token)
 				}
 			}
-			if op == producer.OpPureKernelStage && (a.Path != "System/Library/Kernels/kernel" || !bytes.Equal(raw, syntheticX86Kernel())) {
-				t.Fatal("staged kernel differs from the input")
-			}
 		}
 		if op == producer.OpCachesShaderRequests && !seen["private/var/db/hao/caches/shaders/index.json"] {
 			t.Fatal("missing shader index")
@@ -602,17 +594,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		}
 	}
 	fixtures := map[string]func(t *testing.T){
-		producer.OpPureEditFile: func(t *testing.T) {
-			check(producer.OpPureEditFile, producer.PureEditSettings{
-				Part: delta.PartSystem, Path: "System/Library/CoreServices/Feature.plist", Patch: "pi-edit",
-				Op: "plist.set", PlistKey: []string{"Flag"}, PlistValue: true, Reason: "enable flag",
-			}, delta.PartSystem, 1)(t)
-			check(producer.OpPureEditFile, producer.PureEditSettings{
-				Part: delta.PartEFI, Path: "EFI/OC/config.plist", Patch: "hao-opencore",
-				Op: "write", NewBytes: []byte("<plist version=\"1.0\"><dict/></plist>\n"), OriginKind: "opencore",
-			}, delta.PartEFI, 1)(t)
-		},
-		producer.OpPureKernelStage:      check(producer.OpPureKernelStage, producer.PureKernelStageSettings{}, delta.PartSystem, 1),
 		producer.OpCachesIcons:          check(producer.OpCachesIcons, nil, delta.PartData, 3),
 		producer.OpCachesSeeds:          check(producer.OpCachesSeeds, nil, delta.PartData, 6),
 		producer.OpCachesShaderRequests: check(producer.OpCachesShaderRequests, nil, delta.PartData, 2),

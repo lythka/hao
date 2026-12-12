@@ -21,7 +21,6 @@ import (
 	"github.com/lythka/hao/producers/caches/seeds"
 	shaderreq "github.com/lythka/hao/producers/caches/shaders"
 	cryptex "github.com/lythka/hao/producers/cryptex/seal"
-	editapply "github.com/lythka/hao/producers/edit/apply"
 	"github.com/lythka/hao/producers/efi"
 	"github.com/lythka/hao/producers/efi/opencore"
 	"github.com/lythka/hao/producers/inputs/apple27"
@@ -96,13 +95,11 @@ func registerInto(reg *producer.Registry) {
 	// Single-producer packages
 	registerAll(reg,
 		kernel.Producer(),
-		kernel.StageProducer(),
 		controlcenter.Producer(),
 		folders.Producer(),
 		icons.Producer(),
 		seeds.Producer(),
 		shaderreq.Producer(),
-		editapply.Producer(),
 		haoruntimepkg.Producer(),
 		shaderrepair.Producer(),
 		metallib.Producer(dmg.Mounted, runShaderHelper),
