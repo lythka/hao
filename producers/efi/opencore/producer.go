@@ -86,8 +86,12 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 					return producer.Result{}, err
 				}
 			}
+			removed, err := dropAppleDouble(ctx, hc.ESPRoot)
+			if err != nil {
+				return producer.Result{}, err
+			}
 			return producer.Result{
-				Delta: collectESPFiles(hc.ESPRoot, kextDirs, []string{Config}, nil, "early Tahoe display/network kexts and OpenCore config"),
+				Delta: collectESPFiles(hc.ESPRoot, kextDirs, []string{Config}, removed, "early Tahoe display/network kexts and OpenCore config"),
 			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
@@ -121,9 +125,13 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 					return producer.Result{Lines: lines}, err
 				}
 			}
+			removed, err := dropAppleDouble(ctx, hc.ESPRoot)
+			if err != nil {
+				return producer.Result{Lines: lines}, err
+			}
 			return producer.Result{
 				Lines: lines,
-				Delta: collectESPFiles(hc.ESPRoot, []string{path.Join(kextDir, smcKext), path.Join(kextDir, "CryptexFixup.kext")}, []string{Config}, nil, "generic OpenCore kexts and config"),
+				Delta: collectESPFiles(hc.ESPRoot, []string{path.Join(kextDir, smcKext), path.Join(kextDir, "CryptexFixup.kext")}, []string{Config}, removed, "generic OpenCore kexts and config"),
 			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
@@ -151,9 +159,13 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 					return producer.Result{Lines: lines}, err
 				}
 			}
+			removed, err := dropAppleDouble(ctx, hc.ESPRoot)
+			if err != nil {
+				return producer.Result{Lines: lines}, err
+			}
 			return producer.Result{
 				Lines: lines,
-				Delta: collectESPFiles(hc.ESPRoot, nil, []string{Config}, nil, "merged user OpenCore config"),
+				Delta: collectESPFiles(hc.ESPRoot, nil, []string{Config}, removed, "merged user OpenCore config"),
 			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
@@ -176,8 +188,12 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 					return producer.Result{}, err
 				}
 			}
+			removed, err := dropAppleDouble(ctx, hc.ESPRoot)
+			if err != nil {
+				return producer.Result{}, err
+			}
 			return producer.Result{
-				Delta: collectESPFiles(hc.ESPRoot, nil, []string{Config}, nil, "Live Text OpenCore config patch"),
+				Delta: collectESPFiles(hc.ESPRoot, nil, []string{Config}, removed, "Live Text OpenCore config patch"),
 			}, nil
 		}),
 		producer.NewFunc(producer.Spec{

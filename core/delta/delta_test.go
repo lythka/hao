@@ -336,3 +336,24 @@ func TestLedgerPreservesModeOnlyChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRecordRemoveNonStockTransientFileIsNoOp(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "EFI/OC/config.plist", "stock")
+	stock, err := SnapshotRoot(t.Context(), PartEFI, "", root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	led := NewLedger("", "", "")
+	led.AttachStock(stock)
+	if err := led.RecordRemove(PartEFI, "EFI/OC/._config.plist", "hao-opencore", "appledouble cleanup", StatusTested); err != nil {
+		t.Fatal(err)
+	}
+	d, err := led.Build(PartEFI)
+	if err != nil {
+		t.Fatalf("Build after transient remove: %v", err)
+	}
+	if len(d.Entries) != 0 {
+		t.Fatalf("expected 0 entries for non-stock remove, got %+v", d.Entries)
+	}
+}

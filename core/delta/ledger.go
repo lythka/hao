@@ -196,11 +196,19 @@ func (l *Ledger) RecordRemove(part Part, relPath, patchName, reason string, stat
 		Reason: reason,
 	}
 	if stock != nil {
-		if st, ok := stock.Lookup(relPath); ok {
-			e.Kind = st.Kind
-			e.StockSHA256 = st.SHA256
-			e.StockTarget = st.Target
+		st, ok := stock.Lookup(relPath)
+		if !ok {
+			// Path did not exist in stock: removing a transient/added file leaves net zero diff from stock.
+			l.mu.Lock()
+			if pm := l.entries[part]; pm != nil {
+				delete(pm, relPath)
+			}
+			l.mu.Unlock()
+			return nil
 		}
+		e.Kind = st.Kind
+		e.StockSHA256 = st.SHA256
+		e.StockTarget = st.Target
 	}
 	return l.Record(part, e)
 }

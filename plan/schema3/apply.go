@@ -146,10 +146,55 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 			return nil, fmt.Errorf("%s: install %s requires a SourceResolver", p.ID, item.To)
 		}
 		if item.Unpack && strings.Contains(item.From, ".cpio!") {
-			if err := applyCPIOInstall(ctx, root, item, src, unpackedCPIO, attrs); err != nil {
+			installed, err := applyCPIOInstall(ctx, root, item, src, unpackedCPIO, attrs)
+			if err != nil {
 				return nil, fmt.Errorf("%s: unpack %s: %w", p.ID, item.To, err)
 			}
 			report.Installed = append(report.Installed, item.To)
+			if ledger != nil {
+				reason := item.Reason
+				if reason == "" {
+					reason = item.Origin.Note
+				}
+				if reason == "" {
+					reason = p.Summary
+				}
+				origin := toDeltaOrigin(item.Origin)
+				for _, rel := range installed {
+					full := filepath.Join(root, filepath.FromSlash(rel))
+					st, serr := os.Lstat(full)
+					if serr != nil || st.IsDir() {
+						continue
+					}
+					entry := delta.Entry{
+						Path:   rel,
+						Patch:  p.ID,
+						Status: p.Status,
+						Origin: origin,
+						Reason: reason,
+					}
+					if st.Mode()&os.ModeSymlink != 0 {
+						target, rerr := os.Readlink(full)
+						if rerr != nil {
+							return nil, fmt.Errorf("%s: readlink unpacked %s: %w", p.ID, rel, rerr)
+						}
+						entry.Kind = delta.KindSymlink
+						entry.Target = target
+					} else {
+						sum, herr := work.HashFile(ctx, nil, full, nil)
+						if herr != nil {
+							return nil, fmt.Errorf("%s: hash unpacked %s: %w", p.ID, rel, herr)
+						}
+						entry.Kind = delta.KindFile
+						entry.SHA256 = sum
+						entry.Size = st.Size()
+						entry.Mode = delta.PermissionMode(st.Mode())
+					}
+					if err := ledger.RecordInstall(partOf(rel), entry); err != nil {
+						return nil, fmt.Errorf("%s: record unpacked delta for %s: %w", p.ID, rel, err)
+					}
+				}
+			}
 			continue
 		}
 		var data []byte
@@ -433,24 +478,24 @@ func parseMode(s string, fallback os.FileMode) os.FileMode {
 	return os.FileMode(v)
 }
 
-func applyCPIOInstall(ctx context.Context, root string, item InstallItem, src SourceResolver, unpacked map[string]string, attrs *targetAttrs) error {
+func applyCPIOInstall(ctx context.Context, root string, item InstallItem, src SourceResolver, unpacked map[string]string, attrs *targetAttrs) ([]string, error) {
 	ar, ok := src.(ArchiveSourceResolver)
 	if !ok {
-		return fmt.Errorf("cpio unpack %q requires an ArchiveSourceResolver", item.From)
+		return nil, fmt.Errorf("cpio unpack %q requires an ArchiveSourceResolver", item.From)
 	}
 	archPath, member, ok := ar.ArchivePath(item.From)
 	if !ok {
-		return fmt.Errorf("cannot locate cpio archive for %q", item.From)
+		return nil, fmt.Errorf("cannot locate cpio archive for %q", item.From)
 	}
 	dir, have := unpacked[archPath]
 	if !have {
 		tmp, err := os.MkdirTemp("", "hao-cpio-*")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", "-x", archPath, tmp).CombinedOutput(); err != nil {
 			_ = os.RemoveAll(tmp)
-			return fmt.Errorf("ditto -x %s: %w: %s", archPath, err, strings.TrimSpace(string(out)))
+			return nil, fmt.Errorf("ditto -x %s: %w: %s", archPath, err, strings.TrimSpace(string(out)))
 		}
 		unpacked[archPath] = tmp
 		dir = tmp
@@ -458,18 +503,18 @@ func applyCPIOInstall(ctx context.Context, root string, item InstallItem, src So
 	cleanMember := strings.TrimLeft(filepath.ToSlash(member), "/")
 	cleanTo := strings.TrimLeft(filepath.ToSlash(item.To), "/")
 	if err := CheckRelPath(cleanMember); err != nil {
-		return err
+		return nil, err
 	}
 	if err := CheckRelPath(cleanTo); err != nil {
-		return err
+		return nil, err
 	}
 	srcPath := filepath.Join(dir, filepath.FromSlash(cleanMember))
 	dstPath := filepath.Join(root, filepath.FromSlash(cleanTo))
 	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
-		return err
+		return nil, err
 	}
 	if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", srcPath, dstPath).CombinedOutput(); err != nil {
-		return fmt.Errorf("ditto %s -> %s: %w: %s", cleanMember, cleanTo, err, strings.TrimSpace(string(out)))
+		return nil, fmt.Errorf("ditto %s -> %s: %w: %s", cleanMember, cleanTo, err, strings.TrimSpace(string(out)))
 	}
 	for _, ex := range item.Exclude {
 		exClean := strings.TrimLeft(filepath.ToSlash(ex), "/")
@@ -488,5 +533,25 @@ func applyCPIOInstall(ctx context.Context, root string, item InstallItem, src So
 			_ = exec.CommandContext(ctx, "/usr/sbin/chown", "-Rh", fmt.Sprintf("%d:%d", uid, gid), dstPath).Run()
 		}
 	}
-	return nil
+	var installed []string
+	walkErr := filepath.WalkDir(srcPath, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, rerr := filepath.Rel(srcPath, p)
+		if rerr != nil {
+			return rerr
+		}
+		var targetRel string
+		if rel == "." {
+			targetRel = cleanTo
+		} else {
+			targetRel = filepath.ToSlash(filepath.Join(cleanTo, rel))
+		}
+		if _, serr := os.Lstat(filepath.Join(root, filepath.FromSlash(targetRel))); serr == nil {
+			installed = append(installed, targetRel)
+		}
+		return nil
+	})
+	return installed, walkErr
 }
