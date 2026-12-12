@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lythka/hao/disk/vol"
-	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/delta"
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/disk/vol"
 	mk "github.com/lythka/hao/plan/make"
 	"github.com/lythka/hao/plan/patch"
 )
@@ -178,36 +178,14 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 				reason = p.Summary
 			}
 			stockSHA, existed := stockHashOf(stock, item.To)
-			var entry delta.Entry
+			entry := delta.Entry{
+				Path: item.To, Verb: delta.VerbAdded, Patch: p.ID, Status: p.Status,
+				SHA256: newSum, Size: int64(len(data)), Origin: toDeltaOrigin(item.Origin),
+				Reason: reason, Mode: fmt.Sprintf("%04o", mode), Owner: item.Owner, Flags: item.Flags,
+			}
 			if existed {
-				entry = delta.Entry{
-					Path:        item.To,
-					Verb:        delta.VerbReplaced,
-					Patch:       p.ID,
-					Status:      p.Status,
-					StockSHA256: stockSHA,
-					SHA256:      newSum,
-					Size:        int64(len(data)),
-					Origin:      toDeltaOrigin(item.Origin),
-					Reason:      reason,
-					Mode:        item.Mode,
-					Owner:       item.Owner,
-					Flags:       item.Flags,
-				}
-			} else {
-				entry = delta.Entry{
-					Path:   item.To,
-					Verb:   delta.VerbAdded,
-					Patch:  p.ID,
-					Status: p.Status,
-					SHA256: newSum,
-					Size:   int64(len(data)),
-					Origin: toDeltaOrigin(item.Origin),
-					Reason: reason,
-					Mode:   item.Mode,
-					Owner:  item.Owner,
-					Flags:  item.Flags,
-				}
+				entry.Verb = delta.VerbReplaced
+				entry.StockSHA256 = stockSHA
 			}
 			if err := ledger.Record(partOf(item.To), entry); err != nil {
 				return nil, fmt.Errorf("%s: record delta for %s: %w", p.ID, item.To, err)
@@ -259,13 +237,13 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 			}
 			n.Close()
 		}
-		var modeStr, ownerStr string
+		var ownerStr string
 		var flags []string
 		if ed.Install != nil {
 			if ed.Install.Mode != "" {
 				mode = uint32(parseMode(ed.Install.Mode, os.FileMode(mode)))
 			}
-			modeStr, ownerStr, flags = ed.Install.Mode, ed.Install.Owner, ed.Install.Flags
+			ownerStr, flags = ed.Install.Owner, ed.Install.Flags
 		}
 		if err := writeFileAtomic(ctx, top, ed.Path, output, mode, ownerStr, flags, attrs); err != nil {
 			return nil, fmt.Errorf("%s: write edited %s: %w", p.ID, ed.Path, err)
@@ -294,7 +272,7 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 				Ops:         opLabels,
 				Origin:      toDeltaOrigin(ed.Origin),
 				Reason:      strings.Join(reasons, "; "),
-				Mode:        modeStr,
+				Mode:        fmt.Sprintf("%04o", mode),
 				Owner:       ownerStr,
 				Flags:       flags,
 			}

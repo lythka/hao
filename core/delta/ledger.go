@@ -67,6 +67,9 @@ func (l *Ledger) Record(part Part, e Entry) error {
 		return nil
 	}
 
+	// A return to stock bytes can still leave a declared permission change.
+	stock, _ := l.stocks[part].Lookup(e.Path)
+	modeUnchanged := e.Mode == "" || matchesMode(stock.Mode, e.Mode)
 	switch {
 	case prev.Verb == VerbAdded && (e.Verb == VerbModified || e.Verb == VerbReplaced):
 		merged := e
@@ -88,7 +91,7 @@ func (l *Ledger) Record(part Part, e Entry) error {
 			merged.Origin = prev.Origin
 		}
 		merged.Ops = mergeOps(prev.Ops, e.Ops)
-		if merged.EffectiveKind() == KindFile && merged.SHA256 == merged.StockSHA256 && merged.StockSHA256 != "" {
+		if modeUnchanged && merged.EffectiveKind() == KindFile && merged.SHA256 == merged.StockSHA256 && merged.StockSHA256 != "" {
 			delete(partMap, e.Path)
 			return nil
 		}
@@ -97,7 +100,7 @@ func (l *Ledger) Record(part Part, e Entry) error {
 		merged := e
 		merged.StockSHA256 = prev.StockSHA256
 		merged.StockTarget = prev.StockTarget
-		if merged.EffectiveKind() == KindFile && merged.SHA256 == merged.StockSHA256 && merged.StockSHA256 != "" {
+		if modeUnchanged && merged.EffectiveKind() == KindFile && merged.SHA256 == merged.StockSHA256 && merged.StockSHA256 != "" {
 			delete(partMap, e.Path)
 			return nil
 		}
@@ -111,7 +114,7 @@ func (l *Ledger) Record(part Part, e Entry) error {
 		partMap[e.Path] = merged
 	case prev.Verb == VerbRemoved && e.Verb == VerbAdded:
 		if e.EffectiveKind() == prev.EffectiveKind() &&
-			((e.EffectiveKind() == KindFile && e.SHA256 == prev.StockSHA256) ||
+			((modeUnchanged && e.EffectiveKind() == KindFile && e.SHA256 == prev.StockSHA256) ||
 				(e.EffectiveKind() == KindSymlink && e.Target == prev.StockTarget)) {
 			delete(partMap, e.Path)
 			return nil
@@ -129,7 +132,7 @@ func (l *Ledger) Record(part Part, e Entry) error {
 
 // RecordInstall records an installed/edited file or symlink against the attached stock manifest
 // for part, automatically choosing added, modified (if ops non-empty), or replaced. If the new
-// file equals stock byte-for-byte, no delta entry is needed (and any prior entry is cleared).
+// file matches stock content and permissions, no delta entry is needed (and any prior entry is cleared).
 func (l *Ledger) RecordInstall(part Part, e Entry) error {
 	if !ValidPart(part) {
 		return fmt.Errorf("unknown part %q", part)
@@ -144,7 +147,7 @@ func (l *Ledger) RecordInstall(part Part, e Entry) error {
 	if stock != nil {
 		if st, inStock := stock.Lookup(e.Path); inStock {
 			if st.Kind == e.Kind &&
-				((e.Kind == KindFile && st.SHA256 == e.SHA256) ||
+				((e.Kind == KindFile && st.SHA256 == e.SHA256 && (e.Mode == "" || matchesMode(st.Mode, e.Mode))) ||
 					(e.Kind == KindSymlink && st.Target == e.Target)) {
 				l.mu.Lock()
 				if pm := l.entries[part]; pm != nil {

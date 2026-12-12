@@ -24,6 +24,13 @@ func TestScheduleRejectsCyclesDualWritersAndBadBarriers(t *testing.T) {
 		t.Fatalf("expected cycle error, got %v", err)
 	}
 
+	_, err = BuildSchedule([]Task{
+		{ID: "consumer", After: []PolicyEdge{{After: "missing", Reason: "needs input"}}, Run: noop},
+	})
+	if err == nil || !strings.Contains(err.Error(), "unknown task") {
+		t.Fatalf("expected missing dependency error, got %v", err)
+	}
+
 	// Policy edge without reason
 	_, err = BuildSchedule([]Task{
 		{ID: "a", Run: noop},

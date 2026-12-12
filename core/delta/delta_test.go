@@ -310,3 +310,29 @@ func TestDiff(t *testing.T) {
 		t.Fatal("expected self-diff to be equal")
 	}
 }
+
+func TestLedgerPreservesModeOnlyChanges(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "tool", "same bytes")
+	stock, err := SnapshotRoot(t.Context(), PartSystem, "", root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	led := NewLedger("", "", "")
+	led.AttachStock(stock)
+	for _, mode := range []string{"755", "0700"} {
+		if err := led.RecordInstall(PartSystem, Entry{Path: "tool", Patch: "permissions", Mode: mode, SHA256: sha("same bytes"), Ops: []string{"chmod"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(filepath.Join(root, "tool"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d, err := led.Build(PartSystem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyRoot(t.Context(), stock, root, nil, d); err != nil {
+		t.Fatal(err)
+	}
+}

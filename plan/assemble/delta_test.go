@@ -82,7 +82,7 @@ func TestSchema3InstallDeltaCheckpoint(t *testing.T) {
 			{
 				To:     "usr/lib/libhd4000-planes.dylib",
 				From:   "artifact:hd4000_planes",
-				Mode:   "0755",
+				Mode:   "755",
 				Origin: schema3.Origin{Kind: "hao", Name: "hd4000-planes"},
 				Reason: "install HD4000 planes shim",
 			},
@@ -122,6 +122,22 @@ func TestSchema3InstallDeltaCheckpoint(t *testing.T) {
 	}
 	if _, err := delta.ReadFile(written[0]); err != nil {
 		t.Fatalf("ReadFile: %v", err)
+	}
+
+	// Tamper with permissions without changing bytes on a new, replaced and untouched file.
+	for _, rel := range []string{"usr/lib/libhd4000-planes.dylib", "System/Library/Driver.dylib", "System/Library/Keep.dylib"} {
+		full := filepath.Join(target, rel)
+		st, err := os.Stat(full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(t, os.Chmod(full, 0600))
+		_, err = diskimg.VerifyPartCheckpoint(ctx, stock, target, led)
+		var drift *delta.DriftError
+		if !errors.As(err, &drift) || len(drift.Report.Findings) != 1 || drift.Report.Findings[0].Kind != delta.FindingModeMismatch || drift.Report.Findings[0].Path != rel {
+			t.Fatalf("expected mode drift at %s, got %v", rel, err)
+		}
+		must(t, os.Chmod(full, st.Mode().Perm()))
 	}
 
 	// 5. Drop an undeclared stray file onto target -> checkpoint MUST fail!

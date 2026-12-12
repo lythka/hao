@@ -15,6 +15,7 @@ const (
 	FindingUnexplainedChanged FindingKind = "unexplained_changed"
 	FindingUnexplainedRemoved FindingKind = "unexplained_removed"
 	FindingWrongVerb          FindingKind = "wrong_verb"
+	FindingModeMismatch       FindingKind = "mode_mismatch"
 	FindingSHAMismatch        FindingKind = "sha_mismatch"
 	FindingStockMismatch      FindingKind = "stock_mismatch"
 	FindingMissingAdded       FindingKind = "missing_added"
@@ -88,6 +89,20 @@ func VerifyCheckpoint(stock, actual *StockManifest, d *Delta) (*CheckpointReport
 	// 1. Walk every path in actual and compare against stock.
 	for _, act := range actual.Entries {
 		st, inStock := stock.Lookup(act.Path)
+		if act.Kind == KindFile {
+			want := st.Mode
+			if e, ok := declared[act.Path]; ok && e.Mode != "" {
+				want = e.Mode
+			}
+			if !matchesMode(want, act.Mode) {
+				rep.Findings = append(rep.Findings, Finding{
+					Path: act.Path, Kind: FindingModeMismatch,
+					Detail: fmt.Sprintf("expected mode %s, disk has %s", want, act.Mode),
+				})
+				checked[act.Path] = true
+				continue
+			}
+		}
 		if !inStock {
 			// File was added relative to stock.
 			e, ok := declared[act.Path]
@@ -119,7 +134,7 @@ func VerifyCheckpoint(stock, actual *StockManifest, d *Delta) (*CheckpointReport
 		}
 
 		// Present in both stock and actual.
-		if stockEqual(st, act) {
+		if stockEqual(st, act) && matchesMode(st.Mode, act.Mode) {
 			if e, ok := declared[act.Path]; ok {
 				checked[act.Path] = true
 				kind := FindingUnchangedOnDisk
@@ -237,6 +252,11 @@ func VerifyRoot(ctx context.Context, stock *StockManifest, actualRoot string, ig
 		return nil, err
 	}
 	return VerifyCheckpoint(stock, actual, d)
+}
+
+// Older manifests can omit a mode. Schema 3 accepts both 755 and 0755.
+func matchesMode(want, got string) bool {
+	return want == "" || (got != "" && strings.TrimLeft(want, "0") == strings.TrimLeft(got, "0"))
 }
 
 func stockEqual(a, b StockEntry) bool {

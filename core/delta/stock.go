@@ -179,7 +179,7 @@ func SnapshotRoot(ctx context.Context, part Part, osBuild, rootDir string, ignor
 		files = append(files, workItem{
 			rel:  rel,
 			full: full,
-			mode: fi.Mode().Perm(),
+			mode: fi.Mode(),
 			size: fi.Size(),
 		})
 		return nil
@@ -224,7 +224,7 @@ func SnapshotRoot(ctx context.Context, part Part, osBuild, rootDir string, ignor
 						Kind:   KindFile,
 						SHA256: sum,
 						Size:   it.size,
-						Mode:   fmt.Sprintf("%04o", it.mode),
+						Mode:   permissionMode(it.mode),
 					}
 				}
 			}()
@@ -301,4 +301,19 @@ func ReadStockFile(path string) (*StockManifest, error) {
 		}
 	}
 	return &m, nil
+}
+
+// FileMode stores the three special permission bits outside Perm().
+func permissionMode(m fs.FileMode) string {
+	bits := m.Perm()
+	if m&fs.ModeSetuid != 0 {
+		bits |= 04000
+	}
+	if m&fs.ModeSetgid != 0 {
+		bits |= 02000
+	}
+	if m&fs.ModeSticky != 0 {
+		bits |= 01000
+	}
+	return fmt.Sprintf("%04o", bits)
 }

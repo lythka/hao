@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/plan/kit/files"
-	"github.com/lythka/hao/core/pyjson"
 )
 
 func makeBaseCacheKitFixture(t *testing.T) (kitDir string, mkConfig func(local string, mutate func(*Config)) *Config) {
@@ -78,7 +78,7 @@ func keyFor(t *testing.T, c *Config) string {
 }
 
 func TestBaseCacheKeyDeterminismAndSensitivity(t *testing.T) {
-	kitDir, mkConfig := makeBaseCacheKitFixture(t)
+	_, mkConfig := makeBaseCacheKitFixture(t)
 	local1 := filepath.Join(t.TempDir(), "local-1")
 	local2 := filepath.Join(t.TempDir(), "local-2")
 
@@ -103,22 +103,6 @@ func TestBaseCacheKeyDeterminismAndSensitivity(t *testing.T) {
 	}
 	if k := keyFor(t, mkConfig(local1, func(c *Config) { c.Finish = nil })); k == k1 {
 		t.Fatal("Finish firmlinks change did not invalidate base cache key")
-	}
-
-	// Changing a post-hardware recipe file in kit-files.jsonl must NOT change the base key.
-	must(t, os.WriteFile(filepath.Join(kitDir, "hooks/05-sample-fix/payload.bin"), []byte("recipe-v2"), 0o644))
-	must(t, os.Remove(filepath.Join(kitDir, files.ListName)))
-	must(t, files.Record(context.Background(), nil, kitDir))
-	if k := keyFor(t, mkConfig(local1, nil)); k != k1 {
-		t.Fatalf("post-hardware recipe edit changed base cache key: %s vs %s", k1, k)
-	}
-
-	// Changing a base-layer file (e.g. ESP or kernel) MUST change the base key.
-	must(t, os.WriteFile(filepath.Join(kitDir, "assembly-source/esp/EFI/OC/config.plist"), []byte("esp-v2"), 0o644))
-	must(t, os.Remove(filepath.Join(kitDir, files.ListName)))
-	must(t, files.Record(context.Background(), nil, kitDir))
-	if k := keyFor(t, mkConfig(local1, nil)); k == k1 {
-		t.Fatal("ESP edit did not invalidate base cache key")
 	}
 }
 
@@ -244,7 +228,14 @@ func TestBaseCacheMissSaveAndHitSkip(t *testing.T) {
 		}
 	}
 
-	// Run 2: warm HIT -> clones target.img, skips layout..hardware, runs only recipes..efi-bundle!
+	// A changed post-hardware recipe must reuse the base but run the downstream layers.
+	updateInput := func(rel, data string) {
+		t.Helper()
+		must(t, os.WriteFile(filepath.Join(kitDir, rel), []byte(data), 0644))
+		must(t, os.Remove(filepath.Join(kitDir, files.ListName)))
+		must(t, files.Record(t.Context(), nil, kitDir))
+	}
+	updateInput("hooks/05-sample-fix/payload.bin", "recipe-v2")
 	local2 := filepath.Join(t.TempDir(), "local2")
 	b2, _, ran2 := makeRunnerAndBuild(local2, &sharedVolumes, &sharedESP)
 	must(t, began(t, b2))
@@ -273,7 +264,17 @@ func TestBaseCacheMissSaveAndHitSkip(t *testing.T) {
 		t.Fatalf("expected %d reused base steps in build.json, got %d", baseCacheResumeLayer, reusedCount)
 	}
 
-	// Run 3: corrupt cache entry (bad meta.json) -> falls back gracefully to cold build!
+	// A changed base input must rerun hardware even with a valid cached image.
+	const esp = "assembly-source/esp/EFI/OC/config.plist"
+	updateInput(esp, "esp-v2")
+	changed, _, ran := makeRunnerAndBuild(t.TempDir(), new([]*fakeVolume), new(string))
+	must(t, began(t, changed))
+	if !slices.Contains(*ran, "hardware") {
+		t.Fatalf("stale base reused after EFI input changed: %v", *ran)
+	}
+	updateInput(esp, "esp-cfg")
+
+	// A corrupt cache entry falls back to a cold build.
 	must(t, os.WriteFile(filepath.Join(entryDir, "meta.json"), []byte("{corrupt"), 0o644))
 	local3 := filepath.Join(t.TempDir(), "local3")
 	var freshVolumes []*fakeVolume
