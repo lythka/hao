@@ -3,11 +3,47 @@ package opencore
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 )
+
+func collectESPFiles(esp *os.Root, dirs []string, files []string, removed []string, reason string) *delta.Delta {
+	var entries []delta.Entry
+	seen := map[string]bool{}
+	add := func(p string, verb delta.Verb) {
+		p = path.Clean(p)
+		if p == "" || p == "." || seen[p] {
+			return
+		}
+		seen[p] = true
+		entries = append(entries, delta.Entry{Path: p, Verb: verb, Reason: reason})
+	}
+	for _, dir := range dirs {
+		if esp == nil {
+			continue
+		}
+		_ = fs.WalkDir(esp.FS(), dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			add(p, "")
+			return nil
+		})
+	}
+	for _, f := range files {
+		add(f, "")
+	}
+	for _, r := range removed {
+		add(r, delta.VerbRemoved)
+	}
+	return &delta.Delta{Part: delta.PartEFI, Entries: entries}
+}
 
 // Producers returns all stamped B2 Producers owned by producers/efi/opencore.
 // stampFn injects HaoExec stamping without cross-family registry dispatch.
@@ -41,13 +77,18 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 			if err != nil {
 				return producer.Result{}, err
 			}
-			if err := EarlyKexts(hc.SystemRoot, hc.ESPRoot, roots); err != nil {
+			kextDirs, err := earlyKexts(hc.SystemRoot, hc.ESPRoot, roots)
+			if err != nil {
 				return producer.Result{}, err
 			}
 			if hc.LintConfig != nil {
-				return producer.Result{}, hc.LintConfig(ctx)
+				if err := hc.LintConfig(ctx); err != nil {
+					return producer.Result{}, err
+				}
 			}
-			return producer.Result{}, nil
+			return producer.Result{
+				Delta: collectESPFiles(hc.ESPRoot, kextDirs, []string{Config}, nil, "early Tahoe display/network kexts and OpenCore config"),
+			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:         producer.OpOpenCoreGeneric,
@@ -76,9 +117,14 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 				return producer.Result{Lines: lines}, err
 			}
 			if hc.LintConfig != nil {
-				err = hc.LintConfig(ctx)
+				if err = hc.LintConfig(ctx); err != nil {
+					return producer.Result{Lines: lines}, err
+				}
 			}
-			return producer.Result{Lines: lines}, err
+			return producer.Result{
+				Lines: lines,
+				Delta: collectESPFiles(hc.ESPRoot, []string{path.Join(kextDir, smcKext), path.Join(kextDir, "CryptexFixup.kext")}, []string{Config}, nil, "generic OpenCore kexts and config"),
+			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:        producer.OpOpenCoreMergeBack,
@@ -101,9 +147,14 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 				return producer.Result{Lines: lines}, err
 			}
 			if hc.LintConfig != nil {
-				err = hc.LintConfig(ctx)
+				if err = hc.LintConfig(ctx); err != nil {
+					return producer.Result{Lines: lines}, err
+				}
 			}
-			return producer.Result{Lines: lines}, err
+			return producer.Result{
+				Lines: lines,
+				Delta: collectESPFiles(hc.ESPRoot, nil, []string{Config}, nil, "merged user OpenCore config"),
+			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:        producer.OpOpenCoreLiveText,
@@ -121,9 +172,13 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 				return producer.Result{}, err
 			}
 			if hc.LintConfig != nil {
-				return producer.Result{}, hc.LintConfig(ctx)
+				if err := hc.LintConfig(ctx); err != nil {
+					return producer.Result{}, err
+				}
 			}
-			return producer.Result{}, nil
+			return producer.Result{
+				Delta: collectESPFiles(hc.ESPRoot, nil, []string{Config}, nil, "Live Text OpenCore config patch"),
+			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:         producer.OpOpenCoreBindRepairs,
@@ -148,7 +203,16 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 			if !ok {
 				return producer.Result{}, fmt.Errorf("efi.opencore.bind_repairs: expected HookContext, got %T", req.Settings)
 			}
-			err := Step{
+			var beforeAppleDouble []string
+			if hc.ESPRoot != nil {
+				_ = fs.WalkDir(hc.ESPRoot.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+					if err == nil && !d.IsDir() && strings.HasPrefix(path.Base(p), "._") {
+						beforeAppleDouble = append(beforeAppleDouble, p)
+					}
+					return nil
+				})
+			}
+			if err := (Step{
 				System:     hc.SystemRoot,
 				ESP:        hc.ESPRoot,
 				SystemPath: hc.SystemPath,
@@ -159,8 +223,20 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 				Run:        hc.RunArgv,
 				Say:        req.Say,
 				Stamp:      stampFn,
-			}.Apply(ctx)
-			return producer.Result{}, err
+			}).Apply(ctx); err != nil {
+				return producer.Result{}, err
+			}
+			var removed []string
+			if hc.ESPRoot != nil {
+				for _, p := range beforeAppleDouble {
+					if _, err := hc.ESPRoot.Lstat(p); os.IsNotExist(err) {
+						removed = append(removed, p)
+					}
+				}
+			}
+			return producer.Result{
+				Delta: collectESPFiles(hc.ESPRoot, []string{commpageKext, haoExec}, []string{Config}, removed, "bound kernel repairs, IntelCommpage/HaoExec kexts, and OpenCore config"),
+			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:    producer.OpOpenCoreAudit,
@@ -184,7 +260,13 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 			if !ok {
 				return producer.Result{}, fmt.Errorf("efi.opencore.drop_appledouble: expected OpenCoreAuditRequest, got %T", req.Settings)
 			}
-			return producer.Result{}, DropAppleDouble(ctx, ar.ESPRoot)
+			removed, err := dropAppleDouble(ctx, ar.ESPRoot)
+			if err != nil {
+				return producer.Result{}, err
+			}
+			return producer.Result{
+				Delta: collectESPFiles(nil, nil, nil, removed, "removed macOS FAT32 AppleDouble sidecar"),
+			}, nil
 		}),
 	}
 }

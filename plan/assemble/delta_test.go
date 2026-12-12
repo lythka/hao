@@ -248,6 +248,51 @@ func TestStockBaselineMandatoryNoSilentSkip(t *testing.T) {
 	}
 }
 
+func TestRecordProducerDeltaAndCatchUndeclaredDrift(t *testing.T) {
+	ctx := context.Background()
+	sysDir := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(sysDir, "System/Applications/Calc.app/Contents/MacOS"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(sysDir, "usr/lib/hao"), 0o755))
+	calcRel := "System/Applications/Calc.app/Contents/MacOS/Calc"
+	staleRel := "usr/lib/hao/stale.aot"
+	addedRel := "usr/lib/hao/install.json"
+	must(t, os.WriteFile(filepath.Join(sysDir, calcRel), []byte("stock-arm64"), 0o755))
+	must(t, os.WriteFile(filepath.Join(sysDir, staleRel), []byte("old-aot"), 0o644))
+
+	a := &assembler{
+		config: &Config{Schema3: &Schema3Config{}},
+		cmd:    &commands{say: func(string) {}},
+		work:   t.TempDir(),
+		mounts: map[string]string{"system": sysDir},
+		deltas: delta.NewLedger("26B131", "25G342", "mbp92"),
+	}
+	must(t, a.ensureStockBaseline(ctx, "system", delta.PartSystem))
+
+	// Simulate native producer mutating declared paths (modify, add, remove).
+	must(t, os.WriteFile(filepath.Join(sysDir, calcRel), []byte("stubbed-fat"), 0o755))
+	must(t, os.WriteFile(filepath.Join(sysDir, addedRel), []byte(`{"embedded":1}`), 0o644))
+	must(t, os.Remove(filepath.Join(sysDir, staleRel)))
+	must(t, a.recordProducerDelta(ctx, &delta.Delta{
+		Part: delta.PartSystem,
+		Entries: []delta.Entry{
+			{Path: calcRel, Reason: "embedded launcher stub"},
+			{Path: addedRel, Reason: "install record"},
+			{Path: staleRel, Verb: delta.VerbRemoved, Reason: "stale AOT cache removed"},
+		},
+	}, "hao-runtime-fold-catalog"))
+
+	// Checkpoint MUST pass when every mutation is declared.
+	must(t, a.verifyStageCheckpoint(ctx, "system", delta.PartSystem))
+
+	// An undeclared side-effect file MUST still fail the checkpoint hard.
+	rogue := "System/Library/CoreServices/undeclared.bin"
+	must(t, os.MkdirAll(filepath.Join(sysDir, filepath.Dir(rogue)), 0o755))
+	must(t, os.WriteFile(filepath.Join(sysDir, rogue), []byte("oops"), 0o644))
+	if err := a.verifyStageCheckpoint(ctx, "system", delta.PartSystem); err == nil || !containsAll(err.Error(), rogue) {
+		t.Fatalf("expected undeclared mutation to fail checkpoint, got %v", err)
+	}
+}
+
 func containsAll(s string, subs ...string) bool {
 	for _, sub := range subs {
 		found := false

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 )
 
@@ -57,14 +59,33 @@ func Producers() []producer.Producer {
 			}
 			defer native.Close()
 			var lines []string
+			var entries []delta.Entry
 			err = hc.WithPristine(ctx, func(pristine *os.Root) error {
 				done, err := Install(ctx, req.Report, hc.SystemRoot, "", pristine, native)
 				if done != nil {
 					lines = append(lines, done.Lines...)
+					if done.Found != nil {
+						for _, r := range done.Found.Rows {
+							entries = append(entries, delta.Entry{
+								Path:   path.Join(Originals, r.Path),
+								Reason: "Apple-signed original for ad-hoc re-signed native identity",
+							})
+						}
+					}
 				}
 				return err
 			})
-			return producer.Result{Lines: lines}, err
+			if err != nil {
+				return producer.Result{Lines: lines}, err
+			}
+			entries = append(entries,
+				delta.Entry{Path: List, Reason: "native identities list"},
+				delta.Entry{Path: Record, Reason: "native identities record"},
+			)
+			return producer.Result{
+				Lines: lines,
+				Delta: &delta.Delta{Part: delta.PartSystem, Entries: entries},
+			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:    producer.OpIdentityCarrier,

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/diskio"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
@@ -81,13 +82,31 @@ func Producers(w Wiring) []producer.Producer {
 				PlanCarrier:      w.PlanCarrier,
 				RunRebuild:       w.RunRebuild,
 			}
+			sysDelta := &delta.Delta{
+				Part: delta.PartSystem,
+				Entries: []delta.Entry{
+					{Path: recordPath, Reason: "golden-gate-userspace cryptex record"},
+				},
+			}
 			if hc.Phase == "prepare" || hc.Recipe == "golden-gate-userspace" {
-				if err := step.Prepare(ctx); err != nil || step.Cache != "" {
+				if err := step.Prepare(ctx); err != nil {
 					return producer.Result{}, err
 				}
-				return producer.Result{}, step.Apply(ctx, req.Report)
+				if step.Cache != "" {
+					return producer.Result{Delta: sysDelta}, nil
+				}
+				if err := step.Apply(ctx, req.Report); err != nil {
+					return producer.Result{}, err
+				}
+				return producer.Result{Delta: sysDelta}, nil
 			}
-			return producer.Result{}, step.Apply(ctx, req.Report)
+			if err := step.Apply(ctx, req.Report); err != nil {
+				return producer.Result{}, err
+			}
+			if step.Cache != "" {
+				sysDelta.Entries = append(sysDelta.Entries, delta.Entry{Path: foldRecord, Reason: "shared cache fold record"})
+			}
+			return producer.Result{Delta: sysDelta}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:    producer.OpCryptexPreflight,

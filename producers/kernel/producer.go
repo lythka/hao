@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 )
 
@@ -28,7 +30,18 @@ func Producer() producer.Producer {
 			return producer.Result{}, err
 		}
 		defer h.Close()
-		err = Link(ctx, hc.SystemRoot, hc.PrebootRoot, h, hc.Group, hc.RunTool)
-		return producer.Result{}, err
+		if err = Link(ctx, hc.SystemRoot, hc.PrebootRoot, h, hc.Group, hc.RunTool); err != nil {
+			return producer.Result{}, err
+		}
+		entries := make([]delta.Entry, 0, len(names))
+		for _, n := range names {
+			entries = append(entries, delta.Entry{
+				Path:   path.Join(collections, n),
+				Reason: "linked Intel Darwin 27 kernel collection",
+			})
+		}
+		return producer.Result{
+			Delta: &delta.Delta{Part: delta.PartSystem, Entries: entries},
+		}, nil
 	})
 }

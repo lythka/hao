@@ -96,32 +96,37 @@ func copyBundle(sys, esp *os.Root, src, dst string, depth int) error {
 
 // EarlyKexts supplies only the early drivers absent from the linked collections and enabled EFI bundles.
 func EarlyKexts(sys, esp *os.Root, roots []byte) error {
+	_, err := earlyKexts(sys, esp, roots)
+	return err
+}
+
+func earlyKexts(sys, esp *os.Root, roots []byte) ([]string, error) {
 	b, err := esp.ReadFile(Config)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var cfg map[string]any
 	if _, err = plist.Unmarshal(b, &cfg); err != nil {
-		return err
+		return nil, err
 	}
 	k, ok := cfg["Kernel"].(map[string]any)
 	if !ok {
-		return errors.New("config lacks Kernel")
+		return nil, errors.New("config lacks Kernel")
 	}
 	add, ok := k["Add"].([]any)
 	if !ok {
-		return errors.New("config lacks Kernel.Add")
+		return nil, errors.New("config lacks Kernel.Add")
 	}
 	have := map[string]bool{}
 	for _, n := range []string{"BootKernelExtensions.kc", "SystemKernelExtensions.kc"} {
 		f, err := sys.Open("System/Library/KernelCollections/" + n)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		ids, err := kcMembers(f)
 		f.Close()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, id := range ids {
 			have[id] = true
@@ -130,18 +135,18 @@ func EarlyKexts(sys, esp *os.Root, roots []byte) error {
 	for _, entry := range add {
 		m, ok := entry.(map[string]any)
 		if !ok {
-			return errors.New("invalid Kernel.Add entry")
+			return nil, errors.New("invalid Kernel.Add entry")
 		}
 		if m["Enabled"] != true {
 			continue
 		}
 		p, ok := m["BundlePath"].(string)
 		if !ok || !fs.ValidPath(p) {
-			return errors.New("invalid enabled bundle path")
+			return nil, errors.New("invalid enabled bundle path")
 		}
 		bi, err := info(esp, path.Join(kextDir, p))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		have[bi.id] = true
 	}
@@ -152,6 +157,7 @@ func EarlyKexts(sys, esp *os.Root, roots []byte) error {
 			need = append(need, line)
 		}
 	}
+	var installed []string
 	if len(need) > 0 {
 		index := map[string]bundle{}
 		err := fs.WalkDir(sys.FS(), "System/Library/Extensions", func(p string, d fs.DirEntry, err error) error {
@@ -175,7 +181,7 @@ func EarlyKexts(sys, esp *os.Root, roots []byte) error {
 			return err
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		var ordered []bundle
 		visiting := map[string]bool{}
@@ -204,33 +210,38 @@ func EarlyKexts(sys, esp *os.Root, roots []byte) error {
 		}
 		for _, id := range need {
 			if err := visit(id); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		for _, bi := range ordered {
 			if bi.exe == "" || path.Base(bi.exe) != bi.exe {
-				return fmt.Errorf("invalid executable in %s", bi.root)
+				return nil, fmt.Errorf("invalid executable in %s", bi.root)
 			}
 			exe := bi.exe
 			if path.Dir(bi.info) == "Contents" {
 				exe = path.Join("Contents/MacOS", exe)
 			}
 			if st, err := sys.Stat(path.Join(bi.root, exe)); err != nil || !st.Mode().IsRegular() {
-				return fmt.Errorf("missing executable in %s", bi.root)
+				return nil, fmt.Errorf("missing executable in %s", bi.root)
 			}
 			name := path.Base(bi.root)
-			if err = copyBundle(sys, esp, bi.root, path.Join(kextDir, name), 0); err != nil {
-				return err
+			dest := path.Join(kextDir, name)
+			if err = copyBundle(sys, esp, bi.root, dest, 0); err != nil {
+				return nil, err
 			}
+			installed = append(installed, dest)
 			add = append(add, map[string]any{"Arch": "x86_64", "BundlePath": name, "Comment": "Early Tahoe display/network: " + bi.id, "Enabled": true, "ExecutablePath": exe, "PlistPath": bi.info, "MinKernel": "27.0.0", "MaxKernel": "27.99.99"})
 		}
 	}
 	k["Add"] = add
 	b, err = coreplist.WritePlist(cfg, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return esp.WriteFile(Config, b, 0644)
+	if err := esp.WriteFile(Config, b, 0644); err != nil {
+		return nil, err
+	}
+	return installed, nil
 }
 
 // kcMembers lists sorted bundle identifiers in an x86_64 MH_FILESET kernel collection.

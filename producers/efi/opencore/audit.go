@@ -256,6 +256,11 @@ func Audit(ctx context.Context, esp, recipe *os.Root, target []byte) error {
 // DropAppleDouble removes the ._ AppleDouble files macOS creates on FAT32 volumes for
 // extended attributes (such as com.apple.provenance on macOS 27 FSKit msdos mounts).
 func DropAppleDouble(ctx context.Context, root *os.Root) error {
+	_, err := dropAppleDouble(ctx, root)
+	return err
+}
+
+func dropAppleDouble(ctx context.Context, root *os.Root) ([]string, error) {
 	var junk []string
 	err := fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -270,12 +275,12 @@ func DropAppleDouble(ctx context.Context, root *os.Root) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, p := range junk {
 		if err := root.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return junk, nil
 }

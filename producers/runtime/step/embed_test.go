@@ -608,7 +608,7 @@ func TestInstallFilesThenEmbed(t *testing.T) {
 	put(t, f.system+"/usr/bin/tool", []byte("old tool"))
 	f.replace = map[string]any{"files": []any{map[string]any{"path": "usr/bin/tool", "file": "new", "source_sha256": work.SHA256([]byte("old tool")), "result_sha256": work.SHA256(fresh)}}}
 	f.after = func() {
-		if err := InstallFiles(context.Background(), nil, f.system, f.payload); err != nil {
+		if _, err := InstallFiles(context.Background(), nil, f.system, f.payload); err != nil {
 			t.Fatalf("InstallFiles: %v", err)
 		}
 	}

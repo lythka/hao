@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 )
 
@@ -38,7 +39,8 @@ func Producers() []producer.Producer {
 				return producer.Result{}, fmt.Errorf("runtime.embed: expected HookContext, got %T", req.Settings)
 			}
 			payload := filepath.Join(hc.Folder, "inputs", strings.ReplaceAll(hc.Recipe, "-", "_"))
-			if err := InstallFiles(ctx, req.Report, hc.SystemPath, payload); err != nil {
+			installed, err := InstallFiles(ctx, req.Report, hc.SystemPath, payload)
+			if err != nil {
 				return producer.Result{}, err
 			}
 			done, err := Embed(ctx, req.Report, hc.SystemPath, payload)
@@ -46,7 +48,32 @@ func Producers() []producer.Producer {
 			if done.Line != "" {
 				lines = append(lines, done.Line)
 			}
-			return producer.Result{Lines: lines}, err
+			if err != nil {
+				return producer.Result{Lines: lines}, err
+			}
+			seen := map[string]bool{}
+			entries := make([]delta.Entry, 0, len(installed)+len(done.Modified)+len(done.Removed))
+			addPath := func(p, reason string, verb delta.Verb) {
+				p = strings.TrimPrefix(filepath.ToSlash(p), "/")
+				if p == "" || seen[p] {
+					return
+				}
+				seen[p] = true
+				entries = append(entries, delta.Entry{Path: p, Verb: verb, Reason: reason})
+			}
+			for _, p := range installed {
+				addPath(p, "hao runtime payload file", "")
+			}
+			for _, p := range done.Modified {
+				addPath(p, "hao runtime x86_64 launcher stub", "")
+			}
+			for _, p := range done.Removed {
+				addPath(p, "stale AOT cache removed by hao runtime", delta.VerbRemoved)
+			}
+			return producer.Result{
+				Lines: lines,
+				Delta: &delta.Delta{Part: delta.PartSystem, Entries: entries},
+			}, nil
 		}),
 		producer.NewFunc(producer.Spec{
 			Name:    producer.OpRuntimeCryptexEmbed,

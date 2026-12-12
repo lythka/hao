@@ -60,7 +60,10 @@ func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item
 	for _, line := range res.Lines {
 		a.cmd.say(line)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return a.recordProducerDelta(ctx, res.Delta, it.recipe)
 }
 
 func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item, env map[string]string) error {
@@ -76,7 +79,10 @@ func (a *assembler) runNativePost(ctx context.Context, rep *work.Report, it item
 	for _, line := range res.Lines {
 		a.cmd.say(line)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return a.recordProducerDelta(ctx, res.Delta, it.recipe)
 }
 
 func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it item, env map[string]string) error {
@@ -92,7 +98,108 @@ func (a *assembler) runOp(ctx context.Context, rep *work.Report, op string, it i
 	for _, line := range res.Lines {
 		a.cmd.say(line)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return a.recordProducerDelta(ctx, res.Delta, it.recipe)
+}
+
+func volumeKeyForPart(part delta.Part) string {
+	switch part {
+	case delta.PartEFI:
+		return "esp"
+	case delta.PartData:
+		return "data"
+	case delta.PartPreboot:
+		return "preboot"
+	case delta.PartRecovery:
+		return "recovery"
+	case delta.PartSystem, delta.PartKernel, delta.PartCryptex:
+		return "system"
+	default:
+		return ""
+	}
+}
+
+// recordProducerDelta records every path explicitly declared in a producer's returned Result.Delta
+// into the assemble delta ledger by inspecting the actual on-disk file/symlink at the target mount.
+// Undeclared filesystem mutations remain absent from the ledger and are still caught by verifyStageCheckpoint.
+func (a *assembler) recordProducerDelta(ctx context.Context, d *delta.Delta, recipe string) error {
+	if d == nil || len(d.Entries) == 0 || a.deltas == nil {
+		return nil
+	}
+	volKey := volumeKeyForPart(d.Part)
+	mountPath := a.mounts[volKey]
+	if mountPath == "" {
+		return nil
+	}
+	if stock, err := a.schema3Stock(d.Part); err == nil && stock != nil {
+		a.deltas.AttachStock(stock)
+	}
+	for _, e := range d.Entries {
+		rel := strings.TrimPrefix(filepath.ToSlash(e.Path), "/")
+		if rel == "" || rel == "." {
+			continue
+		}
+		patchName := e.Patch
+		if patchName == "" {
+			patchName = recipe
+		}
+		reason := e.Reason
+		if reason == "" {
+			reason = "native producer " + patchName
+		}
+		status := e.Status
+		if status == "" {
+			status = delta.StatusTested
+		}
+		if e.Verb == delta.VerbRemoved {
+			if err := a.deltas.RecordRemove(d.Part, rel, patchName, reason, status); err != nil {
+				return err
+			}
+			continue
+		}
+		full := filepath.Join(mountPath, filepath.FromSlash(rel))
+		st, err := os.Lstat(full)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("record producer delta %s (%s): %w", patchName, rel, err)
+		}
+		if st.IsDir() {
+			continue
+		}
+		rec := delta.Entry{
+			Path:   rel,
+			Patch:  patchName,
+			Status: status,
+			Reason: reason,
+			Ops:    e.Ops,
+			Origin: e.Origin,
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			target, rerr := os.Readlink(full)
+			if rerr != nil {
+				return fmt.Errorf("record producer delta %s (%s): %w", patchName, rel, rerr)
+			}
+			rec.Kind = delta.KindSymlink
+			rec.Target = target
+		} else {
+			sum, herr := work.HashFile(ctx, nil, full, nil)
+			if herr != nil {
+				return fmt.Errorf("record producer delta %s (%s): %w", patchName, rel, herr)
+			}
+			rec.Kind = delta.KindFile
+			rec.SHA256 = sum
+			rec.Size = st.Size()
+			rec.Mode = fmt.Sprintf("%04o", st.Mode().Perm())
+		}
+		if err := a.deltas.RecordInstall(d.Part, rec); err != nil {
+			return err
+		}
+	}
+	return a.writeDeltas()
 }
 
 func (a *assembler) buildHookContext(ctx context.Context, op string, it item, env map[string]string) (producer.HookContext, error) {

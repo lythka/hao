@@ -480,8 +480,9 @@ func regionFileKept(dir int, name string, st *unix.Stat_t) bool {
 // payload's caches just installed into usr/lib/hao/aot) and guest-record region files. What is in a folder already
 // is not adopted: hao trusts a cache there because root owns it, so a file someone else left there must not become
 // root's.
-func ensureAOTDirs(system string, errs *[]string, keep map[string]bool) []string {
+func ensureAOTDirs(system string, errs *[]string, keep map[string]bool) ([]string, []string) {
 	done := []string{}
+	removedPaths := []string{}
 	root := os.Geteuid() == 0
 	for _, rel := range aotDirs {
 		d := filepath.Join(system, rel)
@@ -533,6 +534,7 @@ func ensureAOTDirs(system string, errs *[]string, keep map[string]bool) []string
 			}
 			if unix.Unlinkat(fd, name, 0) == nil {
 				removed++
+				removedPaths = append(removedPaths, path.Join(rel, name))
 			}
 		}
 		unix.Fchmod(fd, 0o755)
@@ -550,7 +552,7 @@ func ensureAOTDirs(system string, errs *[]string, keep map[string]bool) []string
 			done = append(done, fmt.Sprintf("%s (uid %d, mode %o)", rel, st.Uid, st.Mode&0o7777))
 		}
 	}
-	return done
+	return done, removedPaths
 }
 
 // machoUUID gives the LC_UUID (hex) of the thin 64-bit Mach-O at PATH, or "" (ok false).

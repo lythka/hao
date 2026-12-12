@@ -20,9 +20,11 @@ import (
 
 // Embedded says what Embed did.
 type Embedded struct {
-	Line   string   // the step's one line for the build's log, as embed_step.py prints it
-	Errors []string // what was refused or missing; the first twenty are in the error Embed returns
-	Record []byte   // usr/lib/hao/install.json as written
+	Line     string   // the step's one line for the build's log, as embed_step.py prints it
+	Errors   []string // what was refused or missing; the first twenty are in the error Embed returns
+	Record   []byte   // usr/lib/hao/install.json as written
+	Modified []string // System-relative paths modified or created by Embed
+	Removed  []string // System-relative paths removed by Embed
 }
 
 // Embed is the hao runtime's step on the System at SYSTEM, after the overlays installed the payload's files.
@@ -131,7 +133,7 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 			keep[path.Base(r)] = true
 		}
 	}
-	dirs := ensureAOTDirs(system, &errs, keep)
+	dirs, removedAOT := ensureAOTDirs(system, &errs, keep)
 	caches := checkAOTCaches(system, &errs)
 	reported := map[string]bool{}
 	for _, x := range errs {
@@ -195,6 +197,12 @@ func Embed(ctx context.Context, rep *work.Report, system, payload string) (Embed
 		return refused(err)
 	}
 	out.Record, out.Errors = text, errs
+	out.Modified = append(out.Modified, emb.done...)
+	out.Modified = append(out.Modified, emb.restubbed...)
+	if relRec, rerr := filepath.Rel(system, recordPath); rerr == nil {
+		out.Modified = append(out.Modified, filepath.ToSlash(relRec))
+	}
+	out.Removed = removedAOT
 	nCaches := caches.Get("caches")
 	out.Line = fmt.Sprintf("hao: %d runtime files from the overlays; embedded %d executables; %d bind their bundle's Info.plist; "+
 		"kept %d native; %d restubbed; %d kept hao stubs of another build; %d unbound hao stubs; %d missing; "+
@@ -237,24 +245,24 @@ func realpath(p string) string {
 
 // InstallFiles copies the verified payload's root/ files and replace/ fixes (usr/lib/dyld) into SYSTEM
 // when not already installed by overlays, preserving every payload-manifest and source-hash invariant.
-func InstallFiles(ctx context.Context, rep *work.Report, system, payload string) error {
+func InstallFiles(ctx context.Context, rep *work.Report, system, payload string) ([]string, error) {
 	system, payload = realpath(system), realpath(payload)
 	admitted, err := payloadInventory(payload)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	staged, err := newStaging()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer staged.close()
 	_, replace, hasReplace, _, err := loadPayload(ctx, system, payload, admitted, staged)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	topFD, err := unix.Open(system, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return oserr(err, system)
+		return nil, oserr(err, system)
 	}
 	top := os.NewFile(uintptr(topFD), system)
 	defer top.Close()
@@ -311,6 +319,7 @@ func InstallFiles(ctx context.Context, rep *work.Report, system, payload string)
 		return nil
 	}
 
+	var installedPaths []string
 	roots := []string{}
 	for _, r := range staged.order {
 		if strings.HasPrefix(r, "root/") {
@@ -320,18 +329,19 @@ func InstallFiles(ctx context.Context, rep *work.Report, system, payload string)
 	slices.Sort(roots)
 	for _, r := range roots {
 		if err := context.Cause(ctx); err != nil {
-			return err
+			return nil, err
 		}
 		rel := r[len("root/"):]
 		wantSHA := admitted[r].sha256
 		if p, ierr := inside(system, rel, false); ierr == nil {
 			if have, rerr := readNoFollow(p); rerr == nil && work.SHA256(have) == wantSHA {
+				installedPaths = append(installedPaths, rel)
 				continue
 			}
 		}
 		data, err := staged.read(r)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		mode := admitted[r].mode & 0o777
 		if mode == 0 {
@@ -341,31 +351,32 @@ func InstallFiles(ctx context.Context, rep *work.Report, system, payload string)
 			mode = 0o755
 		}
 		if err := installOne(rel, data, mode, rel == "usr/libexec/hao"); err != nil {
-			return fmt.Errorf("hao-runtime install %s: %w", rel, err)
+			return nil, fmt.Errorf("hao-runtime install %s: %w", rel, err)
 		}
+		installedPaths = append(installedPaths, rel)
 	}
 
 	if hasReplace {
 		list, err := entries(replace)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, e := range list {
 			p, err := text(e, "path")
 			if err != nil {
-				return err
+				return nil, err
 			}
 			file, err := text(e, "file")
 			if err != nil {
-				return err
+				return nil, err
 			}
 			fresh, err := staged.read(path.Join("replace", file))
 			if err != nil {
-				return err
+				return nil, err
 			}
 			result, source := get(e, "result_sha256"), get(e, "source_sha256")
 			if work.SHA256(fresh) != result {
-				return fmt.Errorf("hao-runtime replace %s: replacement file corrupt", p)
+				return nil, fmt.Errorf("hao-runtime replace %s: replacement file corrupt", p)
 			}
 			if f := openTarget(system, p, false); f != nil {
 				var st unix.Stat_t
@@ -374,9 +385,10 @@ func InstallFiles(ctx context.Context, rep *work.Report, system, payload string)
 				buf, err = os.ReadFile(filepath.Join(system, filepath.FromSlash(p)))
 				f.Close()
 				if err != nil {
-					return err
+					return nil, err
 				}
 				if work.SHA256(buf) == result {
+					installedPaths = append(installedPaths, p)
 					continue
 				}
 				if work.SHA256(buf) != source {
@@ -387,11 +399,12 @@ func InstallFiles(ctx context.Context, rep *work.Report, system, payload string)
 				}
 			}
 			if err := installOne(p, fresh, 0o755, true); err != nil {
-				return fmt.Errorf("hao-runtime replace %s: %w", p, err)
+				return nil, fmt.Errorf("hao-runtime replace %s: %w", p, err)
 			}
+			installedPaths = append(installedPaths, p)
 		}
 	}
-	return nil
+	return installedPaths, nil
 }
 
 // writeRecord writes install.json in its folder under SYSTEM, replaced by rename.

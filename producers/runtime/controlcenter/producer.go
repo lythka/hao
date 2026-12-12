@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 )
 
@@ -30,6 +31,18 @@ func Producer() producer.Producer {
 			}
 			return err
 		})
-		return producer.Result{Lines: lines}, err
+		if err != nil {
+			return producer.Result{Lines: lines}, err
+		}
+		return producer.Result{
+			Lines: lines,
+			Delta: &delta.Delta{
+				Part: delta.PartSystem,
+				Entries: []delta.Entry{
+					{Path: Path, Reason: "Control Center x86_64/arm64e guard stub"},
+					{Path: Record, Reason: "Control Center guards installation record"},
+				},
+			},
+		}, nil
 	})
 }
