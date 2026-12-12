@@ -410,7 +410,6 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 		allowedLegacyNonPure := map[string]bool{
 			producer.OpAOTInstall:           true,
 			producer.OpAOTLook:              true,
-			producer.OpApple27Mount:         true,
 			producer.OpCodesigReserve:       true,
 			producer.OpControlCenterGuards:  true,
 			producer.OpCryptexPreflight:     true,
@@ -465,16 +464,10 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 		}
 	})
 
-	// (B) Producers still invoking hdiutil/diskutil directly (disk must become
-	// the exclusive owner as legacy mount code migrates in Step 7).
+	// (B) Producers must NEVER invoke hdiutil/diskutil directly: disk exclusively
+	// owns mounting, raw image creation, ownership, and APFS sealing.
 	t.Run("ProducersDirectDiskTools", func(t *testing.T) {
-		allowedDiskToolFiles := map[string]bool{
-			"producers/inputs/apple27/mount.go": true,
-			"producers/inputs/apple27/tool.go":  true,
-			"producers/cryptex/seal/images.go":  true,
-			"producers/cryptex/seal/seal.go":    true,
-			"producers/cryptex/seal/tools.go":   true,
-		}
+		allowedDiskToolFiles := map[string]bool{}
 		seen := map[string]bool{}
 		fset := token.NewFileSet()
 		err := filepath.WalkDir(filepath.Join(root, "producers"), func(path string, d fs.DirEntry, werr error) error {

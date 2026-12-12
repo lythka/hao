@@ -275,7 +275,7 @@ func TestPreflightRowClosureFailsFast(t *testing.T) {
 	}
 	// Use a clean top directory with no local store/ so only release.json rows satisfy closure.
 	top := t.TempDir()
-	for _, dir := range []string{"patches", "release"} {
+	for _, dir := range []string{"patches", "profiles", "release"} {
 		if err := os.Symlink(filepath.Join(repo, dir), filepath.Join(top, dir)); err != nil {
 			t.Fatal(err)
 		}

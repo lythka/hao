@@ -56,7 +56,6 @@ const (
 	OpRuntimeCryptexEmbed = "runtime.cryptex_embed"
 	OpRuntimeStamp        = "runtime.stamp"
 	OpCodesigReserve      = "codesig.reserve"
-	OpApple27Mount        = "donor.apple27.mount"
 
 	// External worker helpers (KindHelper, verified against cryptex/conformance)
 	OpHelperCacheRebuild = "helper.cache_rebuild"
@@ -361,12 +360,4 @@ type CodesigReserveRequest struct {
 // CodesigReserveResult is the Output payload for OpCodesigReserve.
 type CodesigReserveResult struct {
 	Bytes []byte
-}
-
-// MountRequest is the Settings payload for OpApple27Mount.
-type MountRequest struct {
-	WorkDir   string
-	ImagePath string
-	Options   []string
-	Use       func(*os.Root) error
 }

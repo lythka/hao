@@ -3,6 +3,7 @@
 package dmg
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,17 +12,22 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/lythka/hao/core/diskio"
 	"github.com/lythka/hao/core/plist"
+	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/disk/probe"
 )
 
 const (
 	hdiutil     = "/usr/bin/hdiutil"
 	diskutil    = "/usr/sbin/diskutil"
-	prepareTool = "/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_prepare_cryptex"
+	apfsTools   = "/System/Library/Filesystems/apfs.fs/Contents/Resources"
+	prepareTool = apfsTools + "/apfs_prepare_cryptex"
+	attachLimit = time.Minute
 	detachLimit = 10 * time.Minute
 	sealDetach  = 30 * time.Second
 )
@@ -113,6 +119,86 @@ func (e Engine) EnableOwnership(ctx context.Context, device string) error {
 	return err
 }
 
+// CreateCryptex creates a fresh sparse raw APFS cryptex image at image sized to size bytes,
+// matching the volume name and root uid/gid of the reference mounted volume at like.
+func (e Engine) CreateCryptex(ctx context.Context, image string, size int64, like string) (err error) {
+	const mib = 1 << 20
+	if size <= 0 || size > (1<<63-1)-(mib-1) {
+		return errors.New("invalid cryptex size")
+	}
+	st, err := os.Stat(like)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return errors.New("reference cryptex is not a folder")
+	}
+	meta := st.Sys().(*syscall.Stat_t)
+	run := e.run()
+	info, err := plistCommand(ctx, run, diskutil, "info", "-plist", like)
+	if err != nil {
+		return err
+	}
+	volume := info.Str("VolumeName")
+	if volume == "" {
+		return errors.New("reference cryptex has no volume name")
+	}
+	f, err := os.OpenFile(image, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o644)
+	if err != nil {
+		return err
+	}
+	err = f.Truncate((size + mib - 1) / mib * mib)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	err = e.withRaw(ctx, image, func(whole string, _ []any, _ []string) error {
+		_, err := run(ctx, apfsTools+"/newfs_apfs", "-i", "-U", fmt.Sprint(meta.Uid), "-G", fmt.Sprint(meta.Gid), "-v", volume, whole)
+		return err
+	})
+	if err != nil {
+		err = errors.Join(err, os.Remove(image))
+	}
+	return err
+}
+
+func (e Engine) withRaw(ctx context.Context, image string, body func(whole string, entries []any, ours []string) error) (err error) {
+	image, err = filepath.Abs(image)
+	if err != nil {
+		return err
+	}
+	run := e.run()
+	attached, err := plistCommand(ctx, run, hdiutil, "attach", "-nomount", "-plist", "-imagekey", "diskimage-class=CRawDiskImage", image)
+	if err != nil {
+		return err
+	}
+	entries := attached.List("system-entities")
+	if len(entries) == 0 {
+		return errors.New("attachment has no devices")
+	}
+	whole := plist.AsDict(entries[0]).Str("dev-entry")
+	devices, err := plistCommand(ctx, run, hdiutil, "info", "-plist")
+	if err != nil {
+		if strings.HasPrefix(whole, "/dev/") {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), sealDetach)
+			defer cancel()
+			_, de := run(cleanup, hdiutil, "detach", whole)
+			err = errors.Join(err, de)
+		}
+		return err
+	}
+	ours := probe.ImageDevices(devices, image)
+	if !strings.HasPrefix(whole, "/dev/") || !slices.Contains(ours, strings.TrimPrefix(whole, "/dev/")) {
+		return fmt.Errorf("cannot establish that %s belongs to %s", whole, image)
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), sealDetach)
+		defer cancel()
+		_, de := run(cleanup, hdiutil, "detach", whole)
+		err = errors.Join(err, de)
+	}()
+	return body(whole, entries, ours)
+}
+
 // SealCryptex attaches a raw APFS cryptex image, runs apfs_prepare_cryptex, verifies the
 // volume reports Sealed, and detaches the image.
 func (e Engine) SealCryptex(ctx context.Context, image string) (line string, err error) {
@@ -124,67 +210,140 @@ func (e Engine) SealCryptex(ctx context.Context, image string) (line string, err
 		return "", fmt.Errorf("expected a regular cryptex image at %s", image)
 	}
 	run := e.run()
-	attached, err := plistCommand(ctx, run, hdiutil, "attach", "-nomount", "-plist", "-imagekey", "diskimage-class=CRawDiskImage", image)
-	if err != nil {
-		return "", err
-	}
-	entries := attached.List("system-entities")
-	if len(entries) == 0 {
-		return "", errors.New("attachment has no devices")
-	}
-	whole := plist.AsDict(entries[0]).Str("dev-entry")
-	devices, err := plistCommand(ctx, run, hdiutil, "info", "-plist")
-	if err != nil {
-		if strings.HasPrefix(whole, "/dev/") {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), sealDetach)
-			defer cancel()
-			_, de := run(cleanup, hdiutil, "detach", whole)
-			err = errors.Join(err, de)
-		}
-		return "", err
-	}
-	ours := probe.ImageDevices(devices, image)
-	if !strings.HasPrefix(whole, "/dev/") || !slices.Contains(ours, strings.TrimPrefix(whole, "/dev/")) {
-		return "", fmt.Errorf("cannot establish that %s belongs to %s", whole, image)
-	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), sealDetach)
-		defer cancel()
-		_, de := run(cleanup, hdiutil, "detach", whole)
-		err = errors.Join(err, de)
-	}()
-
-	var volDev string
-	for _, v := range entries {
-		ent := plist.AsDict(v)
-		if strings.HasPrefix(ent.Str("content-hint"), "41504653") {
-			if volDev != "" {
-				return "", errors.New("multiple APFS volumes in cryptex")
+	err = e.withRaw(ctx, image, func(_ string, entries []any, ours []string) error {
+		var volDev string
+		for _, v := range entries {
+			ent := plist.AsDict(v)
+			if strings.HasPrefix(ent.Str("content-hint"), "41504653") {
+				if volDev != "" {
+					return errors.New("multiple APFS volumes in cryptex")
+				}
+				volDev = ent.Str("dev-entry")
 			}
-			volDev = ent.Str("dev-entry")
+		}
+		if !strings.HasPrefix(volDev, "/dev/") || !slices.Contains(ours, strings.TrimPrefix(volDev, "/dev/")) {
+			return errors.New("no verified APFS cryptex volume")
+		}
+		b, err := run(ctx, prepareTool, volDev)
+		if err != nil {
+			return err
+		}
+		v, err := plistCommand(ctx, run, diskutil, "info", "-plist", volDev)
+		if err != nil {
+			return err
+		}
+		if v["Sealed"] != true && v["Sealed"] != "Yes" {
+			return fmt.Errorf("%s did not seal", image)
+		}
+		output := strings.TrimSpace(string(b))
+		for l := range strings.SplitSeq(output, "\n") {
+			if strings.Contains(strings.ToLower(l), "root hash") {
+				line = l
+				return nil
+			}
+		}
+		line = output[max(0, len(output)-200):]
+		return nil
+	})
+	return line, err
+}
+
+// Mounted attaches image read-only at a private directory inside workDir, passes its opened
+// root to fn, and reliably detaches (with retry and rep.Undo cleanup) however fn ends.
+func Mounted(ctx context.Context, rep *work.Report, workDir, image string, fn func(*os.Root) error, options ...string) error {
+	dir, err := os.MkdirTemp(workDir, "mnt-")
+	if err != nil {
+		return &work.Stop{What: "a macOS 27 image could not be opened", Left: "nothing was made", Err: err}
+	}
+	var (
+		mu   sync.Mutex
+		gone bool
+		dev  = dir
+	)
+	detach := func(dctx context.Context) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if gone {
+			return nil
+		}
+		dctx, cancel := context.WithTimeout(dctx, sealDetach)
+		defer cancel()
+		var derr error
+		for try := range 4 {
+			args := []string{"detach", dev}
+			if try == 3 {
+				args = append(args, "-force")
+			}
+			cmd := exec.CommandContext(dctx, hdiutil, args...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+			cmd.WaitDelay = 5 * time.Second
+			var out []byte
+			if out, derr = cmd.CombinedOutput(); derr == nil {
+				gone = true
+				return os.Remove(dir)
+			}
+			derr = fmt.Errorf("hdiutil detach %s: %w: %s", dev, derr, out)
+			if dev == dir {
+				gone = true
+				return os.Remove(dir)
+			}
+			select {
+			case <-dctx.Done():
+				return derr
+			case <-time.After(time.Second):
+			}
+		}
+		return derr
+	}
+
+	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), attachLimit)
+	defer cancel()
+	args := append([]string{"attach", "-readonly", "-nobrowse", "-noverify", "-noautoopen", "-mountpoint", dir, "-plist"}, options...)
+	cmd := exec.CommandContext(actx, hdiutil, append(args, image)...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, aerr := cmd.Output()
+	if aerr == nil {
+		v, perr := plist.Decode(out)
+		if perr != nil {
+			aerr = perr
+		} else {
+			volume := false
+			for _, ent := range plist.AsDict(v).List("system-entities") {
+				d := plist.AsDict(ent)
+				if dev == dir && d.Str("dev-entry") != "" {
+					dev = d.Str("dev-entry")
+				}
+				volume = volume || d.Str("mount-point") != ""
+			}
+			if !volume {
+				aerr = errors.New("it holds no volume that can be read")
+			}
 		}
 	}
-	if !strings.HasPrefix(volDev, "/dev/") || !slices.Contains(ours, strings.TrimPrefix(volDev, "/dev/")) {
-		return "", errors.New("no verified APFS cryptex volume")
+	if aerr != nil {
+		_ = detach(context.Background())
+		return &work.Stop{What: "a macOS 27 image could not be opened", Left: "nothing was made",
+			Err: fmt.Errorf("hdiutil attach %s: %w: %s", image, aerr, strings.TrimSpace(stderr.String()))}
 	}
-	b, err := run(ctx, prepareTool, volDev)
-	if err != nil {
-		return "", err
+	if rep != nil {
+		rep.Undo("detach "+image, detach)
 	}
-	v, err := plistCommand(ctx, run, diskutil, "info", "-plist", volDev)
-	if err != nil {
-		return "", err
-	}
-	if v["Sealed"] != true && v["Sealed"] != "Yes" {
-		return "", fmt.Errorf("%s did not seal", image)
-	}
-	output := strings.TrimSpace(string(b))
-	for l := range strings.SplitSeq(output, "\n") {
-		if strings.Contains(strings.ToLower(l), "root hash") {
-			return l, nil
+	err = context.Cause(ctx)
+	if err == nil {
+		var root *os.Root
+		if root, err = os.OpenRoot(dir); err == nil {
+			err = fn(root)
+			root.Close()
+		} else {
+			err = &work.Stop{What: "a macOS 27 image could not be read", Left: "nothing was made", Err: err}
 		}
 	}
-	return output[max(0, len(output)-200):], nil
+	return errors.Join(err, detach(context.WithoutCancel(ctx)))
 }
 
 func mountedHere(listed plist.Dict, device, dir string) bool {

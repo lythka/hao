@@ -21,6 +21,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/diskio"
 	coreplist "github.com/lythka/hao/core/plist"
 	"github.com/lythka/hao/core/work"
 )
@@ -52,10 +53,11 @@ type Config struct {
 	IPSWPin Pin
 	Tool    string // the ipsw tool's release archive (input row ipsw_tool)
 	ToolPin Pin
-	Work    string        // a folder of this user's for the tool and the mount points; nothing large is written there
-	Commit  string        // hao's commit, for the images' own record
-	runs    runner        // a test gives its own programs
-	pause   time.Duration // before Apple's key server is asked again; a test does not wait
+	Work    string           // a folder of this user's for the tool and the mount points; nothing large is written there
+	Commit  string           // hao's commit, for the images' own record
+	Mount   diskio.MountFunc // read-only image mounter (nil uses defaultMount wired to disk/dmg)
+	runs    runner           // a test gives its own programs
+	pause   time.Duration    // before Apple's key server is asked again; a test does not wait
 }
 
 // Maker makes the parts of one release. Its methods may run side by side.
@@ -73,6 +75,13 @@ func New(c Config) *Maker {
 		c.runs, c.pause = system, time.Second
 	}
 	return &Maker{c: c}
+}
+
+func (m *Maker) mounted(ctx context.Context, rep *work.Report, image string, fn func(*os.Root) error, options ...string) error {
+	if m.c.Mount != nil {
+		return m.c.Mount(ctx, rep, m.c.Work, image, fn, options...)
+	}
+	return Mounted(ctx, rep, m.c.Work, image, fn, options...)
 }
 
 // Close closes the restore image and removes the unpacked tool.

@@ -328,7 +328,7 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 	}
 	osWork, appWork := filepath.Join(current, osWorkName), filepath.Join(current, appWorkName)
 	unfinished := func() error {
-		end, cancel := context.WithTimeout(context.WithoutCancel(ctx), detachLimit)
+		end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 		defer cancel()
 		return errors.Join(s.remove(end, osWork), s.remove(end, appWork), discard(workspace, scratch...))
 	}
@@ -609,7 +609,6 @@ func exists(path string) bool {
 // buildOS makes the OS cryptex as the new raw image WORK at its final size, fills it once and seals it. It returns
 // the sha256 of the family's files as they were written.
 func (s *Step) buildOS(ctx context.Context, rep *work.Report, work, goldenOS, rosetta, mounts string, f *family, counts *pyjson.Object) (map[string]string, error) {
-	run := s.apple()
 	// What the files will take: the blocks Apple's volumes store them in (most are compressed, and the copy keeps
 	// that), and the family's size. The files of RosettaOS's own family that the step replaces are not copied.
 	// Walk the three independent source trees concurrently.
@@ -655,7 +654,7 @@ func (s *Step) buildOS(ctx context.Context, rep *work.Report, work, goldenOS, ro
 	}
 	size := fittedSize(need)
 	// a new raw image; a live container is never resized
-	if err := newImage(ctx, work, s.sized(size), goldenOS, run); err != nil {
+	if err := s.createCryptex(ctx, work, s.sized(size), goldenOS); err != nil {
 		return nil, err
 	}
 	meta, err := metaOf(goldenOS)
@@ -954,7 +953,7 @@ func (s *Step) buildApp(ctx context.Context, rep *work.Report, payload, source, 
 	if err != nil {
 		return nil, err
 	}
-	if err := newImage(ctx, work, s.sized(size+256<<20), source, run); err != nil {
+	if err := s.createCryptex(ctx, work, s.sized(size+256<<20), source); err != nil {
 		return nil, err
 	}
 	meta, err := metaOf(source)

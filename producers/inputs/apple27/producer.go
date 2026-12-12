@@ -7,21 +7,9 @@ import (
 	"github.com/lythka/hao/core/producer"
 )
 
-// Producers returns the stamped B2 Producers for macOS 27 IPSW extraction and read-only mounts.
+// Producers returns the stamped B2 Producers for macOS 27 IPSW extraction.
 func Producers() []producer.Producer {
 	return []producer.Producer{
-		producer.NewFunc(producer.Spec{
-			Name:    producer.OpApple27Mount,
-			Family:  "inputs",
-			Package: "producers/inputs/apple27",
-			Reads:   []string{"image"},
-		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			mr, ok := req.Settings.(producer.MountRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("donor.apple27.mount: expected MountRequest, got %T", req.Settings)
-			}
-			return producer.Result{}, Mounted(ctx, req.Report, mr.WorkDir, mr.ImagePath, mr.Use, mr.Options...)
-		}),
 		producer.NewFunc(producer.Spec{
 			Name:    producer.OpDonorApple27,
 			Family:  "inputs",

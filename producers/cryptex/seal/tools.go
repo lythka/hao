@@ -7,15 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"regexp"
-	"slices"
-	"strings"
 	"syscall"
-	"time"
 
 	"github.com/lythka/hao/core/diskio"
-	"github.com/lythka/hao/core/plist"
 )
 
 var (
@@ -23,12 +19,22 @@ var (
 	littleEndian = binary.LittleEndian
 )
 
+type command func(context.Context, string, ...string) ([]byte, error)
+
+func apple(ctx context.Context, name string, args ...string) ([]byte, error) {
+	c := exec.CommandContext(ctx, name, args...)
+	b, err := c.Output()
+	if e, ok := err.(*exec.ExitError); ok {
+		return nil, fmt.Errorf("%s: %w: %s", name, err, e.Stderr)
+	}
+	return b, err
+}
+
 // Tools are the programs a step starts and the place it reports to.
 type Tools struct {
-	// DMG owns disk image attach, detach, ownership, and APFS cryptex sealing (internal/disk/dmg).
-	// When nil, Tools falls back to invoking Apple (for isolated unit tests with fake Apple runners).
+	// DMG owns disk image attach, detach, creation, ownership, and APFS cryptex sealing (disk/dmg).
 	DMG diskio.DMG
-	// Apple runs one of macOS's own tools and returns its output. Nil is the tools of this Mac.
+	// Apple runs one of macOS's non-disk helper tools (cp, ditto, chflags, sw_vers) and returns its output. Nil is the tools of this Mac.
 	Apple func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// Say gets a line for the build's log.
 	Say func(string)
@@ -59,123 +65,48 @@ func (t *Tools) say(format string, a ...any) {
 }
 
 const (
-	hdiutil  = "/usr/bin/hdiutil"
-	diskutil = "/usr/sbin/diskutil"
 	chflags  = "/usr/bin/chflags"
 	unlocked = "noschg,nouchg,norestricted"
-	// detachLimit is how long a detach may take after the step's own context has ended: a large image is written out.
-	detachLimit = 10 * time.Minute
 )
 
-func (t *Tools) enableOwnership(ctx context.Context, device string) error {
-	if t.DMG != nil {
-		return t.DMG.EnableOwnership(ctx, device)
+func (t *Tools) requireDMG() (diskio.DMG, error) {
+	if t.DMG == nil {
+		return nil, errors.New("cryptex: disk engine (DMG) not configured")
 	}
-	_, err := t.apple()(ctx, diskutil, "enableOwnership", device)
-	return err
+	return t.DMG, nil
+}
+
+func (t *Tools) enableOwnership(ctx context.Context, device string) error {
+	d, err := t.requireDMG()
+	if err != nil {
+		return err
+	}
+	return d.EnableOwnership(ctx, device)
 }
 
 func (t *Tools) sealImage(ctx context.Context, image string) (string, error) {
-	if t.DMG != nil {
-		return t.DMG.SealCryptex(ctx, image)
+	d, err := t.requireDMG()
+	if err != nil {
+		return "", err
 	}
-	return seal(ctx, image, t.apple())
+	return d.SealCryptex(ctx, image)
 }
 
-// attach mounts the image file IMAGE at the new folder DIR, with owners, and returns what detaches it. The device is
-// taken only when macOS lists it for this image.
-func (t *Tools) attach(ctx context.Context, image, dir string, writable bool) (detach func() error, err error) {
-	if t.DMG != nil {
-		return t.DMG.Attach(ctx, image, dir, writable)
-	}
-	run := t.apple()
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		return nil, err
-	}
-	args := []string{"attach"}
-	if !writable {
-		args = append(args, "-readonly")
-	}
-	end := func(what string) error {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), detachLimit)
-		defer cancel()
-		_, err := run(ctx, hdiutil, "detach", what)
+func (t *Tools) createCryptex(ctx context.Context, image string, size int64, like string) error {
+	d, err := t.requireDMG()
+	if err != nil {
 		return err
 	}
-	attached, err := plistCommand(ctx, run, hdiutil, append(args, "-nobrowse", "-owners", "on", "-mountpoint", dir, "-plist", image)...)
-	if err != nil {
-		return nil, errors.Join(err, os.Remove(dir))
-	}
-	device := ""
-	if entries := attached.List("system-entities"); len(entries) > 0 {
-		device = plist.AsDict(entries[0]).Str("dev-entry")
-	}
-	listed, err := plistCommand(ctx, run, hdiutil, "info", "-plist")
-	if err == nil && !strings.HasPrefix(device, "/dev/") || err == nil && !mountedHere(listed, device, dir) &&
-		!slices.Contains(imageDevices(listed, image), strings.TrimPrefix(device, "/dev/")) {
-		err = fmt.Errorf("cannot establish that %s belongs to %s", device, image)
-	}
-	if err != nil {
-		// the device is not known to be this image's, but the mount point is this step's own: what is mounted
-		// there is detached by that name
-		if e := end(dir); e != nil {
-			return nil, errors.Join(err, e)
-		}
-		return nil, errors.Join(err, os.Remove(dir))
-	}
-	return func() error { return end(device) }, nil
+	return d.CreateCryptex(ctx, image, size, like)
 }
 
-// mountedHere says macOS lists DEVICE in the one attachment that has a volume mounted at DIR. The folder is the
-// step's own, so this holds however macOS spells the image's path (an image of the kit can be reached through a link).
-func mountedHere(listed plist.Dict, device, dir string) bool {
-	want, err := filepath.EvalSymlinks(dir)
+// attach mounts the image file IMAGE at the new folder DIR, with owners, and returns what detaches it.
+func (t *Tools) attach(ctx context.Context, image, dir string, writable bool) (func() error, error) {
+	d, err := t.requireDMG()
 	if err != nil {
-		return false
+		return nil, err
 	}
-	for _, i := range listed.List("images") {
-		has, here := false, false
-		for _, e := range plist.AsDict(i).List("system-entities") {
-			entity := plist.AsDict(e)
-			has = has || entity.Str("dev-entry") == device
-			if at := entity.Str("mount-point"); at != "" {
-				if real, err := filepath.EvalSymlinks(at); err == nil && real == want {
-					here = true
-				}
-			}
-		}
-		if has && here {
-			return true
-		}
-	}
-	return false
-}
-
-var imageDeviceRe = regexp.MustCompile(`^/dev/disk[0-9]{1,4}(s[0-9]{1,4})*$`)
-
-// imageDevices returns the devices `hdiutil info -plist` lists for IMAGE, without /dev/.
-func imageDevices(info plist.Dict, image string) []string {
-	want := resolvedPath(image)
-	var devs []string
-	for _, i := range info.List("images") {
-		row := plist.AsDict(i)
-		if resolvedPath(row.Str("image-path")) != want {
-			continue
-		}
-		for _, e := range row.List("system-entities") {
-			if dev := plist.AsDict(e).Str("dev-entry"); imageDeviceRe.MatchString(dev) {
-				devs = append(devs, strings.TrimPrefix(dev, "/dev/"))
-			}
-		}
-	}
-	return devs
-}
-
-func resolvedPath(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r
-	}
-	return filepath.Clean(p)
+	return d.Attach(ctx, image, dir, writable)
 }
 
 // remove deletes PATH, a file, link or tree, whatever flags protect it. Nothing there is no error.

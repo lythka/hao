@@ -91,6 +91,9 @@ func registerInto(reg *producer.Registry) {
 		return wres, err
 	}
 
+	// Wire disk/dmg read-only image mounter into inputs/apple27 (disk exclusively owns hdiutil/diskutil).
+	apple27.SetMounter(dmg.Mounted)
+
 	// Single-producer packages
 	registerAll(reg,
 		kernel.Producer(),
@@ -104,7 +107,7 @@ func registerInto(reg *producer.Registry) {
 		codesig.Producer(),
 		haoruntimepkg.Producer(),
 		shaderrepair.Producer(),
-		metallib.Producer(apple27.Mounted, runShaderHelper),
+		metallib.Producer(dmg.Mounted, runShaderHelper),
 		quad.Producer(),
 		oclp.Producer(),
 		kcbuilder.Producer(),

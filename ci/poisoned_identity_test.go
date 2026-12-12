@@ -658,7 +658,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	legacyHostImageProducers := map[string]bool{
 		producer.OpAOTInstall:           true,
 		producer.OpAOTLook:              true,
-		producer.OpApple27Mount:         true,
 		producer.OpCodesigReserve:       true,
 		producer.OpControlCenterGuards:  true,
 		producer.OpCryptexPreflight:     true,

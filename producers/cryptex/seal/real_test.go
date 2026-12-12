@@ -303,7 +303,7 @@ func TestRealStep(t *testing.T) {
 	defer root.Close()
 	r := &realImages{t: t, folders: filepath.Join(base, "images"), devices: map[string]string{}, mounts: map[string]string{}, sealed: map[string]bool{}, fail: os.Getenv("HAO_STEP_FAIL"),
 		apples: filepath.Join(e["HAO_CRYPTEX_RECIPE"], "inputs/golden_gate_userspace")}
-	tools := Tools{Apple: r.run, Say: func(s string) { t.Log(s) }}
+	tools := Tools{DMG: testDMG{run: r.run}, Apple: r.run, Say: func(s string) { t.Log(s) }}
 	var owned []string
 	s := &Step{Tools: tools, System: e["HAO_STEP_SYSTEM"], Preboot: preboot, PrebootRoot: root, PrebootDevice: "preboot", Data: data, DataDevice: "data", Group: group,
 		Recipe: e["HAO_CRYPTEX_RECIPE"], Cache: os.Getenv("HAO_STEP_CACHE"), Families: os.Getenv("HAO_STEP_FAMILIES"), DriverKit: ownDonor(t, e["HAO_STEP_DRIVERKIT"], base),
@@ -333,7 +333,7 @@ func TestRealStep(t *testing.T) {
 	}
 	err = s.Apply(context.Background(), nil)
 	t.Logf("%.0f s; %d commands of the image tools: %d images made, %d sealed", time.Since(began).Seconds(), len(r.log), count(r.log, "newfs_apfs "), count(r.log, "apfs_prepare_cryptex "))
-	listed, _ := apple(context.Background(), hdiutil, "info")
+	listed, _ := apple(context.Background(), "/usr/bin/hdiutil", "info")
 	if left := must(os.ReadDir(s.Temp)); len(left) != 0 || len(r.devices) != 0 || strings.Contains(string(listed), base) {
 		t.Errorf("mount points or attached images were left: %v %v", left, r.devices)
 	}

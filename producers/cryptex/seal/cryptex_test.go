@@ -9,43 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"howett.net/plist"
 )
-
-func TestSealConfirmsDeviceAndDetaches(t *testing.T) {
-	for _, good := range []bool{true, false} {
-		t.Run(fmt.Sprint(good), func(t *testing.T) {
-			img := filepath.Join(t.TempDir(), "test.dmg")
-			if err := os.WriteFile(img, []byte("command fixture"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			var calls []string
-			run := func(_ context.Context, tool string, args ...string) ([]byte, error) {
-				calls = append(calls, filepath.Base(tool)+" "+args[0])
-				entities := []any{map[string]any{"dev-entry": "/dev/disk81"}, map[string]any{"dev-entry": "/dev/disk82s1", "content-hint": "41504653-x"}}
-				d := map[string]any{"system-entities": entities, "image-path": img}
-				switch {
-				case args[0] == "attach":
-					return plist.Marshal(d, plist.XMLFormat)
-				case args[0] == "detach":
-					return nil, nil
-				case filepath.Base(tool) == "hdiutil":
-					return plist.Marshal(map[string]any{"images": []any{d}}, plist.XMLFormat)
-				case filepath.Base(tool) == "diskutil":
-					return plist.Marshal(map[string]any{"Sealed": good}, plist.XMLFormat)
-				case args[0] == "/dev/disk82s1":
-					return []byte("created\nRoot hash ABCD\n"), nil
-				}
-				return nil, errors.New("unexpected command")
-			}
-			line, err := seal(context.Background(), img, run)
-			if good != (err == nil) || good && line != "Root hash ABCD" || calls[len(calls)-1] != "hdiutil detach" {
-				t.Fatal(line, err, calls)
-			}
-		})
-	}
-}
 
 func TestCacheManifestPython(t *testing.T) {
 	r, err := os.OpenRoot(t.TempDir())

@@ -20,6 +20,7 @@ import (
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/program"
 	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/disk/dmg"
 	"github.com/lythka/hao/disk/priv"
 	"github.com/lythka/hao/plan/recipe"
 	"github.com/lythka/hao/plan/kit"
@@ -447,16 +448,7 @@ func (j *job) makeRuntime(ctx context.Context, rep *work.Report, name string) er
 // without owners: a set-ID program is readable by root alone, and this runs as an ordinary user.
 func makeRuntime(ctx context.Context, rep *work.Report, dir, images, payload string) error {
 	mount := func(image string, fn func(*os.Root) error) error {
-		_, err := producer.Default().Run(ctx, producer.OpApple27Mount, producer.Request{
-			Report: rep,
-			Settings: producer.MountRequest{
-				WorkDir:   dir,
-				ImagePath: filepath.Join(images, image),
-				Options:   []string{"-owners", "off"},
-				Use:       fn,
-			},
-		})
-		return err
+		return dmg.Mounted(ctx, rep, dir, filepath.Join(images, image), fn, "-owners", "off")
 	}
 	return mount("filesystem.dmg", func(sys *os.Root) error {
 		return mount("os.dmg", func(osCryptex *os.Root) error {

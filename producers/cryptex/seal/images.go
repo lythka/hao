@@ -9,63 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"syscall"
-
-	"github.com/lythka/hao/core/plist"
-	hplist "howett.net/plist"
 )
-
-const apfsTools = "/System/Library/Filesystems/apfs.fs/Contents/Resources"
-
-func plistCommand(ctx context.Context, run command, name string, args ...string) (plist.Dict, error) {
-	b, err := run(ctx, name, args...)
-	if err != nil {
-		return nil, err
-	}
-	var v map[string]any
-	_, err = hplist.Unmarshal(b, &v)
-	return plist.Dict(v), err
-}
-
-// newImage creates a fresh sparse raw file and formats only the device verified to belong to it.
-func newImage(ctx context.Context, image string, size int64, like string, run command) (err error) {
-	const mib = 1 << 20
-	if size <= 0 || size > (1<<63-1)-(mib-1) {
-		return errors.New("invalid cryptex size")
-	}
-	st, err := os.Stat(like)
-	if err != nil {
-		return err
-	}
-	if !st.IsDir() {
-		return errors.New("reference cryptex is not a folder")
-	}
-	meta := st.Sys().(*syscall.Stat_t)
-	info, err := plistCommand(ctx, run, "/usr/sbin/diskutil", "info", "-plist", like)
-	if err != nil {
-		return err
-	}
-	volume := info.Str("VolumeName")
-	if volume == "" {
-		return errors.New("reference cryptex has no volume name")
-	}
-	f, err := os.OpenFile(image, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0644)
-	if err != nil {
-		return err
-	}
-	err = f.Truncate((size + mib - 1) / mib * mib)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	err = withRaw(ctx, image, run, func(whole string, _ []any, _ []string) error {
-		_, err := run(ctx, apfsTools+"/newfs_apfs", "-i", "-U", fmt.Sprint(meta.Uid), "-G", fmt.Sprint(meta.Gid), "-v", volume, whole)
-		return err
-	})
-	if err != nil { // the file is this call's own: a failed format leaves none
-		err = errors.Join(err, os.Remove(image))
-	}
-	return err
-}
 
 func alias(pre *os.Root) error {
 	const dir = "Cryptexes/Rosetta/System/Library"

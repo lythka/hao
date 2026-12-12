@@ -30,9 +30,9 @@ const ToolVersion = "3.1.737"
 const keyPrefix = 4 << 20
 
 // runner names the macOS programs the package runs; a test gives its own.
-type runner struct{ aea, hdiutil string }
+type runner struct{ aea string }
 
-var system = runner{"/usr/bin/aea", "/usr/bin/hdiutil"}
+var system = runner{"/usr/bin/aea"}
 
 // command is a program in its own process group, so a stopped job takes its children with it.
 func command(ctx context.Context, name string, args ...string) *exec.Cmd {

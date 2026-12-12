@@ -22,10 +22,11 @@ import (
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/disk/dmg"
+	"github.com/lythka/hao/plan/kit/files"
 	"github.com/lythka/hao/plan/patch"
 	"github.com/lythka/hao/plan/recipe"
 	"github.com/lythka/hao/plan/schema3"
-	"github.com/lythka/hao/plan/kit/files"
 	"howett.net/plist"
 )
 
@@ -59,43 +60,34 @@ func (m *maker) overlays() error {
 		})
 	}
 	g.Go(func() error {
-		_, err := producer.Default().Run(gctx, producer.OpApple27Mount, producer.Request{
-			Report: m.rep,
-			Settings: producer.MountRequest{
-				WorkDir:   m.temp,
-				ImagePath: m.at(relative),
-				Options:   []string{"-owners", "off"},
-				Use: func(root *os.Root) error {
-					var version struct {
-						Build string `plist:"ProductBuildVersion"`
-					}
-					b, err := root.ReadFile("System/Library/CoreServices/SystemVersion.plist")
-					if err != nil {
-						return err
-					}
-					if _, err := plist.Unmarshal(b, &version); err != nil {
-						return err
-					}
-					if version.Build != m.a.Golden {
-						return fmt.Errorf("the system image is build %s, expected %s", version.Build, m.a.Golden)
-					}
-					if inventoryCached {
-						return m.overlayFiles(gctx, root.Name())
-					}
-					mg, mgctx := errgroup.WithContext(gctx)
-					mg.Go(func() error {
-						return m.overlayFiles(mgctx, root.Name())
-					})
-					mg.Go(func() error {
-						var ierr error
-						inv, ierr = scanInventory(mgctx, root)
-						return ierr
-					})
-					return mg.Wait()
-				},
-			},
-		})
-		return err
+		return dmg.Mounted(gctx, m.rep, m.temp, m.at(relative), func(root *os.Root) error {
+			var version struct {
+				Build string `plist:"ProductBuildVersion"`
+			}
+			b, err := root.ReadFile("System/Library/CoreServices/SystemVersion.plist")
+			if err != nil {
+				return err
+			}
+			if _, err := plist.Unmarshal(b, &version); err != nil {
+				return err
+			}
+			if version.Build != m.a.Golden {
+				return fmt.Errorf("the system image is build %s, expected %s", version.Build, m.a.Golden)
+			}
+			if inventoryCached {
+				return m.overlayFiles(gctx, root.Name())
+			}
+			mg, mgctx := errgroup.WithContext(gctx)
+			mg.Go(func() error {
+				return m.overlayFiles(mgctx, root.Name())
+			})
+			mg.Go(func() error {
+				var ierr error
+				inv, ierr = scanInventory(mgctx, root)
+				return ierr
+			})
+			return mg.Wait()
+		}, "-owners", "off")
 	})
 	if err := g.Wait(); err != nil {
 		return err

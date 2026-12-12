@@ -413,8 +413,12 @@ func LoadFile(path string) (*Patch, error) {
 
 // Discover walks root recursively and loads every *.patch.json file in deterministic order.
 func Discover(root string) ([]*Patch, error) {
+	walkRoot := root
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		walkRoot = resolved
+	}
 	var paths []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
