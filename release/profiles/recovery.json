@@ -1,0 +1,11 @@
+{
+ "comment": "Offline recovery and image installation; no test SSH keys or benchmark tools.",
+ "target": "mbp92",
+ "phase": "installer",
+ "order_group": "recovery",
+ "packs": [
+  "recovery",
+  "recovery-mbp92"
+ ],
+ "recipes": []
+}

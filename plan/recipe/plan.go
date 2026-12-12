@@ -264,10 +264,13 @@ func (t *Tree) patchNames() []string {
 	return out
 }
 
-// orderNames returns every image patch once, in canonical build order derived
-// from patches/*/*.patch.json (order_group "image", sorted by order_rank).
-func (t *Tree) orderNames() ([]string, error) {
-	if ids, err := schema3.CanonicalOrder(t.Patches, "image"); err == nil && len(ids) > 0 {
+// orderNames returns every patch once in canonical build order derived from
+// patches/*/*.patch.json for group ("image" or "recovery").
+func (t *Tree) orderNamesGroup(group string) ([]string, error) {
+	if group == "" {
+		group = "image"
+	}
+	if ids, err := schema3.CanonicalOrder(t.Patches, group); err == nil && len(ids) > 0 {
 		for i, id := range ids {
 			if id == "hd4000-planes" {
 				ids[i] = "golden-gate-hd4000-planes"
@@ -275,11 +278,17 @@ func (t *Tree) orderNames() ([]string, error) {
 		}
 		return ids, nil
 	}
-	p := t.path("release", "order.txt")
-	if !isFile(p) {
-		return nil, nil
+	if group == "image" {
+		p := t.path("release", "order.txt")
+		if isFile(p) {
+			return t.Names(p)
+		}
 	}
-	return t.Names(p)
+	return nil, nil
+}
+
+func (t *Tree) orderNames() ([]string, error) {
+	return t.orderNamesGroup("image")
 }
 
 // oclpProfile is the OCLP hardware profile of TARGET (a target file): beside a composed target, else the tree's.
@@ -348,12 +357,31 @@ func (t *Tree) SelectPacks(patchsets []string, board any) ([]string, error) {
 	return out, nil
 }
 
-// Generate is an image's recipe list from a profile file: order.txt filtered to the packs the target detects and the packs
-// and recipes the profile names, each variant of the profile in place of the recipe it replaces.
+// Generate is a profile's patch list: canonical order filtered to detected/selected packs
+// and named recipes, with variants replacing their targets. Profiles with "exact": true select
+// only their listed recipes; profiles with "order_group": "recovery" select recovery-stage patches.
 func (t *Tree) Generate(profile string) ([]string, error) {
 	prof, err := readObject(profile)
 	if err != nil {
 		return nil, err
+	}
+	variants, named := strs(get(prof, "variants")), strs(get(prof, "recipes"))
+	group := str(get(prof, "order_group"))
+	if group == "" {
+		group = "image"
+	}
+	order, err := t.orderNamesGroup(group)
+	if err != nil {
+		return nil, err
+	}
+	if truthy(get(prof, "exact")) {
+		var out []string
+		for _, name := range order {
+			if slices.Contains(named, name) {
+				out = append(out, name)
+			}
+		}
+		return out, nil
 	}
 	abs, _ := filepath.Abs(profile)
 	target := t.targetFile(prof, filepath.Dir(abs))
@@ -364,9 +392,12 @@ func (t *Tree) Generate(profile string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	selected, err := t.DetectPacks(target)
-	if err != nil {
-		return nil, err
+	var selected []string
+	if group != "recovery" {
+		selected, err = t.DetectPacks(target)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var unknown []string
 	for _, p := range strs(get(prof, "packs")) {
@@ -378,18 +409,13 @@ func (t *Tree) Generate(profile string) ([]string, error) {
 	if unknown != nil {
 		return nil, fmt.Errorf("profile names unknown packs: %s", strings.Join(unknown, ", "))
 	}
-	variants, named := strs(get(prof, "variants")), strs(get(prof, "recipes"))
-	order, err := t.orderNames()
-	if err != nil {
-		return nil, err
-	}
 	var out, replaced []string
 	for _, name := range order {
 		p, err := t.Recipe(name)
 		if err != nil {
 			return nil, err
 		}
-		if str(get(p, "stage")) == "recovery" {
+		if group != "recovery" && str(get(p, "stage")) == "recovery" {
 			continue
 		}
 		if pack, ok := get(p, "pack").(string); !(ok && slices.Contains(selected, pack)) && !slices.Contains(named, name) {

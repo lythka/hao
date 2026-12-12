@@ -12,7 +12,7 @@ TOP = Path(__file__).resolve().parents[2]
 P = runpy.run_path(str(TOP / 'release' / 'patches.py'))
 TARGET = TOP / 'release' / 'targets' / 'generic.json'
 PROFILE = TOP / 'release' / 'profiles' / 'generic.json'
-SET = TOP / 'release' / 'sets' / 'generic.txt'
+SET = PROFILE
 ASSEMBLY = TOP / 'release' / 'assemblies' / 'generic-26B131.json'
 PLATFORM_KINDS = ('gpu', 'wifi', 'audio')
 
@@ -83,8 +83,7 @@ class GenericProfile(unittest.TestCase):
         for prof in sorted((TOP / 'release' / 'profiles').glob('*.json')):
             if json.loads(prof.read_text())['target'] != 'mbp92':
                 continue
-            self.assertEqual(P['generate'](str(prof)), P['names'](str(TOP / 'release' / 'sets' / (prof.stem + '.txt'))),
-                             prof.stem)
+            self.assertEqual(P['generate'](str(prof)), P['names'](str(prof)), prof.stem)
 
 
 if __name__ == '__main__':

@@ -106,7 +106,7 @@ class Optional(unittest.TestCase):
     def test_cli_without_harvest_rows(self):
         # the repository's dev-ssh-alpha-v0.1.0 set with no rows at all: the cache group is skipped, the rest planned as before
         rec = self.d / 'optional.json'; empty = self.d / 'empty'; empty.mkdir()
-        cmd = [sys.executable, '-I', str(TOP / 'release/patches.py'), 'plan', str(TOP / 'release/sets/dev-ssh-alpha-v0.1.0.txt'),
+        cmd = [sys.executable, '-I', str(TOP / 'release/patches.py'), 'plan', str(TOP / 'release/profiles/dev-ssh-alpha-v0.1.0.json'),
                str(TOP / 'release/targets/mbp92.json'), '26B131/25G342']
         full = subprocess.run(cmd + ['--locks', str(empty), '--skip-optional', 'none'], capture_output=True, text=True)
         r = subprocess.run(cmd + ['--locks', str(empty), '--record', str(rec)], capture_output=True, text=True)
@@ -235,7 +235,7 @@ class Packs(unittest.TestCase):
     def test_mbp92_plan_is_unchanged_with_detected_packs(self):
         target = TOP / 'release/targets/mbp92.json'
         for s in ('golden-gate-26B131',):
-            setfile = TOP / 'release/sets' / (s + '.txt')
+            setfile = TOP / 'release/profiles' / (s + '.json')
             for build in ('26B131/25G342',):
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(patches.plan(setfile, target, build),
@@ -266,11 +266,11 @@ class DevPack(unittest.TestCase):
     """An end-user image carries nothing of a bench image's: dev recipes live in opt-in packs and dev sets only."""
 
     def test_bench_set_is_the_end_user_set_plus_pack_dev(self):
-        sets = TOP / 'release/sets'
+        profiles = TOP / 'release/profiles'
         dev = patches.load_packs()['dev']
         self.assertTrue(dev['opt_in'])
         for bench, end_user in (('dev-ssh-alpha-v0.1.0', 'golden-gate-26B131'), ('dev-beta-v0.0.1', 'beta-v0.0.1')):
-            b, e = patches.names(sets / (bench + '.txt')), patches.names(sets / (end_user + '.txt'))
+            b, e = patches.names(profiles / (bench + '.json')), patches.names(profiles / (end_user + '.json'))
             self.assertEqual([n for n in b if n not in dev['recipes']], e, bench)
             self.assertEqual(sorted(set(b) - set(e)), ['dev-access'], bench)
         self.assertNotIn('dev', patches.detect_packs(TOP / 'release/targets/mbp92.json'))

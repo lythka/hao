@@ -56,9 +56,9 @@ class Planted(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('golden-gate-hello', out)
 
-    def test_set_that_differs_from_its_profile_fails_sets(self):
-        self.planted('release/sets/golden-gate-26B131.txt',
-                     lambda t: ''.join(l for l in t.splitlines(True) if not l.startswith('golden-gate-hello ')))
+    def test_broken_profile_fails_sets(self):
+        self.planted('release/profiles/golden-gate-26B131.json',
+                     lambda t: json.dumps(dict(json.loads(t), packs=['no-such-pack'])))
         ok, out = CI['check_sets'](self.tree, {})
         self.assertFalse(ok)
         self.assertIn('golden-gate-26B131', out)

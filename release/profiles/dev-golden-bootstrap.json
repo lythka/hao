@@ -1,0 +1,10 @@
+{
+ "comment": "dev-golden-bootstrap: build the kernel collection before its kernel repairs exist; the image is not bootable.",
+ "target": "mbp92",
+ "exact": true,
+ "recipes": [
+  "darwin27-kernel",
+  "golden-gate-userspace",
+  "golden-gate-wifi-compat"
+ ]
+}

@@ -86,7 +86,8 @@ class ReleaseCut(unittest.TestCase):
         self.assertNotIn('rebuilt_cache_catalog',rows)
         # Userspace cryptex stubs and OpenCore still consume the stock payload's shared files.
         self.assertIn('hao_runtime',rows)
-        recipes=(TOP/'release/sets/beta-v0.0.1.txt').read_text().splitlines()
+        P = runpy.run_path(str(TOP / 'release' / 'patches.py'))
+        recipes = P['names'](str(TOP / 'release/profiles/beta-v0.0.1.json'))
         self.assertIn('hao-runtime-fold-catalog',recipes)
         self.assertNotIn('hao-runtime',recipes)
 
@@ -432,13 +433,11 @@ class HarvestedAssets(unittest.TestCase):
         # a cut without harvested assets must still build: every recipe that reads one is skipped like the caches
         data = R['classes']()
         harvested = {r for r, e in data.items() if isinstance(e, dict) and e.get('class') == 'harvested'}
+        P = runpy.run_path(str(TOP / 'release/patches.py'))
         for assembly in (TOP / 'release/assemblies').glob('mbp92-26B131*.json'):
             name = json.loads(assembly.read_text())['patch_set']
-            for line in (TOP / 'release/sets' / (name + '.txt')).read_text().splitlines():
-                recipe = line.split('#')[0].strip()
-                if not recipe:
-                    continue
-                patch = runpy.run_path(str(TOP / 'release/patches.py'))['load_recipe'](recipe, str(TOP / 'patches'))
+            for recipe in P['names'](P['set_path'](name)):
+                patch = P['load_recipe'](recipe, str(TOP / 'patches'))
                 if harvested & set(patch.get('inputs', [])):
                     self.assertTrue(patch.get('optional'), '%s in %s' % (recipe, name))
 
@@ -993,7 +992,7 @@ class Installer(unittest.TestCase):
     def test_entry(self):
         P = runpy.run_path(str(TOP / 'release' / 'patches.py'))
         entry, problems, unvalidated = R['installer_entry'](self.BETA, P, P['load_packs']())
-        listed = P['names'](str(TOP / 'release/sets/recovery.txt'))
+        listed = P['names'](P['set_path']('recovery'))
         self.assertEqual(problems, [])
         self.assertEqual(sorted(entry['recipes']), sorted(listed))
         self.assertEqual(entry['recipes']['rec-reinstall'], P['recipe_digest']('rec-reinstall'))

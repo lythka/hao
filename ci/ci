@@ -95,14 +95,10 @@ def check_sets(tree, ctx):
     for prof in sorted((tree / 'release/profiles').glob('*.json')):
         n += 1
         rc, out = run(tree, PY, '-I', 'release/patches.py', 'set', prof.relative_to(tree))
-        want = tree / 'release/sets' / (prof.stem + '.txt')
-        names = lambda t: [l.split('#')[0].strip() for l in t.splitlines() if l.split('#')[0].strip()]
         if rc != 0:
             bad.append('%s: patches.py set failed: %s' % (prof.stem, out.strip()[-300:]))
-        elif not want.exists():
-            bad.append('%s: no release/sets/%s.txt' % (prof.stem, prof.stem))
-        elif names(out) != names(want.read_text()):
-            bad.append('%s: generated set differs from release/sets/%s.txt' % (prof.stem, prof.stem))
+        elif not [l for l in out.splitlines() if l.strip()]:
+            bad.append('%s: profile resolved to empty patch list' % prof.stem)
     return not bad, '%d profiles\n' % n + '\n'.join(bad)
 
 

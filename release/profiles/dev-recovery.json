@@ -1,0 +1,13 @@
+{
+ "comment": "dev-recovery: the installer's Recovery for dev USB installers only (recovery plus rec-dev-ssh); never released.",
+ "target": "mbp92",
+ "phase": "installer",
+ "order_group": "recovery",
+ "packs": [
+  "recovery",
+  "recovery-mbp92"
+ ],
+ "recipes": [
+  "rec-dev-ssh"
+ ]
+}

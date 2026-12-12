@@ -329,7 +329,7 @@ def installer_names(assembly):
     patches = runpy.run_path(str(TOP / 'release' / 'patches.py'))
     taken = recovery_packs_for(TOP / 'release/targets' / (a['target'] + '.json'))
     of = {r: pn for pn, pd in patches['load_packs']().items() for r in pd.get('recipes', [])}
-    return [n for n in patches['names'](str(TOP / 'release' / 'sets' / (inst['patch_set'] + '.txt')))
+    return [n for n in patches['names'](patches['set_path'](inst['patch_set']))
             if of.get(n) in taken]
 
 
@@ -370,7 +370,7 @@ def installer_entry(assembly, patches, packs, dev=False):
     if not inst:
         return None, [], []
     devkw = {'dev': True} if dev else {}
-    setfile = TOP / 'release' / 'sets' / (inst['patch_set'] + '.txt')
+    setfile = Path(patches['set_path'](inst['patch_set']))
     every = patches['names'](str(setfile)) if setfile.is_file() else []
     listed = installer_names(assembly) if setfile.is_file() else []
     # a problem with a recipe of a Recovery pack the target does not take (another model's drivers) is not this one's

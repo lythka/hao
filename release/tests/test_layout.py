@@ -12,12 +12,12 @@ P = runpy.run_path(str(TOP / 'release' / 'patches.py'))
 
 
 class RealTree(unittest.TestCase):
-    def test_every_profile_generates_its_set(self):
+    def test_every_profile_generates_nonempty_set(self):
         profiles = sorted((TOP / 'release/profiles').glob('*.json'))
         self.assertTrue(profiles)
         for prof in profiles:
             with self.subTest(profile=prof.stem):
-                self.assertEqual(P['generate'](str(prof)), P['names'](TOP / 'release/sets' / (prof.stem + '.txt')))
+                self.assertTrue(P['generate'](str(prof)))
 
     def test_layout_is_clean(self):
         self.assertEqual(P['layout_problems'](), [])
@@ -26,8 +26,8 @@ class RealTree(unittest.TestCase):
         # owner 2026-11-30: the shared-cache rebuild is optional, all or nothing; its two forms are paired profiles
         self.assertEqual(json.loads((TOP / 'release/profiles/beta-v0.0.1.json').read_text())['stock_cache'],
                          'golden-gate-26B131')
-        rebuilt = P['names'](TOP / 'release/sets/beta-v0.0.1.txt')
-        stock = P['names'](TOP / 'release/sets/golden-gate-26B131.txt')
+        rebuilt = P['generate'](TOP / 'release/profiles/beta-v0.0.1.json')
+        stock = P['generate'](TOP / 'release/profiles/golden-gate-26B131.json')
         self.assertEqual(sorted(set(rebuilt) ^ set(stock)),
                          ['golden-gate-guest-region', 'golden-gate-shared-cache-install', 'hao-runtime', 'hao-runtime-fold-catalog'])
         with tempfile.TemporaryDirectory() as d:

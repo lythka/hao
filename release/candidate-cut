@@ -198,7 +198,7 @@ def remove_checkout(tree):
 
 
 DEV_FILES = ['release/release-cut', 'release/patches.py', 'release/release-classes.json',
-             'release/profiles/dev-beta-v0.0.1.json', 'release/sets/dev-beta-v0.0.1.txt',
+             'release/profiles/dev-beta-v0.0.1.json',
              'release/assemblies/dev-mbp92-26B131-beta-v0.0.1.json']
 
 
@@ -218,14 +218,9 @@ def dev_overlay(tree, sha, rev, repo=TOP):
     subprocess.run(['git', 'apply', '--3way', '--index'], cwd=tree, input=patch, text=True, check=True,
                    capture_output=True)
     profile = 'release/profiles/dev-beta-v0.0.1.json'
-    generated = subprocess.run([PY, '-I', 'release/patches.py', 'set', profile], cwd=tree, capture_output=True,
-                               text=True, check=True).stdout
-    set_file = tree / 'release/sets/dev-beta-v0.0.1.txt'
-    names = lambda t: [l.split('#')[0].strip() for l in t.splitlines() if l.split('#')[0].strip()]
-    regenerated = names(generated) != names(set_file.read_text())
-    if regenerated:
-        set_file.write_text(generated)
-        git('add', str(set_file.relative_to(tree)), cwd=tree)
+    subprocess.run([PY, '-I', 'release/patches.py', 'set', profile], cwd=tree, capture_output=True,
+                   text=True, check=True)
+    regenerated = False
     git('commit', '-q', '-m',
         'Dev cut on %s from %s' % (sha[:8], rev_sha[:8]), '-m',
         'The dev profile, set and assembly and release-cut --dev, for a dev USB\ninstaller of this commit only.\n'

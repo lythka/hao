@@ -45,7 +45,7 @@ IMAGES = TOP / 'release' / 'images.json'
 LAPTOPS = TOP / 'release' / 'laptops.json'
 OUT = TOP / 'docs' / 'MANIFEST.md'
 ASSEMBLY = TOP / 'release' / 'assemblies' / 'dev-mbp92-26B131-beta-v0.0.1.json'
-SETS = TOP / 'release' / 'sets'
+PROFILES = TOP / 'release' / 'profiles'
 GROUP = 10          # more whole files than this from one origin and folder are one line
 
 
@@ -102,10 +102,10 @@ def short_resolution(r):
 
 
 def sets_of(root=TOP / 'patches'):
-    """{patch: [set names that list it]}."""
+    """{patch: [profile names that list it]}."""
     P = _patches()
     out = {}
-    for s in sorted(SETS.glob('*.txt')):
+    for s in sorted(PROFILES.glob('*.json')):
         for n in P['names'](str(s)):
             out.setdefault(n, []).append(s.stem)
     return out
