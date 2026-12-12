@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
+
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,7 +96,7 @@ func AssemblePristine(ctx context.Context, cfg PristineConfig) (err error) {
 // enableOwnership on Data, copy System/Library/Templates/Data via copyDataTemplate, prepare Data
 // firmlink targets, record deferred firmlinks, verify set-ID files, and sync.
 func (a *assembler) pristineDataAndFirmlinks(ctx context.Context, rep *work.Report) error {
-	sys, data := a.mounts["system"], a.mounts["data"]
+	data := a.mounts["data"]
 	if err := a.cmd.run(ctx, "diskutil", "enableOwnership", data); err != nil {
 		return err
 	}
@@ -112,27 +112,7 @@ func (a *assembler) pristineDataAndFirmlinks(ctx context.Context, rep *work.Repo
 	if err != nil {
 		return err
 	}
-	rep.Item("Data template")
-	if err := a.copyDataTemplate(ctx, system, filepath.Join(sys, "System/Library/Templates/Data"), data, dataRoot); err != nil {
-		return err
-	}
-	rep.Item("firmlinks")
-	var listed strings.Builder
-	for _, l := range links {
-		if _, err := system.Lstat(l.source[1:]); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if st, err := dataRoot.Stat(l.target); err != nil || !st.IsDir() {
-			if err := dataRoot.MkdirAll(l.target, 0o755); err != nil {
-				return err
-			}
-			if err := dataRoot.Chmod(l.target, 0o755); err != nil {
-				return err
-			}
-		}
-		fmt.Fprintf(&listed, "%s\t%s\n", l.source, l.target)
-	}
-	if err := os.WriteFile(filepath.Join(a.work, firmlinksFile), []byte(listed.String()), 0o644); err != nil {
+	if err := a.installData(ctx, rep, system, dataRoot, links); err != nil {
 		return err
 	}
 	if raw, err := os.ReadFile(filepath.Join(a.work, "set-id.json")); err == nil {

@@ -171,31 +171,8 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return err
 	}
-	later := slices.Contains(a.finish, "firmlinks")
-	listed := ""
-	for _, l := range links {
-		// Apple's list has anchors a System may not have (AppleInternal)
-		if _, err := system.Lstat(l.source[1:]); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if st, err := dataRoot.Stat(l.target); err != nil || !st.IsDir() {
-			if err := dataRoot.MkdirAll(l.target, 0o755); err != nil {
-				return err
-			}
-			if err := dataRoot.Chmod(l.target, 0o755); err != nil {
-				return err
-			}
-		}
-		if later {
-			listed += l.source + "\t" + l.target + "\n"
-		} else if err := a.kit(ctx, nil, c.FL, "set", sys+l.source, l.target); err != nil {
-			return err
-		}
-	}
-	if later { // checked and not set: the target's finish sets them
-		if err := os.WriteFile(filepath.Join(a.work, firmlinksFile), []byte(listed), 0o644); err != nil {
-			return err
-		}
+	if err := a.prepareFirmlinks(ctx, system, dataRoot, links); err != nil {
+		return err
 	}
 	rep.Item("Tahoe extensions")
 	if _, err := producer.Default().Run(ctx, producer.OpTahoeInstall, producer.Request{
@@ -670,6 +647,45 @@ func writeReceiptFile(ctx context.Context, dst *os.Root, rel string, data []byte
 	})
 }
 
+func (a *assembler) installData(ctx context.Context, rep *work.Report, system, dataRoot *os.Root, links []firmlink) error {
+	rep.Item("Data template")
+	if err := a.copyDataTemplate(ctx, system, filepath.Join(a.mounts["system"], "System/Library/Templates/Data"), a.mounts["data"], dataRoot); err != nil {
+		return err
+	}
+	rep.Item("firmlinks")
+	return a.prepareFirmlinks(ctx, system, dataRoot, links)
+}
+
+func (a *assembler) prepareFirmlinks(ctx context.Context, system, dataRoot *os.Root, links []firmlink) error {
+	later := slices.Contains(a.finish, "firmlinks")
+	listed := ""
+	for _, l := range links {
+		// Apple's list has anchors a System may not have (AppleInternal)
+		if _, err := system.Lstat(l.source[1:]); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if st, err := dataRoot.Stat(l.target); err != nil || !st.IsDir() {
+			if err := dataRoot.MkdirAll(l.target, 0o755); err != nil {
+				return err
+			}
+			if err := dataRoot.Chmod(l.target, 0o755); err != nil {
+				return err
+			}
+		}
+		if later {
+			listed += l.source + "\t" + l.target + "\n"
+		} else if err := a.kit(ctx, nil, a.config.FL, "set", a.mounts["system"]+l.source, l.target); err != nil {
+			return err
+		}
+	}
+	if later { // checked and not set: the target's finish sets them
+		if err := os.WriteFile(filepath.Join(a.work, firmlinksFile), []byte(listed), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // finalizeKitScheduled runs golden-finalize for Go-native kit builds via work.Schedule, overlapping
 // Data template + firmlinks, Tahoe extensions, Intel KDK preparation, and kernel install cleanly.
 func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, sys, data string) (err error) {
@@ -699,35 +715,7 @@ func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, 
 			ID: "finalize:data", Outputs: []string{"vol:data", "path:system/firmlinks"}, CPU: 2, Disk: jobs.DiskHigh, Weight: 14.0,
 			MountState: jobs.MountSystemRW,
 			Run: func(ctx context.Context, _ jobs.Budget) error {
-				rep.Item("Data template")
-				if err := a.copyDataTemplate(ctx, system, filepath.Join(sys, "System/Library/Templates/Data"), data, dataRoot); err != nil {
-					return err
-				}
-				rep.Item("firmlinks")
-				later := slices.Contains(a.finish, "firmlinks")
-				listed := ""
-				for _, l := range links {
-					if _, err := system.Lstat(l.source[1:]); errors.Is(err, fs.ErrNotExist) {
-						continue
-					}
-					if st, err := dataRoot.Stat(l.target); err != nil || !st.IsDir() {
-						if err := dataRoot.MkdirAll(l.target, 0o755); err != nil {
-							return err
-						}
-						if err := dataRoot.Chmod(l.target, 0o755); err != nil {
-							return err
-						}
-					}
-					if later {
-						listed += l.source + "\t" + l.target + "\n"
-					} else if err := a.kit(ctx, nil, c.FL, "set", sys+l.source, l.target); err != nil {
-						return err
-					}
-				}
-				if later {
-					return os.WriteFile(filepath.Join(a.work, firmlinksFile), []byte(listed), 0o644)
-				}
-				return nil
+				return a.installData(ctx, rep, system, dataRoot, links)
 			},
 		},
 		{
