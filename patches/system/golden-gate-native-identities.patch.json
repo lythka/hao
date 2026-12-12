@@ -12,6 +12,8 @@
       "reason": "Captures final code identities after System binary edits complete"
     }
   ],
+  "order_group": "image",
+  "order_rank": 310,
   "tests": [
     {
       "kind": "inventory",

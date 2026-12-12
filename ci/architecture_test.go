@@ -686,3 +686,19 @@ func TestBuildPackagesReachableFromCommands(t *testing.T) {
 		t.Errorf("remove stale reachability exception for %s", name)
 	}
 }
+
+// TestRetiredLegacyArtifactsAbsent prevents reintroduction of deleted legacy
+// metadata files once their production callers have migrated (Step 6).
+func TestRetiredLegacyArtifactsAbsent(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{
+		"release/order.txt",
+	} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Errorf("retired legacy artifact %s must not exist (ordering/selection lives in patches/*/*.patch.json and release/profiles/)", rel)
+		}
+	}
+}

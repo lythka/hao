@@ -10,17 +10,15 @@
   "after": [
     {
       "patch": "opencore-base",
-      "reason": "Requires standard OpenCore EFI layout and base config.plist"
+      "reason": "User OpenCore layers on base OpenCore tree"
     },
     {
       "patch": "hao-opencore",
-      "reason": "Layered on top of hao-opencore kernel repairs and HaoExec"
-    },
-    {
-      "patch": "opencore-mbp92",
-      "reason": "User OpenCore merges after platform OpenCore"
+      "reason": "User OpenCore merges user boot-args after hao-opencore"
     }
   ],
+  "order_group": "image",
+  "order_rank": 350,
   "tests": [
     {
       "kind": "producer",

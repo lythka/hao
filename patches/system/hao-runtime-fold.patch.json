@@ -8,6 +8,8 @@
   "stage": "oclp-hook",
   "variant": "cache-fold",
   "replaces": "hao-runtime",
+  "order_group": "image",
+  "order_rank": 90,
   "tests": [
     {
       "kind": "inventory",

@@ -7,6 +7,8 @@
   "pack": "base",
   "stage": "post",
   "optional": "caches",
+  "order_group": "image",
+  "order_rank": 410,
   "tests": [
     {
       "kind": "inventory",

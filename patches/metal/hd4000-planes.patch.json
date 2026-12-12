@@ -12,8 +12,8 @@
       "reason": "Driver binary comes from the OCLP Ivy Bridge files"
     }
   ],
-  "order_group": "hd4000-mtl-driver",
-  "order_rank": 40,
+  "order_group": "image",
+  "order_rank": 230,
   "tests": [
     {
       "kind": "bytes",

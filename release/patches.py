@@ -359,7 +359,7 @@ def load_packs(packs_dir=PACKS, root=os.path.join(TOP, 'patches')):
         if n.endswith('.json'):
             with open(os.path.join(packs_dir, n)) as f:
                 out[n[:-5]] = json.load(f)
-    rank = {name: i for i, name in enumerate(order_names())}
+    rank = {name: i for i, name in enumerate(order_names(root=root))}
     declared = {}
     for name in patch_names(root) if os.path.isdir(root) else []:
         f = recipe_file(name, root)
@@ -399,9 +399,22 @@ def target_file(spec, base=None, targets=None):
     return os.path.join(targets or TARGETS, spec['target'] + '.json')
 
 
-def order_names(path=ORDER):
-    """Every image recipe once, in build order (release/order.txt)."""
-    return names(path) if os.path.isfile(path) else []
+def order_names(path=ORDER, root=os.path.join(TOP, 'patches')):
+    """Every image recipe once, in canonical build order derived from patches/*/*.patch.json
+    (order_group == 'image', sorted by order_rank). Explicit file paths are still read for synthetic tests."""
+    if path and os.path.isfile(path):
+        return names(path)
+    ranked = []
+    for n in patch_names(root):
+        f = recipe_file(n, root)
+        if not f.endswith('.patch.json') or not os.path.isfile(f):
+            continue
+        with open(f) as fh:
+            d = json.load(fh)
+        if d.get('order_group') == 'image' and isinstance(d.get('order_rank'), int):
+            ranked.append((d['order_rank'], n))
+    ranked.sort()
+    return [n for _, n in ranked]
 
 
 def generate(profile, root=os.path.join(TOP, 'patches'), packs=None, order=ORDER, targets=None):
@@ -426,7 +439,7 @@ def generate(profile, root=os.path.join(TOP, 'patches'), packs=None, order=ORDER
         raise ValueError('profile names unknown packs: %s' % ', '.join(unknown))
     variants, named = set(prof.get('variants', [])), set(prof.get('recipes', []))
     out, replaced = [], set()
-    for name in order_names(order):
+    for name in order_names(order, root):
         p = load_recipe(name, root)
         if p.get('stage') == 'recovery':
             continue
@@ -1055,7 +1068,7 @@ def layout_problems(root=os.path.join(TOP, 'patches'), packs_dir=PACKS, order=OR
                 bad += ['%s: %s' % (f, p) for p in target_problems(json.load(open(os.path.join(TOP, 'release', 'targets', f))))]
             except (ValueError, OSError) as x:
                 bad.append(str(x))
-    ordered = order_names(order)
+    ordered = order_names(order, root)
     image = []
     for name in patch_names(root):
         f = recipe_file(name, root)

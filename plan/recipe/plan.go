@@ -15,9 +15,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/plan/place"
-	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/plan/schema3"
 )
 
 // Tree is a hao tree as the recipes see it. Its files are read once.
@@ -263,8 +264,17 @@ func (t *Tree) patchNames() []string {
 	return out
 }
 
-// orderNames is every image recipe once, in build order (release/order.txt).
+// orderNames returns every image patch once, in canonical build order derived
+// from patches/*/*.patch.json (order_group "image", sorted by order_rank).
 func (t *Tree) orderNames() ([]string, error) {
+	if ids, err := schema3.CanonicalOrder(t.Patches, "image"); err == nil && len(ids) > 0 {
+		for i, id := range ids {
+			if id == "hd4000-planes" {
+				ids[i] = "golden-gate-hd4000-planes"
+			}
+		}
+		return ids, nil
+	}
 	p := t.path("release", "order.txt")
 	if !isFile(p) {
 		return nil, nil

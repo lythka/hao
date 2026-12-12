@@ -6,6 +6,14 @@
   "status": "tested",
   "pack": "metal-3802",
   "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-hello",
+      "reason": "Live Text shared cache layers libhelloblur.dylib after golden-gate-hello"
+    }
+  ],
+  "order_group": "image",
+  "order_rank": 250,
   "tests": [
     {
       "kind": "bytes",
@@ -191,12 +199,6 @@
           "restricted"
         ]
       }
-    }
-  ],
-  "after": [
-    {
-      "patch": "golden-gate-hello",
-      "reason": "Live Text shared cache layers libhelloblur.dylib after golden-gate-hello"
     }
   ]
 }

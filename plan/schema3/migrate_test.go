@@ -216,7 +216,7 @@ func TestAll69Schema3PatchesParityAndPlan(t *testing.T) {
 	if len(plan.Selected) < 40 {
 		t.Fatalf("expected >= 40 tested patches selected for MacBookPro9,2 release plan, got %d", len(plan.Selected))
 	}
-	// Ensure opencore-base comes before hao-opencore, and hao-opencore before opencore-mbp92.
+	// Ensure opencore-base comes before opencore-mbp92, and opencore-mbp92 before hao-opencore.
 	pos := map[string]int{}
 	for i, s := range plan.Selected {
 		pos[s.Patch.ID] = i
@@ -224,8 +224,8 @@ func TestAll69Schema3PatchesParityAndPlan(t *testing.T) {
 			t.Errorf("release plan without --experimental selected non-tested patch %s (%s)", s.Patch.ID, s.Patch.Status)
 		}
 	}
-	if !(pos["opencore-base"] < pos["hao-opencore"] && pos["hao-opencore"] < pos["opencore-mbp92"]) {
-		t.Fatalf("EFI ordering wrong: opencore-base=%d hao-opencore=%d opencore-mbp92=%d",
-			pos["opencore-base"], pos["hao-opencore"], pos["opencore-mbp92"])
+	if !(pos["opencore-base"] < pos["opencore-mbp92"] && pos["opencore-mbp92"] < pos["hao-opencore"]) {
+		t.Fatalf("EFI ordering wrong: opencore-base=%d opencore-mbp92=%d hao-opencore=%d",
+			pos["opencore-base"], pos["opencore-mbp92"], pos["hao-opencore"])
 	}
 }

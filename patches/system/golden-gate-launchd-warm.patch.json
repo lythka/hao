@@ -12,6 +12,8 @@
       "reason": "Edits launchd.plist after userspace cryptex setup"
     }
   ],
+  "order_group": "image",
+  "order_rank": 130,
   "tests": [
     {
       "kind": "bytes",

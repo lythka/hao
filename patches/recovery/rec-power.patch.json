@@ -7,6 +7,8 @@
   "pack": "recovery",
   "stage": "recovery",
   "part": "recovery",
+  "order_group": "recovery",
+  "order_rank": 100,
   "tests": [
     {
       "kind": "inventory",

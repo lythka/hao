@@ -8,6 +8,8 @@
   "stage": "post",
   "optional": "caches",
   "needs_any": "caches",
+  "order_group": "image",
+  "order_rank": 370,
   "tests": [
     {
       "kind": "inventory",

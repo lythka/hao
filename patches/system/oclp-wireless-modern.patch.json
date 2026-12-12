@@ -12,6 +12,8 @@
       "reason": "Wireless overlay layers on top of Wi-Fi compatibility frameworks"
     }
   ],
+  "order_group": "image",
+  "order_rank": 70,
   "tests": [
     {
       "kind": "inventory",

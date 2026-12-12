@@ -12,8 +12,8 @@
       "reason": "Argbuf iCBE.dylib layers after repaired Metal libraries"
     }
   ],
-  "order_group": "hd4000-mtl-driver",
-  "order_rank": 30,
+  "order_group": "image",
+  "order_rank": 220,
   "tests": [
     {
       "kind": "bytes",

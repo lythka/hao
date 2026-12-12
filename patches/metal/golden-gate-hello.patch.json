@@ -12,6 +12,8 @@
       "reason": "Hello blur edits Metal.framework installed by oclp-metal-3802"
     }
   ],
+  "order_group": "image",
+  "order_rank": 160,
   "tests": [
     {
       "kind": "bytes",

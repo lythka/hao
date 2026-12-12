@@ -6,6 +6,8 @@
   "status": "dev",
   "pack": "metal27",
   "stage": "oclp-hook",
+  "order_group": "image",
+  "order_rank": 260,
   "tests": [
     {
       "kind": "inventory",

@@ -7,6 +7,8 @@
   "pack": "base",
   "stage": "efi",
   "part": "efi",
+  "order_group": "efi-base",
+  "order_rank": 5,
   "tests": [
     {
       "kind": "inventory",

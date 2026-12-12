@@ -6,6 +6,8 @@
   "status": "dev",
   "pack": "dev",
   "stage": "post",
+  "order_group": "image",
+  "order_rank": 500,
   "tests": [
     {
       "kind": "bytes",

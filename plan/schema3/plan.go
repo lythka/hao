@@ -61,6 +61,36 @@ func SelectByIDs(all []*Patch, ids []string) ([]*Patch, error) {
 	return out, nil
 }
 
+// CanonicalOrder returns the ordered patch IDs in patchesDir belonging to orderGroup,
+// sorted strictly by OrderRank (rejecting duplicate ranks in the same group).
+func CanonicalOrder(patchesDir, orderGroup string) ([]string, error) {
+	all, err := Discover(patchesDir)
+	if err != nil {
+		return nil, err
+	}
+	var members []*Patch
+	for _, p := range all {
+		if p.OrderGroup == orderGroup {
+			members = append(members, p)
+		}
+	}
+	sort.Slice(members, func(i, j int) bool {
+		if members[i].OrderRank != members[j].OrderRank {
+			return members[i].OrderRank < members[j].OrderRank
+		}
+		return members[i].ID < members[j].ID
+	})
+	out := make([]string, 0, len(members))
+	for i, p := range members {
+		if i > 0 && members[i-1].OrderRank == p.OrderRank {
+			return nil, fmt.Errorf("ambiguous canonical order in group %q: %q and %q share rank %d",
+				orderGroup, members[i-1].ID, p.ID, p.OrderRank)
+		}
+		out = append(out, p.ID)
+	}
+	return out, nil
+}
+
 // SkippedPatch records why a patch was excluded from a plan.
 type SkippedPatch struct {
 	ID     string       `json:"id"`

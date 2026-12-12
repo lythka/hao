@@ -12,6 +12,8 @@
       "reason": "Repaired Metal libraries replace OCLP 3802 default metallibs"
     }
   ],
+  "order_group": "image",
+  "order_rank": 150,
   "tests": [
     {
       "kind": "inventory",

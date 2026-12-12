@@ -7,6 +7,8 @@
   "pack": "intel-hd4000",
   "stage": "post",
   "optional": "caches",
+  "order_group": "image",
+  "order_rank": 400,
   "tests": [
     {
       "kind": "inventory",

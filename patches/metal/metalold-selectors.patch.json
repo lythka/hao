@@ -6,8 +6,8 @@
   "status": "tested",
   "pack": "intel-hd4000",
   "stage": "oclp-hook",
-  "order_group": "hd4000-mtl-driver",
-  "order_rank": 10,
+  "order_group": "image",
+  "order_rank": 200,
   "tests": [
     {
       "kind": "bytes",

@@ -12,6 +12,8 @@
       "reason": "Requires hao-runtime stub embedding to write usr/lib/hao/install.json first"
     }
   ],
+  "order_group": "image",
+  "order_rank": 190,
   "tests": [
     {
       "kind": "inventory",

@@ -6,6 +6,22 @@
   "status": "tested",
   "pack": "base",
   "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "hao-runtime",
+      "reason": "dyld internal edits apply to usr/lib/dyld after runtime install"
+    },
+    {
+      "patch": "hao-runtime-fold",
+      "reason": "dyld internal edits apply to usr/lib/dyld after runtime install"
+    },
+    {
+      "patch": "hao-runtime-fold-catalog",
+      "reason": "dyld internal edits apply to usr/lib/dyld after runtime install"
+    }
+  ],
+  "order_group": "image",
+  "order_rank": 120,
   "tests": [
     {
       "kind": "bytes",
@@ -76,20 +92,6 @@
       "digest": "ecdaefeb05963fdfa2b914844f013cff715b3a2fab36f314857710fb38212312",
       "output": "70509309a6486a0fda30990b7f275b0edebb9b61630bf82762785e8e5a0ab2e7",
       "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r4)"
-    }
-  ],
-  "after": [
-    {
-      "patch": "hao-runtime",
-      "reason": "dyld internal edits apply to usr/lib/dyld after runtime install"
-    },
-    {
-      "patch": "hao-runtime-fold",
-      "reason": "dyld internal edits apply to usr/lib/dyld after runtime install"
-    },
-    {
-      "patch": "hao-runtime-fold-catalog",
-      "reason": "dyld internal edits apply to usr/lib/dyld after runtime install"
     }
   ]
 }

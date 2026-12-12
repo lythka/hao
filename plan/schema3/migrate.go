@@ -182,8 +182,12 @@ func ConvertLegacyRecipe(repoRoot, recipeName string) (*Patch, string, error) {
 	if cat == "efi" {
 		addAfter("opencore-base", "Requires standard OpenCore EFI layout and base config.plist")
 	}
-	if recipeName == "opencore-mbp92" || recipeName == "opencore-generic" || recipeName == "opencore-user" {
+	if recipeName == "opencore-user" {
 		addAfter("hao-opencore", "Layered on top of hao-opencore kernel repairs and HaoExec")
+	}
+	if recipeName == "hao-opencore" {
+		addAfter("opencore-mbp92", "Hao OpenCore binds kernel repairs after platform OpenCore")
+		addAfter("opencore-generic", "Hao OpenCore binds kernel repairs after generic OpenCore")
 	}
 
 	editByPath := map[string]int{}

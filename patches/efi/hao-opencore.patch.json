@@ -10,9 +10,19 @@
   "after": [
     {
       "patch": "opencore-base",
-      "reason": "Requires standard OpenCore EFI layout and base config.plist"
+      "reason": "Hao OpenCore config edits base OpenCore config.plist"
+    },
+    {
+      "patch": "opencore-generic",
+      "reason": "Hao OpenCore binds kernel repairs after generic platform OpenCore"
+    },
+    {
+      "patch": "opencore-mbp92",
+      "reason": "Hao OpenCore binds kernel repairs after MBP92 platform OpenCore"
     }
   ],
+  "order_group": "image",
+  "order_rank": 340,
   "tests": [
     {
       "kind": "bytes",

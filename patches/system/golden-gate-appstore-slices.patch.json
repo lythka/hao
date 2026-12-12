@@ -6,6 +6,8 @@
   "status": "dev",
   "pack": "os-extras",
   "stage": "post",
+  "order_group": "image",
+  "order_rank": 460,
   "tests": [
     {
       "kind": "inventory",

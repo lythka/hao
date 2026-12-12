@@ -748,6 +748,9 @@ func freeSpaceBytes(dir string) int64 {
 
 // isHaoTree reports hao's files at TOP: what Resolve reads.
 func isHaoTree(top string) bool {
-	return top != "" && isRegularFile(filepath.Join(top, "release", "data", "names.json")) &&
-		isRegularFile(filepath.Join(top, "release", "order.txt"))
+	if top == "" || !isRegularFile(filepath.Join(top, "release", "data", "names.json")) {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(top, "patches"))
+	return err == nil && st.IsDir()
 }

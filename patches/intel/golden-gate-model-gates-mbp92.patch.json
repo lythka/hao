@@ -12,6 +12,8 @@
       "reason": "Model-gate cache edits apply on top of RosettaOS shared cache"
     }
   ],
+  "order_group": "image",
+  "order_rank": 40,
   "tests": [
     {
       "kind": "bytes",

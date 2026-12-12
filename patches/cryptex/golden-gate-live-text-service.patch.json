@@ -6,6 +6,8 @@
   "status": "tested",
   "pack": "metal-3802",
   "stage": "post",
+  "order_group": "image",
+  "order_rank": 360,
   "tests": [
     {
       "kind": "bytes",

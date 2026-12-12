@@ -18,6 +18,8 @@
       "reason": "Rebuilt shared cache incorporates model-gate fixes"
     }
   ],
+  "order_group": "image",
+  "order_rank": 300,
   "tests": [
     {
       "kind": "inventory",

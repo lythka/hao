@@ -12,6 +12,8 @@
       "reason": "Replaces MTLCompilerService installed by oclp-metal-3802"
     }
   ],
+  "order_group": "image",
+  "order_rank": 240,
   "tests": [
     {
       "kind": "bytes",

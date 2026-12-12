@@ -6,6 +6,8 @@
   "status": "tested",
   "pack": "base",
   "stage": "post",
+  "order_group": "image",
+  "order_rank": 420,
   "tests": [
     {
       "kind": "inventory",

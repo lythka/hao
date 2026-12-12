@@ -6,6 +6,8 @@
   "status": "tested",
   "pack": "audio-modern",
   "stage": "oclp-hook",
+  "order_group": "image",
+  "order_rank": 80,
   "tests": [
     {
       "kind": "inventory",

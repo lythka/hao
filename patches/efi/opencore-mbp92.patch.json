@@ -10,13 +10,11 @@
   "after": [
     {
       "patch": "opencore-base",
-      "reason": "Requires standard OpenCore EFI layout and base config.plist"
-    },
-    {
-      "patch": "hao-opencore",
-      "reason": "Layered on top of hao-opencore kernel repairs and HaoExec"
+      "reason": "Platform OpenCore layers on base OpenCore tree"
     }
   ],
+  "order_group": "image",
+  "order_rank": 320,
   "tests": [
     {
       "kind": "producer",
