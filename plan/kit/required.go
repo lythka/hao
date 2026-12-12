@@ -26,21 +26,11 @@ func RequiredRows(ctx context.Context, top, assemblyPath string) ([]string, erro
 	}
 
 	// Fixed tools and startup archives required by kit.Make + assemble.
-	oc := a.OpenCore
-	if oc == "" {
-		oc = "release"
-	}
-	for _, r := range []string{
-		"fl",
-		"volgroup",
-		"kdk",
-		"oclp_source",
-		producer.EFIRowName,
-		"opencore_" + oc,
-		"virtualsmc_release",
-		"ocbinarydata_hfsplus",
-	} {
+	for _, r := range []string{"fl", "volgroup", "kdk", producer.EFIRowName} {
 		add(r)
+	}
+	for _, row := range efiArchiveRows(a.OpenCore) {
+		add(row)
 	}
 
 	// Assembly donor inputs.
@@ -60,4 +50,17 @@ func RequiredRows(ctx context.Context, top, assemblyPath string) ([]string, erro
 	}
 
 	return slices.Sorted(maps.Keys(need)), nil
+}
+
+// The record names OpenCore independently of the release variant selected by the assembly.
+func efiArchiveRows(oc string) map[string]string {
+	if oc == "" {
+		oc = "release"
+	}
+	return map[string]string{
+		producer.EFIOCLPSource: producer.EFIOCLPSource,
+		producer.EFIOpenCore:   producer.EFIOpenCore + "_" + oc,
+		producer.EFIVirtualSMC: producer.EFIVirtualSMC,
+		producer.EFIHFSPlus:    producer.EFIHFSPlus,
+	}
 }

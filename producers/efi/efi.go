@@ -29,18 +29,19 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 )
 
 // Row is the input row that is the record, and the archives' names in it.
 const (
-	Row         = "efi_record"
-	OCLPSource  = "oclp_source"          // OpenCore Legacy Patcher's source archive (row oclp_source)
-	OpenCore    = "opencore"             // the OpenCore release (row opencore_release)
-	VirtualSMC  = "virtualsmc_release"   // the VirtualSMC release (row virtualsmc_release)
-	HFSPlus     = "ocbinarydata_hfsplus" // HfsPlus.efi (row ocbinarydata_hfsplus)
-	BaseOCLP    = "oclp"
-	BaseTested  = "qemu_reference"
+	Row         = producer.EFIRowName
+	OCLPSource  = producer.EFIOCLPSource // OpenCore Legacy Patcher's source archive (row oclp_source)
+	OpenCore    = producer.EFIOpenCore   // the OpenCore release (row opencore_release)
+	VirtualSMC  = producer.EFIVirtualSMC // the VirtualSMC release (row virtualsmc_release)
+	HFSPlus     = producer.EFIHFSPlus    // HfsPlus.efi (row ocbinarydata_hfsplus)
+	BaseOCLP    = producer.EFIBaseOCLP
+	BaseTested  = producer.EFIBaseTested
 	maxRecord   = 256 << 20 // a record of every model is about 7 MB
 	maxTree     = 1 << 30   // a tree is about 35 MB
 	what        = "the OpenCore files could not be made"

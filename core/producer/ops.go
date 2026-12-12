@@ -78,11 +78,11 @@ const (
 	EFIRowName     = "efi_record"
 	EFIQEMURowName = "qemu_reference_efi"
 	EFIBaseOCLP    = "oclp"
-	EFIBaseTested  = "tested"
+	EFIBaseTested  = "qemu_reference"
 	EFIOpenCore    = "opencore"
-	EFIOCLPSource  = "oclp"
-	EFIVirtualSMC  = "virtualsmc"
-	EFIHFSPlus     = "hfsplus"
+	EFIOCLPSource  = "oclp_source"
+	EFIVirtualSMC  = "virtualsmc_release"
+	EFIHFSPlus     = "ocbinarydata_hfsplus"
 )
 
 // HookContext carries structured inputs for assemble-time hook and post operations.

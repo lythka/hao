@@ -19,11 +19,12 @@ import (
 
 	"howett.net/plist"
 
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 )
 
 // QEMURow is the made-on-mac input row name for the QEMU OVMF OpenCore reference tree.
-const QEMURow = "qemu_reference_efi"
+const QEMURow = producer.EFIQEMURowName
 
 // QEMUConfig configures MakeQEMUReference (Go replacement for release/unpack/qemu-reference).
 type QEMUConfig struct {

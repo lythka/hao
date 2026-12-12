@@ -556,7 +556,7 @@ func (m *maker) donorInputs() error {
 				return err
 			}
 		}
-		oclp, err := m.take("oclp_source")
+		oclp, err := m.take(producer.EFIOCLPSource)
 		if err != nil {
 			return err
 		}
@@ -812,10 +812,6 @@ func (m *maker) openCore() error {
 		name = m.a.Target
 	}
 	settings, _ := m.target.EFI["settings"].(map[string]any)
-	oc := m.a.OpenCore
-	if oc == "" {
-		oc = "release"
-	}
 	c := producer.EFIMakeRequest{
 		Record:    record,
 		RecordPin: artifact.Pin{SHA256: r.SHA256},
@@ -826,12 +822,7 @@ func (m *maker) openCore() error {
 		Out:       m.at("assembly-source", "esp"),
 		Archives:  map[string]producer.EFIArchive{},
 	}
-	for id, n := range map[string]string{
-		producer.EFIOCLPSource: "oclp_source",
-		producer.EFIOpenCore:   "opencore_" + oc,
-		producer.EFIVirtualSMC: "virtualsmc_release",
-		producer.EFIHFSPlus:    "ocbinarydata_hfsplus",
-	} {
+	for id, n := range efiArchiveRows(m.a.OpenCore) {
 		r, err := m.row(n)
 		if err != nil {
 			return err

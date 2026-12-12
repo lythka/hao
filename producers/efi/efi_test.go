@@ -111,7 +111,8 @@ func newFixture(t *testing.T) *fixture {
 	f.files[HFSPlus] = []byte(hfs)
 	archives := map[string]any{}
 	f.Archives = map[string]Archive{}
-	for name, kind := range map[string]string{OCLPSource: kindTar, OpenCore: kindZip, VirtualSMC: kindZip, HFSPlus: kindFile} {
+	// Keep the published archive names independent of the Go constants used by the kit.
+	for name, kind := range map[string]string{"oclp_source": kindTar, "opencore": kindZip, "virtualsmc_release": kindZip, "ocbinarydata_hfsplus": kindFile} {
 		p := filepath.Join(f.dir, name)
 		if err := os.WriteFile(p, f.files[name], 0o644); err != nil {
 			t.Fatal(err)
