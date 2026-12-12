@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao/core/delta"
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/plan/schema3"
 )
 
@@ -29,8 +30,8 @@ func TestPartForVolumePath(t *testing.T) {
 		{"efi", "EFI/OC/config.plist", delta.PartEFI},
 	}
 	for _, tc := range cases {
-		if got := PartForVolumePath(tc.vol, tc.path); got != tc.want {
-			t.Errorf("PartForVolumePath(%q, %q) = %q, want %q", tc.vol, tc.path, got, tc.want)
+		if got := diskimg.PartForVolumePath(tc.vol, tc.path); got != tc.want {
+			t.Errorf("diskimg.PartForVolumePath(%q, %q) = %q, want %q", tc.vol, tc.path, got, tc.want)
 		}
 	}
 }
@@ -125,7 +126,7 @@ func TestSchema3InstallDeltaCheckpoint(t *testing.T) {
 
 	// 5. Drop an undeclared stray file onto target -> checkpoint MUST fail!
 	seed("usr/local/unexplained.bin", "sneaky")
-	_, err = VerifyPartCheckpoint(ctx, stock, target, led)
+	_, err = diskimg.VerifyPartCheckpoint(ctx, stock, target, led)
 	var drift *delta.DriftError
 	if !errors.As(err, &drift) || len(drift.Report.Findings) != 1 || drift.Report.Findings[0].Kind != delta.FindingUnexplainedAdded {
 		t.Fatalf("expected unexplained_added drift error, got: %v", err)

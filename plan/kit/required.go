@@ -2,12 +2,10 @@ package kit
 
 import (
 	"context"
-	"fmt"
-	"path/filepath"
+	"maps"
 	"slices"
 
 	"github.com/lythka/hao/core/producer"
-	"github.com/lythka/hao/plan/recipe"
 )
 
 // RequiredRows returns the sorted, deduplicated list of input rows that kit.Make and
@@ -15,39 +13,11 @@ import (
 // Go release-cut use this single source of truth so release manifests cannot drift
 // from what the image builder actually reads.
 func RequiredRows(ctx context.Context, top, assemblyPath string) ([]string, error) {
-	var a assembly
-	if err := read(assemblyPath, &a); err != nil {
+	m := maker{Config: Config{Top: top, Assembly: assemblyPath}, ctx: ctx}
+	if err := m.resolve(); err != nil {
 		return nil, err
 	}
-	if a.Name == "" || a.Schema != 1 || !plain(a.Golden) || !plain(a.Donor) || !plain(a.Target) || !plain(a.Set) || a.Size <= 0 {
-		return nil, fmt.Errorf("%s: unknown schema, target, patch set, build or size", filepath.Base(assemblyPath))
-	}
-	tree, err := recipe.Open(top)
-	if err != nil {
-		return nil, err
-	}
-	targetPath := tree.TargetPath(a.Target)
-	setPath := tree.SetPath(a.Set)
-	var tgt target
-	if err := read(targetPath, &tgt); err != nil {
-		return nil, err
-	}
-	locks := filepath.Join(top, "release", "inputs")
-	skip := append([]string(nil), a.Skip...)
-	slices.Sort(skip)
-	skip = slices.Compact(skip)
-	p, err := tree.Plan(ctx, setPath, targetPath, a.Golden+"/"+a.Donor, recipe.PlanOptions{
-		Locks: []string{
-			filepath.Join(locks, "golden", a.Golden),
-			filepath.Join(locks, a.Donor),
-			filepath.Join(locks, "common"),
-		},
-		Skip: skip,
-	})
-	if err != nil {
-		return nil, err
-	}
-
+	a, p := m.a, m.plan
 	need := map[string]bool{}
 	add := func(row string) {
 		if row != "" {
@@ -89,10 +59,5 @@ func RequiredRows(ctx context.Context, top, assemblyPath string) ([]string, erro
 		}
 	}
 
-	out := make([]string, 0, len(need))
-	for r := range need {
-		out = append(out, r)
-	}
-	slices.Sort(out)
-	return out, nil
+	return slices.Sorted(maps.Keys(need)), nil
 }

@@ -2,6 +2,7 @@ package schema3
 
 import (
 	"archive/tar"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -187,7 +188,7 @@ func (k *KitSource) readTarMemberCached(base, row, archRel, member string) ([]by
 
 func indexTarBytes(tarData []byte) (map[string][]byte, error) {
 	out := map[string][]byte{}
-	tr := tar.NewReader(strings.NewReader(string(tarData)))
+	tr := tar.NewReader(bytes.NewReader(tarData))
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -219,26 +220,4 @@ func readConfined(rootDir, rel string) ([]byte, error) {
 	}
 	defer r.Close()
 	return r.ReadFile(clean)
-}
-
-func readTarMemberBytes(tarData []byte, member string) ([]byte, error) {
-	want := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(member, "/")), "/")
-	tr := tar.NewReader(strings.NewReader(string(tarData)))
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read tar member %q: %w", member, err)
-		}
-		got := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(hdr.Name, "./")), "/")
-		if got == want {
-			if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != 0 {
-				return nil, fmt.Errorf("tar member %q is not a regular file", member)
-			}
-			return io.ReadAll(tr)
-		}
-	}
-	return nil, fmt.Errorf("tar member %q not found", member)
 }

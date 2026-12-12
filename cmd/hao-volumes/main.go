@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/plan/assemble"
 )
 
@@ -42,13 +43,13 @@ func run(args []string) int {
 		if len(args) != 2 {
 			return usage()
 		}
-		if err := assemble.ListVolume(ctx, args[1], os.Stdout, nil); err != nil {
+		if err := diskimg.ListVolume(ctx, args[1], os.Stdout, nil); err != nil {
 			fmt.Fprintln(os.Stderr, "hao-volumes:", err)
 			return 1
 		}
 		return 0
 	case "compare":
-		var c assemble.Compare
+		var c diskimg.Compare
 		var skip, xattrs many
 		flags := flag.NewFlagSet("compare", flag.ContinueOnError)
 		flags.BoolVar(&c.Times, "times", false, "compare modification and creation times too")
@@ -58,11 +59,11 @@ func run(args []string) int {
 			return usage()
 		}
 		c.Skip, c.SkipXattrs = skip, xattrs
-		var lists [2][]assemble.Entry
+		var lists [2][]diskimg.Entry
 		for i, name := range flags.Args() {
 			f, err := os.Open(name)
 			if err == nil {
-				lists[i], err = assemble.ReadList(f)
+				lists[i], err = diskimg.ReadList(f)
 				f.Close()
 			}
 			if err != nil {

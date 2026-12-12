@@ -15,8 +15,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/core/work"
+	diskimg "github.com/lythka/hao/disk/image"
 )
 
 // firstLayers is a build whose layers after group-volumes do nothing.
@@ -362,14 +363,14 @@ func TestTheSystemCopyKeepsWhatAnOrdinaryAccountCanSet(t *testing.T) {
 		flag(j("usr"), hidden)
 		flag(j("etc"), hidden)
 	}
-	list := func(dir string) []Entry {
+	list := func(dir string) []diskimg.Entry {
 		var buf bytes.Buffer
-		must(t, ListVolume(context.Background(), dir, &buf, nil))
-		entries, err := ReadList(&buf)
+		must(t, diskimg.ListVolume(context.Background(), dir, &buf, nil))
+		entries, err := diskimg.ReadList(&buf)
 		must(t, err)
 		return entries
 	}
-	var wanted []Entry
+	var wanted []diskimg.Entry
 	b, w := worldBuild(t, fixtureConfig(t, t.TempDir()))
 	w.before = func(c Call) error {
 		if has(c.Argv, "hdiutil", "attach", "-readonly") {
@@ -402,7 +403,7 @@ func TestTheSystemCopyKeepsWhatAnOrdinaryAccountCanSet(t *testing.T) {
 	must(t, err)
 
 	// com.apple.provenance is what this Mac adds to files a program makes; no part of the content
-	compare := Compare{Times: true, SkipXattrs: []string{"com.apple.provenance"}}
+	compare := diskimg.Compare{Times: true, SkipXattrs: []string{"com.apple.provenance"}}
 	got := compare.Differences(wanted, list(system))
 	// What is left out, each for its reason: the top folder is the mount point, and its times are the copy's; a folder
 	// ditto copies gets the time of its copy as creation time; a link ditto copies gets the time of its copy for both
@@ -420,7 +421,7 @@ func TestTheSystemCopyKeepsWhatAnOrdinaryAccountCanSet(t *testing.T) {
 		t.Fatalf("the copy differs from its source:\n%s", strings.Join(real, "\n"))
 	}
 	// and what the comparison rests on is really there
-	entries := map[string]Entry{}
+	entries := map[string]diskimg.Entry{}
 	for _, e := range list(system) {
 		entries[e.Path] = e
 	}

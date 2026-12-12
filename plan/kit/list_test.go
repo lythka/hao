@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/lythka/hao/plan/kit/files"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lythka/hao/core/work"
+	"github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/kit/files"
 )
 
 func TestWholeList(t *testing.T) {
@@ -99,9 +102,9 @@ func TestStopAtEachStagingPhase(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			m := maker{Config: Config{Out: filepath.Join(dir, "share")}, ctx: ctx}
-			var stages []phase
-			for i := range 7 {
-				stages = append(stages, phase{fmt.Sprint(i), func() error {
+			stages := make([]jobs.Task, 7)
+			for i := range stages {
+				stages[i] = jobs.Task{ID: work.StepID(fmt.Sprint(i)), CPU: 1, Run: func(context.Context, jobs.Budget) error {
 					if err := os.MkdirAll(m.share, 0755); err != nil {
 						return err
 					}
@@ -112,9 +115,12 @@ func TestStopAtEachStagingPhase(t *testing.T) {
 						cancel()
 					}
 					return nil
-				}})
+				}}
+				if i > 0 {
+					stages[i].After = []jobs.PolicyEdge{{After: stages[i-1].ID, Reason: "test cancellation between stages"}}
+				}
 			}
-			if err := m.publish(stages); !errors.Is(err, context.Canceled) {
+			if err := m.publishSchedule(stages); !errors.Is(err, context.Canceled) {
 				t.Fatalf("returned %v", err)
 			}
 			if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {

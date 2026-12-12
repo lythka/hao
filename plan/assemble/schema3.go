@@ -9,6 +9,7 @@ import (
 	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
+	diskimg "github.com/lythka/hao/disk/image"
 	"github.com/lythka/hao/plan/schema3"
 )
 
@@ -45,7 +46,7 @@ type Schema3ApplyResult struct {
 // ApplySchema3Stage applies every patch in plan whose Stage matches stage directly onto
 // partRoot (with zero intermediate overlay staging directories), records every file change
 // into led, and immediately enforces the "Zero Unexplained Diffs From Stock" checkpoint
-// against stock via VerifyPartCheckpoint.
+// against stock via diskimg.VerifyPartCheckpoint.
 //
 // Group 2 typed late ops (kc.link, hao.embed-stubs, hao.record-identities, hao.stamp,
 // oc.bind-kernel-repairs, cryptex.rebuild, aot.build) are collected in execution order and
@@ -83,7 +84,7 @@ func ApplySchema3Stage(
 		out.LateOps = append(out.LateOps, rep.LateOps...)
 	}
 
-	cp, err := VerifyPartCheckpoint(ctx, stock, partRoot, led)
+	cp, err := diskimg.VerifyPartCheckpoint(ctx, stock, partRoot, led)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +198,7 @@ func partForVolumeKey(volKey string, p *schema3.Patch) delta.Part {
 	if p != nil && delta.ValidPart(p.Part) {
 		return p.Part
 	}
-	return PartForVolumePath(volKey, "")
+	return diskimg.PartForVolumePath(volKey, "")
 }
 
 // applySchema3Patch executes a schema3 patch's Group 1 operations directly onto the mounted target
@@ -309,7 +310,7 @@ func (a *assembler) verifyStageCheckpoint(ctx context.Context, volKey string, pa
 	if mountPath == "" {
 		return nil
 	}
-	rep, err := VerifyPartCheckpoint(ctx, stock, mountPath, a.deltas)
+	rep, err := diskimg.VerifyPartCheckpoint(ctx, stock, mountPath, a.deltas)
 	if err != nil {
 		return err
 	}

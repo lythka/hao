@@ -26,10 +26,10 @@ import (
 	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
-	"github.com/lythka/hao/plan/recipe"
+	planjobs "github.com/lythka/hao/plan/jobs"
 	"github.com/lythka/hao/plan/kit/files"
 	"github.com/lythka/hao/plan/place"
-	planjobs "github.com/lythka/hao/plan/jobs"
+	"github.com/lythka/hao/plan/recipe"
 )
 
 // Config describes a signed assembly and the local tree of checked input rows.
@@ -194,37 +194,6 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	return m.publishSchedule(tasks)
 }
 
-type phase struct {
-	name string
-	run  func() error
-}
-
-func (m *maker) publish(stages []phase) error {
-	tasks := make([]planjobs.Task, len(stages))
-	for i, s := range stages {
-		st := s
-		t := planjobs.Task{
-			ID:  work.StepID(fmt.Sprintf("phase-%d-%s", i, st.name)),
-			CPU: 1,
-			Run: func(ctx context.Context, _ planjobs.Budget) error {
-				if err := context.Cause(ctx); err != nil {
-					return err
-				}
-				if m.rep != nil {
-					m.rep.Phase(st.name, 0)
-					return m.rep.Span("kit:"+st.name, st.run)
-				}
-				return st.run()
-			},
-		}
-		if i > 0 {
-			t.After = []planjobs.PolicyEdge{{After: tasks[i-1].ID, Reason: "sequential phase order"}}
-		}
-		tasks[i] = t
-	}
-	return m.publishSchedule(tasks)
-}
-
 // Publish only after every scheduled task and the removal of all intermediate files.
 func (m *maker) publishSchedule(tasks []planjobs.Task) (err error) {
 	if _, err := os.Lstat(m.Out); !os.IsNotExist(err) {
@@ -265,16 +234,13 @@ func (m *maker) publishSchedule(tasks []planjobs.Task) (err error) {
 	return unix.RenamexNp(m.share, m.Out, unix.RENAME_EXCL)
 }
 
-func (m *maker) prepare() error {
+func (m *maker) resolve() error {
 	if err := read(m.Assembly, &m.a); err != nil {
 		return err
 	}
 	a := m.a
 	if a.Name == "" || a.Schema != 1 || !plain(a.Golden) || !plain(a.Donor) || !plain(a.Target) || !plain(a.Set) || a.Size <= 0 {
 		return errors.New("the assembly has an unknown schema, target, patch set, build or size")
-	}
-	if m.Rows == nil {
-		return errors.New("the input rows are missing")
 	}
 	tree, err := recipe.Open(m.Top)
 	if err != nil {
@@ -286,13 +252,35 @@ func (m *maker) prepare() error {
 	if err := read(m.targetPath, &m.target); err != nil {
 		return err
 	}
+	locks := filepath.Join(m.Top, "release", "inputs")
+	slices.Sort(m.a.Skip)
+	m.a.Skip = slices.Compact(m.a.Skip)
+	m.plan, err = tree.Plan(m.ctx, m.setPath, m.targetPath, a.Golden+"/"+a.Donor, recipe.PlanOptions{
+		Locks: []string{
+			filepath.Join(locks, "golden", a.Golden),
+			filepath.Join(locks, a.Donor),
+			filepath.Join(locks, "common"),
+		},
+		Skip: m.a.Skip, Count: m.count,
+	})
+	return err
+}
+
+func (m *maker) prepare() error {
+	if m.Rows == nil {
+		return errors.New("the input rows are missing")
+	}
+	if err := m.resolve(); err != nil {
+		return err
+	}
+	a := m.a
 	if m.target.Composed {
 		return errors.New("the composed target needs a reviewed OpenCore configuration record")
 	}
 	if m.target.Model == "" || m.target.EFI == nil {
 		return errors.New("the target does not define its model and startup files")
 	}
-	sets, err := tree.HardwareSets(m.targetPath)
+	sets, err := m.tree.HardwareSets(m.targetPath)
 	if err != nil {
 		return err
 	}
@@ -309,13 +297,7 @@ func (m *maker) prepare() error {
 			return err
 		}
 	}
-	locks := filepath.Join(m.Top, "release", "inputs")
-	slices.Sort(m.a.Skip)
-	m.a.Skip = slices.Compact(m.a.Skip)
-	p, err := tree.Plan(m.ctx, m.setPath, m.targetPath, a.Golden+"/"+a.Donor, recipe.PlanOptions{Locks: []string{filepath.Join(locks, "golden", a.Golden), filepath.Join(locks, a.Donor), filepath.Join(locks, "common")}, Skip: m.a.Skip, Count: m.count})
-	if err != nil {
-		return err
-	}
+	p := m.plan
 	if err := os.WriteFile(m.at("optional.json"), p.Record(m.a.Skip), 0644); err != nil {
 		return err
 	}
@@ -335,7 +317,6 @@ func (m *maker) prepare() error {
 			}
 		}
 	}
-	m.plan = p
 	return os.WriteFile(m.at("patches.txt"), []byte(p.Text()), 0644)
 }
 func (m *maker) at(s ...string) string { return filepath.Join(m.share, filepath.Join(s...)) }

@@ -152,7 +152,7 @@ func (a *assembler) finalize(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	if a.config.kitDir != "" {
-		return a.finalizeKitScheduled(ctx, rep, sys, data)
+		return a.finalizeKitScheduled(ctx, rep, sys)
 	}
 	rep.Item("Data template")
 	if err := a.cmd.run(ctx, "ditto", "--rsrc", "--extattr", "--acl", filepath.Join(sys, "System/Library/Templates/Data"), data); err != nil {
@@ -688,7 +688,7 @@ func (a *assembler) prepareFirmlinks(ctx context.Context, system, dataRoot *os.R
 
 // finalizeKitScheduled runs golden-finalize for Go-native kit builds via work.Schedule, overlapping
 // Data template + firmlinks, Tahoe extensions, Intel KDK preparation, and kernel install cleanly.
-func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, sys, data string) (err error) {
+func (a *assembler) finalizeKitScheduled(ctx context.Context, rep *work.Report, sys string) (err error) {
 	c := a.config
 	system, err := a.root(ctx, "system")
 	if err != nil {
