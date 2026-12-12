@@ -531,7 +531,7 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 	})
 
 	// (C) Legacy hardcoded recipe/model/build string literals in plan/ code
-	// (strictly forbidden in plan/pipeline and ANY new plan/ package!).
+	// (forbidden in any new plan package).
 	t.Run("LegacyHardcodedRecipeDispatchInPlan", func(t *testing.T) {
 		allowedLegacyPlanFiles := map[string]bool{
 			"plan/assemble/donors.go": true,
@@ -612,4 +612,77 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestScreenChangesInvalidateZeroProducerStamps(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "list", "-f", "{{.ImportPath}}\t{{join .Deps \" \"}}", "./producers/...")
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list ./producers/... failed: %v\n%s", err, out)
+	}
+	forbidden := []string{
+		"github.com/lythka/hao/screens",
+		"github.com/lythka/hao/cmd",
+		"github.com/lythka/hao/plan",
+		"github.com/lythka/hao/disk",
+	}
+	checked := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		checked++
+		pkg, deps, _ := strings.Cut(line, "\t")
+		for _, dep := range strings.Fields(deps) {
+			for _, bad := range forbidden {
+				if dep == bad || strings.HasPrefix(dep, bad+"/") {
+					t.Errorf("producer %s transitively depends on %s (would invalidate producer stamps on %s edits)", pkg, dep, bad)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("expected at least one discovered producer package")
+	}
+}
+
+// A parallel planner can pass all its own tests without building a single image.
+// Require command reachability for new plan and disk packages on the CI host.
+func TestBuildPackagesReachableFromCommands(t *testing.T) {
+	list := func(args ...string) []string {
+		t.Helper()
+		cmd := exec.Command("go", append([]string{"list"}, args...)...)
+		cmd.Dir = ".."
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go list %v: %v\n%s", args, err, out)
+		}
+		return strings.Fields(string(out))
+	}
+	reachable := map[string]bool{}
+	for _, pkg := range list("-deps", "./cmd/...") {
+		reachable[pkg] = true
+	}
+	exceptions := map[string]bool{
+		"plan/place/placetest": true, // shared test fixtures
+		"plan/programs":        true, // existing installed.check implementation
+	}
+	for _, pkg := range list("-f", "{{if or .GoFiles .CgoFiles}}{{.ImportPath}}{{end}}", "./plan/...", "./disk/...") {
+		if reachable[pkg] {
+			continue
+		}
+		name := strings.TrimPrefix(pkg, repoModulePrefix+"/")
+		if !exceptions[name] {
+			t.Errorf("%s has no command caller. Put test helpers in _test.go or use the production path", name)
+		}
+		delete(exceptions, name)
+	}
+	for name := range exceptions {
+		t.Errorf("remove stale reachability exception for %s", name)
+	}
 }

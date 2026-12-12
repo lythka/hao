@@ -25,15 +25,13 @@ const (
 // mutating any target root.
 func StageProducer() producer.Producer {
 	return producer.NewFunc(producer.Spec{
-		Name:     producer.OpPureKernelStage,
-		Family:   "kernel",
-		Package:  "producers/kernel",
-		Pure:     true,
-		Provides: []string{"kernel.x86_64"},
-		States:   []string{"system-edit"},
-		Reads:    []string{"kernel", "system"},
-		Writes:   []string{"System/Library/Kernels/kernel"},
-		Effects:  []string{"delta:system"},
+		Name:    producer.OpPureKernelStage,
+		Family:  "kernel",
+		Package: "producers/kernel",
+		Pure:    true,
+
+		Reads:  []string{"kernel", "system"},
+		Writes: []string{"System/Library/Kernels/kernel"},
 	}, runStage)
 }
 

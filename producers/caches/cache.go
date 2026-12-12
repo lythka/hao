@@ -26,8 +26,7 @@ type File struct {
 func Producer[T, M any](operation, name string, writes []string, generate func(context.Context, *T, fs.FS, string) ([]File, *M, error)) producer.Producer {
 	return producer.NewFunc(producer.Spec{
 		Name: operation, Package: "producers/caches/" + name, Family: "caches", Pure: true,
-		Reads: []string{"system", "requests"}, Writes: writes, Effects: []string{"delta:data"},
-		States: []string{"data-cache"}, Provides: []string{"optional.caches." + name},
+		Reads: []string{"system", "requests"}, Writes: writes,
 	}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
 		system, requests := req.Views["system"], req.Views["requests"]
 		if system == nil || requests == nil || req.StageDir == "" {

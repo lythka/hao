@@ -26,10 +26,8 @@ func Producer() producer.Producer {
 		Family:  "edit",
 		Package: "producers/edit/apply",
 		Pure:    true,
-		States:  []string{"system-edit", "data-edit", "preboot-edit", "efi-edit"},
 		Reads:   []string{"target"},
 		Writes:  []string{"target"},
-		Effects: []string{"delta"},
 	}, runEdit)
 }
 

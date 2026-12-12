@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -20,11 +21,8 @@ import (
 	"github.com/lythka/hao/core/delta"
 	coreplist "github.com/lythka/hao/core/plist"
 	"github.com/lythka/hao/core/producer"
-	"github.com/lythka/hao/core/worker/workertest"
 	_ "github.com/lythka/hao/internal/register"
-	"github.com/lythka/hao/plan/pipeline"
 	"github.com/lythka/hao/plan/schema3"
-	"github.com/lythka/hao/producers/runtime/aot"
 )
 
 // Poisoned-identity sentinel values mandated by Standard F:
@@ -454,171 +452,29 @@ func TestPoisonedIdentity_Schema3AndEditEngine(t *testing.T) {
 	}
 }
 
-// runPoisonCheck executes a producer through plan/pipeline.Execute under both
-// baseline identity and fully poisoned identity (build version, product name,
-// Mac model, board ID, scrambled mtimes, volume UUID, env vars) and fails if
-// the result key, output digest, staged bytes, or identity-string scan differ.
-func verifyPureProducerPoisonedIdentity(
-	ctx context.Context,
-	reg *producer.Registry,
-	step pipeline.StepSpec,
-	inputViews func(poison bool) map[string]artifact.View,
-	seed func(sysDir, dataDir, efiDir string, poison bool) error,
-) error {
-	runOne := func(poison bool) (pipeline.StepOutcome, string, error) {
-		sysDir, err := os.MkdirTemp("", "hao-pi-sys-*")
-		if err != nil {
-			return pipeline.StepOutcome{}, "", err
-		}
-		defer os.RemoveAll(sysDir)
-		dataDir, err := os.MkdirTemp("", "hao-pi-data-*")
-		if err != nil {
-			return pipeline.StepOutcome{}, "", err
-		}
-		defer os.RemoveAll(dataDir)
-		efiDir, err := os.MkdirTemp("", "hao-pi-efi-*")
-		if err != nil {
-			return pipeline.StepOutcome{}, "", err
-		}
-		defer os.RemoveAll(efiDir)
-
-		if err := seed(sysDir, dataDir, efiDir, poison); err != nil {
-			return pipeline.StepOutcome{}, "", err
-		}
-		if poison {
-			os.Setenv("HAO_TARGET_MODEL", poisonMacModel)
-			os.Setenv("HAO_BOARD_ID", poisonBoardID)
-			os.Setenv("PRODUCT_BUILD_VERSION", poisonBuildVersion)
-			os.Setenv("HAO_VOLUME_UUID", poisonVolumeUUID)
-		} else {
-			os.Setenv("HAO_TARGET_MODEL", "MacBookPro9,2")
-			os.Setenv("HAO_BOARD_ID", "Mac-6F01561E16C75D06")
-			os.Setenv("PRODUCT_BUILD_VERSION", "27A220")
-			os.Setenv("HAO_VOLUME_UUID", "11111111-1111-4111-8111-111111111111")
-		}
-
-		cacheDir, err := os.MkdirTemp("", "hao-pi-cache-*")
-		if err != nil {
-			return pipeline.StepOutcome{}, "", err
-		}
-		defer os.RemoveAll(cacheDir)
-		cache, err := pipeline.OpenStore(cacheDir)
-		if err != nil {
-			return pipeline.StepOutcome{}, "", err
-		}
-
-		meta := map[string]string{"model": "MacBookPro9,2", "os_build": "27A220"}
-		if poison {
-			meta = map[string]string{"model": poisonMacModel, "os_build": poisonBuildVersion, "board_id": poisonBoardID}
-		}
-
-		var views map[string]artifact.View
-		if inputViews != nil {
-			views = inputViews(poison)
-		}
-		rep, err := pipeline.Execute(ctx, pipeline.BuildRequest{
-			Registry:         reg,
-			Cache:            cache,
-			Steps:            []pipeline.StepSpec{step},
-			WantCapabilities: step.Provides,
-			Parts: map[delta.Part]string{
-				delta.PartSystem: sysDir,
-				delta.PartData:   dataDir,
-				delta.PartEFI:    efiDir,
-			},
-			InputViews:  views,
-			ProfileMeta: meta,
-		})
-		if err != nil {
-			return pipeline.StepOutcome{}, "", err
-		}
-		if len(rep.Outcomes) != 1 {
-			return pipeline.StepOutcome{}, "", fmt.Errorf("expected 1 outcome, got %d", len(rep.Outcomes))
-		}
-		out := rep.Outcomes[0]
-
-		// Scan every written artifact file for leaked identity strings (model, board ID, poisoned build/UUID).
-		targetDir := sysDir
-		if step.Part == delta.PartData {
-			targetDir = dataDir
-		} else if step.Part == delta.PartEFI {
-			targetDir = efiDir
-		}
-		var treeHash strings.Builder
-		for _, a := range out.Artifacts {
-			if a.Path == "" {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(targetDir, filepath.FromSlash(a.Path)))
-			if err != nil {
-				continue
-			}
-			text := string(raw)
-			if poison {
-				for _, leak := range []string{poisonBuildVersion, poisonMacModel, poisonBoardID, poisonVolumeUUID} {
-					if strings.Contains(text, leak) {
-						return out, "", fmt.Errorf("artifact %s leaked poisoned identity token %q", a.Path, leak)
-					}
-				}
-			}
-			if artifact.ContainsIdentityString(text) {
-				return out, "", fmt.Errorf("artifact %s contains forbidden identity string", a.Path)
-			}
-			fmt.Fprintf(&treeHash, "%s=%s\n", a.Path, artifact.DigestBytes(raw))
-		}
-		return out, treeHash.String(), nil
-	}
-
-	origEnv := map[string]string{
-		"HAO_TARGET_MODEL":      os.Getenv("HAO_TARGET_MODEL"),
-		"HAO_BOARD_ID":          os.Getenv("HAO_BOARD_ID"),
-		"PRODUCT_BUILD_VERSION": os.Getenv("PRODUCT_BUILD_VERSION"),
-		"HAO_VOLUME_UUID":       os.Getenv("HAO_VOLUME_UUID"),
-	}
-	defer func() {
-		for k, v := range origEnv {
-			if v == "" {
-				os.Unsetenv(k)
-			} else {
-				os.Setenv(k, v)
-			}
-		}
-	}()
-
-	baseOut, baseTree, err := runOne(false)
-	if err != nil {
-		return fmt.Errorf("baseline run failed: %w", err)
-	}
-	poisonOut, poisonTree, err := runOne(true)
-	if err != nil {
-		return fmt.Errorf("poisoned run failed: %w", err)
-	}
-	if baseOut.OutputDigest != poisonOut.OutputDigest {
-		return fmt.Errorf("output digest drifted under poisoned identity: baseline=%s poisoned=%s", baseOut.OutputDigest, poisonOut.OutputDigest)
-	}
-	if baseTree != poisonTree {
-		return fmt.Errorf("output tree drifted under poisoned identity:\nbaseline:\n%s\npoisoned:\n%s", baseTree, poisonTree)
-	}
-	return nil
+func syntheticX86Kernel() []byte {
+	b := make([]byte, 64)
+	binary.LittleEndian.PutUint32(b[0:4], 0xfeedfacf) // MH_MAGIC_64
+	binary.LittleEndian.PutUint32(b[4:8], 0x01000007) // CPU_TYPE_X86_64
+	copy(b[16:], "synthetic-x86-kernel")
+	return b
 }
 
-// TestPoisonedIdentity_AutoDiscoveredProducers auto-discovers EVERY registered
-// producer in producer.Default().All() so any newly added producer automatically
-// inherits poisoned-identity execution verification.
-func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
-	ctx := context.Background()
-	root, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	reqView, err := artifact.OpenDirView("requests", filepath.Join(root, "release", "cache-requests"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reqView.Close()
-
-	seedStdSystem := func(sysDir, dataDir, efiDir string, poison bool) error {
+// Exercise each registered producer directly. Check the staged files against
+// the producer's delta before comparing results under two host identities.
+func checkStagedIdentity(t *testing.T, reg *producer.Registry, op string, settings any, part delta.Part, count int) error {
+	t.Helper()
+	var baseline producer.Result
+	for _, poison := range []bool{false, true} {
+		if poison {
+			setPoisonEnv(t)
+		} else {
+			t.Setenv("HAO_TARGET_MODEL", "MacBookPro9,2")
+			t.Setenv("HAO_BOARD_ID", "Mac-6F01561E16C75D06")
+			t.Setenv("PRODUCT_BUILD_VERSION", "27A220")
+			t.Setenv("HAO_VOLUME_UUID", "11111111-1111-4111-8111-111111111111")
+		}
+		sysDir := t.TempDir()
 		if poison {
 			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
 		} else {
@@ -627,7 +483,7 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		d := &coreplist.PlistDict{Keys: []string{"Flag"}, Values: []any{false}}
 		rawPlist, err := coreplist.WritePlist(d, false)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		files := map[string][]byte{
 			"System/Library/CoreServices/Feature.plist":                                            rawPlist,
@@ -638,10 +494,10 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		for rel, b := range files {
 			p := filepath.Join(sysDir, filepath.FromSlash(rel))
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				return err
+				t.Fatal(err)
 			}
 			if err := os.WriteFile(p, b, 0o644); err != nil {
-				return err
+				t.Fatal(err)
 			}
 		}
 		ts := baselineTime
@@ -649,104 +505,113 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 			ts = poisonTime
 		}
 		setAllMtimes(t, sysDir, ts)
-		setAllMtimes(t, dataDir, ts)
-		setAllMtimes(t, efiDir, ts)
-		return nil
-	}
+		sys, err := artifact.OpenDirView("system", sysDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sys.Close()
+		views := map[string]artifact.View{"system": sys}
+		if part == delta.PartData {
+			req, err := artifact.OpenDirView("requests", filepath.Join("..", "release", "cache-requests"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer req.Close()
+			views["requests"] = req
+		}
+		if op == producer.OpPureKernelStage {
+			views["kernel"] = artifact.NewMapView("kernel", map[string]artifact.MapFile{
+				"kernel": {Data: syntheticX86Kernel(), Mode: 0644, ModTime: ts},
+			})
+		}
+		stage := t.TempDir()
+		res, err := reg.Run(t.Context(), op, producer.Request{Settings: settings, Views: views, StageDir: stage})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Delta == nil || res.Delta.Part != part || len(res.Artifacts) != count || len(res.Delta.Entries) != count {
+			t.Fatalf("%s: expected %d staged files for %s, got %+v", op, count, part, res)
+		}
 
-	// Real compiled C11 aot-worker fixture for OpHelperAOT.
-	helperTmp := t.TempDir()
-	aotBin := compileWorkerC(t, filepath.Join(root, "producers/helpers/aot-worker/main.c"), filepath.Join(helperTmp, "aot-worker"))
-	aotSHA := workertest.SHA256(aotBin)
-	fakeTool := compileFakeAOTTool(t, helperTmp)
-	libDir := filepath.Join(helperTmp, "lib")
-	if err := os.MkdirAll(libDir, 0o755); err != nil {
-		t.Fatal(err)
+		// Staging holds only changed files. Compare with their original System entries.
+		stock := &delta.StockManifest{Part: part}
+		if part == delta.PartSystem {
+			before, err := delta.SnapshotRoot(t.Context(), part, "", sysDir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range res.Delta.Entries {
+				if st, ok := before.Lookup(e.Path); ok {
+					stock.Entries = append(stock.Entries, st)
+				}
+			}
+		}
+		actual, err := delta.SnapshotRoot(t.Context(), part, "", stage, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := delta.VerifyCheckpoint(stock, actual, res.Delta); err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]bool{}
+		for _, a := range res.Artifacts {
+			got, ok := actual.Lookup(a.Path)
+			if !ok || seen[a.Path] || got.SHA256 != string(a.Digest) || got.Size != a.Size {
+				t.Fatalf("missing, duplicate or inconsistent staged artifact %q", a.Path)
+			}
+			seen[a.Path] = true
+			raw, err := os.ReadFile(filepath.Join(stage, a.Path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if artifact.ContainsIdentityString(string(raw)) {
+				return fmt.Errorf("%s contains a forbidden identity", a.Path)
+			}
+			for _, token := range []string{poisonBuildVersion, poisonMacModel, poisonBoardID, poisonVolumeUUID, poisonProductName} {
+				if bytes.Contains(raw, []byte(token)) {
+					return fmt.Errorf("%s leaked %s", a.Path, token)
+				}
+			}
+			if op == producer.OpPureKernelStage && (a.Path != "System/Library/Kernels/kernel" || !bytes.Equal(raw, syntheticX86Kernel())) {
+				t.Fatal("staged kernel differs from the input")
+			}
+		}
+		if op == producer.OpCachesShaderRequests && !seen["private/var/db/hao/caches/shaders/index.json"] {
+			t.Fatal("missing shader index")
+		}
+		if poison && !reflect.DeepEqual(baseline, res) {
+			return fmt.Errorf("%s changed its artifacts or delta under poisoned identity", op)
+		}
+		baseline = res
 	}
-	guestProg := filepath.Join(helperTmp, "guest-pi")
-	if err := os.WriteFile(guestProg, []byte("arm64-guest"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	aotWorker := aot.Helper(aotBin, aotSHA)
-	aotWorker.Grace = 2 * time.Second
+	return nil
+}
 
-	// Execution fixtures covering every Pure producer, every KindHelper, and
-	// every fixture-runnable legacy producer.
+func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
+	ctx := t.Context()
+	check := func(op string, settings any, part delta.Part, count int) func(*testing.T) {
+		return func(t *testing.T) {
+			if err := checkStagedIdentity(t, producer.Default(), op, settings, part, count); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	fixtures := map[string]func(t *testing.T){
 		producer.OpPureEditFile: func(t *testing.T) {
-			step := pipeline.StepSpec{
-				ID:        "pi-edit",
-				Operation: producer.OpPureEditFile,
-				Part:      delta.PartSystem,
-				State:     "system-edit",
-				Provides:  []string{"pi.edit"},
-				Reads:     []string{"system"},
-				Writes:    []string{"System/Library/CoreServices/Feature.plist"},
-				Settings: producer.PureEditSettings{
-					Part:       delta.PartSystem,
-					Path:       "System/Library/CoreServices/Feature.plist",
-					Patch:      "pi-edit",
-					Op:         "plist.set",
-					PlistKey:   []string{"Flag"},
-					PlistValue: true,
-					Reason:     "enable flag",
-				},
-			}
-			if err := verifyPureProducerPoisonedIdentity(ctx, producer.Default(), step, nil, seedStdSystem); err != nil {
-				t.Fatal(err)
-			}
+			check(producer.OpPureEditFile, producer.PureEditSettings{
+				Part: delta.PartSystem, Path: "System/Library/CoreServices/Feature.plist", Patch: "pi-edit",
+				Op: "plist.set", PlistKey: []string{"Flag"}, PlistValue: true, Reason: "enable flag",
+			}, delta.PartSystem, 1)(t)
+			check(producer.OpPureEditFile, producer.PureEditSettings{
+				Part: delta.PartEFI, Path: "EFI/OC/config.plist", Patch: "hao-opencore",
+				Op: "write", NewBytes: []byte("<plist version=\"1.0\"><dict/></plist>\n"), OriginKind: "opencore",
+			}, delta.PartEFI, 1)(t)
 		},
-		producer.OpPureKernelStage: func(t *testing.T) {
-			step := pipeline.StepSpec{
-				ID:        "pi-kernel",
-				Operation: producer.OpPureKernelStage,
-				Part:      delta.PartSystem,
-				State:     "system-edit",
-				Provides:  []string{"pi.kernel"},
-				Inputs:    []string{"kernel"},
-				Reads:     []string{"kernel"},
-				Writes:    []string{"System/Library/Kernels/kernel"},
-				Settings: producer.PureKernelStageSettings{
-					SourcePath: "kernel",
-					DestPath:   "System/Library/Kernels/kernel",
-					Patch:      "pi-kernel",
-				},
-			}
-			views := func(poison bool) map[string]artifact.View {
-				ts := baselineTime
-				if poison {
-					ts = poisonTime
-				}
-				return map[string]artifact.View{
-					"kernel": artifact.NewMapView("kernel", map[string]artifact.MapFile{
-						"kernel": {Data: syntheticX86Kernel(), Mode: 0o644, ModTime: ts},
-					}),
-				}
-			}
-			if err := verifyPureProducerPoisonedIdentity(ctx, producer.Default(), step, views, seedStdSystem); err != nil {
-				t.Fatal(err)
-			}
-		},
-		producer.OpHelperAOT: func(t *testing.T) {
-			step := pipeline.StepSpec{
-				ID:        "pi-helper-aot",
-				Operation: producer.OpHelperAOT,
-				State:     "preboot-edit",
-				Provides:  []string{"pi.aot"},
-				Helper:    &aotWorker,
-				Settings: producer.AOTHelperRequest{
-					Tool:     fakeTool,
-					LibDir:   libDir,
-					CPU:      "baseline",
-					Programs: []string{guestProg},
-					UUIDs:    []string{"guest-pi"},
-					Threads:  1,
-				},
-			}
-			if err := verifyPureProducerPoisonedIdentity(ctx, producer.Default(), step, nil, seedStdSystem); err != nil {
-				t.Fatal(err)
-			}
-		},
+		producer.OpPureKernelStage:      check(producer.OpPureKernelStage, producer.PureKernelStageSettings{}, delta.PartSystem, 1),
+		producer.OpCachesIcons:          check(producer.OpCachesIcons, nil, delta.PartData, 3),
+		producer.OpCachesSeeds:          check(producer.OpCachesSeeds, nil, delta.PartData, 6),
+		producer.OpCachesShaderRequests: check(producer.OpCachesShaderRequests, nil, delta.PartData, 2),
+		producer.OpHelperAOT:            func(t *testing.T) { /* covered in TestProductionHelperDispatchConformance */ },
 		producer.OpFoldersSecure: func(t *testing.T) {
 			runFolders := func(poison bool) string {
 				dir := t.TempDir()
@@ -784,15 +649,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpOpenCoreDropAppleDbl: func(t *testing.T) { /* covered in TestPoisonedIdentity_OpenCore */ },
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
-	}
-
-	for _, step := range cacheSteps() {
-		fixtures[step.Operation] = func(t *testing.T) {
-			views := func(bool) map[string]artifact.View { return map[string]artifact.View{"requests": reqView} }
-			if err := verifyPureProducerPoisonedIdentity(ctx, producer.Default(), step, views, seedStdSystem); err != nil {
-				t.Fatal(err)
-			}
-		}
 	}
 
 	// Explicit, non-growing, zero-stale transitional ledger for legacy host-image/DMG
@@ -1072,7 +928,6 @@ func TestPoisonedIdentity_AutoDiscoveredPatches(t *testing.T) {
 // TestPoisonedIdentity_NegativeControls proves the poisoned-identity harness
 // catches and FAILS on every class of identity/timestamp/build leakage.
 func TestPoisonedIdentity_NegativeControls(t *testing.T) {
-	ctx := context.Background()
 
 	makeLeakyReg := func(opName string, bodyFn func(req producer.Request) ([]byte, error)) *producer.Registry {
 		reg := producer.NewRegistry()
@@ -1080,10 +935,9 @@ func TestPoisonedIdentity_NegativeControls(t *testing.T) {
 			opName: string(artifact.DigestBytes([]byte("neg-control-" + opName))),
 		})
 		reg.MustRegister(producer.NewFunc(producer.Spec{
-			Name:     opName,
-			Family:   "test",
-			Pure:     true,
-			Provides: []string{"neg.cap"},
+			Name:   opName,
+			Family: "test",
+			Pure:   true,
 		}, func(_ context.Context, req producer.Request) (producer.Result, error) {
 			b, err := bodyFn(req)
 			if err != nil {
@@ -1116,17 +970,6 @@ func TestPoisonedIdentity_NegativeControls(t *testing.T) {
 			}, nil
 		}))
 		return reg
-	}
-
-	seed := func(sysDir, _, _ string, poison bool) error {
-		if poison {
-			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
-			setAllMtimes(t, sysDir, poisonTime)
-		} else {
-			writeSystemVersion(t, sysDir, "27A220", "27.0", "macOS")
-			setAllMtimes(t, sysDir, baselineTime)
-		}
-		return nil
 	}
 
 	cases := []struct {
@@ -1177,16 +1020,7 @@ func TestPoisonedIdentity_NegativeControls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			op := "neg." + tc.name
 			reg := makeLeakyReg(op, tc.fn)
-			step := pipeline.StepSpec{
-				ID:        "neg-step",
-				Operation: op,
-				Part:      delta.PartSystem,
-				State:     "system-edit",
-				Provides:  []string{"neg.cap"},
-				Reads:     []string{"system"},
-				Writes:    []string{"usr/share/neg.txt"},
-			}
-			err := verifyPureProducerPoisonedIdentity(ctx, reg, step, nil, seed)
+			err := checkStagedIdentity(t, reg, op, nil, delta.PartSystem, 1)
 			if err == nil {
 				t.Fatalf("negative control %q PASSED when it MUST HAVE FAILED!", tc.name)
 			}
@@ -1210,9 +1044,6 @@ func TestPoisonedIdentity_NegativeControls(t *testing.T) {
 		m2, _ := p.Requires.Matches(schema3.TargetEnv{OS: poisonBuildVersion})
 		if m1 == m2 {
 			t.Fatal("negative control FAILED: build-gated patch should have drifted between baseline and poisoned OS")
-		}
-		if errors.Is(nil, os.ErrNotExist) {
-			t.Fatal("unreachable")
 		}
 	})
 }
