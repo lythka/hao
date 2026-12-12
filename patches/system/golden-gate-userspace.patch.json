@@ -6,15 +6,99 @@
   "status": "tested",
   "pack": "base",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Library/xpc/launchd.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row golden_gate_userspace present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row display_state_shim present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row corewifi_compat present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row display_install_helper present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row codeid_carrier present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row hao_runtime present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer cryptex.rebuild validates target invariants"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer hao.embed-stubs validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:system",
+    "late:cryptex.rebuild",
+    "late:hao.embed-stubs"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-userspace"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

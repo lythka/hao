@@ -736,81 +736,17 @@ func TestPoisonedIdentity_AutoDiscoveredPatches(t *testing.T) {
 		t.Fatal("expected to auto-discover patches under patches/")
 	}
 
-	// Explicit, non-growing, zero-stale transitional ledger of legacy patches that
-	// still list OS/donor build strings in Requires (to be replaced with content/
-	// capability predicates in Step 6). ANY NEW patch MUST pass poisoned OS/donor!
-	legacyBuildAllowlistedPatches := map[string]bool{
-		"darwin27-kernel":                   true,
-		"generic-skip-hello":                true,
-		"golden-gate-av1-encoder-x86":       true,
-		"golden-gate-control-center-guards": true,
-		"golden-gate-corespotlight-compat":  true,
-		"golden-gate-deep-sleep-off":        true,
-		"golden-gate-dyld-internal":         true,
-		"golden-gate-fat-kext-mount":        true,
-		"golden-gate-font-registry":         true,
-		"golden-gate-guest-region":          true,
-		"golden-gate-hello":                 true,
-		"golden-gate-icon-caches":           true,
-		"golden-gate-launchd-warm":          true,
-		"golden-gate-live-text-service":     true,
-		"golden-gate-live-text-shared":      true,
-		"golden-gate-metal-argbuf":          true,
-		"golden-gate-metal-framebuffer":     true,
-		"golden-gate-metal-libraries":       true,
-		"golden-gate-metal27":               true,
-		"golden-gate-model-gates-mbp92":     true,
-		"golden-gate-native-identities":     true,
-		"golden-gate-shader-caches":         true,
-		"golden-gate-shared-cache":          true,
-		"golden-gate-shared-cache-catalog":  true,
-		"golden-gate-shared-cache-install":  true,
-		"golden-gate-unsupported-daemons":   true,
-		"golden-gate-update-policy":         true,
-		"golden-gate-user-seed":             true,
-		"golden-gate-user-template":         true,
-		"golden-gate-userspace":             true,
-		"golden-gate-wifi-compat":           true,
-		"golden-gate-windowserver-filter":   true,
-		"hao-opencore":                      true,
-		"hao-runtime":                       true,
-		"hao-runtime-fold":                  true,
-		"hao-runtime-fold-catalog":          true,
-		"hd4000-planes":                     true,
-		"metal-compiler-compat":             true,
-		"metalold-selectors":                true,
-		"oclp-audio-modern":                 true,
-		"oclp-intel-hd4000":                 true,
-		"oclp-metal-3802":                   true,
-		"oclp-wireless-modern":              true,
-		"opencore-generic":                  true,
-		"opencore-mbp92":                    true,
-		"opencore-user":                     true,
-		"rec-audio":                         true,
-		"rec-bluetooth-input":               true,
-		"rec-brightness-keys":               true,
-		"rec-dev-ssh":                       true,
-		"rec-display-ethernet":              true,
-		"rec-installer-startup":             true,
-		"rec-language-list":                 true,
-		"rec-opencore":                      true,
-		"rec-power":                         true,
-		"rec-progress-phase":                true,
-		"rec-python":                        true,
-		"rec-reinstall":                     true,
-		"rec-startup-guard":                 true,
-		"rec-wifi":                          true,
-		"rec-wifi-autojoin":                 true,
-	}
-
 	baseEnv := schema3.TargetEnv{OS: "27A220", Donor: "26B131", CPU: "x86_64", GPU: "intel-hd4000", Firmware: "efi"}
 	poisonEnv := schema3.TargetEnv{OS: poisonBuildVersion, Donor: "99Y888", CPU: "x86_64", GPU: "intel-hd4000", Firmware: "efi"}
 
-	seenAllowlisted := map[string]bool{}
 	for _, p := range patches {
 		if err := p.Validate(); err != nil {
 			t.Errorf("patch %q failed Validate: %v", p.ID, err)
 			continue
+		}
+		if len(p.Tests) == 0 || len(p.Effects) == 0 || len(p.States) == 0 || len(p.Provides) == 0 {
+			t.Errorf("patch %q missing required B3 declarations (tests=%d effects=%d states=%d provides=%d)",
+				p.ID, len(p.Tests), len(p.Effects), len(p.States), len(p.Provides))
 		}
 		// 1. ContentDigest must be invariant under poisoned env AND poisoned ProvenOn metadata.
 		baseDig, err := p.ContentDigest()
@@ -837,17 +773,16 @@ func TestPoisonedIdentity_AutoDiscoveredPatches(t *testing.T) {
 			t.Errorf("patch %q ContentDigest drifted under poisoned env/ProvenOn: %s != %s", p.ID, baseDig, poisonDig)
 		}
 
-		// 2. Applicability decision must be invariant under poisoned OS/donor build strings
-		// (unless tracked in the shrinking legacy allowlist).
+		// 2. ZERO OS/donor build allowlists permitted (Standard B3): applicability
+		// must be decided by capability/content predicates and stay identical under
+		// poisoned OS/donor build strings.
+		if !p.Requires.OS.Any || !p.Requires.Donor.Any {
+			t.Errorf("patch %q uses forbidden OS/donor build allowlist (os=%v donor=%v): build strings belong only in proven_on",
+				p.ID, p.Requires.OS.Values, p.Requires.Donor.Values)
+		}
 		baseMatch, _ := p.Requires.Matches(baseEnv)
 		poisonMatch, _ := p.Requires.Matches(poisonEnv)
-		hasBuildGate := !p.Requires.OS.Any || !p.Requires.Donor.Any
-		if hasBuildGate {
-			seenAllowlisted[p.ID] = true
-			if !legacyBuildAllowlistedPatches[p.ID] {
-				t.Errorf("NEW patch %q uses OS/donor build allowlist (os=%v donor=%v): new patches must use capability predicates and survive poisoned OS/donor", p.ID, p.Requires.OS.Values, p.Requires.Donor.Values)
-			}
-		} else if baseMatch != poisonMatch {
+		if baseMatch != poisonMatch {
 			t.Errorf("patch %q applicability drifted under poisoned OS/donor: base=%v poison=%v", p.ID, baseMatch, poisonMatch)
 		}
 
@@ -915,12 +850,6 @@ func TestPoisonedIdentity_AutoDiscoveredPatches(t *testing.T) {
 			} else if dBase != dPoison {
 				t.Errorf("patch %q direct-apply output differed under poisoned identity: %s != %s", p.ID, dBase, dPoison)
 			}
-		}
-	}
-
-	for id := range legacyBuildAllowlistedPatches {
-		if !seenAllowlisted[id] {
-			t.Errorf("stale entry %q in legacyBuildAllowlistedPatches: remove it from the transitional ledger", id)
 		}
 	}
 }

@@ -7,6 +7,21 @@
   "pack": "base",
   "stage": "efi",
   "part": "efi",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage efi"
+    }
+  ],
+  "effects": [
+    "delta:efi"
+  ],
+  "states": [
+    "efi"
+  ],
+  "provides": [
+    "patch:opencore-base"
+  ],
   "requires": {
     "os": "any",
     "donor": "any",

@@ -7,13 +7,24 @@
   "pack": "intel-hd4000",
   "stage": "post",
   "optional": "caches",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row shader_caches_golden_gate present"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:golden-gate-shader-caches"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"

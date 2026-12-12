@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/delta"
 	_ "github.com/lythka/hao/internal/register"
 	"github.com/lythka/hao/plan/kit"
 	"github.com/lythka/hao/plan/recipe"
@@ -256,5 +257,98 @@ func TestEightAssembliesAndRecoveryBaselineParity(t *testing.T) {
 		}) {
 			t.Errorf("recovery %s drifted:\n  got  %v\n  want %v", w.Set, g.Steps, w.Steps)
 		}
+	}
+}
+
+// TestAllAssembliesPassStrictB3ConflictAndPoisonedChecks verifies that EVERY ONE
+// of the 8 assemblies and both Recovery paths resolves through schema3.SelectByIDs
+// + schema3.Plan with CheckWriteConflicts: true and produces the exact same
+// selection and ordering under poisoned OS/donor build strings (99Z999/99Y888).
+func TestAllAssembliesPassStrictB3ConflictAndPoisonedChecks(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := schema3.Discover(filepath.Join(root, "patches"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "ci", "testdata", "assemblies_baseline.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var base frozenBaseline
+	if err := json.Unmarshal(raw, &base); err != nil {
+		t.Fatal(err)
+	}
+
+	checkSelection := func(t *testing.T, label string, steps []frozenStep, gpu string) {
+		t.Helper()
+		var ids []string
+		for _, s := range steps {
+			id := s.Name
+			if id == "golden-gate-hd4000-planes" {
+				id = "hd4000-planes"
+			}
+			ids = append(ids, id)
+		}
+		subset, err := schema3.SelectByIDs(all, ids)
+		if err != nil {
+			t.Fatalf("%s: SelectByIDs: %v", label, err)
+		}
+		var exp, dev []string
+		for _, p := range subset {
+			switch p.Status {
+			case delta.StatusExperimental:
+				exp = append(exp, p.ID)
+			case delta.StatusDev:
+				dev = append(dev, p.ID)
+			}
+		}
+		cpuFlags := []string{"ssse3", "sse4.1", "sse4.2", "popcnt", "avx1.0"}
+		baseEnv := schema3.TargetEnv{OS: "26B131", Donor: "25G342", CPU: "x86_64", CPUFlags: cpuFlags, GPU: gpu, Firmware: "none"}
+		poisonEnv := schema3.TargetEnv{OS: poisonBuildVersion, Donor: "99Y888", CPU: "x86_64", CPUFlags: cpuFlags, GPU: gpu, Firmware: "none"}
+		opts := schema3.SelectOptions{
+			EnableExperimental:  exp,
+			IncludeDev:          dev,
+			CheckWriteConflicts: true,
+		}
+		pBase, err := schema3.Plan(subset, baseEnv, opts)
+		if err != nil {
+			t.Fatalf("%s (baseline): schema3.Plan: %v", label, err)
+		}
+		pPoison, err := schema3.Plan(subset, poisonEnv, opts)
+		if err != nil {
+			t.Fatalf("%s (poisoned): schema3.Plan: %v", label, err)
+		}
+		idsOf := func(pr *schema3.PlanResult) []string {
+			out := make([]string, len(pr.Selected))
+			for i, e := range pr.Selected {
+				out[i] = e.Patch.ID
+			}
+			return out
+		}
+		gotBase, gotPoison := idsOf(pBase), idsOf(pPoison)
+		if !slices.Equal(gotBase, gotPoison) {
+			t.Fatalf("%s: poisoned OS/donor changed selection/order:\n  base:   %v\n  poison: %v", label, gotBase, gotPoison)
+		}
+		if len(gotBase) != len(ids) {
+			t.Fatalf("%s: expected all %d patches selected, got %d (skipped: %+v)", label, len(ids), len(gotBase), pBase.Skipped)
+		}
+	}
+
+	for _, a := range base.Assemblies {
+		gpu := "intel-ivb"
+		if a.Target == "generic" {
+			gpu = ""
+		}
+		t.Run("assembly/"+a.Name, func(t *testing.T) {
+			checkSelection(t, a.Name, a.Steps, gpu)
+		})
+	}
+	for _, r := range base.Recovery {
+		t.Run("recovery/"+r.Set, func(t *testing.T) {
+			checkSelection(t, r.Set, r.Steps, "intel-ivb")
+		})
 	}
 }

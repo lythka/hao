@@ -17,15 +17,25 @@
       "reason": "Layered on top of hao-opencore kernel repairs and HaoExec"
     }
   ],
+  "tests": [
+    {
+      "kind": "producer",
+      "detail": "late producer oc.bind-kernel-repairs validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:efi",
+    "late:oc.bind-kernel-repairs"
+  ],
+  "states": [
+    "efi"
+  ],
+  "provides": [
+    "patch:opencore-mbp92"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"
@@ -102,7 +112,7 @@
       }
     },
     {
-      "to": "\u003cESP\u003e/System/Library/CoreServices",
+      "to": "<ESP>/System/Library/CoreServices",
       "from": "artifact:opencore_release",
       "origin": {
         "kind": "oclp",

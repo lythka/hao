@@ -6,6 +6,21 @@
   "status": "dev",
   "pack": "dev",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row dev_session_config present"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:dev-session"
+  ],
   "requires": {
     "os": "any",
     "donor": "any",

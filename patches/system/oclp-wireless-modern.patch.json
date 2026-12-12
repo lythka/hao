@@ -6,13 +6,30 @@
   "status": "tested",
   "pack": "wifi-broadcom-modern",
   "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-wifi-compat",
+      "reason": "Wireless overlay layers on top of Wi-Fi compatibility frameworks"
+    }
+  ],
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage oclp-hook"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:oclp-wireless-modern"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

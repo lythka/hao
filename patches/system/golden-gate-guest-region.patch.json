@@ -8,13 +8,24 @@
   "stage": "oclp-hook",
   "variant": "cache-install",
   "optional": "app-metadata",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row swift_guest_region_26B131 present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-guest-region"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

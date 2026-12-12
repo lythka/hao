@@ -7,12 +7,28 @@
   "pack": "recovery",
   "stage": "recovery",
   "part": "recovery",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row rec_lcwrap present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row rec_lcfast present"
+    }
+  ],
+  "effects": [
+    "delta:recovery"
+  ],
+  "states": [
+    "recovery"
+  ],
+  "provides": [
+    "patch:rec-language-list"
+  ],
   "requires": {
     "os": "any",
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

@@ -6,6 +6,34 @@
   "status": "dev",
   "pack": "dev",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "EFI/OC/config.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row hao_capture_job present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row hao_capture_inventory present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row hao_capture_plist present"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:dev-capture"
+  ],
   "requires": {
     "os": "any",
     "donor": "any",

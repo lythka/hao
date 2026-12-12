@@ -6,6 +6,21 @@
   "status": "dev",
   "pack": "dev",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage post"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:dev-keepawake"
+  ],
   "requires": {
     "os": "any",
     "donor": "any",

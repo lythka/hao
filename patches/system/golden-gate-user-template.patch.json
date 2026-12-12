@@ -7,13 +7,24 @@
   "pack": "base",
   "stage": "post",
   "optional": "caches",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row user_template_golden_gate present"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:golden-gate-user-template"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

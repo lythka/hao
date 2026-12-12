@@ -7,12 +7,246 @@
   "pack": "recovery",
   "stage": "recovery",
   "part": "recovery",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Info.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/ar.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/ca.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/cs.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/da.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/de.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/el.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/en.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/en_AU.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/en_GB.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/es.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/es_419.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/fi.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/fr.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/fr_CA.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/he.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/hi.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/hr.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/hu.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/id.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/it.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/ja.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/ko.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/ms.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/nl.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/no.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/pl.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/pt.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/pt_PT.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/ro.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/ru.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/sk.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/sl.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/sv.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/th.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/tr.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/uk.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/vi.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/zh_CN.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/zh_HK.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "Install macOS Tahoe.app/Contents/Resources/zh_TW.lproj/InfoPlist.strings",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row rec_install_assistant present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row ssdinstall present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row ssdpush_agent_x86_64 present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row golden_gate_installer_art present"
+    }
+  ],
+  "effects": [
+    "delta:recovery"
+  ],
+  "states": [
+    "recovery"
+  ],
+  "provides": [
+    "patch:rec-reinstall"
+  ],
   "requires": {
     "os": "any",
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

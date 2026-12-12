@@ -6,15 +6,46 @@
   "status": "tested",
   "pack": "base",
   "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-userspace",
+      "reason": "Edits launchd.plist after userspace cryptex setup"
+    }
+  ],
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Library/xpc/launchd.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-launchd-warm"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

@@ -6,15 +6,34 @@
   "status": "tested",
   "pack": "base",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row hao_runtime present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer hao.embed-stubs validates target invariants"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer aot.build validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:system",
+    "late:hao.embed-stubs",
+    "late:aot.build"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:hao-runtime"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": [
       "ssse3",
       "sse4.1",

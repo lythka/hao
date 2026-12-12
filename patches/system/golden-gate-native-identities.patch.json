@@ -12,13 +12,29 @@
       "reason": "Captures final code identities after System binary edits complete"
     }
   ],
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row golden_gate_userspace present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer hao.record-identities validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:system",
+    "late:hao.record-identities"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-native-identities"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

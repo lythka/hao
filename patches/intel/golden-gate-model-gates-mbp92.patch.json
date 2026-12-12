@@ -6,13 +6,31 @@
   "status": "tested",
   "pack": "mbp92",
   "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-userspace",
+      "reason": "Model-gate cache edits apply on top of RosettaOS shared cache"
+    }
+  ],
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+      "detail": "target bytes/structure match declared edit ops"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-model-gates-mbp92"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

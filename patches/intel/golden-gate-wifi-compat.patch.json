@@ -6,15 +6,38 @@
   "status": "tested",
   "pack": "wifi-broadcom-modern",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row io80211_compat present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row wifip2p_compat present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-wifi-compat"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

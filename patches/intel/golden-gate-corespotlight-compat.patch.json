@@ -6,15 +6,34 @@
   "status": "tested",
   "pack": "base",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "bytes",
+      "path": "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row corespotlight_compat_shim present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-corespotlight-compat"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

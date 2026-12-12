@@ -6,10 +6,23 @@
   "status": "tested",
   "pack": "base",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage post"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:golden-gate-fat-kext-mount"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
+    "os": "any",
     "donor": "any",
     "cpu": "any",
     "gpu": "any",

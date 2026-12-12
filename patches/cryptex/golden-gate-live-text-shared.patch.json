@@ -6,14 +6,29 @@
   "status": "tested",
   "pack": "metal-3802",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "usr/lib/libhelloblur.dylib",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row live_text_framework present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-live-text-shared"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"
@@ -176,6 +191,12 @@
           "restricted"
         ]
       }
+    }
+  ],
+  "after": [
+    {
+      "patch": "golden-gate-hello",
+      "reason": "Live Text shared cache layers libhelloblur.dylib after golden-gate-hello"
     }
   ]
 }

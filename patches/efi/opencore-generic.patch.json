@@ -17,13 +17,38 @@
       "reason": "Layered on top of hao-opencore kernel repairs and HaoExec"
     }
   ],
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "EFI/OC/config.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row qemu_reference_efi present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row oclp_source present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer oc.bind-kernel-repairs validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:efi",
+    "late:oc.bind-kernel-repairs"
+  ],
+  "states": [
+    "efi"
+  ],
+  "provides": [
+    "patch:opencore-generic"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": [
       "ssse3",
       "sse4.1",

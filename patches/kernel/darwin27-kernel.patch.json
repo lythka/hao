@@ -6,15 +6,37 @@
   "status": "tested",
   "pack": "base",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row darwin27_kernel present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row tahoe_kmutil present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row tahoe_kc_builder present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer kc.link validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:system",
+    "late:kc.link"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:darwin27-kernel"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

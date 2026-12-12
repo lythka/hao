@@ -7,12 +7,30 @@
   "pack": "recovery",
   "stage": "recovery",
   "part": "recovery",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "EFI/OC/config.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer oc.bind-kernel-repairs validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:recovery",
+    "late:oc.bind-kernel-repairs"
+  ],
+  "states": [
+    "recovery"
+  ],
+  "provides": [
+    "patch:rec-opencore"
+  ],
   "requires": {
     "os": "any",
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

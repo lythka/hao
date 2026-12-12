@@ -6,15 +6,29 @@
   "status": "tested",
   "pack": "base",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "usr/lib/dss_shim.dylib",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row windowserver_filter_shim present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-windowserver-filter"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"
@@ -108,6 +122,12 @@
       "donor": "25G342",
       "digest": "ff9265854cca2073d5dc0b6ffd968b9bca9d0fc5f8730ff2ea714f240c88e3e1",
       "evidence": "laptop boot 2026-12-07 with library 7c43ca4e in the system snapshot: render pass wait dropped at launch, updates 46 to 24 ms with Weather open; Control Center, Activity Monitor tabs, Finder, menus, Spotlight and Weather draw; WindowServer kept its PID, no crash reports"
+    }
+  ],
+  "after": [
+    {
+      "patch": "golden-gate-userspace",
+      "reason": "WindowServer filter layers usr/lib/dss_shim.dylib after userspace"
     }
   ]
 }

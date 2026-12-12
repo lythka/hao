@@ -7,12 +7,28 @@
   "pack": "dev",
   "stage": "recovery",
   "part": "recovery",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row test_host_key present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row test_authorized_key present"
+    }
+  ],
+  "effects": [
+    "delta:recovery"
+  ],
+  "states": [
+    "recovery"
+  ],
+  "provides": [
+    "patch:rec-dev-ssh"
+  ],
   "requires": {
     "os": "any",
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

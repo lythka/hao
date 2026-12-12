@@ -7,12 +7,24 @@
   "pack": "recovery",
   "stage": "recovery",
   "part": "recovery",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row rec_bootguard present"
+    }
+  ],
+  "effects": [
+    "delta:recovery"
+  ],
+  "states": [
+    "recovery"
+  ],
+  "provides": [
+    "patch:rec-startup-guard"
+  ],
   "requires": {
     "os": "any",
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

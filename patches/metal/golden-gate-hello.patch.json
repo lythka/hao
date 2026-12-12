@@ -6,15 +6,39 @@
   "status": "tested",
   "pack": "metal-3802",
   "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "oclp-metal-3802",
+      "reason": "Hello blur edits Metal.framework installed by oclp-metal-3802"
+    }
+  ],
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row hello_metallib_golden_gate present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row libhelloblur present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-hello"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"

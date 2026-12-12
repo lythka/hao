@@ -6,6 +6,21 @@
   "status": "tested",
   "pack": "base",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row hao_app present"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:hao-command"
+  ],
   "requires": {
     "os": "any",
     "donor": "any",

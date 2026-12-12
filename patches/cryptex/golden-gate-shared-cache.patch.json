@@ -7,13 +7,39 @@
   "pack": "base",
   "stage": "oclp-hook",
   "variant": "cache-fold",
+  "after": [
+    {
+      "patch": "golden-gate-userspace",
+      "reason": "Rebuilt shared cache replaces userspace shared cache"
+    },
+    {
+      "patch": "golden-gate-model-gates-mbp92",
+      "reason": "Rebuilt shared cache incorporates model-gate fixes"
+    }
+  ],
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row rebuilt_cache present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer cryptex.rebuild validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:system",
+    "late:cryptex.rebuild"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-shared-cache"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

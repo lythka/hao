@@ -6,6 +6,21 @@
   "status": "dev",
   "pack": "os-extras",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row appstore_slice_guard present"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:golden-gate-appstore-slices"
+  ],
   "requires": {
     "os": "any",
     "donor": "any",

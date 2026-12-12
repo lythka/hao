@@ -6,14 +6,30 @@
   "status": "tested",
   "pack": "metal-3802",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "EFI/OC/config.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer cryptex.rebuild validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:data",
+    "late:cryptex.rebuild"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:golden-gate-live-text-service"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"

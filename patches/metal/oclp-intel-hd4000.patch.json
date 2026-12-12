@@ -6,13 +6,24 @@
   "status": "tested",
   "pack": "intel-hd4000",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage oclp-hook"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:oclp-intel-hd4000"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"

@@ -6,6 +6,29 @@
   "status": "dev",
   "pack": "dev",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row test_host_key present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row test_authorized_key present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row screensharing_users present"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:dev-access"
+  ],
   "requires": {
     "os": "any",
     "donor": "any",

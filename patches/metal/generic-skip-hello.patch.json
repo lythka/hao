@@ -6,10 +6,23 @@
   "status": "experimental",
   "pack": "generic",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage post"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:generic-skip-hello"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
+    "os": "any",
     "donor": "any",
     "cpu": "any",
     "gpu": "any",

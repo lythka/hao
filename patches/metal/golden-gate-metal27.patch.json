@@ -6,13 +6,24 @@
   "status": "dev",
   "pack": "metal27",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row metal27_installed present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-metal27"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"

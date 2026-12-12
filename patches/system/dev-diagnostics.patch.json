@@ -6,6 +6,22 @@
   "status": "dev",
   "pack": "dev",
   "stage": "post",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "EFI/OC/config.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:dev-diagnostics"
+  ],
   "requires": {
     "os": "any",
     "donor": "any",

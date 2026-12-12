@@ -6,14 +6,35 @@
   "status": "tested",
   "pack": "metal-3802",
   "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "oclp-metal-3802",
+      "reason": "Replaces MTLCompilerService installed by oclp-metal-3802"
+    }
+  ],
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row metal_compiler_compat present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:metal-compiler-compat"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"

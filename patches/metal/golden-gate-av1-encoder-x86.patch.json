@@ -6,15 +6,25 @@
   "status": "tested",
   "pack": "intel-hd4000",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Library/Video/Plug-Ins/AV1EncoderSW.bundle/Contents/Info.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-av1-encoder-x86"
+  ],
   "requires": {
-    "os": [
-      "26A428",
-      "26B131"
-    ],
-    "donor": [
-      "25G332",
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": [
       "!avx2"
     ],

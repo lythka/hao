@@ -6,13 +6,24 @@
   "status": "tested",
   "pack": "audio-modern",
   "stage": "oclp-hook",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage oclp-hook"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:oclp-audio-modern"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

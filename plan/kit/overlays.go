@@ -327,8 +327,9 @@ func (m *maker) emitSchema3Plan(dst string) error {
 		env.GPU = m.target.Facts.GPU[0]
 	}
 	plan, err := schema3.Plan(subset, env, schema3.SelectOptions{
-		EnableExperimental: exp,
-		IncludeDev:         dev,
+		EnableExperimental:  exp,
+		IncludeDev:          dev,
+		CheckWriteConflicts: true,
 	})
 	if err != nil {
 		return err

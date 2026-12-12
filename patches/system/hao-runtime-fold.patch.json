@@ -8,13 +8,34 @@
   "stage": "oclp-hook",
   "variant": "cache-fold",
   "replaces": "hao-runtime",
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row hao_runtime_fold present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer hao.embed-stubs validates target invariants"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer aot.build validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:system",
+    "late:hao.embed-stubs",
+    "late:aot.build"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:hao-runtime-fold"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": [
       "ssse3",
       "sse4.1",

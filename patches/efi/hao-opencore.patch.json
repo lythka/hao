@@ -13,13 +13,51 @@
       "reason": "Requires standard OpenCore EFI layout and base config.plist"
     }
   ],
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "EFI/OC/config.plist",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row hao_runtime present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row kernel_repair_efi present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row kernel_repair_binding present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row intel_commpage_abi present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer oc.bind-kernel-repairs validates target invariants"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer hao.stamp validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:efi",
+    "late:oc.bind-kernel-repairs",
+    "late:hao.stamp"
+  ],
+  "states": [
+    "efi"
+  ],
+  "provides": [
+    "patch:hao-opencore"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

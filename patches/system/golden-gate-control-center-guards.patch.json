@@ -12,13 +12,29 @@
       "reason": "Requires hao-runtime stub embedding to write usr/lib/hao/install.json first"
     }
   ],
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row golden_gate_userspace present"
+    },
+    {
+      "kind": "producer",
+      "detail": "late producer hao.embed-stubs validates target invariants"
+    }
+  ],
+  "effects": [
+    "delta:system",
+    "late:hao.embed-stubs"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-control-center-guards"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": "any",
     "firmware": "any"

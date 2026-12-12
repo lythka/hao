@@ -6,13 +6,37 @@
   "status": "tested",
   "pack": "intel-hd4000",
   "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-metal-libraries",
+      "reason": "Argbuf iCBE.dylib layers after repaired Metal libraries"
+    }
+  ],
+  "order_group": "hd4000-mtl-driver",
+  "order_rank": 30,
+  "tests": [
+    {
+      "kind": "bytes",
+      "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+      "detail": "target bytes/structure match declared edit ops"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row metal_argbuf present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-metal-argbuf"
+  ],
   "requires": {
-    "os": [
-      "26B131"
-    ],
-    "donor": [
-      "25G342"
-    ],
+    "os": "any",
+    "donor": "any",
     "cpu": "any",
     "gpu": [
       "intel-ivb"
