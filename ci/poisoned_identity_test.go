@@ -625,6 +625,8 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpDonorMetal27:         testPoisonedDonorMetal27,
 		producer.OpMetalMetallib:        testPoisonedMetalMetallib,
 		producer.OpDonorOCLP:            testPoisonedDonorOCLP,
+		producer.OpDonorApple27:         testPoisonedDonorApple27,
+		producer.OpDonorTahoe:           testPoisonedDonorTahoe,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -634,13 +636,11 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	// Pure: true producers with offline fixtures in Step 7).
 	// ANY NEW producer added to the registry MUST have a fixture in `fixtures` above!
 	legacyHostImageProducers := map[string]bool{
-		producer.OpCryptexSeal:          true,
-		producer.OpDonorApple27:         true,
-		producer.OpDonorTahoe:           true,
-		producer.OpHardwareApply:        true,
-		producer.OpKernelLink:           true,
-		producer.OpRuntimeEmbed:         true,
-		producer.OpTahoeInstall:         true,
+		producer.OpCryptexSeal:   true,
+		producer.OpHardwareApply: true,
+		producer.OpKernelLink:    true,
+		producer.OpRuntimeEmbed:  true,
+		producer.OpTahoeInstall:  true,
 	}
 
 	seenLegacy := map[string]bool{}
@@ -2356,5 +2356,157 @@ func testPoisonedDonorOCLP(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpDonorOCLP decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
+	}
+}
+
+func testPoisonedDonorApple27(t *testing.T) {
+	ctx := context.Background()
+	kernelBytes := make([]byte, 32+24)
+	binary.LittleEndian.PutUint32(kernelBytes[0:4], 0xfeedfacf) // MH_MAGIC_64
+	binary.LittleEndian.PutUint32(kernelBytes[4:8], 0x01000007) // CPU_TYPE_X86_64
+	binary.LittleEndian.PutUint32(kernelBytes[16:20], 1)        // ncmds = 1
+	binary.LittleEndian.PutUint32(kernelBytes[20:24], 24)       // sizeofcmds
+	binary.LittleEndian.PutUint32(kernelBytes[32:36], 0x1b)     // LC_UUID
+	binary.LittleEndian.PutUint32(kernelBytes[36:40], 24)       // cmdsize
+	copy(kernelBytes[40:56], []byte{0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10})
+	wantDigest := artifact.DigestBytes(kernelBytes)
+	wantHex := strings.TrimPrefix(string(wantDigest), "sha256:")
+
+	run := func(poison bool) string {
+		dmgDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, dmgDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, dmgDir, "26B131", "27.0", "macOS")
+		}
+		kpath := filepath.Join(dmgDir, "System/Library/Kernels/kernel")
+		if err := os.MkdirAll(filepath.Dir(kpath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(kpath, kernelBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, dmgDir, ts)
+		dmgView, err := diskimg.OpenReadOnlyView("dmg", dmgDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dmgView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+			Views:    map[string]artifact.View{"dmg": dmgView},
+			StageDir: stage,
+			Settings: producer.Apple27Settings{
+				Action:  "kernel",
+				OutFile: "kernel",
+				Pin:     artifact.Pin{SHA256: wantHex, Size: int64(len(kernelBytes))},
+			},
+		})
+		if err != nil {
+			t.Fatalf("OpDonorApple27(kernel) failed (poison=%v): %v", poison, err)
+		}
+		got, err := os.ReadFile(filepath.Join(stage, "kernel"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Artifacts) != 1 || res.Artifacts[0].Digest != wantDigest {
+			t.Fatalf("unexpected artifacts: %+v", res.Artifacts)
+		}
+		return string(artifact.DigestBytes(got))
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpDonorApple27 kernel digest drifted under poisoned identity: %s vs %s", a, b)
+	}
+}
+
+func testPoisonedDonorTahoe(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) string {
+		repoDir := t.TempDir()
+		pkgDir := t.TempDir()
+		imgDir := t.TempDir()
+		kdkDir := t.TempDir()
+		toolDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		recipeDir := filepath.Join(repoDir, "release/host-tools/tahoe-donors/recipes")
+		if err := os.MkdirAll(recipeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		recipeJSON := `{
+  "system_roots": ["System/Library/CoreServices"],
+  "build_tools": ["usr/bin/kmutil"],
+  "extensions_roots": ["System/Library/Extensions"],
+  "driverkit": {"path": "System/DriverKit", "required_families": []},
+  "os_cache": {"path": "System/Library/dyld", "families": []},
+  "basesystem_arch": "x86_64",
+  "boot_layout": "layout.tsv"
+}`
+		if err := os.WriteFile(filepath.Join(recipeDir, "intel-donors.json"), []byte(recipeJSON), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(recipeDir, "layout.tsv"), []byte("# empty\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkgDir, "InstallAssistant.pkg"), []byte("pkg"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(kdkDir, "KDK.dmg"), []byte("kdk"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(toolDir, "ipsw.tar.gz"), []byte("bad-tool-archive"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		for _, d := range []string{repoDir, pkgDir, imgDir, kdkDir, toolDir} {
+			setAllMtimes(t, d, ts)
+		}
+		repoView, _ := diskimg.OpenReadOnlyView("repo", repoDir)
+		pkgView, _ := diskimg.OpenReadOnlyView("package", pkgDir)
+		imgView, _ := diskimg.OpenReadOnlyView("images", imgDir)
+		kdkView, _ := diskimg.OpenReadOnlyView("kdk", kdkDir)
+		toolView, _ := diskimg.OpenReadOnlyView("tool", toolDir)
+		defer repoView.Close()
+		defer pkgView.Close()
+		defer imgView.Close()
+		defer kdkView.Close()
+		defer toolView.Close()
+		stage := t.TempDir()
+		_, err := producer.Default().Run(ctx, producer.OpDonorTahoe, producer.Request{
+			Views: map[string]artifact.View{
+				"repo":    repoView,
+				"package": pkgView,
+				"images":  imgView,
+				"kdk":     kdkView,
+				"tool":    toolView,
+			},
+			StageDir: stage,
+			Settings: producer.DonorTahoeSettings{
+				PackageFile: "InstallAssistant.pkg",
+				PackagePin:  artifact.Pin{SHA256: strings.Repeat("1", 64)},
+				KDKFile:     "KDK.dmg",
+				ToolFile:    "ipsw.tar.gz",
+				ToolPin:     artifact.Pin{SHA256: strings.Repeat("2", 64)},
+			},
+		})
+		if err == nil {
+			t.Fatalf("expected ipsw_tool pin mismatch refusal")
+		}
+		if entries, _ := os.ReadDir(stage); len(entries) != 0 {
+			t.Fatalf("refused OpDonorTahoe staged files: %v", entries)
+		}
+		return strings.ReplaceAll(err.Error(), toolDir, "<tool>")
+	}
+	if a, b := run(false), run(true); a != b {
+		t.Fatalf("OpDonorTahoe decision drifted under poisoned identity:\nbase:   %s\npoison: %s", a, b)
 	}
 }

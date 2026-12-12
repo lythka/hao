@@ -408,13 +408,11 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 	// in-process producer MUST set Spec.Pure = true!).
 	t.Run("NonPureInProcessProducers", func(t *testing.T) {
 		allowedLegacyNonPure := map[string]bool{
-			producer.OpCryptexSeal:          true,
-			producer.OpDonorApple27:         true,
-			producer.OpDonorTahoe:           true,
-			producer.OpHardwareApply:        true,
-			producer.OpKernelLink:           true,
-			producer.OpRuntimeEmbed:         true,
-			producer.OpTahoeInstall:         true,
+			producer.OpCryptexSeal:   true,
+			producer.OpHardwareApply: true,
+			producer.OpKernelLink:    true,
+			producer.OpRuntimeEmbed:  true,
+			producer.OpTahoeInstall:  true,
 		}
 		seen := map[string]bool{}
 		for _, sp := range producer.Default().All() {

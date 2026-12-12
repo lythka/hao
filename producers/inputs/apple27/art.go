@@ -81,7 +81,9 @@ func writeTar(ctx context.Context, rep *work.Report, root *os.Root, files []artF
 		if _, err := p.Write(h); err != nil {
 			return err
 		}
-		rep.Item(f.name)
+		if rep != nil {
+			rep.Item(f.name)
+		}
 		r, err := root.Open(f.path)
 		if err != nil {
 			return err

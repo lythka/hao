@@ -218,6 +218,26 @@ func (m *maker) putTogether(ctx context.Context) error {
 			return err
 		}
 	}
+	writeBuildRecords := func() error {
+		for _, d := range donors { // who made it: outside the row's checksum
+			b := append(pyjson.Dumps(map[string]any{"unit": "src/installer/hao-tui/work/tahoe", "revision": 1, "operation": d.operation, "commit": m.Commit, "origin": from}, 2, true), '\n')
+			if err := os.WriteFile(filepath.Join(d.dir, "build.json"), b, 0o644); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if m.stageDir != "" {
+		if err := writeBuildRecords(); err != nil {
+			return err
+		}
+		for _, name := range Rows {
+			if err := os.Rename(staged[name], filepath.Join(m.stageDir, name)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	again, err := sizes(rows)
 	if err != nil {
 		return err
@@ -232,11 +252,8 @@ func (m *maker) putTogether(ctx context.Context) error {
 		}
 		return wrong(err)
 	}
-	for _, d := range donors { // who made it: outside the row's checksum
-		b := append(pyjson.Dumps(map[string]any{"unit": "src/installer/hao-tui/work/tahoe", "revision": 1, "operation": d.operation, "commit": m.Commit, "origin": from}, 2, true), '\n')
-		if err := os.WriteFile(filepath.Join(d.dir, "build.json"), b, 0o644); err != nil {
-			return err
-		}
+	if err := writeBuildRecords(); err != nil {
+		return err
 	}
 	return m.placeAll(staged)
 }

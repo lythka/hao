@@ -63,11 +63,12 @@ type tool interface {
 // maker is one run of the step. Everything it makes is in dir until it is checked.
 type maker struct {
 	Config
-	rep    *work.Report
-	recipe *recipe
-	rows   []artifact.RowHandle // as Rows
-	right  map[string]bool // the rows an earlier run left in place
-	dir    string
+	rep      *work.Report
+	stageDir string // non-empty in pure StageTo mode: move the 8 rows into stageDir/<row>
+	recipe   *recipe
+	rows     []artifact.RowHandle // as Rows (empty in StageTo mode)
+	right    map[string]bool      // the rows an earlier run left in place
+	dir      string
 
 	choices []choice
 	links   []link
@@ -80,19 +81,20 @@ type maker struct {
 	kdk     string    // the KDK's build
 }
 
+// StageTo runs Tahoe donor extraction and stages the 8 output rows under stageDir/<rowName>
+// without touching any external RowStore.
+func StageTo(ctx context.Context, rep *work.Report, c Config, stageDir string) (err error) {
+	if c.Work == "" {
+		c.Work = filepath.Dir(stageDir)
+	}
+	m := &maker{Config: c, rep: rep, stageDir: stageDir}
+	return m.run(ctx)
+}
+
 // Make makes the rows, or keeps them when an earlier run did. A row takes its place only when all of them are right.
 func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	m := &maker{Config: c, rep: rep}
-	defer func() {
-		var s *work.Stop
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			err = context.Cause(ctx)
-		case !errors.As(err, &s):
-			err = apple27.Failed("macOS Tahoe's Intel files could not be made", err)
-		}
-	}()
+	defer m.wrapErr(ctx, &err)
 	for _, name := range Rows {
 		row, ok := c.Store.Find(name)
 		if !ok || row.SHA256() == "-" {
@@ -103,17 +105,37 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	if ok, err := m.kept(ctx); ok || err != nil {
 		return err
 	}
-	if m.recipe, err = readRecipe(c.Top); err != nil {
+	if err := m.run(ctx); err != nil {
 		return err
 	}
-	if m.dir, err = os.MkdirTemp(c.Work, "tahoe-"); err != nil {
+	rep.Note(fmt.Sprintf("%d parts, checked", len(m.rows)))
+	return nil
+}
+
+func (m *maker) wrapErr(ctx context.Context, errp *error) {
+	var s *work.Stop
+	switch {
+	case *errp == nil:
+	case ctx.Err() != nil:
+		*errp = context.Cause(ctx)
+	case !errors.As(*errp, &s):
+		*errp = apple27.Failed("macOS Tahoe's Intel files could not be made", *errp)
+	}
+}
+
+func (m *maker) run(ctx context.Context) (err error) {
+	defer m.wrapErr(ctx, &err)
+	if m.recipe, err = readRecipe(m.Top); err != nil {
+		return err
+	}
+	if m.dir, err = os.MkdirTemp(m.Work, "tahoe-"); err != nil {
 		return err
 	}
 	if m.dir, err = filepath.Abs(m.dir); err != nil {
 		return err
 	}
 	// Undo again at the job's end: after a fault in hao, or when something still held a file now. It says what failed.
-	rep.Undo("remove "+m.dir, func(context.Context) error { return removeAll(m.dir) })
+	m.rep.Undo("remove "+m.dir, func(context.Context) error { return removeAll(m.dir) })
 	defer func() { _ = removeAll(m.dir) }()
 	for _, d := range []string{"tree", "zip", "out", "driverkit", "os-cache", "rows", "old"} {
 		if err := os.Mkdir(m.path(d), 0o755); err != nil {
@@ -121,22 +143,18 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 		}
 	}
 	if m.tool == nil {
-		if m.tool, err = apple27.OpenTool(ctx, c.Tool, c.ToolPin, m.dir); err != nil {
+		if m.tool, err = apple27.OpenTool(ctx, m.Tool, m.ToolPin, m.dir); err != nil {
 			return err
 		}
 	}
-	rep.Phases(3)
+	m.rep.Phases(3)
 	if err := m.compare(ctx); err != nil {
 		return err
 	}
 	if err := m.unpack(ctx); err != nil {
 		return err
 	}
-	if err := m.putTogether(ctx); err != nil {
-		return err
-	}
-	rep.Note(fmt.Sprintf("%d parts, checked", len(m.rows)))
-	return nil
+	return m.putTogether(ctx)
 }
 
 func (m *maker) path(parts ...string) string {

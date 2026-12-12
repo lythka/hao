@@ -114,7 +114,9 @@ func (m *Maker) open(ctx context.Context, rep *work.Report) (*source, *tool, err
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.src == nil {
-		rep.Phases(2)
+		if rep != nil {
+			rep.Phases(2)
+		}
 		s, err := openSource(ctx, rep, m.c.IPSW, m.c.IPSWPin)
 		if err != nil {
 			return nil, nil, err
@@ -152,9 +154,13 @@ func openSource(ctx context.Context, rep *work.Report, path string, pin Pin) (_ 
 	if !st.Mode().IsRegular() || pin.Size > 0 && st.Size() != pin.Size {
 		return nil, bad("it is not whole", fmt.Errorf("%s: %d bytes, want %d", path, st.Size(), pin.Size))
 	}
-	rep.Phase("checking", st.Size())
-	rep.Item(filepath.Base(path))
-	got, _, err := work.Hash(ctx, f, rep.Add)
+	var add func(int64)
+	if rep != nil {
+		rep.Phase("checking", st.Size())
+		rep.Item(filepath.Base(path))
+		add = rep.Add
+	}
+	got, _, err := work.Hash(ctx, f, add)
 	if err != nil {
 		return nil, stopped(ctx, bad("it could not be read", err))
 	}
@@ -252,7 +258,9 @@ func (im image) write(ctx context.Context, rep *work.Report, t *tool, p *part) e
 		return err
 	}
 	defer r.Close()
-	rep.Item(p.name())
+	if rep != nil {
+		rep.Item(p.name())
+	}
 	if im.key == "" {
 		return p.fill(ctx, r, rep)
 	}
@@ -263,10 +271,10 @@ func (im image) write(ctx context.Context, rep *work.Report, t *tool, p *part) e
 // on a real run is their final place on the USB drive. PIN is the row golden_gate_userspace: the images have no pins of
 // their own, so all keep their unfinished names until together they are the row. An earlier run's images are kept.
 func (m *Maker) Userspace(ctx context.Context, rep *work.Report, dir string, pin Pin) (err error) {
-	if err := known(dir); err != nil {
+	if err := Known(dir); err != nil {
 		return err
 	}
-	if ok, err := m.keepUserspace(ctx, rep, dir, pin); ok || err != nil {
+	if ok, err := KeepUserspace(ctx, rep, dir, pin); ok || err != nil {
 		return err
 	}
 	s, t, err := m.open(ctx, rep)
@@ -280,7 +288,9 @@ func (m *Maker) Userspace(ctx context.Context, rep *work.Report, dir string, pin
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return failed("the folder for the macOS 27 images could not be made", err)
 	}
-	rep.Phase("writing", pin.Size)
+	if rep != nil {
+		rep.Phase("writing", pin.Size)
+	}
 	var parts []*part
 	defer func() {
 		for _, p := range parts {
@@ -335,7 +345,9 @@ func (m *Maker) Userspace(ctx context.Context, rep *work.Report, dir string, pin
 			return failed("the macOS 27 images could not be put in place", err)
 		}
 	}
-	rep.Note(fmt.Sprintf("%d images, checked", len(images)))
+	if rep != nil {
+		rep.Note(fmt.Sprintf("%d images, checked", len(images)))
+	}
 	return nil
 }
 
@@ -366,8 +378,8 @@ func rowFiles() []string {
 	return out
 }
 
-// known refuses a folder that holds anything but this part's files: it would not be the row, and it is not ours to delete.
-func known(dir string) error {
+// Known refuses a folder that holds anything but this part's files: it would not be the row, and it is not ours to delete.
+func Known(dir string) error {
 	es, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -385,8 +397,8 @@ func known(dir string) error {
 	return nil
 }
 
-// keepUserspace reports images of an earlier run that are the row.
-func (m *Maker) keepUserspace(ctx context.Context, rep *work.Report, dir string, pin Pin) (bool, error) {
+// KeepUserspace reports images of an earlier run that are the row.
+func KeepUserspace(ctx context.Context, rep *work.Report, dir string, pin Pin) (bool, error) {
 	var total int64
 	for _, name := range append(rowFiles(), recordF) {
 		st, err := os.Lstat(filepath.Join(dir, name))
@@ -395,11 +407,17 @@ func (m *Maker) keepUserspace(ctx context.Context, rep *work.Report, dir string,
 		}
 		total += st.Size()
 	}
-	rep.Phase("checking", total)
+	var add func(int64)
+	if rep != nil {
+		rep.Phase("checking", total)
+		add = rep.Add
+	}
 	names := map[string]string{}
 	for _, name := range rowFiles() {
-		rep.Item(name)
-		got, err := work.HashFile(ctx, nil, filepath.Join(dir, name), rep.Add)
+		if rep != nil {
+			rep.Item(name)
+		}
+		got, err := work.HashFile(ctx, nil, filepath.Join(dir, name), add)
 		if err != nil {
 			return false, stopped(ctx, failed(name+" could not be read", err))
 		}
@@ -408,13 +426,15 @@ func (m *Maker) keepUserspace(ctx context.Context, rep *work.Report, dir string,
 	if treeSum(names) != pin.SHA256 {
 		return false, nil
 	}
-	rep.Keep()
+	if rep != nil {
+		rep.Keep()
+	}
 	return true, nil
 }
 
 // BaseSystem writes macOS 27's BaseSystem image to OUT. PIN is the row golden_gate_basesystem.
 func (m *Maker) BaseSystem(ctx context.Context, rep *work.Report, out string, pin Pin) error {
-	if ok, err := keep(ctx, rep, out, pin); ok || err != nil {
+	if ok, err := Keep(ctx, rep, out, pin); ok || err != nil {
 		return err
 	}
 	s, t, err := m.open(ctx, rep)
@@ -425,52 +445,68 @@ func (m *Maker) BaseSystem(ctx context.Context, rep *work.Report, out string, pi
 	if err != nil {
 		return err
 	}
-	rep.Phase("writing", pin.Size)
+	if rep != nil {
+		rep.Phase("writing", pin.Size)
+	}
 	return one(ctx, "macOS 27's BaseSystem", out, pin, func(p *part) error { return images[0].write(ctx, rep, t, p) })
+}
+
+// InstallerArtFromRoot writes the installer artwork tar from a read-only mounted BaseSystem root to OUT.
+func InstallerArtFromRoot(ctx context.Context, rep *work.Report, root *os.Root, out string, pin Pin) error {
+	files, err := artFiles(root)
+	if err != nil {
+		return failed("the installer's artwork was not found", err)
+	}
+	var total int64
+	for _, f := range files {
+		total += f.size
+	}
+	if rep != nil {
+		rep.Phase("reading", total)
+	}
+	return one(ctx, "the installer's artwork", out, pin, func(p *part) error { return writeTar(ctx, rep, root, files, p) })
 }
 
 // InstallerArt writes the look of Apple's installer, its icon and its licence in every language, to OUT as a tar, from the
 // BaseSystem image BASE. PIN is the row golden_gate_installer_art.
 func (m *Maker) InstallerArt(ctx context.Context, rep *work.Report, base, out string, pin Pin) error {
-	if ok, err := keep(ctx, rep, out, pin); ok || err != nil {
+	if ok, err := Keep(ctx, rep, out, pin); ok || err != nil {
 		return err
 	}
 	return m.mounted(ctx, rep, base, func(root *os.Root) error {
-		files, err := artFiles(root)
-		if err != nil {
-			return failed("the installer's artwork was not found", err)
-		}
-		var total int64
-		for _, f := range files {
-			total += f.size
-		}
-		rep.Phase("reading", total)
-		return one(ctx, "the installer's artwork", out, pin, func(p *part) error { return writeTar(ctx, rep, root, files, p) })
+		return InstallerArtFromRoot(ctx, rep, root, out, pin)
+	})
+}
+
+// KernelFromRoot copies the Darwin 27 Intel kernel from a read-only mounted System root to OUT.
+func KernelFromRoot(ctx context.Context, rep *work.Report, root *os.Root, out string, pin Pin) error {
+	f, err := root.Open("System/Library/Kernels/kernel")
+	if err != nil {
+		return failed("the Darwin 27 kernel was not found", err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err == nil {
+		err = intelKernel(f)
+	}
+	if err != nil {
+		return failed("the Darwin 27 kernel cannot be used", err)
+	}
+	if rep != nil {
+		rep.Phase("copying", st.Size())
+	}
+	return one(ctx, "the Darwin 27 kernel", out, pin, func(p *part) error {
+		return p.fill(ctx, io.NewSectionReader(f, 0, st.Size()), rep)
 	})
 }
 
 // Kernel copies the Darwin 27 kernel out of the System image to OUT. PIN is the row darwin27_kernel.
 func (m *Maker) Kernel(ctx context.Context, rep *work.Report, systemImage, out string, pin Pin) error {
-	if ok, err := keep(ctx, rep, out, pin); ok || err != nil {
+	if ok, err := Keep(ctx, rep, out, pin); ok || err != nil {
 		return err
 	}
 	return m.mounted(ctx, rep, systemImage, func(root *os.Root) error {
-		f, err := root.Open("System/Library/Kernels/kernel")
-		if err != nil {
-			return failed("the Darwin 27 kernel was not found", err)
-		}
-		defer f.Close()
-		st, err := f.Stat()
-		if err == nil {
-			err = intelKernel(f)
-		}
-		if err != nil {
-			return failed("the Darwin 27 kernel cannot be used", err)
-		}
-		rep.Phase("copying", st.Size())
-		return one(ctx, "the Darwin 27 kernel", out, pin, func(p *part) error {
-			return p.fill(ctx, io.NewSectionReader(f, 0, st.Size()), rep)
-		})
+		return KernelFromRoot(ctx, rep, root, out, pin)
 	})
 }
 
@@ -499,20 +535,26 @@ func one(ctx context.Context, what, out string, pin Pin, fill func(*part) error)
 	return nil
 }
 
-// keep reports an earlier run's OUT that is PIN.
-func keep(ctx context.Context, rep *work.Report, out string, pin Pin) (bool, error) {
+// Keep reports an earlier run's OUT that is PIN.
+func Keep(ctx context.Context, rep *work.Report, out string, pin Pin) (bool, error) {
 	st, err := os.Lstat(out)
 	if err != nil || !st.Mode().IsRegular() {
 		return false, nil
 	}
-	rep.Phase("checking", st.Size())
-	got, err := work.HashFile(ctx, nil, out, rep.Add)
+	var add func(int64)
+	if rep != nil {
+		rep.Phase("checking", st.Size())
+		add = rep.Add
+	}
+	got, err := work.HashFile(ctx, nil, out, add)
 	if err != nil {
 		return false, stopped(ctx, failed(filepath.Base(out)+" could not be read", err))
 	}
 	if got != pin.SHA256 {
 		return false, nil
 	}
-	rep.Keep()
+	if rep != nil {
+		rep.Keep()
+	}
 	return true, nil
 }

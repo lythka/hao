@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/lythka/hao/core/artifact"
-	"github.com/lythka/hao/core/worker"
 )
 
 // Canonical producer operation names registered in Registry.
@@ -196,33 +195,26 @@ type EFIQEMUSettings struct {
 	ConfigFile     string
 }
 
-// Apple27Request holds inputs for OpDonorApple27.
-type Apple27Request struct {
-	Action    string // "userspace", "basesystem", "installer_art", "kernel"
-	IPSW      string
-	IPSWPin   artifact.Pin
-	Tool      string
-	ToolPin   artifact.Pin
-	Work      string
-	Commit    string
-	Out       string
-	Pin       artifact.Pin
-	BasePath  string // for installer_art
-	ImagePath string // for kernel (filesystem.dmg)
+// Apple27Settings holds typed settings for pure OpDonorApple27.
+type Apple27Settings struct {
+	Action   string // "userspace", "basesystem", "installer_art", "kernel"
+	IPSWFile string
+	IPSWPin  artifact.Pin
+	ToolFile string
+	ToolPin  artifact.Pin
+	Commit   string
+	OutFile  string
+	Pin      artifact.Pin
 }
 
-// RowBuildRequest holds uniform inputs for host-side donor/shader row builders.
-type RowBuildRequest struct {
-	Top       string
-	WorkDir   string
-	Commit    string
-	Rows      []string
-	Store     artifact.RowStore
-	ImagePath string
-	OCLPPath  string
-	KDKDir    string
-	Repair    worker.Worker
-	Extra     map[string]any
+// DonorTahoeSettings holds typed settings for pure OpDonorTahoe.
+type DonorTahoeSettings struct {
+	PackageFile string
+	PackagePin  artifact.Pin
+	KDKFile     string
+	ToolFile    string
+	ToolPin     artifact.Pin
+	Commit      string
 }
 
 // CarrierEdit describes one byte edit inside a cache file planned by runtime/identity.

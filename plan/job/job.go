@@ -202,18 +202,120 @@ func (j *job) input(name string) (string, artifact.Pin, error) {
 	return row.Path, pin, nil
 }
 
-func (j *job) appleReq(action, out string, pin artifact.Pin) producer.Apple27Request {
-	return producer.Apple27Request{
-		Action:  action,
-		IPSW:    j.ipsw,
-		IPSWPin: j.ipswPin,
-		Tool:    j.toolBin,
-		ToolPin: j.toolPin,
-		Work:    j.dir,
-		Commit:  j.record.HaoCommit,
-		Out:     out,
-		Pin:     pin,
+func (j *job) runApple27Userspace(ctx context.Context, rep *work.Report, dir string, pin artifact.Pin) error {
+	if row, ok := j.tree.RowStore().Find(userspace); ok {
+		if _, err := os.Stat(filepath.Join(dir, "userspace.json")); err == nil && row.At(dir).Check(ctx, rep.Add) == nil {
+			rep.Keep()
+			return nil
+		}
 	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
+	}
+	stageDir, err := os.MkdirTemp(filepath.Dir(dir), ".apple27-userspace-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+	ipswView, err := diskimg.OpenReadOnlyView("ipsw", filepath.Dir(j.ipsw))
+	if err != nil {
+		return err
+	}
+	defer ipswView.Close()
+	toolView, err := diskimg.OpenReadOnlyView("tool", filepath.Dir(j.toolBin))
+	if err != nil {
+		return err
+	}
+	defer toolView.Close()
+	if _, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+		Report:   rep,
+		Views:    map[string]artifact.View{"ipsw": ipswView, "tool": toolView},
+		StageDir: stageDir,
+		Settings: producer.Apple27Settings{
+			Action:   "userspace",
+			IPSWFile: filepath.Base(j.ipsw),
+			IPSWPin:  j.ipswPin,
+			ToolFile: filepath.Base(j.toolBin),
+			ToolPin:  j.toolPin,
+			Commit:   j.record.HaoCommit,
+			Pin:      pin,
+		},
+	}); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(stageDir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := os.Rename(filepath.Join(stageDir, e.Name()), filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (j *job) runApple27File(ctx context.Context, rep *work.Report, rowName, action, dmgPath, out string, pin artifact.Pin) error {
+	if row, ok := j.tree.RowStore().Find(rowName); ok {
+		if st, err := os.Lstat(out); err == nil && st.Mode().IsRegular() && row.At(out).Check(ctx, rep.Add) == nil {
+			rep.Keep()
+			return nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	stageDir, err := os.MkdirTemp(filepath.Dir(out), ".apple27-"+action+"-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+	outFile := filepath.Base(out)
+	settings := producer.Apple27Settings{
+		Action:   action,
+		IPSWFile: filepath.Base(j.ipsw),
+		IPSWPin:  j.ipswPin,
+		ToolFile: filepath.Base(j.toolBin),
+		ToolPin:  j.toolPin,
+		Commit:   j.record.HaoCommit,
+		OutFile:  outFile,
+		Pin:      pin,
+	}
+	if dmgPath != "" {
+		err = dmg.Mounted(ctx, rep, j.dir, dmgPath, func(root *os.Root) error {
+			_, rerr := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+				Report:   rep,
+				Views:    map[string]artifact.View{"dmg": artifact.WrapRoot("dmg", root)},
+				StageDir: stageDir,
+				Settings: settings,
+			})
+			return rerr
+		})
+	} else {
+		ipswView, ierr := diskimg.OpenReadOnlyView("ipsw", filepath.Dir(j.ipsw))
+		if ierr != nil {
+			return ierr
+		}
+		defer ipswView.Close()
+		toolView, terr := diskimg.OpenReadOnlyView("tool", filepath.Dir(j.toolBin))
+		if terr != nil {
+			return terr
+		}
+		defer toolView.Close()
+		_, err = producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
+			Report:   rep,
+			Views:    map[string]artifact.View{"ipsw": ipswView, "tool": toolView},
+			StageDir: stageDir,
+			Settings: settings,
+		})
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(filepath.Join(stageDir, outFile), out)
 }
 
 // part is the step that makes ROWS.
@@ -232,11 +334,7 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		return made(j.userspace)
 	case rows[0] == "golden_gate_basesystem":
 		return made(func(ctx context.Context, rep *work.Report, out string, pin artifact.Pin) error {
-			_, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
-				Report:   rep,
-				Settings: j.appleReq("basesystem", out, pin),
-			})
-			return err
+			return j.runApple27File(ctx, rep, "golden_gate_basesystem", "basesystem", "", out, pin)
 		})
 	case rows[0] == "golden_gate_installer_art":
 		return made(func(ctx context.Context, rep *work.Report, out string, pin artifact.Pin) error {
@@ -244,23 +342,11 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 			if err != nil {
 				return err
 			}
-			ar := j.appleReq("installer_art", out, pin)
-			ar.BasePath = base
-			_, err = producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
-				Report:   rep,
-				Settings: ar,
-			})
-			return err
+			return j.runApple27File(ctx, rep, "golden_gate_installer_art", "installer_art", base, out, pin)
 		})
 	case rows[0] == "darwin27_kernel":
 		return made(func(ctx context.Context, rep *work.Report, out string, pin artifact.Pin) error {
-			ar := j.appleReq("kernel", out, pin)
-			ar.ImagePath = filepath.Join(j.images.Dir, "filesystem.dmg")
-			_, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
-				Report:   rep,
-				Settings: ar,
-			})
-			return err
+			return j.runApple27File(ctx, rep, "darwin27_kernel", "kernel", filepath.Join(j.images.Dir, "filesystem.dmg"), out, pin)
 		})
 	case slices.ContainsFunc(rows, place.RuntimeRow):
 		return func(ctx context.Context, rep *work.Report) error {
@@ -744,10 +830,7 @@ func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin a
 	if j.images, err = j.drive.Images(ctx, []byte(plan.Text()), userspace); err != nil {
 		return err
 	}
-	if _, err := producer.Default().Run(ctx, producer.OpDonorApple27, producer.Request{
-		Report:   rep,
-		Settings: j.appleReq("userspace", j.images.Dir, pin),
-	}); err != nil {
+	if err := j.runApple27Userspace(ctx, rep, j.images.Dir, pin); err != nil {
 		return err
 	}
 	if err := j.images.Flush(ctx); err != nil {
@@ -760,6 +843,36 @@ func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin a
 }
 
 func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
+	p, ok := producer.Default().Get(producer.OpDonorTahoe)
+	if !ok {
+		return errors.New("donor.tahoe producer is not registered")
+	}
+	store := j.tree.RowStore()
+	rowNames := p.Spec().Rows
+	rows := make([]artifact.RowHandle, 0, len(rowNames))
+	right := map[string]bool{}
+	allRight := true
+	for _, name := range rowNames {
+		row, ok := store.Find(name)
+		if !ok || row.SHA256() == "-" {
+			return fmt.Errorf("hao's files have no checksum for %s", name)
+		}
+		rows = append(rows, row)
+		if _, err := os.Stat(row.Path()); err == nil {
+			if row.Check(ctx, rep.Add) == nil {
+				right[name] = true
+				continue
+			}
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+		}
+		allRight = false
+	}
+	if allRight {
+		rep.Keep()
+		return nil
+	}
 	pkg, pkgPin, err := j.input("installer")
 	if err != nil {
 		return err
@@ -772,24 +885,95 @@ func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
 	if err != nil {
 		return err
 	}
-	_, err = producer.Default().Run(ctx, producer.OpDonorTahoe, producer.Request{
+	repoView, err := diskimg.OpenReadOnlyView("repo", j.Top)
+	if err != nil {
+		return err
+	}
+	defer repoView.Close()
+	pkgView, err := diskimg.OpenReadOnlyView("package", filepath.Dir(pkg))
+	if err != nil {
+		return err
+	}
+	defer pkgView.Close()
+	imgView, err := diskimg.OpenReadOnlyView("images", j.images.Dir)
+	if err != nil {
+		return err
+	}
+	defer imgView.Close()
+	kdkView, err := diskimg.OpenReadOnlyView("kdk", filepath.Dir(kdkPath))
+	if err != nil {
+		return err
+	}
+	defer kdkView.Close()
+	toolView, err := diskimg.OpenReadOnlyView("tool", filepath.Dir(tool))
+	if err != nil {
+		return err
+	}
+	defer toolView.Close()
+	stageDir, err := os.MkdirTemp(j.dir, "tahoe-stage-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = removeAll(stageDir) }()
+	if _, err := producer.Default().Run(ctx, producer.OpDonorTahoe, producer.Request{
 		Report: rep,
-		Settings: producer.RowBuildRequest{
-			Top:       j.Top,
-			Store:     j.tree.RowStore(),
-			ImagePath: j.images.Dir,
-			WorkDir:   j.dir,
-			Commit:    j.record.HaoCommit,
-			Extra: map[string]any{
-				"package":     pkg,
-				"package_pin": pkgPin,
-				"kdk":         kdkPath,
-				"tool":        tool,
-				"tool_pin":    toolPin,
-			},
+		Views: map[string]artifact.View{
+			"repo":    repoView,
+			"package": pkgView,
+			"images":  imgView,
+			"kdk":     kdkView,
+			"tool":    toolView,
 		},
-	})
-	return err
+		StageDir: stageDir,
+		Settings: producer.DonorTahoeSettings{
+			PackageFile: filepath.Base(pkg),
+			PackagePin:  pkgPin,
+			KDKFile:     filepath.Base(kdkPath),
+			ToolFile:    filepath.Base(tool),
+			ToolPin:     toolPin,
+			Commit:      j.record.HaoCommit,
+		},
+	}); err != nil {
+		return err
+	}
+	for _, r := range rows {
+		stagedPath := filepath.Join(stageDir, r.Name())
+		if r.Name() == "tahoe_os_cache_x86_64h" {
+			stagedPath = filepath.Join(stagedPath, filepath.Base(r.Path()))
+		}
+		if err := r.At(stagedPath).Check(ctx, rep.Add); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			return &work.Stop{What: "macOS Tahoe's Intel files did not come out as this release expects", Why: "a checksum is different",
+				Left: "they were removed", Do: []string{"Start again. If it happens again, send a report: it is a fault in hao."}, Err: err}
+		}
+	}
+	oldDir := filepath.Join(stageDir, ".old")
+	if err := os.MkdirAll(oldDir, 0o755); err != nil {
+		return err
+	}
+	for i, r := range rows {
+		if right[r.Name()] {
+			continue
+		}
+		to := r.Path()
+		if r.Name() == "tahoe_os_cache_x86_64h" {
+			to = filepath.Dir(to)
+		}
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
+		}
+		err := os.Rename(to, filepath.Join(oldDir, fmt.Sprint(i)))
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			err = os.Rename(filepath.Join(stageDir, r.Name()), to)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	rep.Note(fmt.Sprintf("%d parts, checked", len(rows)))
+	return nil
 }
 
 // kcbuilder comes after the Tahoe step, which makes the cache it reads.
