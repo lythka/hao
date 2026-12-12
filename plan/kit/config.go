@@ -28,10 +28,17 @@ func (m *maker) configuration() error {
 		return out
 	}
 	hooks, posts := []any{}, []any{}
+	payloadPath, kernelPath := "", ""
 	for i, s := range m.plan.Steps {
 		dir := stepDir(s.Stage, s.Name, i)
 		if s.Stage == "oclp-hook" {
 			hooks = append(hooks, obj("name", s.Name, "kc_hook", nil, "folder", local+"/"+dir))
+			if payloadPath == "" && slices.Contains(s.Inputs, "golden_gate_userspace") {
+				payloadPath = kit + "/" + dir + "/inputs/golden_gate_userspace"
+			}
+			if kernelPath == "" && slices.Contains(s.Inputs, "darwin27_kernel") {
+				kernelPath = local + "/" + dir + "/inputs/darwin27_kernel"
+			}
 		} else {
 			posts = append(posts, obj("name", s.Name, "script", nil, "folder", local+"/"+dir))
 		}
@@ -55,8 +62,8 @@ func (m *maker) configuration() error {
 		"work", local+"/work",
 		"size_bytes", m.a.Size,
 		"name", m.a.Name,
-		"payload", kit+"/hooks/02-golden-gate-userspace/inputs/golden_gate_userspace",
-		"kernel", local+"/hooks/01-darwin27-kernel/inputs/darwin27_kernel",
+		"payload", payloadPath,
+		"kernel", kernelPath,
 		"kdk", kit+"/kdk/"+m.kdk,
 		"fl", local+"/source/fl",
 		"donors", donors,

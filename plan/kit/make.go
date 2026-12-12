@@ -303,8 +303,8 @@ func (m *maker) prepare() error {
 		return err
 	}
 	p.Steps = slices.DeleteFunc(p.Steps, func(s recipe.Step) bool { return s.Stage == "recovery" })
-	if len(p.Steps) < 2 || p.Steps[0].Name != "darwin27-kernel" || p.Steps[1].Name != "golden-gate-userspace" {
-		return errors.New("the set must start with darwin27-kernel and golden-gate-userspace")
+	if len(p.Steps) < 2 || !slices.Contains(p.Steps[0].Inputs, "darwin27_kernel") || !slices.Contains(p.Steps[1].Inputs, "golden_gate_userspace") {
+		return errors.New("the set must start with the kernel and userspace payload steps")
 	}
 	post := false
 	for _, s := range p.Steps {

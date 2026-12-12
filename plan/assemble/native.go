@@ -44,13 +44,23 @@ func (a *assembler) hasNativePost(recipe string) bool {
 	return producer.Default().HasPost(recipe)
 }
 
+func isKernelLinkHook(recipe string) bool {
+	op, ok := producer.Default().HookOp(recipe)
+	return ok && op == producer.OpKernelLink
+}
+
+func isUserspaceHook(recipe string) bool {
+	op, ok := producer.Default().HookOp(recipe)
+	return ok && op == producer.OpCryptexSeal && recipe != cacheRecipe
+}
+
 func (a *assembler) runNativeHook(ctx context.Context, rep *work.Report, it item) error {
 	if op, ok := producer.Default().HookOp(it.recipe); ok {
 		if p, found := producer.Default().Get(op); found && p.Spec().Pure {
 			return a.runPureOp(ctx, rep, op, p.Spec(), it)
 		}
 	}
-	if it.recipe == "golden-gate-userspace" {
+	if isUserspaceHook(it.recipe) {
 		if err := a.applyUserspaceFiles(ctx, it); err != nil {
 			return err
 		}
@@ -375,7 +385,7 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 	}
 
 	// Refresh mounts needed by kernel link and cryptex steps.
-	if op == producer.OpKernelLink || it.recipe == "darwin27-kernel" {
+	if op == producer.OpKernelLink || isKernelLinkHook(it.recipe) {
 		if err := a.refreshMount(ctx, "preboot"); err != nil {
 			return hc, err
 		}
@@ -386,7 +396,7 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 		hc.PrebootRoot = pre
 	}
 
-	if it.recipe == "golden-gate-userspace" || it.recipe == cacheRecipe {
+	if op == producer.OpCryptexSeal || isUserspaceHook(it.recipe) || it.recipe == cacheRecipe {
 		hookEnv := a.hookEnvironment(it)
 		targetModel, targetData, err := readTargetInfo(hookEnv)
 		if err != nil {
@@ -410,10 +420,10 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 		hc.TargetModel = targetModel
 		hc.TargetData = targetData
 		for _, h := range a.config.Hooks {
-			switch h.Name {
-			case "golden-gate-userspace":
+			switch {
+			case isUserspaceHook(h.Name):
 				hc.UserspaceDir = hookPath(h)
-			case cacheRecipe:
+			case h.Name == cacheRecipe:
 				hc.CacheRecipeDir = hookPath(h)
 			}
 		}

@@ -513,20 +513,9 @@ func TestTransitionalExceptionLedger(t *testing.T) {
 		}
 	})
 
-	// (C) Legacy hardcoded recipe/model/build string literals in plan/ code
-	// (forbidden in any new plan package).
+	// (C) Hardcoded recipe/model/build string literals are forbidden across all of plan/.
 	t.Run("LegacyHardcodedRecipeDispatchInPlan", func(t *testing.T) {
-		allowedLegacyPlanFiles := map[string]bool{
-			"plan/assemble/donors.go": true,
-			"plan/assemble/layers.go": true,
-			"plan/assemble/native.go": true,
-			"plan/assemble/steps.go":  true,
-			"plan/detect/words.go":    true,
-			"plan/kit/buildinputs.go": true,
-			"plan/kit/config.go":      true,
-			"plan/kit/make.go":        true,
-			"plan/release/cut.go":     true,
-		}
+		allowedLegacyPlanFiles := map[string]bool{}
 		forbiddenTokens := []string{
 			"MacBookPro9,2",
 			"26B131",

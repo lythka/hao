@@ -1318,7 +1318,7 @@ func (a *assembler) exportEFI(ctx context.Context, rep *work.Report) error {
 	// Every OpenCore setting needs a recorded reason, on the partition as the last post left it.
 	repaired := false
 	for _, post := range a.config.Posts {
-		if post.Name == "hao-opencore" {
+		if op, ok := producer.Default().PostOp(post.Name); ok && op == producer.OpOpenCoreBindRepairs {
 			repaired = true
 			if err := a.auditEFI(ctx, out, post.Folder); err != nil {
 				return err

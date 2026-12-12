@@ -43,7 +43,7 @@ var Layers = []Layer{
 		"(x86_64 code 27 lacks)"},
 	{"boot-and-esp", "Start-up files and OpenCore", "Tahoe's Intel Preboot and Recovery files, because 27 has none; the generated OpenCore ESP"},
 	{"hardware", "Graphics, Wi-Fi, audio", "OCLP's legacy hardware overlay (HD 4000 Metal/OpenGL, wireless, audio) over all of the above"},
-	{"recipes", "Fixes", "the set's oclp-hook recipes in set order: darwin27-kernel, golden-gate-userspace, then fixes"},
+	{"recipes", "Fixes", "the set's oclp-hook recipes in set order"},
 	{"cache-build", "Shared cache, built", "build and verify the shared cache from prepared target inputs; resumable"},
 	{"cache-install", "Shared cache, installed", "install the verified cache and finish the remaining recipes; not resumable"},
 	{"snapshot", "Start-up snapshot", "Preboot update, bless and the System snapshot"},
@@ -518,10 +518,11 @@ func (a *assembler) preflight(ctx context.Context) error {
 	needsRosetta := false
 	needsCryptex := false
 	for _, h := range a.config.Hooks {
-		if a.build.machine == "arm64" && (runtimeRecipes[h.Name] || (h.Name == "darwin27-kernel" && a.build.darwin >= 26)) {
+		op, _ := producer.Default().HookOp(h.Name)
+		if a.build.machine == "arm64" && (op == producer.OpRuntimeEmbed || runtimeRecipes[h.Name] || (op == producer.OpKernelLink && a.build.darwin >= 26)) {
 			needsRosetta = true
 		}
-		if h.Name == "golden-gate-userspace" {
+		if op == producer.OpCryptexSeal && h.Name != cacheRecipe {
 			needsCryptex = true
 		}
 	}

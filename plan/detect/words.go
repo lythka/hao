@@ -159,7 +159,11 @@ func (t *Target) Verdict() Verdict {
 	v := Verdict{Support: t.Support, Line: verdicts[t.Support], Works: []string{}, Missing: []string{}}
 	switch t.Support {
 	case Proven:
-		v.Works = append(v.Works, "everything the MacBookPro9,2 image does")
+		label := t.Name
+		if label == "" {
+			label = "proven"
+		}
+		v.Works = append(v.Works, "everything the "+label+" image does")
 	case Composed, Partial:
 		v.Works = append(v.Works, "macOS 27 with hao")
 		graphics, without := false, false

@@ -226,17 +226,20 @@ func resolveStorePath(top string, r *InputRow) string {
 	if r == nil {
 		return ""
 	}
-	// Prefer golden/26B131, then common, then any other pin key in sorted order.
+	// Prefer golden/* pins, then common, then any other pin key in sorted order.
 	keys := make([]string, 0, len(r.Pins))
 	for k := range r.Pins {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
 	ordered := make([]string, 0, len(keys))
-	for _, pref := range []string{"golden/26B131", "common"} {
-		if slices.Contains(keys, pref) {
-			ordered = append(ordered, pref)
+	for _, k := range keys {
+		if strings.HasPrefix(k, "golden/") {
+			ordered = append(ordered, k)
 		}
+	}
+	if slices.Contains(keys, "common") {
+		ordered = append(ordered, "common")
 	}
 	for _, k := range keys {
 		if !slices.Contains(ordered, k) {

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/lythka/hao/core/delta"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/plan/jobs"
@@ -146,7 +147,7 @@ func (a *assembler) isKernelLinkItem(it item) bool {
 	if it.kind == "schema3-late" {
 		return a.patchHasLateOp(it.recipe, schema3.LateKCLink) && a.isFinalKCLinkItem(it)
 	}
-	return it.kind == "recipe" && it.recipe == "darwin27-kernel"
+	return it.kind == "recipe" && isKernelLinkHook(it.recipe)
 }
 
 const collections = "System/Library/KernelCollections"
@@ -290,7 +291,7 @@ func (a *assembler) buildRecipeTasks(items []item) []jobs.Task {
 				addOut("path:system/extensions")
 				addOut("path:system/kc")
 				cpu, disk, weight = 4, jobs.DiskMed, 15.0
-			case it.recipe == "golden-gate-userspace":
+			case isUserspaceHook(it.recipe):
 				// GatePrespecialization inspects System libraries before subsequent wifi/override overlays.
 				addOut("vol:preboot")
 				barrier = true
@@ -486,10 +487,9 @@ func (a *assembler) runPostsScheduled(ctx context.Context, post map[string]strin
 		}
 	}
 
-	espRecipes := map[string]bool{
-		"opencore-mbp92":                true,
-		"hao-opencore":                  true,
-		"golden-gate-live-text-service": true,
+	isESPRecipe := func(recipe string) bool {
+		op, ok := producer.Default().PostOp(recipe)
+		return ok && strings.HasPrefix(op, "efi.")
 	}
 	lastWriter := map[string]work.StepID{}
 	tasks := make([]jobs.Task, 0, len(units))
@@ -504,7 +504,7 @@ func (a *assembler) runPostsScheduled(ctx context.Context, post map[string]strin
 				outputs = append(outputs, k)
 			}
 		}
-		if espRecipes[u.recipe] {
+		if isESPRecipe(u.recipe) {
 			addOut("vol:esp")
 		}
 		if p := a.schema3Patch(u.recipe); p != nil {

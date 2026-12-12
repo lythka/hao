@@ -1,16 +1,32 @@
 package kit
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/plan/kit/files"
 )
 
 // Verify native Go recipe helper staging produces the required data files
 // without invoking any Python interpreter.
 func TestRecipeHelperStagingWithoutPython(t *testing.T) {
+	if _, ok := producer.Default().Get(producer.OpCryptexSeal); !ok {
+		producer.Default().MustRegister(producer.NewFunc(producer.Spec{
+			Name:        producer.OpCryptexSeal,
+			Family:      "cryptex",
+			HookRecipes: []string{"golden-gate-userspace", "golden-gate-shared-cache-install"},
+		}, func(context.Context, producer.Request) (producer.Result, error) { return producer.Result{}, nil }))
+	}
+	if _, ok := producer.Default().Get(producer.OpOpenCoreBindRepairs); !ok {
+		producer.Default().MustRegister(producer.NewFunc(producer.Spec{
+			Name:        producer.OpOpenCoreBindRepairs,
+			Family:      "efi",
+			PostRecipes: []string{"hao-opencore"},
+		}, func(context.Context, producer.Request) (producer.Result, error) { return producer.Result{}, nil }))
+	}
 	top, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)

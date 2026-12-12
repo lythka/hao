@@ -10,14 +10,17 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 )
 
 // buildInputs stages recipe helper sources. The remaining make scripts in the
 // reviewed assemblies only copy files with shell and standard macOS tools.
 func (m *maker) buildInputs(name, script, out string) error {
-	switch name {
-	case "golden-gate-userspace":
+	hookOp, _ := producer.Default().HookOp(name)
+	postOp, _ := producer.Default().PostOp(name)
+	switch {
+	case hookOp == producer.OpCryptexSeal && name != "golden-gate-shared-cache-install":
 		root, err := os.OpenRoot(m.Top)
 		if err != nil {
 			return err
@@ -35,7 +38,7 @@ func (m *maker) buildInputs(name, script, out string) error {
 			}
 		}
 		return nil
-	case "golden-gate-shared-cache-install":
+	case name == "golden-gate-shared-cache-install":
 		foldDir := filepath.Join(out, "fold")
 		if err := os.MkdirAll(foldDir, 0755); err != nil {
 			return err
@@ -77,7 +80,7 @@ func (m *maker) buildInputs(name, script, out string) error {
 			}
 		}
 		return nil
-	case "hao-opencore":
+	case postOp == producer.OpOpenCoreBindRepairs:
 		return stageBinder(m.Top, out)
 	default:
 		return m.command("/bin/sh", script, out)
