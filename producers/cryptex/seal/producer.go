@@ -20,6 +20,7 @@ type Wiring struct {
 	InstallDriverKit func(ctx context.Context, rep *work.Report, artifactDir string, targetRoot *os.Root) error
 	PlanCarrier      func(cache, row *os.Root) (*producer.IdentityCarrierResult, error)
 	RunRebuild       func(ctx context.Context, rep *work.Report, w worker.Worker, payload any, outDir string) (*worker.Result, error)
+	ProducerStamps   func() map[string]string
 }
 
 // Producers returns the stamped B2 Producers owned by producers/cryptex/seal.
@@ -53,6 +54,10 @@ func Producers(w Wiring) []producer.Producer {
 			if w.NewDMG != nil {
 				dmgHandle = w.NewDMG(hc.RunApple)
 			}
+			var stamps map[string]string
+			if w.ProducerStamps != nil {
+				stamps = w.ProducerStamps()
+			}
 			step := &Step{
 				Tools:            Tools{DMG: dmgHandle, Apple: hc.RunApple, Say: req.Say},
 				System:           hc.SystemPath,
@@ -69,6 +74,7 @@ func Producers(w Wiring) []producer.Producer {
 				Target:           cachefix.Target{Model: hc.TargetModel, Data: hc.TargetData},
 				SealedCacheDir:   hc.SealedCacheDir,
 				KitInputsDigest:  hc.KitInputsDigest,
+				ProducerStamps:   stamps,
 				CheckPrivate:     hc.CheckPrivate,
 				EmbedLaunchers:   w.EmbedLaunchers,
 				InstallDriverKit: w.InstallDriverKit,

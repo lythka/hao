@@ -19,13 +19,14 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/core/producer"
+	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/plan/kit/files"
-	"github.com/lythka/hao/core/pyjson"
 )
 
 const (
-	baseCacheSchema     = "base-image-cache-v3"
+	baseCacheSchema     = "base-image-cache-v4"
 	maxBaseCacheEntries = 2
 )
 
@@ -179,6 +180,47 @@ func (a *assembler) baseCacheKey() (string, error) {
 	writeKV("name", c.Name)
 	writeKV("finish_firmlinks", strconv.FormatBool(slices.Contains(a.finish, "firmlinks")))
 	writeKV("has_hardware", strconv.FormatBool(c.Hardware != nil))
+
+	// Include implementation identities for every producer that contributes to layers 0..5.
+	// Disable reuse if any contributing producer's build-time stamp is missing or invalid.
+	var contribOps []string
+	for _, role := range []string{"boot", "extensions", "native", "recovery"} {
+		if c.Donors[role] != "" {
+			contribOps = append(contribOps, producer.OpTahoeInstall)
+			break
+		}
+	}
+	if c.KDK != "" {
+		contribOps = append(contribOps, producer.OpHardwareIntelKDK)
+	}
+	if c.Hardware != nil && c.Hardware.Artifact != "" {
+		contribOps = append(contribOps, producer.OpHardwareApply)
+	}
+	if c.ESP != "" {
+		contribOps = append(contribOps, producer.OpOpenCoreEarlyKexts)
+	}
+	slices.Sort(contribOps)
+	contribOps = slices.Compact(contribOps)
+	for _, op := range contribOps {
+		d, ok := producer.Default().Identity(op)
+		if !ok || !d.Valid() {
+			return "", nil
+		}
+		writeKV("impl:"+op, string(d))
+	}
+	volgroupPath := c.VolGroup
+	if volgroupPath == "" && a.build != nil {
+		volgroupPath = a.build.VolGroup
+	}
+	if volgroupPath != "" {
+		if st, err := os.Stat(volgroupPath); err == nil && st.Mode().IsRegular() {
+			sum, err := work.HashFile(context.Background(), nil, volgroupPath, nil)
+			if err != nil {
+				return "", err
+			}
+			writeKV("helper:volgroup", sum)
+		}
+	}
 	for _, p := range prefixes {
 		writeKV("input:"+p.role, p.prefix)
 	}

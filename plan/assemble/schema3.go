@@ -96,17 +96,86 @@ func (a *assembler) schema3Source() schema3.SourceResolver {
 	return ks
 }
 
-func (a *assembler) schema3Stock(part delta.Part) *delta.StockManifest {
-	if a.build != nil && a.build.StockManifests != nil {
-		if sm, ok := a.build.StockManifests[part]; ok && sm != nil {
-			return sm
+func (a *assembler) schema3Stock(part delta.Part) (*delta.StockManifest, error) {
+	if a.stockManifests != nil {
+		if sm, ok := a.stockManifests[part]; ok && sm != nil {
+			return sm, nil
 		}
 	}
-	if a.config.Schema3 != nil && a.config.Schema3.StockDir != "" {
-		p := filepath.Join(a.config.Schema3.StockDir, string(part)+".json")
-		if sm, err := delta.ReadStockFile(p); err == nil {
-			return sm
+	if a.build != nil && a.build.StockManifests != nil {
+		if sm, ok := a.build.StockManifests[part]; ok && sm != nil {
+			if sm.Part != part {
+				return nil, fmt.Errorf("stock baseline for %s has mismatched part %q", part, sm.Part)
+			}
+			a.cacheStock(part, sm)
+			return sm, nil
 		}
+	}
+	if a.config != nil && a.config.Schema3 != nil && a.config.Schema3.StockDir != "" {
+		p := filepath.Join(a.config.Schema3.StockDir, string(part)+".json")
+		sm, err := delta.ReadStockFile(p)
+		if err != nil {
+			return nil, fmt.Errorf("stock baseline for %s (%s): %w", part, p, err)
+		}
+		if sm.Part != part {
+			return nil, fmt.Errorf("stock baseline for %s (%s) has mismatched part %q", part, p, sm.Part)
+		}
+		a.cacheStock(part, sm)
+		return sm, nil
+	}
+	return nil, nil
+}
+
+func (a *assembler) cacheStock(part delta.Part, sm *delta.StockManifest) {
+	if a.stockManifests == nil {
+		a.stockManifests = make(map[delta.Part]*delta.StockManifest, 3)
+	}
+	a.stockManifests[part] = sm
+}
+
+// stockVerificationRequired reports whether stage checkpoints must enforce
+// stock verification for this build (always true for schema: 3 builds or
+// whenever StockManifests are supplied).
+func (a *assembler) stockVerificationRequired() bool {
+	if a.build != nil && len(a.build.StockManifests) > 0 {
+		return true
+	}
+	return a.config != nil && a.config.Schema3 != nil
+}
+
+// ensureStockBaseline guarantees a trusted pre-mutation stock baseline exists
+// for part before any recipe or post mutates volKey. If StockDir or StockManifests
+// supply one, it is validated immediately (failing on missing/corrupt/mismatched
+// manifests); otherwise the pristine mounted volume is snapshotted before edits.
+func (a *assembler) ensureStockBaseline(ctx context.Context, volKey string, part delta.Part) error {
+	if !a.stockVerificationRequired() {
+		return nil
+	}
+	sm, err := a.schema3Stock(part)
+	if err != nil {
+		return err
+	}
+	if sm != nil {
+		if a.deltas != nil {
+			a.deltas.AttachStock(sm)
+		}
+		return nil
+	}
+	mountPath := a.mounts[volKey]
+	if mountPath == "" {
+		return fmt.Errorf("stock baseline for %s: required mount %q is missing", part, volKey)
+	}
+	osBuild := ""
+	if a.schema3Plan != nil {
+		osBuild = a.schema3Plan.Env.OS
+	}
+	sm, err = delta.SnapshotRoot(ctx, part, osBuild, mountPath, delta.DefaultIgnorePrefixes)
+	if err != nil {
+		return fmt.Errorf("capture pre-mutation stock baseline for %s (%s): %w", part, mountPath, err)
+	}
+	a.cacheStock(part, sm)
+	if a.deltas != nil {
+		a.deltas.AttachStock(sm)
 	}
 	return nil
 }
@@ -156,7 +225,10 @@ func (a *assembler) applySchema3Patch(ctx context.Context, _ *work.Report, p *sc
 		return fmt.Errorf("schema3 patch %s: no mount point for volume %q", p.ID, volKey)
 	}
 	part := partForVolumeKey(volKey, p)
-	stock := a.schema3Stock(part)
+	stock, err := a.schema3Stock(part)
+	if err != nil {
+		return err
+	}
 	if stock != nil && a.deltas != nil {
 		a.deltas.AttachStock(stock)
 	}
@@ -242,16 +314,23 @@ func (a *assembler) dispatchSchema3Late(ctx context.Context, rep *work.Report, i
 	return nil
 }
 
-// verifyStageCheckpoint enforces the Zero Unexplained Diffs From Stock invariant on volKey
-// whenever a pristine stock manifest has been attached for its part.
+// verifyStageCheckpoint enforces the Zero Unexplained Diffs From Stock invariant on volKey.
+// For schema: 3 builds or any build with StockDir / StockManifests configured, missing mounts
+// or missing/corrupt/mismatched baselines fail hard rather than skipping silently.
 func (a *assembler) verifyStageCheckpoint(ctx context.Context, volKey string, part delta.Part) error {
-	stock := a.schema3Stock(part)
-	if stock == nil {
+	if !a.stockVerificationRequired() {
 		return nil
 	}
 	mountPath := a.mounts[volKey]
 	if mountPath == "" {
-		return nil
+		return fmt.Errorf("delta checkpoint %s: required mount %q is missing", part, volKey)
+	}
+	stock, err := a.schema3Stock(part)
+	if err != nil {
+		return err
+	}
+	if stock == nil {
+		return fmt.Errorf("delta checkpoint %s: missing pre-mutation stock baseline for mount %q", part, volKey)
 	}
 	rep, err := diskimg.VerifyPartCheckpoint(ctx, stock, mountPath, a.deltas)
 	if err != nil {

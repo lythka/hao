@@ -140,3 +140,126 @@ func TestSchema3InstallDeltaCheckpoint(t *testing.T) {
 		t.Fatalf("expected unexplained_added drift error, got: %v", err)
 	}
 }
+
+func TestStockBaselineMandatoryNoSilentSkip(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Corrupt manifest in StockDir MUST fail (never silently skip).
+	t.Run("corrupt-manifest", func(t *testing.T) {
+		stockDir := t.TempDir()
+		must(t, os.WriteFile(filepath.Join(stockDir, "system.json"), []byte("{corrupt"), 0o644))
+		a := &assembler{
+			config: &Config{Schema3: &Schema3Config{StockDir: stockDir}},
+			mounts: map[string]string{"system": t.TempDir()},
+			deltas: delta.NewLedger("26B131", "25G342", "mbp92"),
+		}
+		err := a.verifyStageCheckpoint(ctx, "system", delta.PartSystem)
+		if err == nil || !errors.Is(err, err) || err.Error() == "" {
+			t.Fatal("expected error for corrupt stock manifest")
+		}
+		if got := err.Error(); !containsAll(got, "system", "system.json") {
+			t.Fatalf("error %q should name part and manifest path", got)
+		}
+	})
+
+	// 2. Missing manifest in StockDir MUST fail (never silently skip).
+	t.Run("missing-manifest", func(t *testing.T) {
+		a := &assembler{
+			config: &Config{Schema3: &Schema3Config{StockDir: t.TempDir()}},
+			mounts: map[string]string{"data": t.TempDir()},
+			deltas: delta.NewLedger("26B131", "25G342", "mbp92"),
+		}
+		err := a.verifyStageCheckpoint(ctx, "data", delta.PartData)
+		if err == nil || !containsAll(err.Error(), "data", "data.json") {
+			t.Fatalf("expected missing-manifest error naming data/data.json, got: %v", err)
+		}
+	})
+
+	// 3. Mismatched part inside manifest MUST fail.
+	t.Run("mismatched-part", func(t *testing.T) {
+		stockDir := t.TempDir()
+		wrong, err := delta.SnapshotRoot(ctx, delta.PartData, "26B131", t.TempDir(), nil)
+		must(t, err)
+		must(t, wrong.WriteStockFile(filepath.Join(stockDir, "efi.json")))
+		a := &assembler{
+			config: &Config{Schema3: &Schema3Config{StockDir: stockDir}},
+			mounts: map[string]string{"esp": t.TempDir()},
+			deltas: delta.NewLedger("26B131", "25G342", "mbp92"),
+		}
+		err = a.verifyStageCheckpoint(ctx, "esp", delta.PartEFI)
+		if err == nil || !containsAll(err.Error(), "efi", "mismatched") {
+			t.Fatalf("expected mismatched-part error naming efi, got: %v", err)
+		}
+	})
+
+	// 4. Missing required mount MUST fail (never silently skip).
+	t.Run("missing-mount", func(t *testing.T) {
+		a := &assembler{
+			config: &Config{Schema3: &Schema3Config{}},
+			mounts: map[string]string{},
+			deltas: delta.NewLedger("26B131", "25G342", "mbp92"),
+		}
+		err := a.verifyStageCheckpoint(ctx, "esp", delta.PartEFI)
+		if err == nil || !containsAll(err.Error(), "efi", "esp") {
+			t.Fatalf("expected missing-mount error naming efi/esp, got: %v", err)
+		}
+	})
+
+	// 5. Auto-captured pre-mutation baseline detects undeclared content and mode drift on System, Data, and EFI.
+	for _, tc := range []struct {
+		vol  string
+		part delta.Part
+		file string
+	}{
+		{"system", delta.PartSystem, "System/Library/Core.dylib"},
+		{"data", delta.PartData, "Library/Preferences/stock.plist"},
+		{"esp", delta.PartEFI, "EFI/OC/config.plist"},
+	} {
+		t.Run("live-baseline-drift/"+string(tc.part), func(t *testing.T) {
+			mnt := t.TempDir()
+			full := filepath.Join(mnt, filepath.FromSlash(tc.file))
+			must(t, os.MkdirAll(filepath.Dir(full), 0o755))
+			must(t, os.WriteFile(full, []byte("pristine"), 0o644))
+			a := &assembler{
+				config: &Config{Schema3: &Schema3Config{}},
+				cmd:    &commands{say: func(string) {}},
+				mounts: map[string]string{tc.vol: mnt},
+				deltas: delta.NewLedger("26B131", "25G342", "mbp92"),
+			}
+			must(t, a.ensureStockBaseline(ctx, tc.vol, tc.part))
+			must(t, a.verifyStageCheckpoint(ctx, tc.vol, tc.part))
+
+			// Mode drift on untouched file MUST fail naming part and path.
+			must(t, os.Chmod(full, 0o600))
+			err := a.verifyStageCheckpoint(ctx, tc.vol, tc.part)
+			if err == nil || !containsAll(err.Error(), string(tc.part), tc.file) {
+				t.Fatalf("mode drift on %s/%s: got %v", tc.part, tc.file, err)
+			}
+			must(t, os.Chmod(full, 0o644))
+
+			// Undeclared content drift MUST fail naming part and path.
+			rogue := "rogue-undeclared.dat"
+			must(t, os.WriteFile(filepath.Join(mnt, rogue), []byte("sneaky"), 0o644))
+			err = a.verifyStageCheckpoint(ctx, tc.vol, tc.part)
+			if err == nil || !containsAll(err.Error(), string(tc.part), rogue) {
+				t.Fatalf("undeclared file on %s/%s: got %v", tc.part, rogue, err)
+			}
+		})
+	}
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		found := false
+		for i := 0; i+len(sub) <= len(s); i++ {
+			if s[i:i+len(sub)] == sub {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}

@@ -47,8 +47,9 @@ type Step struct {
 	Target          cachefix.Target
 	Temp            string // where the mount points are made; empty for the system's
 	Threads         int    // worker threads for native cache rebuild; 0 chooses automatically
-	SealedCacheDir  string // optional content-addressed cache of verified, sealed OS + App cryptex images
-	KitInputsDigest string // optional digest of kit-files.jsonl cryptex/cache/driverkit entries
+	SealedCacheDir  string            // optional content-addressed cache of verified, sealed OS + App cryptex images
+	KitInputsDigest string            // optional digest of kit-files.jsonl cryptex/cache/driverkit entries
+	ProducerStamps  map[string]string // build-time stamps of contributing Go producers (required for cache reuse)
 
 	now     func() time.Time
 	euid    func() int
@@ -362,11 +363,13 @@ func (s *Step) Apply(ctx context.Context, rep *work.Report) (err error) {
 	if s.SealedCacheDir != "" && s.KitInputsDigest != "" && cache != nil && s.rebuilds == nil {
 		if sysAudited, aerr := auditSystemView(ctx, cache.inventory, s.System); aerr == nil {
 			sealedKey = s.sealedCacheKey(cache, sysAudited)
-			if restored, hit, _ := s.tryRestoreSealedCache(ctx, rep, cache, sealedKey, sysAudited, osWork, appWork, mounts); hit {
-				counts, app, f, manifest = restored.counts, restored.app, restored.f, restored.manifest
-				cacheHit = true
-			} else {
-				s.say("sealed-cryptex cache MISS (%s): building and sealing OS + App cryptexes", sealedKey[:12])
+			if sealedKey != "" {
+				if restored, hit, _ := s.tryRestoreSealedCache(ctx, rep, cache, sealedKey, sysAudited, osWork, appWork, mounts); hit {
+					counts, app, f, manifest = restored.counts, restored.app, restored.f, restored.manifest
+					cacheHit = true
+				} else {
+					s.say("sealed-cryptex cache MISS (%s): building and sealing OS + App cryptexes", sealedKey[:12])
+				}
 			}
 		}
 	}

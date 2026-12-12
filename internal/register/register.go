@@ -129,6 +129,20 @@ func registerInto(reg *producer.Registry) {
 			wres, _, err := producer.RunHelper(ctx, reg, producer.OpHelperCacheRebuild, rep, w, payload, outDir)
 			return wres, err
 		},
+		ProducerStamps: func() map[string]string {
+			out := map[string]string{}
+			for _, op := range []string{
+				producer.OpCryptexSeal,
+				producer.OpRuntimeCryptexEmbed,
+				producer.OpIdentityCarrier,
+				producer.OpTahoeInstall,
+			} {
+				if d, ok := reg.Identity(op); ok && d.Valid() {
+					out[op] = string(d)
+				}
+			}
+			return out
+		},
 	})...)
 	registerAll(reg, hrt.Producers()...)
 	registerAll(reg, identity.Producers()...)

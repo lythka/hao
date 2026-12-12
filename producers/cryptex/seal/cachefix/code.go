@@ -364,6 +364,12 @@ func (t Target) gates() (model, renamed string, ok bool, err error) {
 	return t.Model, data.Gates.Renamed, true, nil
 }
 
+// NormalizedModelGate returns the active model-gate substitution (model -> renamed)
+// if target enables model_gates, ignoring unrelated platform metadata.
+func (t Target) NormalizedModelGate() (model, renamed string, ok bool, err error) {
+	return t.gates()
+}
+
 // ModelGates renames the target's entry in the unsupported-model lists of Sidecar, AirPlay to Mac and Continuity
 // Camera (model_gates.py); an empty plan for a target without model gates.
 func (x *X86) ModelGates(gates Gates, target Target) (*Plan, error) {

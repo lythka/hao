@@ -15,12 +15,13 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/lythka/hao/core/work"
+	coreart "github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/core/work"
 )
 
 const (
-	sealedCacheSchema     = "sealed-cryptex-cache-v1"
+	sealedCacheSchema     = "sealed-cryptex-cache-v2"
 	maxSealedCacheEntries = 2
 )
 
@@ -131,9 +132,29 @@ func auditSystemView(ctx context.Context, inventory *pyjson.Object, system strin
 	return out, nil
 }
 
-// sealedCacheKey derives a strict content-addressed key covering every kit input, target identity,
-// cache spec, reviewed provider list, and live System source file digest.
+// sealedCacheKey derives a strict content-addressed key covering every kit input,
+// normalized model-gate setting (never raw target model/metadata), contributing
+// producer implementation stamps, native helper digests, cache spec, reviewed
+// provider list, and live System source file digests. Returns "" to disable reuse
+// if contributing implementation stamps or helper digests are missing/invalid.
 func (s *Step) sealedCacheKey(c *rebuild, sysAudited map[string]string) string {
+	if len(s.ProducerStamps) == 0 || len(c.digests) == 0 {
+		return ""
+	}
+	impls := pyjson.New()
+	for _, op := range slices.Sorted(mapKeys(s.ProducerStamps)) {
+		d := coreart.Digest(s.ProducerStamps[op])
+		if !d.Valid() {
+			return ""
+		}
+		impls.Set(op, string(d))
+	}
+	modelGate := ""
+	if m, r, ok, err := s.Target.NormalizedModelGate(); err != nil {
+		return ""
+	} else if ok {
+		modelGate = m + "->" + r
+	}
 	assets := pyjson.New()
 	for _, role := range slices.Sorted(mapKeys(c.digests)) {
 		assets.Set(role, c.digests[role])
@@ -152,8 +173,8 @@ func (s *Step) sealedCacheKey(c *rebuild, sysAudited map[string]string) string {
 	keyObj := pyjson.New().
 		Set("schema", sealedCacheSchema).
 		Set("kit_inputs_digest", s.KitInputsDigest).
-		Set("target_model", s.Target.Model).
-		Set("target_data_sha256", work.SHA256(s.Target.Data)).
+		Set("producer_identities", impls).
+		Set("model_gate", modelGate).
 		Set("cache_config_sha256", work.SHA256(c.text)).
 		Set("cache_inventory_sha256", work.SHA256(pyjson.Dumps(c.inventory, -1, true))).
 		Set("cache_digests", assets).

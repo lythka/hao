@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/producer"
 )
 
@@ -201,4 +202,18 @@ func registerTestDoubles(reg *producer.Registry) {
 	}, func(context.Context, producer.Request) (producer.Result, error) {
 		return producer.Result{}, nil
 	}))
+
+	register(producer.NewFunc(producer.Spec{
+		Name:   producer.OpOpenCoreEarlyKexts,
+		Family: "efi",
+	}, func(context.Context, producer.Request) (producer.Result, error) {
+		return producer.Result{}, nil
+	}))
+
+	// Stamp every test double so implementation-aware cache keys resolve deterministically.
+	stamps := map[string]string{}
+	for _, sp := range reg.All() {
+		stamps[sp.Name] = string(artifact.DigestBytes([]byte("test-double:" + sp.Name)))
+	}
+	reg.SetStamps(stamps)
 }

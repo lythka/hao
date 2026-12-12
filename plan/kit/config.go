@@ -87,6 +87,9 @@ func (m *maker) configuration() error {
 			}
 			s3.Set("generated", gens)
 		}
+		if exists(m.at("schema3-stock")) {
+			s3.Set("stock_dir", kit+"/schema3-stock")
+		}
 		config.Set("schema3", s3)
 	}
 	if exists(m.at("assembly-source", "volgroup")) {

@@ -195,6 +195,9 @@ func (a *assembler) recipes(ctx context.Context, _ *work.Report) error {
 	if err := a.cmd.run(ctx, "rm", "-rf", filepath.Join(a.mounts["system"], ".Spotlight-V100")); err != nil {
 		return err
 	}
+	if err := a.ensureStockBaseline(ctx, "system", delta.PartSystem); err != nil {
+		return err
+	}
 	if a.config.kitDir != "" {
 		if err := a.runRecipesScheduled(ctx); err != nil {
 			return err
@@ -364,6 +367,12 @@ func (a *assembler) posts(ctx context.Context, rep *work.Report) error {
 	env := maps.Clone(a.environment)
 	for variable, key := range map[string]string{"SYS": "system", "DATA": "data", "PRE": "preboot", "REC": "recovery", "ESP": "esp"} {
 		env[variable] = a.mounts[key]
+	}
+	if err := a.ensureStockBaseline(ctx, "data", delta.PartData); err != nil {
+		return err
+	}
+	if err := a.ensureStockBaseline(ctx, "esp", delta.PartEFI); err != nil {
+		return err
 	}
 	if a.config.kitDir != "" {
 		if err := a.runPostsScheduled(ctx, env); err != nil {

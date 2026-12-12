@@ -7,15 +7,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lythka/hao/core/work"
+	coreart "github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
+	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/producers/cryptex/seal/cachefix"
 )
 
 func TestSealedCacheKeySensitivity(t *testing.T) {
+	stamps := map[string]string{
+		producer.OpCryptexSeal:         string(coreart.DigestBytes([]byte("seal-v1"))),
+		producer.OpRuntimeCryptexEmbed: string(coreart.DigestBytes([]byte("embed-v1"))),
+	}
 	baseStep := &Step{
 		KitInputsDigest: "kit-digest-1",
-		Target:          cachefix.Target{Model: "MacBookPro9,2", Data: []byte(`{"model":"MacBookPro9,2"}`)},
+		ProducerStamps:  stamps,
+		Target:          cachefix.Target{Model: "MacBookPro9,2", Data: []byte(`{"model":"MacBookPro9,2","display":"old"}`)},
 	}
 	baseRebuild := &rebuild{
 		text:      []byte(`{"cache_uuid":"abc","files":{"dyld_shared_cache_x86_64":"111"}}`),
@@ -39,10 +46,43 @@ func TestSealedCacheKeySensitivity(t *testing.T) {
 	if k3 := step2.sealedCacheKey(baseRebuild, sysA); k3 == k1 {
 		t.Fatal("key must change when KitInputsDigest changes")
 	}
-	step3 := *baseStep
-	step3.Target.Model = "MacBookPro10,1"
-	if k4 := step3.sealedCacheKey(baseRebuild, sysA); k4 == k1 {
-		t.Fatal("key must change when Target.Model changes")
+
+	// Changing unrelated target model/metadata (no model_gates) must NOT invalidate the key.
+	stepUnrelated := *baseStep
+	stepUnrelated.Target = cachefix.Target{Model: "SyntheticMac99,1", Data: []byte(`{"model":"SyntheticMac99,1","display":"new"}`)}
+	if k4 := stepUnrelated.sealedCacheKey(baseRebuild, sysA); k4 != k1 {
+		t.Fatalf("unrelated target metadata/model change unexpectedly invalidated key: %s != %s", k4, k1)
+	}
+
+	// Enabling a real model_gates setting MUST invalidate the key.
+	stepGate := *baseStep
+	stepGate.Target = cachefix.Target{Model: "MacBookPro9,2", Data: []byte(`{"model_gates":{"renamed":"NacBookPro9,2"}}`)}
+	if kGate := stepGate.sealedCacheKey(baseRebuild, sysA); kGate == k1 || kGate == "" {
+		t.Fatalf("model_gates setting did not invalidate key: %q vs %q", kGate, k1)
+	}
+
+	// Changing a contributing producer stamp MUST invalidate the key.
+	stepImpl := *baseStep
+	stepImpl.ProducerStamps = map[string]string{
+		producer.OpCryptexSeal:         string(coreart.DigestBytes([]byte("seal-v2"))),
+		producer.OpRuntimeCryptexEmbed: stamps[producer.OpRuntimeCryptexEmbed],
+	}
+	if kImpl := stepImpl.sealedCacheKey(baseRebuild, sysA); kImpl == k1 || kImpl == "" {
+		t.Fatalf("contributing producer stamp change did not invalidate key: %q vs %q", kImpl, k1)
+	}
+
+	// Changing helper binary digest (builder) MUST invalidate the key.
+	rebuildV2 := *baseRebuild
+	rebuildV2.digests = map[string]string{"builder": "ccc", "catalog": "bbb"}
+	if kHelper := baseStep.sealedCacheKey(&rebuildV2, sysA); kHelper == k1 || kHelper == "" {
+		t.Fatalf("helper binary digest change did not invalidate key: %q vs %q", kHelper, k1)
+	}
+
+	// Missing producer stamps MUST disable cache reuse (return "").
+	stepNoStamps := *baseStep
+	stepNoStamps.ProducerStamps = nil
+	if kEmpty := stepNoStamps.sealedCacheKey(baseRebuild, sysA); kEmpty != "" {
+		t.Fatalf("expected empty key when ProducerStamps are missing, got %q", kEmpty)
 	}
 }
 

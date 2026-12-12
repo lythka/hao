@@ -294,7 +294,10 @@ func (a *assembler) applyUserspaceFiles(ctx context.Context, it item) error {
 		if r, err := a.root(ctx, "data"); err == nil {
 			dataRoot = r
 		}
-		stock := a.schema3Stock(delta.PartSystem)
+		stock, err := a.schema3Stock(delta.PartSystem)
+		if err != nil {
+			return err
+		}
 		if stock != nil && a.deltas != nil {
 			a.deltas.AttachStock(stock)
 		}

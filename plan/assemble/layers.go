@@ -148,6 +148,7 @@ type assembler struct {
 	manifests      *pyjson.Object
 	schema3Plan    *schema3.PlanResult // verified schema: 3 patch plan (primary overlay-free path)
 	schema3ByID    map[string]*schema3.Patch
+	stockManifests map[delta.Part]*delta.StockManifest // loaded or pre-mutation captured baselines per part
 	deltas         *delta.Ledger // per-part 7-part delta ledger written to work/deltas/
 	pack           *patch.Pack   // verified kit/patches.haop opened after CheckKit; nil when absent
 	packFile       *os.File

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/plan/kit/files"
@@ -104,6 +106,58 @@ func TestBaseCacheKeyDeterminismAndSensitivity(t *testing.T) {
 	if k := keyFor(t, mkConfig(local1, func(c *Config) { c.Finish = nil })); k == k1 {
 		t.Fatal("Finish firmlinks change did not invalidate base cache key")
 	}
+
+	// Mutating a contributing base-layer producer stamp MUST invalidate the base cache key.
+	reg := producer.Default()
+	origStamps := map[string]string{}
+	for _, sp := range reg.All() {
+		if d, ok := reg.Identity(sp.Name); ok {
+			origStamps[sp.Name] = string(d)
+		}
+	}
+	t.Cleanup(func() { reg.SetStamps(origStamps) })
+
+	mutated := mapsClone(origStamps)
+	mutated[producer.OpHardwareApply] = string(artifact.DigestBytes([]byte("hardware-apply-v2")))
+	reg.SetStamps(mutated)
+	if k := keyFor(t, mkConfig(local1, nil)); k == k1 {
+		t.Fatal("contributing producer stamp change (hardware.apply) did not invalidate base cache key")
+	}
+
+	// Mutating an UNRELATED post-hardware producer stamp must NOT invalidate the base cache key.
+	unrelated := mapsClone(origStamps)
+	unrelated[producer.OpCryptexSeal] = string(artifact.DigestBytes([]byte("cryptex-seal-v2")))
+	reg.SetStamps(unrelated)
+	if k := keyFor(t, mkConfig(local1, nil)); k != k1 {
+		t.Fatalf("unrelated producer stamp change (cryptex.seal) unexpectedly invalidated base cache key: %s vs %s", k, k1)
+	}
+
+	// Missing contributing producer stamp MUST disable cache reuse (return "").
+	missing := mapsClone(origStamps)
+	missing[producer.OpTahoeInstall] = ""
+	reg.SetStamps(missing)
+	if k := keyFor(t, mkConfig(local1, nil)); k != "" {
+		t.Fatalf("expected empty base cache key when contributing producer stamp is missing, got %q", k)
+	}
+	reg.SetStamps(origStamps)
+
+	// Mutating the volgroup helper binary MUST invalidate the base cache key.
+	vgPath := filepath.Join(t.TempDir(), "volgroup")
+	must(t, os.WriteFile(vgPath, []byte("volgroup-v1"), 0o755))
+	kv1 := keyFor(t, mkConfig(local1, func(c *Config) { c.VolGroup = vgPath }))
+	must(t, os.WriteFile(vgPath, []byte("volgroup-v2"), 0o755))
+	kv2 := keyFor(t, mkConfig(local1, func(c *Config) { c.VolGroup = vgPath }))
+	if kv1 == "" || kv2 == "" || kv1 == kv2 {
+		t.Fatalf("volgroup helper change did not invalidate base cache key: %q vs %q", kv1, kv2)
+	}
+}
+
+func mapsClone(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 func TestBaseCacheMissSaveAndHitSkip(t *testing.T) {
