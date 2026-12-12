@@ -401,11 +401,6 @@ func (a *assembler) buildHookContext(ctx context.Context, op string, it item, en
 			hc.SystemRoot = r
 		}
 	}
-	if a.mounts["data"] != "" {
-		if r, err := a.root(ctx, "data"); err == nil {
-			hc.DataRoot = r
-		}
-	}
 
 	// Refresh mounts needed by kernel link and cryptex steps.
 	if op == producer.OpKernelLink || isKernelLinkHook(it.recipe) {

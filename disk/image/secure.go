@@ -1,5 +1,4 @@
-// Package folders applies the target-side folder checks for the hao command.
-package folders
+package image
 
 import (
 	"context"
@@ -46,20 +45,21 @@ func openDirNoFollow(data *os.Root, rel string) (*os.File, error) {
 	return f, nil
 }
 
-var required = []string{"usr", "usr/local", "usr/local/bin"}
-var legacyRequired = []string{"usr/local/lib", "usr/local/lib/hao"}
+var secureRequired = []string{"usr", "usr/local", "usr/local/bin"}
+var secureLegacyRequired = []string{"usr/local/lib", "usr/local/lib/hao"}
 
-// Secure verifies the target's own usr hierarchy and, when root, removes
-// inherited ACLs and write permissions granted to group or other users.
-func Secure(ctx context.Context, rep *work.Report, data *os.Root) error {
-	return secure(ctx, rep, data, os.Geteuid() == 0, 0)
+// SecureDataFolders verifies the target Data volume's usr/local/bin hierarchy
+// and, when running as root, removes inherited ACLs and group/other write bits.
+// Disk exclusively owns mounted volume ACL and permission hardening.
+func SecureDataFolders(ctx context.Context, rep *work.Report, data *os.Root) error {
+	return secureDataFolders(ctx, rep, data, os.Geteuid() == 0, 0)
 }
 
-func secure(ctx context.Context, rep *work.Report, data *os.Root, privileged bool, owner uint32) error {
-	checkList := append([]string(nil), required...)
+func secureDataFolders(ctx context.Context, rep *work.Report, data *os.Root, privileged bool, owner uint32) error {
+	checkList := append([]string(nil), secureRequired...)
 	hasLegacyLib := false
 	if _, serr := os.Lstat(filepath.Join(data.Name(), "usr/local/lib/hao")); serr == nil {
-		checkList = append(checkList, legacyRequired...)
+		checkList = append(checkList, secureLegacyRequired...)
 		hasLegacyLib = true
 	}
 	var dirs []*os.File
@@ -94,15 +94,13 @@ func secure(ctx context.Context, rep *work.Report, data *os.Root, privileged boo
 		if msg, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("removing the ACL on %s: %w: %s", checkList[i], err, msg)
 		}
-		if err := dir.Chmod(st.Mode() &^ 0022); err != nil {
+		if err := dir.Chmod(st.Mode() &^ 0o022); err != nil {
 			return err
 		}
 		if rep != nil {
 			rep.Item(checkList[i])
 		}
 	}
-	// Every ancestor is now root-owned, excludes other writers and has no
-	// extended ACL. Physical traversal keeps links out of the recursion.
 	if hasLegacyLib {
 		lib := filepath.Join(data.Name(), "usr/local/lib/hao")
 		if msg, err := exec.CommandContext(ctx, "/bin/chmod", "-RP", "-N", lib).CombinedOutput(); err != nil {

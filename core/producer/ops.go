@@ -17,7 +17,6 @@ const (
 	OpRuntimeEmbed         = "runtime.embed"
 	OpControlCenterGuards  = "controlcenter.guards"
 	OpNativeIdentities     = "identity.native"
-	OpFoldersSecure        = "folders.secure"
 	OpHardwareApply        = "hardware.apply"
 	OpHardwareIntelKDK     = "hardware.intel_kdk"
 	OpAOTLook              = "aot.look"
@@ -87,7 +86,6 @@ type HookContext struct {
 	DataPath        string
 	SystemRoot      *os.Root
 	PrebootRoot     *os.Root
-	DataRoot        *os.Root
 	PrebootDevice   string
 	DataDevice      string
 	Group           string

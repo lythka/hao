@@ -1,4 +1,4 @@
-package folders
+package image
 
 import (
 	"os"
@@ -8,15 +8,15 @@ import (
 	"testing"
 )
 
-func TestFolderControlAndInheritedACL(t *testing.T) {
+func TestSecureDataFoldersAndInheritedACL(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range append(append([]string(nil), required...), legacyRequired...) {
-		if err := os.MkdirAll(filepath.Join(dir, name), 0755); err != nil {
+	for _, name := range append(append([]string(nil), secureRequired...), secureLegacyRequired...) {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	staged := filepath.Join(dir, "usr/local/lib/hao/command")
-	if err := os.WriteFile(staged, []byte("hao"), 0755); err != nil {
+	if err := os.WriteFile(staged, []byte("hao"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	root, err := os.OpenRoot(dir)
@@ -24,19 +24,19 @@ func TestFolderControlAndInheritedACL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if err := Secure(t.Context(), nil, root); err != nil {
+	if err := SecureDataFolders(t.Context(), nil, root); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := exec.Command("/bin/chmod", "+a", "everyone allow write", staged).CombinedOutput(); err != nil {
 		t.Fatal(err, string(b))
 	}
-	if err := os.Chmod(filepath.Join(dir, "usr/local/bin"), 0775); err != nil {
+	if err := os.Chmod(filepath.Join(dir, "usr/local/bin"), 0o775); err != nil {
 		t.Fatal(err)
 	}
-	if err := secure(t.Context(), nil, root, true, uint32(os.Geteuid())); err != nil {
+	if err := secureDataFolders(t.Context(), nil, root, true, uint32(os.Geteuid())); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(filepath.Join(dir, "usr/local/bin")); err != nil || info.Mode().Perm() != 0755 {
+	if info, err := os.Stat(filepath.Join(dir, "usr/local/bin")); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatal(info, err)
 	}
 	if b, err := exec.Command("/bin/ls", "-le", staged).CombinedOutput(); err != nil || strings.Contains(string(b), "allow write") {
@@ -48,7 +48,7 @@ func TestFolderControlAndInheritedACL(t *testing.T) {
 	if err := os.Symlink("lib", filepath.Join(dir, "usr/local/bin")); err != nil {
 		t.Fatal(err)
 	}
-	if err := Secure(t.Context(), nil, root); err == nil {
+	if err := SecureDataFolders(t.Context(), nil, root); err == nil {
 		t.Fatal("accepted link")
 	}
 }

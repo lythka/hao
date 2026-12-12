@@ -317,7 +317,11 @@ func (a *assembler) dispatchSchema3Late(ctx context.Context, rep *work.Report, i
 				return err
 			}
 		case schema3.LateHaoStamp:
-			if err := a.runOp(ctx, rep, producer.OpFoldersSecure, it, env); err != nil {
+			dataRoot, err := a.root(ctx, "data")
+			if err != nil {
+				return err
+			}
+			if err := diskimg.SecureDataFolders(ctx, rep, dataRoot); err != nil {
 				return err
 			}
 		case schema3.LateOCBindKernelRepairs:

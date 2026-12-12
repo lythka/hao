@@ -824,19 +824,19 @@ func (a *assembler) recipeItems() (map[string][]item, error) {
 		items[last] = append(items[last], item{step: stepAOT, recipe: "AOT caches", kind: "aot"})
 	}
 	for _, p := range a.config.Posts {
-		hasNative := a.config.kitDir != "" && a.hasNativePost(p.Name) && p.Folder != "" && p.Name != "hao-command"
+		hasNative := a.config.kitDir != "" && a.hasNativePost(p.Name) && p.Folder != ""
 		if a.fromSchema3(p.Name) && !hasNative {
 			items["posts"] = append(items["posts"], item{step: "schema3 " + p.Name, recipe: p.Name, kind: "schema3"})
-			if !a.hasSchema3Late(p.Name) && p.Script == "" && !(a.config.kitDir != "" && a.hasNativePost(p.Name) && p.Folder != "") {
+			if !a.hasSchema3Late(p.Name) && p.Script == "" {
 				continue
 			}
 		}
-		hasPost := p.Script != "" || (a.config.kitDir != "" && a.hasNativePost(p.Name) && p.Folder != "") || a.hasSchema3Late(p.Name)
+		hasPost := p.Script != "" || hasNative || a.hasSchema3Late(p.Name)
 		if !hasPost {
 			return nil, fmt.Errorf("post recipe has no apply.sh and the schema3 plan does not install it: %s", p.Name)
 		}
 		kind := "post"
-		if !hasNative && p.Name != "hao-command" && a.hasSchema3Late(p.Name) && p.Script == "" {
+		if !hasNative && a.hasSchema3Late(p.Name) && p.Script == "" {
 			kind = "schema3-late"
 		}
 		items["posts"] = append(items["posts"], item{step: "post " + p.Name, recipe: p.Name, kind: kind, script: p.Script, folder: p.Folder})

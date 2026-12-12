@@ -39,7 +39,6 @@ import (
 	"github.com/lythka/hao/producers/runtime/aot"
 	haoruntimepkg "github.com/lythka/hao/producers/runtime/archive"
 	"github.com/lythka/hao/producers/runtime/controlcenter"
-	"github.com/lythka/hao/producers/runtime/folders"
 	"github.com/lythka/hao/producers/runtime/identity"
 	hrt "github.com/lythka/hao/producers/runtime/step"
 )
@@ -96,7 +95,6 @@ func registerInto(reg *producer.Registry) {
 	registerAll(reg,
 		kernel.Producer(),
 		controlcenter.Producer(),
-		folders.Producer(),
 		icons.Producer(),
 		seeds.Producer(),
 		shaderreq.Producer(),

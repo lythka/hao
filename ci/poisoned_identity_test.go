@@ -587,7 +587,6 @@ func checkStagedIdentity(t *testing.T, reg *producer.Registry, op string, settin
 }
 
 func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
-	ctx := t.Context()
 	check := func(op string, settings any, part delta.Part, count int) func(*testing.T) {
 		return func(t *testing.T) {
 			if err := checkStagedIdentity(t, producer.Default(), op, settings, part, count); err != nil {
@@ -600,38 +599,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpCachesSeeds:          check(producer.OpCachesSeeds, nil, delta.PartData, 6),
 		producer.OpCachesShaderRequests: check(producer.OpCachesShaderRequests, nil, delta.PartData, 2),
 		producer.OpHelperAOT:            func(t *testing.T) { /* covered in TestProductionHelperDispatchConformance */ },
-		producer.OpFoldersSecure: func(t *testing.T) {
-			runFolders := func(poison bool) string {
-				dir := t.TempDir()
-				if err := os.MkdirAll(filepath.Join(dir, "usr", "local", "bin"), 0o777); err != nil {
-					t.Fatal(err)
-				}
-				if poison {
-					setPoisonEnv(t)
-					setAllMtimes(t, dir, poisonTime)
-				} else {
-					setAllMtimes(t, dir, baselineTime)
-				}
-				r, err := os.OpenRoot(dir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer r.Close()
-				if _, err := producer.Default().Run(ctx, producer.OpFoldersSecure, producer.Request{
-					Settings: producer.HookContext{DataRoot: r},
-				}); err != nil {
-					t.Fatalf("OpFoldersSecure(poison=%v): %v", poison, err)
-				}
-				fi, err := os.Stat(filepath.Join(dir, "usr", "local", "bin"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return fmt.Sprintf("mode=%#o digest=%s", fi.Mode().Perm(), canonicalDirDigest(t, dir))
-			}
-			if a, b := runFolders(false), runFolders(true); a != b {
-				t.Fatalf("OpFoldersSecure differed under poisoned identity: %s != %s", a, b)
-			}
-		},
 		// Covered by dedicated tests in this file / helper_conformance_test.go:
 		producer.OpOpenCoreMergeBack:    func(t *testing.T) { /* covered in TestPoisonedIdentity_OpenCore */ },
 		producer.OpOpenCoreDropAppleDbl: func(t *testing.T) { /* covered in TestPoisonedIdentity_OpenCore */ },
