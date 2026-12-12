@@ -43,7 +43,11 @@ type answer struct {
 }
 
 func newClient(run diskio.Session, s *process, c *wire) *client {
-	log := func(t string) { run.Log(work.Info, plain(t)) }
+	log := func(t string) {
+		for _, line := range plainLines(t) {
+			run.Log(work.Info, line)
+		}
+	}
 	p := &client{run: run, proc: s, wire: c, tools: system(log), answers: make(chan answer)}
 	s.mu.Lock()
 	s.said, s.heard = nil, func(t string) { run.Log(work.Warn, t) }

@@ -73,3 +73,20 @@ func TestChownTreeDoesNotFollowSymlinks(t *testing.T) {
 		t.Fatalf("chownTree followed symlink outside local: %v", got)
 	}
 }
+
+func TestPlainLinesPreservesIndentAndStripsControls(t *testing.T) {
+	in := "{\n  \"ok\": true,\r\n  \"esc\": \"\x1b[31mred\x1b[0m\"\n}\n"
+	got := plainLines(in)
+	want := []string{
+		"{",
+		`  "ok": true,`,
+		`  "esc": "[31mred[0m"`,
+		"}",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("plainLines = %#v, want %#v", got, want)
+	}
+	if got := plainLines("\n\r\n"); got != nil {
+		t.Fatalf("plainLines(empty) = %#v, want nil", got)
+	}
+}

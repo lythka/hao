@@ -297,3 +297,27 @@ func plain(s string) string {
 		return r
 	}, s))
 }
+
+// plainLines sanitizes multi-line log output line-by-line, preserving leading
+// indentation while stripping control characters that could move the app's cursor.
+func plainLines(s string) []string {
+	s = strings.TrimRight(s, "\r\n")
+	if s == "" {
+		return nil
+	}
+	raw := strings.Split(s, "\n")
+	out := make([]string, 0, len(raw))
+	for _, line := range raw {
+		clean := strings.TrimRight(strings.Map(func(r rune) rune {
+			switch {
+			case r == '\t':
+				return ' '
+			case r < 0x20 || r >= 0x7f && r < 0xa0:
+				return -1
+			}
+			return r
+		}, line), " ")
+		out = append(out, clean)
+	}
+	return out
+}
