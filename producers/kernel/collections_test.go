@@ -74,25 +74,25 @@ func TestPrelinked(t *testing.T) {
 	}
 	manifest, _ := json.Marshal(map[string]any{"kernel_sha256": k, "files": files})
 	put(h, "prelinked/prelinked.json", manifest)
-	if err := Link(context.Background(), sys, pre, h, "group", nil); err != nil {
+	stageDir := t.TempDir()
+	plan, err := StageLink(context.Background(), sys, h, "group", stageDir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for i, n := range names {
-		b, err := sys.ReadFile(path.Join(collections, n))
+	if !plan.Prelinked || len(plan.Names) != 3 || len(plan.BootNames) != 2 {
+		t.Fatalf("unexpected plan: %+v", plan)
+	}
+	for _, n := range names {
+		b, err := os.ReadFile(filepath.Join(stageDir, collections, n))
 		if err != nil || !bytes.Equal(b, []byte(n)) {
 			t.Fatal(n, err)
 		}
-		if i < 2 {
-			b, err = pre.ReadFile(path.Join("group/boot", collections, n))
-			if err != nil || string(b) != n {
-				t.Fatal(n, err)
-			}
-		}
 	}
 	put(h, "prelinked/"+names[0], []byte("wrong"))
-	if err := Link(context.Background(), sys, pre, h, "group", nil); err == nil {
+	if _, err := StageLink(context.Background(), sys, h, "group", t.TempDir()); err == nil {
 		t.Fatal("accepted mismatched collection")
 	}
+	_ = pre
 }
 
 func TestNeedsTahoeBuilder(t *testing.T) {

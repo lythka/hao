@@ -234,53 +234,6 @@ func TestHD4000PlanesProofPreservingAcceptance(t *testing.T) {
 	if _, err := delta.VerifyRoot(ctx, stock, sysRoot, nil, manifest); err != nil {
 		t.Fatalf("VerifyRoot failed (expected 0 unexplained diffs): %v", err)
 	}
-
-	// 6. CompileToPack -> write patches.haop -> open and apply via patch.Pack.
-	builder, err := schema3.CompileToPack(ctx, []*schema3.Patch{p}, func(rel string) ([]byte, error) {
-		if rel == driverRel {
-			return driverInput, nil
-		}
-		return nil, os.ErrNotExist
-	}, src, patch.ScopeRelease)
-	if err != nil {
-		t.Fatalf("CompileToPack: %v", err)
-	}
-	packPath := filepath.Join(t.TempDir(), "patches.haop")
-	pf, err := os.Create(packPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := builder.Write(pf); err != nil {
-		pf.Close()
-		t.Fatalf("builder.Write: %v", err)
-	}
-	if err := pf.Close(); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Open(packPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	st, _ := f.Stat()
-	opened, err := patch.OpenUnchecked(f, st.Size())
-	if err != nil {
-		t.Fatalf("OpenUnchecked: %v", err)
-	}
-	if len(opened.Index().Patches) != 2 {
-		t.Fatalf("expected 2 entries in compiled patches.haop, got %d", len(opened.Index().Patches))
-	}
-	driverPatch, err := opened.Find("hd4000-planes", driverRel, work.SHA256(driverInput))
-	if err != nil {
-		t.Fatalf("opened.Find driver: %v", err)
-	}
-	var appliedBuf bytes.Buffer
-	if _, err := driverPatch.Apply(ctx, patch.Memory{patch.InputName: driverInput}, &appliedBuf); err != nil {
-		t.Fatalf("driverPatch.Apply: %v", err)
-	}
-	if !bytes.Equal(appliedBuf.Bytes(), directRes.Output) {
-		t.Fatalf("patches.haop applied driver differs from direct output")
-	}
 }
 
 func makeMinimalPatch(id string, status delta.Status, stage string, after []schema3.AfterDep) *schema3.Patch {

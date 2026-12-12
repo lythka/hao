@@ -13,7 +13,6 @@ import (
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/disk/vol"
 	mk "github.com/lythka/hao/plan/make"
-	"github.com/lythka/hao/plan/patch"
 )
 
 // SourceResolver resolves a schema: 3 "from" reference (e.g. "artifact:hd4000_planes",
@@ -366,94 +365,6 @@ func ApplyToRootWithOptions(ctx context.Context, p *Patch, root string, src Sour
 	}
 
 	return report, nil
-}
-
-// CompileToPack compiles a list of schema: 3 patches (installs, edits, and bridgeable late ops)
-// directly into a deterministic patches.haop pack Builder, proving every entry via patch.Apply.
-func CompileToPack(
-	ctx context.Context,
-	patches []*Patch,
-	readInput func(path string) ([]byte, error),
-	src SourceResolver,
-	scope string,
-) (*mk.Builder, error) {
-	b, err := mk.NewBuilder(scope)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range patches {
-		if err := p.Validate(); err != nil {
-			return nil, err
-		}
-		for _, item := range p.Install {
-			if src == nil {
-				return nil, fmt.Errorf("%s: install %s requires a SourceResolver", p.ID, item.To)
-			}
-			data, err := src.Resolve(item.From)
-			if err != nil {
-				return nil, fmt.Errorf("%s: install %s: %w", p.ID, item.To, err)
-			}
-			reason := item.Reason
-			if reason == "" {
-				reason = item.Origin.Note
-			}
-			if reason == "" {
-				reason = p.Summary
-			}
-			attrs := (InstallAttrs{Mode: item.Mode, Owner: item.Owner, Flags: item.Flags}).ToMakeAttributes()
-			wp, err := mk.WholeFile(p.ID, item.To, mk.Bytes(item.From, data), "", mk.Reason{ID: "install", Text: reason}, attrs)
-			if err != nil {
-				return nil, err
-			}
-			wp.Target = mk.Bytes("output", data)
-			if _, err := b.Add(ctx, wp); err != nil {
-				return nil, fmt.Errorf("%s: pack install %s: %w", p.ID, item.To, err)
-			}
-		}
-		for _, ed := range p.Edit {
-			if readInput == nil {
-				return nil, fmt.Errorf("%s: edit %s requires readInput", p.ID, ed.Path)
-			}
-			input, err := readInput(ed.Path)
-			if err != nil {
-				return nil, fmt.Errorf("%s: read input %s: %w", p.ID, ed.Path, err)
-			}
-			_, _, res, err := ApplyEditTarget(ctx, p.ID, ed, input, nil)
-			if err != nil {
-				return nil, fmt.Errorf("%s: edit %s: %w", p.ID, ed.Path, err)
-			}
-			if res == nil {
-				return nil, fmt.Errorf("%s: edit %s uses extended plist ops not representable in patches.haop", p.ID, ed.Path)
-			}
-			if _, err := b.Add(ctx, res.Patch); err != nil {
-				return nil, fmt.Errorf("%s: pack edit %s: %w", p.ID, ed.Path, err)
-			}
-		}
-		for _, lo := range p.Late {
-			if lo.Op == LateAOTBuild {
-				// aot.build runs at Stage 4 (AOT & Seal) rather than as a single-file pack entry.
-				continue
-			}
-			call, err := lo.ToLateCall()
-			if err != nil {
-				return nil, fmt.Errorf("%s: late %s: %w", p.ID, lo.ID, err)
-			}
-			lp := mk.Patch{
-				Recipe:  p.ID,
-				Path:    lo.Path,
-				Kind:    patch.KindLate,
-				Mode:    "0644",
-				Owner:   "root:wheel",
-				Reasons: []mk.Reason{{ID: lo.ID, Text: lo.Reason}},
-				Late:    call,
-				Holds:   patch.Ours,
-			}
-			if _, err := b.Add(ctx, lp); err != nil {
-				return nil, fmt.Errorf("%s: pack late %s: %w", p.ID, lo.ID, err)
-			}
-		}
-	}
-	return b, nil
 }
 
 func stockHashOf(stock *delta.StockManifest, relPath string) (string, bool) {

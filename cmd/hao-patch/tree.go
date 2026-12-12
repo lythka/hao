@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"github.com/lythka/hao/plan/patch"
 	mk "github.com/lythka/hao/plan/make"
 	"github.com/lythka/hao/core/pyjson"
-	"github.com/lythka/hao/plan/recipe"
 	"github.com/lythka/hao/plan/schema3"
 )
 
@@ -318,62 +316,5 @@ func convertTreeCmd() *cobra.Command {
 	f.BoolVar(&write, "write", false, "write changes/*.json and update patch.json")
 	f.BoolVar(&removeOld, "remove-old", false, "remove migrated edits/*.json files (requires --write)")
 	f.BoolVar(&asJSON, "json", false, "emit full conversion report as JSON")
-	return cmd
-}
-
-// buildPackCmd compiles all applicable Format 1/2 specs for a set/target/build into one verified patches.haop pack.
-func buildPackCmd() *cobra.Command {
-	var top, set, target, build, system, baseRoot, scope, out string
-	cmd := &cobra.Command{
-		Use:   "build-pack",
-		Short: "compile a set's declared recipe changes into one verified patches.haop pack",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if set == "" || target == "" || build == "" || out == "" {
-				return errors.New("required flags: --set, --target, --build, --out")
-			}
-			t, err := recipe.Open(top)
-			if err != nil {
-				return err
-			}
-			golden, donor := "", build
-			if g, d, ok := strings.Cut(build, "/"); ok {
-				golden, donor = g, d
-			}
-			res, err := recipe.BuildPack(cmd.Context(), recipe.BuildPackConfig{
-				Tree:     t,
-				Set:      t.SetPath(set),
-				Target:   t.TargetPath(target),
-				Golden:   golden,
-				Donor:    donor,
-				System:   system,
-				BaseRoot: baseRoot,
-				Scope:    scope,
-				Out:      out,
-			})
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s: %d patches (%d bytes, %d doc, %d late), %d bytes, sha256 %s\n  copied %d bytes, inserted %d bytes, skipped %d, chain gaps %d\n",
-				res.Path, res.Patches, res.Bytes, res.Docs, res.Late, res.Size, res.SHA256,
-				res.CopiedBytes, res.InsertedBytes, len(res.Skipped), len(res.ChainProblems))
-			for _, g := range res.ChainProblems {
-				fmt.Fprintln(cmd.ErrOrStderr(), "  chain gap:", g)
-			}
-			if len(res.ChainProblems) > 0 {
-				return &mk.Refused{Why: fmt.Sprintf("%d chain gaps in pack", len(res.ChainProblems))}
-			}
-			return nil
-		},
-	}
-	f := cmd.Flags()
-	f.StringVar(&top, "top", ".", "repository root")
-	f.StringVar(&set, "set", "", "set or profile name")
-	f.StringVar(&target, "target", "", "target name")
-	f.StringVar(&build, "build", "", "GOLDEN/DONOR or DONOR build")
-	f.StringVar(&system, "system", "", "mounted macOS 27 System root (read-only)")
-	f.StringVar(&baseRoot, "base-root", "", "mounted Recovery BaseSystem root (read-only)")
-	f.StringVar(&scope, "scope", patch.ScopeLocal, "release or local")
-	f.StringVar(&out, "out", "", "output patches.haop path")
 	return cmd
 }

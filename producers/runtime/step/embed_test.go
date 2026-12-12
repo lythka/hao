@@ -130,7 +130,7 @@ func (f *fixture) overlays() {
 	})
 }
 
-func (f *fixture) run() (Embedded, error) {
+func (f *fixture) writeManifests() {
 	f.t.Helper()
 	m, _ := json.Marshal(f.manifest)
 	put(f.t, f.payload+"/embed/manifest.json", m)
@@ -149,6 +149,11 @@ func (f *fixture) run() (Embedded, error) {
 	})
 	pm, _ := json.Marshal(map[string]any{"files": files, "version": "v", "os_build": "26B131"})
 	put(f.t, f.payload+"/payload-manifest.json", pm)
+}
+
+func (f *fixture) run() (Embedded, error) {
+	f.t.Helper()
+	f.writeManifests()
 	if f.after != nil {
 		f.after()
 	}
@@ -601,23 +606,20 @@ func TestReplacementsComeFromTheOverlays(t *testing.T) {
 	}
 }
 
-func TestInstallFilesThenEmbed(t *testing.T) {
+func TestStageEmbedReplacesFile(t *testing.T) {
 	f := newFixture(t)
 	fresh := []byte("fixed tool")
 	put(t, f.payload+"/replace/new", fresh)
 	put(t, f.system+"/usr/bin/tool", []byte("old tool"))
 	f.replace = map[string]any{"files": []any{map[string]any{"path": "usr/bin/tool", "file": "new", "source_sha256": work.SHA256([]byte("old tool")), "result_sha256": work.SHA256(fresh)}}}
-	f.after = func() {
-		if _, err := InstallFiles(context.Background(), nil, f.system, f.payload); err != nil {
-			t.Fatalf("InstallFiles: %v", err)
-		}
+	f.writeManifests()
+	stage := t.TempDir()
+	out, plan, err := StageEmbed(context.Background(), nil, f.system, f.payload, stage)
+	if err != nil || plan.StopErr != nil {
+		t.Fatalf("StageEmbed: err=%v stop=%v errors=%v", err, plan.StopErr, out.Errors)
 	}
-	out, err := f.run()
-	if err != nil {
-		t.Fatalf("Embed after InstallFiles: %v (errors=%v)", err, out.Errors)
-	}
-	if got, _ := os.ReadFile(f.system + "/usr/bin/tool"); string(got) != string(fresh) {
-		t.Fatalf("replaced file = %q, want %q", got, fresh)
+	if got, _ := os.ReadFile(filepath.Join(stage, "usr/bin/tool")); string(got) != string(fresh) {
+		t.Fatalf("staged replaced file = %q, want %q", got, fresh)
 	}
 }
 

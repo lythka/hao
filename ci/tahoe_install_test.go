@@ -1,4 +1,4 @@
-package tahoe
+package ci_test
 
 import (
 	"context"
@@ -12,16 +12,27 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/lythka/hao/core/work"
+	diskimg "github.com/lythka/hao/disk/image"
+	"github.com/lythka/hao/producers/inputs/tahoe"
 )
 
-// installDonor runs Install from a donor folder with ROWS of ROLE into a new folder. An ordinary account gives the owners
-// it has.
+func putTahoeFile(t *testing.T, p string, data []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// installDonor runs tahoe.PlanInstall + diskimg.ApplyTahoePlan from a donor folder with ROWS of ROLE into a new folder.
 func installDonor(t *testing.T, role string, rows []map[string]any, payload map[string]string, before func(artifact, target string), change func(m map[string]any)) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	artifact, target := filepath.Join(dir, "donor"), filepath.Join(dir, "volume")
 	for name, text := range payload {
-		put(t, filepath.Join(artifact, "payload", role, name), []byte(text))
+		putTahoeFile(t, filepath.Join(artifact, "payload", role, name), []byte(text))
 	}
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		t.Fatal(err)
@@ -31,16 +42,25 @@ func installDonor(t *testing.T, role string, rows []map[string]any, payload map[
 		change(m)
 	}
 	data, _ := json.Marshal(m)
-	put(t, filepath.Join(artifact, "manifest.json"), data)
+	putTahoeFile(t, filepath.Join(artifact, "manifest.json"), data)
 	if before != nil {
 		before(artifact, target)
 	}
+	art, err := os.OpenRoot(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer art.Close()
 	root, err := os.OpenRoot(target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	return target, Install(context.Background(), nil, artifact, root, role)
+	plan, err := tahoe.PlanInstall(art, role)
+	if err != nil {
+		return target, err
+	}
+	return target, diskimg.ApplyTahoePlan(context.Background(), nil, art, root, plan)
 }
 
 func donorFile(role, name, text string) map[string]any {
@@ -107,7 +127,7 @@ func TestADonorReplacesWhatIsThere(t *testing.T) {
 	}
 	target, err := installDonor(t, "system", rows, map[string]string{"Kexts/new": "new"}, func(_, target string) {
 		locked := filepath.Join(target, "Kexts/old.kext/binary")
-		put(t, locked, []byte("old"))
+		putTahoeFile(t, locked, []byte("old"))
 		if err := unix.Chflags(locked, unix.UF_IMMUTABLE); err != nil {
 			t.Fatal(err)
 		}
@@ -150,8 +170,8 @@ func TestDriverKitFamiliesAreRequired(t *testing.T) {
 	}
 }
 
-// FuzzInstall: a damaged manifest is refused with an error, never a fault, and nothing is written outside the volume.
-func FuzzInstall(f *testing.F) {
+// FuzzTahoeInstall: a damaged manifest is refused with an error, never a fault, and nothing is written outside the volume.
+func FuzzTahoeInstall(f *testing.F) {
 	seed, _ := json.Marshal(map[string]any{"entries": []map[string]any{donorFile("driverkit-cache", "a", "a"),
 		{"role": "driverkit-cache", "path": "d", "kind": "directory", "mode": "755", "flags": "8000", "xattrs": map[string]any{"x": "00"}}},
 		"required_driverkit_families": []string{"a"}})
@@ -159,17 +179,24 @@ func FuzzInstall(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		dir := t.TempDir()
 		artifact, target, outside := filepath.Join(dir, "donor"), filepath.Join(dir, "volume/inner"), filepath.Join(dir, "volume")
-		put(t, filepath.Join(artifact, "payload/driverkit-cache/a"), []byte("a"))
-		put(t, filepath.Join(artifact, "manifest.json"), data)
+		putTahoeFile(t, filepath.Join(artifact, "payload/driverkit-cache/a"), []byte("a"))
+		putTahoeFile(t, filepath.Join(artifact, "manifest.json"), data)
 		if err := os.MkdirAll(target, 0o755); err != nil {
 			t.Fatal(err)
 		}
+		art, err := os.OpenRoot(artifact)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer art.Close()
 		root, err := os.OpenRoot(target)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer root.Close()
-		Install(context.Background(), nil, artifact, root, "driverkit-cache")
+		if plan, err := tahoe.PlanInstall(art, "driverkit-cache"); err == nil {
+			diskimg.ApplyTahoePlan(context.Background(), nil, art, root, plan)
+		}
 		if names, _ := os.ReadDir(outside); len(names) != 1 {
 			t.Fatalf("something was written beside the volume: %v", names)
 		}
