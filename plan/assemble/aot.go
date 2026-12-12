@@ -13,9 +13,11 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/producer"
 	"github.com/lythka/hao/core/work"
 	"github.com/lythka/hao/core/worker"
+	diskimg "github.com/lythka/hao/disk/image"
 )
 
 // stepAOT is the build's own step after the last recipe: the AOT caches made again for the programs recipes signed again.
@@ -37,8 +39,8 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 	}
 	rep.Phases(3)
 	beforeRes, err := producer.Default().Run(ctx, producer.OpAOTLook, producer.Request{
-		Report:   rep,
-		Settings: producer.AOTLookRequest{SystemRoot: sys},
+		Report: rep,
+		Views:  map[string]artifact.View{"system": artifact.WrapRoot("system", sys)},
 	})
 	if err != nil {
 		return err
@@ -120,15 +122,38 @@ func (a *assembler) refreshAOT(ctx context.Context, rep *work.Report) error {
 			return fmt.Errorf("the System's hao --aot failed for %d programs: %s", len(failed), strings.Join(failed, ", "))
 		}
 	}
-	if _, err := producer.Default().Run(ctx, producer.OpAOTInstall, producer.Request{
+	scratchView, err := diskimg.OpenReadOnlyView("scratch", scratch)
+	if err != nil {
+		return err
+	}
+	defer scratchView.Close()
+	stageBase := a.work
+	if stageBase == "" {
+		stageBase = os.TempDir()
+	}
+	stageDir, err := os.MkdirTemp(stageBase, "stage-aot-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+	instRes, err := producer.Default().Run(ctx, producer.OpAOTInstall, producer.Request{
 		Report:   rep,
-		Settings: producer.AOTInstallRequest{SystemRoot: sys, ScratchDir: scratch, Programs: made},
-	}); err != nil {
+		Views:    map[string]artifact.View{"scratch": scratchView},
+		StageDir: stageDir,
+		Settings: producer.AOTInstallSettings{Programs: made},
+	})
+	if err != nil {
+		return err
+	}
+	if err := diskimg.ApplyDelta(ctx, stageDir, mount, instRes.Delta, a.deltas, "aot-caches"); err != nil {
+		return err
+	}
+	if err := a.writeDeltas(); err != nil {
 		return err
 	}
 	afterRes, err := producer.Default().Run(ctx, producer.OpAOTLook, producer.Request{
-		Report:   rep,
-		Settings: producer.AOTLookRequest{SystemRoot: sys},
+		Report: rep,
+		Views:  map[string]artifact.View{"system": artifact.WrapRoot("system", sys)},
 	})
 	if err != nil {
 		return err

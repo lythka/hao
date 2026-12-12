@@ -175,6 +175,16 @@ func (a *assembler) runPureOp(ctx context.Context, rep *work.Report, op string, 
 			}
 			views["recipe"] = v
 			closers = append(closers, v.Close)
+		case "native_donor":
+			if a.config.Donors["native"] == "" {
+				return fmt.Errorf("pure producer %s: kit names no Tahoe native donors", op)
+			}
+			v, verr := diskimg.OpenReadOnlyView("native_donor", filepath.Join(a.config.Donors["native"], "payload/system"))
+			if verr != nil {
+				return fmt.Errorf("pure producer %s: open native_donor view: %w", op, verr)
+			}
+			views["native_donor"] = v
+			closers = append(closers, v.Close)
 		case "pristine":
 			needPristine = true
 		}

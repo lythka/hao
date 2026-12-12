@@ -640,6 +640,9 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpOpenCoreAudit:        testPoisonedOpenCoreAudit,
 		producer.OpOpenCoreGeneric:      testPoisonedOpenCoreGeneric,
 		producer.OpControlCenterGuards:  testPoisonedControlCenterGuards,
+		producer.OpAOTLook:              testPoisonedAOTLook,
+		producer.OpAOTInstall:           testPoisonedAOTInstall,
+		producer.OpNativeIdentities:     testPoisonedNativeIdentities,
 		producer.OpHelperCacheRebuild:   func(t *testing.T) { /* covered in TestHelperConformance_CacheRebuild */ },
 		producer.OpHelperShaderRepair:   func(t *testing.T) { /* covered in TestHelperConformance_ShaderRepair */ },
 	}
@@ -649,8 +652,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 	// Pure: true producers with offline fixtures in Step 7).
 	// ANY NEW producer added to the registry MUST have a fixture in `fixtures` above!
 	legacyHostImageProducers := map[string]bool{
-		producer.OpAOTInstall:           true,
-		producer.OpAOTLook:              true,
 		producer.OpCryptexPreflight:     true,
 		producer.OpCryptexSeal:          true,
 		producer.OpDonorApple27:         true,
@@ -670,7 +671,6 @@ func TestPoisonedIdentity_AutoDiscoveredProducers(t *testing.T) {
 		producer.OpMetalMetallib:        true,
 		producer.OpMetalQuad:            true,
 		producer.OpMetalShaderRepair:    true,
-		producer.OpNativeIdentities:     true,
 		producer.OpOpenCoreBindRepairs:  true,
 		producer.OpRuntimeArchive:       true,
 		producer.OpRuntimeEmbed:         true,
@@ -1316,5 +1316,153 @@ func testPoisonedOpenCoreGeneric(t *testing.T) {
 	}
 	if a, b := run(false), run(true); a != b {
 		t.Fatalf("OpOpenCoreGeneric drifted under poisoned identity: %s != %s", a, b)
+	}
+}
+
+func testPoisonedAOTLook(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) producer.AOTLookResult {
+		sysDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+		}
+		// Minimal valid thin x86_64 Mach-O with LC_UUID so aot.Look inspects it deterministically.
+		const uuidHex = "11223344-5566-7788-99AA-BBCCDDEEFF00"
+		macho := make([]byte, 32+24)
+		binary.LittleEndian.PutUint32(macho[0:4], 0xfeedfacf)   // MH_MAGIC_64
+		binary.LittleEndian.PutUint32(macho[4:8], 0x01000007)   // CPU_TYPE_X86_64
+		binary.LittleEndian.PutUint32(macho[16:20], 1)          // ncmds = 1
+		binary.LittleEndian.PutUint32(macho[20:24], 24)         // sizeofcmds
+		binary.LittleEndian.PutUint32(macho[32:36], 0x1b)       // LC_UUID
+		binary.LittleEndian.PutUint32(macho[36:40], 24)         // cmdsize
+		copy(macho[40:56], []byte{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00})
+		for p, body := range map[string][]byte{
+			filepath.Join(sysDir, "usr/lib/hao/aot-list"):     []byte("/usr/libexec/demo\n"),
+			filepath.Join(sysDir, "usr/lib/hao/libhao.dylib"): macho,
+			filepath.Join(sysDir, "usr/libexec/demo"):         macho,
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, sysDir, ts)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		defer sysView.Close()
+		res, err := producer.Default().Run(ctx, producer.OpAOTLook, producer.Request{
+			Views: map[string]artifact.View{"system": sysView},
+		})
+		if err != nil {
+			t.Fatalf("OpAOTLook(poison=%v): %v", poison, err)
+		}
+		out := res.Output.(producer.AOTLookResult)
+		if !strings.Contains(out.Line, "1 programs listed") {
+			t.Fatalf("OpAOTLook(poison=%v) unexpected result: %+v", poison, out)
+		}
+		return out
+	}
+	if a, b := run(false), run(true); !reflect.DeepEqual(a, b) {
+		t.Fatalf("OpAOTLook drifted under poisoned identity:\nbase:   %+v\npoison: %+v", a, b)
+	}
+}
+
+func testPoisonedAOTInstall(t *testing.T) {
+	ctx := context.Background()
+	const uuidHex = "11223344-5566-7788-99AA-BBCCDDEEFF00"
+	run := func(poison bool) (string, *delta.Delta) {
+		scratch := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+		}
+		if err := os.WriteFile(filepath.Join(scratch, uuidHex+".aot"), []byte("synthetic-aot-cache"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, scratch, ts)
+		scratchView, _ := diskimg.OpenReadOnlyView("scratch", scratch)
+		defer scratchView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpAOTInstall, producer.Request{
+			Views:    map[string]artifact.View{"scratch": scratchView},
+			StageDir: stage,
+			Settings: producer.AOTInstallSettings{
+				Programs: []producer.AOTProgram{{Path: "/usr/libexec/demo", UUID: uuidHex}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("OpAOTInstall(poison=%v): %v", poison, err)
+		}
+		if res.Delta == nil || len(res.Delta.Entries) != 3 {
+			t.Fatalf("OpAOTInstall unexpected delta: %+v", res.Delta)
+		}
+		return canonicalDirDigest(t, stage), res.Delta
+	}
+	dA, deltaA := run(false)
+	dB, deltaB := run(true)
+	if dA != dB || !reflect.DeepEqual(deltaA, deltaB) {
+		t.Fatalf("OpAOTInstall drifted under poisoned identity: %s != %s", dA, dB)
+	}
+}
+
+func testPoisonedNativeIdentities(t *testing.T) {
+	ctx := context.Background()
+	run := func(poison bool) (string, *delta.Delta) {
+		sysDir := t.TempDir()
+		pristDir := t.TempDir()
+		donorDir := t.TempDir()
+		if poison {
+			setPoisonEnv(t)
+			writeSystemVersion(t, sysDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+			writeSystemVersion(t, pristDir, poisonBuildVersion, poisonProductVersion, poisonProductName)
+		} else {
+			writeSystemVersion(t, sysDir, "26B131", "27.0", "macOS")
+			writeSystemVersion(t, pristDir, "26B131", "27.0", "macOS")
+		}
+		ts := baselineTime
+		if poison {
+			ts = poisonTime
+		}
+		setAllMtimes(t, sysDir, ts)
+		setAllMtimes(t, pristDir, ts)
+		setAllMtimes(t, donorDir, ts)
+		sysView, _ := diskimg.OpenReadOnlyView("system", sysDir)
+		pristView, _ := diskimg.OpenReadOnlyView("pristine", pristDir)
+		donorView, _ := diskimg.OpenReadOnlyView("native_donor", donorDir)
+		defer sysView.Close()
+		defer pristView.Close()
+		defer donorView.Close()
+		stage := t.TempDir()
+		res, err := producer.Default().Run(ctx, producer.OpNativeIdentities, producer.Request{
+			Views: map[string]artifact.View{
+				"system":       sysView,
+				"pristine":     pristView,
+				"native_donor": donorView,
+			},
+			StageDir: stage,
+		})
+		if err != nil {
+			t.Fatalf("OpNativeIdentities(poison=%v): %v", poison, err)
+		}
+		if res.Delta == nil || len(res.Delta.Entries) != 2 {
+			t.Fatalf("OpNativeIdentities unexpected delta: %+v", res.Delta)
+		}
+		return canonicalDirDigest(t, stage), res.Delta
+	}
+	dA, deltaA := run(false)
+	dB, deltaB := run(true)
+	if dA != dB || !reflect.DeepEqual(deltaA, deltaB) {
+		t.Fatalf("OpNativeIdentities drifted under poisoned identity: %s != %s", dA, dB)
 	}
 }

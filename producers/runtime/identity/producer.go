@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 
+	"github.com/lythka/hao/core/artifact"
 	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 )
@@ -35,57 +36,81 @@ func PlanCarrierForProducer(cache, row *os.Root) (*producer.IdentityCarrierResul
 	}, nil
 }
 
-// Producers returns the stamped B2 Producers for native identities and codeid carrier planning.
+// Producers returns the pure stamped B2 Producer for native identities.
 func Producers() []producer.Producer {
 	return []producer.Producer{
 		producer.NewFunc(producer.Spec{
 			Name:        producer.OpNativeIdentities,
 			Family:      "runtime",
 			Package:     "producers/runtime/identity",
+			Pure:        true,
 			Reads:       []string{"system", "pristine", "native_donor"},
 			Writes:      []string{"system"},
 			HookRecipes: []string{"golden-gate-native-identities"},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			hc, ok := req.Settings.(producer.HookContext)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("identity.native: expected HookContext, got %T", req.Settings)
+			if req.StageDir == "" {
+				return producer.Result{}, errors.New("identity.native: private StageDir is required")
 			}
-			if hc.NativeDonorDir == "" {
-				return producer.Result{}, errors.New("native-identities: the kit names no Tahoe native donors")
+			sysView, pristView, donorView := req.Views["system"], req.Views["pristine"], req.Views["native_donor"]
+			if sysView == nil || sysView.Root() == nil || pristView == nil || pristView.Root() == nil || donorView == nil || donorView.Root() == nil {
+				return producer.Result{}, errors.New("identity.native: read-only system, pristine, and native_donor views are required")
 			}
-			native, err := os.OpenRoot(filepath.Join(hc.NativeDonorDir, "payload/system"))
+			stageRoot, err := os.OpenRoot(req.StageDir)
 			if err != nil {
-				return producer.Result{}, fmt.Errorf("native-identities: %w", err)
+				return producer.Result{}, err
 			}
-			defer native.Close()
+			defer stageRoot.Close()
+			listed, err := loadPrograms(programsText)
+			if err != nil {
+				return producer.Result{}, err
+			}
+			who := owner{os.Getuid(), os.Getgid()}
+			got, recText, err := installTo(ctx, req.Report, sysView.Root(), stageRoot, []*os.Root{pristView.Root(), donorView.Root()}, []string{"pristine", "native_donor"}, who, listed)
+			if err != nil {
+				return producer.Result{}, err
+			}
+			if err = realFolders(stageRoot, path.Dir(Record), who); err != nil {
+				return producer.Result{}, err
+			}
+			if err = writeNew(stageRoot, Record, recText, who); err != nil {
+				return producer.Result{}, err
+			}
 			var lines []string
+			lines = append(lines, fmt.Sprintf("native-identities: walk (%d entries, %d executables' headers read)", got.walk.entries, got.walk.executables))
+			for _, r := range got.Rows {
+				lines = append(lines, fmt.Sprintf("native identity: %s %s -> %s (%s unchanged)", r.Path, r.Observed, r.Reference, r.Same))
+			}
+			lines = append(lines, fmt.Sprintf("native-identities: %d rows, %d ad hoc programs without one", len(got.Rows), len(got.Skipped.Paths)))
+
+			var arts []artifact.Artifact
 			var entries []delta.Entry
-			err = hc.WithPristine(ctx, func(pristine *os.Root) error {
-				done, err := Install(ctx, req.Report, hc.SystemRoot, "", pristine, native)
-				if done != nil {
-					lines = append(lines, done.Lines...)
-					if done.Found != nil {
-						for _, r := range done.Found.Rows {
-							entries = append(entries, delta.Entry{
-								Path:   path.Join(Originals, r.Path),
-								Reason: "Apple-signed original for ad-hoc re-signed native identity",
-							})
-						}
-					}
+			err = fs.WalkDir(stageRoot.FS(), ".", func(p string, d fs.DirEntry, werr error) error {
+				if werr != nil || d.IsDir() {
+					return werr
 				}
-				return err
+				raw, rerr := stageRoot.ReadFile(p)
+				if rerr != nil {
+					return rerr
+				}
+				dig := artifact.DigestBytes(raw)
+				arts = append(arts, artifact.Artifact{
+					Name: p, Kind: artifact.ArtifactBlob, Scope: artifact.ScopeFile,
+					Digest: dig, Size: int64(len(raw)), Path: p,
+				})
+				entries = append(entries, delta.Entry{
+					Path: p, Verb: delta.VerbAdded, Kind: delta.KindFile,
+					Patch: "golden-gate-native-identities", Status: delta.StatusTested,
+					Reason: "Apple-signed original or native identities record",
+					SHA256: string(dig), Size: int64(len(raw)), Mode: "0644",
+				})
+				return nil
 			})
 			if err != nil {
 				return producer.Result{Lines: lines}, err
 			}
-			entries = append(entries,
-				delta.Entry{Path: List, Reason: "native identities list"},
-				delta.Entry{Path: Record, Reason: "native identities record"},
-			)
-			return producer.Result{
-				Lines: lines,
-				Delta: &delta.Delta{Part: delta.PartSystem, Entries: entries},
-			}, nil
+			d := &delta.Delta{Schema: delta.SchemaVersion, Part: delta.PartSystem, Entries: entries}
+			d.Canonicalize()
+			return producer.Result{Artifacts: arts, Delta: d, Lines: lines}, nil
 		}),
 	}
 }

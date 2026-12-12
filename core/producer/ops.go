@@ -172,11 +172,6 @@ type AOTHelperRequest struct {
 	Threads  int      `json:"threads,omitempty"`
 }
 
-// AOTLookRequest holds inputs for OpAOTLook.
-type AOTLookRequest struct {
-	SystemRoot *os.Root
-}
-
 // AOTLookResult holds the survey summary from OpAOTLook.
 type AOTLookResult struct {
 	Line    string
@@ -184,11 +179,9 @@ type AOTLookResult struct {
 	Missing []AOTProgram
 }
 
-// AOTInstallRequest holds inputs for OpAOTInstall.
-type AOTInstallRequest struct {
-	SystemRoot *os.Root
-	ScratchDir string
-	Programs   []AOTProgram
+// AOTInstallSettings holds pure settings for OpAOTInstall (no mutable *os.Root).
+type AOTInstallSettings struct {
+	Programs []AOTProgram
 }
 
 // OpenCoreAuditSettings carries pure read-only settings for OpOpenCoreAudit (no mutable *os.Root).

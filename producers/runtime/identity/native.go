@@ -839,7 +839,15 @@ type Installed struct {
 }
 
 func install(ctx context.Context, rep *work.Report, sys *os.Root, sources []*os.Root, who owner, listed []*program) (*Found, []byte, error) {
-	got, err := scan(ctx, rep, sys, sources, listed)
+	names := make([]string, len(sources))
+	for i, s := range sources {
+		names[i] = s.Name()
+	}
+	return installTo(ctx, rep, sys, sys, sources, names, who, listed)
+}
+
+func installTo(ctx context.Context, rep *work.Report, sysIn, stageOut *os.Root, sources []*os.Root, sourceNames []string, who owner, listed []*program) (*Found, []byte, error) {
+	got, err := scan(ctx, rep, sysIn, sources, listed)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -853,7 +861,7 @@ func install(ctx context.Context, rep *work.Report, sys *os.Root, sources []*os.
 		return got, nil, &work.Stop{What: "A changed program has no reviewed line that gives it Apple's identity", Why: text,
 			Left: "nothing was written", Do: []string{"Build with the set and the files this release names"}, Err: errors.New(text)}
 	}
-	if err = realFolders(sys, "usr/lib/hao", who); err != nil {
+	if err = realFolders(stageOut, "usr/lib/hao", who); err != nil {
 		return got, nil, err
 	}
 	for i := range got.Rows {
@@ -867,10 +875,10 @@ func install(ctx context.Context, rep *work.Report, sys *os.Root, sources []*os.
 			if err != nil {
 				return got, nil, err
 			}
-			if err = realFolders(sys, path.Dir(Originals+"/"+rel), who); err != nil {
+			if err = realFolders(stageOut, path.Dir(Originals+"/"+rel), who); err != nil {
 				return got, nil, err
 			}
-			if err = writeNew(sys, Originals+"/"+rel, data, who); err != nil {
+			if err = writeNew(stageOut, Originals+"/"+rel, data, who); err != nil {
 				return got, nil, err
 			}
 		}
@@ -878,15 +886,15 @@ func install(ctx context.Context, rep *work.Report, sys *os.Root, sources []*os.
 		if err != nil {
 			return got, nil, err
 		}
-		if err = realFolders(sys, path.Dir(copyAt), who); err != nil {
+		if err = realFolders(stageOut, path.Dir(copyAt), who); err != nil {
 			return got, nil, err
 		}
-		if err = writeNew(sys, copyAt, data, who); err != nil {
+		if err = writeNew(stageOut, copyAt, data, who); err != nil {
 			return got, nil, err
 		}
-		ok, why, err := verifyApple(ctx, under(sys.Name(), copyAt), row.arch())
+		ok, why, err := verifyApple(ctx, under(stageOut.Name(), copyAt), row.arch())
 		if err != nil || !ok {
-			sys.Remove(copyAt)
+			stageOut.Remove(copyAt)
 			if err != nil {
 				return got, nil, err
 			}
@@ -899,14 +907,14 @@ func install(ctx context.Context, rep *work.Report, sys *os.Root, sources []*os.
 		text = append(text, fmt.Sprintf("%s  %s  %s  %s/%s", r.Observed, r.Reference, r.arch(), Originals, r.Path))
 	}
 	list := []byte(strings.Join(text, "\n") + "\n")
-	if err = writeNew(sys, List, list, who); err != nil {
+	if err = writeNew(stageOut, List, list, who); err != nil {
 		return got, nil, err
 	}
-	back, err := sys.ReadFile(List)
+	back, err := stageOut.ReadFile(List)
 	if err != nil {
 		return got, nil, err
 	}
-	return got, recordJSON(got, sources, work.SHA256(back)), nil
+	return got, recordJSON(got, sourceNames, work.SHA256(back)), nil
 }
 
 func (r *Row) object() *pyjson.Object {
@@ -940,10 +948,10 @@ func (f *Found) JSON() []byte {
 }
 
 // recordJSON writes the record as Python's json.dumps(record, indent=2) does.
-func recordJSON(got *Found, sources []*os.Root, listSum string) []byte {
+func recordJSON(got *Found, sourceNames []string, listSum string) []byte {
 	names := []any{}
-	for _, s := range sources {
-		names = append(names, s.Name())
+	for _, n := range sourceNames {
+		names = append(names, n)
 	}
 	return append(pyjson.Dumps(pyjson.New().Set("list", List).Set("rows", got.rows()).Set("skipped", got.Skipped.object()).
 		Set("sources", names).Set("list_sha256", listSum), 2, false), '\n')

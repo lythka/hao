@@ -2,25 +2,32 @@ package aot
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
 
+	"github.com/lythka/hao/core/artifact"
+	"github.com/lythka/hao/core/delta"
 	"github.com/lythka/hao/core/producer"
 )
 
-// Producers returns the stamped B2 Producers for AOT cache inspection and installation.
+// Producers returns the pure stamped B2 Producers for AOT cache inspection and installation.
 func Producers() []producer.Producer {
 	return []producer.Producer{
 		producer.NewFunc(producer.Spec{
 			Name:    producer.OpAOTLook,
 			Family:  "runtime",
 			Package: "producers/runtime/aot",
+			Pure:    true,
 			Reads:   []string{"system"},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			lr, ok := req.Settings.(producer.AOTLookRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("aot.look: expected AOTLookRequest, got %T", req.Settings)
+			sysView := req.Views["system"]
+			if sysView == nil || sysView.Root() == nil {
+				return producer.Result{}, errors.New("aot.look: read-only system view is required")
 			}
-			s, err := Look(ctx, req.Report, lr.SystemRoot)
+			s, err := Look(ctx, req.Report, sysView.Root())
 			if err != nil {
 				return producer.Result{}, err
 			}
@@ -43,22 +50,79 @@ func Producers() []producer.Producer {
 			Name:    producer.OpAOTInstall,
 			Family:  "runtime",
 			Package: "producers/runtime/aot",
+			Pure:    true,
 			Reads:   []string{"scratch"},
 			Writes:  []string{"system"},
-		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
-			ir, ok := req.Settings.(producer.AOTInstallRequest)
-			if !ok {
-				return producer.Result{}, fmt.Errorf("aot.install: expected AOTInstallRequest, got %T", req.Settings)
+		}, func(_ context.Context, req producer.Request) (producer.Result, error) {
+			if req.StageDir == "" {
+				return producer.Result{}, errors.New("aot.install: private StageDir is required")
 			}
-			progs := make([]Program, 0, len(ir.Programs))
+			scratchView := req.Views["scratch"]
+			if scratchView == nil {
+				return producer.Result{}, errors.New("aot.install: read-only scratch view is required")
+			}
+			ir, ok := req.Settings.(producer.AOTInstallSettings)
+			if !ok {
+				return producer.Result{}, fmt.Errorf("aot.install: expected AOTInstallSettings, got %T", req.Settings)
+			}
+			var arts []artifact.Artifact
+			var entries []delta.Entry
 			for _, p := range ir.Programs {
-				if raw, ok := p.Raw.(Program); ok {
-					progs = append(progs, raw)
-				} else {
-					progs = append(progs, Program{Path: p.Path, Why: p.Why})
+				uuid := p.UUID
+				if raw, ok := p.Raw.(Program); ok && uuid == "" {
+					uuid = raw.UUID
+				}
+				name := uuid + ".aot"
+				data, err := scratchView.ReadFile(name)
+				if err != nil {
+					return producer.Result{}, fmt.Errorf("%s: the generator wrote no %s: %w", p.Path, name, err)
+				}
+				mode := os.FileMode(0o644)
+				if st, serr := scratchView.Stat(name); serr == nil {
+					mode = st.Mode().Perm() & 0o755
+				}
+				rel := path.Join(Dir, name)
+				dst := filepath.Join(req.StageDir, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+					return producer.Result{}, err
+				}
+				if err := os.WriteFile(dst, data, mode); err != nil {
+					return producer.Result{}, err
+				}
+				dig := artifact.DigestBytes(data)
+				arts = append(arts, artifact.Artifact{
+					Name:   rel,
+					Kind:   artifact.ArtifactBlob,
+					Scope:  artifact.ScopeFile,
+					Digest: dig,
+					Size:   int64(len(data)),
+					Path:   rel,
+				})
+				entries = append(entries, delta.Entry{
+					Path:   rel,
+					Verb:   delta.VerbReplaced,
+					Kind:   delta.KindFile,
+					Patch:  "aot-caches",
+					Status: delta.StatusTested,
+					Reason: "refreshed x86_64 AOT translation cache",
+					SHA256: string(dig),
+					Size:   int64(len(data)),
+					Mode:   fmt.Sprintf("%04o", mode),
+				})
+				for _, old := range []string{uuid + ".aot9", uuid + ".aot9.sha256"} {
+					entries = append(entries, delta.Entry{
+						Path:   path.Join(Dir, old),
+						Verb:   delta.VerbRemoved,
+						Kind:   delta.KindFile,
+						Patch:  "aot-caches",
+						Status: delta.StatusTested,
+						Reason: "remove superseded AOT mapped-code sidecar",
+					})
 				}
 			}
-			return producer.Result{}, Install(ir.SystemRoot, ir.ScratchDir, progs)
+			d := &delta.Delta{Schema: delta.SchemaVersion, Part: delta.PartSystem, Entries: entries}
+			d.Canonicalize()
+			return producer.Result{Artifacts: arts, Delta: d}, nil
 		}),
 	}
 }
