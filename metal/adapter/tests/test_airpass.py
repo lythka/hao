@@ -6,9 +6,10 @@ air_rewrite and air_unresolved on AIR that `xcrun metal` makes from tests/air/*.
 must be the ones the same toolchain writes for the macOS 15 target, which OCLP's 31001 takes.
 
 With METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (make.py bundle, its stand-ins built from
-this source), every kernel of tests/air/{reads,fence,logging}.metal and the render pipeline of grads.metal go
+this source), every kernel of tests/air/{reads,fence,logging,matrix}.metal and the render pipeline of grads.metal go
 through the host replay (host-replay.sh: 31001 downgrade, 3802 and the Intel plugin) and must give its pipeline;
-METAL_ADAPTER_COMPAT names metal-compiler-compat for it (the installed route binds it into 3802)."""
+METAL_ADAPTER_COMPAT names metal-compiler-compat for it (the installed route binds it into 3802). The host runtime
+needs the extended Intel runtime (metal/shaders/metallib runtime-build) for matrix.metal."""
 import ctypes
 import os
 from pathlib import Path
@@ -60,6 +61,9 @@ class AirPass(unittest.TestCase):
                         str(cls.tmp / 'logging-27.air')], check=True)
         subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / 'grads.metal'), '-o', str(cls.tmp / 'grads-27.air')],
                        check=True)
+        for src in ('matrix', 'matrix_elements'):
+            subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
+                           check=True)
         for src in ('reads', 'fence'):
             for tag, flags in (('27', []), ('15', ['-mmacos-version-min=15.0'])):
                 subprocess.run(['xcrun', 'metal', *flags, '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
@@ -125,6 +129,17 @@ class AirPass(unittest.TestCase):
         for n in ('air.get_width_depth_2d', 'air.get_height_depth_2d', 'air.get_width_depth_cube', 'air.fast_log2.f32'):
             self.assertIn(n, got)
 
+    def test_guard_refuses_simdgroup_matrix_elements(self):
+        for src, refused in (('matrix', False), ('matrix_elements', True)):
+            mod = self.tmp / f'{src}-27.air'
+            names = sorted(n.replace('.', '_') for n, (d, p, k) in self.decls(mod).items() if n.startswith('air.') and d)
+            rt = self.tmp / f'{src}.split'
+            rt.write_bytes(split(names))
+            r = self.run_driver('check', mod, rt)
+            self.assertEqual(r.returncode, 4 if refused else 0, r.stdout + r.stderr)
+            if refused:
+                self.assertIn('thread_elements', r.stdout)
+
     def test_nothing_to_translate_is_left_alone(self):
         once = self.tmp / 'once.air'
         self.assertEqual(self.run_driver('rewrite', self.tmp / 'reads-27.air', once).returncode, 0)
@@ -158,7 +173,7 @@ class HostReplay(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
-            for src in ('reads', 'fence', 'logging', 'grads'):
+            for src in ('reads', 'fence', 'logging', 'grads', 'matrix'):
                 air, lib = d / f'{src}.air', d / f'{src}.metallib'
                 subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
                                 str(air)], check=True)

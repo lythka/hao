@@ -707,6 +707,91 @@ def lods():
     return out
 
 
+# simdgroup_matrix 8x8 (MSL 6.7): the value 27's AIR passes is the whole matrix (<64 x T>, row-major); here every
+# lane holds all of it, the same in every lane of the SIMD-group. load and store address element (r, c) at
+# (origin.x + c) * stride.x + (origin.y + r) * stride.y (27 writes a transposed access as swapped strides and
+# origin); multiply_accumulate is the 512 multiply-adds of a * b + c in that order per element. thread_elements()
+# (an element of the value by index) has another meaning on Apple GPUs; the stand-in refuses modules that use it.
+def simdgroup_matrices():
+    out = {}
+    for sc, sfx in (('float', 'f32'), ('half', 'f16')):
+        vt = f'<64 x {sc}>'
+        zero = '0.000000e+00' if sc == 'float' else '0xH0000'
+        name = f'air_simdgroup_matrix_8x8_init_diag_v64{sfx}_{sfx}'
+        b = Body()
+        cur = 'zeroinitializer'
+        for i in range(8):
+            v = b.tmp('d')
+            b.emit(f'{v} = insertelement {vt} {cur}, {sc} %x, i32 {i * 9}')
+            cur = v
+        b.emit(f'ret {vt} {cur}')
+        out[name] = function(vt, name, f'{sc} %x', b, [], 'alwaysinline nounwind')
+        name = f'air_simdgroup_matrix_8x8_init_filled_v64{sfx}_{sfx}'
+        b = Body()
+        b.emit(f'%one = insertelement <1 x {sc}> undef, {sc} %x, i32 0')
+        b.emit(f'%all = shufflevector <1 x {sc}> %one, <1 x {sc}> undef, <64 x i32> zeroinitializer')
+        b.emit(f'ret {vt} %all')
+        out[name] = function(vt, name, f'{sc} %x', b, [], 'alwaysinline nounwind')
+        for asp in (1, 3):
+            pt = f'{sc} addrspace({asp})*'
+            for op in ('load', 'store'):
+                name = f'air_simdgroup_matrix_8x8_{op}_v64{sfx}_p{asp}{sfx}'
+                b = Body()
+                b.emit('%sx = extractelement <2 x i64> %stride, i32 0')
+                b.emit('%sy = extractelement <2 x i64> %stride, i32 1')
+                b.emit('%ox = extractelement <2 x i64> %origin, i32 0')
+                b.emit('%oy = extractelement <2 x i64> %origin, i32 1')
+                cur = 'undef'
+                for r in range(8):
+                    b.emit(f'%ry{r} = add i64 %oy, {r}')
+                    b.emit(f'%rowoff{r} = mul i64 %ry{r}, %sy')
+                    for c in range(8):
+                        e = r * 8 + c
+                        b.emit(f'%cx{e} = add i64 %ox, {c}')
+                        b.emit(f'%coff{e} = mul i64 %cx{e}, %sx')
+                        b.emit(f'%off{e} = add i64 %rowoff{r}, %coff{e}')
+                        b.emit(f'%p{e} = getelementptr {sc}, {pt} %base, i64 %off{e}')
+                        if op == 'load':
+                            b.emit(f'%v{e} = load {sc}, {pt} %p{e}')
+                            b.emit(f'%m{e} = insertelement {vt} {cur}, {sc} %v{e}, i32 {e}')
+                            cur = f'%m{e}'
+                        else:
+                            b.emit(f'%v{e} = extractelement {vt} %matrix, i32 {e}')
+                            b.emit(f'store {sc} %v{e}, {pt} %p{e}')
+                if op == 'load':
+                    b.emit(f'ret {vt} {cur}')
+                    out[name] = function(vt, name, f'{pt} %base, <2 x i64> %extent, <2 x i64> %stride, <2 x i64> %origin', b,
+                                         [], 'alwaysinline nounwind')
+                else:
+                    b.emit('ret void')
+                    out[name] = function('void', name, f'{vt} %matrix, {pt} %base, <2 x i64> %extent, <2 x i64> %stride, '
+                                         '<2 x i64> %origin', b, [], 'alwaysinline nounwind')
+        name = f'air_simdgroup_matrix_8x8_multiply_accumulate_v64{sfx}_v64{sfx}_v64{sfx}_v64{sfx}'
+        b = Body()
+        cur = 'undef'
+        for r in range(8):
+            for k in range(8):
+                b.emit(f'%a{r}_{k} = extractelement {vt} %a, i32 {r * 8 + k}')
+        for k in range(8):
+            for c in range(8):
+                b.emit(f'%b{k}_{c} = extractelement {vt} %b, i32 {k * 8 + c}')
+        for r in range(8):
+            for c in range(8):
+                acc = f'%c{r}_{c}'
+                b.emit(f'{acc} = extractelement {vt} %c, i32 {r * 8 + c}')
+                for k in range(8):
+                    m, s = f'%p{r}_{c}_{k}', f'%s{r}_{c}_{k}'
+                    b.emit(f'{m} = fmul {sc} %a{r}_{k}, %b{k}_{c}')
+                    b.emit(f'{s} = fadd {sc} {acc}, {m}')
+                    acc = s
+                v = f'%o{r}_{c}'
+                b.emit(f'{v} = insertelement {vt} {cur}, {sc} {acc}, i32 {r * 8 + c}')
+                cur = v
+        b.emit(f'ret {vt} {cur}')
+        out[name] = function(vt, name, f'{vt} %a, {vt} %b, {vt} %c', b, [], 'alwaysinline nounwind')
+    return out
+
+
 def sources(existing=()):
     """{symbol: IR text} of every family, without the symbols in EXISTING and OCLP's own."""
     out = {}
@@ -728,6 +813,7 @@ def sources(existing=()):
     out.update(math())
     out.update(atomics())
     out.update(lods())
+    out.update(simdgroup_matrices())
     skip = set(existing)
     oclp = re.compile(r'air_(%s)_(?:[us]_)?v?\d*[fi]\d+$' % '|'.join(OCLP_FAMILIES))
     return {k: v for k, v in sorted(out.items()) if k not in skip and not oclp.match(k)}

@@ -23,7 +23,8 @@
 // block names first; a missing one makes the request a failed compile that names it. A module 32023's reader cannot
 // read is a failed compile too (3802's older reader ends the process on it: `bfloat`, which 31001 passes through).
 // Host replay: every air.* declaration of the probe set's passing modules (114 names) is a runtime block. No runtime
-// file: nothing is checked.
+// file: nothing is checked. A module that uses a simdgroup_matrix value other than through the runtime's
+// simdgroup_matrix blocks is refused too (air_matrix_misuse).
 //
 // Switches: HAO_STANDIN_AIR=0 turns both steps off (A/B); HAO_STANDIN_RUNTIME names another runtime file (tests).
 #include <ctype.h>
@@ -67,7 +68,9 @@ typedef void *LRef;
   X(LRef, LLVMBuildFSub, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildFDiv, (LRef, LRef, LRef, const char *)) \
   X(LRef, LLVMBuildFCmp, (LRef, int, LRef, LRef, const char *)) X(LRef, LLVMBuildSelect, (LRef, LRef, LRef, LRef, const char *)) \
   X(LRef, LLVMBuildExtractElement, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildUIToFP, (LRef, LRef, LRef, const char *)) \
-  X(LRef, LLVMConstReal, (LRef, double)) X(LRef, LLVMFloatTypeInContext, (LRef)) X(unsigned, LLVMGetVectorSize, (LRef))
+  X(LRef, LLVMConstReal, (LRef, double)) X(LRef, LLVMFloatTypeInContext, (LRef)) X(unsigned, LLVMGetVectorSize, (LRef)) \
+  X(LRef, LLVMGetFirstBasicBlock, (LRef)) X(LRef, LLVMGetNextBasicBlock, (LRef)) X(LRef, LLVMGetFirstInstruction, (LRef)) \
+  X(LRef, LLVMGetNextInstruction, (LRef)) X(int, LLVMGetInstructionOpcode, (LRef)) X(int, LLVMGetNumOperands, (LRef))
 #define AIRP_DECL(r, n, a) r(*n) a;
 static struct { AIRP_FUNCS(AIRP_DECL) } L;
 enum { LK_STRUCT = 10, LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
@@ -426,6 +429,28 @@ static int air_runtime(void) {
   say("[standin] air: %u runtime blocks from %s\n", count, p);
   return 0;
 }
+// simdgroup_matrix values (<64 x T>, the whole 8x8 matrix) are held whole by every lane (the runtime's
+// simdgroup_matrix blocks). A module may pass them only between those functions, phis and selects: anything else
+// (thread_elements(): an element by index, which on Apple GPUs is the lane's own share) would compute another thing.
+// Returns the first function that does, or NULL.
+enum { OP_RET = 1, OP_CALL = 34, OP_PHI = 44, OP_SELECT = 45 };
+static int air_is_matrix(LRef v) { LRef t = L.LLVMTypeOf(v); return L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetVectorSize(t) == 64; }
+static const char *air_matrix_misuse(LRef mod) {
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
+    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb))
+      for (LRef in = L.LLVMGetFirstInstruction(bb); in; in = L.LLVMGetNextInstruction(in)) {
+        int op = L.LLVMGetInstructionOpcode(in), n = L.LLVMGetNumOperands(in), m = air_is_matrix(in);
+        for (int k = 0; k < n && !m; k++) m = air_is_matrix(L.LLVMGetOperand(in, (unsigned)k));
+        if (!m || op == OP_PHI || op == OP_SELECT) continue;
+        if (op == OP_CALL) {
+          LRef callee = L.LLVMGetCalledValue(in);
+          if (callee && air_prefix(air_name(callee), "air.simdgroup_matrix_8x8_")) continue;
+        }
+        return air_name(f);
+      }
+  return NULL;
+}
+
 // After the downgrade: the first `air.*` function module M declares and calls that the runtime has no block for, in
 // WHY (malloc'd); 1 then, else 0.
 static int air_unresolved(int i, const uint8_t *m, size_t n, char **why) {
@@ -449,6 +474,12 @@ static int air_unresolved(int i, const uint8_t *m, size_t n, char **why) {
     bad = 1;
     if (asprintf(why, "the HD 4000 compiler has no implementation of %s", nm) < 0) *why = NULL;
     say("[standin] #%d air: %s has no runtime block %s: not sent to 3802\n", i, nm, u);
+  }
+  const char *mf = bad ? NULL : air_matrix_misuse(mod);
+  if (mf) {
+    bad = 1;
+    if (asprintf(why, "%s uses a simdgroup_matrix value element by element (thread_elements)", mf) < 0) *why = NULL;
+    say("[standin] #%d air: %s uses a simdgroup_matrix value element by element: not sent to 3802\n", i, mf);
   }
   L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
   return bad;

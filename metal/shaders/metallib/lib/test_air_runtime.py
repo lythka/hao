@@ -397,5 +397,44 @@ class AirRuntime(unittest.TestCase):
             self.assertNotIn('query_lod', self.src[n])
 
 
+    def test_simdgroup_matrix(self):
+        b = self.builder('matrix')
+        names = ['air_simdgroup_matrix_8x8_init_diag_v64f32_f32', 'air_simdgroup_matrix_8x8_init_filled_v64f32_f32',
+                 'air_simdgroup_matrix_8x8_load_v64f32_p1f32', 'air_simdgroup_matrix_8x8_store_v64f32_p3f32',
+                 'air_simdgroup_matrix_8x8_multiply_accumulate_v64f32_v64f32_v64f32_v64f32']
+        for n in names:
+            b.add(n, re.sub(r' addrspace\(\d\)', '', self.src[n]))
+        b.decls += ['typedef float m64 __attribute__((ext_vector_type(64)));',
+                    'typedef uint64_t l2 __attribute__((ext_vector_type(2)));',
+                    f'extern m64 {names[0]}(float);', f'extern m64 {names[1]}(float);',
+                    f'extern m64 {names[2]}(float *, l2, l2, l2);', f'extern void {names[3]}(m64, float *, l2, l2, l2);',
+                    f'extern m64 {names[4]}(m64, m64, m64);']
+        b.tests.append(r'''{
+  float src[16 * 16], dst[16 * 16];
+  for (unsigned it = 0; it < 200; it++) {
+    for (unsigned i = 0; i < 256; i++) src[i] = (float)((int)(rnd() % 17) - 8) * 0.25f;
+    unsigned ox = rnd() % 8, oy = rnd() % 8, t = rnd() & 1;
+    l2 ext = {16, 16}, st = t ? (l2){16, 1} : (l2){1, 16}, org = t ? (l2){oy, ox} : (l2){ox, oy};
+    m64 a = air_simdgroup_matrix_8x8_load_v64f32_p1f32(src, ext, st, org);
+    for (unsigned r = 0; r < 8; r++) for (unsigned c = 0; c < 8; c++) {   // MSL: element (r, c) of the 16-wide source
+      float want = t ? src[(oy + c) * 16 + ox + r] : src[(oy + r) * 16 + ox + c];
+      if (a[r * 8 + c] != want) { fprintf(stderr, "load t=%u (%u,%u)\n", t, r, c); abort(); } checks++; }
+    m64 bm = air_simdgroup_matrix_8x8_load_v64f32_p1f32(src + 1, ext, (l2){1, 16}, (l2){0, 0});
+    m64 cm = air_simdgroup_matrix_8x8_init_diag_v64f32_f32(1.5f), z = air_simdgroup_matrix_8x8_init_filled_v64f32_f32(0.0f);
+    m64 d = air_simdgroup_matrix_8x8_multiply_accumulate_v64f32_v64f32_v64f32_v64f32(a, bm, cm);
+    for (unsigned r = 0; r < 8; r++) for (unsigned c = 0; c < 8; c++) {
+      float acc = r == c ? 1.5f : 0.0f;
+      for (unsigned k = 0; k < 8; k++) acc += a[r * 8 + k] * bm[k * 8 + c];
+      if (d[r * 8 + c] != acc || z[r * 8 + c] != 0.0f) { fprintf(stderr, "mma (%u,%u)\n", r, c); abort(); } checks++; }
+    for (unsigned i = 0; i < 256; i++) dst[i] = -99.0f;
+    air_simdgroup_matrix_8x8_store_v64f32_p3f32(d, dst, ext, (l2){1, 16}, (l2){ox, oy});
+    for (unsigned i = 0; i < 256; i++) {
+      unsigned r = i / 16 - oy, c = i % 16 - ox; int in = i / 16 >= oy && i / 16 < oy + 8 && i % 16 >= ox && i % 16 < ox + 8;
+      if (dst[i] != (in ? d[r * 8 + c] : -99.0f)) { fprintf(stderr, "store %u\n", i); abort(); } checks++; }
+  }
+}''')
+        self.assertGreater(self.check(b), 60000)
+
+
 if __name__ == '__main__':
     unittest.main()
