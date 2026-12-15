@@ -1,0 +1,60 @@
+{
+  "schema": 3,
+  "id": "golden-gate-igil-filter",
+  "version": 1,
+  "summary": "Installs OCLP's Ivy Bridge libIGIL-Metal (the HD 4000 shader compiler's IGIL library) with a root filter in front of IGILHelperFunctions::trackArgIndexOfMemInst (metal/shaders/igil): the same answers, about half the compile time of heavy shaders (QuartzCore's generic fragment shader on the host: 16.3-17.8 s to 8.5-9.1 s); not yet run on the laptop, so opt-in (pack metal-3802-extras, by name in a profile) until a laptop proof",
+  "status": "experimental",
+  "pack": "metal-3802-extras",
+  "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "oclp-intel-hd4000",
+      "reason": "Replaces the libIGIL-Metal that OCLP's Intel Ivy Bridge patch set installs in AppleIntelGraphicsShared.bundle"
+    }
+  ],
+  "order_group": "image",
+  "order_rank": 235,
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row igil_compiler present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-igil-filter"
+  ],
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": [
+      "intel-ivb"
+    ],
+    "firmware": "any"
+  },
+  "inputs": [
+    "igil_compiler"
+  ],
+  "install": [
+    {
+      "to": "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib",
+      "from": "artifact:igil_compiler/libIGIL-Metal.dylib",
+      "origin": {
+        "kind": "hao",
+        "row": "igil_compiler",
+        "note": "OCLP's Ivy Bridge libIGIL-Metal (PatcherSupportPkg 2.0.5, sha256 6d731842, UUID D5CE0008) with metal/shaders/igil's root filter spliced in front of trackArgIndexOfMemInst (release/build/build igil-compiler: Python and codesign; installed sha256 e6edde5f). Its UUID, symbols and every address except that function's entry and two call sites are unchanged, so metal-compiler-compat's and argbuf's hooks by UUID and offset still apply"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ]
+}

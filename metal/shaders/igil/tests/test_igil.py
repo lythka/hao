@@ -82,5 +82,18 @@ class Semantic(unittest.TestCase):
                     self.assertIn(' 0 failures', p.stdout + p.stderr)
 
 
+class Recipe(unittest.TestCase):
+    def test_installs_the_build_over_oclps_file(self):
+        # patches/metal/golden-gate-igil-filter.patch.json: the row's libIGIL-Metal at the path OCLP's Ivy Bridge set
+        # installs it (G's ROW_FILE under its release folder), after oclp-intel-hd4000
+        r = json.loads((UNIT.parents[2] / 'patches/metal/golden-gate-igil-filter.patch.json').read_text())
+        self.assertEqual(r['inputs'], ['igil_compiler'])
+        self.assertEqual([a['patch'] for a in r['after']], ['oclp-intel-hd4000'])
+        [i] = r['install']
+        self.assertEqual(i['to'], G['ROW_FILE'].split('/', 2)[2])
+        self.assertEqual(i['from'], 'artifact:igil_compiler/' + G['NAME'])
+        self.assertEqual((i['mode'], i['owner'], i['flags']), ('0755', 'root:wheel', ['restricted']))
+
+
 if __name__ == '__main__':
     unittest.main()
