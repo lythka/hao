@@ -1,0 +1,313 @@
+// AIR translation on the metal27 route, included by standin.c. Two steps around the type-7 downgrade, both with the
+// LLVM of 27's own GPUCompiler (32023 libLLVM.dylib, its C API), loaded by path:
+//
+// air_rewrite (before the downgrade, on 27's AIR): translates forms that OCLP's 31001 downgrader cannot take into the
+// forms 27's own toolchain still emits for older targets (`metal -mmacos-version-min=15.0`), which it takes:
+//   - sampler-form texture reads. Since the macOS 26 target, `air.read_{texture,depth}_*` take the builtin read
+//     sampler (`air.get_read_sampler()`) as their second operand and an offset after the coordinate. 31001 lowers that
+//     form for 2d, 2d_array and 2d_ms and ends the process on every other shape (1d, 1d_array, 3d, cube, cube_array,
+//     depth_2d, depth_2d_array, depth_cube, texture_buffer; read_write textures too). The read is rewritten to the
+//     legacy declaration: the sampler and a constant-zero offset dropped (the offset is the first operand after the
+//     coordinate with the coordinate's type). Any other sampler or a nonzero offset leaves the declaration as it is.
+//   - `air.atomic.fence(flags, order, scope)` (void): the legacy runtime's `air_atomic_fence` takes a fourth operand
+//     (volatile) and returns i32; linked against the three-operand void declaration 3802 faulted (every flag, order
+//     and scope). The declaration becomes the runtime's, with a constant false appended (the result is unused).
+// A module with nothing to translate is passed on byte for byte. The rewritten module is verified and written with
+// 32023's writer, in the input's bitcode wrapper.
+//
+// air_unresolved (after the downgrade, on 31001's module): 3802 links every `air.*` function a module declares from the
+// Intel runtime (runtime.igil64.split; `air.a.b` is the block `air_a_b`), and a name the runtime lacks ends the process
+// ("LLVM ERROR: undefined reference to `air_...()'"). The module's declarations are checked against the runtime's
+// block names first; a missing one makes the request a failed compile that names it. A module 32023's reader cannot
+// read is a failed compile too (3802's older reader ends the process on it: `bfloat`, which 31001 passes through).
+// Host replay: every air.* declaration of the probe set's passing modules (114 names) is a runtime block. No runtime
+// file: nothing is checked.
+//
+// Switches: HAO_STANDIN_AIR=0 turns both steps off (A/B); HAO_STANDIN_RUNTIME names another runtime file (tests).
+#include <ctype.h>
+
+typedef void *LRef;
+#define AIRP_FUNCS(X) \
+  X(LRef, LLVMContextCreate, (void)) X(void, LLVMContextDispose, (LRef)) \
+  X(LRef, LLVMCreateMemoryBufferWithMemoryRangeCopy, (const char *, size_t, const char *)) \
+  X(void, LLVMDisposeMemoryBuffer, (LRef)) X(int, LLVMParseBitcodeInContext2, (LRef, LRef, LRef *)) \
+  X(void, LLVMDisposeModule, (LRef)) X(LRef, LLVMWriteBitcodeToMemoryBuffer, (LRef)) \
+  X(const char *, LLVMGetBufferStart, (LRef)) X(size_t, LLVMGetBufferSize, (LRef)) \
+  X(int, LLVMVerifyModule, (LRef, int, char **)) X(void, LLVMDisposeMessage, (char *)) \
+  X(LRef, LLVMGetFirstFunction, (LRef)) X(LRef, LLVMGetNextFunction, (LRef)) \
+  X(const char *, LLVMGetValueName2, (LRef, size_t *)) X(void, LLVMSetValueName2, (LRef, const char *, size_t)) \
+  X(int, LLVMIsDeclaration, (LRef)) X(LRef, LLVMGlobalGetValueType, (LRef)) X(LRef, LLVMTypeOf, (LRef)) \
+  X(LRef, LLVMGetReturnType, (LRef)) X(unsigned, LLVMCountParamTypes, (LRef)) X(void, LLVMGetParamTypes, (LRef, LRef *)) \
+  X(int, LLVMIsFunctionVarArg, (LRef)) X(LRef, LLVMFunctionType, (LRef, LRef *, unsigned, int)) \
+  X(LRef, LLVMAddFunction, (LRef, const char *, LRef)) X(void, LLVMDeleteFunction, (LRef)) \
+  X(int, LLVMGetTypeKind, (LRef)) X(LRef, LLVMGetFirstUse, (LRef)) X(LRef, LLVMGetNextUse, (LRef)) \
+  X(LRef, LLVMGetUser, (LRef)) X(LRef, LLVMIsACallInst, (LRef)) X(LRef, LLVMGetCalledValue, (LRef)) \
+  X(unsigned, LLVMGetNumArgOperands, (LRef)) X(LRef, LLVMGetOperand, (LRef, unsigned)) X(int, LLVMIsNull, (LRef)) \
+  X(int, LLVMIsConstant, (LRef)) X(LRef, LLVMGetModuleContext, (LRef)) X(LRef, LLVMInt1TypeInContext, (LRef)) \
+  X(LRef, LLVMInt32TypeInContext, (LRef)) X(LRef, LLVMConstInt, (LRef, unsigned long long, int)) \
+  X(LRef, LLVMCreateBuilderInContext, (LRef)) X(void, LLVMPositionBuilderBefore, (LRef, LRef)) \
+  X(LRef, LLVMBuildCall2, (LRef, LRef, LRef, LRef *, unsigned, const char *)) X(void, LLVMDisposeBuilder, (LRef)) \
+  X(void, LLVMReplaceAllUsesWith, (LRef, LRef)) X(void, LLVMInstructionEraseFromParent, (LRef)) \
+  X(int, LLVMIsTailCall, (LRef)) X(void, LLVMSetTailCall, (LRef, int)) \
+  X(unsigned, LLVMGetInstructionCallConv, (LRef)) X(void, LLVMSetInstructionCallConv, (LRef, unsigned)) \
+  X(unsigned, LLVMGetAttributeCountAtIndex, (LRef, unsigned)) X(void, LLVMGetAttributesAtIndex, (LRef, unsigned, LRef *)) \
+  X(void, LLVMAddAttributeAtIndex, (LRef, unsigned, LRef)) X(unsigned, LLVMGetCallSiteAttributeCount, (LRef, unsigned)) \
+  X(void, LLVMGetCallSiteAttributes, (LRef, unsigned, LRef *)) X(void, LLVMAddCallSiteAttribute, (LRef, unsigned, LRef)) \
+  X(LRef, LLVMInstructionGetAllMetadataOtherThanDebugLoc, (LRef, size_t *)) \
+  X(unsigned, LLVMValueMetadataEntriesGetKind, (LRef, unsigned)) X(LRef, LLVMValueMetadataEntriesGetMetadata, (LRef, unsigned)) \
+  X(void, LLVMDisposeValueMetadataEntries, (LRef)) X(LRef, LLVMMetadataAsValue, (LRef, LRef)) \
+  X(void, LLVMSetMetadata, (LRef, unsigned, LRef)) X(void, LLVMInstructionSetDebugLoc, (LRef, LRef)) \
+  X(LRef, LLVMInstructionGetDebugLoc, (LRef)) X(void, LLVMContextSetDiagnosticHandler, (LRef, void (*)(LRef, void *), void *))
+#define AIRP_DECL(r, n, a) r(*n) a;
+static struct { AIRP_FUNCS(AIRP_DECL) } L;
+enum { LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
+
+static int air_on(void) { const char *v = getenv("HAO_STANDIN_AIR"); return !v || strcmp(v, "0"); }
+// 32023's libLLVM, once (under the compile lock). 0: ready. Only the C API is used; the stand-in creates its own
+// context for each module.
+static int air_llvm(void) {
+  static int state;  // 0 untried, 1 ready, -1 unavailable
+  if (state) return state > 0 ? 0 : -1;
+  state = -1;
+  char p[PATH_MAX]; snprintf(p, sizeof p, "%slibLLVM.dylib", env("HAO_GPUCOMPILER_32023", P32023LIBS));
+  void *h = dlopen(p, RTLD_LAZY | RTLD_LOCAL);
+  if (!h) { say("[standin] air: %s: %s; AIR translation off\n", p, dlerror()); return -1; }
+#define AIRP_SYM(r, n, a) if (!(L.n = (r(*) a)dlsym(h, #n))) { say("[standin] air: %s lacks %s; AIR translation off\n", p, #n); return -1; }
+  AIRP_FUNCS(AIRP_SYM)
+  state = 1;
+  return 0;
+}
+
+// Bitcode, unwrapped: the wrapper's offset and size checked (magic 0x0b17c0de, version, offset, size, cputype).
+static int air_unwrap(const uint8_t *m, size_t n, size_t *bo, size_t *bn) {
+  uint32_t h[5];
+  if (n >= 20) memcpy(h, m, 20);
+  if (n >= 20 && h[0] == 0x0b17c0de) {
+    if (h[2] < 20 || (size_t)h[2] + h[3] > n) return -1;
+    *bo = h[2]; *bn = h[3]; return 0;
+  }
+  if (n >= 4 && !memcmp(m, "BC\xc0\xde", 4)) { *bo = 0; *bn = n; return 0; }
+  return -1;
+}
+// The context's default diagnostic handler ends the process on an error (an unreadable module): this one only keeps
+// the parse's result.
+static void air_diag(LRef di, void *c) { (void)di; (void)c; }
+static LRef air_parse(LRef ctx, const uint8_t *m, size_t n) {
+  size_t bo, bn; LRef mod = NULL;
+  if (air_unwrap(m, n, &bo, &bn)) return NULL;
+  L.LLVMContextSetDiagnosticHandler(ctx, air_diag, NULL);
+  LRef buf = L.LLVMCreateMemoryBufferWithMemoryRangeCopy((const char *)m + bo, bn, "air");
+  if (!buf) return NULL;
+  if (L.LLVMParseBitcodeInContext2(ctx, buf, &mod)) mod = NULL;
+  L.LLVMDisposeMemoryBuffer(buf);
+  return mod;
+}
+static const char *air_name(LRef v) { size_t n; const char *s = L.LLVMGetValueName2(v, &n); return s ? s : ""; }
+static int air_prefix(const char *s, const char *p) { return !strncmp(s, p, strlen(p)); }
+
+// Every use of F is a direct call of F. Collects them (malloc'd) and their count; -1 otherwise.
+static int air_calls(LRef f, LRef **out) {
+  int n = 0, cap = 8; LRef *c = malloc(cap * sizeof *c);
+  for (LRef u = L.LLVMGetFirstUse(f); u; u = L.LLVMGetNextUse(u)) {
+    LRef user = L.LLVMGetUser(u);
+    if (!L.LLVMIsACallInst(user) || L.LLVMGetCalledValue(user) != f) { free(c); return -1; }
+    if (n == cap) c = realloc(c, (cap *= 2) * sizeof *c);
+    c[n++] = user;
+  }
+  *out = c; return n;
+}
+static void air_copy_attrs(LRef from, LRef to, unsigned idx_from, unsigned idx_to, int site) {
+  unsigned k = site ? L.LLVMGetCallSiteAttributeCount(from, idx_from) : L.LLVMGetAttributeCountAtIndex(from, idx_from);
+  if (!k) return;
+  LRef *a = malloc(k * sizeof *a);
+  if (site) L.LLVMGetCallSiteAttributes(from, idx_from, a); else L.LLVMGetAttributesAtIndex(from, idx_from, a);
+  for (unsigned i = 0; i < k; i++) { if (site) L.LLVMAddCallSiteAttribute(to, idx_to, a[i]); else L.LLVMAddAttributeAtIndex(to, idx_to, a[i]); }
+  free(a);
+}
+// Replace declaration F by one named the same whose parameters are F's without DROP (indices, ascending; ndrop) and
+// with EXTRA appended (nextra values, the same for every call), returning RET (NULL: F's return type; another type
+// only for a function whose calls' results are unused); every call is rebuilt with its other operands, attributes,
+// calling convention, tail flag and metadata. Returns 0, or -1 (nothing changed).
+static int air_redeclare(LRef mod, LRef f, const unsigned *drop, unsigned ndrop, LRef *extra, unsigned nextra, LRef ret) {
+  LRef ft = L.LLVMGlobalGetValueType(f);
+  unsigned np = L.LLVMCountParamTypes(ft);
+  if (L.LLVMIsFunctionVarArg(ft) || np > 32) return -1;
+  LRef pt[40], nt[40]; unsigned keep[40], nk = 0;
+  L.LLVMGetParamTypes(ft, pt);
+  for (unsigned i = 0, d = 0; i < np; i++) { if (d < ndrop && drop[d] == i) { d++; continue; } keep[nk] = i; nt[nk++] = pt[i]; }
+  for (unsigned e = 0; e < nextra; e++) nt[nk + e] = L.LLVMTypeOf(extra[e]);
+  LRef *calls; int nc = air_calls(f, &calls);
+  if (nc < 0) return -1;
+  for (int c = 0; ret && c < nc; c++) if (L.LLVMGetFirstUse(calls[c])) { free(calls); return -1; }
+  char name[256]; snprintf(name, sizeof name, "%s", air_name(f));
+  L.LLVMSetValueName2(f, "", 0);
+  LRef nf = L.LLVMAddFunction(mod, name, L.LLVMFunctionType(ret ? ret : L.LLVMGetReturnType(ft), nt, nk + nextra, 0));
+  air_copy_attrs(f, nf, FN_INDEX, FN_INDEX, 0); if (!ret) air_copy_attrs(f, nf, 0, 0, 0);
+  for (unsigned j = 0; j < nk; j++) air_copy_attrs(f, nf, keep[j] + 1, j + 1, 0);
+  LRef b = L.LLVMCreateBuilderInContext(L.LLVMGetModuleContext(mod));
+  for (int c = 0; c < nc; c++) {
+    LRef old = calls[c], args[40];
+    for (unsigned j = 0; j < nk; j++) args[j] = L.LLVMGetOperand(old, keep[j]);
+    for (unsigned e = 0; e < nextra; e++) args[nk + e] = extra[e];
+    L.LLVMPositionBuilderBefore(b, old);
+    LRef call = L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(nf), nf, args, nk + nextra, "");
+    L.LLVMSetTailCall(call, L.LLVMIsTailCall(old));
+    L.LLVMSetInstructionCallConv(call, L.LLVMGetInstructionCallConv(old));
+    air_copy_attrs(old, call, FN_INDEX, FN_INDEX, 1); if (!ret) air_copy_attrs(old, call, 0, 0, 1);
+    for (unsigned j = 0; j < nk; j++) air_copy_attrs(old, call, keep[j] + 1, j + 1, 1);
+    size_t nm; LRef md = L.LLVMInstructionGetAllMetadataOtherThanDebugLoc(old, &nm);
+    for (unsigned k = 0; k < nm; k++)
+      L.LLVMSetMetadata(call, L.LLVMValueMetadataEntriesGetKind(md, k),
+                        L.LLVMMetadataAsValue(L.LLVMGetModuleContext(mod), L.LLVMValueMetadataEntriesGetMetadata(md, k)));
+    if (md) L.LLVMDisposeValueMetadataEntries(md);
+    LRef dl = L.LLVMInstructionGetDebugLoc(old);
+    if (dl) L.LLVMInstructionSetDebugLoc(call, dl);
+    if (!ret) L.LLVMReplaceAllUsesWith(old, call);
+    L.LLVMInstructionEraseFromParent(old);
+  }
+  L.LLVMDisposeBuilder(b);
+  free(calls);
+  L.LLVMDeleteFunction(f);
+  return 0;
+}
+// A sampler-form read: the operands to drop (the sampler, and the offset when it is there), or -1 to leave F alone.
+static int air_read_form(LRef f, unsigned drop[2]) {
+  const char *nm = air_name(f);
+  if (!(air_prefix(nm, "air.read_texture_") || air_prefix(nm, "air.read_depth_")) || !L.LLVMIsDeclaration(f)) return -1;
+  LRef ft = L.LLVMGlobalGetValueType(f);
+  unsigned np = L.LLVMCountParamTypes(ft);
+  if (np < 3 || np > 32 || L.LLVMIsFunctionVarArg(ft)) return -1;
+  LRef pt[32]; L.LLVMGetParamTypes(ft, pt);
+  if (L.LLVMGetTypeKind(pt[1]) != LK_POINTER) return -1;
+  int coord = -1, off = -1;
+  for (unsigned i = 2; i < np; i++) if (L.LLVMGetTypeKind(pt[i]) == LK_VECTOR) { coord = (int)i; break; }
+  for (unsigned i = coord + 1; coord >= 0 && i < np; i++) if (pt[i] == pt[coord]) { off = (int)i; break; }
+  LRef *calls; int nc = air_calls(f, &calls);
+  if (nc <= 0) { if (nc == 0) free(calls); return -1; }
+  int ok = 1;
+  for (int c = 0; c < nc && ok; c++) {
+    LRef s = L.LLVMGetOperand(calls[c], 1);
+    ok = s && L.LLVMIsACallInst(s) && L.LLVMGetNumArgOperands(s) == 0 && L.LLVMGetCalledValue(s) &&
+         !strcmp(air_name(L.LLVMGetCalledValue(s)), "air.get_read_sampler");
+    if (ok && off >= 0) { LRef o = L.LLVMGetOperand(calls[c], (unsigned)off); ok = L.LLVMIsConstant(o) && L.LLVMIsNull(o); }
+  }
+  free(calls);
+  if (!ok) { say("[standin] air: %s: another sampler or a nonzero offset; left as it is\n", nm); return -1; }
+  drop[0] = 1; drop[1] = off >= 0 ? (unsigned)off : 0;
+  return off >= 0 ? 2 : 1;
+}
+static int air_fence_form(LRef f) {
+  if (strcmp(air_name(f), "air.atomic.fence") || !L.LLVMIsDeclaration(f)) return 0;
+  LRef ft = L.LLVMGlobalGetValueType(f);
+  return L.LLVMCountParamTypes(ft) == 3 && !L.LLVMIsFunctionVarArg(ft);
+}
+
+// Pre-downgrade translation of module M (N bytes, as 27's request carries it). 1: *OUT (malloc'd, *ON bytes) is the
+// translated module; 0: nothing to translate; -1: not translated (unreadable, or the result did not verify).
+static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t *on) {
+  if (!air_on() || air_llvm()) return -1;
+  LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
+  if (!mod) { say("[standin] #%d air: module not readable by 32023's LLVM; not translated\n", i); L.LLVMContextDispose(ctx); return -1; }
+  int reads = 0, fences = 0, r = 0;
+  LRef fs[256]; int nf = 0;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f && nf < 256; f = L.LLVMGetNextFunction(f)) fs[nf++] = f;
+  for (int k = 0; k < nf; k++) {
+    unsigned drop[2]; int nd = air_read_form(fs[k], drop);
+    if (nd > 0 && !air_redeclare(mod, fs[k], drop, (unsigned)nd, NULL, 0, NULL)) { reads++; continue; }
+    if (air_fence_form(fs[k])) {
+      LRef v = L.LLVMConstInt(L.LLVMInt1TypeInContext(ctx), 0, 0);
+      if (!air_redeclare(mod, fs[k], NULL, 0, &v, 1, L.LLVMInt32TypeInContext(ctx))) fences++;
+    }
+  }
+  if (reads) {  // the read sampler getter, once unused
+    for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
+      if (!strcmp(air_name(f), "air.get_read_sampler")) {
+        LRef *calls; int nc = air_calls(f, &calls);
+        int used = 0;
+        for (int c = 0; c < nc; c++) if (L.LLVMGetFirstUse(calls[c])) used = 1;
+        if (nc >= 0 && !used) { for (int c = 0; c < nc; c++) L.LLVMInstructionEraseFromParent(calls[c]); L.LLVMDeleteFunction(f); }
+        if (nc >= 0) free(calls);
+        break;
+      }
+  }
+  if (reads || fences) {
+    char *msg = NULL;
+    if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
+      say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
+      r = -1;
+    } else {
+      // 32023's writer wraps AIR itself (magic 0x0b17c0de, as 27's toolchain writes it); raw bitcode gets the input's
+      // wrapper header with the new size
+      LRef wb = L.LLVMWriteBitcodeToMemoryBuffer(mod);
+      size_t bo, bn, wn = L.LLVMGetBufferSize(wb);
+      const uint8_t *ws = (const uint8_t *)L.LLVMGetBufferStart(wb);
+      uint32_t magic = 0; if (wn >= 4) memcpy(&magic, ws, 4);
+      air_unwrap(m, n, &bo, &bn);
+      if (magic == 0x0b17c0de) bo = 0;
+      *on = bo + wn; *out = malloc(*on);
+      memcpy(*out, m, bo); memcpy(*out + bo, ws, wn);
+      if (bo >= 20) { uint32_t s32 = (uint32_t)wn; memcpy(*out + 12, &s32, 4); }
+      L.LLVMDisposeMemoryBuffer(wb);
+      say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s) translated (%zu -> %zu B)\n",
+          i, reads, fences, n, *on);
+      r = 1;
+    }
+    if (msg) L.LLVMDisposeMessage(msg);
+  }
+  L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
+  return r;
+}
+
+// The Intel runtime's block names (runtime.igil64.split: u32 count, then count x (name, NUL, u32 offset)), sorted.
+#define AIR_RUNTIME "/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split"
+static char **gRtNames; static size_t gRtCount;
+static int air_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+static int air_runtime(void) {
+  static int state;
+  if (state) return state > 0 ? 0 : -1;
+  state = -1;
+  const char *p = env("HAO_STANDIN_RUNTIME", AIR_RUNTIME);
+  size_t n; uint8_t *d = readfile(p, &n);
+  if (!d || n < 4) { say("[standin] air: no runtime at %s; declarations not checked\n", p); free(d); return -1; }
+  uint32_t count; memcpy(&count, d, 4);
+  if (!count || count > n / 6) { free(d); return -1; }
+  char **names = calloc(count, sizeof *names); size_t pos = 4;
+  for (uint32_t k = 0; k < count; k++) {
+    const uint8_t *z = memchr(d + pos, 0, n - pos);
+    if (!z || (size_t)(z - d) + 5 > n) { for (uint32_t j = 0; j < k; j++) free(names[j]); free(names); free(d); return -1; }
+    names[k] = strndup((const char *)d + pos, (size_t)(z - d) - pos);
+    pos = (size_t)(z - d) + 5;
+  }
+  free(d);
+  qsort(names, count, sizeof *names, air_cmp);
+  gRtNames = names; gRtCount = count; state = 1;
+  say("[standin] air: %u runtime blocks from %s\n", count, p);
+  return 0;
+}
+// After the downgrade: the first `air.*` function module M declares and calls that the runtime has no block for, in
+// WHY (malloc'd); 1 then, else 0.
+static int air_unresolved(int i, const uint8_t *m, size_t n, char **why) {
+  if (!air_on() || air_runtime() || air_llvm()) return 0;
+  LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
+  if (!mod) {  // 32023 reads every bitcode 3802 reads; what it cannot read (31001 passes bfloat through) ends 3802
+    say("[standin] #%d air: downgraded module not readable by 32023's LLVM: not sent to 3802\n", i);
+    L.LLVMContextDispose(ctx);
+    *why = strdup("the downgraded module is not readable (a type the HD 4000 compiler lacks, such as bfloat)");
+    return 1;
+  }
+  int bad = 0;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f && !bad; f = L.LLVMGetNextFunction(f)) {
+    const char *nm = air_name(f);
+    if (!air_prefix(nm, "air.") || !L.LLVMIsDeclaration(f) || !L.LLVMGetFirstUse(f)) continue;
+    char u[256]; size_t k = 0;
+    for (; nm[k] && k < sizeof u - 1; k++) u[k] = nm[k] == '.' ? '_' : nm[k];
+    u[k] = 0;
+    const char *key = u;
+    if (bsearch(&key, gRtNames, gRtCount, sizeof *gRtNames, air_cmp)) continue;
+    bad = 1;
+    if (asprintf(why, "the HD 4000 compiler has no implementation of %s", nm) < 0) *why = NULL;
+    say("[standin] #%d air: %s has no runtime block %s: not sent to 3802\n", i, nm, u);
+  }
+  L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
+  return bad;
+}

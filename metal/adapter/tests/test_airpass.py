@@ -1,0 +1,142 @@
+"""metal-adapter: src/airpass.c, the stand-in's AIR translation before the 31001 downgrade and its runtime check after.
+python3.14 -I -B -m unittest discover -s metal/adapter/tests -p test_airpass.py
+
+Native (Xcode with 27's Metal toolchain; this host's own GPUCompiler 32023 libLLVM): tests/airpass_driver.c runs
+air_rewrite and air_unresolved on AIR that `xcrun metal` makes from tests/air/*.metal. The translated declarations
+must be the ones the same toolchain writes for the macOS 15 target, which OCLP's 31001 takes.
+
+With METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (make.py bundle, its stand-ins built from
+this source), every kernel of tests/air/reads.metal and fence.metal also goes through the host replay
+(host-replay.sh: 31001 downgrade, 3802 and the Intel plugin) and must give its pipeline; METAL_ADAPTER_COMPAT names
+metal-compiler-compat for it (the installed route binds it into 3802)."""
+import ctypes
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+LLVM32023 = Path('/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/libLLVM.dylib')
+
+
+def tools():
+    if not shutil.which('xcrun'):
+        return False
+    return all(subprocess.run(['xcrun', '--find', t], capture_output=True).returncode == 0 for t in ('clang', 'metal'))
+
+
+def llvm32023():
+    try:
+        ctypes.CDLL(str(LLVM32023))  # in the dyld shared cache, not on disk
+        return True
+    except OSError:
+        return False
+
+
+def kernels(src):
+    return re.findall(r'^kernel void (\w+)\(', src.read_text(), re.M)
+
+
+def split(names):
+    """A runtime.igil64.split with one (empty) block per name: count, (name, NUL, offset), blocks."""
+    head = struct.pack('<I', len(names)) + b''.join(n.encode() + b'\0' + b'\0\0\0\0' for n in names)
+    return head
+
+
+@unittest.skipUnless(tools() and llvm32023(), 'needs Xcode with the Metal toolchain and a macOS 27 host')
+class AirPass(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix='airpass-'))
+        cls.driver = cls.tmp / 'airpass_driver'
+        subprocess.run(['xcrun', 'clang', '-O1', '-Wall', '-Wno-unused-function', str(HERE / 'airpass_driver.c'),
+                        '-o', str(cls.driver)], check=True)
+        subprocess.run(['codesign', '-f', '-s', '-', str(cls.driver)], check=True, capture_output=True)
+        for src in ('reads', 'fence'):
+            for tag, flags in (('27', []), ('15', ['-mmacos-version-min=15.0'])):
+                subprocess.run(['xcrun', 'metal', *flags, '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
+                                str(cls.tmp / f'{src}-{tag}.air')], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def run_driver(self, *args, env=None):
+        e = dict(os.environ, **(env or {}))
+        return subprocess.run([str(self.driver), *map(str, args)], capture_output=True, text=True, env=e)
+
+    def decls(self, path):
+        r = self.run_driver('decls', path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return {n: (int(d), int(p), int(k)) for n, d, p, k in (l.split() for l in r.stdout.splitlines())}
+
+    def test_sampler_form_reads_become_the_legacy_declarations(self):
+        out = self.tmp / 'reads-27x.air'
+        r = self.run_driver('rewrite', self.tmp / 'reads-27.air', out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('13 sampler-form read declaration(s)', r.stderr)
+        got, want, before = self.decls(out), self.decls(self.tmp / 'reads-15.air'), self.decls(self.tmp / 'reads-27.air')
+        reads = sorted(n for n in want if n.startswith('air.read_'))
+        self.assertEqual(len(reads), 13)  # 2d with and without lod, and 3d read and read_write, share one
+        for n in reads:
+            self.assertEqual(got[n], want[n], n)
+            self.assertNotEqual(before[n], want[n], n)
+        self.assertNotIn('air.get_read_sampler', got)
+        self.assertIn('air.get_read_sampler', before)
+        self.assertEqual(sorted(n for n in got if n.startswith('air.')), sorted(n for n in want if n.startswith('air.')))
+
+    def test_fence_takes_the_runtime_signature(self):
+        out = self.tmp / 'fence-27x.air'
+        r = self.run_driver('rewrite', self.tmp / 'fence-27.air', out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.decls(self.tmp / 'fence-27.air')['air.atomic.fence'], (1, 3, 0))  # void (i32, i32, i32)
+        self.assertEqual(self.decls(out)['air.atomic.fence'], (1, 4, 8))                     # i32 (i32, i32, i32, i1)
+
+    def test_nothing_to_translate_is_left_alone(self):
+        once = self.tmp / 'once.air'
+        self.assertEqual(self.run_driver('rewrite', self.tmp / 'reads-27.air', once).returncode, 0)
+        self.assertEqual(self.run_driver('rewrite', once, self.tmp / 'twice.air').returncode, 3)
+        self.assertEqual(self.run_driver('rewrite', self.tmp / 'reads-15.air', self.tmp / 'x.air').returncode, 3)
+        self.assertEqual(self.run_driver('rewrite', self.tmp / 'reads-27.air', self.tmp / 'y.air',
+                                         env={'HAO_STANDIN_AIR': '0'}).returncode, 1)
+
+    def test_guard_names_the_first_declaration_the_runtime_lacks(self):
+        mod = self.tmp / 'reads-15.air'
+        names = sorted(n.replace('.', '_') for n, (d, p, k) in self.decls(mod).items() if n.startswith('air.') and d)
+        full, short = self.tmp / 'full.split', self.tmp / 'short.split'
+        full.write_bytes(split(names))
+        short.write_bytes(split([n for n in names if n != 'air_read_texture_3d_v4f32']))
+        self.assertEqual(self.run_driver('check', mod, full).returncode, 0)
+        r = self.run_driver('check', mod, short)
+        self.assertEqual(r.returncode, 4)
+        self.assertIn('no implementation of air.read_texture_3d.v4f32', r.stdout)
+        junk = self.tmp / 'junk.bc'
+        junk.write_bytes(b'BC\xc0\xde' + bytes(64))
+        self.assertEqual(self.run_driver('check', junk, full).returncode, 4)
+        self.assertEqual(self.run_driver('check', mod, self.tmp / 'missing.split').returncode, 0)
+
+
+@unittest.skipUnless(tools() and os.environ.get('METAL_ADAPTER_HOSTRT') and os.environ.get('METAL_ADAPTER_BUNDLE'),
+                     'set METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (macOS 27 host)')
+class HostReplay(unittest.TestCase):
+    def test_every_read_shape_and_fence_compiles(self):
+        hostrt, bundle = os.environ['METAL_ADAPTER_HOSTRT'], Path(os.environ['METAL_ADAPTER_BUNDLE'])
+        extra = [f'HAO_METAL_COMPAT={os.environ["METAL_ADAPTER_COMPAT"]}'] if os.environ.get('METAL_ADAPTER_COMPAT') else []
+        with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
+            d = Path(d)
+            bad = []
+            for src in ('reads', 'fence'):
+                air, lib = d / f'{src}.air', d / f'{src}.metallib'
+                subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(air)], check=True)
+                subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
+                rel = os.path.relpath(lib, bundle / 'lib')
+                for k in kernels(HERE / 'air' / f'{src}.metal'):
+                    r = subprocess.run([str(HERE.parent / 'host-replay.sh'), hostrt, str(bundle), str(d / 'runs'), k, k,
+                                        rel, *extra], capture_output=True, text=True)
+                    if 'status=COMPILE-OK' not in r.stdout:
+                        bad.append(r.stdout.strip())
+            self.assertEqual(bad, [])
