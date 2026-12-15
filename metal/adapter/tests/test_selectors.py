@@ -17,9 +17,14 @@ swizzle), sparse tiers none, firstMipmapInTail/tailSizeInBytes, forwardProgressU
 answers (stret tile sizes, newBufferWithDescriptor:), the IOSurface slice rule, the target architecture of zeros (and
 no recompiled-archive lookup or record), no indirect command buffer and the execute calls ignored, counters, splits,
 object and mesh stage state and function tables ignored, function handles and binary-function pipelines nil (with
-the error), commitWithDeadline: forwarded to commit; the driver's own answer and another
+the error), commitWithDeadline: forwarded to commit; the protocol gaps 27 leaves on these classes (dashboards, tensor
+copies, the colour attachment map, tools SPI, threadgroup packing, sparseSurfaceDefaultValue, persistent threadgroups,
+the specialization descriptor, the depth-stencil state's IDs, heap backing swaps); the driver's own answer and another
 image's answer (libargbuf's hook) are kept, a subclass inherits, a class without a table entry is untouched, a second
-attach adds nothing, HAO_METAL27_SELECTORS=0 adds nothing; the shim links neither Foundation nor Metal."""
+attach adds nothing, HAO_METAL27_SELECTORS=0 adds nothing; the shim links neither Foundation nor Metal.
+With METAL_ADAPTER_HOSTRT and METAL_ADAPTER_BUNDLE: RenderBox's binary archive through the real driver, and every
+protocol method the real driver's classes owe 27 answered by the driver, 27's own code or the shim (none left to an
+abstract stub or to nobody)."""
 import json
 import os
 from pathlib import Path
@@ -129,6 +134,17 @@ class Selectors(unittest.TestCase):
             self.assertEqual(c[k], 'ok', k)
         self.assertEqual(self.on['no features'], {'nil handles': 15, 'nil pipelines': 1, 'errors': [NSERR] * 6, 'icb': 'nil'})
 
+    def test_protocol_gaps(self):
+        """What 27 sends to the driver's classes and answers only with an abstract stub, or not at all (measured on the
+        host replay with the real 11.7.10 driver): SPI no-ops, tensors and the attachment map reported once, the
+        depth-stencil state's IDs, one persistent threadgroup, no specialization descriptor, no heap backing swap."""
+        b = self.on['before']
+        self.assertEqual(b['FakeIGDepthStencilState gpuResourceID'], 'metal')
+        self.assertEqual(b['FakeIGAccelTexture sparseSurfaceDefaultValue'], 'missing')
+        self.assertEqual(self.on['calls']['gaps'], 'ok')
+        self.assertEqual(self.on['gaps'], {'sparseSurfaceDefaultValue': 0, 'persistent': 1, 'specialization': 'nil',
+                                           'depthStencil': [0, 0, 1], 'heap': [0, 0]})
+
     def test_target_architecture(self):
         """27 answers nil for the device's target architecture and asserts on that when it loads or writes a binary
         archive; the shim's is all zeros (what MetalOld's patched-out assert left), and the two readers that test it
@@ -147,7 +163,8 @@ class Selectors(unittest.TestCase):
         self.assertEqual(a['FakeIGAccelComputeCommandEncoder2 useHeaps:count:'], 'shim')
         self.assertEqual(self.on['subclass_methods'], 0)
         self.assertEqual(self.on['subclass_answers'], 'shim')
-        self.assertEqual(self.on['depth_stencil_unchanged'], 1)
+        self.assertEqual(self.on['depth_stencil_added'], 3)      # gpuResourceID, resourceIndex, uniqueIdentifier
+        self.assertEqual(self.on['sampler_unchanged'], 1)
         self.assertEqual(self.on['again'], 0)
 
     def test_kill_switch(self):
@@ -188,6 +205,51 @@ class HostReplayBinaryArchive(unittest.TestCase):
         line, log = self.replay('archive-off', 'HAO_METAL27_SELECTORS=0')
         self.assertIn('status=CRASH signal=6', line)
         self.assertIn('Target device architecture is nil', log)
+
+
+@unittest.skipUnless(os.environ.get('METAL_ADAPTER_HOSTRT') and os.environ.get('METAL_ADAPTER_BUNDLE'),
+                     'set METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE')
+class HostReplayProtocolGaps(unittest.TestCase):
+    """abi-imp-3: the real 11.7.10 driver under the bundle's 27 Metal and shim (host-replay.sh, a render pipeline):
+    every instance method of every protocol the driver's classes adopt through their 27 superclasses, and who answers
+    it (tests/protocol_dump.m, abi.py protocol_gaps). With the selector table no required one is left to an abstract
+    stub of 27's or to nobody; without it, many are."""
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.dump = cls.tmp / 'protocol_dump.dylib'
+        subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=27.0', '-fobjc-arc', '-dynamiclib',
+                        str(HERE / 'protocol_dump.m'), '-framework', 'Foundation', '-o', str(cls.dump)], check=True)
+        INST['sign'](cls.dump)
+        cls.bundle, cls.hostrt = Path(os.environ['METAL_ADAPTER_BUNDLE']), Path(os.environ['METAL_ADAPTER_HOSTRT'])
+        abi = runpy.run_path(str(TOOL / 'abi.py'))
+        cls.gaps = {}
+        for name, env in (('on', []), ('off', ['HAO_METAL27_SELECTORS=0'])):
+            tsv = cls.tmp / 'runs' / name / 'protocols.tsv'
+            subprocess.run([str(TOOL / 'host-replay.sh'), str(cls.hostrt), str(cls.bundle), str(cls.tmp / 'runs'), name,
+                            'render-color', 'render-27.metallib',
+                            f'DYLD_INSERT_LIBRARIES={cls.hostrt}/bin/ip.dylib:{cls.bundle}/bin/q2log.dylib:{cls.dump}',
+                            f'HAO_PROTOCOL_DUMP={tsv}', *env], capture_output=True, text=True, check=True)
+            rows = [l.split('\t')[:7] for l in tsv.read_text().splitlines()]
+            cls.gaps[name] = abi['protocol_gaps'](rows, str(cls.bundle / 'fw/Metal.framework/Versions/A/Metal'))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def required(self, name, who):
+        return sorted(k for k, (req, w) in self.gaps[name].items() if req and w == who)
+
+    def test_no_required_gap_with_the_table(self):
+        self.assertEqual(self.required('on', '27-stub'), [])
+        self.assertEqual(self.required('on', 'none'), [])
+        self.assertEqual(sorted(k for k, (req, w) in self.gaps['on'].items() if w == '27-stub'), [])   # optional too
+
+    def test_without_the_table(self):
+        self.assertGreater(len(self.required('off', '27-stub')), 50)
+        self.assertIn(('MTLIGDepthStencilState', 'gpuResourceID'), self.required('off', '27-stub'))
+        self.assertIn(('MTLIGAccelTexture', 'sparseSurfaceDefaultValue'), self.required('off', 'none'))
+        self.assertGreater(len(self.required('on', 'driver')), 150)
 
 
 if __name__ == '__main__':

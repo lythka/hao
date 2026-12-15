@@ -479,6 +479,59 @@ def callers(macho, selectors):
     return res
 
 
+def protocol_gaps(rows, metal27):
+    """Who answers what 27 expects of a driver's classes. ROWS: (class, superclass, protocol, required, selector,
+    image, offset) as tests/protocol_dump.m writes them for every instance method of every protocol a driver class
+    adopts (through its 27 superclasses); METAL27 the Metal image those offsets are into. Returns {(class, selector):
+    (required, who)}, who one of driver, shim, 27, 27-stub (27's answer is abstract: it sends doesNotRecognizeSelector:
+    or calls MTLReportFailure before any conditional branch), none, other. A required selector answered by 27-stub or
+    by none ends the process when called."""
+    m = MachO(metal27)
+    base = min(vm for vm, _, fo in m.segs if fo == 0)
+    dnr = {f'## {hex(a)}' for a, s in m.selrefs().items() if s == 'doesNotRecognizeSelector:'}
+    dis = subprocess.run(['xcrun', 'llvm-objdump', '-d', '--no-show-raw-insn', metal27], capture_output=True, text=True,
+                         errors='replace', check=True).stdout
+    insn = re.compile(r'\s*([0-9a-f]+):\s+(.*)')
+    lines = [(int(x.group(1), 16), x.group(2)) for x in map(insn.match, dis.splitlines()) if x]
+    addrs = [a for a, _ in lines]
+
+    def stub(off):
+        a = base + off
+        i = bisect.bisect_left(addrs, a)
+        if i < len(addrs) and addrs[i] == a:
+            body = [t for _, t in lines[i:i + 40]]
+        else:                                   # linear disassembly lost the boundary (padding): from the start
+            out = subprocess.run(['xcrun', 'llvm-objdump', '-d', '--no-show-raw-insn', f'--start-address={a}',
+                                  f'--stop-address={a + 400}', metal27], capture_output=True, text=True, errors='replace').stdout
+            body = [x.group(2) for x in map(insn.match, out.splitlines()) if x]
+        for k, t in enumerate(body):
+            if any(d in t for d in dnr) or t.endswith('<_MTLReportFailure>'):
+                return True
+            if re.match(r'j(?!mp)[a-z]+\s', t) or t.startswith('ret') or (t.startswith('jmp') and k):
+                return False
+        return False
+
+    res, cache = {}, {}
+    for cls, sup, proto, req, sel, img, off in rows:
+        if img == '-':
+            who = 'none'
+        elif img.endswith('/Metal.framework/Versions/A/Metal'):
+            off = int(off, 16)
+            if off not in cache:
+                cache[off] = '27-stub' if stub(off) else '27'
+            who = cache[off]
+        elif 'MTLDriver.bundle/' in img:
+            who = 'driver'
+        elif 'libHaoMetalShim' in img:
+            who = 'shim'
+        else:
+            who = 'other'
+        k = (cls, sel)
+        if k not in res or int(req) > res[k][0]:
+            res[k] = (int(req), who)
+    return res
+
+
 def write_ivars(importers, path):
     """src/ivars.inc from IMPORTERS [(match, label, files)]: every ivar and Metal superclass they bind, with the mask
     of the importers that bind it (bit = position in IMPORTERS). Names only."""

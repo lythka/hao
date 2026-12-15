@@ -72,7 +72,7 @@ static os_log_t sel_log(void) {
 static void (*gSay)(const char *, ...);
 
 // A call this device cannot honour as asked: once per selector and process, to the unified log.
-enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_ICB, R_COUNTERS, R_MESH, R_FUNCTIONS, R_COUNT };
+enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_ICB, R_COUNTERS, R_MESH, R_FUNCTIONS, R_TENSOR, R_ATTACHMAP, R_COUNT };
 static void report(int which, SEL sel, const char *what) {
   static int done[R_COUNT];
   if (__atomic_exchange_n(&done[which], 1, __ATOMIC_RELAXED)) return;
@@ -190,6 +190,16 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelCommandBuffer @end
 - (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
 // SPI: a commit with a presentation deadline (mach time) for the scheduler. The driver has no deadline scheduling.
 - (void)commitWithDeadline:(uint64_t)deadline { (void)deadline; if (answers(self, @selector(commit))) [FWD(self) commit]; }
+// SPI: resource group dashboards (27's base is an abstract stub). The device makes no resource groups
+// (newResourceGroupFromResources:count: answers nil), so there is nothing to tag or finalize.
+- (void)encodeDashboardTagForResourceGroup:(id)group { (void)group; }
+- (void)encodeDashboardFinalizeForResourceGroup:(id)group dashboard:(unsigned long)dashboard value:(unsigned long)value forIndex:(unsigned long)index {
+  (void)group; (void)dashboard; (void)value; (void)index;
+}
+- (void)encodeDashboardFinalizeForResourceGroup:(id)group dashboard:(unsigned long)dashboard values:(const unsigned long *)values
+                                        indices:(const unsigned long *)indices count:(unsigned long)count {
+  (void)group; (void)dashboard; (void)values; (void)indices; (void)count;
+}
 @end
 
 // ---- every encoder (_MTLCommandEncoder: render, compute, blit) ------------------------------------------------------
@@ -222,6 +232,13 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelBlitEncoder @end
 - (void)resolveCounters:(id)buffer inRange:(HaoRange)range destinationBuffer:(id)destination destinationOffset:(unsigned long)offset {
   (void)range; (void)destination; (void)offset;
   if (buffer) report(R_COUNTERS, _cmd, "counter sampling not supported: ignored");
+}
+// tensors: no buffer or device of this driver makes one (newTensorWithDescriptor:… answers nil), so nothing to copy
+- (void)copyFromTensor:(id)source sourceOrigin:(id)sourceOrigin sourceDimensions:(id)sourceDimensions sourcePlane:(long)sourcePlane
+              toTensor:(id)destination destinationOrigin:(id)destinationOrigin destinationDimensions:(id)destinationDimensions
+      destinationPlane:(long)destinationPlane {
+  (void)sourceOrigin; (void)sourceDimensions; (void)sourcePlane; (void)destinationOrigin; (void)destinationDimensions; (void)destinationPlane;
+  if (source || destination) report(R_TENSOR, _cmd, "tensors not supported: ignored");
 }
 @end
 
@@ -301,6 +318,11 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelRenderEncoder @end
 - (void)setFragmentVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
 - (void)setTileVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
 - (void)setTileVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
+// Metal 4's logical-to-physical colour attachment map: the device is in no Metal 4 family, so attachments keep their
+// own indices (the identity map); a map is reported once
+- (void)setColorAttachmentMap:(id)map { if (map) report(R_ATTACHMAP, _cmd, "colour attachment map not supported: attachments keep their indices"); }
+// SPI for GPU tools' dispatch buffers: nothing here reads one
+- (void)setToolsDispatchBufferSPI:(unsigned long)buffer atIndex:(unsigned long)index stages:(unsigned long)stages { (void)buffer; (void)index; (void)stages; }
 @end
 
 // ---- compute encoder (MTLIOAccelComputeCommandEncoder) ---------------------------------------------------------------
@@ -330,6 +352,9 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelComputeEncoder @end
 // visible function tables: as on the render encoder
 - (void)setVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
 - (void)setVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
+// SPI: threadgroup packing is a scheduling hint, and GPU tools' dispatch buffers are read by nothing here
+- (void)setThreadgroupPackingDisabled:(BOOL)disabled { (void)disabled; }
+- (void)setToolsDispatchBufferSPI:(unsigned long)buffer atIndex:(unsigned long)index { (void)buffer; (void)index; }
 @end
 
 // ---- textures (MTLIOAccelTexture) --------------------------------------------------------------------------------------
@@ -350,6 +375,7 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelTexture @end
 - (long)sparseTextureTier { return 0; }                                      // MTLTextureSparseTierNone
 - (unsigned long)firstMipmapInTail { return answers(self, @selector(mipmapLevelCount)) ? [FWD(self) mipmapLevelCount] : 0; }
 - (unsigned long)tailSizeInBytes { return 0; }
+- (unsigned long)sparseSurfaceDefaultValue { return 0; }                     // SPI; nobody answers it in 27's base
 // textures are never losslessly compressed here, so the plain view of that level and slice is the compressed view
 - (id)newCompressedTextureViewWithPixelFormat:(unsigned long)format textureType:(unsigned long)type level:(unsigned long)level slice:(unsigned long)slice {
   if (!answers(self, @selector(newTextureViewWithPixelFormat:textureType:levels:slices:))) return nil;
@@ -368,6 +394,8 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelBuffer @end
 __attribute__((objc_root_class)) @interface HaoMetal27SelComputePipeline @end
 @implementation HaoMetal27SelComputePipeline
 - (long)forwardProgressUsage { return 0; }                                   // MTLForwardProgressUsageAutomatic
+// persistent threadgroups (Metal 4): one threadgroup; a persistent kernel loops over its work by the grid it is given
+- (unsigned long)recommendedPersistentThreadgroupsPerGridForThreadsPerThreadgroup:(HaoSize)size { (void)size; return 1; }
 // Function pointers (function handles, pipelines extended with binary functions, per-function reflection): the device
 // has none, and 27's answers raise or report a failure. nil, with the error where the call takes one.
 - (id)functionHandleWithFunction:(id)function { (void)function; return nil; }
@@ -395,6 +423,26 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelRenderPipeline @end
 - (id)newRenderPipelineStateWithAdditionalBinaryFunctions:(id)functions fragmentAdditionalBinaryFunctions:(id)fragment error:(id *)error { (void)functions; (void)fragment; return unsupported(error, _cmd); }
 - (id)newTileRenderPipelineStateWithAdditionalBinaryFunctions:(id)functions error:(id *)error { (void)functions; return unsupported(error, _cmd); }
 - (id)newRenderPipelineStateWithBinaryFunctions:(id)descriptor error:(id *)error { (void)descriptor; return unsupported(error, _cmd); }
+// unspecialized pipelines (Metal 4): none here, so no descriptor to specialize
+- (id)newRenderPipelineDescriptorForSpecialization { return nil; }
+@end
+
+// ---- depth-stencil states (_MTLDepthStencilState): 27's base answers these three with abstract stubs; the 11.7.10
+// driver's state predates them. No argument buffer holds one here (metalold-selectors' answer: resource ID 0); the
+// identifier only has to be unique among live objects.
+typedef struct { uint64_t impl; } HaoResourceID;                                    // MTLResourceID
+__attribute__((objc_root_class)) @interface HaoMetal27SelDepthStencil @end
+@implementation HaoMetal27SelDepthStencil
+- (HaoResourceID)gpuResourceID { return (HaoResourceID){0}; }
+- (unsigned long)resourceIndex { return 0; }
+- (unsigned long)uniqueIdentifier { return (unsigned long)(uintptr_t)self; }
+@end
+
+// ---- heaps (MTLIOAccelHeap): optional SPI that 27's base answers with abstract stubs; no heap backing is replaced here
+__attribute__((objc_root_class)) @interface HaoMetal27SelHeap @end
+@implementation HaoMetal27SelHeap
+- (BOOL)detachBacking { return NO; }
+- (BOOL)replaceBackingWithRanges:(id)ranges readOnly:(BOOL)readOnly { (void)ranges; (void)readOnly; return NO; }
 @end
 
 // ---- attach ----------------------------------------------------------------------------------------------------------
@@ -412,6 +460,8 @@ static const struct { const char *base, *donor; } kTable[] = {
     {"MTLIOAccelBuffer", "HaoMetal27SelBuffer"},
     {"_MTLComputePipelineState", "HaoMetal27SelComputePipeline"},
     {"_MTLRenderPipelineState", "HaoMetal27SelRenderPipeline"},
+    {"_MTLDepthStencilState", "HaoMetal27SelDepthStencil"},
+    {"MTLIOAccelHeap", "HaoMetal27SelHeap"},
 };
 
 static const void *gStub;            // 27's Metal: an answer whose code is here may be replaced

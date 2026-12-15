@@ -84,7 +84,22 @@ int main(int argc, char **argv) {
                         @[@"FakeIGComputePipelineState", @"newComputePipelineStateWithAdditionalBinaryFunctions:error:"],
                         @[@"FakeIGRenderPipelineState", @"fragmentFunctionHandleWithFunction:"],
                         @[@"FakeIGRenderPipelineState", @"newRenderPipelineStateWithBinaryFunctions:error:"],
-                        @[@"FakeIGComputePipelineState", @"forwardProgressUsage"]];
+                        @[@"FakeIGComputePipelineState", @"forwardProgressUsage"],
+                        // what 27 sends to these classes and only answers with an abstract stub, or not at all
+                        @[@"FakeIGAccelBlitCommandEncoder", @"copyFromTensor:sourceOrigin:sourceDimensions:sourcePlane:toTensor:destinationOrigin:destinationDimensions:destinationPlane:"],
+                        @[@"FakeIGAccelCommandBuffer", @"encodeDashboardTagForResourceGroup:"],
+                        @[@"FakeIGAccelCommandBuffer", @"encodeDashboardFinalizeForResourceGroup:dashboard:value:forIndex:"],
+                        @[@"FakeIGAccelCommandBuffer", @"encodeDashboardFinalizeForResourceGroup:dashboard:values:indices:count:"],
+                        @[@"FakeIGAccelComputeCommandEncoder", @"setThreadgroupPackingDisabled:"],
+                        @[@"FakeIGAccelComputeCommandEncoder", @"setToolsDispatchBufferSPI:atIndex:"],
+                        @[@"FakeIGAccelRenderCommandEncoder", @"setColorAttachmentMap:"],
+                        @[@"FakeIGAccelRenderCommandEncoder", @"setToolsDispatchBufferSPI:atIndex:stages:"],
+                        @[@"FakeIGAccelTexture", @"sparseSurfaceDefaultValue"],
+                        @[@"FakeIGComputePipelineState", @"recommendedPersistentThreadgroupsPerGridForThreadsPerThreadgroup:"],
+                        @[@"FakeIGRenderPipelineState", @"newRenderPipelineDescriptorForSpecialization"],
+                        @[@"FakeIGDepthStencilState", @"gpuResourceID"], @[@"FakeIGDepthStencilState", @"resourceIndex"],
+                        @[@"FakeIGDepthStencilState", @"uniqueIdentifier"],
+                        @[@"FakeIGAccelHeap", @"detachBacking"], @[@"FakeIGAccelHeap", @"replaceBackingWithRanges:readOnly:"]];
     NSMutableDictionary *before = [NSMutableDictionary new];
     for (NSArray *c in checks) before[[c componentsJoinedByString:@" "]] = where(objc_getClass([c[0] UTF8String]), [c[1] UTF8String]);
     R[@"before"] = before;
@@ -103,6 +118,7 @@ int main(int argc, char **argv) {
     class_addMethod(CLS(FakeIGAccelComputeCommandEncoder2), sel_registerName("useHeap:"),
                     imp_implementationWithBlock(^(id s, id h) { (void)s; (void)h; }), "v@:@");
     unsigned dsMethods = 0; free(class_copyMethodList(CLS(FakeIGDepthStencilState), &dsMethods));
+    unsigned smMethods = 0; free(class_copyMethodList(CLS(FakeIGSamplerState), &smMethods));
 
     R[@"install"] = @(install(gMetal, NULL));
     flog[0] = 0;
@@ -118,9 +134,11 @@ int main(int argc, char **argv) {
     after[@"FakeIGAccelComputeCommandEncoder2 useHeaps:count:"] = where(CLS(FakeIGAccelComputeCommandEncoder2), "useHeaps:count:");
     unsigned subMethods = 0; free(class_copyMethodList(CLS(FakeIGAccelRenderCommandEncoderSub), &subMethods));
     unsigned dsAfter = 0; free(class_copyMethodList(CLS(FakeIGDepthStencilState), &dsAfter));
+    unsigned smAfter = 0; free(class_copyMethodList(CLS(FakeIGSamplerState), &smAfter));
     R[@"after"] = after;
     R[@"subclass_methods"] = @(subMethods);
-    R[@"depth_stencil_unchanged"] = @(dsAfter == dsMethods);
+    R[@"depth_stencil_added"] = @(dsAfter - dsMethods);
+    R[@"sampler_unchanged"] = @(smAfter == smMethods);
     R[@"subclass_answers"] = where(CLS(FakeIGAccelRenderCommandEncoderSub), "setVertexBuffer:offset:attributeStride:atIndex:");
 
     NSMutableDictionary *calls = [NSMutableDictionary new];
@@ -287,6 +305,27 @@ int main(int argc, char **argv) {
     R[@"no features"] = @{@"nil handles": @(handles), @"nil pipelines": @(!n1 && !n2 && !n3 && !n4 && !n5 && !n6),
                           @"errors": @[errInfo(f1), errInfo(f2), errInfo(f3), errInfo(f4), errInfo(f5), errInfo(f6)],
                           @"icb": icb ? @"object" : @"nil"};
+    // the gaps of 27's protocols on these classes (abstract stubs, or nothing), closed
+    id ds = OBJ(FakeIGDepthStencilState), hp = OBJ(FakeIGAccelHeap);
+    __block uint64_t rid = 7, ridx = 7, uid = 0, sdv = 7; __block unsigned long persist = 0; __block id spec = @"x";
+    __block BOOL detach = YES, replaced = YES;
+    calls[@"gaps"] = attempt(^{
+      SEND(void, bl, "copyFromTensor:sourceOrigin:sourceDimensions:sourcePlane:toTensor:destinationOrigin:destinationDimensions:destinationPlane:",
+           @"t", nil, nil, (long)0, @"t", nil, nil, (long)0);
+      SEND(void, cb, "encodeDashboardTagForResourceGroup:", nil);
+      SEND(void, cb, "encodeDashboardFinalizeForResourceGroup:dashboard:value:forIndex:", nil, (NSUInteger)1, (NSUInteger)2, (NSUInteger)3);
+      SEND(void, cb, "encodeDashboardFinalizeForResourceGroup:dashboard:values:indices:count:", nil, (NSUInteger)1, zeros, zeros, (NSUInteger)2);
+      SEND(void, ce, "setThreadgroupPackingDisabled:", (BOOL)YES);
+      SEND(void, ce, "setToolsDispatchBufferSPI:atIndex:", (NSUInteger)1, (NSUInteger)2);
+      SEND(void, re, "setColorAttachmentMap:", @"map");
+      SEND(void, re, "setToolsDispatchBufferSPI:atIndex:stages:", (NSUInteger)1, (NSUInteger)2, (NSUInteger)3);
+      sdv = SEND(uint64_t, tx, "sparseSurfaceDefaultValue");
+      persist = ((unsigned long (*)(id, SEL, MTLSize))objc_msgSend)(ps, sel_registerName("recommendedPersistentThreadgroupsPerGridForThreadsPerThreadgroup:"), MTLSizeMake(64, 1, 1));
+      spec = SEND(id, rp, "newRenderPipelineDescriptorForSpecialization");
+      rid = SEND(uint64_t, ds, "gpuResourceID"); ridx = SEND(uint64_t, ds, "resourceIndex"); uid = SEND(uint64_t, ds, "uniqueIdentifier");
+      detach = SEND(BOOL, hp, "detachBacking"); replaced = SEND(BOOL, hp, "replaceBackingWithRanges:readOnly:", nil, (BOOL)NO); });
+    R[@"gaps"] = @{@"sparseSurfaceDefaultValue": @(sdv), @"persistent": @(persist), @"specialization": spec ? @"object" : @"nil",
+                   @"depthStencil": @[@(rid), @(ridx), @(uid == (uint64_t)(uintptr_t)ds)], @"heap": @[@(detach), @(replaced)]};
     R[@"device"] = dv;
     R[@"calls"] = calls;
     printf("%s\n", [[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:R options:NSJSONWritingSortedKeys error:nil]
