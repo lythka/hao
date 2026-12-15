@@ -6,6 +6,8 @@ adapter-*/dump/ requests): then the stand-in must rebuild the laptop's own type-
 for byte from the laptop's type-1 request and 31001 reply, with the template built from inputs.json (the r2 bundle
 carried the captured one). Optional METAL_ADAPTER_TEMPLATE: the captured template, which must give the same bytes.
 Needs Xcode (clang)."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import runpy
@@ -244,13 +246,15 @@ class Standin(Harness):
         self.assertEqual(pad + (ol & 0xffffffff), len(s))
 
     def test_req13_language_versions_above_3_0_become_3_0(self):
-        opts = '-std=metal3.2 -x -std=metal4.0 -std=metal3.0 -std=macos-metal2.4 -std=metal2.4 -std=metal3.10 -O2'
+        opts = ('-std=metal3.2 -x metal -std=metal4.0 -std=metal3.0 -std=macos-metal2.4 -std=metal2.4 -std=metal3.10 '
+                '-x -std=metal4.1 -O2')
         r = self.put('f.req13', self.req13(opts))
         rc, s, err = self.run_h('req13', r, env={'HAO_FE_MODULE_CACHE': ''})
         self.assertEqual(rc, 0, err)
         self.assertEqual(len(s), r.stat().st_size)
-        self.assertIn(b'-std=metal3.0 -x -std=metal3.0 -std=metal3.0 -std=macos-metal2.4 -std=metal2.4 '
-                      b'-std=metal3.10 -O2\0', s)
+        # -x's own argument is not an option (31001's driver reads it as the language)
+        self.assertIn(b'-std=metal3.0 -x metal -std=metal3.0 -std=metal3.0 -std=macos-metal2.4 -std=metal2.4 '
+                      b'-std=metal3.10 -x -std=metal4.1 -O2\0', s)
 
     # Routing (build), no compiler loaded: a request that reached a compiler would end the harness (no OCLP compiler
     # at the HAO_MTLCOMPILER_* paths), so a refused type's clean error reply shows it was never sent.
@@ -283,7 +287,7 @@ class Standin(Harness):
         r = self.put('src.req3', self.req13('-fmetal-math-mode=fast -std=metal4.1 -O2'))
         rc, _, err = self.send(3, r, HAO_FE_MODULE_CACHE='')
         self.assertIn("option -std=metal4.1 -> '-std=metal3.0'", err)
-        self.assertIn("option -fmetal-math-mode=fast -> '-ffast-math           '", err)
+        self.assertIn("option -fmetal-math-mode=fast -> '-ffast-math'", err)
         self.assertIn('type 3 to 31001', err)
         self.assertNotIn('not sent to the legacy compilers', err)
 
@@ -376,6 +380,180 @@ class Standin(Harness):
             with self.subTest(why):
                 rc, _, err = self.run_h('req14', self.put('c.req14', q))
                 self.assertEqual(rc, 3, err)
+
+
+# A compiler service for the routing tests (both 3802 and 31001): every request is written to FAKE_DIR as
+# NNN-TYPE.req; a type-7 request gets a downgrade reply carrying an 8-byte module, any other FAKE_STATUS (default 0)
+# and "error: fake compile failure" when that is not 0.
+FAKE_COMPILER = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+typedef void (^reply_t)(unsigned, const void *, size_t, const char *);
+static int n;
+void *MTLCodeGenServiceCreate(void) { return (void *)0x5e; }
+void MTLCodeGenServiceDestroy(void *s) { (void)s; }
+int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *t, size_t ts) { (void)s; (void)p; (void)t; (void)ts; return 0; }
+void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
+  (void)s; (void)plugin;
+  char p[1024]; snprintf(p, sizeof p, "%s/%03d-%u.req", getenv("FAKE_DIR"), ++n, type);
+  FILE *f = fopen(p, "wb"); if (f) { fwrite(d, 1, sz, f); fclose(f); }
+  if (type == 7) {
+    uint8_t r[64] = {0}; uint32_t bo = 48, ml = 8; memcpy(r + 40, &bo, 4); memcpy(r + 48, &ml, 4); memcpy(r + 52, "BC\xc0\xde" "mod7", 8);
+    cb(0, r, sizeof r, NULL); return;
+  }
+  unsigned st = getenv("FAKE_STATUS") ? (unsigned)atoi(getenv("FAKE_STATUS")) : 0;
+  cb(st, "ok", st ? 0 : 2, st ? "error: fake compile failure" : NULL);
+}
+"""
+
+
+@unittest.skipUnless(have_clang(), 'needs Xcode')
+class Routing(Harness):
+    """Options (translate13) and request routing (served, air_module) against a fake compiler service."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        (cls.tmp / 'fake.c').write_text(FAKE_COMPILER)
+        cls.fake = cls.tmp / 'fake.dylib'
+        subprocess.run(['xcrun', 'clang', '-dynamiclib', '-O1', str(cls.tmp / 'fake.c'), '-o', str(cls.fake)], check=True)
+        subprocess.run(['codesign', '-f', '-s', '-', str(cls.fake)], check=True, capture_output=True)
+
+    def req13(self, opts):
+        src = b'#include <metal_stdlib>\nkernel void k() {}\n'
+        o = opts.encode() + b'\0'
+        pad = (16 + len(src) + 7) & ~7
+        return struct.pack('<QQ', len(src), len(o)) + src + bytes(pad - 16 - len(src)) + o
+
+    def options(self, opts, **env):
+        rc, s, err = self.run_h('req13', self.put('o.req13', self.req13(opts)), env={'HAO_FE_MODULE_CACHE': '', **env})
+        self.assertEqual(rc, 0, err)
+        sl, ol = struct.unpack_from('<QQ', s)
+        oo = (16 + sl + 7) & ~7
+        self.assertEqual(oo + (ol & 0xffffffff), len(s))
+        self.assertEqual(s[-1:], b'\0')
+        return s[oo:-1].decode(), err
+
+    def via_fake(self, typ, req, plugin=False, **env):
+        out = self.tmp / 'fake-out'
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir()
+        e = {'HAO_REPLY_CACHE': '0', 'HAO_MTLCOMPILER_31001': str(self.fake), 'HAO_MTLCOMPILER_3802': str(self.fake),
+             'HAO_LLVM_HELPER_31001': '/nonexistent/helper', 'HAO_METAL_COMPAT': '0', 'HAO_FE_MODULE_CACHE': '',
+             'HAO_DOWNGRADE_TEMPLATE': str(self.template), 'FAKE_DIR': str(out), **env}
+        if plugin:
+            e['HARNESS_PLUGIN'] = '/nonexistent/plugin.dylib'
+        rc, rep, err = self.run_h('send', typ, self.put('r.req', req), env=e)
+        return rc, err, sorted(p.name for p in out.iterdir())
+
+    def test_27_options_translated_by_class(self):
+        cases = {'-fmetal-math-mode=fast': '-ffast-math', '-fmetal-math-mode=relaxed': '-frelaxed-math',
+                 '-fmetal-math-mode=safe': '-fno-fast-math', '-fmetal-math-fp32-functions=fast': '',
+                 '-fmetal-math-fp32-functions=precise': '', '-fmetal-enable-logging': '',
+                 '-fimplicit-invariant-position': '', '-fmetal-rtz-fp-conversion': ''}
+        for o, want in cases.items():
+            with self.subTest(o):
+                got, _ = self.options(f'{o} -fpreserve-invariance -O2')
+                self.assertEqual(got, (want + ' ' if want else '') + '-fpreserve-invariance -O2')
+
+    def test_options_31001_does_not_know_are_dropped(self):
+        got, err = self.options('-gaming-tier -O2 -gv-emulation -fmetal-something-new=1 -Os')
+        self.assertEqual(got, '-O2 -Os')
+        for o in ('-gaming-tier', '-gv-emulation', '-fmetal-something-new=1'):
+            self.assertIn(f'option {o} is not one of 31001\'s options: dropped', err)
+
+    def test_options_27_sends_and_31001_knows_are_kept(self):
+        """Every option 27.2.1's Metal sent in 94 captured source requests (apps, Mac Catalyst, CoreImage), as it was."""
+        opts = ('-DDST_VERTEX_BUFFER_INDEX=5 -DLENGTH=2 -active-platform=maccatalyst -std=macos-metal2.0 -w '
+                '--driver-mode=metal -x metal -working-directory "/Volumes/a b/c" -Os -fpreserve-invariance '
+                '-fframebuffer-fetch -include "x y.h" -std=metal3.0')
+        got, err = self.options(opts)
+        self.assertEqual(got, opts)
+        self.assertNotIn('dropped', err)
+
+    def test_an_options_own_argument_is_not_checked(self):
+        got, _ = self.options('-working-directory -not-an-option -x -also-not -O2')
+        self.assertEqual(got, '-working-directory -not-an-option -x -also-not -O2')
+
+    def test_quoted_and_escaped_arguments_stay_whole(self):
+        got, _ = self.options('-DNAME="a -gaming-tier b" -DQ=x\\ -gv-emulation -gv-emulation -DR=\\"y -O2')
+        self.assertEqual(got, '-DNAME="a -gaming-tier b" -DQ=x\\ -gv-emulation -DR=\\"y -O2')
+
+    def test_module_cache_moved_with_the_other_options(self):
+        got, _ = self.options('-fmetal-math-mode=safe -fmodules-cache-path="/var/x y/com.apple.metalfe" -gv-emulation',
+                              HAO_FE_MODULE_CACHE='/tmp/run/fe')
+        self.assertEqual(got, '-fno-fast-math -fmodules-cache-path="/tmp/run/fe" ')
+
+    def test_lowered_language_version_named_in_a_failed_compile(self):
+        rc, err, sent = self.via_fake(13, self.req13('-std=metal4.1 -O2'), FAKE_STATUS='2')
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(sent, ['001-13.req'])
+        self.assertIn('reply error: error: fake compile failure\nnote: the legacy Metal compiler of this GPU knows the '
+                      'Metal language up to version 3.0; this source asked for metal4.1 and was compiled as metal3.0', err)
+        rc, err, _ = self.via_fake(13, self.req13('-std=metal3.0 -O2'), FAKE_STATUS='2')
+        self.assertNotIn('note: the legacy Metal compiler', err)
+        rc, err, _ = self.via_fake(13, self.req13('-std=metal4.1 -O2'))
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn('note:', err)
+
+    def test_served_types_reach_the_compilers(self):
+        for typ in (3, 13):
+            with self.subTest(type=typ):
+                rc, err, sent = self.via_fake(typ, self.req13('-O2'))
+                self.assertEqual((rc, sent), (0, [f'001-{typ}.req']), err)
+        rc, err, sent = self.via_fake(1, request(b'f\0', b'\xde\xc0\x17\x0b' + bytes(28)), plugin=True)
+        self.assertEqual((rc, sent), (0, ['001-7.req', '002-1.req']), err)   # downgraded by 31001, then 3802
+
+    def test_unserved_types_fail_without_a_compiler(self):
+        mod = request(b'f\0', b'\xde\xc0\x17\x0b' + bytes(28))
+        for typ, plugin, why in ((0, False, 'MTLInvalidRequest is not supported'),
+                                 (2, False, 'request type 2 is not supported'),
+                                 (4, False, 'MTLBuildOpaqueRequest is not supported'),
+                                 (5, True, 'MTLBuildCISPIRequestToArchive is not supported'),
+                                 (7, False, 'MTLDowngradeModule is not supported'),
+                                 (9, False, 'MTLCompilerPingRequest is not supported'),
+                                 (1, False, 'MTLBuildFunctions without a compiler plugin is not supported by the legacy compiler adapter'),
+                                 (13, True, 'MTLBuildLibraryFromSourceToArchive with a compiler plugin is not supported by the legacy compiler adapter'),
+                                 (25, False, 'request type 25 is not supported')):
+            with self.subTest(type=typ, plugin=plugin):
+                rc, err, sent = self.via_fake(typ, mod, plugin=plugin)
+                self.assertEqual((rc, sent), (1, []), err)
+                self.assertIn('reply error: ' + why, err)
+
+    def test_backend_request_without_an_air_module_is_not_sent(self):
+        rc, err, sent = self.via_fake(1, request(b'f\0', b'not-bitcode' * 3), plugin=True)
+        self.assertEqual((rc, sent), (1, []), err)
+        self.assertIn('found no AIR module', err)
+
+    def test_ab_switch_downgrades_any_request_with_an_air_module(self):
+        rc, err, sent = self.via_fake(5, request(b'f\0', b'\xde\xc0\x17\x0b' + bytes(28)), plugin=True,
+                                      HAO_STANDIN_TYPES='1')
+        self.assertEqual((rc, sent), (0, ['001-7.req', '002-5.req']), err)
+        rc, err, sent = self.via_fake(5, request(b'f\0', b'xx' * 16), plugin=True, HAO_STANDIN_TYPES='1')
+        self.assertEqual((rc, sent), (0, ['001-5.req']), err)   # no module: as it is, as before
+
+
+@unittest.skipUnless(os.environ.get('METAL_ADAPTER_31001_LAZY'), 'set METAL_ADAPTER_31001_LAZY')
+class OptionTable(unittest.TestCase):
+    """src/options31001.inc is what options31001.py reads from the pinned 31001 libGPUCompilerImplLazy.dylib."""
+    def test_generated_table_is_current(self):
+        lib = Path(os.environ['METAL_ADAPTER_31001_LAZY'])
+        inputs = json.loads((HERE.parent / 'inputs.json').read_text())['options_31001']
+        self.assertEqual(hashlib.sha256(lib.read_bytes()).hexdigest(), inputs['sha256'])
+        gen = runpy.run_path(str(HERE.parent / 'options31001.py'))
+        self.assertEqual(gen['render'](lib), (HERE.parent / 'src' / 'options31001.inc').read_text())
+
+
+class OptionTablePin(unittest.TestCase):
+    def test_inc_matches_its_pin(self):
+        inputs = json.loads((HERE.parent / 'inputs.json').read_text())['options_31001']
+        inc = (HERE.parent / 'src' / 'options31001.inc').read_bytes()
+        self.assertEqual(hashlib.sha256(inc).hexdigest(), inputs['inc_sha256'])
+        self.assertIn(inputs['sha256'].encode(), inc)
+        names = [l.split('"')[1] for l in inc.decode().splitlines() if l.startswith('  {"')]
+        self.assertEqual(names, sorted(names, key=lambda n: n.encode()), 'sorted for the binary search')
 
 
 def section(kind, data):

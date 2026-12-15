@@ -111,7 +111,10 @@ class ReplyCache(unittest.TestCase):
         e = {'PATH': '/usr/bin:/bin', 'HOME': str(self.d), 'HAO_MTLCOMPILER_3802': str(self.fake),
              'HAO_MTLCOMPILER_31001': str(self.fake), 'HAO_LLVM_HELPER_31001': str(self.d / 'none.dylib'),
              'HAO_METAL_COMPAT': '0', 'HAO_DOWNGRADE_TEMPLATE': str(self.template), 'HAO_REPLY_STACK': self.stack,
-             'FAKE_LOG': str(self.log)}
+             'FAKE_LOG': str(self.log),
+             # synthetic requests (a plugin-bound type 3 by default): the A/B switch sends a type the stand-in does
+             # not serve as before, so these tests see the cache alone (routing: test_standin.Routing)
+             'HAO_STANDIN_TYPES': '1'}
         e.update({k: str(v) for k, v in kw.items() if v is not None})
         for k in [k for k, v in kw.items() if v is None]:
             e.pop(k, None)
@@ -158,6 +161,28 @@ class ReplyCache(unittest.TestCase):
         self.assertEqual(len(set(variants.values())), len(variants))
         self.assertEqual(self.key(cap(self.d / 'g.cap', b'REQUEST-1' * 20, process='Other')), k,
                          'the process is not part of the key')
+
+    def test_key_names_golden_gates_own_metal_and_32023_llvm(self):
+        """Metal and GPUCompiler 32023's LLVM count with their LC_UUIDs (loaded image, else the shared cache's
+        record): a reply is never served to another build of either."""
+        out = self.d / 'desc'
+        r = subprocess.run([str(self.h), 'describe', 'x', str(out)], env=self.env(), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        apple = {l.split()[1]: l.split()[2:] for l in out.read_text().splitlines() if l.startswith('apple ')}
+        self.assertEqual(set(apple), {'metal', 'gpucompiler-32023-llvm', 'gpucompiler-32023-impl'})
+        self.assertRegex(apple['metal'][0], '^[0-9a-f]{32}$')
+        self.assertIn(apple['metal'][1], ('loaded', 'cache'))
+        self.assertIn('format 2\n', out.read_text())
+
+    def test_seed_builder_reads_a_macho_uuid(self):
+        src = self.d / 'u.c'
+        src.write_text('int u(void) { return 1; }\n')
+        lib = self.d / 'u.dylib'
+        subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-dynamiclib', str(src), '-o', str(lib)], check=True)
+        want = subprocess.run(['otool', '-l', str(lib)], capture_output=True, text=True, check=True).stdout
+        want = want.split('cmd LC_UUID')[1].split('uuid ')[1].split()[0].replace('-', '').lower()
+        self.assertEqual(SEED['macho_uuid'](lib), want)
+        self.assertIsNone(SEED['macho_uuid'](src))
 
     def test_no_key_without_template_or_with_a_bad_stack(self):
         c = cap(self.d / 'a.cap', b'R' * 64)
@@ -217,7 +242,7 @@ class ReplyCache(unittest.TestCase):
         b[56:88] = bytes([hash_byte]) * 32
         b[0xe0 + 16:0xe0 + 18] = (fmt << 4).to_bytes(2, 'little')
         b[0x100:0x104] = b'Xgc\0'
-        b[0x108:0x188] = bytes(range(0x80))
+        b[0x108:0x188] = b'\xde\xc0\x17\x0b' + bytes(range(4, 0x80))   # an AIR module: a bitcode wrapper
         for at in ((0x200, 0x240) if twice else (0x200,)):
             if tag:
                 b[at - 12:at] = SEED['FMT_TAG']
@@ -270,9 +295,9 @@ class ReplyCache(unittest.TestCase):
         """3802's old LLVM aborts its process on 27's AIR (app sweep: MPSNDArray kernels calling visible functions,
         whose downgrade fails); such a request gets a failed compile and never reaches 3802."""
         req = bytearray(self.stage())
-        req[0x108:0x10d] = b'FAIL7'
+        req[0x110:0x115] = b'FAIL7'
         c = cap(self.d / 'a.cap', bytes(req), type_=1)
-        rc, r, err = self.replay(c, HAO_REPLY_CACHE='0')
+        rc, r, err = self.replay(c, HAO_REPLY_CACHE='0', HAO_STANDIN_TYPES=None)
         self.assertEqual(rc, 1, err)
         self.assertIn('reply error: the legacy compiler cannot read this function: error: unresolved visible function', err)
         log = self.log.read_text().split()
@@ -292,7 +317,7 @@ class ReplyCache(unittest.TestCase):
         make = STANDIN['Standin'].linked_request
         req = bytearray(make([], flags=0x82000000, kind=10, name=b'DOWNGRADE\0'))
         struct.pack_into('<I', req, 4, 0x100843)                       # bit 1: reflection only
-        rc, r, err = self.replay(cap(self.d / 'r.cap', bytes(req), type_=10), HAO_REPLY_CACHE='0')
+        rc, r, err = self.replay(cap(self.d / 'r.cap', bytes(req), type_=10), HAO_REPLY_CACHE='0', HAO_STANDIN_TYPES=None)
         self.assertEqual(rc, 0, err)
         got, typ, bound = self.sent(r)
         self.assertEqual((typ, bound), (10, 1))
@@ -301,11 +326,11 @@ class ReplyCache(unittest.TestCase):
         self.assertEqual(self.log.read_text().split(), ['compile', '7', 'compile', '10'])
         self.log.unlink()
         struct.pack_into('<I', req, 4, 0x100841)                       # a binary function: not reflection only
-        rc, r, err = self.replay(cap(self.d / 'b.cap', bytes(req), type_=10), HAO_REPLY_CACHE='0')
+        rc, r, err = self.replay(cap(self.d / 'b.cap', bytes(req), type_=10), HAO_REPLY_CACHE='0', HAO_STANDIN_TYPES=None)
         self.assertEqual((rc, r), (1, b''), err)
         self.assertIn('served for reflection only', err)
         struct.pack_into('<I', req, 4, 0x100843)
-        rc, r, err = self.replay(cap(self.d / 'p.cap', bytes(req), type_=10, bound=False), HAO_REPLY_CACHE='0')
+        rc, r, err = self.replay(cap(self.d / 'p.cap', bytes(req), type_=10, bound=False), HAO_REPLY_CACHE='0', HAO_STANDIN_TYPES=None)
         self.assertEqual((rc, r), (1, b''), err)
         self.assertFalse(self.log.exists(), 'nothing sent to a compiler')
 
@@ -364,7 +389,7 @@ class ReplyCache(unittest.TestCase):
         self.assertFalse(SEED['volatile_equal'](a, bytes(d)), 'ten scattered changes')
 
     def test_plugin_less_requests_are_kept_too(self):
-        c = cap(self.d / 'a.cap', b'SPECIALIZE' * 30, type_=2, bound=False)
+        c = cap(self.d / 'a.cap', b'SPECIALIZE' * 30, type_=15, bound=False)
         cache = self.d / 'cache'
         self.assertEqual(self.replay(c, HAO_REPLY_CACHE_DIR=cache)[0], 0)
         self.assertEqual(self.replay(c, HAO_REPLY_CACHE_DIR=cache)[0], 0)
@@ -628,12 +653,13 @@ class StackIdentity(unittest.TestCase):
 class Manifest(unittest.TestCase):
     def test_stand_in_stamp_covers_every_source(self):
         srcs = MAKE['STANDIN_SOURCES']
-        self.assertEqual(set(srcs), {'standin.c', 'replycache.c', 'replycache.h'})
+        self.assertEqual(set(srcs), {'standin.c', 'replycache.c', 'replycache.h', 'options31001.inc'})
         h = hashlib.sha256()
         for s in srcs:
             h.update((ADAPTER / 'src' / s).read_bytes())
         self.assertEqual(MAKE['standin_source_sha'](), h.hexdigest())
         self.assertIn('#include "replycache.c"', (ADAPTER / 'src' / 'standin.c').read_text())
+        self.assertIn('#include "options31001.inc"', (ADAPTER / 'src' / 'standin.c').read_text())
 
     def test_stack_table_names_every_compiler_piece(self):
         labels = [l for l, _ in SEED['stack_table']()]

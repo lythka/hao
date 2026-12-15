@@ -6,7 +6,8 @@
 // without loading a compiler.
 //
 // Key: SHA-256 over "hao-metal27-reply-key", HAO_RC_FORMAT, the translator, the template's SHA-256, the OS build
-//   (kern.osversion: Golden Gate's own GPUCompiler 32023 LLVM, which 31001's fixIr uses), the switches, the compiler
+//   (kern.osversion), the identity of Golden Gate's own Metal and GPUCompiler 32023 LLVM (kApple: their LC_UUIDs),
+//   the switches, the compiler
 //   stack's digest, plugin-bound or not, the request type, for a plugin-bound request its plugin path and target
 //   data (length, SHA-256), then the request's length and bytes. The stand-in keys 27's bytes, not the translated
 //   ones: the translations are a function of 27's bytes, the translator, the template, the switches and (type 1: the
@@ -32,6 +33,7 @@
 #include "replycache.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
@@ -88,6 +90,42 @@ static const char *const kStack[][2] = {
 };
 // REPLY-STACK-END
 #define NSTACK (sizeof kStack / sizeof kStack[0])
+
+// Golden Gate's own images a reply depends on: Metal (27's reply handlers read every reply) and GPUCompiler 32023's
+// LLVM (31001's fixIr reads 27's AIR with it). Each counts with its LC_UUID: a loaded image's own (an on-disk root
+// such as Metal27 keeps Apple's UUID), else the one the process's dyld shared cache records for that path
+// (dyld_shared_cache_iterate_text: nothing is loaded), else absent. 26B131's and 26C62's differ (Metal 383.1
+// 48F171CD-..., 384.7 12AD39CE-...), so a reply is never served to a Metal or a 32023 LLVM other than the one it was
+// made with, whatever kern.osversion says.
+static const char *const kApple[][2] = {
+  {"metal", "/System/Library/Frameworks/Metal.framework/Versions/A/Metal"},
+  {"gpucompiler-32023-llvm", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/libLLVM.dylib"},
+  {"gpucompiler-32023-impl", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/libGPUCompilerImpl.dylib"},
+};
+#define NAPPLE (sizeof kApple / sizeof kApple[0])
+static int header_uuid(const struct mach_header_64 *mh, uint8_t out[16]) {
+  if (!mh || mh->magic != MH_MAGIC_64) return -1;
+  const struct load_command *lc = (const void *)(mh + 1);
+  for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize))
+    if (lc->cmd == LC_UUID) { memcpy(out, ((const struct uuid_command *)lc)->uuid, 16); return 0; }
+  return -1;
+}
+struct dsc_text_info { uint64_t version, load_unslid, text_size; uint8_t uuid[16]; const char *path; };
+// 1 loaded, 2 shared cache, 0 absent
+static int apple_uuid(const char *path, uint8_t out[16]) {
+  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const char *nm = _dyld_get_image_name(i);
+    if (nm && !strcmp(nm, path) && !header_uuid((const void *)_dyld_get_image_header(i), out)) return 1;
+  }
+  int (*get)(uint8_t[16]) = (int (*)(uint8_t[16]))dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_uuid");
+  int (*iter)(const uint8_t[16], void (^)(const struct dsc_text_info *)) =
+    (int (*)(const uint8_t[16], void (^)(const struct dsc_text_info *)))dlsym(RTLD_DEFAULT, "dyld_shared_cache_iterate_text");
+  uint8_t cache[16];
+  if (!get || !iter || !(get(cache) & 1)) return 0;
+  __block int found = 0;
+  iter(cache, ^(const struct dsc_text_info *t) { if (!found && t->path && !strcmp(t->path, path)) { memcpy(out, t->uuid, 16); found = 2; } });
+  return found;
+}
 
 void hao_rc_hex(const uint8_t *b, size_t n, char *out) { for (size_t k = 0; k < n; k++) snprintf(out + 2 * k, 3, "%02x", b[k]); }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
@@ -214,7 +252,7 @@ static int folded_ident(const char *label, uint8_t out[32]) {
   return found;
 }
 
-static struct { int ok; uint8_t stack[32], tmpl[32]; char os[64], *translator, *sw, *text; } gK;
+static struct { int ok; uint8_t stack[32], tmpl[32], apple[32]; char os[64], *translator, *sw, *text; } gK;
 
 int hao_rc_init(const char *translator, const uint8_t template_sha[32], const char *switches) {
   if (gK.ok) return 0;
@@ -225,6 +263,16 @@ int hao_rc_init(const char *translator, const uint8_t template_sha[32], const ch
 #define ADD(...) at += (size_t)snprintf(gK.text + at, at < tn ? tn - at : 0, __VA_ARGS__)
   hao_rc_hex(gK.tmpl, 32, hx);
   ADD("format %u\ntranslator %s\nos %s\nswitches %s\ntemplate %s\n", HAO_RC_FORMAT, translator, gK.os, switches, hx);
+  {
+    static const char *const how[] = {"absent", "loaded", "cache"};
+    CC_SHA256_CTX a; CC_SHA256_Init(&a); CC_SHA256_Update(&a, "hao-metal27-apple-1", 20);
+    for (size_t k = 0; k < NAPPLE; k++) {
+      uint8_t u[16] = {0}; int w = apple_uuid(kApple[k][1], u);
+      CC_SHA256_Update(&a, kApple[k][0], (CC_LONG)strlen(kApple[k][0]) + 1); CC_SHA256_Update(&a, u, 16);
+      char uh[33]; hao_rc_hex(u, 16, uh); ADD("apple %s %s %s\n", kApple[k][0], w ? uh : "absent", how[w]);
+    }
+    CC_SHA256_Final(gK.apple, &a);
+  }
 #ifndef HAO_RC_SYSTEM
   if (set_env("HAO_REPLY_STACK")) {
     if (unhex(getenv("HAO_REPLY_STACK"), gK.stack, 32)) { LOG("[replycache] HAO_REPLY_STACK is not 64 hex digits; cache off\n"); return -1; }
@@ -268,6 +316,7 @@ int hao_rc_key(int bound, unsigned type, const char *plugin_path, const void *td
   CC_SHA256_Update(&c, gK.translator, (CC_LONG)strlen(gK.translator) + 1);
   CC_SHA256_Update(&c, gK.tmpl, 32);
   CC_SHA256_Update(&c, gK.os, (CC_LONG)strlen(gK.os) + 1);
+  CC_SHA256_Update(&c, gK.apple, 32);
   CC_SHA256_Update(&c, gK.sw, (CC_LONG)strlen(gK.sw) + 1);
   CC_SHA256_Update(&c, gK.stack, 32);
   CC_SHA256_Update(&c, bt, 8);

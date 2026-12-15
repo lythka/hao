@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define HAO_RC_FORMAT 1u
+#define HAO_RC_FORMAT 2u
 // read-only, on the sealed System volume (not /System/Library/Caches: a firmlink to the Data volume)
 #define HAO_RC_SEED "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies"
 #define HAO_RC_ROOT_SUB "org.hao.metal27/"             // the writable root, under the process's DARWIN_USER_CACHE_DIR

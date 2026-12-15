@@ -201,5 +201,10 @@
         }
       }
     ]
+  },
+  "options_31001": {
+    "what": "OCLP's 31001 GPUCompiler libGPUCompilerImplLazy.dylib (payload 13.2.1-25 of the OCLP hardware artifact, System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/): options31001.py reads its clang option table into src/options31001.inc",
+    "sha256": "57e630f01cf65c7bace0ec8c8c711e687e24730968e0625d84c2dabc7eb1b9a6",
+    "inc_sha256": "dbf7fb1e6303792ed3cd00ffb6f9053732a013c460539f8c25ef31ecf705bae4"
   }
 }

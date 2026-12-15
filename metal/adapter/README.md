@@ -62,9 +62,22 @@ installs them.
      whole tail checks: an end offset pointing at the table, the table's end = its start + 8 + 36 × count, and the
      trailing length ending the blob exactly. Fragment blobs are the same for both readers and are left alone.
      `HAO_STANDIN_REFLECTION=0` turns it off (A/B).
-   - plugin-less requests (13 frontend, 15 specialization, …) → OCLP 31001 as they are. Type 13 gets three 27
-     options rewritten (`-fmetal-math-mode=fast`, `-fmetal-math-fp32-functions=fast`, `-std=metal4.1`) and, with
-     `HAO_FE_MODULE_CACHE`, its module cache moved (the sandbox denies the user cache dir). Type 15 gets its
+   - plugin-less requests (3/13 source, 14 stitching, 15 specialization) → OCLP 31001. Type 3 and 13 options are
+     read as 31001's driver reads them (blank-separated, `"…"` quoting, `\` escapes) and translated by class:
+     27's options 31001 does not know, each a failed compile on 31001 ("unknown argument"), become what OCLP's
+     MetalOld 13.2.1 sent for the same `MTLCompileOptions` property (`-fmetal-math-mode=fast|relaxed|safe` →
+     `-ffast-math`, `-frelaxed-math`, `-fno-fast-math`, three different outputs from 31001), or are dropped when
+     13.x had no spelling (`-fmetal-math-fp32-functions=fast|precise`, `-fmetal-enable-logging`,
+     `-fmetal-rtz-fp-conversion`, and `-fimplicit-invariant-position`, which 27's Metal sends only together with
+     `-fpreserve-invariance`); `-std=metalM.N` above 3.0 becomes `metal3.0`; with `HAO_FE_MODULE_CACHE` (installed:
+     the writable root's `metalfe/`) the module cache moves (the sandbox denies the user cache dir); then every
+     option must be one of 31001's own: [src/options31001.inc](src/options31001.inc), its clang option table read
+     by [options31001.py](options31001.py) from the pinned `libGPUCompilerImplLazy.dylib` (`inputs.json`
+     `options_31001`: 2,397 names), with `-active-platform=` (Mac Catalyst, read by 31001's Metal driver before
+     clang). Any other option is dropped and the unified log names it; an option's own arguments (`-x metal`,
+     `-working-directory "DIR"`) are not checked. Host replay (OCLP's 31001): each of the 8 options of 27 that
+     failed compiles; the 9 distinct source requests of the capture set (94 captured, 27.2.1) compile before and
+     after, every captured option kept. Type 15 gets its
      specialized name (`MTLFunctionDescriptor.specializedName`, QuartzCore's shaders) moved: 27 puts the name's
      (offset, size) pair at header 0xa8, 31001 reads it at 0x88 (`getReadParametersFromRequest`), which 27 leaves 0.
      Without it 31001 returns the function under its own name, 27's reply handler does not find the specialized
@@ -83,14 +96,29 @@ installs them.
      graph), `stitch-kernel` (CoreImage's form: a kernel graph with the thread position, a texture and an early
      return; run and read back on the target) and `coreimage` (a CIContext render; target only: the host replay's
      device has no command queue): on the host the first two abort before and compile after.
-   - Request types by 27.2.1's `MTLBuildRequestType` (32023's `MTLBuildRequestTypeToString` and `buildRequest`):
-     3 `MTLBuildLibraryFromSource` is 13 (`…ToArchive`) without the archive, one handler and layout in 32023: it gets
-     type 13's option rewrite. 6 `MTLSpecializeFunction` and 11 `MTLStitchFunctionDagRequest` are answered by 27's own
-     compiler only with "request type is deprecated, use …ToArchive" (status 2), so 27's Metal sends 15 and 14; the
-     stand-in gives the same answer and sends nothing. 16 `MTLGenerateMachO`, 17 `MTLGenerateBinaryArchiveID` and
-     19 `MTLBuildOpaqueRequestWithAIRNT` (never seen from 27's Metal; OCLP's compilers know no 19 and none of 27's
-     layouts of the others) are answered as a failed compile (status 2, as 32023 answers what it cannot serve), never
-     sent. `HAO_STANDIN_TYPES=1` sends them as before (A/B).
+   - Request types by 27's `MTLBuildRequestType` (32023's `MTLBuildRequestTypeToString` and `buildRequest`, the
+     same in 26B131 and 26C62): the stand-in serves plugin-bound 1 (and 10, below) and plugin-less 3, 13, 14 and 15;
+     every other request is answered as a failed compile (status 2) and sent to no compiler, whatever its binding:
+     OCLP's compilers know no 19 and not 27's layouts of the others, and end the process on a module or record they
+     cannot read. 3 `MTLBuildLibraryFromSource` is 13 (`…ToArchive`) without the archive, one handler and layout in
+     32023: it gets type 13's options. 6 `MTLSpecializeFunction` and 11 `MTLStitchFunctionDagRequest` get 27's own
+     answer ("request type is deprecated, use …ToArchive"), so 27's Metal sends 15 and 14. 2, 9 (ping), 12, 18 and
+     above 19 are unknown to 32023 itself. The 5,011 captured requests of 27.2.1 (first boot, apps) are all served
+     types (1, 10, 13, 14, 15). A plugin-bound request is downgraded by its record, not its type: header words 22-25
+     name the function and an LLVM bitcode module inside the request; a type 1 without one is a failed compile.
+     `HAO_STANDIN_TYPES=1` sends the other types as before (A/B), a plugin-bound one with a module downgraded first.
+   - Function-stitching and dynamic-library metadata (`air.stitching_info`, `air.stitching_modules_signature`,
+     `air.dyld_flat_table`, `air.dyld_lib_table`): none of the 513 distinct modules of the capture set (type 1, 10,
+     14 and 15) carries any of them (27's Metal stitches from the graph text, and the HD 4000 has no dynamic
+     libraries). Added to a captured WindowServer fragment function, all four pass through 31001's downgrade and 3802
+     compiles it (status 0, a reply of the same size); the 12 distinct captured stitching requests compile.
+   - 27.3 (26C62, Metal 384.7, MTLCompiler and GPUCompiler 32023.925.10): the request writers and reply readers the
+     stand-in reads are instruction for instruction 26B131's (`MTLCompilerRequest`, `MTLCompilerFunctionRequest` and
+     `MTLCompilerStitchingRequest::serializedRequest`, the monolithic connection's `BuildRequest`, the pipeline
+     reflection readers; elsewhere in the compile path only register allocation, assertion line numbers and one
+     outlined flag setter differ), Metal dlopens the same two MTLCompiler paths for the same four entry points,
+     32023's request types are the same, the option strings Metal sends are the same, and the 47 symbols OCLP's
+     `libLLVM_helper` imports from 32023 are all exported by 26C62's (no 26B131 export is gone). Not yet run on 26C62.
    - Type 10 `MTLStatelessBackendCompileRequest` (one function, no entry point) is served in one form: reflection
      only (option word bit 1) with a plugin, what `-[_MTLFunctionInternal returnType]` and `-arguments` of a
      stitchable function send (CoreImage's kernel reflection; Photo Booth's effects). 27's completion block releases
@@ -114,7 +142,9 @@ installs them.
      `__METAL_VERSION__` up to 300), so a request above 3.0 is clamped to 3.0. A source that only names a newer version
      compiles as 3.0 (`#if __METAL_VERSION__ >= 310` branches fall back); one that uses a construct of 3.1 or later
      (`bfloat` types, 3.2's and 4.x's additions, tensors) gets a compile error from 31001, a failed compile for the
-     caller, not a crash. 31001 cannot accept 3.1 constructs: neither its frontend nor its headers have them.
+     caller, not a crash, and its error text ends with a note naming the version the source asked for and the one
+     it was compiled as (host: a `bfloat` kernel). 31001 cannot accept 3.1 constructs: neither its frontend nor its
+     headers have them.
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
    - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
@@ -488,11 +518,15 @@ filter), which blocks WindowServer until its watchdog ends it. [src/replycache.c
 [src/replycache.h](src/replycache.h), included by the stand-in, usable in a compiler service) answers a request from a
 reply kept under a content key:
 
-- **Key**: SHA-256 over the format, the stand-in's source stamp (`make.py standin_source_sha`: `standin.c`,
-  `replycache.c`, `replycache.h`), the type-7 template, the OS build, the switches that change a reply, the compiler
+- **Key** (format 2): SHA-256 over the format, the stand-in's source stamp (`make.py standin_source_sha`:
+  `standin.c`, `replycache.c`, `replycache.h`, `options31001.inc`), the type-7 template, the OS build
+  (`kern.osversion`), the LC_UUIDs of Golden Gate's own Metal and GPUCompiler 32023 `libLLVM` and
+  `libGPUCompilerImpl` (31001's `fixIr` reads 27's AIR with them; a loaded image's own UUID, else the one the
+  process's dyld shared cache records, so nothing is loaded), the switches that change a reply, the compiler
   stack's digest, plugin-bound or not, the type, the plugin path and target data, and 27's request bytes. 27's
   bytes, not the translated ones: every translation is a function of what the key holds, and a hit must not pay for
-  the type-1 AIR downgrade (a 31001 compile).
+  the type-1 AIR downgrade (a 31001 compile). 26B131's and 26C62's Metal (383.1, 384.7) and 32023 (922.4, 925.10)
+  differ, so a seed is never served to another build of either, whatever `kern.osversion` says.
 - **Stack**: `kStack` in `replycache.c` (OCLP's 3802/31001 MTLCompiler and GPUCompiler libraries,
   metal-compiler-compat, the Intel plugin, libIGIL-Metal, iCBE and iCBE-real, the IGIL runtime bitcode). A signed
   Mach-O counts by its code identity (load commands and page hashes, without the signature's size: a file signed in
@@ -516,7 +550,9 @@ reply kept under a content key:
   every request of the row `metal27_capture_set` through the stand-in (`tests/standin_harness.c replay`).
   `keys.json` is the locked part; the replies themselves differ from run to run in a few bytes (3802 writes heap
   pointers and the compile time into them). Remake it whenever the stand-in's sources, the capture set or a stack
-  file changes; the recipe's check refuses an image the seed was not made for.
+  file changes; the recipe's check refuses an image the seed was not made for. The key's Metal and 32023 parts are
+  the build host's own, so `build` refuses unless the host's Metal is the `--metal27` row's (same LC_UUID): a
+  26C62 seed is made on a 26C62 host.
 
 Tests: [tests/test_replycache.py](tests/test_replycache.py) (a fake compiler: key parts, hit and miss, seed then
 cache, damaged entries, switches, capture records, the C and Python identities, the manifest check;
