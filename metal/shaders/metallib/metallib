@@ -218,6 +218,7 @@ def main():
                         help='folder with pinned LLVM 15.0.7 llvm-as, llvm-dis and opt (portable AIR assembly and linking)')
     args = parser.parse_args()
     sys.path.insert(0, str(HERE/'lib'))
+    import fat_container
     import toolchain
     if args.llvm_bin:
         os.environ[toolchain.ENV] = str(args.llvm_bin.resolve())
@@ -246,16 +247,38 @@ def main():
         originals.append((sha256(args.system / relative), relative))
         work = args.work / str(number)
         work.mkdir()
-        if 'lower' in steps:
-            lowered = work / 'lowered.metallib'
-            converter.patch(str(source), str(lowered))
-            source = lowered
-        if set(steps) & {'rewrite', 'half-vector', 'reads', 'golden-gate'}:
-            flags = (['--golden-gate'] if 'golden-gate' in steps else
-                     ['--half-vector-only'] if 'half-vector' in steps else
-                     ['--sampler-reads-only'] if 'reads' in steps else [])
-            subprocess.run([sys.executable, str(HERE / 'lib/build_metallib.py'), str(source), str(work / 'rewrite'), *flags], check=True)
-            source = work / 'rewrite/default.metallib'
+
+        def repair(source, work):
+            if 'lower' in steps:
+                lowered = work / 'lowered.metallib'
+                converter.patch(str(source), str(lowered))
+                source = lowered
+            if set(steps) & {'rewrite', 'half-vector', 'reads', 'golden-gate'}:
+                flags = (['--golden-gate'] if 'golden-gate' in steps else
+                         ['--half-vector-only'] if 'half-vector' in steps else
+                         ['--sampler-reads-only'] if 'reads' in steps else [])
+                subprocess.run([sys.executable, str(HERE / 'lib/build_metallib.py'), str(source), str(work / 'rewrite'), *flags], check=True)
+                source = work / 'rewrite/default.metallib'
+            return source
+
+        data = source.read_bytes()
+        if data[:4] == b'\xca\xfe\xba\xbe':
+            # A fat container: each AIR slice is repaired as a library of its own and put back in its place; native
+            # slices (other GPUs' binaries) stay byte for byte. One with no AIR slice is a binary archive for other
+            # GPUs: nothing in it reaches this GPU's compiler.
+            air = fat_container.air_slices(data)
+            if not air:
+                sys.exit('UNSUPPORTED/binary-archive: %s has only native GPU slices, no AIR to repair (profile line %d)'
+                         % (relative, number + 1))
+            for k in air:
+                piece = work / f'slice-{k}'
+                piece.mkdir()
+                (piece / 'slice.metallib').write_bytes(fat_container.split(data)[k][3])
+                data = fat_container.replace(data, k, repair(piece / 'slice.metallib', piece).read_bytes())
+            source = work / 'fat.metallib'
+            source.write_bytes(data)
+        else:
+            source = repair(source, work)
         destination = args.output / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
