@@ -1,0 +1,7 @@
+# OCLP's Ivy Bridge libIGIL-Metal.dylib (the oclp_hardware row's: PatcherSupportPkg 2.0.5, source sha256 6d731842,
+# CDHash 9b41eb86) with the root filter of the igil_payload row spliced in front of
+# IGILHelperFunctions::trackArgIndexOfMemInst: `src/build igil-compiler` (src/cache/igil; Python and codesign only).
+# payload/ holds libIGIL-Metal.dylib (sha256 e6edde5f, CDHash 7134b2cd) and igil.json (source, payload and output
+# sha256, profile). Ported from the Tahoe images (701918a), whose artifact came from the same source file; the
+# bytes differ from that one (toolchain, signature size, the original's signing identifier kept).
+d07178a6b7fe18e5de61fc798f87010887178d2c660319ba36ea89d0dcd88763 store/artifacts/igil-compiler-20261201-2f273e3bae3f/payload

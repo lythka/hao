@@ -1,0 +1,16 @@
+# Metal27's first-boot compile requests, the seed's input (src/build metal27-replies): capture records (HAOCAP01:
+# type, plugin, target data and 27's request bytes), one per request, named PROCESS-PID-SEQ.cap, with index.json;
+# made by src/metal/adapter/replyseed.py captures from the capture build's folders (make.py capture) or older dumps.
+# 20261201: WindowServer's requests from a laptop boot of the specialized-name stand-ins (pids 106 and 152, the
+# metal27-dump trigger folder's dumps converted), QuartzCore's generic fragment shader (#30, 81.5 s on the HD 4000)
+# among them; plus the capture build's records (make.py capture at 4654c213) of an in-process laptop boot with the
+# IGIL filter: WindowServer (5, the same shader 45.4 s) and Language Chooser (1); plus the out-of-process first boot
+# with the v4 stand-ins capturing while they serve (126 requests from two MTLCompilerService instances, 73 not seen
+# before: other QuartzCore fragment-shader variants, 20.1 s and 41.4 s on the laptop), then 11 more from Setup
+# Assistant after the Language pane (137 in all); then 216 from the next boot, Setup Assistant's own screens.
+# Then 615 from the first boot that reached the desktop with the v5 stand-ins (every Setup screen, then Dock,
+# Finder, Control Center); then 889 from a 48-app sweep on the desktop (v5). Records are named per capture folder
+# (cNN-PROCESS-PID-SEQ.cap): pids repeat across boots. No device keys and no device replies (entries/) in this set:
+# they were the v5 stand-ins', and a seed takes a device's reply only under its own stand-in's key. The 44 vertex
+# shaders the host cannot compile (the Intel plugin's assertion under the host runtime) are compiled at first use.
+9019fc946ec3c39784c1d26a7d6155bab4b2ac5a4e6f81eff9b6f05e2b4d40f2 store/artifacts/metal27-captures-26B131-20261201-9019fc946ec3

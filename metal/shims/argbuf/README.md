@@ -88,8 +88,11 @@ offset (`newBufferWithLength:options:offset:`, `newTextureWithDescriptor:offset:
 device resource with the heap's storage and CPU cache modes, hazard-tracked by MetalOld. The heap keeps the resources it
 made by byte range: the same offset and descriptor again returns the same object (the same memory, as on real
 hardware); a resource placed over a range drops the heap's hold on what it overlaps, so the heap never holds more than
-its size. `useHeap(s)` on an encoder becomes `useResources:usage:Read` for the emulated heaps' live resources (MetalOld's
-compute `useHeap:` is `doesNotRecognizeSelector:`). Other heap types go to the driver. `AGB_KEEP_PLACEMENT_HEAPS` turns
+its size. `useHeap(s)` on an encoder becomes `useResources:usage:Read` for the emulated heaps' live resources. The
+driver's own heaps go to the encoder's answer, except on a compute encoder whose answer is the framework's abstract stub
+(`doesNotRecognizeSelector:` in MetalOld and in 27's Metal, which ends the process): there a real heap is a no-op, as
+both frameworks' render `useHeap(s)` are (host test with a class placed like the driver's compute encoder; before, it
+raised). Other heap types go to the driver. `AGB_KEEP_PLACEMENT_HEAPS` turns
 it off (A/B), `AGB_TRACE_HEAPS=1` logs every placement.
 
 Next in the same engine init, `re::HeapPool::allocateNewHeap` (from `RenderDataGPU<realitykit::AnchorConstants>`) asks

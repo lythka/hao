@@ -9,6 +9,14 @@
 //                                                    mulf(addf(a, b), c); a type-14 request; compile only)
 //                                                  | stitch-kernel (stitch-27.metallib: CoreImage's form, a stitched
 //                                                    kernel with an early return, run and read back)
+//                                                  | linked (linked-27.metallib: a kernel that calls a function linked
+//                                                    from linkedfn-27.metallib, MTLLinkedFunctions.privateFunctions)
+//                                                  | stitch-reflect (stitch-27.metallib: the return type and arguments
+//                                                    of a [[stitchable]] function, a reflection-only type-10 request)
+//                                                  | binary-archive (METALLIB = a binary archive file, RenderBox's
+//                                                    archive.metallib: -newBinaryArchiveWithDescriptor:error:)
+//                                                  | device-info (METALLIB unused: the device's family and
+//                                                    capability answers, one line each)
 //      fc-*: HAO_FC_SPECIALIZED=1 specializes with a specializedName, as QuartzCore does (new_specialized)
 // Whatever Metal the process links (/System/.../Metal) is used: OCLP's wrapper + MetalOld normally, the bundle's
 // Metal27 when DYLD_FRAMEWORK_PATH points at the bundle's fw/. Prints the Metal images loaded, the device, the
@@ -484,6 +492,121 @@ static int run_coreimage(id<MTLDevice> dev, NSString *how) {
   return result(ok ? "PASS" : (getenv("HAO_COMPILE_ONLY") ? "COMPILE-OK" : "FAIL"), props);
 }
 
+// stitch-reflect: what CoreImage's CIKernelReflection does with a kernel made from a source string (Photo Booth's
+// effects): the return type and the arguments of a [[stitchable]] function, -[_MTLFunctionInternal returnType] and
+// -arguments. Metal asks the compiler for them with a reflection-only stateless request (type 10) for the function,
+// and its completion block releases the answer without testing it: a failed request ends the process.
+// METALLIB = stitch-27.metallib (addf: float(float, float)). PASS: both calls returned.
+static int run_stitch_reflect(id<MTLDevice> dev, NSString *how, char **argv) {
+  NSError *e = nil;
+  id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
+  if (!lib) return result("NO-LIBRARY", e.localizedDescription);
+  const char *fname = getenv("HAO_STITCH_FUNCTION") ?: "addf";
+  static id<MTLFunction> fn;
+  fn = [lib newFunctionWithName:@(fname)];
+  if (!fn) return result("NO-LIBRARY", [NSString stringWithFormat:@"no %s", fname]);
+  SEL rt = sel_registerName("returnType"), ar = sel_registerName("arguments");
+  if (![(id)fn respondsToSelector:rt] || ![(id)fn respondsToSelector:ar]) return result("FAIL", @"the function answers no returnType/arguments");
+  id type = ((id (*)(id, SEL))objc_msgSend)((id)fn, rt);
+  NSArray *args = ((id (*)(id, SEL))objc_msgSend)((id)fn, ar);
+  long dt = [type respondsToSelector:sel_registerName("dataType")] ? ((long (*)(id, SEL))objc_msgSend)(type, sel_registerName("dataType")) : -1;
+  NSMutableString *names = [NSMutableString new];
+  for (id a in args) [names appendFormat:@"%s%@", names.length ? "," : "", [a respondsToSelector:@selector(name)] ? [a name] : @"?"];
+  fprintf(stderr, "[test] stitch-reflect %s: returnType %s dataType %ld, %lu argument(s) %s\n", fname,
+          type ? class_getName([type class]) : "nil", dt, (unsigned long)args.count, names.UTF8String);
+  NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ function=%s returnType=%ld arguments=%lu", dev.name, how, fname,
+                     dt, (unsigned long)args.count];
+  // 3802 knows no stitching reflection: its answer for a function alone is empty, and Metal then gives no return
+  // type and no arguments (the caller reads the function's signature another way). What matters is the answer:
+  // 27's Metal ends the process on a failed one.
+  return result("PASS", props);
+}
+
+// binary-archive: -newBinaryArchiveWithDescriptor:error: with METALLIB as the archive's URL, what RenderBox does with
+// its archive.metallib for a custom-shader library (iconservicesagent, the Dock's extra service, Siri). No slice of an
+// Apple archive is the HD 4000's: an archive (MetalOld's answer), or nil with an error, is a PASS; 27's Metal aborted.
+// HAO_ARCHIVE_KERNELS=LIB (a kernels-*.metallib): then add1's compute pipeline with that archive in binaryArchives
+// (it must compile as without one), and the same pipeline added to a new archive that is serialized into TMPDIR, as
+// an application with its own pipeline cache does (reported; a device may refuse either, not abort).
+static int run_binary_archive(id<MTLDevice> dev, NSString *how, char **argv) {
+  MTLBinaryArchiveDescriptor *d = [MTLBinaryArchiveDescriptor new];
+  if (argv[2] && strcmp(argv[2], "-")) d.url = [NSURL fileURLWithPath:@(argv[2])];
+  NSError *e = nil;
+  id<MTLBinaryArchive> a = [dev newBinaryArchiveWithDescriptor:d error:&e];
+  SEL tda = sel_registerName("targetDeviceArchitecture");
+  int arch = [(id)dev respondsToSelector:tda] && ((id (*)(id, SEL))objc_msgSend)((id)dev, tda) != nil;
+  NSMutableString *props = [NSMutableString stringWithFormat:@"device=\"%@\" via=%@ url=%d archive=%d error=%@/%ld architecture=%d",
+                            dev.name, how, d.url != nil, a != nil, e ? e.domain : @"-", e ? (long)e.code : 0L, arch];
+  if (e) fprintf(stderr, "[test] binary archive error: %s\n", e.localizedDescription.UTF8String);
+  int ok = a || e;
+  const char *kernels = getenv("HAO_ARCHIVE_KERNELS");
+  if (ok && kernels && *kernels) {
+    NSError *e1 = nil, *e2 = nil, *e3 = nil, *e4 = nil, *e5 = nil;
+    id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(kernels)] error:&e1];
+    id<MTLFunction> fn = [lib newFunctionWithName:@"add1"];
+    if (!fn) return result("NO-LIBRARY", [NSString stringWithFormat:@"%@ %@", props, e1.localizedDescription]);
+    MTLComputePipelineDescriptor *pd = [MTLComputePipelineDescriptor new];
+    pd.computeFunction = fn;
+    if (a) pd.binaryArchives = @[a];
+    static id<MTLComputePipelineState> pso;   // released with the process: the result is printed first
+    pso = [dev newComputePipelineStateWithDescriptor:pd options:0 reflection:nil error:&e2];
+    [props appendFormat:@" pipeline=%d", pso != nil];
+    if (!pso) { fprintf(stderr, "[test] pipeline error: %s\n", e2.localizedDescription.UTF8String); ok = 0; }
+    static id<MTLBinaryArchive> made;
+    made = [dev newBinaryArchiveWithDescriptor:[MTLBinaryArchiveDescriptor new] error:&e3];
+    pd.binaryArchives = nil;
+    BOOL added = made && [made addComputePipelineFunctionsWithDescriptor:pd error:&e4];
+    NSURL *to = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"hao-test-archive.metallib"]];
+    BOOL wrote = made && [made serializeToURL:to error:&e5];
+    [props appendFormat:@" new=%d add=%d serialize=%d", made != nil, added, wrote];
+    for (NSError *x in @[e3 ?: (id)NSNull.null, e4 ?: (id)NSNull.null, e5 ?: (id)NSNull.null])
+      if (x != (id)NSNull.null) fprintf(stderr, "[test] archive step error: %s/%ld %s\n", x.domain.UTF8String, (long)x.code, x.localizedDescription.UTF8String);
+  }
+  return result(ok ? "PASS" : "FAIL", props);
+}
+
+// device-info: what 27's Metal (or MetalOld) answers for this device: each GPU family, and the capabilities that gate
+// the paths the driver has no code for. One line each; PASS when the device answers them all without raising.
+static int run_device_info(id<MTLDevice> dev, NSString *how) {
+  static const struct { const char *name; long family; } fam[] = {
+      {"Apple1", 1001}, {"Apple2", 1002}, {"Apple3", 1003}, {"Apple4", 1004}, {"Apple5", 1005}, {"Apple6", 1006},
+      {"Apple7", 1007}, {"Apple8", 1008}, {"Apple9", 1009}, {"Apple10", 1010}, {"Mac1", 2001}, {"Mac2", 2002},
+      {"Common1", 3001}, {"Common2", 3002}, {"Common3", 3003}, {"MacCatalyst1", 4001}, {"MacCatalyst2", 4002},
+      {"Metal3", 5001}, {"Metal4", 5002}};
+  static const char *caps[] = {"supportsFunctionPointers", "supportsFunctionPointersFromRender", "supportsBinaryFunctionPointers",
+      "supportsDynamicLibraries", "supportsRenderDynamicLibraries", "supportsStatefulDynamicLibraries", "supportsBinaryArchives",
+      "supportsBinaryLibraries", "supportsRaytracing", "supportsRaytracingFromRender", "supportsPrimitiveMotionBlur",
+      "supportsDynamicAttributeStride", "supportsPullModelInterpolation", "supportsShaderBarycentricCoordinates",
+      "supportsQueryTextureLOD", "supportsBCTextureCompression", "supports32BitFloatFiltering", "supports32BitMSAA",
+      "supportsGFXIndirectCommandBuffers", "supportsCMPIndirectCommandBuffers", "supportsMeshShaders",
+      "supportsStackOverflowErrorCode", "supportsPlacementHeaps", "supportsSparseHeaps", "supportsLateEvalEvent",
+      "supportsFunctionStitching", "supportsPipelineLibraries", "areProgrammableSamplePositionsSupported",
+      "areRasterOrderGroupsSupported", "hasUnifiedMemory", "isLowPower", "isHeadless", "isRemovable"};
+  static const char *nums[] = {"argumentBuffersSupport", "readWriteTextureSupport", "featureProfile", "maxArgumentBufferSamplerCount",
+      "maxBufferLength", "recommendedMaxWorkingSetSize", "sparseTileSizeInBytes", "counterSets"};
+  @try {
+    NSMutableString *yes = [NSMutableString new];
+    for (size_t i = 0; i < sizeof fam / sizeof *fam; i++) {
+      BOOL s = [dev supportsFamily:(MTLGPUFamily)fam[i].family];
+      fprintf(stderr, "[test] family %s %d\n", fam[i].name, s);
+      if (s) [yes appendFormat:@"%s%s", yes.length ? "," : "", fam[i].name];
+    }
+    for (size_t i = 0; i < sizeof caps / sizeof *caps; i++) {
+      SEL sel = sel_registerName(caps[i]);
+      if (![(id)dev respondsToSelector:sel]) { fprintf(stderr, "[test] capability %s unanswered\n", caps[i]); continue; }
+      fprintf(stderr, "[test] capability %s %d\n", caps[i], ((BOOL (*)(id, SEL))objc_msgSend)((id)dev, sel));
+    }
+    for (size_t i = 0; i < sizeof nums / sizeof *nums; i++) {
+      SEL sel = sel_registerName(nums[i]);
+      if (![(id)dev respondsToSelector:sel]) { fprintf(stderr, "[test] value %s unanswered\n", nums[i]); continue; }
+      fprintf(stderr, "[test] value %s %#lx\n", nums[i], ((unsigned long (*)(id, SEL))objc_msgSend)((id)dev, sel));
+    }
+    return result("PASS", [NSString stringWithFormat:@"device=\"%@\" via=%@ families=%@", dev.name, how, yes]);
+  } @catch (NSException *x) {
+    return result("FAIL", [NSString stringWithFormat:@"raised %@: %@", x.name, x.reason]);
+  }
+}
+
 static int run(char **argv) {
   // HAO_EXPECT=adapter|control: refuse to report a result from the wrong Metal (e.g. DYLD_* stripped on the way)
   const char *expect = getenv("HAO_EXPECT");
@@ -509,7 +632,10 @@ static int run(char **argv) {
   if (!strcmp(argv[1], "stitch")) return run_stitch(dev, how, argv);
   if (!strcmp(argv[1], "stitch-kernel")) return run_stitch_kernel(dev, how, argv);
   if (!strcmp(argv[1], "coreimage")) return run_coreimage(dev, how);
-  int fc = !strcmp(argv[1], "fc-compute");
+  if (!strcmp(argv[1], "stitch-reflect")) return run_stitch_reflect(dev, how, argv);
+  if (!strcmp(argv[1], "binary-archive")) return run_binary_archive(dev, how, argv);
+  if (!strcmp(argv[1], "device-info")) return run_device_info(dev, how);
+  int fc = !strcmp(argv[1], "fc-compute"), linked = !strcmp(argv[1], "linked");
 
   NSError *e = nil;
   id<MTLLibrary> lib = nil; NSString *fname = @(argv[1]);
@@ -521,11 +647,24 @@ static int run(char **argv) {
   fprintf(stderr, "[test] library %s error=%s\n", lib ? "OK" : "FAIL", e ? e.localizedDescription.UTF8String : "-");
   if (!lib) return result("NO-LIBRARY", e.localizedDescription);
   if (fc) fname = @"add_fc";
+  if (linked) fname = @"linked_kernel";
   id<MTLFunction> fn = fc ? specialized(lib, fname) : [lib newFunctionWithName:fname];
   if (!fn) return result("NO-LIBRARY", [@"no function " stringByAppendingString:fname]);
   e = nil;
   MTLComputePipelineReflection *cr = nil;
-  id<MTLComputePipelineState> pso = want_reflection()
+  id<MTLComputePipelineState> pso = nil;
+  if (linked) {
+    // linked: the kernel calls custom_fn, which its library only declares; the definition comes from the library
+    // beside it (linkedfn-*.metallib) and is bound by name, MTLLinkedFunctions.privateFunctions (no function pointer)
+    NSString *other = [@(argv[2]) stringByReplacingOccurrencesOfString:@"/linked-" withString:@"/linkedfn-"];
+    id<MTLLibrary> flib = [dev newLibraryWithURL:[NSURL fileURLWithPath:other] error:&e];
+    id<MTLFunction> ffn = [flib newFunctionWithName:@"custom_fn"];
+    if (!ffn) return result("NO-LIBRARY", [NSString stringWithFormat:@"no custom_fn in %@: %@", other, e.localizedDescription]);
+    MTLComputePipelineDescriptor *pd = [MTLComputePipelineDescriptor new];
+    MTLLinkedFunctions *lf = [MTLLinkedFunctions new];
+    lf.privateFunctions = @[ffn]; pd.computeFunction = fn; pd.linkedFunctions = lf;
+    pso = [dev newComputePipelineStateWithDescriptor:pd options:0 reflection:nil error:&e];
+  } else pso = want_reflection()
     ? [dev newComputePipelineStateWithFunction:fn options:MTLPipelineOptionArgumentInfo reflection:&cr error:&e]
     : [dev newComputePipelineStateWithFunction:fn error:&e];
   if (want_reflection()) reflect("compute", cr.arguments);
@@ -579,7 +718,8 @@ static int run(char **argv) {
   } else {
     const float *a = b0.contents;
     for (NSUInteger i = 0; i < N; i++) {
-      double want = !strcmp(argv[1], "source") ? (double)i * 2.0 + 0.5 : (double)i + (fc ? 3.0 : 1.0), err = fabs(a[i] - want);
+      double want = !strcmp(argv[1], "source") ? (double)i * 2.0 + 0.5 : linked ? (double)i * 2.0 + 1.0 : (double)i + (fc ? 3.0 : 1.0);
+      double err = fabs(a[i] - want);
       if (err > maxerr) maxerr = err;
       if (a[i] != (float)want) { if (first == NSUIntegerMax) { first = i; got0 = a[i]; want0 = want; } bad++; }
     }

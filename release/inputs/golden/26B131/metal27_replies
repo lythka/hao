@@ -1,0 +1,12 @@
+# Metal27's compile-reply seed for the HD 4000 (recipe golden-gate-metal27-replies): src/build metal27-replies from the
+# row metal27_capture_set, the set golden-gate-26B131's compiler stack (rows through pipeline/materialize.py) and the
+# stand-in sources. metal27-replies.tar holds usr/lib/hao/metal27-replies (one entry per key and manifest.json with the
+# key parts and every stack component's identity); keys.json is the locked, reproducible part (3802's reply bytes
+# carry heap pointers and the compile time, so a remake matches keys.json, not the tar).
+# Remake it whenever the stand-in's sources, the capture set or any compiler-stack file changes (the recipe's step
+# refuses an image whose stack differs from manifest.json).
+# hash: without build.json
+# 20261201 (v8): remade for the v8 stand-ins from the same capture set: 647 replies and their family entries from 693
+# distinct requests; the type-10 reflection request is now kept. 46 are not kept: 44 vertex shaders the host cannot
+# compile and 2 kernels with linked functions (not linked by default).
+b53bd39c9a2ab737ee2dc5f7b1721740771adfd62838968cca84434c9074d1f6 store/artifacts/metal27-replies-20261201-ea0afb7a272c

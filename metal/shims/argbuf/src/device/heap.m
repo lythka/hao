@@ -21,10 +21,13 @@
 // the heap's storage and CPU cache modes, counts the live ones against its size (usedSize, maxAvailableSize, nil when
 // full, as a real heap answers), and its useHeap(s) becomes useResources for them.
 //
-// useHeap(s) on an encoder becomes useResources:usage:Read for the live resources of emulated heaps (MetalOld's compute
-// useHeap: is doesNotRecognizeSelector:). AGB_KEEP_PLACEMENT_HEAPS leaves placement heaps to MetalOld (A/B);
+// useHeap(s) on an encoder becomes useResources:usage:Read for the live resources of emulated heaps. For the driver's own
+// heaps the encoder's answer is called, except the abstract stub the base compute encoder has in MetalOld and in 27's
+// Metal (doesNotRecognizeSelector:): there a real heap is a no-op, as on the base render encoder (hookUse).
+// AGB_KEEP_PLACEMENT_HEAPS leaves placement heaps to MetalOld (A/B);
 // AGB_TRACE_HEAPS=1 logs every placement.
 #import <Foundation/Foundation.h>
+#import <dlfcn.h>
 #import <Metal/Metal.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -232,17 +235,27 @@ static BOOL useEmulated(id enc, const id __unsafe_unretained *heaps, NSUInteger 
     }
     return any;
 }
+// An answer that is code of the Metal framework itself (MetalOld, or 27's Metal), not of the driver or another fix.
+static BOOL inMetalBase(IMP imp) {
+    Dl_info i; const char *metal = class_getImageName(objc_getClass("_MTLCommandEncoder"));
+    return metal && dladdr((void *)imp, &i) && i.dli_fname && !strcmp(i.dli_fname, metal);
+}
 static void hookUse(Class c, BOOL render) {
     if (!c) return;
     SEL s1 = @selector(useHeap:), sN = @selector(useHeaps:count:);
     SEL s1s = @selector(useHeap:stages:), sNs = @selector(useHeaps:count:stages:);
     Method m;
+    // A compute encoder's useHeap(s): for a heap the driver made itself. MetalOld's and 27's base compute encoders only
+    // have an abstract stub there (doesNotRecognizeSelector:, which ends the process), while their render encoders do
+    // nothing. So when the answer found is the framework's own, a real heap on a compute encoder is a no-op too; a
+    // driver's (or another fix's) answer is called as before.
     if ((m = class_getInstanceMethod(c, sN))) {
         __block UseHeapsIMP o = (UseHeapsIMP)method_getImplementation(m);
+        BOOL stub = !render && inMetalBase((IMP)o);
         IMP imp = imp_implementationWithBlock(^(id enc, const id __unsafe_unretained *h, NSUInteger n) { @autoreleasepool {
             NSMutableArray *real = [NSMutableArray new];
-            if (!useEmulated(enc, h, n, NO, 0, real)) { o(enc, sN, h, n); return; }
-            if (!real.count) return;
+            if (!useEmulated(enc, h, n, NO, 0, real)) { if (!stub) o(enc, sN, h, n); return; }
+            if (!real.count || stub) return;
             id __unsafe_unretained v[real.count]; for (NSUInteger i = 0; i < real.count; i++) v[i] = real[i];
             o(enc, sN, v, real.count);
         }});
@@ -250,9 +263,10 @@ static void hookUse(Class c, BOOL render) {
     }
     if ((m = class_getInstanceMethod(c, s1))) {
         __block IMP o = method_getImplementation(m);
+        BOOL stub = !render && inMetalBase(o);
         IMP imp = imp_implementationWithBlock(^(id enc, id heap) { @autoreleasepool {
             id __unsafe_unretained h[1] = { heap };
-            if (!useEmulated(enc, h, 1, NO, 0, [NSMutableArray new])) ((void (*)(id, SEL, id))o)(enc, s1, heap);
+            if (!useEmulated(enc, h, 1, NO, 0, [NSMutableArray new]) && !stub) ((void (*)(id, SEL, id))o)(enc, s1, heap);
         }});
         if (!class_addMethod(c, s1, imp, method_getTypeEncoding(m))) method_setImplementation(class_getInstanceMethod(c, s1), imp);
     }

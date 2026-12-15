@@ -13,6 +13,11 @@
                                   stand-in at MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler
       OUT/build.json              inputs, toolchain, every file's sha256 and Metal27's UUID
       OUT/work/                   intermediates, as for bundle
+  make.py capture OUT
+      OUT/root/System/.../MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler   the installed stand-ins' capture
+                                  build (every request written with its reply key; the reply cache off)
+  make.py standins OUT
+      the same for the product build of the installed stand-ins alone (what make.py installed puts in root/)
   make.py inputs --cache DIR [--metalold FILE] [--template FILE]
       only check the inputs against inputs.json
 
@@ -51,6 +56,7 @@ MTLCOMPILER = '/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions'
 BUNDLE = 'metal27-adapter-test'
 CORE_DISPLAY_METALLIB = '/System/Library/Frameworks/CoreDisplay.framework/Versions/A/Resources/default.metallib'
 QUARTZ_CORE_METALLIB = '/System/Library/Frameworks/QuartzCore.framework/Versions/A/Resources/default.metallib'
+RENDERBOX_ARCHIVE = '/System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/archive.metallib'
 CC = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=27.0', '-O1', '-Wall']
 SIGNED = ['bin/metal-adapter-test', 'bin/q2log.dylib', 'fw/Metal.framework/Versions/A/libHaoMetalShim.dylib',
           'fw/MTLCompiler.framework/Versions/32023/MTLCompiler', 'fw/MTLCompiler.framework/Versions/32024/MTLCompiler']
@@ -60,7 +66,7 @@ MANIFEST = ['bin/metal-adapter-test', 'bin/q2log.dylib', 'fw/Metal.framework/Ver
             'fw/MTLCompiler.framework/Versions/32024/MTLCompiler', 'lib/downgrade-template.req7',
             'lib/constants-11.metallib', 'lib/constants-27.metallib',
             'lib/kernels-11.metallib', 'lib/kernels-27.metallib', 'lib/render-11.metallib', 'lib/render-27.metallib',
-            'lib/stitch-27.metallib', 'run.sh']
+            'lib/stitch-27.metallib', 'lib/linked-27.metallib', 'lib/linkedfn-27.metallib', 'run.sh']
 
 
 def sha(path):
@@ -195,6 +201,9 @@ def weak_stubs(w):
     return flags
 
 
+SHIM_SOURCES = ('shim.c', 'selectors.m')
+
+
 def build_shim(metalold, w, uuid, dest, installed=False):
     """The shim (re-exported by Metal27; does not link Metal), with the descriptor layout table generated from
     MetalOld and the Metal cut (abi.py). INSTALLED: the build every process on the system loads (shim.c), with
@@ -203,7 +212,7 @@ def build_shim(metalold, w, uuid, dest, installed=False):
         run(sys.executable, '-I', HERE / 'abi.py', 'layouts', metalold, w / 'Metal27.cut', '--out', w / 'layouts.inc')
     run(*CC, '-dynamiclib', '-install_name', SHIM_INSTALLED if installed else SHIM_BUNDLE, '-compatibility_version', '1.0',
         '-current_version', '1.0', f'-DMETAL27_UUID="{uuid}"', *(['-DHAO_METAL27_INSTALLED'] if installed else []),
-        f'-I{w}', f'-I{SRC}', SRC / 'shim.c', '-o', dest, '-lobjc', '-framework', 'CoreFoundation',
+        f'-I{w}', f'-I{SRC}', *(SRC / n for n in SHIM_SOURCES), '-o', dest, '-lobjc', '-framework', 'CoreFoundation',
         *(weak_stubs(w) if installed else []))
 
 
@@ -215,13 +224,32 @@ def template_inc(path):
                           'static const unsigned char kTemplate[] = {\n  ' + ',\n  '.join(rows) + '\n};\n')
 
 
-def build_standins(dest_of, w=None, installed=False):
+STANDIN_SOURCES = ('standin.c', 'replycache.c', 'replycache.h')
+
+
+def standin_source_sha():
+    """The stand-in's identity in its reply-cache key: SHA-256 of STANDIN_SOURCES' bytes, in that order (every build
+    of them carries the same stamp; replyseed.py keys the seed with it)."""
+    h = hashlib.sha256()
+    for name in STANDIN_SOURCES:
+        h.update((SRC / name).read_bytes())
+    return h.hexdigest()
+
+
+def source_stamp():
+    return f'-DHAO_STANDIN_SOURCE_SHA256="{standin_source_sha()}"'
+
+
+def build_standins(dest_of, w=None, installed=False, capture=False):
     """The MTLCompiler stand-in at the two paths 27's Metal dlopens (DEST_OF(version) -> file). INSTALLED: silent
-    unless HAO_STANDIN_LOG=1, with the template built in (template.inc in W)."""
-    flags = []
+    unless HAO_STANDIN_LOG=1, with the template built in (template.inc in W). CAPTURE (installed only): the capture
+    build (every request written with its key, the reply cache off; see standin.c)."""
+    flags = [source_stamp()]
     if installed:
         template_inc(w / 'template.inc')
-        flags = ['-DHAO_STANDIN_INSTALLED', f'-DHAO_TEMPLATE_INC="{w / "template.inc"}"']
+        flags += ['-DHAO_STANDIN_INSTALLED', f'-DHAO_TEMPLATE_INC="{w / "template.inc"}"']
+        if capture:
+            flags.append('-DHAO_STANDIN_CAPTURE')
     for v in (32023, 32024):
         run(*CC, '-dynamiclib', '-install_name', f'{MTLCOMPILER}/{v}/MTLCompiler', *flags, SRC / 'standin.c', '-o',
             dest_of(v))
@@ -261,6 +289,9 @@ def build_bundle(out, cache, metalold, template=None, tar=False):
         run('xcrun', 'metallib', w / f'{src}-11.air', '-o', b / f'lib/{src}-11.metallib')
     run('xcrun', 'metal', '-c', SRC / 'stitch.metal', '-o', w / 'stitch-27.air')   # [[stitchable]]: no macOS 11 target
     run('xcrun', 'metallib', w / 'stitch-27.air', '-o', b / 'lib/stitch-27.metallib')
+    for src in ('linked', 'linkedfn'):   # a kernel and, in a library of its own, the function its pipeline links
+        run('xcrun', 'metal', '-c', SRC / f'{src}.metal', '-o', w / f'{src}-27.air')
+        run('xcrun', 'metallib', w / f'{src}-27.air', '-o', b / f'lib/{src}-27.metallib')
     if template:
         shutil.copyfile(template, b / 'lib/downgrade-template.req7')
     else:
@@ -279,6 +310,7 @@ def build_bundle(out, cache, metalold, template=None, tar=False):
     #    the fc-coredisplay case reads the running system's own CoreDisplay metallib (WindowServer's first pipeline)
     (b / 'lib/coredisplay.metallib').symlink_to(CORE_DISPLAY_METALLIB)
     (b / 'lib/quartzcore.metallib').symlink_to(QUARTZ_CORE_METALLIB)   # fc-all: WindowServer's other specializations
+    (b / 'lib/renderbox-archive.metallib').symlink_to(RENDERBOX_ARCHIVE)   # binary-archive: RenderBox's own archive
     # 8. runner, README, sources, manifest
     shutil.copyfile(HERE / 'run.sh', b / 'run.sh')
     os.chmod(b / 'run.sh', 0o755)
@@ -351,6 +383,28 @@ def build_installed(out, cache, metalold):
     return record
 
 
+def build_capture(out, capture=True):
+    """OUT/root: the installed stand-ins (32023, 32024), ad hoc signed: the capture build, or (CAPTURE false) the
+    product build alone, as make.py installed makes them; OUT/capture.json. Needs no Apple input: only the stand-in's
+    sources and the template framing in inputs.json."""
+    out = Path(out).resolve()
+    if out.exists():
+        raise SystemExit(f'{out} exists; give a new folder')
+    w, root = out / 'work', out / 'root'
+    w.mkdir(parents=True)
+    for p in INSTALLED[:2]:
+        (root / p).parent.mkdir(parents=True, exist_ok=True)
+    build_standins(lambda v: root / INSTALLED[0 if v == 32023 else 1], w, installed=True, capture=capture)
+    for p in INSTALLED[:2]:
+        run('codesign', '-f', '-s', '-', root / p)
+    record = {'what': 'metal-adapter capture stand-ins: every request of every process written with its reply key'
+              if capture else 'metal-adapter installed stand-ins (the reply cache on)',
+              'tool': 'src/metal/adapter/make.py ' + ('capture' if capture else 'standins'), 'commit': git_head(), 'standin_source': standin_source_sha(),
+              'files': {p: sha(root / p) for p in INSTALLED[:2]}}
+    (out / 'capture.json').write_text(json.dumps(record, indent=1) + '\n')
+    return record
+
+
 def macho(p):
     if p.is_symlink() or not p.is_file():
         return False
@@ -409,6 +463,10 @@ def main(argv=None):
     n.add_argument('out')
     n.add_argument('--cache', required=True)
     n.add_argument('--metalold', required=True)
+    c = sub.add_parser('capture')
+    c.add_argument('out')
+    c2 = sub.add_parser('standins')
+    c2.add_argument('out')
     i = sub.add_parser('inputs')
     i.add_argument('--cache', required=True)
     i.add_argument('--metalold')
@@ -418,6 +476,8 @@ def main(argv=None):
         build_bundle(a.out, a.cache, a.metalold, a.template, a.tar)
     elif a.cmd == 'installed':
         build_installed(a.out, a.cache, a.metalold)
+    elif a.cmd in ('capture', 'standins'):
+        print(json.dumps(build_capture(a.out, a.cmd == 'capture'), indent=1))
     elif a.cmd == 'host-runtime':
         host_runtime(a.out, a.rt, a.laptop_paths)
     else:

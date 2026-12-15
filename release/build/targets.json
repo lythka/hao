@@ -1444,6 +1444,38 @@
    },
    "function": "metal/adapter/make.py:target"
   },
+  "metal27-replies": {
+   "group": "metal",
+   "dir": "metal/adapter",
+   "arch": "none (compiler replies)",
+   "note": "the Metal27 compile-reply seed (recipe golden-gate-metal27-replies): every request of the row metal27_capture_set replayed through the stand-in and the image's own compiler stack (the set golden-gate-26B131's rows through pipeline/materialize.py, run under Rosetta); keys.json is locked (3802's reply bytes carry heap pointers and compile times), the tar is the row's",
+   "sources": [
+    "replyseed.py",
+    "make.py",
+    "inputs.json",
+    "src/standin.c",
+    "src/replycache.c",
+    "src/replycache.h",
+    "tests/standin_harness.c",
+    "/metal/shaders/src/interpose.c",
+    "/metal/shaders/src/IOAccelerator.tbd",
+    "/metal/shaders/lib/prepare.py"
+   ],
+   "outputs": [
+    "keys.json"
+   ],
+   "records": [
+    "metal27-replies.tar",
+    "manifest.json",
+    "timings.json",
+    "replyseed.json",
+    "view.json"
+   ],
+   "rows": [
+    "metal27_replies"
+   ],
+   "function": "metal/adapter/replyseed.py:target"
+  },
   "metal-wrapper": {
    "group": "metal",
    "dir": "metal/wrapper",
@@ -1552,7 +1584,9 @@
     "payload/System/iOSSupport/System/Library/PrivateFrameworks/TSReading.framework/Versions/A/Resources/TSDDefaultMetalLibrary.metallib",
     "payload/System/iOSSupport/System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
     "payload/System/iOSSupport/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
-    "payload/System/iOSSupport/System/Library/PrivateFrameworks/WeatherUI.framework/Versions/A/Resources/default.metallib"
+    "payload/System/iOSSupport/System/Library/PrivateFrameworks/WeatherUI.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/Frameworks/CoreImage.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/HDRProcessing.framework/Versions/A/Resources/default.metallib"
    ],
    "records": [
     "payload/build.json"
@@ -1682,6 +1716,49 @@
     "metal-llvm": "the metal_llvm row folder (default: the row's); release/make-on-mac passes its checked copy"
    },
    "function": "metal/shaders/metallib/metallib:quad_target"
+  },
+  "igil-compiler": {
+   "group": "metal",
+   "dir": "metal/shaders/igil",
+   "arch": "x86_64 (OCLP's binary, patched)",
+   "note": "OCLP's Ivy Bridge libIGIL-Metal.dylib (row oclp_hardware) with the igil_payload row's root filter spliced in front of IGILHelperFunctions::trackArgIndexOfMemInst: the same answers, fewer roots searched (recipe golden-gate-igil-filter); Python and codesign only; payload/ is the row's folder",
+   "sources": [
+    "igil",
+    "unwind.py",
+    "profiles/ivybridge-bigsur.json",
+    "/metal/shaders/metallib/lib/adhoc_sign.py"
+   ],
+   "outputs": [
+    "payload/libIGIL-Metal.dylib",
+    "payload/igil.json"
+   ],
+   "rows": [
+    "igil_compiler"
+   ],
+   "needs": {
+    "oclp-hardware": "the oclp_hardware row folder (default: the row's); release/make-on-mac passes its checked copy",
+    "igil-payload": "the igil_payload row folder (default: the row's); release/make-on-mac passes its checked copy"
+   },
+   "function": "metal/shaders/igil/igil:target"
+  },
+  "igil-payload": {
+   "group": "metal",
+   "dir": "metal/shaders/igil",
+   "arch": "x86_64",
+   "note": "the root filter igil-compiler splices into libIGIL-Metal: src/ compiled and linked at the profile's payload_address (Xcode's clang and ld64, for -segaddr); payload-differential.dylib also runs the original query and aborts on a difference (host proof only)",
+   "sources": [
+    "igil",
+    "profiles/ivybridge-bigsur.json",
+    "src"
+   ],
+   "outputs": [
+    "payload.dylib",
+    "payload-differential.dylib"
+   ],
+   "rows": [
+    "igil_payload"
+   ],
+   "function": "metal/shaders/igil/igil:payload_target"
   },
   "seeds": {
    "group": "release",

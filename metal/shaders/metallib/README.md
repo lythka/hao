@@ -175,6 +175,8 @@ Tests that need Apple binaries are skipped unless `METALLIB_RUNTIME` (a prepared
 
 ## Revisions
 
+- r61 2026-12-01 `metallib-repairs-golden-gate.txt` adds CoreImage's `default.metallib` (the depth-effect kernels `compute3DCoefficients`, `compute4DCoefficients`, `computeInverted4DGuideCovarianceMatrix`), HDRProcessing (7 tone-mapping kernels) and the iOSSupport VFX library: modules mixing 16- and 32-bit read coordinates, and depth, cube and 1D sampler-form reads. Unrepaired, the 3802 backend aborts on the first two ("Inserted value type doesn't match aggregate type") and the 31001 downgrader crashes on the third; with 27's Metal that ends MTLCompilerService. Host sweep of every kernel through the replay runtime (compat.dylib inserted, constants all 0 and all 1): CoreImage 3 failing kernels of 60, then none; HDRProcessing 7 of 160, then none; iOSSupport VFX 46 of 366, then 14 (ray tracing, `cull_particles_simdgroup`, `vfx_ssao_trace`, `doughnut_bokeh`, `vfx_back_buffer_copy`), no new failure. The eleven earlier libraries are byte-identical. Not run on the target.
+
 - r60 2026-11-22 The portable hello path assembles AIR and runs instruction combining with reassociation withheld, replacing the Metal frontend/linker. Portable inlining preserves the AIR triple around target-independent LLVM passes.
 
 - r59 2026-11-16 runtime-build signs the repaired iCBE.dylib through `lib/adhoc_sign.py`: codesign, then the signature's reserved space trimmed to macOS 27 codesign's size and the page hashes refreshed. macOS 26's codesign reserved about 18 KB more, so the row differed on a Tahoe Mac. Output on a macOS 27 Mac unchanged (row d0f0f4e3).

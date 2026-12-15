@@ -21,3 +21,5 @@ golden-gate System/iOSSupport/System/Library/PrivateFrameworks/TSReading.framewo
 golden-gate System/iOSSupport/System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib
 golden-gate System/iOSSupport/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib
 golden-gate System/iOSSupport/System/Library/PrivateFrameworks/WeatherUI.framework/Versions/A/Resources/default.metallib
+golden-gate System/Library/Frameworks/CoreImage.framework/Versions/A/Resources/default.metallib
+golden-gate System/Library/PrivateFrameworks/HDRProcessing.framework/Versions/A/Resources/default.metallib

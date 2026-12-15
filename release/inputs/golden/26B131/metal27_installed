@@ -14,4 +14,23 @@
 # The stand-ins give 31001 the specialized name of a type-15 request (QuartzCore's shaders; the abort's cause), and
 # drop 27's per-module hash records from a type-14 (function stitching) request (CoreImage; Language Chooser).
 # hash: without build.json  # the build record: a remake of the same outputs matches
-83a18c544be314e428a35c2382400fe14ea14d515152340c77285d0130b8691c store/artifacts/metal27-installed-20261201-0c000aac7677
+# 20261201 (metal27/cache): the stand-ins call 27's reply handler outside their lock (27's MTLCompilerService), answer from the compile-reply cache (src/replycache.c: the seed of
+# golden-gate-metal27-replies, then the process's own cache) and keep it for a compiler service (switch files, one
+# writable root); Metal27 and the shim are unchanged.
+# 20261201 (metal27/oop): the shim no longer switches Metal to its in-process compiler: 27's Metal compiles through
+# 27.2.1's own MTLCompilerService (golden-gate-metal27), which loads the stand-ins; Metal27 and the stand-ins are unchanged.
+# 20261201 (metal27/selectors): the shim adds to the driver's classes the selectors 27's Metal sends that the 11.7.10
+# driver does not answer (src/metal/adapter/src/selectors.m); Metal27 and the stand-ins are unchanged.
+# 20261201 (v6): the stand-ins answer request types 6 and 11 as 27's own compiler does, refuse 10/16/17/19, give type 3
+# type 13's rewrite, and move the module cache of type-13 options aligned to 4; with family keys (v5). Shim unchanged.
+# 20261201 (v7): a type-1 request whose AIR the 31001 downgrade does not take (visible functions: MPSNDArray) gets a
+# failed compile instead of reaching 3802, whose LLVM aborted the compiler service on it (app sweep); the module cache
+# of type-13 requests whose options-length word carries flags (Photo Booth) is moved too.
+# 20261201 (selectors 2): the shim answers the device's target architecture with zeros (27 asserts on nil when a binary
+# archive is loaded or written: RenderBox in iconservicesagent, the Dock's extra service, Siri), makes no indirect
+# command buffer, and answers the object/mesh stage setters, function tables and handles, counters, insertSplit and
+# commitWithDeadline: that 27's base classes raise for. Metal27 and the stand-ins are unchanged (v7).
+# 20261201 (v8): the stand-ins answer a type-10 request that asks for a function's reflection only (returnType of a
+# stitchable function: 27 ends the client on a failed one, Photo Booth), and hand a pipeline's linked functions to the
+# downgrade when the switch file metal27-link-functions is there (off by default). Metal27 and the shim are unchanged.
+734db54db1e37d14f25388ed21abaf64fed8b65766be8a6ad3b83a9aa0262604 store/artifacts/metal27-installed-20261201-5f776259f04a

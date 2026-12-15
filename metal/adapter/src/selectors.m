@@ -1,0 +1,514 @@
+// selectors.m (part of libHaoMetalShim.dylib): the Metal selectors macOS 27.2.1's Metal sends to the objects of OCLP's
+// 11.7.10 HD 4000 driver that the driver does not answer, added to the driver's classes with the answer a device
+// without the feature gives. 27's base classes answer many of these with an abstract stub (doesNotRecognizeSelector:,
+// so respondsToSelector: says YES and the call ends the process) or answer nothing; MetalOld's equivalents are in
+// src/shims/metalold-selectors, whose rules this file follows (README "Selectors").
+//
+// When: the first time 27's -[MTLIOAccelDevice initWithAcceleratorPort:] runs for a device class from another image
+// (the driver's -initWithAcceleratorPort: calls it through super), every class of that image is attached, before
+// any queue, buffer or encoder of the device exists. dyld tells add-image callbacks about an image before the
+// Objective-C runtime has its classes, and the runtime's own load-image callback holds its lock, so neither can add
+// methods.
+// What: for each class of the driver image whose superclass is outside it, every donor method of every 27 base class
+// in its superclass chain (kTable) is added, unless the class already answers the selector with code outside 27's
+// Metal (the driver's own method, or another fix such as libargbuf or metalold-selectors): only a missing selector or
+// 27's own answer is replaced, and a 27 answer is replaced only for the selectors listed here, each checked against
+// 27.2.1's code. HAO_METAL27_SELECTORS=0 turns it off.
+#include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <os/log.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct _NSRange { unsigned long location, length; } HaoRange;            // NSRange
+typedef struct { unsigned long width, height, depth; } HaoSize;                  // MTLSize
+typedef struct { uint8_t red, green, blue, alpha; } HaoSwizzle;                  // MTLTextureSwizzleChannels
+static const unsigned long kStrideStatic = ~0ul;                                 // MTLAttributeStrideStatic
+static const long kFeatureUnsupported = 3328;                                    // NSFeatureUnsupportedError
+
+// What the donors forward to: Metal 306 / 27 selectors the driver answers, declared so the compiler emits the right
+// call (objc_msgSend_stret for MTLSize).
+@protocol HaoSelForward
+- (void)setVertexBuffer:(id)buffer offset:(unsigned long)offset atIndex:(unsigned long)index;
+- (void)setVertexBuffers:(const id *)buffers offsets:(const unsigned long *)offsets withRange:(HaoRange)range;
+- (void)setVertexBufferOffset:(unsigned long)offset atIndex:(unsigned long)index;
+- (void)setVertexBytes:(const void *)bytes length:(unsigned long)length atIndex:(unsigned long)index;
+- (void)setBuffer:(id)buffer offset:(unsigned long)offset atIndex:(unsigned long)index;
+- (void)setBuffers:(const id *)buffers offsets:(const unsigned long *)offsets withRange:(HaoRange)range;
+- (void)setBufferOffset:(unsigned long)offset atIndex:(unsigned long)index;
+- (void)setBytes:(const void *)bytes length:(unsigned long)length atIndex:(unsigned long)index;
+- (id)newBufferWithLength:(unsigned long)length options:(unsigned long)options;
+- (unsigned long)length;
+- (unsigned long)resourceOptions;
+- (id)newTextureWithDescriptor:(id)descriptor iosurface:(void *)iosurface plane:(unsigned long)plane;
+- (HaoSize)sparseTileSizeWithTextureType:(unsigned long)type pixelFormat:(unsigned long)format sampleCount:(unsigned long)samples;
+- (id)newTextureViewWithPixelFormat:(unsigned long)format textureType:(unsigned long)type levels:(HaoRange)levels slices:(HaoRange)slices;
+- (id)newTextureViewWithPixelFormat:(unsigned long)format textureType:(unsigned long)type levels:(HaoRange)levels slices:(HaoRange)slices swizzle:(HaoSwizzle)swizzle;
+- (unsigned long)mipmapLevelCount;
+- (void)commit;
+// MTLTextureViewDescriptor
+- (unsigned long)pixelFormat;
+- (unsigned long)textureType;
+- (HaoRange)levelRange;
+- (HaoRange)sliceRange;
+- (HaoSwizzle)swizzle;
+@end
+#define FWD(x) ((id<HaoSelForward>)(x))
+
+static BOOL answers(id self, SEL sel) { return self && class_respondsToSelector(object_getClass(self), sel); }
+
+static os_log_t sel_log(void) {
+  static os_log_t l;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ l = os_log_create("org.hao.metal27", "selectors"); });
+  return l;
+}
+static void (*gSay)(const char *, ...);
+
+// A call this device cannot honour as asked: once per selector and process, to the unified log.
+enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_ICB, R_COUNTERS, R_MESH, R_FUNCTIONS, R_COUNT };
+static void report(int which, SEL sel, const char *what) {
+  static int done[R_COUNT];
+  if (__atomic_exchange_n(&done[which], 1, __ATOMIC_RELAXED)) return;
+  os_log_error(sel_log(), "%{public}s in %{public}s: %{public}s (reported once)", sel_getName(sel), getprogname(), what);
+  if (gSay) gSay("[shim] selectors: %s: %s\n", sel_getName(sel), what);
+}
+
+// nil, with NSCocoaErrorDomain / NSFeatureUnsupportedError where the call takes an NSError ** (a CFError: toll-free
+// bridged, so the shim needs no Foundation link).
+static id unsupported(id *error, SEL sel) {
+  if (!error) return nil;
+  char msg[256];
+  snprintf(msg, sizeof msg, "%s is not supported by this Metal device", sel_getName(sel));
+  CFStringRef s = CFStringCreateWithCString(NULL, msg, kCFStringEncodingUTF8);
+  const void *k[] = {kCFErrorLocalizedDescriptionKey}, *v[] = {s};
+  CFDictionaryRef info = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  CFErrorRef e = CFErrorCreate(NULL, CFSTR("NSCocoaErrorDomain"), kFeatureUnsupported, info);
+  CFRelease(info);
+  CFRelease(s);
+  *error = (id)CFAutorelease(e);
+  return nil;
+}
+
+// ---- device (_MTLDevice) -------------------------------------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelDevice @end
+@implementation HaoMetal27SelDevice
+// 27's base: allocResidencySet answers nil, so this returned nil without an error; callers that test the error
+// (Swift's throwing import does) get one now.
+- (id)newResidencySetWithDescriptor:(id)descriptor error:(id *)error { (void)descriptor; return unsupported(error, _cmd); }
+// 27's -[_MTLDevice newSharedTextureWithDescriptor:] sends this to the device, unguarded, for a private-storage
+// descriptor and uses the answer as the IOSurface's properties; no answer (nil) makes it return nil, as for a device
+// that cannot share textures. The driver has no IOSurface-backed private textures to offer.
+- (id)copyIOSurfaceSharedTextureProperties:(id)descriptor { (void)descriptor; return nil; }
+// slices of an IOSurface are a later addition; the driver binds a plane of a 2D surface only (27: abstract stub)
+- (id)newTextureWithDescriptor:(id)descriptor iosurface:(void *)iosurface plane:(unsigned long)plane slice:(unsigned long)slice {
+  if (slice != 0 || !answers(self, @selector(newTextureWithDescriptor:iosurface:plane:))) return nil;
+  return [FWD(self) newTextureWithDescriptor:descriptor iosurface:iosurface plane:plane];
+}
+// Function pointers: the driver answers supportsFunctionPointers NO and has no function tables; 27's base raises.
+- (id)functionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)functionHandleWithFunction:(id)function resourceIndex:(unsigned long)index { (void)function; (void)index; return nil; }
+// Indirect command buffers: 27's -[MTLIOAccelDevice newIndirectCommandBufferWithDescriptor:maxCommandCount:options:]
+// makes one, but nothing can run it here: the render encoder's executeCommandsInBuffer: calls are abstract stubs in
+// 27 (and in MetalOld) and the compute ones do nothing; the device answers supportsGFXIndirectCommandBuffers and
+// supportsCMPIndirectCommandBuffers NO. No buffer is made, as the API allows (nullable), so a caller takes its
+// direct-draw path instead of encoding commands that are never drawn.
+- (id)newIndirectCommandBufferWithDescriptor:(id)descriptor maxCommandCount:(unsigned long)count options:(unsigned long)options {
+  (void)descriptor; (void)count; (void)options;
+  report(R_ICB, _cmd, "indirect command buffers cannot be executed on this device: none made");
+  return nil;
+}
+// 27's -[_MTLDevice targetDeviceArchitecture] is nil unless the driver overrides it (11.7.10 does not), and 27's
+// +[MTLLoader sliceIDForDevice:legacyDriverVersion:airntDriverVersion:] asserts on nil ("Target device architecture is
+// nil"): every load or serialization of a binary archive ends the process (RenderBox's archive.metallib in
+// iconservicesagent, the Dock's extra service and Siri). OCLP's MetalOld has that assert's branch replaced by nops, so
+// its slice ID is 0 (messages to nil) and the archive loads without a slice for this GPU. The same answer without a
+// code patch: an architecture of zeros. Every other reader in 27 takes cpuType, subType or versionCombined from it
+// (0, as from nil); the two that test it for nil are below.
+- (id)targetDeviceArchitecture {
+  static id arch;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Class c = objc_getClass("MTLTargetDeviceArchitecture");
+    if (c) arch = ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)((id)c, sel_registerName("alloc")), sel_registerName("init"));
+  });
+  return arch;
+}
+// 27 looks an archive's URL up in, and records it to, the per-application stores of archives recompiled for this
+// GPU's architecture, when the device has one. It has none to name: as with nil, no lookup and no record.
+- (id)lookupRecompiledBinaryArchive:(id)url { (void)url; return nil; }
+- (void)recordBinaryArchiveUsage:(id)url { (void)url; }
+// metalold-selectors' answers for the device SPI nobody answers under 27 (object kinds this stack does not have)
+- (id)newLibraryWithCIFiltersForComputePipeline:(id)pipeline imageFilterFunctionInfo:(id)info error:(id *)error { (void)pipeline; (void)info; return unsupported(error, _cmd); }
+- (id)newLibraryWithGraphs:(id)graphs functions:(id)functions error:(id *)error { (void)graphs; (void)functions; return unsupported(error, _cmd); }
+- (id)newLibraryWithGraphsSPI:(id)graphs functions:(id)functions error:(id *)error { (void)graphs; (void)functions; return unsupported(error, _cmd); }
+- (id)newMotionEstimationPipelineWithDescriptor:(id)descriptor { (void)descriptor; return nil; }
+- (id)newResourceGroupFromResources:(const id *)resources count:(unsigned long)count { (void)resources; (void)count; return nil; }
+- (id)newIndirectArgumentEncoderWithArguments:(id)arguments { (void)arguments; return nil; }
+- (id)newBufferWithLength:(unsigned long)length options:(unsigned long)options gpuAddress:(uint64_t)address { (void)length; (void)options; (void)address; return nil; }
+- (id)newBufferWithBytes:(const void *)bytes length:(unsigned long)length options:(unsigned long)options gpuAddress:(uint64_t)address { (void)bytes; (void)length; (void)options; (void)address; return nil; }
+- (id)newBufferWithBytesNoCopy:(void *)bytes length:(unsigned long)length options:(unsigned long)options gpuAddress:(uint64_t)address deallocator:(id)deallocator { (void)bytes; (void)length; (void)options; (void)address; (void)deallocator; return nil; }
+- (id)newTextureWithBytesNoCopy:(void *)bytes length:(unsigned long)length descriptor:(id)descriptor deallocator:(id)deallocator { (void)bytes; (void)length; (void)descriptor; (void)deallocator; return nil; }
+- (id)newTextureLayoutWithDescriptor:(id)descriptor isHeapOrBufferBacked:(BOOL)backed { (void)descriptor; (void)backed; return nil; }
+// a buffer from a descriptor (driver SPI, CMImaging/CMCapture): the length and options the descriptor carries
+- (id)newBufferWithDescriptor:(id)descriptor {
+  if (!answers(descriptor, @selector(length)) || !answers(descriptor, @selector(resourceOptions)) ||
+      !answers(self, @selector(newBufferWithLength:options:)))
+    return nil;
+  return [FWD(self) newBufferWithLength:[FWD(descriptor) length] options:[FWD(descriptor) resourceOptions]];
+}
+- (HaoSize)sparseTileSizeWithTextureType:(unsigned long)type pixelFormat:(unsigned long)format sampleCount:(unsigned long)samples sparsePageSize:(long)pageSize {
+  (void)pageSize;   // one page size on this stack; the device reports no sparse tiles anyway
+  if (answers(self, @selector(sparseTileSizeWithTextureType:pixelFormat:sampleCount:)))
+    return [FWD(self) sparseTileSizeWithTextureType:type pixelFormat:format sampleCount:samples];
+  return (HaoSize){0, 0, 0};
+}
+- (HaoSize)tileSizeWithSparsePageSize:(long)pageSize textureType:(unsigned long)type pixelFormat:(unsigned long)format sampleCount:(unsigned long)samples {
+  return [(HaoMetal27SelDevice *)self sparseTileSizeWithTextureType:type pixelFormat:format sampleCount:samples sparsePageSize:pageSize];
+}
+@end
+
+// ---- command queue (_MTLCommandQueue): the device never hands out a residency set, so there is nothing to add -------
+__attribute__((objc_root_class)) @interface HaoMetal27SelCommandQueue @end
+@implementation HaoMetal27SelCommandQueue
+- (void)addResidencySet:(id)set { (void)set; }
+- (void)addResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+- (void)removeResidencySet:(id)set { (void)set; }
+- (void)removeResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+@end
+
+// ---- command buffer (_MTLCommandBuffer) ----------------------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelCommandBuffer @end
+@implementation HaoMetal27SelCommandBuffer
+- (void)useResidencySet:(id)set { (void)set; }
+- (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+// SPI: a commit with a presentation deadline (mach time) for the scheduler. The driver has no deadline scheduling.
+- (void)commitWithDeadline:(uint64_t)deadline { (void)deadline; if (answers(self, @selector(commit))) [FWD(self) commit]; }
+@end
+
+// ---- every encoder (_MTLCommandEncoder: render, compute, blit) ------------------------------------------------------
+// barrierAfterQueueStages:beforeStages: orders this encoder's work after earlier encoders' work. The driver runs a
+// queue's encoders one after another and tracks hazards on tracked resources itself; 27's own memory barrier on this
+// device class (-[MTLIOAccelComputeCommandEncoder memoryBarrierWithScope:]) only posts a notification. A no-op.
+__attribute__((objc_root_class)) @interface HaoMetal27SelCommandEncoder @end
+@implementation HaoMetal27SelCommandEncoder
+- (void)useResidencySet:(id)set { (void)set; }
+- (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; }
+// SPI: ends the current pass's command stream at this point on a tile-based GPU. Nothing to split here.
+- (void)insertSplit {}
+// Counter sampling: the device has no counter sets (counterSets is nil), so no sample buffer of it exists.
+- (void)sampleCountersInBuffer:(id)buffer atSampleIndex:(unsigned long)index withBarrier:(BOOL)barrier {
+  (void)index; (void)barrier;
+  if (buffer) report(R_COUNTERS, _cmd, "counter sampling not supported: ignored");
+}
+@end
+// _MTLParallelRenderCommandEncoder is not a _MTLCommandEncoder and answers nothing for it
+__attribute__((objc_root_class)) @interface HaoMetal27SelParallelEncoder @end
+@implementation HaoMetal27SelParallelEncoder
+- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; }
+- (void)insertSplit {}
+@end
+
+// ---- blit encoder (MTLIOAccelBlitCommandEncoder) ---------------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelBlitEncoder @end
+@implementation HaoMetal27SelBlitEncoder
+- (void)resolveCounters:(id)buffer inRange:(HaoRange)range destinationBuffer:(id)destination destinationOffset:(unsigned long)offset {
+  (void)range; (void)destination; (void)offset;
+  if (buffer) report(R_COUNTERS, _cmd, "counter sampling not supported: ignored");
+}
+@end
+
+// ---- render encoder (MTLIOAccelRenderCommandEncoder) ----------------------------------------------------------------
+// Dynamic attribute stride: the device answers supportsDynamicAttributeStride NO (27 asks supportsFamily:Mac2; the
+// driver's featureProfile 10000 gives Common1, Common2, Mac1), so a conforming caller passes MTLAttributeStrideStatic
+// and the call is exactly the static one. Another stride is bound with the pipeline's own layout stride, and reported.
+__attribute__((objc_root_class)) @interface HaoMetal27SelRenderEncoder @end
+@implementation HaoMetal27SelRenderEncoder
+- (void)setVertexBuffer:(id)buffer offset:(unsigned long)offset attributeStride:(unsigned long)stride atIndex:(unsigned long)index {
+  if (stride != kStrideStatic) report(R_VSTRIDE, _cmd, "dynamic attribute stride: bound with the pipeline's stride");
+  if (answers(self, @selector(setVertexBuffer:offset:atIndex:))) [FWD(self) setVertexBuffer:buffer offset:offset atIndex:index];
+}
+- (void)setVertexBuffers:(const id *)buffers offsets:(const unsigned long *)offsets attributeStrides:(const unsigned long *)strides withRange:(HaoRange)range {
+  for (unsigned long i = 0; strides && i < range.length; i++)
+    if (strides[i] != kStrideStatic) { report(R_VSTRIDE, _cmd, "dynamic attribute stride: bound with the pipeline's stride"); break; }
+  if (answers(self, @selector(setVertexBuffers:offsets:withRange:))) [FWD(self) setVertexBuffers:buffers offsets:offsets withRange:range];
+}
+- (void)setVertexBufferOffset:(unsigned long)offset attributeStride:(unsigned long)stride atIndex:(unsigned long)index {
+  if (stride != kStrideStatic) report(R_VSTRIDE, _cmd, "dynamic attribute stride: bound with the pipeline's stride");
+  if (answers(self, @selector(setVertexBufferOffset:atIndex:))) [FWD(self) setVertexBufferOffset:offset atIndex:index];
+}
+- (void)setVertexBytes:(const void *)bytes length:(unsigned long)length attributeStride:(unsigned long)stride atIndex:(unsigned long)index {
+  if (stride != kStrideStatic) report(R_VSTRIDE, _cmd, "dynamic attribute stride: bound with the pipeline's stride");
+  if (answers(self, @selector(setVertexBytes:length:atIndex:))) [FWD(self) setVertexBytes:bytes length:length atIndex:index];
+}
+// Depth bounds testing: the device answers supportsDepthBoundsTesting NO. [0, 1] is "off" (the default); other
+// bounds cannot be honoured and are reported.
+- (void)setDepthTestMinBound:(float)minBound maxBound:(float)maxBound {
+  if (minBound != 0.0f || maxBound != 1.0f) report(R_DEPTHBOUNDS, _cmd, "depth bounds test not supported: ignored");
+}
+// Indirect command buffers: the device makes none (above); 27's answers here are abstract stubs.
+- (void)executeCommandsInBuffer:(id)buffer withRange:(HaoRange)range {
+  (void)range;
+  if (buffer) report(R_ICB, _cmd, "indirect command buffers cannot be executed on this device: nothing drawn");
+}
+- (void)executeCommandsInBuffer:(id)buffer indirectBuffer:(id)rangeBuffer indirectBufferOffset:(unsigned long)offset {
+  (void)rangeBuffer; (void)offset;
+  if (buffer) report(R_ICB, _cmd, "indirect command buffers cannot be executed on this device: nothing drawn");
+}
+// Mesh shaders: the device answers supportsMeshShaders NO and no pipeline of it has an object or mesh stage, so
+// state for those stages is never read. Ignored (reported once when something is bound).
+#define MESH_BOUND(x) do { if (x) report(R_MESH, _cmd, "mesh shaders not supported: object/mesh stage state ignored"); } while (0)
+- (void)setObjectBytes:(const void *)bytes length:(unsigned long)length atIndex:(unsigned long)index { (void)length; (void)index; MESH_BOUND(bytes); }
+- (void)setObjectBuffer:(id)buffer offset:(unsigned long)offset atIndex:(unsigned long)index { (void)offset; (void)index; MESH_BOUND(buffer); }
+- (void)setObjectBufferOffset:(unsigned long)offset atIndex:(unsigned long)index { (void)offset; (void)index; }
+- (void)setObjectBuffers:(const id *)buffers offsets:(const unsigned long *)offsets withRange:(HaoRange)range { (void)offsets; MESH_BOUND(buffers && range.length); }
+- (void)setObjectTexture:(id)texture atIndex:(unsigned long)index { (void)index; MESH_BOUND(texture); }
+- (void)setObjectTextures:(const id *)textures withRange:(HaoRange)range { MESH_BOUND(textures && range.length); }
+- (void)setObjectSamplerState:(id)sampler atIndex:(unsigned long)index { (void)index; MESH_BOUND(sampler); }
+- (void)setObjectSamplerStates:(const id *)samplers withRange:(HaoRange)range { MESH_BOUND(samplers && range.length); }
+- (void)setObjectSamplerState:(id)sampler lodMinClamp:(float)lo lodMaxClamp:(float)hi atIndex:(unsigned long)index { (void)lo; (void)hi; (void)index; MESH_BOUND(sampler); }
+- (void)setObjectSamplerStates:(const id *)samplers lodMinClamps:(const float *)lo lodMaxClamps:(const float *)hi withRange:(HaoRange)range { (void)lo; (void)hi; MESH_BOUND(samplers && range.length); }
+- (void)setObjectThreadgroupMemoryLength:(unsigned long)length atIndex:(unsigned long)index { (void)index; MESH_BOUND(length); }
+- (void)setObjectAccelerationStructure:(id)structure atBufferIndex:(unsigned long)index { (void)index; MESH_BOUND(structure); }
+- (void)setObjectVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; MESH_BOUND(table); }
+- (void)setObjectVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { MESH_BOUND(tables && range.length); }
+- (void)setMeshBytes:(const void *)bytes length:(unsigned long)length atIndex:(unsigned long)index { (void)length; (void)index; MESH_BOUND(bytes); }
+- (void)setMeshBuffer:(id)buffer offset:(unsigned long)offset atIndex:(unsigned long)index { (void)offset; (void)index; MESH_BOUND(buffer); }
+- (void)setMeshBufferOffset:(unsigned long)offset atIndex:(unsigned long)index { (void)offset; (void)index; }
+- (void)setMeshBuffers:(const id *)buffers offsets:(const unsigned long *)offsets withRange:(HaoRange)range { (void)offsets; MESH_BOUND(buffers && range.length); }
+- (void)setMeshTexture:(id)texture atIndex:(unsigned long)index { (void)index; MESH_BOUND(texture); }
+- (void)setMeshTextures:(const id *)textures withRange:(HaoRange)range { MESH_BOUND(textures && range.length); }
+- (void)setMeshSamplerState:(id)sampler atIndex:(unsigned long)index { (void)index; MESH_BOUND(sampler); }
+- (void)setMeshSamplerStates:(const id *)samplers withRange:(HaoRange)range { MESH_BOUND(samplers && range.length); }
+- (void)setMeshSamplerState:(id)sampler lodMinClamp:(float)lo lodMaxClamp:(float)hi atIndex:(unsigned long)index { (void)lo; (void)hi; (void)index; MESH_BOUND(sampler); }
+- (void)setMeshSamplerStates:(const id *)samplers lodMinClamps:(const float *)lo lodMaxClamps:(const float *)hi withRange:(HaoRange)range { (void)lo; (void)hi; MESH_BOUND(samplers && range.length); }
+- (void)setMeshAccelerationStructure:(id)structure atBufferIndex:(unsigned long)index { (void)index; MESH_BOUND(structure); }
+- (void)setMeshVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; MESH_BOUND(table); }
+- (void)setMeshVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { MESH_BOUND(tables && range.length); }
+// Visible function tables: no pipeline of this device makes one (function pointers NO); a table bound here is
+// another device's or nil. Ignored.
+#define TABLE_BOUND(x) do { if (x) report(R_FUNCTIONS, _cmd, "function pointers not supported: function table ignored"); } while (0)
+- (void)setVertexVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
+- (void)setVertexVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
+- (void)setFragmentVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
+- (void)setFragmentVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
+- (void)setTileVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
+- (void)setTileVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
+@end
+
+// ---- compute encoder (MTLIOAccelComputeCommandEncoder) ---------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelComputeEncoder @end
+@implementation HaoMetal27SelComputeEncoder
+- (void)setBuffer:(id)buffer offset:(unsigned long)offset attributeStride:(unsigned long)stride atIndex:(unsigned long)index {
+  if (stride != kStrideStatic) report(R_CSTRIDE, _cmd, "dynamic attribute stride: bound with the pipeline's stride");
+  if (answers(self, @selector(setBuffer:offset:atIndex:))) [FWD(self) setBuffer:buffer offset:offset atIndex:index];
+}
+- (void)setBuffers:(const id *)buffers offsets:(const unsigned long *)offsets attributeStrides:(const unsigned long *)strides withRange:(HaoRange)range {
+  for (unsigned long i = 0; strides && i < range.length; i++)
+    if (strides[i] != kStrideStatic) { report(R_CSTRIDE, _cmd, "dynamic attribute stride: bound with the pipeline's stride"); break; }
+  if (answers(self, @selector(setBuffers:offsets:withRange:))) [FWD(self) setBuffers:buffers offsets:offsets withRange:range];
+}
+- (void)setBufferOffset:(unsigned long)offset attributeStride:(unsigned long)stride atIndex:(unsigned long)index {
+  if (stride != kStrideStatic) report(R_CSTRIDE, _cmd, "dynamic attribute stride: bound with the pipeline's stride");
+  if (answers(self, @selector(setBufferOffset:atIndex:))) [FWD(self) setBufferOffset:offset atIndex:index];
+}
+- (void)setBytes:(const void *)bytes length:(unsigned long)length attributeStride:(unsigned long)stride atIndex:(unsigned long)index {
+  if (stride != kStrideStatic) report(R_CSTRIDE, _cmd, "dynamic attribute stride: bound with the pipeline's stride");
+  if (answers(self, @selector(setBytes:length:atIndex:))) [FWD(self) setBytes:bytes length:length atIndex:index];
+}
+// 27's -[MTLIOAccelRenderCommandEncoder useHeap(s):] is a no-op; the compute one is an abstract stub. The same no-op
+// (libargbuf, when it hooks these first, still turns its emulated heaps into useResources).
+- (void)useHeap:(id)heap { (void)heap; }
+- (void)useHeaps:(const id *)heaps count:(unsigned long)count { (void)heaps; (void)count; }
+// visible function tables: as on the render encoder
+- (void)setVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
+- (void)setVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
+@end
+
+// ---- textures (MTLIOAccelTexture) --------------------------------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelTexture @end
+@implementation HaoMetal27SelTexture
+// MTLTextureViewDescriptor (macOS 26): the same view through the driver's swizzle variant
+- (id)newTextureViewWithDescriptor:(id)d {
+  if (!d) return nil;
+  if (answers(self, @selector(newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:)))
+    return [FWD(self) newTextureViewWithPixelFormat:[FWD(d) pixelFormat] textureType:[FWD(d) textureType]
+                                               levels:[FWD(d) levelRange] slices:[FWD(d) sliceRange] swizzle:[FWD(d) swizzle]];
+  if (answers(self, @selector(newTextureViewWithPixelFormat:textureType:levels:slices:)))
+    return [FWD(self) newTextureViewWithPixelFormat:[FWD(d) pixelFormat] textureType:[FWD(d) textureType]
+                                               levels:[FWD(d) levelRange] slices:[FWD(d) sliceRange]];
+  return nil;
+}
+// no sparse textures on this device: no tail; the first level "in the tail" is one past the last level
+- (long)sparseTextureTier { return 0; }                                      // MTLTextureSparseTierNone
+- (unsigned long)firstMipmapInTail { return answers(self, @selector(mipmapLevelCount)) ? [FWD(self) mipmapLevelCount] : 0; }
+- (unsigned long)tailSizeInBytes { return 0; }
+// textures are never losslessly compressed here, so the plain view of that level and slice is the compressed view
+- (id)newCompressedTextureViewWithPixelFormat:(unsigned long)format textureType:(unsigned long)type level:(unsigned long)level slice:(unsigned long)slice {
+  if (!answers(self, @selector(newTextureViewWithPixelFormat:textureType:levels:slices:))) return nil;
+  return [FWD(self) newTextureViewWithPixelFormat:format textureType:type levels:(HaoRange){level, 1} slices:(HaoRange){slice, 1}];
+}
+@end
+
+// ---- buffers (MTLIOAccelBuffer) ----------------------------------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelBuffer @end
+@implementation HaoMetal27SelBuffer
+- (long)sparseBufferTier { return 0; }                                       // MTLBufferSparseTierNone
+- (id)newTensorWithDescriptor:(id)descriptor offset:(unsigned long)offset error:(id *)error { (void)descriptor; (void)offset; return unsupported(error, _cmd); }
+@end
+
+// ---- compute pipeline states (_MTLComputePipelineState) ----------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelComputePipeline @end
+@implementation HaoMetal27SelComputePipeline
+- (long)forwardProgressUsage { return 0; }                                   // MTLForwardProgressUsageAutomatic
+// Function pointers (function handles, pipelines extended with binary functions, per-function reflection): the device
+// has none, and 27's answers raise or report a failure. nil, with the error where the call takes one.
+- (id)functionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)functionHandleWithName:(id)name { (void)name; return nil; }
+- (id)functionHandleWithBinaryFunction:(id)function { (void)function; return nil; }
+- (id)functionReflectionWithFunctionDescriptor:(id)descriptor { (void)descriptor; return nil; }
+- (id)newComputePipelineStateWithAdditionalBinaryFunctions:(id)functions error:(id *)error { (void)functions; return unsupported(error, _cmd); }
+- (id)newComputePipelineStateWithAdditionalBinaryFunctions:(id)functions resourceIndices:(const unsigned long *)indices error:(id *)error { (void)functions; (void)indices; return unsupported(error, _cmd); }
+- (id)newComputePipelineStateWithBinaryFunctions:(id)functions error:(id *)error { (void)functions; return unsupported(error, _cmd); }
+@end
+
+// ---- render pipeline states (_MTLRenderPipelineState) ------------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelRenderPipeline @end
+@implementation HaoMetal27SelRenderPipeline
+// 27's -functionHandleWithFunction:stage: asks the per-stage hooks below, which only report a failure in the base
+- (id)vertexFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)fragmentFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)tileFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)objectFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)meshFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)functionHandleWithName:(id)name stage:(unsigned long)stage { (void)name; (void)stage; return nil; }
+- (id)functionHandleWithBinaryFunction:(id)function stage:(unsigned long)stage { (void)function; (void)stage; return nil; }
+- (id)functionReflectionWithFunctionDescriptor:(id)descriptor stage:(unsigned long)stage { (void)descriptor; (void)stage; return nil; }
+- (id)reflectionForFunctionDescriptor:(id)descriptor { (void)descriptor; return nil; }
+- (id)newRenderPipelineStateWithAdditionalBinaryFunctions:(id)functions fragmentAdditionalBinaryFunctions:(id)fragment error:(id *)error { (void)functions; (void)fragment; return unsupported(error, _cmd); }
+- (id)newTileRenderPipelineStateWithAdditionalBinaryFunctions:(id)functions error:(id *)error { (void)functions; return unsupported(error, _cmd); }
+- (id)newRenderPipelineStateWithBinaryFunctions:(id)descriptor error:(id *)error { (void)descriptor; return unsupported(error, _cmd); }
+@end
+
+// ---- attach ----------------------------------------------------------------------------------------------------------
+// 27 base class (in the driver class's superclass chain) -> donor
+static const struct { const char *base, *donor; } kTable[] = {
+    {"_MTLDevice", "HaoMetal27SelDevice"},
+    {"_MTLCommandQueue", "HaoMetal27SelCommandQueue"},
+    {"_MTLCommandBuffer", "HaoMetal27SelCommandBuffer"},
+    {"_MTLCommandEncoder", "HaoMetal27SelCommandEncoder"},
+    {"_MTLParallelRenderCommandEncoder", "HaoMetal27SelParallelEncoder"},
+    {"MTLIOAccelRenderCommandEncoder", "HaoMetal27SelRenderEncoder"},
+    {"MTLIOAccelComputeCommandEncoder", "HaoMetal27SelComputeEncoder"},
+    {"MTLIOAccelBlitCommandEncoder", "HaoMetal27SelBlitEncoder"},
+    {"MTLIOAccelTexture", "HaoMetal27SelTexture"},
+    {"MTLIOAccelBuffer", "HaoMetal27SelBuffer"},
+    {"_MTLComputePipelineState", "HaoMetal27SelComputePipeline"},
+    {"_MTLRenderPipelineState", "HaoMetal27SelRenderPipeline"},
+};
+
+static const void *gStub;            // 27's Metal: an answer whose code is here may be replaced
+static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
+
+static int in_image(const void *p, const void *header) {
+  Dl_info i;
+  return p && header && dladdr(p, &i) && i.dli_fbase == header;
+}
+
+static unsigned attach_donor(Class cls, Class donor, const void *stub) {
+  unsigned n = 0, added = 0;
+  Method *ms = class_copyMethodList(donor, &n);
+  for (unsigned i = 0; i < n; i++) {
+    SEL sel = method_getName(ms[i]);
+    Method have = class_getInstanceMethod(cls, sel);
+    if (have && !in_image((const void *)method_getImplementation(have), stub)) continue;   // answered outside 27: keep
+    if (class_addMethod(cls, sel, method_getImplementation(ms[i]), method_getTypeEncoding(ms[i]))) added++;
+  }
+  free(ms);
+  return added;
+}
+
+// Every class of the image PATH whose superclass is outside it gets the donors of the 27 base classes above it.
+// STUB is 27's Metal (its mach header). Returns the number of methods added. Exported for the host test.
+__attribute__((visibility("default"))) unsigned hao_selectors_attach_image(const char *path, const void *stub) {
+  unsigned n = 0, total = 0, classes = 0;
+  const char **names = objc_copyClassNamesForImage(path, &n);
+  for (unsigned i = 0; i < n; i++) {
+    Class cls = objc_getClass(names[i]), sup = cls ? class_getSuperclass(cls) : Nil;
+    if (!sup) continue;
+    const char *simg = class_getImageName(sup);
+    if (simg && !strcmp(simg, path)) continue;                                  // a subclass inherits from its parent
+    unsigned added = 0;
+    for (Class a = sup; a; a = class_getSuperclass(a))
+      for (size_t k = 0; k < sizeof kTable / sizeof *kTable; k++)
+        if (!strcmp(class_getName(a), kTable[k].base)) {
+          Class donor = objc_getClass(kTable[k].donor);
+          if (donor) added += attach_donor(cls, donor, stub);
+        }
+    if (added) {
+      classes++;
+      if (gSay) gSay("[shim] selectors: %s: %u added\n", names[i], added);
+    }
+    total += added;
+  }
+  free(names);
+  os_log_info(sel_log(), "%u selectors added to %u classes of %{public}s", total, classes, path);
+  if (gSay) gSay("[shim] selectors: %u added to %u classes of %s\n", total, classes, path);
+  return total;
+}
+
+static void attach_once(Class cls) {
+  const char *img = cls ? class_getImageName(cls) : NULL;
+  Dl_info i;
+  if (!img || !gStub || (dladdr(gStub, &i) && i.dli_fname && !strcmp(i.dli_fname, img))) return;   // 27's own class
+  static const char *done[8];
+  static int ndone;
+  pthread_mutex_lock(&gLock);
+  int seen = 0;
+  for (int k = 0; k < ndone; k++) seen |= !strcmp(done[k], img);
+  if (!seen) {
+    if (ndone < (int)(sizeof done / sizeof *done)) done[ndone++] = strdup(img);
+    hao_selectors_attach_image(img, gStub);
+  }
+  pthread_mutex_unlock(&gLock);
+}
+
+typedef id (*InitIMP)(id, SEL, uint64_t);
+static InitIMP gOrigInit;
+static id device_init(id self, SEL cmd, uint64_t port) {
+  if (self) attach_once(object_getClass(self));
+  return gOrigInit(self, cmd, port);
+}
+
+// Called by the shim's constructor once Metal27 is recognised (STUB: its mach header). Returns 1 when the device-init
+// hook is in place. Exported for the host test (STUB: the host's Metal).
+__attribute__((visibility("default"))) int hao_selectors_install(const void *stub, void (*say)(const char *, ...)) {
+  const char *off = getenv("HAO_METAL27_SELECTORS");
+  gSay = say;
+  if (off && !strcmp(off, "0")) {
+    if (say) say("[shim] selectors: off (HAO_METAL27_SELECTORS=0)\n");
+    return 0;
+  }
+  Class dev = objc_getClass("MTLIOAccelDevice");
+  Method m = dev ? class_getInstanceMethod(dev, sel_registerName("initWithAcceleratorPort:")) : NULL;
+  if (!m || !in_image((const void *)method_getImplementation(m), stub)) {
+    os_log_error(sel_log(), "no -[MTLIOAccelDevice initWithAcceleratorPort:] in 27's Metal: selectors not added");
+    if (say) say("[shim] selectors: no -[MTLIOAccelDevice initWithAcceleratorPort:] in this Metal; not installed\n");
+    return 0;
+  }
+  pthread_mutex_lock(&gLock);
+  if (!gOrigInit) {
+    gStub = stub;
+    gOrigInit = (InitIMP)method_setImplementation(m, (IMP)device_init);
+  }
+  pthread_mutex_unlock(&gLock);
+  if (say) say("[shim] selectors: attach at the first device of a driver image\n");
+  return 1;
+}

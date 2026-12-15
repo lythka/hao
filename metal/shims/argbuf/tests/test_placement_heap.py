@@ -3,7 +3,7 @@ MTLHeapTypePlacement heap at engine init and MetalOld aborts in -[MTLHeapDescrip
 Builds src/device like make does, links tests/placement_probe.m against it, installs the emulation on the host GPU's
 classes and drives it through the Metal API under Rosetta (x86_64): CoreRE's calls, aliasing by byte range,
 useHeap(s) on render and compute encoders, and a draw, a dispatch and a blit through placed resources.
-Run: python3.14 -I -B -m unittest discover -s src/shims/argbuf/tests
+Run: python3.14 -I -B -m unittest discover -s metal/shims/argbuf/tests
 """
 import platform
 import subprocess
@@ -45,6 +45,20 @@ class PlacementHeap(unittest.TestCase):
             'buffer_made': 'yes', 'buffer_same': 'yes', 'compute_doubled': 'yes', 'pixels_ok': '4096/4096'}, r.stderr)
         self.assertIn('emulated: size 8388608 storage 2', r.stderr)
         self.assertIn('-> same', r.stderr)
+
+    def test_real_heap_on_a_compute_encoder_with_only_the_abstract_stub(self):
+        # the HD 4000's compute encoder inherits useHeap(s): from the framework's base class, an abstract stub in
+        # MetalOld and in 27's Metal: the driver's own heaps are a no-op there, emulated ones still become useResources
+        raw = self.run_probe({}, 'compute_heap_probe.m', ['raw'])
+        self.assertEqual(raw.returncode, 0, raw.stdout + raw.stderr)
+        got = dict(line.split(None, 1) for line in raw.stdout.splitlines() if ' ' in line)
+        self.assertEqual(got['real_one'], 'raised NSInvalidArgumentException')      # the framework's own answer
+        r = self.run_probe({}, 'compute_heap_probe.m')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        got = dict(line.split(None, 1) for line in r.stdout.splitlines() if ' ' in line)
+        self.assertEqual(got, {'libargbuf': 'loaded', 'real_heap': 'yes', 'placement_heap': 'AGBPlacementHeap',
+                               'placed_buffer': 'yes', 'real_one': 'ok', 'real_many': 'ok', 'used_after_real': '0',
+                               'emulated_one': 'ok', 'mixed_many': 'ok', 'used_after_emulated': '2'}, r.stderr)
 
     def test_shared_heap(self):
         # re::HeapPool's Shared automatic heap, with the device answering NO to supportsSharedStorageHeapResources as the

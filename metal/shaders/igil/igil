@@ -1,0 +1,474 @@
+#!/usr/bin/env python3.14
+"""igil: OCLP's Ivy Bridge libIGIL-Metal.dylib with a conservative root filter in front of
+IGILHelperFunctions::trackArgIndexOfMemInst (README.md).
+
+  igil build SOURCE OUT [--differential]           payload + splice: SOURCE's patched copy as OUT/libIGIL-Metal.dylib
+  igil payload OUT [--differential]                compile our code into OUT/payload.dylib (Xcode's clang and ld64)
+  igil splice SOURCE PAYLOAD OUT [--differential]  SOURCE with PAYLOAD spliced in (Python and codesign only)
+  igil relink SOURCE OUT                           SOURCE with its 3802 libLLVM at the replay runtime's path
+  release/build/build igil-payload                 payload.dylib and payload-differential.dylib (row igil_payload)
+  release/build/build igil-compiler                the installed file (row igil_compiler) from the rows
+                                                   oclp_hardware and igil_payload
+
+The patched file keeps Apple's original root loop and isValueUsed traversal; the filter only skips roots that
+cannot reach the query's target. --differential also runs the original query after each filtered one and aborts
+on any difference in the index or the out argument (a host proof build, never installed).
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import uuid
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / 'metallib' / 'lib'))
+import adhoc_sign  # noqa: E402
+import unwind  # noqa: E402
+
+SEGMENT = 0x19
+NAME = 'libIGIL-Metal.dylib'
+IDENTIFIER = 'libIGIL-Metal'
+# the oclp_hardware row's copy: OCLP PatcherSupportPkg 2.0.5, "Intel Ivy Bridge" (AppleIntelGraphicsShared.bundle 11.7.10)
+ROW_FILE = 'payload/11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/' + NAME
+LLVM_3802 = '/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib'
+# the replay runtime's (metal/shaders/lib/prepare.py) path for it, seen from RT/dl
+LLVM_3802_REPLAY = '@loader_path/../fw/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib'
+
+
+def align(n, page=4096):
+    return (n + page - 1) & -page
+
+
+class MachO:
+    def __init__(self, data):
+        self.data = bytearray(data)
+        if struct.unpack_from('<I', data)[0] != 0xfeedfacf:
+            raise ValueError('expected thin 64-bit Mach-O')
+        self.commands = []
+        self.segments = []
+        off = 32
+        for _ in range(struct.unpack_from('<I', data, 16)[0]):
+            cmd, size = struct.unpack_from('<II', data, off)
+            raw = bytearray(data[off:off + size])
+            self.commands.append((cmd, raw))
+            if cmd == SEGMENT:
+                name = raw[8:24].split(b'\0')[0].decode()
+                vm, vs, fo, fs = struct.unpack_from('<4Q', raw, 24)
+                sections = []
+                for n in range(struct.unpack_from('<I', raw, 64)[0]):
+                    p = 72 + 80 * n
+                    sn = raw[p:p + 16].split(b'\0')[0].decode()
+                    addr, length, fileoff = struct.unpack_from('<QQI', raw, p + 32)
+                    flags, reserved1, reserved2 = struct.unpack_from('<III', raw, p + 64)
+                    sections.append(dict(name=sn, addr=addr, size=length, offset=fileoff,
+                                         flags=flags, indirect=reserved1, stride=reserved2))
+                self.segments.append(dict(name=name, vm=vm, size=vs, offset=fo,
+                                          length=fs, sections=sections, raw=raw))
+            off += size
+        self.symbols = {}
+        self.symbol_names = []
+        for cmd, raw in self.commands:
+            if cmd == 2:
+                symoff, nsyms, stroff, _ = struct.unpack_from('<4I', raw, 8)
+                for i in range(nsyms):
+                    si, typ, sect, desc, value = struct.unpack_from('<IBBHQ', data, symoff + 16 * i)
+                    end = data.index(0, stroff + si)
+                    name = data[stroff + si:end].decode()
+                    self.symbol_names.append(name)
+                    if value: self.symbols[name] = value
+        self.stubs = {}
+        self.pointers = {}
+        for cmd, raw in self.commands:
+            if cmd == 11:
+                indirect, count = struct.unpack_from('<II', raw, 56)
+                indices = struct.unpack_from('<%dI' % count, data, indirect)
+                for segment in self.segments:
+                    for sec in segment['sections']:
+                        if sec['flags'] & 255 == 8:
+                            for j in range(sec['size'] // sec['stride']):
+                                index = indices[sec['indirect'] + j]
+                                self.stubs[self.symbol_names[index]] = sec['addr'] + j * sec['stride']
+                        elif sec['flags'] & 255 in (6, 7):
+                            for j in range(sec['size'] // 8):
+                                index = indices[sec['indirect'] + j]
+                                if index < len(self.symbol_names):
+                                    self.pointers[self.symbol_names[index]] = sec['addr'] + j * 8
+
+    def offset(self, address):
+        for s in self.segments:
+            if s['vm'] <= address < s['vm'] + s['length']:
+                return s['offset'] + address - s['vm']
+        raise ValueError('address has no file bytes: %#x' % address)
+
+    def jump(self, source, target, opcode=0xe9):
+        off = self.offset(source)
+        self.data[off:off + 5] = bytes([opcode]) + struct.pack('<i', target - source - 5)
+
+
+def segment_command(name, vm, size, fileoff, length, prot):
+    return bytearray(struct.pack('<II16s4Q4I', SEGMENT, 72, name.encode(),
+                                 vm, size, fileoff, length, prot, prot, 0, 0))
+
+
+def run(command):
+    subprocess.run(list(map(str, command)), check=True)
+
+
+def clang():
+    """Xcode's clang against the SDK compilers.py names (SDKROOT, else xcrun's): the payload is linked at a fixed
+    address (ld64's -segaddr), which ld64.lld has no option for."""
+    sys.path.insert(0, str(HERE.parents[2] / 'third_party' / 'llvm-toolchain'))
+    import compilers
+    return [subprocess.check_output(['xcrun', '--find', 'clang'], text=True).strip(), '-isysroot', compilers.sdk()]
+
+
+def uleb(value):
+    result = bytearray()
+    while value >= 128:
+        result.append((value & 127) | 128)
+        value >>= 7
+    result.append(value)
+    return result
+
+
+def rebase_locations(data):
+    i, segment, offset, kind = 0, 0, 0, 1
+    def read():
+        nonlocal i
+        value = shift = 0
+        while True:
+            b = data[i]; i += 1
+            value |= (b & 127) << shift
+            if b < 128: return value
+            shift += 7
+    while i < len(data):
+        b = data[i]; i += 1
+        op, imm = b & 240, b & 15
+        if op == 0: return i - 1
+        if op == 0x10:
+            kind = imm
+            if kind != 1: raise ValueError('non-pointer payload rebase')
+        elif op == 0x20: segment, offset = imm, read()
+        elif op == 0x30: offset += read()
+        elif op == 0x40: offset += imm * 8
+        elif op in (0x50, 0x60):
+            count = imm if op == 0x50 else read()
+            for _ in range(count):
+                yield segment, offset
+                offset += 8
+        elif op == 0x70:
+            yield segment, offset
+            offset += 8 + read()
+        elif op == 0x80:
+            count, skip = read(), read()
+            for _ in range(count):
+                yield segment, offset
+                offset += 8 + skip
+        else: raise ValueError('unknown rebase opcode')
+    return i
+
+
+def rebase_program(data):
+    iterator = rebase_locations(data)
+    locations = []
+    while True:
+        try:
+            locations.append(next(iterator))
+        except StopIteration as end:
+            return locations, end.value
+
+
+IMPORTS = ['old_is_used', 'old_dlsym', 'old_malloc', 'old_free', 'old_memset', 'old_getenv', 'old_snprintf',
+           'old_abort', '_Unwind_Resume']
+
+
+def build(source, output, profile, verify):
+    """Write OUTPUT/libIGIL-Metal.dylib (SOURCE patched by PROFILE) and OUTPUT/igil.json, compiling the payload on the
+    way (Xcode); returns the dylib's path."""
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='igil-') as tmp:
+        linked = payload(Path(tmp), profile, verify)
+        return splice(source, linked, output, profile, verify)
+
+
+def payload(work, profile, verify):
+    """Compile and link src/ into WORK/payload.dylib at the profile's payload_address (the original's __LINKEDIT
+    address, where splice() puts it): our code only, no Apple bytes. Its imports are local branch thunks that
+    splice() points at the original's stubs, which keeps the payload free of new dyld bindings and rebases."""
+    (work / 'imports.s').write_text('.text\n' + ''.join(
+        '.globl _%s\n_%s:\n.byte 0xe9\n.long 0\n' % (name, name) for name in IMPORTS) +
+        '.globl ___gxx_personality_v0\n___gxx_personality_v0:\n.byte 0xff,0x25\n.long 0\n')
+    flags = [*clang(), '-arch', 'x86_64', '-mmacosx-version-min=11.0', '-O2',
+             '-Wall', '-Wextra', '-Werror', '-ffreestanding', '-fno-stack-protector',
+             '-funwind-tables', '-fno-omit-frame-pointer', '-fno-builtin',
+             '-DIGIL_VERIFY=' + str(int(verify))]
+    objects = []
+    for path in (HERE / 'src/filter.c', HERE / 'src/bridge.s', HERE / 'src/guard.cpp', work / 'imports.s'):
+        obj = work / (path.stem + '.o')
+        run(flags + ['-c', path, '-o', obj])
+        objects.append(obj)
+    linked = work / 'payload.dylib'
+    run([*clang(), '-arch', 'x86_64', '-mmacosx-version-min=11.0', '-dynamiclib', '-nostdlib',
+         '-lSystem', '-Wl,-no_fixup_chains,-no_uuid',
+         '-Wl,-install_name,@rpath/igil-payload.dylib',
+         '-Wl,-segaddr,__TEXT,' + profile['payload_address'], *objects, '-o', linked])
+    return linked
+
+
+def splice(source, linked, output, profile, verify):
+    """OUTPUT/libIGIL-Metal.dylib: SOURCE with the payload LINKED (payload()'s, built with VERIFY) added and its entry
+    and two query calls redirected; OUTPUT/igil.json. Python and codesign only. Refuses a SOURCE whose UUID, prologue,
+    query calls or __LINKEDIT address are not the profile's, and a payload not linked there."""
+    output.mkdir(parents=True, exist_ok=True)
+    source_data = source.read_bytes()
+    original = MachO(source_data)
+    image_uuid = next(str(uuid.UUID(bytes=bytes(raw[8:24]))).upper()
+                      for cmd, raw in original.commands if cmd == 0x1b)
+    if image_uuid != profile['uuid']:
+        raise ValueError('profile does not apply to UUID ' + image_uuid)
+    track, used = (original.symbols[profile[k]] for k in ('track', 'used'))
+    prologue = bytes.fromhex(profile['prologue'])
+    if original.data[original.offset(track):original.offset(track) + len(prologue)] != prologue:
+        raise ValueError('trackArg prologue differs from frame adapter')
+    for delta in profile['calls']:
+        pos = original.offset(track + delta)
+        op = original.data[pos]
+        destination = track + delta + 5 + struct.unpack_from('<i', original.data, pos + 1)[0]
+        if op != 0xe8 or destination != used:
+            raise ValueError('profile query call does not target isValueUsed')
+    linkedit = next(s for s in original.segments if s['name'] == '__LINKEDIT')
+    if linkedit['vm'] != int(profile['payload_address'], 16):
+        raise ValueError('__LINKEDIT at %#x, not the profile\'s payload_address' % linkedit['vm'])
+    imports = {'old_is_used': used}
+    for name in ('dlsym', 'malloc', 'free', 'memset', 'getenv', 'snprintf', 'abort'):
+        imports['old_' + name] = original.stubs['_' + name]
+    imports['_Unwind_Resume'] = original.stubs['__Unwind_Resume']
+    assert list(imports) == IMPORTS
+    payload_data = Path(linked).read_bytes()
+    payload = MachO(payload_data)
+    if next(x for x in payload.segments if x['name'] == '__TEXT')['vm'] != linkedit['vm']:
+        raise ValueError('the payload is not linked at the original\'s __LINKEDIT address')
+    text = next(s for s in original.segments if s['name'] == '__TEXT')
+    def unwind_section(image):
+        sec = next(sec for seg in image.segments for sec in seg['sections'] if sec['name'] == '__unwind_info')
+        return image.data[sec['offset']:sec['offset'] + sec['size']]
+    unwind_data = unwind.merge(unwind_section(original), unwind_section(payload), linkedit['vm'] - text['vm'])
+    unwind_delta = align(len(unwind_data))
+    unwind_blob = unwind_data + bytes(unwind_delta - len(unwind_data))
+    text_end = text['offset'] + text['length']
+    for name, destination in imports.items():
+        payload.jump(payload.symbols['_' + name], destination)
+    personality = payload.symbols['___gxx_personality_v0']
+    struct.pack_into('<i', payload.data, payload.offset(personality) + 2,
+                     original.pointers['___gxx_personality_v0'] - personality - 6)
+    trampoline = payload.symbols['_igil_original']
+    off = payload.offset(trampoline)
+    payload.data[off:off + len(prologue)] = prologue
+    payload.jump(trampoline + len(prologue), track + len(prologue))
+    # The C++ cleanup personality adds a payload GOT pointer. Preserve its
+    # rebase when embedding, while all external calls use original stubs.
+    payload_rebases = []
+    for cmd, raw in payload.commands:
+        if cmd in (0x22, 0x80000022):
+            if any(struct.unpack_from('<I', raw, pos)[0] for pos in (20, 28, 36)):
+                raise ValueError('payload unexpectedly needs dyld bindings')
+            start, size = struct.unpack_from('<II', raw, 8)
+            payload_rebases = rebase_program(payload.data[start:start + size])[0]
+    new_commands = []
+    embedded_segments = []
+    blob = bytearray()
+    for segment in payload.segments:
+        if segment['name'] not in ('__TEXT', '__DATA', '__DATA_CONST'): continue
+        embedded_segments.append(segment['name'])
+        relative = segment['vm'] - linkedit['vm']
+        if len(blob) < relative: blob.extend(bytes(relative - len(blob)))
+        body = payload.data[segment['offset']:segment['offset'] + segment['length']]
+        blob.extend(body)
+        size = align(segment['size'])
+        blob.extend(bytes(relative + size - len(blob)))
+        name, prot = {'__TEXT': ('__PATCH', 5), '__DATA': ('__PATCH_DATA', 3),
+                      '__DATA_CONST': ('__PATCH_CONST', 3)}[segment['name']]
+        new_commands.append((SEGMENT, segment_command(name, segment['vm'], size,
+                             linkedit['offset'] + unwind_delta + relative, size, prot)))
+    delta = len(blob)
+    old_dyld = next(raw for cmd, raw in original.commands if cmd in (0x22, 0x80000022))
+    rebase_start, rebase_size = struct.unpack_from('<II', old_dyld, 8)
+    rebase_data = original.data[rebase_start:rebase_start + rebase_size]
+    # Parse the terminator: a zero ULEB operand is not padding.
+    rebases = bytearray(rebase_data[:rebase_program(rebase_data)[1]])
+    rebases.append(0x11)
+    for segment, offset in payload_rebases:
+        name = payload.segments[segment]['name']
+        new_index = len(original.segments) + embedded_segments.index(name)
+        rebases.append(0x20 | new_index)
+        rebases.extend(uleb(offset)); rebases.append(0x51)
+    rebases.append(0)
+    new_rebase_offset = len(original.data) + unwind_delta + delta
+    new_signature_offset = align(new_rebase_offset + len(rebases), 16)
+    # Append new segment commands after the existing segments: original dyld
+    # segment ordinals remain unchanged. __LINKEDIT still lies last on disk/VM.
+    commands = []
+    for cmd, raw in original.commands:
+        if cmd == 0x1d:
+            continue  # codesign appends a new signature after the new rebase data.
+        raw = bytearray(raw)
+        if cmd == SEGMENT and raw[8:24].split(b'\0')[0] == b'__LINKEDIT':
+            struct.pack_into('<Q', raw, 24, linkedit['vm'] + delta)
+            new_length = new_signature_offset - (linkedit['offset'] + unwind_delta + delta)
+            struct.pack_into('<Q', raw, 32, align(new_length))
+            struct.pack_into('<Q', raw, 48, new_length)
+        if cmd == SEGMENT:
+            vm, vs, fo, fs = struct.unpack_from('<4Q', raw, 24)
+            if fo >= text_end:
+                fo += unwind_delta + (delta if fo >= linkedit['offset'] else 0)
+            if raw[8:24].split(b'\0')[0] == b'__TEXT':
+                vs += unwind_delta
+                fs += unwind_delta
+            struct.pack_into('<4Q', raw, 24, vm, vs, fo, fs)
+            for i in range(struct.unpack_from('<I', raw, 64)[0]):
+                pos = 72 + 80 * i
+                name = raw[pos:pos + 16].split(b'\0')[0]
+                offset = struct.unpack_from('<I', raw, pos + 48)[0]
+                if name == b'__unwind_info':
+                    struct.pack_into('<QQI', raw, pos + 32, text['vm'] + text['length'], len(unwind_data), text_end)
+                elif offset >= text_end:
+                    struct.pack_into('<I', raw, pos + 48, offset + unwind_delta)
+        offsets = []
+        if cmd in (0x22, 0x80000022): offsets = [8, 16, 24, 32, 40]
+        elif cmd == 2: offsets = [8, 16]
+        elif cmd == 11: offsets = [32, 40, 48, 56, 64, 72]
+        elif cmd in (0x1d, 0x1e, 0x26, 0x29, 0x2b, 0x2e, 0x80000033, 0x80000034): offsets = [8]
+        for pos in offsets:
+            value = struct.unpack_from('<I', raw, pos)[0]
+            if value: struct.pack_into('<I', raw, pos, value + delta + unwind_delta)
+        if cmd in (0x22, 0x80000022):
+            struct.pack_into('<II', raw, 8, new_rebase_offset, len(rebases))
+        commands.append((cmd, raw))
+    commands += new_commands
+    header_commands = b''.join(raw for _, raw in commands)
+    first_section = min(sec['offset'] for s in original.segments for sec in s['sections'] if sec['offset'])
+    if 32 + len(header_commands) > first_section:
+        raise ValueError('new segment commands exceed header padding')
+    original.jump(track, payload.symbols['_igil_track'])
+    original.data[original.offset(track) + 5] = 0x90
+    for offset in profile['calls']:
+        original.jump(track + offset, payload.symbols['_igil_filter_entry'], 0xe8)
+    original.data[32:32 + len(header_commands)] = header_commands
+    struct.pack_into('<II', original.data, 16, len(commands), len(header_commands))
+    result = output / NAME
+    result.write_bytes(original.data[:text_end] + unwind_blob +
+                       original.data[text_end:linkedit['offset']] + blob + original.data[linkedit['offset']:] +
+                       rebases + bytes(new_signature_offset - new_rebase_offset - len(rebases)))
+    result.chmod(0o755)
+    # the original's identifier (codesign would derive one from the UUID); then the signature's reserved space at
+    # macOS 27 codesign's size, so the bytes do not depend on the build Mac's codesign (metallib/lib/adhoc_sign.py)
+    run(['codesign', '-f', '-s', '-', '-i', IDENTIFIER, result])
+    result.write_bytes(adhoc_sign.normalize(result.read_bytes()))
+    check(result, profile, track, used)
+    record = dict(source_sha256=hashlib.sha256(source_data).hexdigest(), uuid=image_uuid,
+                  payload_sha256=hashlib.sha256(payload_data).hexdigest(),
+                  profile=profile, differential=verify, patch_bytes=delta + unwind_delta,
+                  output_sha256=hashlib.sha256(result.read_bytes()).hexdigest())
+    (output / 'igil.json').write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
+    return result
+
+
+def check(path, profile, track, used):
+    """Refuse an output whose signature does not verify, whose entry does not jump into __PATCH, whose two query
+    calls do not call into __PATCH, or that lost the original's UUID."""
+    run(['codesign', '--verify', '--strict', path])
+    image = MachO(path.read_bytes())
+    patch = next(s for s in image.segments if s['name'] == '__PATCH')
+    def into_patch(at, opcode):
+        pos = image.offset(at)
+        destination = at + 5 + struct.unpack_from('<i', image.data, pos + 1)[0]
+        return image.data[pos] == opcode and patch['vm'] <= destination < patch['vm'] + patch['size']
+    if not into_patch(track, 0xe9) or not all(into_patch(track + c, 0xe8) for c in profile['calls']):
+        raise ValueError('%s: the entry or a query call does not reach the payload' % path)
+    if image.symbols.get(profile['used']) != used:
+        raise ValueError('%s: isValueUsed moved' % path)
+    got = next(str(uuid.UUID(bytes=bytes(raw[8:24]))).upper() for cmd, raw in image.commands if cmd == 0x1b)
+    if got != profile['uuid']:
+        raise ValueError('%s: UUID %s' % (path, got))
+
+
+def relink(source, output):
+    """A copy of SOURCE whose 3802 libLLVM is the replay runtime's (RT/dl/..), ad hoc signed: the host replay
+    runtime's original, from which a host replay build is made (the installed file keeps the System path)."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, output)
+    output.chmod(0o755)
+    run(['install_name_tool', '-change', LLVM_3802, LLVM_3802_REPLAY, output])
+    run(['codesign', '-f', '-s', '-', '-i', IDENTIFIER, output])
+    return output
+
+
+def _row(name):
+    import runpy
+    return Path(runpy.run_path(str(HERE.parents[2] / 'release' / 'build' / 'build'))['row'](name))
+
+
+def _profile():
+    return json.loads((HERE / 'profiles' / 'ivybridge-bigsur.json').read_text())
+
+
+def payload_target(out):
+    """release/build/build igil-payload: OUT/payload.dylib and OUT/payload-differential.dylib (our code only)."""
+    with tempfile.TemporaryDirectory(prefix='igil-') as tmp:
+        for verify, name in ((False, 'payload.dylib'), (True, 'payload-differential.dylib')):
+            work = Path(tmp) / name
+            work.mkdir()
+            shutil.copyfile(payload(work, _profile(), verify), Path(out) / name)
+
+
+def target(out, oclp_hardware=None, igil_payload=None):
+    """release/build/build igil-compiler: OUT/payload/{libIGIL-Metal.dylib, igil.json}, the oclp_hardware row's libIGIL-Metal
+    with the igil_payload row's payload.dylib spliced in. Python and codesign only: no compiler."""
+    source = Path(oclp_hardware or _row('oclp_hardware')) / ROW_FILE
+    linked = Path(igil_payload or _row('igil_payload')) / 'payload.dylib'
+    splice(source, linked, Path(out) / 'payload', _profile(), False)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest='command', required=True)
+    b = sub.add_parser('build', help="patch SOURCE into OUT/" + NAME)
+    b.add_argument('source', type=Path)
+    b.add_argument('output', type=Path)
+    b.add_argument('--profile', type=Path, default=HERE / 'profiles' / 'ivybridge-bigsur.json')
+    b.add_argument('--differential', action='store_true')
+    q = sub.add_parser('payload', help='compile the payload into the folder OUT')
+    q.add_argument('output', type=Path)
+    q.add_argument('--profile', type=Path, default=HERE / 'profiles' / 'ivybridge-bigsur.json')
+    q.add_argument('--differential', action='store_true')
+    s = sub.add_parser('splice', help="SOURCE with PAYLOAD spliced in, into OUT/" + NAME)
+    s.add_argument('source', type=Path)
+    s.add_argument('payload', type=Path)
+    s.add_argument('output', type=Path)
+    s.add_argument('--profile', type=Path, default=HERE / 'profiles' / 'ivybridge-bigsur.json')
+    s.add_argument('--differential', action='store_true', help='PAYLOAD is a differential one (recorded)')
+    r = sub.add_parser('relink', help='SOURCE for the host replay runtime, as the file OUT')
+    r.add_argument('source', type=Path)
+    r.add_argument('output', type=Path)
+    args = parser.parse_args(argv)
+    if args.command == 'build':
+        print(build(args.source.resolve(), args.output.resolve(), json.loads(args.profile.read_text()),
+                    args.differential))
+    elif args.command == 'payload':
+        args.output.mkdir(parents=True)
+        print(payload(args.output.resolve(), json.loads(args.profile.read_text()), args.differential))
+    elif args.command == 'splice':
+        print(splice(args.source.resolve(), args.payload.resolve(), args.output.resolve(),
+                     json.loads(args.profile.read_text()), args.differential))
+    else:
+        print(relink(args.source.resolve(), args.output.resolve()))
+
+
+if __name__ == '__main__':
+    main()

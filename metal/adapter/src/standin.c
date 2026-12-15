@@ -58,14 +58,17 @@
 #ifdef HAO_STANDIN_INSTALLED
 #include <os/log.h>
 #endif
+#include "replycache.h"
 
 // Logging. The test bundle (default build) logs every step to stderr. The installed build (-DHAO_STANDIN_INSTALLED,
 // make.py installed: every Metal client on the system compiles through it, WindowServer included) is silent unless
-// HAO_STANDIN_LOG=1, and sends a fatal error to the unified log too (subsystem org.hao.metal27).
+// HAO_STANDIN_LOG=1 or the switch file /private/var/db/hao/metal27-log is there (root-owned: a compiler service gets
+// none of its client's environment), and sends a fatal error to the unified log too (subsystem org.hao.metal27).
 static int verbose(void) {
 #ifdef HAO_STANDIN_INSTALLED
   static int v = -1;  // racing first calls compute and store the same value
-  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LOG"); __atomic_store_n(&v, e && !strcmp(e, "1"), __ATOMIC_RELAXED); }
+  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LOG");
+    __atomic_store_n(&v, (e && !strcmp(e, "1")) || hao_rc_flag("log"), __ATOMIC_RELAXED); }
   return __atomic_load_n(&v, __ATOMIC_RELAXED);
 #else
   return 1;
@@ -130,6 +133,7 @@ static void *open_31001(const char *path) {
   if (h) helper_binds(hh ? hh : dlopen(hp, RTLD_NOW | RTLD_NOLOAD));
   return h;
 }
+static void service_plugin(void *s, const char *path, const void *td, size_t tds);
 static void *open_or_die(const char *what, const char *path) {
   void *h;
   if (!strcmp(what, "31001")) h = open_31001(path);
@@ -399,8 +403,16 @@ static int attach_compat(void *h3802) {
 }
 
 static void *g3802, *g31001, *gsvc31001;
+// Loading a compiler, and the service calls other than BuildRequest (Create, Destroy, SetPluginPath, the service
+// table), take gLoad, not the compile lock: in 27's MTLCompilerService a long compile otherwise held every new
+// connection's MTLCodeGenServiceCreate (laptop, Setup after hello). Compiles stay serialized by the compile lock.
+static pthread_mutex_t gLoad = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 static void *sym(void **h, const char *what, const char *path, const char *s) {
-  if (!*h) { *h = open_or_die(what, path); if (!strcmp(what, "3802")) attach_compat(*h); }
+  if (!__atomic_load_n(h, __ATOMIC_ACQUIRE)) {
+    pthread_mutex_lock(&gLoad);
+    if (!*h) { void *o = open_or_die(what, path); if (!strcmp(what, "3802")) attach_compat(o); __atomic_store_n(h, o, __ATOMIC_RELEASE); }
+    pthread_mutex_unlock(&gLoad);
+  }
   void *f = dlsym(*h, s);
   if (!f) fatal("%s lacks %s", what, s);
   return f;
@@ -509,17 +521,17 @@ static void unlock(void) { pthread_mutex_unlock(&gLock); }
 
 __attribute__((visibility("default"))) void *MTLCodeGenServiceCreate(void *processName) {
   say("[standin] MTLCodeGenServiceCreate(%p) from:\n", processName); bt();
-  lock();
+  pthread_mutex_lock(&gLoad);
   void *r = ((create_t)S3802("MTLCodeGenServiceCreate"))();  // 3802's Create takes no argument
-  unlock();
+  pthread_mutex_unlock(&gLoad);
   say("[standin] -> 3802 service %p\n", r);
   return r;
 }
 __attribute__((visibility("default"))) void MTLCodeGenServiceDestroy(void *s) {
   say("[standin] MTLCodeGenServiceDestroy(%p)\n", s);
-  lock();
+  pthread_mutex_lock(&gLoad);
   ((void (*)(void *))S3802("MTLCodeGenServiceDestroy"))(s);
-  unlock();
+  pthread_mutex_unlock(&gLoad);
 }
 // One line to stderr (test bundle), the dump log and the unified log (installed build, error level: kept).
 __attribute__((format(printf, 1, 2))) static void note(const char *fmt, ...) {
@@ -651,12 +663,13 @@ static void igil_check(const char *plugin) {
 __attribute__((visibility("default"))) int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *td, size_t tds) {
   say("[standin] SetPluginPath(%p, %s, targetData %zu B)\n", s, p ? p : "-", tds);
   dump("targetdata", 0, td, tds);
-  lock();
+  pthread_mutex_lock(&gLoad);
 #ifdef HAO_STANDIN_IGIL_DIAG
   igil_check(p);
 #endif
   int r = ((setpath_t)S3802("MTLCodeGenServiceSetPluginPath"))(s, p, td, tds);
-  unlock();
+  service_plugin(s, p, td, tds);  // the reply key of its plugin-bound requests (reply cache)
+  pthread_mutex_unlock(&gLoad);
   say("[standin] SetPluginPath -> %d\n", r);
   return r;
 }
@@ -682,10 +695,76 @@ static uint8_t *resplice(const uint8_t *r, size_t rsz, const uint8_t *nm, uint32
     if (w[k] == mo + oms) ow[k] = nmo + ms; else if (w[k] == rsz) ow[k] = (uint32_t)*osz; }
   return o;
 }
-// The type-7 request for 27's type-1 request D: template T with D's function name and module spliced in.
-static uint8_t *req7_for(const uint8_t *t, size_t tn, const void *d, size_t *qn) {
+// 27's binary request header (0x128 bytes; types 1 and 10) and OCLP 31001's (13.x, 0xd8 bytes; the type-7 template),
+// as their compilers read them (32023's and 31001's MTLCompilerObject::invokeFunctionLoader and
+// downgradeAndLoadModuleRequest): the same fields, 27's eight words later from word 28 on.
+//   word 0, bit 26: the compiler links the request's functions into the module (the function loader); a type-10
+//     request (one function compiled alone: a stitchable or visible function) comes without it
+//   27 words 36/37 (13.x 28/29): count and table offset of the pipeline's visible functions (function pointers)
+//   27 words 40/41 (13.x 32/33): count and table offset of its linked ("private") functions, bound by name
+//   27 word 55 (13.x 47): what the module is for: 1 a pipeline stage, 10 a function compiled alone
+// A table is one record per function: {name offset, name size, bitcode offset, bitcode size, end, 0}, 24 bytes in
+// 13.x; 27 adds a 32-byte hash (56 bytes). Names are NUL-terminated and counted with the NUL.
+enum { W_FLAGS = 0, FLAG_LOADER = 1u << 26, W_HEADER = 2, W27_VISIBLE = 36, W27_LINKED = 40, W27_KIND = 55, HDR27 = 0x128,
+       W13_LINKED = 32, W13_KIND = 47, W13_SIZE = 52, HDR13 = 0xd8, REC27 = 56, REC13 = 24, MAX_LINKED = 1024 };
+
+// The linked functions of 27's request D, appended to the type-7 request Q in 13.x framing: OCLP's 31001 links them
+// into the module while it downgrades it (3802 has no loader), so 3802 then compiles one module with no unresolved
+// name. MPS binds its kernels' helpers this way (MPSNDArray's convolution: custom_fn, and ten functions for
+// ndArrayConvolution2D); without them 31001 answers "unresolved visible function reference". Returns Q (grown), or
+// NULL when D's table does not check (Q is freed).
+static uint8_t *req7_link(uint8_t *q, size_t *qn, const uint8_t *d, size_t dsz) {
+  const uint32_t *w = (const uint32_t *)d;
+  uint32_t n = w[W27_LINKED], at = w[W27_LINKED + 1];
+  uint32_t *qw = (uint32_t *)q;
+  if (n > MAX_LINKED || (uint64_t)at + (uint64_t)n * REC27 > dsz || qw[W_HEADER] != HDR13 || *qn < HDR13 ||
+      qw[W13_SIZE] != *qn || qw[W13_LINKED]) { free(q); return NULL; }
+  size_t table = (*qn + 7) & ~(size_t)7, total = table + (size_t)n * REC13;
+  for (uint32_t k = 0; k < n; k++) {
+    uint32_t r[6]; memcpy(r, d + at + (size_t)k * REC27, sizeof r);
+    if (!r[1] || (uint64_t)r[0] + r[1] > dsz || (uint64_t)r[2] + r[3] > dsz || d[r[0] + r[1] - 1]) { free(q); return NULL; }
+    total += r[3] + ((r[1] + 7) & ~7u);
+  }
+  if (total > 0x7fffffff) { free(q); return NULL; }
+  uint8_t *o = calloc(1, total); memcpy(o, q, *qn); free(q);
+  size_t pos = table + (size_t)n * REC13;
+  for (uint32_t k = 0; k < n; k++) {
+    uint32_t r[6]; memcpy(r, d + at + (size_t)k * REC27, sizeof r);
+    uint32_t rec[6] = {(uint32_t)(pos + r[3]), r[1], (uint32_t)pos, r[3], (uint32_t)(pos + r[3]), 0};
+    memcpy(o + table + (size_t)k * REC13, rec, sizeof rec);
+    memcpy(o + pos, d + r[2], r[3]); memcpy(o + pos + r[3], d + r[0], r[1]);
+    pos += r[3] + ((r[1] + 7) & ~7u);
+  }
+  uint32_t *ow = (uint32_t *)o; ow[W13_LINKED] = n; ow[W13_LINKED + 1] = (uint32_t)table; ow[W13_SIZE] = (uint32_t)total;
+  *qn = total;
+  return o;
+}
+// Linked functions are handed to the downgrade only when asked for: HAO_STANDIN_LINK=1, or the switch file
+// /private/var/db/hao/metal27-link-functions (root-owned, as the reply cache's switches). With them a kernel that
+// failed cleanly ("unresolved visible function reference") reaches 3802 and the Intel backend, and what the backend
+// cannot select ends the process: of the two kernels captured on the HD 4000, MPSNDArray's custom_fn kernel then
+// compiles, and ndArrayConvolution2D links, downgrades and aborts in the backend ("LLVM ERROR: Cannot select" on a
+// 64-bit load from a buffer). Off, both get the failed compile they got before.
+static int link_functions(void) {
+  static int v = -1;  // racing first calls compute and store the same value
+  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LINK");
+    __atomic_store_n(&v, (e && !strcmp(e, "1")) || hao_rc_flag("link-functions"), __ATOMIC_RELAXED); }
+  return __atomic_load_n(&v, __ATOMIC_RELAXED);
+}
+// The type-7 request for 27's type-1 or type-10 request D: template T with D's function name and module spliced in,
+// D's kind, the loader only when D asks for it, and (link_functions) D's linked functions. A request that names
+// visible functions (function pointers: the HD 4000 has none) gets no table for them: 31001 then answers what is
+// unresolved.
+static uint8_t *req7_for(const uint8_t *t, size_t tn, const void *d, size_t dsz, size_t *qn) {
   const uint32_t *w = d;
-  return resplice(t, tn, (const uint8_t *)d + w[22], w[23], (const uint8_t *)d + w[24], w[25], qn);
+  uint8_t *q = resplice(t, tn, (const uint8_t *)d + w[22], w[23], (const uint8_t *)d + w[24], w[25], qn);
+  if (!q || dsz < HDR27 || w[W_HEADER] != HDR27 || *qn < HDR13) return q;  // another layout: the plain request, as before
+  uint32_t *qw = (uint32_t *)q;
+  if (qw[W_HEADER] != HDR13) return q;
+  if (w[W27_KIND] == 1 || w[W27_KIND] == 10) qw[W13_KIND] = w[W27_KIND];
+  if (!(w[W_FLAGS] & FLAG_LOADER)) qw[W_FLAGS] &= ~FLAG_LOADER;
+  if (w[W27_LINKED] && (w[W_FLAGS] & FLAG_LOADER) && link_functions()) q = req7_link(q, qn, d, dsz);
+  return q;
 }
 // The downgraded module in 31001's type-7 reply: u32 length at the offset in reply word 10, then the module.
 static uint8_t *reply7_module(const void *r, size_t rs, uint32_t *mn) {
@@ -697,7 +776,7 @@ static uint8_t *reply7_module(const void *r, size_t rs, uint32_t *mn) {
   uint8_t *m = malloc(bl); memcpy(m, (const uint8_t *)r + bo + 4, bl); *mn = bl;
   return m;
 }
-static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *ms) {
+static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *ms, char **why) {
   const char *tp = getenv("HAO_DOWNGRADE_TEMPLATE");
   if (tp && !*tp) tp = NULL;
   size_t tn; uint8_t *t = tp ? readfile(tp, &tn) : NULL;
@@ -706,30 +785,44 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
 #endif
   if (!t) { say("[standin] no downgrade template (HAO_DOWNGRADE_TEMPLATE=%s)\n", tp ? tp : "unset"); return -1; }
   const uint32_t *w = d; size_t qn;
-  uint8_t *q = req7_for(t, tn, d, &qn);
-  free(t); if (!q) return -1;
+  uint8_t *q = req7_for(t, tn, d, sz, &qn);
+  free(t);
+  if (!q) { if (why) *why = strdup("the request's layout or its linked-function table does not check"); return -1; }
   dump("req7", i, q, qn);
-  say("[standin] #%d downgrade: type 7 to 31001, %zu B, module %u B, name %.*s\n", i, qn, w[25], (int)w[23], (const char *)d + w[22]);
-  __block int ok = -1; __block uint8_t *m = NULL; __block uint32_t mn = 0;
+  say("[standin] #%d downgrade: type 7 to 31001, %zu B, module %u B, name %.*s, %u linked function(s)\n", i, qn, w[25],
+      (int)w[23], (const char *)d + w[22], qn >= HDR13 ? ((const uint32_t *)q)[W13_LINKED] : 0);
+  __block int ok = -1; __block uint8_t *m = NULL; __block uint32_t mn = 0; __block char *e7 = NULL;
   ((build_t)S31001("MTLCodeGenServiceBuildRequest"))(svc31001(), 0xffffffffu, 7, q, qn,
     ^(unsigned st, const void *r, size_t rs, const char *err) {
       say("[standin] #%d downgrade reply status=%u size=%zu err=%s\n", i, st, rs, err ? err : "-");
       dumplog(i, "#%d downgrade type=7 to 31001 size=%zu thread=%#llx status=%u reply=%zu err=%s\n", i, qn,
               (unsigned long long)tid(), st, rs, err ? err : "-");
       dump("reply7", i, r, rs);
-      if (st == 0 && (m = reply7_module(r, rs, &mn))) ok = 0; });
-  *mod = m; *ms = mn; return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
+      if (st == 0 && (m = reply7_module(r, rs, &mn))) ok = 0;
+      else if (!e7) e7 = strdup(err && *err ? err : "the AIR downgrade gave no module"); });
+  *mod = m; *ms = mn; if (why) *why = e7; else free(e7); return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
 }
 
-// Test harness only (run.sh sets HAO_FE_MODULE_CACHE): 27 puts -fmodules-cache-path="<user cache>/com.apple.metalfe"
+// The test harness sets HAO_FE_MODULE_CACHE; the installed build uses hao_rc_root()'s metalfe/. 27 puts -fmodules-cache-path="<user cache>/com.apple.metalfe"
 // into a source (type 13) request, and OCLP's 31001 frontend writes its monolithic_metal .pcm there. run.sh's sandbox
 // denies that write ("unable to open output file ... monolithic_metal-*.pcm", host replay of the laptop's own req13),
 // so the path is moved into the run's own folder. Type-13 framing (27, accepted by 31001 as is): u64 source size,
 // u64 options size, source, pad to 8, options (NUL-terminated). Only a request with exactly that layout is rewritten.
+static void mkdirs(const char *dir, mode_t mode);
 static uint8_t *modcache(int i, const uint8_t *r, size_t rsz, size_t *osz) {
-  const char *dir = getenv("HAO_FE_MODULE_CACHE"); if (!dir || !*dir || rsz < 16) return NULL;
+  const char *dir = getenv("HAO_FE_MODULE_CACHE");
+#ifdef HAO_STANDIN_INSTALLED
+  // installed: the writable root's metalfe/ (a compiler service may not write its client's own cache folder)
+  static char fe[1024];
+  if (!dir || !*dir) { const char *root = hao_rc_root(); if (root) { snprintf(fe, sizeof fe, "%smetalfe", root); mkdirs(fe, 0700); dir = fe; } }
+#endif
+  if (!dir || !*dir || rsz < 16) return NULL;
   uint64_t sl, ol; memcpy(&sl, r, 8); memcpy(&ol, r + 8, 8);
+  // the options length is the low 32 bits; 27 sets flags in the high ones (Photo Booth: 2), which are kept
+  uint64_t ohi = ol & 0xffffffff00000000ull; ol &= 0xffffffffull;
+  // the options start at the source's end padded to 8, or to 4 (laptop, Setup Assistant's AvatarUI requests)
   size_t oo = (16 + sl + 7) & ~(size_t)7;
+  if (sl <= rsz && ol <= rsz && oo + ol != rsz && ((16 + sl + 3) & ~(size_t)3) + ol == rsz) oo = (16 + sl + 3) & ~(size_t)3;
   if (sl > rsz || ol > rsz || oo + ol != rsz || !ol || r[rsz - 1]) {
     say("[standin] #%d type 13 layout not recognized (%llu/%llu/%zu): module cache left as is\n", i,
             (unsigned long long)sl, (unsigned long long)ol, rsz); return NULL; }
@@ -739,7 +832,7 @@ static uint8_t *modcache(int i, const uint8_t *r, size_t rsz, size_t *osz) {
   const char *v = k + strlen(key), *q = strchr(v, '"'); if (!q) return NULL;
   size_t pre = (size_t)(v - o), dl = strlen(dir), post = ol - (size_t)(q - o);  // post includes the quote and NUL
   size_t nol = pre + dl + post; *osz = oo + nol;
-  uint8_t *n = calloc(1, *osz); memcpy(n, r, oo); memcpy(n + 8, &(uint64_t){nol}, 8);
+  uint8_t *n = calloc(1, *osz); memcpy(n, r, oo); memcpy(n + 8, &(uint64_t){nol | ohi}, 8);
   memcpy(n + oo, o, pre); memcpy(n + oo + pre, dir, dl); memcpy(n + oo + pre + dl, q, post);
   say("[standin] #%d module cache %.*s -> %s (%zu -> %zu B)\n", i, (int)(q - v), v, dir, rsz, *osz);
   return n;
@@ -926,10 +1019,281 @@ static uint8_t *reflection27(int i, const uint8_t *r, size_t rs, size_t *os) {
 static int reflection_fix(void) { const char *v = getenv("HAO_STANDIN_REFLECTION"); return !v || strcmp(v, "0"); }
 
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb);
+// Reply cache (replycache.c: key, seed, the process's own cache, checks) and the capture build. Every request is
+// keyed by the stand-in's own identity (HAO_STANDIN_SOURCE_SHA256: SHA-256 of standin.c, replycache.c and
+// replycache.h, stamped by make.py), its template, its switches, then replycache's parts (OS build, compiler stack,
+// plugin path and target data, 27's request). A hit goes to 27 without loading a compiler; a status-0 reply is kept.
+// The installed build turns the cache off when an environment variable moves a compiler input (HAO_MTLCOMPILER_*,
+// HAO_LLVM_HELPER_31001, HAO_GPUCOMPILER_32023, HAO_DOWNGRADE_TEMPLATE, HAO_METAL_COMPAT other than 0,
+// HAO_STANDIN_ROUTE): replycache measures the stack at its System paths. Switches: replycache.c (HAO_REPLY_*).
+// Capture build (-DHAO_STANDIN_CAPTURE, make.py capture; or HAO_STANDIN_CAPTURE_DIR in the test build): the cache is
+//   off and every request of every process is written, with its key, before it compiles: PROG-PID-NNNNN.cap
+//   ("HAOCAP01", u32 type, plugin, sequence, pid, the key, the stack digest, u64 request and target-data sizes, u32
+//   plugin-path and program lengths, then program, plugin path, target data, 27's request), one line per request in
+//   PROG-PID.caplog (key, status, reply size, ms) and the key's parts in PROG-PID.stack. Folder:
+//   /private/var/db/hao/metal27-capture (make it 1777, root-owned), else hao_rc_root()'s capture/
+//   (DARWIN_USER_CACHE_DIR/org.hao.metal27/capture: WindowServer, app sandboxes, a compiler service instance). In a
+//   compiler service PROG-PID is the service instance's, not the client's (the request does not name it).
+#ifdef HAO_STANDIN_INSTALLED
+#define HAO_RC_SYSTEM 1
+#endif
+#include "replycache.c"
+#ifndef HAO_STANDIN_SOURCE_SHA256
+#define HAO_STANDIN_SOURCE_SHA256 "unstamped"
+#endif
+#ifndef CAPTURE_DIR
+#define CAPTURE_DIR "/private/var/db/hao/metal27-capture"
+#endif
+
+static int moved_inputs(void) {
+#ifdef HAO_STANDIN_INSTALLED
+  static const char *const moved[] = {"HAO_MTLCOMPILER_3802", "HAO_MTLCOMPILER_31001", "HAO_LLVM_HELPER_31001",
+                                      "HAO_GPUCOMPILER_32023", "HAO_DOWNGRADE_TEMPLATE", "HAO_STANDIN_ROUTE"};
+  for (size_t k = 0; k < sizeof moved / sizeof moved[0]; k++) if (set_env(moved[k])) return 1;
+  const char *c = getenv("HAO_METAL_COMPAT"); if (c && *c && strcmp(c, "0")) return 1;
+#endif
+  return 0;
+}
+static int template_sha(uint8_t out[32]) {
+  const char *tp = getenv("HAO_DOWNGRADE_TEMPLATE");
+  if (tp && *tp) { size_t tn; uint8_t *t = readfile(tp, &tn); if (!t) return -1; CC_SHA256(t, (CC_LONG)tn, out); free(t); return 0; }
+#ifdef HAO_TEMPLATE_INC
+  CC_SHA256(kTemplate, (CC_LONG)sizeof kTemplate, out); return 0;
+#else
+  return -1;
+#endif
+}
+static int env_is(const char *k, const char *v) { const char *e = getenv(k); return e && !strcmp(e, v); }
+// The stand-in's part of the key, once per process (under the lock): 1 when the cache can key requests.
+static int rc_ready(void) {
+  static int tried, on;
+  if (tried) return on;
+  tried = 1;
+  hao_rc_log = say;
+  uint8_t t[32];
+  if (moved_inputs()) { say("[standin] reply cache: a compiler input is moved by the environment; cache off\n"); return 0; }
+  if (template_sha(t)) { say("[standin] reply cache: no downgrade template; cache off\n"); return 0; }
+  char sw[96];
+  snprintf(sw, sizeof sw, "reflection=%d stitch=%d binds=%d compat=%d", !env_is("HAO_STANDIN_REFLECTION", "0"),
+           !env_is("HAO_STANDIN_STITCH", "1"), !env_is("HAO_STANDIN_HELPER_BINDS", "0"), !env_is("HAO_METAL_COMPAT", "0"));
+  on = !hao_rc_init(HAO_STANDIN_SOURCE_SHA256, t, sw);
+  return on;
+}
+
+// SetPluginPath per service: its plugin path and target data are part of the key of its plugin-bound requests.
+static struct svcplug { void *svc; char *path; uint8_t *td; size_t tds; } gSvc[16];
+static void service_plugin(void *s, const char *path, const void *td, size_t tds) {
+  int k, free_at = -1;
+  for (k = 0; k < 16 && gSvc[k].svc != s; k++) if (!gSvc[k].svc && free_at < 0) free_at = k;
+  if (k == 16) k = free_at >= 0 ? free_at : 0;
+  free(gSvc[k].path); free(gSvc[k].td);
+  gSvc[k].svc = s; gSvc[k].path = strdup(path ? path : ""); gSvc[k].tds = td ? tds : 0;
+  gSvc[k].td = malloc(gSvc[k].tds ? gSvc[k].tds : 1); if (gSvc[k].tds) memcpy(gSvc[k].td, td, gSvc[k].tds);
+}
+static const struct svcplug *service_of(void *s) {
+  for (int k = 0; k < 16; k++) if (gSvc[k].svc == s) return &gSvc[k];
+  return NULL;
+}
+// 0 and KEY, or -1 (not keyed: the cache is not used for it)
+static int reply_key(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, uint8_t key[32]) {
+  if (!rc_ready()) return -1;
+  int bound = plugin != 0xffffffffu;
+  pthread_mutex_lock(&gLoad);  // the service table
+  const struct svcplug *sp = bound ? service_of(s) : NULL;
+  int r = bound && !sp ? -1  // a plugin-bound request without SetPluginPath
+        : hao_rc_key(bound, type, sp ? sp->path : NULL, sp ? sp->td : NULL, sp ? sp->tds : 0, d, sz, key);
+  pthread_mutex_unlock(&gLoad);
+  return r;
+}
+
+// The capture build always captures (its cache off); the installed product build captures while it serves when the
+// root-owned switch file /private/var/db/hao/metal27-capture is there (hits and misses alike); the test build with
+// HAO_STANDIN_CAPTURE_DIR.
+// Family key (v5). A render pipeline stage's request (plugin-bound type 1) carries, besides the function's AIR, Metal27's
+// 32-byte descriptor hash (bytes 0x38-0x57), the color attachment's pixel format twice (the u16 at header block
+// [w4] + 16 holds format << 4; the AIRP pipeline record after the module holds it as a byte after kFmtTag) and flag
+// bits. QuartzCore's FragmentShaderConfig variants differ only there, and only the flag bits change what the HD 4000
+// compiler makes (host: formats 70/80/115 and a zeroed hash give one reply, apart from 3802's heap pointers and
+// compile time). The family key is the reply key of the request with the hash and both format fields zeroed. It is
+// looked up in the seed only, after the exact key: the seed builder writes a family entry only after compiling the
+// family with other formats and another hash and finding the same reply (replyseed.py). A request of another shape
+// has no family key.
+#define FAMILY_TYPE 0x80000000u
+static const uint8_t kFmtTag[12] = {6, 0, 8, 0, 6, 0, 6, 0, 0, 0, 0, 0};
+static uint8_t *family_bytes(unsigned plugin, unsigned type, const uint8_t *d, size_t sz) {
+  if (plugin == 0xffffffffu || type != 1 || sz < 0x68) return NULL;
+  uint32_t w[26]; memcpy(w, d, sizeof w);
+  size_t bo = w[4], bl = w[7], mo = w[24], ms = w[25];
+  if (bl < 18 || bo < 88 || bo + 18 > sz || mo + ms > sz) return NULL;
+  uint16_t f16; memcpy(&f16, d + bo + 16, 2);
+  unsigned fmt = f16 >> 4;
+  if (!fmt || fmt > 255) return NULL;
+  size_t at = 0, hits = 0;
+  for (size_t i = mo + ms + 12; i < sz; i++)
+    if (d[i] == fmt && !memcmp(d + i - 12, kFmtTag, 12)) { at = i; hits++; }
+  if (hits != 1) return NULL;
+  uint8_t *c = malloc(sz); memcpy(c, d, sz);
+  memset(c + 56, 0, 32);
+  uint16_t low = f16 & 0xf; memcpy(c + bo + 16, &low, 2);
+  c[at] = 0;
+  return c;
+}
+static int family_key(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, uint8_t key[32]) {
+  uint8_t *f = family_bytes(plugin, type, d, sz);
+  int r = f ? reply_key(s, plugin, type | FAMILY_TYPE, f, sz, key) : -1;
+  free(f);
+  return r;
+}
+
+static int capture_on(void) {
+#if defined(HAO_STANDIN_CAPTURE)
+  return 1;
+#elif defined(HAO_STANDIN_INSTALLED)
+  static int on = -1;
+  if (on < 0) on = hao_rc_flag("capture");
+  return on;
+#else
+  return set_env("HAO_STANDIN_CAPTURE_DIR");
+#endif
+}
+static int cache_mode(void) {
+#ifdef HAO_STANDIN_CAPTURE
+  return 0;
+#else
+  return hao_rc_mode();
+#endif
+}
+static char gCapDir[PATH_MAX]; static int gCapTried;
+static int cap_open(const char *name, int flags) {
+  char p[PATH_MAX];
+  if (gCapDir[0]) { snprintf(p, sizeof p, "%s/%s", gCapDir, name); int fd = open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0644); if (fd >= 0 || gCapTried > 1) return fd; }
+  char cands[2][PATH_MAX]; int nc = 0;
+#ifdef HAO_STANDIN_INSTALLED
+  const char *e = NULL;
+#else
+  const char *e = getenv("HAO_STANDIN_CAPTURE_DIR");
+#endif
+  if (e && *e) snprintf(cands[nc++], PATH_MAX, "%s", e);
+  else {
+    snprintf(cands[nc++], PATH_MAX, "%s", CAPTURE_DIR);
+    const char *root = hao_rc_root();
+    if (root) snprintf(cands[nc++], PATH_MAX, "%scapture", root);
+  }
+  for (int k = gCapTried; k < nc; k++) {
+    if (k > 0) mkdirs(cands[k], 0700);
+    else if (e && *e && !mkdir(cands[k], 01777)) chmod(cands[k], 01777);
+    snprintf(p, sizeof p, "%s/%s", cands[k], name);
+    int fd = open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd >= 0) { snprintf(gCapDir, sizeof gCapDir, "%s", cands[k]); gCapTried = k; return fd; }
+  }
+  gCapTried = 2;
+  return -1;
+}
+static void cap_write(const char *name, const void *const *parts, const size_t *lens, int n) {
+  char tmp[400]; snprintf(tmp, sizeof tmp, ".%s.part", name);
+  int fd = cap_open(tmp, O_WRONLY | O_CREAT | O_TRUNC);
+  if (fd < 0) return;
+  int ok = 1;
+  for (int k = 0; k < n && ok; k++)
+    for (size_t at = 0; at < lens[k]; ) { ssize_t w = write(fd, (const uint8_t *)parts[k] + at, lens[k] - at); if (w <= 0) { ok = 0; break; } at += (size_t)w; }
+  close(fd);
+  char a[PATH_MAX], b[PATH_MAX]; snprintf(a, sizeof a, "%s/%s", gCapDir, tmp); snprintf(b, sizeof b, "%s/%s", gCapDir, name);
+  if (!ok || rename(a, b)) unlink(a);
+}
+__attribute__((format(printf, 1, 2))) static void cap_line(const char *fmt, ...) {
+  char nm[300], line[600]; snprintf(nm, sizeof nm, "%s-%d.caplog", getprogname(), getpid());
+  va_list a; va_start(a, fmt); int n1 = vsnprintf(line, sizeof line, fmt, a); va_end(a);
+  int fd = cap_open(nm, O_WRONLY | O_CREAT | O_APPEND); if (fd < 0 || n1 < 0) { if (fd >= 0) close(fd); return; }
+  (void)!write(fd, line, (size_t)n1 < sizeof line ? (size_t)n1 : sizeof line - 1); close(fd);
+}
+static unsigned gCapSeq;
+static void capture_request(unsigned seq, void *s, unsigned plugin, unsigned type, const void *d, size_t sz, const uint8_t *key) {
+  static int stack_written;
+  char nm[300];
+  if (!stack_written) {
+    stack_written = 1;
+    rc_ready();
+    snprintf(nm, sizeof nm, "%s-%d.stack", getprogname(), getpid());
+    const char *t = hao_rc_describe(); if (!t) t = "no key parts\n";
+    const void *p1[] = {t}; size_t l1[] = {strlen(t)}; cap_write(nm, p1, l1, 1);
+  }
+  pthread_mutex_lock(&gLoad);  // the service table
+  const struct svcplug *sp = plugin != 0xffffffffu ? service_of(s) : NULL;
+  const char *prog = getprogname(), *pp = sp ? sp->path : "";
+  uint8_t h[112] = {0}; uint32_t u[4] = {type, plugin, seq, (uint32_t)getpid()};
+  uint64_t rq = sz, tl = sp ? sp->tds : 0; uint32_t pl = (uint32_t)strlen(pp), gl = (uint32_t)strlen(prog);
+  memcpy(h, "HAOCAP01", 8); memcpy(h + 8, u, 16);
+  if (key) memcpy(h + 24, key, 32);
+  hao_rc_stack(h + 56);
+  memcpy(h + 88, &rq, 8); memcpy(h + 96, &tl, 8); memcpy(h + 104, &pl, 4); memcpy(h + 108, &gl, 4);
+  const void *parts[] = {h, prog, pp, sp ? sp->td : (const void *)"", d};
+  size_t lens[] = {sizeof h, gl, pl, (size_t)tl, sz};
+  snprintf(nm, sizeof nm, "%s-%d-%05u.cap", prog, getpid(), seq);
+  cap_write(nm, parts, lens, 5);
+  pthread_mutex_unlock(&gLoad);
+}
+
+// One info line per request in the unified log (installed build: org.hao.metal27 "replies"): this process's pid (in a
+// compiler service, the instance's: the request does not name its client), the type, the key, where the reply came
+// from and how long it took.
+static void request_log(unsigned type, const char *key, const char *from, double ms) {
+#ifdef HAO_STANDIN_INSTALLED
+  static os_log_t log; if (!log) log = os_log_create("org.hao.metal27", "replies");
+  os_log_info(log, "pid %d type %u key %{public}s %{public}s %.1f ms", getpid(), type, key, from, ms);
+#else
+  (void)type; (void)key; (void)from; (void)ms;
+#endif
+}
+// 27's reply handler is called after the stand-in's lock is released, never under it. In 27's MTLCompilerService
+// the handler takes the service's own lock, which another of its threads holds while it calls into the stand-in
+// (MTLCodeGenServiceCreate): a handler called under the stand-in's lock deadlocked the service, and WindowServer
+// waiting on it (laptop, out-of-process boot, the capture build). Only the compilers' calls are serialized.
+struct held { unsigned st; uint8_t *r; size_t rs; char *err; int seen; };
+static void deliver(struct held *h, reply_t cb) {
+  if (h->seen) cb(h->st, h->r, h->rs, h->err);
+  else cb(1, NULL, 0, "no reply from the legacy compiler adapter");
+  free(h->r); free(h->err);
+}
 __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
+  __block struct held h = {0};
+  reply_t keep_reply = ^(unsigned st, const void *rp, size_t rs, const char *e) {
+    if (h.seen++) return;  // the first reply (build delivers one)
+    h.st = st; h.rs = rs; h.r = malloc(rs ? rs : 1); if (rs) memcpy(h.r, rp, rs); h.err = e ? strdup(e) : NULL; };
   lock();
-  build(s, plugin, type, d, sz, cb);
+  int mode = cache_mode(), cap = capture_on();
+  if ((!mode && !cap) || passthrough()) { build(s, plugin, type, d, sz, keep_reply); unlock(); deliver(&h, cb); return; }
+  uint8_t key[32]; char hx[65] = "-";
+  int keyed = !reply_key(s, plugin, type, d, sz, key);
+  if (keyed) hao_rc_hex(key, 32, hx);
+  unsigned seq = ++gCapSeq;
+  if (cap) capture_request(seq, s, plugin, type, d, sz, keyed ? key : NULL);
+  uint64_t t0 = now_ns();
+  int from = 0; const char *fw = NULL;
+  h.r = keyed && mode ? hao_rc_lookup(key, &h.rs, &h.err, &from) : NULL;
+  if (h.r) fw = from == 1 ? "seed" : "cache";
+  else if (keyed && (mode & 1)) {  // the seed's validated family entry
+    uint8_t fk[32];
+    if (!family_key(s, plugin, type, d, sz, fk) && (h.r = hao_rc_lookup_in(fk, 1, &h.rs, &h.err, &from))) fw = "family";
+  }
+  if (h.r) {
+    h.seen = 1; h.st = 0;
+    double ms = (now_ns() - t0) / 1e6;
+    say("[standin] type %u plugin %d: reply %s from the %s (%zu B)\n", type, (int)plugin, hx, fw, h.rs);
+    dumplog(n, "reply cache: type=%u plugin=%d key=%s from=%s reply=%zu\n", type, (int)plugin, hx, fw, h.rs);
+    request_log(type, hx, fw, ms);
+    if (cap) cap_line("%05u %s type=%u from=%s status=0 reply=%zu ms=%.3f\n", seq, hx, type, fw, h.rs, ms);
+    unlock(); deliver(&h, cb); return;
+  }
+  build(s, plugin, type, d, sz, keep_reply);
+  double ms = (now_ns() - t0) / 1e6;
+  if (h.seen && h.st == 0 && keyed && (mode & 2)) {
+    int w = hao_rc_store(key, h.r, h.rs, h.err);
+    say("[standin] type %u plugin %d: reply %s %s (%zu B, %.1f ms)\n", type, (int)plugin, hx, w ? "not kept" : "kept", h.rs, ms);
+  }
+  request_log(type, hx, !h.seen || h.st ? "compiled, failed" : "compiled", ms);
+  if (cap) cap_line("%05u %s type=%u from=compiled status=%u reply=%zu ms=%.3f\n", seq, hx, type, h.seen ? h.st : 1, h.rs, ms);
   unlock();
+  deliver(&h, cb);
 }
 // A compiler's reply, copied. OCLP's 3802 and 31001 run each request on a stack of their own (split_stack_call: an 8 MB
 // mmap, unmapped on return) and call the reply block there, before their BuildRequest returns. MetalOld got its
@@ -971,6 +1335,41 @@ static struct reply *call(build_t f, void *svc, unsigned plugin, unsigned type, 
 }
 static void reply_free(struct reply *rp) { free(rp->r); free(rp->err); dispatch_release(rp->sem); free(rp); }
 
+// Request types no OCLP compiler is sent (27.2.1's MTLBuildRequestType; MTLCompiler 32023's buildRequest):
+//   6 MTLSpecializeFunction, 11 MTLStitchFunctionDagRequest: 27's own compiler answers only "request type is
+//     deprecated, use ...ToArchive" (status 2), so 27's Metal uses 15 and 14; the same answer here.
+//   10 MTLStatelessBackendCompileRequest: a function compiled alone. Its reflection-only form is served (reflect10,
+//     below); the other forms make binary functions and dynamic libraries, which the HD 4000 driver does not have
+//     (supportsFunctionPointers and supportsDynamicLibraries NO): a failed compile.
+//   16 MTLGenerateMachO, 17 MTLGenerateBinaryArchiveID, 19 MTLBuildOpaqueRequestWithAIRNT: no translation for OCLP's
+//     3802/31001 is known (none was ever seen from 27's Metal; 3802 and 31001 know neither 19 nor 27's layouts of
+//     the others, and an unknown record aborts them), so a failed compile, as 32023 answers a request it cannot
+//     serve (status 2), never a send that can end the process.
+// HAO_STANDIN_TYPES=1 sends them as before (A/B).
+// Type 10, reflection only (header word 1, bit 1: the compiler stops after its framework passes and answers the
+// bare reflection): what -[_MTLFunctionInternal returnType] and -arguments ask for a [[stitchable]] function, as
+// CoreImage's CIKernelReflection does for every kernel made from a source string (Photo Booth's effects). 27's
+// completion block for that request releases the reflection without testing it, so a failed answer ends the client
+// (dispatch_release(NULL)). It is plugin-bound and has type 1's header: the module is downgraded like type 1's
+// (without the loader: one function, no entry point) and 3802 answers the request, as it does for MetalOld.
+enum { W_OPTIONS = 1, OPT_REFLECTION_ONLY = 2 };
+static int reflect10(unsigned plugin, unsigned type, const void *d, size_t sz) {
+  const uint32_t *w = d;
+  return type == 10 && plugin != 0xffffffffu && sz >= HDR27 && w[W_HEADER] == HDR27 && (w[W_OPTIONS] & OPT_REFLECTION_ONLY) &&
+         w[W27_KIND] == 10 && !(w[W_FLAGS] & FLAG_LOADER) && !w[W27_VISIBLE] && !w[W27_LINKED];
+}
+static const char *refused_type(unsigned type) {
+  switch (type) {
+  case 6: return "MTLSpecializeFunction request type is deprecated, use MTLSpecializeFunctionToArchive";
+  case 11: return "MTLStitchFunctionDagRequest request type is deprecated, use MTLStitchFunctionDagToArchive";
+  case 10: return "MTLStatelessBackendCompileRequest is served for reflection only by the legacy compiler adapter";
+  case 16: return "MTLGenerateMachO is not supported by the legacy compiler adapter";
+  case 17: return "MTLGenerateBinaryArchiveID is not supported by the legacy compiler adapter";
+  case 19: return "MTLBuildOpaqueRequestWithAIRNT is not supported by the legacy compiler adapter";
+  }
+  return NULL;
+}
+
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
   int i = ++n;
   say("[standin] #%d BuildRequest service=%p plugin=%d type=%u size=%zu\n", i, s, (int)plugin, type, sz);
@@ -982,6 +1381,13 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802 (passthrough)");
     cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
     dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
+    return;
+  }
+  const char *why = reflect10(plugin, type, d, sz) ? NULL : refused_type(type);
+  if (why && !(getenv("HAO_STANDIN_TYPES") && !strcmp(getenv("HAO_STANDIN_TYPES"), "1"))) {
+    note("#%d type %u (%zu B) not sent to the legacy compilers: %s", i, type, sz, why);
+    cb(2, NULL, 0, why);
+    dumplog(i, "#%d delivered to 27 (type %u, refused)\n", i, type);
     return;
   }
   if (plugin == 0xffffffffu) {  // plugin-less: frontend 13, specialization 15, ... -> 31001 as MetalOld does
@@ -1001,7 +1407,8 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
       }
       d = t; sz = nsz; dump("sent", i, d, sz);
     }
-    if (type == 13) { size_t nsz; int mv; d = translate13(i, d, sz, &nsz, &mv); sz = nsz; if (mv) dump("sent", i, d, sz); }
+    // type 3 (MTLBuildLibraryFromSource) is type 13's request without the archive: one handler in 32023, one layout
+    if (type == 13 || type == 3) { size_t nsz; int mv; d = translate13(i, d, sz, &nsz, &mv); sz = nsz; if (mv) dump("sent", i, d, sz); }
     const char *spec = NULL;  // type 15: the specialized name, moved to 31001's slot (translate15)
     if (type == 15) { uint8_t *t = translate15(i, d, sz); if (t) { d = t; dump("sent", i, d, sz); spec = spec_name(d, sz, SPEC13); } }
     say("[standin] #%d type %u to 31001\n", i, type);
@@ -1016,13 +1423,31 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
     return;
   }
+  // Type 1: 3802's LLVM cannot read 27's AIR, and on a module it cannot parse its default diagnostic handler aborts
+  // the process (27's MTLCompilerService: 25 crashes in an app sweep, MPSNDArray's ndArrayConvolution2D and another
+  // kernel that call visible functions, which the type-7 downgrade cannot resolve: "unresolved visible function
+  // reference"). So a request whose module was not downgraded is never sent: 27 gets a failed compile with 31001's
+  // reason (status 2, as 27's own compiler answers a request it cannot serve).
+  // A request whose linked functions the downgrade linked into the module (req7_link) names none when it goes to
+  // 3802 (3802 reads 13.x's words, which are 0 in 27's header; 27's own count is cleared too).
   uint8_t *sent = NULL;
-  if (type == 1) {
-    uint8_t *m; uint32_t mn;
-    if (downgrade(i, d, sz, &m, &mn)) say("[standin] #%d downgrade FAILED, sending 27's module as is\n", i);
-    else { size_t on; sent = resplice(d, sz, NULL, 0, m, mn, &on); free(m);
-      if (sent) { say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
-        d = sent; sz = on; dump("sent", i, d, sz); } }
+  if (type == 1 || reflect10(plugin, type, d, sz)) {
+    uint8_t *m = NULL; uint32_t mn = 0; char *why = NULL; size_t on = 0;
+    if (!downgrade(i, d, sz, &m, &mn, &why)) { sent = resplice(d, sz, NULL, 0, m, mn, &on); free(m); }
+    if (!sent) {
+      note("#%d type %u (%zu B) not sent to 3802: its AIR could not be downgraded: %.300s", i, type, sz,
+           why ? why : "the downgraded module could not be spliced in");
+      char msg[600]; snprintf(msg, sizeof msg, "the legacy compiler cannot read this function: %s",
+                              why ? why : "the downgraded module could not be spliced in");
+      free(why);
+      cb(2, NULL, 0, msg);
+      dumplog(i, "#%d delivered to 27 (type %u, not downgraded)\n", i, type);
+      return;
+    }
+    free(why);
+    if (link_functions() && on >= HDR27 && ((uint32_t *)sent)[W_HEADER] == HDR27) ((uint32_t *)sent)[W27_LINKED] = 0;
+    say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
+    d = sent; sz = on; dump("sent", i, d, sz);
   }
   rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802");
   size_t ns; uint8_t *fixed = rp->st == 0 && type == 1 && reflection_fix() ? reflection27(i, rp->r, rp->rs, &ns) : NULL;

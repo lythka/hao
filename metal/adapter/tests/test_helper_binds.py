@@ -290,6 +290,25 @@ class HostReplayCoreDisplay(unittest.TestCase):
         finally:
             shutil.rmtree(out, ignore_errors=True)
 
+    def test_a_stitchable_functions_reflection_is_answered(self):
+        """-[_MTLFunctionInternal returnType] (CoreImage's kernel reflection): a type-10 request, which 27's Metal
+        does not survive failing (Photo Booth); it is downgraded and answered by 3802."""
+        line, log, _ = self.replay_line('stitch-reflect', 'stitch-27.metallib')
+        self.assertIn('status=PASS', line)
+        self.assertRegex(log, r'type=10 ')
+        self.assertRegex(log, r'3802 reply status=0 ')
+
+    def test_linked_functions(self):
+        """A kernel whose pipeline links a function by name (MTLLinkedFunctions.privateFunctions, MPS): a failed
+        pipeline by default, a compiled one when the downgrade links the functions (HAO_STANDIN_LINK=1)."""
+        line, log, _ = self.replay_line('linked', 'linked-27.metallib')
+        self.assertIn('status=NO-PIPELINE', line)
+        self.assertIn('unresolved visible function reference: custom_fn', line)
+        self.assertNotIn('3802 reply', log)
+        line, log, _ = self.replay_line('linked', 'linked-27.metallib', 'HAO_STANDIN_LINK=1')
+        self.assertIn('status=COMPILE-OK', line)
+        self.assertIn('1 linked function(s)', log)
+
     def test_stitching_through_31001(self):
         """Function stitching (type 14): 27's per-module hash records dropped for 31001 (translate14); a stitched
         function, and CoreImage's form (a kernel graph with an early return) through to its compute pipeline."""

@@ -20,8 +20,8 @@ installs them.
 
 | Piece | Source | What |
 |---|---|---|
-| Metal27 | (input) | 27.2.1's own x86_64 Metal, cut from the 26B131 Rosetta dyld cache with `cache-dylib` (in the private tooling repository), under Apple's install name, plus `LC_REEXPORT_DYLIB` of the shim ([src/add_reexport.py](src/add_reexport.py)) |
-| `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 44 ivar offsets OCLP's 11.7.10 HD 4000 driver (31) and 31001 MTLCompiler (13) bind from Metal and 27's Metal no longer exports; a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the driver's view of three private descriptor structs in MetalOld's layout (render) |
+| Metal27 | (input) | 27.2.1's own x86_64 Metal, cut from the 26B131 Rosetta dyld cache with [src/host-tools/cache-dylib](../../host-tools/cache-dylib/README.md), under Apple's install name, plus `LC_REEXPORT_DYLIB` of the shim ([src/add_reexport.py](src/add_reexport.py)) |
+| `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/selectors.m](src/selectors.m), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 44 ivar offsets OCLP's 11.7.10 HD 4000 driver (31) and 31001 MTLCompiler (13) bind from Metal and 27's Metal no longer exports; a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the driver's view of three private descriptor structs in MetalOld's layout (render); the selectors 27's Metal sends to the driver's objects that the driver does not answer (Selectors, below) |
 | compiler stand-in | [src/standin.c](src/standin.c) | `MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler`, the in-process compiler 27's Metal `dlopen`s; routes every request to OCLP's 31001 and 3802 |
 | test program | [src/test.m](src/test.m), [src/kernels.metal](src/kernels.metal), [src/render.metal](src/render.metal) | one compute kernel checked against a CPU reference, or one offscreen draw read back pixel by pixel |
 | `q2log.dylib` | [src/q2log.c](src/q2log.c) | passive: echoes LLVM/MTLCompiler `os_log` faults to stderr, private strings included |
@@ -33,9 +33,13 @@ installs them.
 
 ## How it works
 
-1. **In-process compiler.** 27's Metal compiles through `MTLCompilerService` (XPC) unless
-   `MTLEnvVarAggregator::isInternalBuild(false)` is true and `MTL_MONOLITHIC_COMPILER=1`. The shim (with
-   `HAO_METAL27_INTERNAL=1`) writes the function's cached answer and its guard, both in Metal27's `__DATA_DIRTY`,
+1. **Where compiles run.** 27's Metal compiles through `MTLCompilerService` (XPC) unless
+   `MTLEnvVarAggregator::isInternalBuild(false)` is true and `MTL_MONOLITHIC_COMPILER=1`. 27.2.1's own x86_64
+   service picks its compiler by the request's LLVM version (32023 → `MTLCompiler.framework/Versions/32023/MTLCompiler`,
+   32024 → `Versions/32024`, anything else aborts), `dlopen`s it and calls the four entry points below with the
+   request bytes it received: with the stand-in at those paths, compiles run out of process, as Apple ships them.
+   The installed build uses that path. The in-process compiler is for the test bundle and the host replay: the shim
+   (with `HAO_METAL27_INTERNAL=1`) writes the function's cached answer and its guard, both in Metal27's `__DATA_DIRTY`,
    located from the function's own RIP-relative loads. It refuses (exit 70) unless the instruction pattern matches
    exactly once at +0x1a72d8, the only Metal loaded is the bundle's (by UUID), and `MetalOld` is not loaded. No
    code is patched.
@@ -77,6 +81,38 @@ installs them.
      graph), `stitch-kernel` (CoreImage's form: a kernel graph with the thread position, a texture and an early
      return; run and read back on the target) and `coreimage` (a CIContext render; target only: the host replay's
      device has no command queue): on the host the first two abort before and compile after.
+   - Request types by 27.2.1's `MTLBuildRequestType` (32023's `MTLBuildRequestTypeToString` and `buildRequest`):
+     3 `MTLBuildLibraryFromSource` is 13 (`…ToArchive`) without the archive, one handler and layout in 32023: it gets
+     type 13's option rewrite. 6 `MTLSpecializeFunction` and 11 `MTLStitchFunctionDagRequest` are answered by 27's own
+     compiler only with "request type is deprecated, use …ToArchive" (status 2), so 27's Metal sends 15 and 14; the
+     stand-in gives the same answer and sends nothing. 16 `MTLGenerateMachO`, 17 `MTLGenerateBinaryArchiveID` and
+     19 `MTLBuildOpaqueRequestWithAIRNT` (never seen from 27's Metal; OCLP's compilers know no 19 and none of 27's
+     layouts of the others) are answered as a failed compile (status 2, as 32023 answers what it cannot serve), never
+     sent. `HAO_STANDIN_TYPES=1` sends them as before (A/B).
+   - Type 10 `MTLStatelessBackendCompileRequest` (one function, no entry point) is served in one form: reflection
+     only (option word bit 1) with a plugin, what `-[_MTLFunctionInternal returnType]` and `-arguments` of a
+     stitchable function send (CoreImage's kernel reflection; Photo Booth's effects). 27's completion block releases
+     the answer without testing it, so a failed request ends the client. It takes type 1's route: the module is
+     downgraded by 31001 without the function loader (which answers "no entry point defined"), then 3802 answers.
+     3802 knows no stitching reflection: its reply is an empty one (32 bytes), and Metal gives no return type and no
+     arguments. Test case `stitch-reflect` (host: crash before, both calls return after). Not checked on the target:
+     what CoreImage does with the empty reflection. Other forms of type 10 stay a failed compile.
+   - Linked functions (`MTLLinkedFunctions.privateFunctions`: a kernel calls a function its library only declares,
+     bound by name from another library; MPSNDArray's kernels): 27 lists them in header words 40/41 (56-byte records:
+     name, bitcode, a 32-byte hash). 31001's function loader links such a list when it comes in 13.x's place (words
+     32/33, 24-byte records), and 3802 then compiles the linked module: for the test case `linked` the module sent
+     to 3802 is byte for byte the one MetalOld sends for the same pipeline, and the reply differs in one byte. This
+     is OFF by default (`HAO_STANDIN_LINK=1`, or the switch file `/private/var/db/hao/metal27-link-functions`):
+     of the two kernels captured on the HD 4000, MPSNDArray's `custom_fn` kernel compiles, and
+     `ndArrayConvolution2D` (10 linked functions) links, downgrades and then ends the process inside the Intel backend
+     ("LLVM ERROR: Cannot select" on a 64-bit load from a buffer). Off, both get the failed compile they had
+     ("unresolved visible function reference"). Visible functions proper (function pointers, words 36/37, function
+     tables) are not passed: the HD 4000 driver has no function tables.
+   - Language version: 31001's frontend knows `-std=` up to `metal3.0` (its option table; its headers test
+     `__METAL_VERSION__` up to 300), so a request above 3.0 is clamped to 3.0. A source that only names a newer version
+     compiles as 3.0 (`#if __METAL_VERSION__ >= 310` branches fall back); one that uses a construct of 3.1 or later
+     (`bfloat` types, 3.2's and 4.x's additions, tensors) gets a compile error from 31001, a failed compile for the
+     caller, not a crash. 31001 cannot accept 3.1 constructs: neither its frontend nor its headers have them.
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
    - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
@@ -142,6 +178,52 @@ installs them.
    … → ImageIO → Metal). A second Metal under another name would duplicate every Metal class. The bundle's copy
    replaces it inside the test process only, so OCLP's driver and 31001 MTLCompiler (which link `/System/.../Metal`)
    load unmodified from their installed paths and bind the shim through Metal27's re-export.
+5. **Selectors ([src/selectors.m](src/selectors.m)).** 27's base classes (`_MTLDevice`, `_MTLCommandQueue`,
+   `_MTLCommandEncoder`, `MTLIOAccel*`, `_MTLResource`, ...) answer some selectors of their protocols with an abstract
+   stub (`doesNotRecognizeSelector:`, or `MTLReportFailure`): `respondsToSelector:` says YES and the call ends the
+   process. Others nobody answers. OCLP's 11.7.10 driver predates them. The shim adds them to the driver's classes, with
+   the answer a device without the feature gives, by the rules of
+   [metalold-selectors](../../shims/metalold-selectors/README.md) (MetalOld's equivalent), whose answers it reuses
+   where 27 does not answer them either. **When:** at the first `-[MTLIOAccelDevice initWithAcceleratorPort:]` for a
+   device class of another image (the driver's init reaches it through `super`; 27's `MTLIOAccelService` makes every
+   such device that way), every class of that image is attached, before any queue, buffer or encoder exists. dyld
+   reports a new image to add-image callbacks before the Objective-C runtime knows its classes, and the runtime's
+   load-image callback holds its lock, so neither can add a method. **What:** a driver class whose superclass is
+   outside the image gets the donor methods of each 27 base class above it, unless it already answers with code
+   outside 27's Metal (the driver's own method, or another fix: libargbuf's `useHeap(s):` hooks, metalold-selectors).
+   On the host replay with the real driver: 123 methods on 11 classes. `HAO_METAL27_SELECTORS=0` turns it off.
+
+   | Class (27 base) | Selectors | Answer |
+   |---|---|---|
+   | queue | `add/removeResidencySet(s)` | no-op: the device never hands out a residency set |
+   | command buffer, every encoder | `useResidencySet(s)` | no-op |
+   | device | `newResidencySetWithDescriptor:error:` | nil and `NSCocoaErrorDomain`/`NSFeatureUnsupportedError` (27's base returned nil without an error) |
+   | every encoder, parallel encoder | `barrierAfterQueueStages:beforeStages:` | no-op: the driver runs a queue's encoders in order and tracks hazards itself; 27's compute memory barrier on this class only posts a notification |
+   | render, compute encoder | the 8 dynamic-attribute-stride setters | the static call; another stride than `MTLAttributeStrideStatic` is bound with the pipeline's stride and reported once (unified log) |
+   | render encoder | `setDepthTestMinBound:maxBound:` | no-op; bounds other than [0, 1] reported once |
+   | compute encoder | `useHeap:`, `useHeaps:count:` | no-op, as 27's render encoder of this class |
+   | device | `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | nil: nothing can run one here (the render encoder's execute calls are abstract stubs in 27 and in MetalOld, the compute ones do nothing; the device answers both indirect-command-buffer capabilities NO), so no buffer is made and a caller takes its direct path. This replaces a working 27 method on purpose |
+   | render encoder | `executeCommandsInBuffer:withRange:`, `…indirectBuffer:indirectBufferOffset:` | no-op, reported once |
+   | render, compute, blit encoder | `sampleCountersInBuffer:atSampleIndex:withBarrier:`; blit `resolveCounters:inRange:destinationBuffer:destinationOffset:` | no-op: the device has no counter sets, so no sample buffer of it exists |
+   | every encoder, parallel encoder | `insertSplit` | no-op |
+   | command buffer | `commitWithDeadline:` | the driver's `commit` |
+   | render encoder | the 13 object-stage and 13 mesh-stage setters (bytes, buffers, offsets, textures, samplers with and without LOD clamps, acceleration structure, visible function tables), `setObjectThreadgroupMemoryLength:atIndex:` | no-op: `supportsMeshShaders` is NO and no pipeline of the device has those stages; reported once when something is bound |
+   | render, compute encoder | `set{Vertex,Fragment,Tile}VisibleFunctionTable(s):…`, compute `setVisibleFunctionTable(s):…` | no-op: no pipeline of the device makes a function table |
+   | device, compute and render pipeline state | `functionHandleWithFunction:` (device, with and without `resourceIndex:`; compute; the render per-stage hooks), `functionHandleWithName:`, `functionHandleWithBinaryFunction:`, the function-descriptor reflection calls | nil: `supportsFunctionPointers` is NO |
+   | compute and render pipeline state | `new…PipelineStateWithAdditionalBinaryFunctions:…error:`, `new…PipelineStateWithBinaryFunctions:error:` | nil and the error |
+   | texture | `newTextureViewWithDescriptor:` | the driver's `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:` with the descriptor's values |
+   | texture, buffer | `sparseTextureTier`, `sparseBufferTier` | none (0) |
+   | texture | `firstMipmapInTail`, `tailSizeInBytes` | `mipmapLevelCount` (no level is in a tail), 0 |
+   | buffer | `newTensorWithDescriptor:offset:error:` | nil and the error |
+   | compute pipeline state | `forwardProgressUsage` | automatic (0) |
+   | device | `copyIOSurfaceSharedTextureProperties:` | nil: 27's `newSharedTextureWithDescriptor:` sends it to the device, unguarded, for a private-storage descriptor, and returns nil without properties |
+   | device | `newTextureWithDescriptor:iosurface:plane:slice:` | the plane call for slice 0, else nil |
+   | device | `targetDeviceArchitecture`, `lookupRecompiledBinaryArchive:`, `recordBinaryArchiveUsage:` | an architecture of zeros (`MTLTargetDeviceArchitecture`: cpuType, subType, version, driverVersion 0); no lookup, no record. 27's base answers nil and `+[MTLLoader sliceIDForDevice:…]` asserts on nil ("Target device architecture is nil") whenever a binary archive is loaded or serialized: RenderBox's `archive.metallib` in iconservicesagent, the Dock's extra service and Siri. OCLP's MetalOld has that assert's branch replaced by nops, so its slice ID is 0; zeros give 27 the same. Every other reader in 27 only takes the fields (0, as from nil); the two that test for nil keep the nil behaviour |
+   | device, texture | metalold-selectors' 15 that nobody answers under 27 (`newBufferWithDescriptor:`, `newBufferWith…gpuAddress:`, `newTextureWithBytesNoCopy:…`, `newLibraryWithGraphs…`, `newLibraryWithCIFilters…`, `newIndirectArgumentEncoderWithArguments:`, `newMotionEstimationPipelineWithDescriptor:`, `newResourceGroupFromResources:count:`, `newTextureLayoutWithDescriptor:…`, the two sparse tile sizes, `newCompressedTextureViewWithPixelFormat:…`) | metalold-selectors' answers |
+
+   `supportsDynamicAttributeStride` (and `supportsFamily:MTLGPUFamilyMac2`) is NO for the HD 4000 under 27: 27 computes
+   the families from the driver's `featureProfile` (10000, set in `-[MTLIGAccelDevice initWithAcceleratorPort:]`),
+   which gives Common1, Common2, Mac1 (and MacCatalyst1); `familySupportsDynamicAttributeStride` asks Mac2.
 
 ## Inputs
 
@@ -209,7 +291,7 @@ then runs each case as its own process under `sandbox-exec`, with every file wri
 `results/<timestamp>/`, and a 120 s watchdog; after two timeouts it skips the rest. `DYLD_*` go through
 `/usr/bin/env`'s argv (SIP-protected binaries drop them from their own environment). Afterwards
 `rm -rf ~/metal27-adapter-test*` removes everything; nothing outside the results folder is written, which
-`writes-check.txt` shows for Metal's user cache dir. No root. 28 processes, about 2–4 minutes.
+`writes-check.txt` shows for Metal's user cache dir. No root. 43 processes, a few minutes.
 
 On the image, OCLP's HD 4000 driver carries two weak dylibs (`/usr/lib/libmetal-framebuffer.dylib` from
 [golden-gate-metal-framebuffer](../../../patches/golden-gate-metal-framebuffer/README.md), `libmetalold-selectors.dylib`
@@ -245,6 +327,8 @@ Cases (`KERNEL` argument of the test program):
 | `fc-render` | `fc_vertex` + `fc_fragment`, both specialized; the colour is a function constant | as `render-color` |
 | `fc-coredisplay` | the system's CoreDisplay `default.metallib` (`lib/coredisplay.metallib` links to it): `ViewportToNDC` + `GPUPass` specialized with `HAO_FC_AVAILABLE`, `HAO_FC_OPTIONAL` (default 0) | pipeline only |
 | `fc-all` | every function of METALLIB with function constants (`lib/quartzcore.metallib`: QuartzCore's), each specialized with every constant 0 (or every byte `HAO_FC_FILL`) | specializations only |
+| `binary-archive` | `-newBinaryArchiveWithDescriptor:error:` with METALLIB as the archive's URL (`lib/renderbox-archive.metallib` links to RenderBox's own); with `HAO_ARCHIVE_KERNELS=LIB`, then `add1`'s compute pipeline with that archive in `binaryArchives`, and the pipeline added to a new archive that is serialized into `TMPDIR` | an archive or nil with an error, and the pipeline; add and serialize are reported only |
+| `device-info` | `supportsFamily:` for every GPU family, the capability getters that gate paths the driver has no code for, a few limits | every answer printed (`[test] family`, `capability`, `value`); nothing raised |
 
 Render read-back: a blit `synchronizeResource:` of the managed target, then `getBytes:`. On the host's own GPU
 (M4 Max), through the system Metal and through Metal27 + shim (27's XPC compiler), all three render cases PASS with
@@ -304,8 +388,8 @@ path instead of the cache's copy (an on-disk root) because dyld counts as an int
 
 What the installed builds change (the routing, the flip, the layouts and the reflection cut are the same code):
 
-- **Shim:** the in-process compiler is on unless `HAO_METAL27_INTERNAL=0` (the image's `MTLCompilerService` is OCLP's
-  13.2.1 build, which cannot serve 27's Metal: `xpc-*` in target run 2). Nothing on stderr unless `HAO_SHIM_LOG=1`.
+- **Shim:** no flip unless `HAO_METAL27_INTERNAL=1`: every process compiles through `MTLCompilerService`, which must
+  be 27.2.1's own (OCLP's 13.2.1 build cannot serve 27's Metal: `xpc-*` in target run 2), loading the stand-in. Nothing on stderr unless `HAO_SHIM_LOG=1`.
   A refusal (another Metal, MetalOld loaded, the flip's pattern or offset not found) never ends the process: it goes
   to the unified log (`log show --predicate 'subsystem == "org.hao.metal27"'`) and the shim does nothing more there.
 - **Stand-in:** carries the type-7 template (generated from `inputs.json` at build); `HAO_DOWNGRADE_TEMPLATE` still
@@ -318,6 +402,48 @@ empty, so the built-in template): `add1`, `saxpy_long_name`, `source`, `render-c
 `render-source` give their pipeline as r4 did; no `[shim]` or `[standin]` line in any log; every type-1, type-7,
 spliced and 31001 reply dump byte-identical to r4's (type 13 differs only in the run's folder paths); reflection
 lines identical.
+
+## Compile-reply cache and seed
+
+With 27's Metal every compile runs in the calling process (or, later, in one compiler service instance per client),
+one at a time. QuartzCore's generic fragment shader takes 81.5 s in OCLP's IGIL on the HD 4000 (45.4 s with the IGIL
+filter), which blocks WindowServer until its watchdog ends it. [src/replycache.c](src/replycache.c) (C API in
+[src/replycache.h](src/replycache.h), included by the stand-in, usable in a compiler service) answers a request from a
+reply kept under a content key:
+
+- **Key**: SHA-256 over the format, the stand-in's source stamp (`make.py standin_source_sha`: `standin.c`,
+  `replycache.c`, `replycache.h`), the type-7 template, the OS build, the switches that change a reply, the compiler
+  stack's digest, plugin-bound or not, the type, the plugin path and target data, and 27's request bytes. 27's
+  bytes, not the translated ones: every translation is a function of what the key holds, and a hit must not pay for
+  the type-1 AIR downgrade (a 31001 compile).
+- **Stack**: `kStack` in `replycache.c` (OCLP's 3802/31001 MTLCompiler and GPUCompiler libraries,
+  metal-compiler-compat, the Intel plugin, libIGIL-Metal, iCBE and iCBE-real, the IGIL runtime bitcode). A signed
+  Mach-O counts by its code identity (load commands and page hashes, without the signature's size: a file signed in
+  the builder VM and on the host agree), any other file by its SHA-256. A file the shared-cache fold took off disk
+  counts with the seed's `stack.txt` identity.
+- **Lookup**: the read-only seed (`/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/
+  org.hao.metal27.replies`, recipe [golden-gate-metal27-replies](../../../patches/golden-gate-metal27-replies/README.md)),
+  then the process's own cache, `DARWIN_USER_CACHE_DIR/org.hao.metal27/replies` (written atomically, 256 MB at
+  most). An entry carries its key and the SHA-256 of its bytes; one that does not check is ignored. Only status-0
+  replies are kept.
+- **Switches**: root-owned files in `/private/var/db/hao` (a compiler service gets no client environment):
+  `metal27-replies-off`, `metal27-replies-seed-only`, `metal27-replies-cache-only`, `metal27-log`,
+  `metal27-link-functions` (linked functions, above). The test build
+  reads `HAO_REPLY_*` instead.
+- **Capture** (`make.py capture`): the installed stand-ins with the cache off that write every request with its key
+  (`PROG-PID-NNNNN.cap`, `.caplog`, `.stack`) to `/private/var/db/hao/metal27-capture` (1777, root-owned), else to
+  `DARWIN_USER_CACHE_DIR/org.hao.metal27/capture`. `make.py standins` builds the product stand-ins alone.
+- **Seed**: [replyseed.py](replyseed.py) (`src/build metal27-replies`, row `metal27_replies`) builds the image's
+  stack from the set's rows (`view`: OCLP's install map, then `pipeline/materialize.py` for the declared files), a
+  Rosetta runtime of it (`hostrt`: relinked, ad hoc signed, checked section by section against the view), and replays
+  every request of the row `metal27_capture_set` through the stand-in (`tests/standin_harness.c replay`).
+  `keys.json` is the locked part; the replies themselves differ from run to run in a few bytes (3802 writes heap
+  pointers and the compile time into them). Remake it whenever the stand-in's sources, the capture set or a stack
+  file changes; the recipe's check refuses an image the seed was not made for.
+
+Tests: [tests/test_replycache.py](tests/test_replycache.py) (a fake compiler: key parts, hit and miss, seed then
+cache, damaged entries, switches, capture records, the C and Python identities, the manifest check;
+`REPLYSEED_BUILD=DIR` also replays WindowServer's request #30 from a seed on the host's Rosetta runtime).
 
 ## Host replay
 
@@ -403,6 +529,18 @@ downgrade, reflection asked for), and the type-15 reply equals the reply without
 byte-identical to before the change. 3802's replies differ between any two runs, with or without the change and
 under MetalOld too, in 1 to 6 bytes at the same offsets, same size (not identified; a per-process value).
 
+**Host replay, binary archives and the device's answers (2026-12-01).** In an app sweep on the target, iconservicesagent
+(6 reports), the Dock's extra service (5) and Siri (1) aborted in `RB::FunctionLibrary` → `-[_MTLBinaryArchive
+initWithOptions:device:url:error:]` → `+[MTLLoader sliceIDForDevice:…]` ("Target device architecture is nil"). The host
+replay reproduces it (`binary-archive` with RenderBox's archive: CRASH signal 6, the same assertion). Under MetalOld
+(`host-control.sh`) the same call gives an archive, a pipeline that names it compiles, a new archive takes the pipeline
+and `serializeToURL:` fails with an error. With the shim's architecture of zeros 27's Metal gives exactly that
+(`url=1 archive=1 error=-/0 pipeline=1 new=1 add=1 serialize=0`; `HAO_METAL27_SELECTORS=0`: the abort). Not run on the
+target yet. `device-info` gives the same answers under MetalOld and under 27's Metal on the replay device: families
+Mac1, Common1, Common2 (no Mac2, no Metal3); function pointers, binary function pointers, dynamic libraries, ray
+tracing, mesh shaders and indirect command buffers NO; binary archives and pipeline libraries YES. The one difference:
+`supportsDynamicAttributeStride` is unanswered under MetalOld and NO under 27.
+
 ## Verify
 
 ```sh
@@ -414,7 +552,12 @@ METAL_ADAPTER_R3_RESULTS=LAPTOP_RESULTS/20261112-175530 METAL_ADAPTER_INSTALLED=
     python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 ```
 
-Without Apple binaries (Xcode needed for the compiled parts): inputs and their refusal; the template's framing;
+Without Apple binaries (Xcode needed for the compiled parts): the selector table ([tests/test_selectors.py](tests/test_selectors.py):
+the installed shim and a fake driver image, classes placed like the HD 4000 driver's under the host's own x86_64 27
+Metal in Rosetta; before, 27's stubs raise or nothing answers; after a device of the fake driver is made, every
+selector answers from the shim with the answers above, forwarded arguments checked, the driver's and another image's
+answers kept, a second attach adds nothing, `HAO_METAL27_SELECTORS=0` adds nothing; with `METAL_ADAPTER_HOSTRT` and
+`METAL_ADAPTER_BUNDLE` also `binary-archive` on RenderBox's archive through the real driver, with and without the table); inputs and their refusal; the template's framing;
 `add_reexport` on a dylib built here; `run.sh`'s syntax; the stand-in's type-7 build, module splice, refusal of an
 unknown layout and type-13 rewriting, on synthetic requests, built natively from `src/standin.c`; its reflection cut
 on synthetic replies (vertex and compute cut; fragment, newer versions, a wrong table count and a reply that is not
@@ -432,8 +575,8 @@ both binaries' getters read and the driver's read offsets landing on the right f
 `tests/test_installed.py`: the installed stand-in built natively (silent, its template equal to `make.py`'s); the
 installed shim, built with an empty layout table, loaded under Rosetta into a process whose Metal is the host's own:
 quiet refusal, the process goes on (the test build still exits 70). `METAL_ADAPTER_INSTALLED=OUT` (a `make.py
-installed` result) checks `build.json` against the files, and a Rosetta probe on OUT's Metal27: the in-process
-switch set with nothing on stderr, off with `HAO_METAL27_INTERNAL=0`, the shim's log with `HAO_SHIM_LOG=1`; with
+installed` result) checks `build.json` against the files, and a Rosetta probe on OUT's Metal27: no in-process
+switch and nothing on stderr by default, the switch with `HAO_METAL27_INTERNAL=1`, the shim's log with `HAO_SHIM_LOG=1`; with
 `METAL_ADAPTER_BUNDLE` too, OUT's Metal is the bundle's.
 `METAL_ADAPTER_BUNDLE` runs a Rosetta probe that makes texture, render pipeline and colour
 attachment descriptors through 27's public API and reads their private structs through the shim, from a dylib in a

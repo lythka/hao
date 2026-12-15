@@ -1,0 +1,5 @@
+# The root filter that src/build igil-compiler splices into OCLP's Ivy Bridge libIGIL-Metal (src/cache/igil, our code
+# only): payload.dylib and payload-differential.dylib (host proof build), from `src/build igil-payload` with Xcode 27.2's
+# clang and ld64 (-segaddr at the profile's payload_address). Ported from the Tahoe images (701918a).
+# hash: without build.json  # the build record: a remake of the same outputs matches
+a6b748be85429945fc4abb1d675fc6bdb1f5d24cdee76cb1368164968fa47d92 store/artifacts/igil-payload-20261201-2ea2bdc50c05
