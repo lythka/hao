@@ -2,8 +2,4 @@
 # hash: without build.json  # build records and intermediates: a remake of the same payload matches
 # Made 2026-12-07 by src/build metallib-repairs at 6f344f87 (tile_memory.py): only VectorKit's default.metallib differs from the row before it; the other ten libraries are byte for byte.
 # Made 2026-12-13 by release/build/build metallib-repairs --check at 48e49b8e: adds the 10 iOSSupport libraries the recipe changes (ARKit, AvatarKit, CinematicUtil, CookingKit, Portrait, TSReading x2, Tungsten, VFX, WeatherUI); the 11 libraries before are byte for byte.
-# 402b2910 (hao-patcher metal27/compile-cache merged): the profile adds CoreImage and HDRProcessing; release/build/build
-# metallib-repairs gives the 21 libraries of the pin below byte for byte plus CoreImage 475451f4 and HDRProcessing
-# 08b399ff (outputs.lock). No artifact of that build yet: the pin below is still the 21-library one, and
-# golden-gate-metal-libraries installs only those.
 575d7c9269eb93a2deee56a93a092100fc17ecdf64984fdcdeb94377be7962ea store/artifacts/metallib-repairs-20261213-b2530a460acf/payload

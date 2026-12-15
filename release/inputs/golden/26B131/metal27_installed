@@ -33,5 +33,4 @@
 # 20261201 (v8): the stand-ins answer a type-10 request that asks for a function's reflection only (returnType of a
 # stitchable function: 27 ends the client on a failed one, Photo Booth), and hand a pipeline's linked functions to the
 # downgrade when the switch file metal27-link-functions is there (off by default). Metal27 and the shim are unchanged.
-# 20261215 (hao 402b2910, the branch merged): release/build/build metal27-installed --check gives these bytes again.
 734db54db1e37d14f25388ed21abaf64fed8b65766be8a6ad3b83a9aa0262604 store/artifacts/metal27-installed-20261201-5f776259f04a

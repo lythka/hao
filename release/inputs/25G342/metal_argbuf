@@ -18,7 +18,4 @@
 # ASTC blocks (isASTCPixelFormatsSupported YES); release/build/build argbuf --check at 48e49b8e. iCBE.dylib 8482abb1,
 # libargbuf.dylib bd5c98c0; iCBE-real is the f60029d7 folder's (25ea0603).
 # hash: release-files  (lock.py scope(): the published files plus the made-on-Mac ones, release-classes.json)
-# 402b2910 (hao-patcher metal27/compile-cache merged): libargbuf gains compute heaps (9a13c112: a real heap on a compute
-# encoder whose useHeap(s): is the framework's abstract stub is a no-op); release/build/build argbuf gives libargbuf
-# 640633ca (outputs.lock), iCBE.dylib unchanged. No artifact of that build yet: the pin below is still 48e49b8e's.
 3bfc7972c958c5effda7d50c227dc6d809485ea1285d0b150751014fafc3c952 store/artifacts/metal-argbuf-26B131-20261213-48e49b8e
