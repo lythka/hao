@@ -740,6 +740,7 @@ static uint8_t *req7_link(uint8_t *q, size_t *qn, const uint8_t *d, size_t dsz) 
   *qn = total;
   return o;
 }
+#include "airpass.c"
 // Linked functions are handed to the downgrade only when asked for: HAO_STANDIN_LINK=1, or the switch file
 // /private/var/db/hao/metal27-link-functions (root-owned, as the reply cache's switches). With them a kernel that
 // failed cleanly ("unresolved visible function reference") reaches 3802 and the Intel backend, and what the backend
@@ -758,7 +759,12 @@ static int link_functions(void) {
 // unresolved.
 static uint8_t *req7_for(const uint8_t *t, size_t tn, const void *d, size_t dsz, size_t *qn) {
   const uint32_t *w = d;
-  uint8_t *q = resplice(t, tn, (const uint8_t *)d + w[22], w[23], (const uint8_t *)d + w[24], w[25], qn);
+  uint8_t *am = NULL; size_t an = 0;  // airpass.c: 27's AIR forms 31001 cannot take, translated
+  int air = (size_t)w[24] + w[25] <= dsz ? air_rewrite(n, (const uint8_t *)d + w[24], w[25], &am, &an) : 0;
+  if (air == AIR_REFUSED) return NULL;
+  air = air > 0;
+  uint8_t *q = resplice(t, tn, (const uint8_t *)d + w[22], w[23], air ? am : (const uint8_t *)d + w[24], air ? (uint32_t)an : w[25], qn);
+  free(am);
   if (!q || dsz < HDR27 || w[W_HEADER] != HDR27 || *qn < HDR13) return q;  // another layout: the plain request, as before
   uint32_t *qw = (uint32_t *)q;
   if (qw[W_HEADER] != HDR13) return q;
@@ -788,7 +794,7 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
   const uint32_t *w = d; size_t qn;
   uint8_t *q = req7_for(t, tn, d, sz, &qn);
   free(t);
-  if (!q) { if (why) *why = strdup("the request's layout or its linked-function table does not check"); return -1; }
+  if (!q) { if (why) *why = air_refusal() ?: strdup("the request's layout or its linked-function table does not check"); return -1; }
   dump("req7", i, q, qn);
   say("[standin] #%d downgrade: type 7 to 31001, %zu B, module %u B, name %.*s, %u linked function(s)\n", i, qn, w[25],
       (int)w[23], (const char *)d + w[22], qn >= HDR13 ? ((const uint32_t *)q)[W13_LINKED] : 0);
@@ -801,6 +807,7 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
       dump("reply7", i, r, rs);
       if (st == 0 && (m = reply7_module(r, rs, &mn))) ok = 0;
       else if (!e7) e7 = strdup(err && *err ? err : "the AIR downgrade gave no module"); });
+  if (!ok && air_unresolved(i, m, mn, &e7)) { free(m); m = NULL; mn = 0; ok = -1; }  // airpass.c
   *mod = m; *ms = mn; if (why) *why = e7; else free(e7); return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
 }
 

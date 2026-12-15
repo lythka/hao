@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 import subprocess
 import adhoc_sign
+import air_runtime
 import collective_runtime
 import compiler_mask
 import toolchain
@@ -73,6 +74,8 @@ def build(source, llvm, output, revision, compiler=None, assembler=None):
     if compiler:
         for symbol, text in collective_runtime.sources().items():
             assemble(symbol, text)
+        for symbol, text in air_runtime.sources(set(additions)).items():
+            assemble(symbol, text)
     split = split_module()
     original = split.decode(source.read_bytes())
     destination = output / RELATIVE
@@ -90,7 +93,7 @@ def build(source, llvm, output, revision, compiler=None, assembler=None):
         adhoc_sign.sign(binary, run)
         outputs.append(binary)
     inputs = [source, llvm, assembler, BASE / 'assemble.c', BASE / 'build.py', Path(__file__),
-              Path(collective_runtime.__file__), Path(adhoc_sign.__file__),
+              Path(collective_runtime.__file__), Path(air_runtime.__file__), Path(adhoc_sign.__file__),
               *sorted(SOURCES.glob('*.ll'))]
     if compiler:
         inputs += [compiler, Path(compiler_mask.__file__)]
