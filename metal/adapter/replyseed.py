@@ -22,7 +22,9 @@
       a capture set (a row): every record once, named PROCESS-PID-SEQ.cap, and index.json
 
 The seed's key parts (manifest.json "key"): the stand-in's source stamp (make.py standin_source_sha), the template,
-the OS build (the host's kern.osversion: it must be the image's), the switches, and the stack digest of VIEW (keys.json: the deterministic part, what release/build/build locks; 3802's replies carry heap
+the OS build (the host's kern.osversion: it must be the image's), the LC_UUIDs of Golden Gate's own Metal and
+GPUCompiler 32023 LLVM (the host's, which build refuses unless the host's Metal is --metal27's), the switches, and the
+stack digest of VIEW (keys.json: the deterministic part, what release/build/build locks; 3802's replies carry heap
 pointers and the compile time, so the entries' bytes differ from run to run). A seed
 answers only requests whose key matches all of them, so it must be remade whenever one changes: the stand-in's
 sources, the template, OCLP's compilers, metal-compiler-compat, the plugin, libIGIL-Metal, iCBE, the IGIL runtime.
@@ -579,6 +581,20 @@ def families(h, env, work, seed_dir, kept, reqfile, jobs):
     return out
 
 
+def macho_uuid(path):
+    """LC_UUID of a thin x86_64 Mach-O, as 32 lowercase hex digits (None: not one)."""
+    b = Path(path).read_bytes()
+    if len(b) < 32 or struct.unpack_from('<I', b)[0] != 0xfeedfacf:
+        return None
+    off = 32
+    for _ in range(struct.unpack_from('<I', b, 16)[0]):
+        cmd, size = struct.unpack_from('<II', b, off)
+        if cmd == 0x1b:
+            return b[off + 8:off + 24].hex()
+        off += size
+    return None
+
+
 def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
     out, viewdir, metal27 = Path(out), Path(viewdir), Path(metal27)
     if out.exists():
@@ -616,6 +632,13 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
             or f'switches {SWITCHES}\n' not in desc:
         raise SystemExit('the harness keys with other parts:\n' + desc)
     tmpl_sha = re.search(r'^template (\S+)$', desc, re.M)[1]
+    # Golden Gate's own Metal and 32023 LLVM are key parts (replycache.c kApple): the harness measures the host's.
+    # They must be the image's, so the host's Metal must be the one in DIR (Metal27 keeps Apple's LC_UUID).
+    apple = {m[1]: m[2] for m in re.finditer(r'^apple (\S+) (\S+) \S+$', desc, re.M)}
+    want = macho_uuid(metal27 / 'root/System/Library/Frameworks/Metal.framework/Versions/A/Metal')
+    if apple.get('metal') != want:
+        raise SystemExit(f'the host\'s Metal is {apple.get("metal")}, the image\'s (--metal27) {want}: a seed is '
+                         'made on a host of the image\'s own build')
     # one replay per distinct request (process name aside): keys are computed by the harness
     groups = {}
     for i, c in enumerate(caps):
@@ -678,7 +701,7 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
     manifest = {
         'format': FORMAT, 'what': 'Metal27 compile-reply seed (metal/adapter/replyseed.py)', 'path': '/' + SEED_PATH,
         'key': {'translator': stamp, 'template_sha256': tmpl_sha, 'os': osb, 'switches': SWITCHES,
-                'stack': st['digest']},
+                'stack': st['digest'], 'apple': apple},
         'stack': st['components'],
         'entries': [kept[k] for k in sorted(kept)],
         'not_kept': sorted(not_kept, key=lambda x: x['request_sha256']),

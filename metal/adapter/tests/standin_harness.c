@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
   } else if (!strcmp(argv[1], "reply27") && argc == 4) {
     o = reflection27(0, a, n1, &on);
   } else if (!strcmp(argv[1], "req13") && argc == 4) {
-    int mv; o = translate13(0, a, n1, &on, &mv); (void)mv;
+    int ch; o = translate13(0, a, n1, &on, &ch, NULL); (void)ch;
   } else if (!strcmp(argv[1], "req14") && argc == 4) {
     o = translate14(0, a, n1, &on);
   } else if (!strcmp(argv[1], "req15") && argc == 4) {
