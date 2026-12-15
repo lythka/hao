@@ -7,9 +7,10 @@ must be the ones the same toolchain writes for the macOS 15 target, which OCLP's
 
 With METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (make.py bundle, its stand-ins built from
 this source), every kernel of tests/air/{reads,fence,logging,matrix}.metal and the render pipeline of grads.metal go
-through the host replay (host-replay.sh: 31001 downgrade, 3802 and the Intel plugin) and must give its pipeline;
-METAL_ADAPTER_COMPAT names metal-compiler-compat for it (the installed route binds it into 3802). The host runtime
-needs the extended Intel runtime (metal/shaders/metallib runtime-build) for matrix.metal."""
+through the host replay (host-replay.sh: 31001 downgrade, 3802 and the Intel plugin) and must give its pipeline,
+with METAL_ADAPTER_COMPAT (metal-compiler-compat, which the installed route binds into 3802; the threadgroup barrier
+of matrix.metal needs its repair). The host runtime needs the extended Intel runtime (metal/shaders/metallib
+runtime-build) for matrix.metal."""
 import ctypes
 import os
 from pathlib import Path
@@ -169,12 +170,14 @@ class AirPass(unittest.TestCase):
         self.assertEqual(self.run_driver('check', mod, self.tmp / 'missing.split').returncode, 0)
 
 
-@unittest.skipUnless(tools() and os.environ.get('METAL_ADAPTER_HOSTRT') and os.environ.get('METAL_ADAPTER_BUNDLE'),
-                     'set METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (macOS 27 host)')
+@unittest.skipUnless(tools() and all(os.environ.get(k) for k in ('METAL_ADAPTER_HOSTRT', 'METAL_ADAPTER_BUNDLE',
+                                                                   'METAL_ADAPTER_COMPAT')),
+                     'set METAL_ADAPTER_HOSTRT (make.py host-runtime with the extended runtime), METAL_ADAPTER_BUNDLE and '
+                     'METAL_ADAPTER_COMPAT (macOS 27 host)')
 class HostReplay(unittest.TestCase):
     def test_every_probe_compiles(self):
         hostrt, bundle = os.environ['METAL_ADAPTER_HOSTRT'], Path(os.environ['METAL_ADAPTER_BUNDLE'])
-        extra = [f'HAO_METAL_COMPAT={os.environ["METAL_ADAPTER_COMPAT"]}'] if os.environ.get('METAL_ADAPTER_COMPAT') else []
+        extra = [f'HAO_METAL_COMPAT={os.environ["METAL_ADAPTER_COMPAT"]}']  # as installed: 3802 with its repairs bound
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
