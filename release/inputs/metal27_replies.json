@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "metal27_replies",
+  "class": "harvested",
+  "reason": "Metal27 compile replies: Apple's legacy Metal compilers' output for first-boot requests captured on the running laptop, replayed on the build host (release/build/build metal27-replies)",
+  "pins": {
+    "golden/26B131": {
+      "sha256": "b53bd39c9a2ab737ee2dc5f7b1721740771adfd62838968cca84434c9074d1f6",
+      "path": "store/artifacts/metal27-replies-20261201-ea0afb7a272c",
+      "hash_scope": "without"
+    }
+  }
+}

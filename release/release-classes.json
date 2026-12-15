@@ -624,6 +624,10 @@
    "class": "harvested",
    "reason": "Metal27 compile replies: Apple's legacy Metal compilers' output for first-boot requests captured on the running laptop, replayed on the build host (release/build/build metal27-replies)"
   },
+  "metal27_capture_set": {
+   "class": "harvested",
+   "reason": "Metal27's first-boot compile requests captured on the running laptop (HAOCAP01 records, one per request): the input of release/build/build metal27-replies; never installed"
+  },
   "user_template_golden_gate": {
    "class": "harvested",
    "reason": "user template harvested from the running laptop"

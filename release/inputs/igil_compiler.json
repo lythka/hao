@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "igil_compiler",
+  "class": "made-on-mac",
+  "producer": "release/build/build igil-compiler (metal/shaders/igil/igil splice: Python and codesign)",
+  "inputs": [
+    "oclp_hardware",
+    "igil_payload"
+  ],
+  "reason": "OCLP's Ivy Bridge libIGIL-Metal.dylib (Apple's, from PatcherSupportPkg) with the igil_payload row spliced in",
+  "pins": {
+    "25G342": {
+      "sha256": "d07178a6b7fe18e5de61fc798f87010887178d2c660319ba36ea89d0dcd88763",
+      "path": "store/artifacts/igil-compiler-20261201-2f273e3bae3f/payload"
+    }
+  }
+}
