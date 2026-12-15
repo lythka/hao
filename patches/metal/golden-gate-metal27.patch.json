@@ -2,20 +2,10 @@
   "schema": 3,
   "id": "golden-gate-metal27",
   "version": 1,
-  "summary": "Experimental, for v0.0.2 (opt-in pack `metal27`, never detected; no profile, set or assembly selects it): every process uses macOS 27.2.1's own x86_64 Metal on the HD 4000, compiling out of process through 27.2.1's own MTLCompilerService, which loads metal/adapter's stand-in",
+  "summary": "Experimental, for v0.0.2 (opt-in pack `metal27`, never detected; no profile, set or assembly selects it): every",
   "status": "dev",
   "pack": "metal27",
   "stage": "oclp-hook",
-  "after": [
-    {
-      "patch": "oclp-metal-3802",
-      "reason": "Replaces OCLP's Metal wrapper and its 12.5 MTLCompilerService, which oclp-metal-3802 installs"
-    },
-    {
-      "patch": "metal-compiler-compat",
-      "reason": "Replaces the MTLCompilerService metal-compiler-compat edits; the stand-in binds compat's repairs into 3802 instead"
-    }
-  ],
   "order_group": "image",
   "order_rank": 260,
   "tests": [
@@ -97,58 +87,6 @@
         "note": "27.2.1's own x86_64 Metal cut from the 26B131 cache with LC_REEXPORT_DYLIB of the shim (the laptop bundle's file byte for byte); replaces OCLP's wrapper and golden-gate-hello's edits to it"
       },
       "mode": "0755",
-      "owner": "root:wheel",
-      "flags": [
-        "restricted"
-      ]
-    },
-    {
-      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
-      "from": "apple:System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
-      "origin": {
-        "kind": "apple",
-        "note": "27.2.1's own MTLCompilerService (383.1, x86_64 slice included; sha256 b3cd7c6c6c5091f71e57cdc674b0915bc89b1321593c37507b541d58561d02c3 on 26B131), read from the build's Golden Gate System, over OCLP's 12.5 build: it dlopens MTLCompiler 32023/32024 by the request's LLVM version, i.e. the stand-in, so 27's Metal compiles out of process"
-      },
-      "mode": "0755",
-      "owner": "root:wheel",
-      "flags": [
-        "restricted"
-      ]
-    },
-    {
-      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist",
-      "from": "apple:System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist",
-      "origin": {
-        "kind": "apple",
-        "note": "the service's own Info.plist, sealed by its signature (sha256 48b9e5fe43768be0eba0af411c3ce91b7188a5af5d5b439e36155b13113d5ead on 26B131)"
-      },
-      "mode": "0644",
-      "owner": "root:wheel",
-      "flags": [
-        "restricted"
-      ]
-    },
-    {
-      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist",
-      "from": "apple:System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist",
-      "origin": {
-        "kind": "apple",
-        "note": "the service's own version.plist, sealed by its signature (sha256 e30d5a6587027768aca2b44b695c31470541b988dd7ea58934a013de7d638aab on 26B131)"
-      },
-      "mode": "0644",
-      "owner": "root:wheel",
-      "flags": [
-        "restricted"
-      ]
-    },
-    {
-      "to": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources",
-      "from": "apple:System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources",
-      "origin": {
-        "kind": "apple",
-        "note": "the service's own sealed resources (sha256 54c07b4c0c0587dc53fa4b37dec98526993eb4eae392938164f42157b4e90378 on 26B131)"
-      },
-      "mode": "0644",
       "owner": "root:wheel",
       "flags": [
         "restricted"
