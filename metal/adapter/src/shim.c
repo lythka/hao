@@ -1,19 +1,22 @@
-// libHaoMetalShim.dylib (x86_64): the symbols OCLP's HD 4000 Metal stack binds from Metal that macOS 27.2.1's Metal no
-// longer exports. The bundle's Metal27 (27.2.1's own x86_64 Metal, cut from the 26B131 cache) re-exports this dylib
-// (LC_REEXPORT_DYLIB), so OCLP's driver and its 31001 MTLCompiler, which link /System/.../Metal, resolve them unchanged.
-//   - 31 ivar offsets the 11.7.10 HD 4000 driver binds, + 13 more the OCLP 31001 MTLCompiler cut binds: filled at load
-//     from the Objective-C runtime (the offsets 27's Metal really uses).
-//   - copyAndNullifyRefsInDescriptor: bound by the 31001 cut, never called in the host test; a loud stub.
+// libHaoMetalShim.dylib (x86_64): what OCLP's MTL drivers need from macOS 27's Metal besides what it exports. Metal27
+// (27's own x86_64 Metal, cut from a pinned build's cache: 27.2.1 26B131 or 27.3 26C62) re-exports this dylib
+// (LC_REEXPORT_DYLIB), so OCLP's driver, which links /System/.../Metal, resolves through it unchanged.
+//   - the ivar offsets the pinned drivers and OCLP's 31001 MTLCompiler bind (ivars.inc, generated from their binds:
+//     make.py ivars). 27's Metal exports every one of them itself, and its own symbol wins; the shim's copy, filled
+//     at load from the Objective-C runtime, is there for a Metal that does not. A driver whose ivars or Metal
+//     superclasses this Metal lacks is refused when its first device is made (hao_driver_abi_ok).
+//   - copyAndNullifyRefsInDescriptor: bound (never called) by the 31001 cut; 27 does not export it.
 //   - render: the private descriptor structs the driver reads by MetalOld's offsets (render pipeline, its colour
 //     attachments, texture), handed to the driver in MetalOld's layout (layouts.inc, see install_layouts).
 //   - selectors.m: the Metal selectors 27's Metal sends to the driver's objects that the driver does not answer, added
 //     to the driver's classes when its first device is made (HAO_METAL27_SELECTORS=0 turns it off).
 //   - HAO_METAL27_INTERNAL=1: make MTLEnvVarAggregator::isInternalBuild(false) return true in this process, so
 //     MTL_MONOLITHIC_COMPILER=1 selects the in-process compiler connection. A data write (the function's cached
-//     answer), located by instruction match in the loaded Metal27; any mismatch refuses (exit 70), nothing is guessed.
-// Also refuses (exit 70) unless the process's only Metal is the bundle's Metal27 (UUID) and MetalOld is not loaded.
+//     answer), located by its instruction pattern in the loaded Metal27, which must match exactly once; anything else
+//     refuses (exit 70), nothing is guessed.
+// Also refuses (exit 70) unless the process's only Metal is a pinned build's Metal27 (UUID) and MetalOld is not loaded.
 // Installed build (-DHAO_METAL27_INSTALLED, make.py installed; every process that loads Metal on the system): Metal
-// compiles the way Apple ships it, out of process through 27.2.1's own MTLCompilerService (which dlopens the stand-in
+// compiles the way Apple ships it, out of process through 27's own MTLCompilerService (which dlopens the stand-in
 // at MTLCompiler.framework/Versions/32023); the flip happens only with HAO_METAL27_INTERNAL=1. Nothing is printed
 // unless HAO_SHIM_LOG=1, and a refusal never ends the process: it goes to the unified log (subsystem
 // org.hao.metal27) and the shim does nothing more in that process.
@@ -30,25 +33,55 @@
 #include <string.h>
 #include <unistd.h>
 #include <stdarg.h>
+#include <os/lock.h>
 #ifdef HAO_METAL27_INSTALLED
 #include <os/log.h>
 #endif
 
-#ifndef METAL27_UUID
-#error "build with -DMETAL27_UUID=\"<uuid of the bundle's Metal27>\""
+#if !defined(METAL27_UUIDS) && defined(METAL27_UUID)
+#define METAL27_UUIDS METAL27_UUID
+#endif
+#ifndef METAL27_UUIDS
+#error "build with -DMETAL27_UUIDS=\"<uuid of each pinned build's Metal27, comma-separated>\""
 #endif
 
-#define IVAR(i, cls, ivar, sym, drv) __attribute__((visibility("default"))) ptrdiff_t hao_ivar_##i __asm__(sym) = -1;
+// ivars.inc: IMPORTER(bit, match, label), IVAR(i, class, ivar, symbol, importers), SUPER(class, importers)
+#define IMPORTER(bit, match, label)
+#define SUPER(cls, mask)
+#define IVAR(i, cls, ivar, sym, mask) __attribute__((visibility("default"))) ptrdiff_t hao_ivar_##i __asm__(sym) = -1;
 #include "ivars.inc"
 #undef IVAR
-static const struct { const char *cls, *ivar; ptrdiff_t *slot; int driver; } table[] = {
-#define IVAR(i, cls, ivar, sym, drv) {#cls, #ivar, &hao_ivar_##i, drv},
+static const struct { const char *cls, *ivar; ptrdiff_t *slot; uint32_t mask; } table[] = {
+#define IVAR(i, cls, ivar, sym, mask) {#cls, #ivar, &hao_ivar_##i, mask},
 #include "ivars.inc"
 #undef IVAR
 };
+static const struct { const char *cls; uint32_t mask; } supers[] = {
+#undef SUPER
+#define SUPER(cls, mask) {#cls, mask},
+#define IVAR(...)
+#include "ivars.inc"
+#undef IVAR
+#undef SUPER
+};
+static const struct { const char *match, *label; } importers[] = {
+#undef IMPORTER
+#define IMPORTER(bit, match, label) [bit] = {match, label},
+#define IVAR(...)
+#define SUPER(...)
+#include "ivars.inc"
+#undef IVAR
+#undef SUPER
+#undef IMPORTER
+};
+#define NIMPORTERS (sizeof importers / sizeof *importers)
+_Static_assert(NIMPORTERS <= 32, "importer masks are 32-bit");
 
+// OCLP's 31001 MTLCompiler (13.6-25) is cut from a shared cache: its GOT binds 146 Metal symbols, among them this
+// function and 31 ivar offsets, but its code reads 8 of those slots (none of these). dyld must still resolve every
+// bind to load it, and 27's Metal does not export this one: a stub that is never called.
 __attribute__((visibility("default"))) void copyAndNullifyRefsInDescriptor(void) {
-  fprintf(stderr, "[shim] copyAndNullifyRefsInDescriptor called: stub for the OCLP 31001 cut, not implemented\n");
+  fprintf(stderr, "[shim] copyAndNullifyRefsInDescriptor called: a stub for a GOT slot of OCLP's 31001 cut\n");
   abort();
 }
 
@@ -100,6 +133,14 @@ static void uuid_of(const struct mach_header_64 *h, char out[37]) {
 
 static const struct mach_header_64 *gMetal;
 
+static int uuid_pinned(const char *u) {
+  const char *l = METAL27_UUIDS;
+  size_t n = strlen(u);
+  for (const char *p = l; (p = strstr(p, u)); p += n)
+    if ((p == l || p[-1] == ',') && (p[n] == ',' || !p[n])) return n == 36;
+  return 0;
+}
+
 static int check_metal(void) {
   int metals = 0, old = 0;
   for (uint32_t i = 0; i < _dyld_image_count(); i++) {
@@ -111,42 +152,65 @@ static int check_metal(void) {
       char u[37]; uuid_of((const struct mach_header_64 *)_dyld_get_image_header(i), u);
       say("[shim] Metal image: %s uuid %s\n", n, u);
       metals++;
-      if (!strcmp(u, METAL27_UUID)) gMetal = (const struct mach_header_64 *)_dyld_get_image_header(i);
+      if (uuid_pinned(u)) gMetal = (const struct mach_header_64 *)_dyld_get_image_header(i);
     }
   }
-  if (!gMetal) return refuse("the loaded Metal is not the bundle's Metal27 (uuid " METAL27_UUID ")");
+  if (!gMetal) return refuse("the loaded Metal is not a pinned build's Metal27 (uuid " METAL27_UUIDS ")");
   if (metals != 1) return refuse("more than one Metal image is loaded");
   if (old) return refuse("MetalOld is loaded next to Metal27");
   return 0;
 }
 
-static int fill_ivars(void) {
-  int bad_driver = 0, bad_extra = 0;
+// The importers (ivars.inc) that bind an ivar or subclass a class this Metal lacks: refused at their first device.
+static uint32_t gBadImporters;
+
+static void fill_ivars(void) {
+  unsigned missing = 0;
   for (size_t i = 0; i < sizeof table / sizeof *table; i++) {
     Class c = objc_getClass(table[i].cls);
     Ivar v = c ? class_getInstanceVariable(c, table[i].ivar) : NULL;
     if (!v) {
-      say("[shim] MISSING ivar %s.%s (%s)\n", table[i].cls, table[i].ivar, table[i].driver ? "driver" : "31001");
-      if (table[i].driver) bad_driver++; else bad_extra++;
+      say("[shim] MISSING ivar %s.%s (importers %#x)\n", table[i].cls, table[i].ivar, table[i].mask);
+      gBadImporters |= table[i].mask;
+      missing++;
       continue;
     }
     *table[i].slot = ivar_getOffset(v);
     if (getenv("HAO_SHIM_LOG")) say("[shim] %s.%s = %td\n", table[i].cls, table[i].ivar, *table[i].slot);
   }
-  say("[shim] %zu ivar offsets filled (driver missing %d, 31001 missing %d)\n",
-      sizeof table / sizeof *table, bad_driver, bad_extra);
-  if (bad_driver) return refuse("an ivar the HD 4000 driver needs is missing in this Metal");
-  return 0;
+  for (size_t i = 0; i < sizeof supers / sizeof *supers; i++)
+    if (!objc_getClass(supers[i].cls)) {
+      say("[shim] MISSING class %s (importers %#x)\n", supers[i].cls, supers[i].mask);
+      gBadImporters |= supers[i].mask;
+      missing++;
+    }
+  say("[shim] %zu ivar offsets filled, %zu superclasses checked, %u missing\n", sizeof table / sizeof *table,
+      sizeof supers / sizeof *supers, missing);
+  for (size_t b = 0; b < NIMPORTERS; b++)
+    if (gBadImporters >> b & 1) say("[shim] %s: lacks what it binds from this Metal\n", importers[b].label);
 }
 
-// MTLEnvVarAggregator::isInternalBuild(bool), 27.2 / 27.2.1 x86_64 (Metal 383.1, the same code in 26B123 and 26B131):
+// Called (selectors.m) at the first device of a driver image PATH: 0 refuses it (test build: exit 70) when it is an
+// importer this Metal lacks something for. An image that is no importer of ivars.inc is let through.
+__attribute__((visibility("default"))) int hao_driver_abi_ok(const char *path) {
+  for (size_t b = 0; b < NIMPORTERS; b++) {
+    if (!path || !strstr(path, importers[b].match) || !(gBadImporters >> b & 1)) continue;
+    char why[512];
+    snprintf(why, sizeof why, "%s binds ivars or subclasses classes this Metal lacks", importers[b].label);
+    refuse(why);
+    return 0;
+  }
+  return 1;
+}
+
+// MTLEnvVarAggregator::isInternalBuild(bool), x86_64: the same code in 27.2 and 27.2.1 (Metal 383.1, 26B123 and 26B131,
+// at +0x1a72d8) and 27.3 (Metal 384.7, 26C62, at +0x1a7304), found by this pattern alone, which must match once:
 //   55 48 89 e5 53 50       push rbp; mov rbp,rsp; push rbx; push rax
 //   b0 01 85 ff 75 10       mov al,1; test edi,edi; jne +0x10        (argument true -> return 1)
 //   8a 05 <guard rel32>     mov al,[rip+guard]                       (function-local static: guard byte)
 //   84 c0 74 ..             test al,al; je <init>
 //   8a 05 <value rel32>     mov al,[rip+value]                       (cached answer)
 static const uint8_t kHead[] = {0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0xb0, 0x01, 0x85, 0xff, 0x75, 0x10, 0x8a, 0x05};
-#define EXPECTED_OFFSET 0x1a72d8 /* 0x7ff8177b72d8 - 0x7ff817610000 (Metal __TEXT) */
 
 static int matches(const uint8_t *f) {
   return !memcmp(f, kHead, sizeof kHead) && f[0x12] == 0x84 && f[0x13] == 0xc0 && f[0x14] == 0x74 && f[0x16] == 0x8a &&
@@ -164,10 +228,6 @@ static int flip_internal(void) {
   say("[shim] isInternalBuild pattern: %d match(es) in Metal27 __text\n", count);
   if (count != 1) return refuse("isInternalBuild instruction pattern not found exactly once");
   long off = (long)(hit - (const uint8_t *)gMetal);
-  if (off != EXPECTED_OFFSET) {
-    say("[shim] match at +%#lx, expected +%#x\n", off, EXPECTED_OFFSET);
-    return refuse("isInternalBuild match is not at the 26B131 offset");
-  }
   int32_t dg, dv; memcpy(&dg, hit + 0x0e, 4); memcpy(&dv, hit + 0x18, 4);
   volatile uint8_t *guard = (uint8_t *)(hit + 0x12 + dg), *value = (uint8_t *)(hit + 0x1c + dv);
   if ((const uint8_t *)guard < dirty || (const uint8_t *)guard >= dirty + dsize ||
@@ -185,13 +245,17 @@ int hao_selectors_install(const void *stub, void (*say)(const char *, ...));   /
 // ---- private descriptor structs (render). OCLP's driver asks a descriptor for its private struct
 // (-_descriptorPrivate / -descriptorPrivate) and reads fields at MetalOld's offsets. 27 inserted fields and widened
 // bitfields in three of them (layouts.inc, generated by abi.py from both binaries' ObjC metadata). For a caller
-// inside the driver image the method returns a MetalOld-layout copy, rebuilt from 27's struct on every call and kept
-// alive with the descriptor (associated object); every other caller gets 27's own struct. Nothing is translated if
-// 27's encoding of _private is not the one in the table. HAO_METAL27_LAYOUTS=0 turns it off (A/B).
+// inside the driver image the method returns a MetalOld-layout copy, kept alive with the descriptor (associated
+// object, made once under a lock) and translated again only when 27's struct changed since the last translation, so
+// two threads reading one descriptor never see it half written. Every other caller gets 27's own struct. Nothing is
+// translated if 27's encoding of _private is not the one in the table. HAO_METAL27_LAYOUTS=0 turns it off (A/B).
+// The 11.7.10 driver only reads these structs (every function of it that takes one takes it const; no store through
+// the returned pointer at its 26 call sites): a write into the copy is reported (once per struct) and is not carried
+// back to 27's struct.
 typedef struct { const char *name; int oo, os, ob, ow, no, ns, nb, nw, cv; } hao_field;
 typedef struct {
   const char *cls, *sel, *sname; size_t osize, nsize; const char *nenc; const hao_field *f; size_t n;
-  IMP orig; int active;
+  IMP orig; int active, wrote;
 } hao_layout;
 #define LAYOUT_BEGIN(c, s, st, os, ns, enc, oenc) static const hao_field fields_##c[] = {
 #define FIELD(n, oo, os, ob, ow, no, ns, nb, nw, cv) {n, oo, os, ob, ow, no, ns, nb, nw, cv},
@@ -200,7 +264,7 @@ typedef struct {
 #undef LAYOUT_BEGIN
 #undef FIELD
 #undef LAYOUT_END
-#define LAYOUT_BEGIN(c, s, st, os, ns, enc, oenc) {#c, #s, #st, os, ns, enc, fields_##c, sizeof fields_##c / sizeof *fields_##c, 0, 0},
+#define LAYOUT_BEGIN(c, s, st, os, ns, enc, oenc) {#c, #s, #st, os, ns, enc, fields_##c, sizeof fields_##c / sizeof *fields_##c, 0, 0, 0},
 #define FIELD(...)
 #define LAYOUT_END(c)
 static hao_layout layouts[] = {
@@ -243,18 +307,37 @@ static int from_driver(const void *ra) {
   Dl_info i;
   return ra && dladdr(ra, &i) && i.dli_fname && strstr(i.dli_fname, "GraphicsMTLDriver.bundle/");
 }
+static os_unfair_lock gPrivLock = OS_UNFAIR_LOCK_INIT;
+static void report_write(hao_layout *L) {
+  if (__atomic_exchange_n(&L->wrote, 1, __ATOMIC_RELAXED)) return;
+  say("[shim] layouts: the driver wrote into its copy of %s (not carried back to 27's struct)\n", L->sname);
+#ifdef HAO_METAL27_INSTALLED
+  os_log_fault(olog(), "the driver wrote into its MetalOld-layout copy of %{public}s in %{public}s", L->sname, getprogname());
+#endif
+}
+// One block per descriptor and layout: [0, osize) the copy the driver gets, [osize, 2 osize) the copy as translated
+// (a difference is a driver write), [2 osize, 2 osize + nsize) 27's struct as last translated.
 static void *private_for(size_t k, id self, SEL cmd, const void *ra) {
   hao_layout *L = &layouts[k];
   void *p = ((void *(*)(id, SEL))L->orig)(self, cmd);
   if (!p || !from_driver(ra)) return p;
+  os_unfair_lock_lock(&gPrivLock);
   CFMutableDataRef d = (CFMutableDataRef)objc_getAssociatedObject(self, L);
-  if (!d) {
-    d = CFDataCreateMutable(NULL, (CFIndex)L->osize); CFDataSetLength(d, (CFIndex)L->osize);
-    objc_setAssociatedObject(self, L, (id)(void *)d, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  int fresh = !d;
+  if (fresh) {
+    d = CFDataCreateMutable(NULL, 0);
+    CFDataSetLength(d, (CFIndex)(2 * L->osize + L->nsize));      // zero-filled
+    objc_setAssociatedObject(self, L, (id)(void *)d, OBJC_ASSOCIATION_RETAIN);
     CFRelease(d);
   }
-  uint8_t *o = CFDataGetMutableBytePtr(d);
-  hao_translate(k, p, o);
+  uint8_t *o = CFDataGetMutableBytePtr(d), *as = o + L->osize, *was = as + L->osize;
+  if (!fresh && memcmp(o, as, L->osize)) report_write(L);
+  if (fresh || memcmp(was, p, L->nsize)) {
+    hao_translate(k, p, o);
+    memcpy(as, o, L->osize);
+    memcpy(was, p, L->nsize);
+  }
+  os_unfair_lock_unlock(&gPrivLock);
   return o;
 }
 #define TRAMP(k) static void *tramp##k(id self, SEL cmd) { return private_for(k, self, cmd, __builtin_return_address(0)); }
@@ -293,7 +376,8 @@ static int want_internal(void) {
 
 __attribute__((constructor)) static void shim_init(void) {
   say("[shim] libHaoMetalShim loaded (pid %d)\n", getpid());
-  if (check_metal() || fill_ivars()) return;
+  if (check_metal()) return;
+  fill_ivars();
   install_layouts();
   hao_selectors_install(gMetal, say);
   if (want_internal()) flip_internal();

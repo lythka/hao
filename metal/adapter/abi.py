@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""abi.py: the private descriptor structs OCLP's HD 4000 driver reads by offset, MetalOld's layout against 27's.
+"""abi.py: what OCLP's MTL drivers take from Metal by layout: the private descriptor structs the HD 4000 driver reads
+by offset (MetalOld's layout against 27's), and the ivars and superclasses any driver binds (ivars.inc, drift).
 
   abi.py layouts METALOLD METAL27 [--out OUT/work/layouts.inc]  compare, and write the shim's translation table
   abi.py show METALOLD METAL27 STRUCT                         both layouts of one struct, field by field
+  abi.py drift DONOR METAL27 IMPORTER...                       what IMPORTER (a driver's Mach-O files) binds from Metal,
+                                                              the Metal it was built for (DONOR) against 27's: deltas
+  abi.py callers IMPORTER SELECTOR...                          the functions of IMPORTER that send SELECTOR (selrefs)
 
 The driver (11.7.10, built against MetalOld's Metal 306) asks a descriptor for its private struct
 (`-_descriptorPrivate` / `-descriptorPrivate`) and reads fields at MetalOld's offsets. Each class's `_private` ivar
@@ -17,9 +21,18 @@ cross a 32-bit boundary at the next one): 27's getters read logicOp at bit 32, n
 writeMask at bit 32, not 28. tests/test_abi.py checks computed positions against the getters' shifts and masks.
 Two 27 fields grew from 1 to 2 bits: blendingEnabled (27's getter: == 1) and alphaToCoverage/alphaToOneEnabled
 (27's getters: nonzero); CONVERT gives the MetalOld bit the same meaning.
+
+Ivars and superclasses (drift): a driver binds each Metal ivar it reads by its offset symbol
+(`_OBJC_IVAR_$_Class.ivar`), which 27's Metal exports with 27's offset, and the Objective-C runtime moves the
+driver's own ivars when a Metal superclass grew (non-fragile ivars). What can still break is a bound ivar that 27
+no longer has or whose type changed size, and a superclass 27 no longer has: those are errors. Moved offsets, other
+type changes and changed instance sizes are listed as deltas. `make.py ivars` writes src/ivars.inc (names only) from
+every pinned importer's binds (inputs.json driver_abi).
 """
 import argparse
+import bisect
 import re
+import struct
 import subprocess
 import sys
 
@@ -119,8 +132,10 @@ def place(t, base, path, out):
     kind, _, fields = t
     off, end, bit = 0, 0, None   # bit: position (in bits from the run start offset) inside a bitfield run
     run_start = 0
-    for n, ft in fields:
+    for k, (n, ft) in enumerate(fields):
         p = f'{path}.{n}' if path and n else (n or path)
+        if not p and ft[0] not in ('struct', 'union'):
+            p = f'#{k}'                    # an encoding without field names (the heap descriptor's): by position
         at = 0 if kind == 'union' else off
         if ft[0] == 'bits':
             if kind == 'union':
@@ -157,18 +172,47 @@ def struct_layout(enc):
     return t[1], size, leaves
 
 
-def classes(macho):
-    """{class: {'private': encoding, 'selectors': set}} for classes with a struct _private and a descriptorPrivate."""
-    out = subprocess.run(['otool', '-ov', macho], capture_output=True, text=True, check=True).stdout
-    res, cur, sect, pend = {}, None, None, {}
+_OBJC = {}
+
+
+def objc_classes(macho):
+    """{class: {'super', 'start', 'size', 'ivars': {name: (offset, type, size)}, 'selectors': set}} for the classes
+    MACHO defines (its __objc_classlist, as otool -ov prints it; instance side only). 'super' is the superclass's
+    name (bound or not), 'start'/'size' the class's instanceStart/instanceSize, an ivar's offset the value of its
+    offset variable in the file. Cached per path."""
+    if macho in _OBJC:
+        return _OBJC[macho]
+    out = subprocess.run(['otool', '-ov', macho], capture_output=True, text=True, errors='replace', check=True).stdout
+    res, cur, sup, sect, pend, meta, inlist = {}, None, None, None, {}, False, False
     for l in out.splitlines():
         s = l.strip()
-        if re.match(r'^[0-9a-f]{16} 0x[0-9a-f]+', l) or l.startswith('Meta Class'):
+        if l.startswith('Contents of '):
+            inlist = '__objc_classlist' in l
             cur, sect = None, None
+            continue
+        if not inlist:
+            continue
+        if re.match(r'^[0-9a-f]{16} 0x[0-9a-f]+', l) or l.startswith('Meta Class'):
+            cur, sup, sect = None, None, None
             meta = l.startswith('Meta Class')
             continue
-        if re.match(r'^ {8}name ', l) and cur is None and not meta:
-            cur = res.setdefault(s.split()[-1], {'private': None, 'selectors': set()})
+        if meta:
+            continue
+        if re.match(r'^ {4}superclass ', l):
+            m = re.search(r'_OBJC_CLASS_\$_(\S+)$', s)
+            sup = m.group(1) if m else None
+            continue
+        if re.match(r'^ {8}instance(Start|Size) ', l) and cur is None:
+            pend[s.split()[0]] = int(s.split()[-1])
+            continue
+        if re.match(r'^ {8}name ', l) and cur is None:
+            name = s.split()[-1]
+            if name in res:                       # listed twice (a non-lazy class): the first record is the class
+                cur = {'ivars': {}, 'selectors': set()}
+            else:
+                cur = res[name] = {'super': sup, 'start': pend.get('instanceStart'), 'size': pend.get('instanceSize'),
+                                   'ivars': {}, 'selectors': set()}
+            pend = {}
             continue
         if cur is None:
             continue
@@ -181,15 +225,36 @@ def classes(macho):
         elif sect == 'm' and s.startswith(('name ', 'imp ')):
             m = re.search(r'[-+]\[\S+ ([^\]]+)\]', s)
             sel = m.group(1) if m else (s.split()[-1] if s.startswith('name ') and not s.endswith(')') else None)
-            if sel in SELECTORS:
+            if sel:
                 cur['selectors'].add(sel)
+        elif sect == 'i' and s.startswith('offset '):
+            v = s.split()[-1]
+            pend = {'offset': int(v) if v.isdigit() else None}
         elif sect == 'i' and s.startswith('name '):
-            pend = {'name': s.split()[-1]}
-        elif sect == 'i' and s.startswith('type ') and pend.get('name') == '_private':
-            t = s.split(None, 2)[2]
-            if t.startswith('{'):
-                cur['private'] = t
-    return {c: v for c, v in res.items() if v['private'] and v['selectors']}
+            pend['name'] = s.split()[-1]
+        elif sect == 'i' and s.startswith('type ') and 'name' in pend:
+            pend['type'] = s.split(None, 2)[2] if len(s.split(None, 2)) > 2 else ''
+        elif sect == 'i' and s.startswith('size ') and 'name' in pend:
+            cur['ivars'][pend['name']] = (pend.get('offset'), pend.get('type', ''), int(s.split()[-1]))
+            pend = {}
+    _OBJC[macho] = res
+    return res
+
+
+def classes(macho):
+    """{class: {'private': encoding, 'selectors': set, 'pointer': bool}} for classes with a descriptorPrivate whose
+    _private is a struct, or a pointer to one ('pointer': the encoding is the pointee's; the heap descriptor's)."""
+    res = {}
+    for c, v in objc_classes(macho).items():
+        priv = v['ivars'].get('_private')
+        sels = v['selectors'] & set(SELECTORS)
+        if priv and sels and priv[1].startswith(('{', '^{')):
+            res[c] = {'private': priv[1].lstrip('^'), 'selectors': sels, 'pointer': priv[1].startswith('^')}
+    return res
+
+
+def struct_name(enc):
+    return enc[1:enc.index('=')]
 
 
 def fieldmap(oenc, nenc):
@@ -218,10 +283,20 @@ def fieldmap(oenc, nenc):
 
 def compare(old, new):
     """[(class, selector, struct, old_size, new_size, new_encoding, [(name, oo, os, ob, obits, no, ns, nb, nbits)])]
-    for every class whose MetalOld fields do not all keep their place in 27."""
+    for every class whose MetalOld fields do not all keep their place in 27. Refuses (ValueError) unless every struct
+    of DRIVER_READS is found in both binaries under the same class (an image whose ObjC metadata otool cannot read
+    gives no classes: that must not pass as "nothing moved"), and if a struct the driver reaches through a pointer
+    moved (the shim translates only structs held by value)."""
     co, cn = classes(old), classes(new)
+    for which, cs in (('MetalOld', co), ('27', cn)):
+        missing = DRIVER_READS - {struct_name(v['private']) for v in cs.values()}
+        if missing:
+            raise ValueError(f'{which} ({old if cs is co else new}): no descriptor class carries '
+                             f'{", ".join(sorted(missing))}; its Objective-C metadata was not read')
     tables = []
     for c in sorted(co):
+        if c not in cn and struct_name(co[c]['private']) in DRIVER_READS:
+            raise ValueError(f'{c}: in MetalOld, not in 27')
         if c not in cn or co[c]['private'] == cn[c]['private']:
             continue
         sname, osize, nsize, fields, moved = fieldmap(co[c]['private'], cn[c]['private'])
@@ -230,9 +305,204 @@ def compare(old, new):
         if sname not in DRIVER_READS:
             print(f'{c} {sname}: layout differs, not read by the driver; left alone', file=sys.stderr)
             continue
+        if co[c]['pointer'] or cn[c]['pointer']:
+            raise ValueError(f'{c} {sname}: the driver reads it through a pointer and its fields moved')
         sel = sorted(co[c]['selectors'])[0]
         tables.append((c, sel, sname, osize, nsize, cn[c]['private'], fields, co[c]['private']))
     return tables
+
+
+# ---- what a driver binds from Metal: ivars, superclasses, symbols -----------------------------------------------------
+IVAR_SYM = re.compile(r'^_OBJC_IVAR_\$_([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)$')
+CLASS_SYM = re.compile(r'^_OBJC_(?:META)?CLASS_\$_([A-Za-z0-9_]+)$')
+
+
+def metal_binds(macho, lib='Metal'):
+    """(ivars {(class, ivar)}, classes {class}, symbols {other symbol}) MACHO binds from LIB: its imports and every
+    bind of its fixups (dyld_info). A Mach-O cut from a shared cache (OCLP's 31001 MTLCompiler) binds GOT slots its
+    code never reads, which dyld must still resolve: its imports list only what its stubs use."""
+    syms = set()
+    out = subprocess.run(['dyld_info', '-imports', macho], capture_output=True, text=True, check=True).stdout
+    for l in out.splitlines():
+        m = re.match(r'^\s+(\S+)\s+\(from ([^,)]+)', l)
+        if m and m.group(2) == lib:
+            syms.add(m.group(1))
+    out = subprocess.run(['dyld_info', '-fixups', macho], capture_output=True, text=True, check=True).stdout
+    for l in out.splitlines():
+        m = re.search(r'\bbind\s+([^/\s]+)/(\S+)', l)
+        if m and m.group(1) == lib:
+            syms.add(m.group(2))
+    ivars, cls, other = set(), set(), set()
+    for sym in syms:
+        if IVAR_SYM.match(sym):
+            ivars.add(IVAR_SYM.match(sym).groups())
+        elif CLASS_SYM.match(sym):
+            cls.add(CLASS_SYM.match(sym).group(1))
+        else:
+            other.add(sym)
+    return ivars, cls, other
+
+
+def importer(files):
+    """What the Mach-O FILES of one driver (its bundle's MacOS folder) take from Metal: {'ivars', 'classes',
+    'symbols', 'subclasses': {Metal class: [(own class, its instanceStart)]}}."""
+    ivars, cls, other, own = set(), set(), set(), {}
+    for f in files:
+        i, c, o = metal_binds(f)
+        ivars |= i
+        cls |= c
+        other |= o
+        own.update(objc_classes(f))
+    subs = {}
+    for name, v in own.items():
+        if v['super'] in cls and v['super'] not in own:      # a Metal superclass (not NSObject, MPS, GPUTools ...)
+            subs.setdefault(v['super'], []).append((name, v['start']))
+    return {'ivars': ivars, 'classes': cls, 'symbols': other, 'subclasses': subs}
+
+
+def exports(macho):
+    """The symbols MACHO exports (dyld_info -exports), its re-exports included."""
+    out = subprocess.run(['dyld_info', '-exports', macho], capture_output=True, text=True, check=True).stdout
+    return {l.split()[1] for l in out.splitlines() if re.match(r'^\s+0x[0-9A-Fa-f]+\s+\S', l)}
+
+
+def drift(donor, metal27, files, provided=()):
+    """What the driver FILES bind from Metal, in DONOR (the Metal it was built for) against METAL27.
+    Returns (errors, deltas), each a list of (kind, name, text). Errors: an ivar, superclass or class 27 does not
+    have, an ivar whose size changed, a symbol 27 does not export (unless in PROVIDED, the shim's). Deltas: an ivar
+    that moved or whose type encoding changed, a superclass whose instance size changed (with whether the runtime
+    moves the driver class's ivars: 27's size above the class's instanceStart), what the donor lacks."""
+    imp = importer(files)
+    old, new = objc_classes(donor), objc_classes(metal27)
+    errors, deltas = [], []
+    for c, v in sorted(imp['ivars']):
+        o = old.get(c, {}).get('ivars', {}).get(v)
+        n = new.get(c, {}).get('ivars', {}).get(v)
+        name = f'{c}.{v}'
+        if n is None:
+            errors.append(('ivar', name, 'not in 27'))
+        elif o is None:
+            deltas.append(('ivar', name, f'not in the donor; 27: offset {n[0]}, {n[1]}, {n[2]} B'))
+        else:
+            if o[2] != n[2]:
+                errors.append(('ivar', name, f'{o[2]} B ({o[1]}) in the donor, {n[2]} B ({n[1]}) in 27'))
+            elif o[1] != n[1]:
+                deltas.append(('ivar', name, f'type {o[1]} -> {n[1]}'))
+            if o[0] != n[0]:
+                deltas.append(('ivar', name, f'offset {o[0]} -> {n[0]} (bound by symbol: the driver reads 27\'s)'))
+    for c in sorted(imp['subclasses']):
+        o, n = old.get(c), new.get(c)
+        subs = sorted(imp['subclasses'][c])
+        if n is None:
+            errors.append(('super', c, 'not in 27; subclassed by ' + ', '.join(s for s, _ in subs)))
+            continue
+        if o is None:
+            deltas.append(('super', c, f'not in the donor; 27: instance size {n["size"]}'))
+            continue
+        if o['size'] != n['size']:
+            moved = [s for s, start in subs if start is not None and n['size'] > start]
+            deltas.append(('super', c, f'instance size {o["size"]} -> {n["size"]}' +
+                           (f'; the runtime moves the ivars of {", ".join(moved)}' if moved else '')))
+    for c in sorted(imp['classes'] - set(imp['subclasses'])):
+        if c not in new:
+            errors.append(('class', c, 'not in 27'))
+    if imp['symbols']:
+        have = exports(metal27) | set(provided)
+        for s in sorted(imp['symbols'] - have):
+            errors.append(('symbol', s, 'not exported by 27'))
+    return errors, deltas
+
+
+class MachO:
+    """A thin x86_64 Mach-O: segments, sections, reads at a VM address."""
+    def __init__(self, path):
+        with open(path, 'rb') as f:
+            self.d = f.read()
+        if self.d[:4] != b'\xcf\xfa\xed\xfe':
+            raise ValueError(f'{path}: not a thin 64-bit Mach-O')
+        ncmds, at = struct.unpack_from('<I', self.d, 16)[0], 32
+        self.segs, self.sects = [], {}
+        for _ in range(ncmds):
+            cmd, size = struct.unpack_from('<II', self.d, at)
+            if cmd == 0x19:
+                vm, vs, fo, fs = struct.unpack_from('<QQQQ', self.d, at + 24)
+                self.segs.append((vm, fs, fo))
+                for i in range(struct.unpack_from('<I', self.d, at + 64)[0]):
+                    o = at + 72 + 80 * i
+                    sn, sg = self.d[o:o + 16].rstrip(b'\0').decode(), self.d[o + 16:o + 32].rstrip(b'\0').decode()
+                    addr, sz, off = struct.unpack_from('<QQI', self.d, o + 32)
+                    self.sects[(sg, sn)] = (addr, sz)
+            at += size
+
+    def off(self, va):
+        for vm, fs, fo in self.segs:
+            if vm <= va < vm + fs:
+                return fo + va - vm
+        return None
+
+    def cstr(self, va):
+        o = self.off(va)
+        return None if o is None else self.d[o:self.d.index(b'\0', o)].decode('latin1')
+
+    def selrefs(self):
+        """{selref address: selector}: the selector strings may be in any segment of the file (a driver extracted from
+        a shared cache keeps them in a segment of its own)."""
+        res = {}
+        for (sg, sn), (addr, sz) in self.sects.items():
+            if sn == '__objc_selrefs':
+                for va in range(addr, addr + sz, 8):
+                    o = self.off(va)
+                    p = struct.unpack_from('<Q', self.d, o)[0] & 0xffffffffffff if o is not None else 0
+                    res[va] = self.cstr(p)
+        return res
+
+
+def callers(macho, selectors):
+    """{selector: [function]}: the functions of MACHO that load SELECTOR's selref (llvm-objdump; functions by nm and
+    by the ObjC method list)."""
+    refs = {a: s for a, s in MachO(macho).selrefs().items() if s in selectors}
+    syms = {}
+    for l in subprocess.run(['nm', '-n', macho], capture_output=True, text=True, check=True).stdout.splitlines():
+        p = l.split(None, 2)
+        if len(p) == 3 and p[1] in 'tT':
+            syms[int(p[0], 16)] = p[2]
+    addrs = sorted(syms)
+    dis = subprocess.run(['xcrun', 'llvm-objdump', '-d', '--no-show-raw-insn', macho], capture_output=True, text=True,
+                         check=True).stdout
+    res = {s: [] for s in selectors}
+    for l in dis.splitlines():
+        m = re.match(r'\s*([0-9a-f]+):.*## 0x([0-9a-f]+)', l)
+        if m and int(m.group(2), 16) in refs:
+            i = bisect.bisect_right(addrs, int(m.group(1), 16)) - 1
+            fn = syms[addrs[i]] if i >= 0 else '?'
+            res[refs[int(m.group(2), 16)]].append(fn)
+    return res
+
+
+def write_ivars(importers, path):
+    """src/ivars.inc from IMPORTERS [(match, label, files)]: every ivar and Metal superclass they bind, with the mask
+    of the importers that bind it (bit = position in IMPORTERS). Names only."""
+    ivars, supers = {}, {}
+    for bit, (_, _, files) in enumerate(importers):
+        imp = importer(files)
+        for k in imp['ivars']:
+            ivars[k] = ivars.get(k, 0) | 1 << bit
+        for c in imp['subclasses']:
+            supers[c] = supers.get(c, 0) | 1 << bit
+    lines = ['// generated by make.py ivars (abi.py) from what OCLP\'s MTL drivers bind from Metal (inputs.json driver_abi);',
+             '// do not edit. Interface facts only: class, ivar and symbol names.',
+             '// IMPORTER(bit, match, label): a driver or compiler, by a fragment of its image\'s path',
+             '// IVAR(i, class, ivar, symbol, importers): the ivar offset symbol; importers = mask of IMPORTER bits',
+             '// SUPER(class, importers): a Metal class the importers\' classes subclass']
+    for bit, (match, label, _) in enumerate(importers):
+        lines.append(f'IMPORTER({bit}, {c_string(match)}, {c_string(label)})')
+    for i, ((c, v), mask) in enumerate(sorted(ivars.items())):
+        lines.append(f'IVAR({i}, {c}, {v}, "_OBJC_IVAR_$_{c}.{v}", {mask:#x})')
+    for c, mask in sorted(supers.items()):
+        lines.append(f'SUPER({c}, {mask:#x})')
+    with open(path, 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+    return len(ivars), len(supers)
 
 
 def c_string(s):
@@ -252,7 +522,8 @@ def write_inc(tables, path):
             lines.append(f'  FIELD({c_string(p)}, {o}, {s}, {b}, {w}, {-1 if no is None else no}, {ns}, {nb}, {nw}, {cv})')
         lines.append(f'LAYOUT_END({c})')
         lines.append('')
-    open(path, 'w').write('\n'.join(lines))
+    with open(path, 'w') as f:
+        f.write('\n'.join(lines))
 
 
 def main(argv=None):

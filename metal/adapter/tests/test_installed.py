@@ -134,7 +134,7 @@ class InstalledShimForeignMetal(unittest.TestCase):
     def test_installed_build_says_why_when_asked(self):
         r = self.probe('installed', HAO_SHIM_LOG='1')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("[shim] REFUSE: the loaded Metal is not the bundle's Metal27", r.stderr)
+        self.assertIn("[shim] REFUSE: the loaded Metal is not a pinned build's Metal27", r.stderr)
 
     def test_bundle_build_still_ends_the_process(self):
         r = self.probe('bundle')
@@ -173,7 +173,9 @@ class InstalledPayload(unittest.TestCase):
         self.assertEqual(sorted(self.record['files']), sorted(MAKE['INSTALLED']))
         for p, digest in self.record['files'].items():
             self.assertEqual(MAKE['sha'](self.root / p), digest, p)
-        self.assertEqual(self.record['inputs']['metal27_cut_sha256'], MAKE['INPUTS']['metal27']['cut_sha256'])
+        build = self.record['inputs']['build']
+        self.assertEqual(self.record['inputs']['metal27_cut_sha256'], MAKE['BUILDS'][build]['metal27']['cut_sha256'])
+        self.assertEqual(self.record['metal27_uuid'], MAKE['BUILDS'][build]['metal27']['cut_uuid'])
         found = sorted(str(p.relative_to(self.root)) for p in self.root.rglob('*') if p.is_file())
         self.assertEqual(found, sorted(MAKE['INSTALLED']))
 

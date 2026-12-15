@@ -464,6 +464,8 @@ __attribute__((visibility("default"))) unsigned hao_selectors_attach_image(const
   return total;
 }
 
+int hao_driver_abi_ok(const char *path);   // shim.c: 0 refuses a driver image this Metal lacks something for
+
 static void attach_once(Class cls) {
   const char *img = cls ? class_getImageName(cls) : NULL;
   Dl_info i;
@@ -475,7 +477,7 @@ static void attach_once(Class cls) {
   for (int k = 0; k < ndone; k++) seen |= !strcmp(done[k], img);
   if (!seen) {
     if (ndone < (int)(sizeof done / sizeof *done)) done[ndone++] = strdup(img);
-    hao_selectors_attach_image(img, gStub);
+    if (hao_driver_abi_ok(img)) hao_selectors_attach_image(img, gStub);
   }
   pthread_mutex_unlock(&gLock);
 }

@@ -20,15 +20,23 @@
       the same for the product build of the installed stand-ins alone (what make.py installed puts in root/)
   make.py inputs --cache DIR [--metalold FILE] [--template FILE]
       only check the inputs against inputs.json
+  make.py ivars --psp DIR [--out FILE]
+      src/ivars.inc (or FILE) from the Metal binds of every driver in inputs.json driver_abi (names only)
+  make.py driver-abi --psp DIR --cache DIR [--out FILE]
+      each pinned driver's Metal binds (ivars, superclasses, classes, symbols), the Metal it was built for against the
+      cache's Metal cut: refuses on an error (something 27 lacks, an ivar whose size changed), lists the deltas
 
 Inputs (all read-only, each checked against inputs.json before use; nothing Apple's is in this repository):
-  --cache DIR       the 26B131 x86_64 dyld cache folder (the Rosetta cryptex of the 26B131 IPSW, mounted)
+  --cache DIR       a pinned build's x86_64 dyld cache folder (the Rosetta cryptex of its IPSW, mounted): 27.2.1
+                    (26B131) or 27.3 (26C62); the build is picked by the cache's UUID (inputs.json, builds)
   --metalold FILE   OCLP's MetalOld.dylib (13.2.1-25): abi.py reads its descriptor struct encodings and 27's from
                     the Metal cut and writes OUT/work/layouts.inc, the shim's translation table (generated here,
                     never committed: it carries Apple's private type encodings)
   CACHE_DYLIB       another copy of release/host-tools/cache-dylib (default: this checkout's)
   --template FILE   optional: the captured MetalOld type-7 request r2 shipped; without it the bundle gets the
                     template built from the framing in inputs.json (same requests on the wire, see README)
+  --psp DIR         optional for bundle and installed: OCLP's PatcherSupportPkg 2.0.5 (mounted); with it the build
+                    also runs driver-abi on its cut and keeps the record in OUT/work/driver-abi.json
 Toolchain: Xcode with the macOS 27 SDK (clang, metal, metallib; check.py's otool, dyld_info, llvm-objdump). Every x86_64
 binary built here is signed ad hoc. Nothing is run. The Metal27 cut alone needs no developer tools: on-mac makes it
 on the user's Mac (Python and codesign).
@@ -44,6 +52,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import uuid as uuid_module
 
 HERE = Path(__file__).resolve().parent
@@ -82,9 +91,45 @@ def run(*cmd, **kw):
     return subprocess.run([str(c) for c in cmd], check=True, **kw)
 
 
+def builds():
+    """{OS build: {'x86_64_cache', 'metal27'}}: 26B131's pins at the top level of inputs.json (where
+    producers/inputs/metal27 reads them), every other build's under 'builds'."""
+    return {'26B131': {'x86_64_cache': INPUTS['x86_64_cache'], 'metal27': INPUTS['metal27']}, **INPUTS.get('builds', {})}
+
+
+BUILDS = builds()
+
+
+def cache_uuid(cache):
+    """The UUID in the main cache file's header (dyld_cache_header.uuid, offset 0x58), or None."""
+    try:
+        with open(Path(cache) / 'dyld_shared_cache_x86_64', 'rb') as f:
+            head = f.read(0x68)
+    except OSError:
+        return None
+    return head[0x58:0x68].hex() if head.startswith(b'dyld_v1') and len(head) == 0x68 else None
+
+
+def build_of(cache):
+    """The pinned build whose x86_64 cache CACHE is (by the UUID in its header); refuses any other."""
+    got = cache_uuid(cache)
+    for name, b in BUILDS.items():
+        if got == b['x86_64_cache']['uuid']:
+            return name
+    if got is None:
+        raise SystemExit(f'input missing: {Path(cache) / "dyld_shared_cache_x86_64"} (an x86_64 dyld cache folder)')
+    raise SystemExit(f'{cache}: cache {got} is none of the pinned builds ({", ".join(BUILDS)})')
+
+
+def metal27_uuids():
+    """The UUIDs of every pinned build's Metal cut (the shim accepts any of them: its tables are checked at load)."""
+    return [b['metal27']['cut_uuid'] for b in BUILDS.values()]
+
+
 def check_inputs(cache, template=None, metalold=None):
-    """Refuse unless every input is the file inputs.json names. Returns the cache-dylib directory."""
-    want = INPUTS['x86_64_cache']
+    """Refuse unless every input is the file inputs.json names. Returns (the cache-dylib directory, the build)."""
+    build = build_of(cache)
+    want = BUILDS[build]['x86_64_cache']
     for name, digest in want['files'].items():
         p = Path(cache) / name
         if not p.is_file():
@@ -107,7 +152,7 @@ def check_inputs(cache, template=None, metalold=None):
         got = sha(template)
         if got != INPUTS['downgrade_template']['captured_sha256']:
             raise SystemExit(f'template {template}: sha256 {got}, expected the captured r2 template')
-    return CACHE_DYLIB
+    return CACHE_DYLIB, build
 
 
 def template_bytes():
@@ -148,22 +193,25 @@ def adhoc_sign(path):
     tool.sign(path, lambda cmd: run(*cmd))
 
 
-def cut_metal(cd, cache, w, dest, shim=SHIM_BUNDLE, check=True):
-    """27.2.1's own x86_64 Metal, cut from the cache under its own install name, + LC_REEXPORT_DYLIB of the shim
-    (SHIM), signed ad hoc, at DEST. Refuses a cut other than the pinned one or (CHECK) any check.py error. Python and
-    codesign only, except CHECK (check.py reads the result with Xcode's otool, dyld_info and llvm-objdump).
-    Returns its UUID."""
+def cut_metal(cd, cache, w, dest, shim=SHIM_BUNDLE, check=True, build=None):
+    """27's own x86_64 Metal (the pinned BUILD's; default: the cache's), cut from the cache under its own install name,
+    + LC_REEXPORT_DYLIB of the shim (SHIM), signed ad hoc, at DEST. Refuses a cut other than the pinned one, a UUID
+    other than the pinned one or (CHECK) any check.py error. Python and codesign only, except CHECK (check.py reads the
+    result with Xcode's otool, dyld_info and llvm-objdump). Returns its UUID."""
+    pins = BUILDS[build or build_of(cache)]['metal27']
     run(sys.executable, '-I', cd / 'cache_dylib.py', 'extract', cache, 'x86_64', f'{METAL}/Metal', w / 'Metal27.cut',
         '--report', w / 'Metal27.report.json')
     report = json.loads((w / 'Metal27.report.json').read_text())
     report['cache']['directory'] = 'cache'      # the --cache input by its role, not where this Mac mounts it
     (w / 'Metal27.report.json').write_text(json.dumps(report, indent=2) + '\n')
-    if sha(w / 'Metal27.cut') != INPUTS['metal27']['cut_sha256']:
+    if sha(w / 'Metal27.cut') != pins['cut_sha256']:
         raise SystemExit(f'Metal cut {sha(w / "Metal27.cut")} differs from the pinned cut; cache-dylib changed?')
     run(sys.executable, '-I', SRC / 'add_reexport.py', w / 'Metal27.cut', dest, shim)
     adhoc_sign(dest)
     uuid = macho_uuid(dest)
     print('Metal27 uuid', uuid, file=sys.stderr)
+    if uuid != pins['cut_uuid']:
+        raise SystemExit(f'Metal27 uuid {uuid}, the pins name {pins["cut_uuid"]}')
     if not check:
         return uuid
     with open(w / 'Metal27.check-full.json', 'w') as f:   # check.py's own record: stays in work/, never an output
@@ -204,14 +252,15 @@ def weak_stubs(w):
 SHIM_SOURCES = ('shim.c', 'selectors.m')
 
 
-def build_shim(metalold, w, uuid, dest, installed=False):
+def build_shim(metalold, w, dest, installed=False):
     """The shim (re-exported by Metal27; does not link Metal), with the descriptor layout table generated from
-    MetalOld and the Metal cut (abi.py). INSTALLED: the build every process on the system loads (shim.c), with
-    WEAK_LOADS."""
+    MetalOld and the Metal cut (abi.py). It accepts the Metal cut of every pinned build (metal27_uuids). INSTALLED: the
+    build every process on the system loads (shim.c), with WEAK_LOADS."""
     if not (w / 'layouts.inc').exists():
         run(sys.executable, '-I', HERE / 'abi.py', 'layouts', metalold, w / 'Metal27.cut', '--out', w / 'layouts.inc')
     run(*CC, '-dynamiclib', '-install_name', SHIM_INSTALLED if installed else SHIM_BUNDLE, '-compatibility_version', '1.0',
-        '-current_version', '1.0', f'-DMETAL27_UUID="{uuid}"', *(['-DHAO_METAL27_INSTALLED'] if installed else []),
+        '-current_version', '1.0', f'-DMETAL27_UUIDS="{",".join(metal27_uuids())}"',
+        *(['-DHAO_METAL27_INSTALLED'] if installed else []),
         f'-I{w}', f'-I{SRC}', *(SRC / n for n in SHIM_SOURCES), '-o', dest, '-lobjc', '-framework', 'CoreFoundation',
         *(weak_stubs(w) if installed else []))
 
@@ -255,20 +304,24 @@ def build_standins(dest_of, w=None, installed=False, capture=False):
             dest_of(v))
 
 
-def build_bundle(out, cache, metalold, template=None, tar=False):
+def build_bundle(out, cache, metalold, template=None, tar=False, psp=None):
     out = Path(out).resolve()
     if out.exists():
         raise SystemExit(f'{out} exists; give a new folder')
-    cd = check_inputs(cache, template, metalold)
+    cd, build = check_inputs(cache, template, metalold)
+    if psp:
+        check_psp(psp)
     b, w = out / BUNDLE, out / 'work'
     md = b / 'fw/Metal.framework/Versions/A'
     for d in (w, b / 'bin', b / 'lib', b / 'src', md, *(b / f'fw/MTLCompiler.framework/Versions/{v}' for v in (32023, 32024))):
         d.mkdir(parents=True)
 
-    # 1. 27.2.1's own x86_64 Metal + LC_REEXPORT_DYLIB of the shim
-    uuid = cut_metal(cd, cache, w, md / 'Metal')
+    # 1. 27's own x86_64 Metal + LC_REEXPORT_DYLIB of the shim
+    cut_metal(cd, cache, w, md / 'Metal', build=build)
+    if psp:
+        driver_abi(psp, w / 'Metal27.cut', w / 'driver-abi.json')
     # 2. shim
-    build_shim(metalold, w, uuid, md / 'libHaoMetalShim.dylib')
+    build_shim(metalold, w, md / 'libHaoMetalShim.dylib')
     # 3. MTLCompiler stand-in, at the two paths 27's Metal dlopens
     build_standins(lambda v: b / f'fw/MTLCompiler.framework/Versions/{v}/MTLCompiler')
     # 4. test program (links the system Metal path; DYLD_FRAMEWORK_PATH decides which Metal) and the os_log echo
@@ -346,32 +399,36 @@ def git_head():
     return r.stdout.strip() + ('-dirty' if d.stdout.strip() else '') if r.returncode == 0 else None
 
 
-def build_installed(out, cache, metalold):
+def build_installed(out, cache, metalold, psp=None):
     """OUT/root: the System files of the installed build; OUT/build.json. Metal27 is the bundle's cut with the shim
     re-exported by its absolute path (SHIM_INSTALLED; the bundle's says @loader_path), ad hoc signed; the shim (install
     name SHIM_INSTALLED) and the stand-ins are their installed builds (shim.c, standin.c)."""
     out = Path(out).resolve()
     if out.exists():
         raise SystemExit(f'{out} exists; give a new folder')
-    cd = check_inputs(cache, None, metalold)
+    cd, build = check_inputs(cache, None, metalold)
+    if psp:
+        check_psp(psp)
     w, root = out / 'work', out / 'root'
     w.mkdir(parents=True)
     for p in INSTALLED:
         (root / p).parent.mkdir(parents=True, exist_ok=True)
     metal, shim = root / INSTALLED[3], root / INSTALLED[2]
-    uuid = cut_metal(cd, cache, w, metal, SHIM_INSTALLED)
-    build_shim(metalold, w, uuid, shim, installed=True)
+    uuid = cut_metal(cd, cache, w, metal, SHIM_INSTALLED, build=build)
+    if psp:
+        driver_abi(psp, w / 'Metal27.cut', w / 'driver-abi.json')
+    build_shim(metalold, w, shim, installed=True)
     build_standins(lambda v: root / INSTALLED[0 if v == 32023 else 1], w, installed=True)
     for p in INSTALLED[:3]:
         run('codesign', '-f', '-s', '-', root / p)
     sdk = run('xcrun', '--show-sdk-version', capture_output=True, text=True).stdout.strip()
     clang = run('xcrun', 'clang', '--version', capture_output=True, text=True).stdout.splitlines()[0]
     record = {
-        'what': 'metal-adapter installed trial: 27.2.1 (26B131) Metal on the HD 4000 for every process '
+        'what': f'metal-adapter installed trial: 27\'s ({build}) Metal on the HD 4000 for every process '
                 '(patches/golden-gate-metal27)',
         'tool': 'src/metal/adapter/make.py installed', 'commit': git_head(),
-        'inputs': {'x86_64_cache_uuid': INPUTS['x86_64_cache']['uuid'],
-                   'metal27_cut_sha256': INPUTS['metal27']['cut_sha256'],
+        'inputs': {'build': build, 'x86_64_cache_uuid': BUILDS[build]['x86_64_cache']['uuid'],
+                   'metal27_cut_sha256': BUILDS[build]['metal27']['cut_sha256'],
                    'metalold_sha256': INPUTS['metalold']['sha256'],
                    'cache_dylib': {k: INPUTS['cache_dylib'][k] for k in ('revision', 'commit')}},
         'toolchain': {'sdk': sdk, 'clang': clang},
@@ -446,6 +503,65 @@ def host_runtime(out, rt, laptop_paths=False):
     return out
 
 
+# ---- the drivers' Metal ABI (inputs.json driver_abi: OCLP's MTL drivers in PatcherSupportPkg 2.0.5) -----------------
+def psp_importers(psp):
+    """[(match, label, [files], donor file)] of inputs.json driver_abi, under the PatcherSupportPkg folder PSP."""
+    d, psp = INPUTS['driver_abi'], Path(psp)
+    return [(x['match'], f'{x["name"]} {x["payload"]}', [psp / x['payload'] / f for f in x['files']],
+             psp / d['donors'][x['donor']]['path']) for x in d['importers']]
+
+
+def check_psp(psp):
+    """Refuse unless every importer file and donor Metal of inputs.json driver_abi is in PSP with its pinned sha256."""
+    d, psp = INPUTS['driver_abi'], Path(psp)
+    want = {psp / v['path']: v['sha256'] for v in d['donors'].values()}
+    for x in d['importers']:
+        want.update({psp / x['payload'] / f: digest for f, digest in x['files'].items()})
+    for p, digest in want.items():
+        if not p.is_file():
+            raise SystemExit(f'input missing: {p} ({d["what"]})')
+        if sha(p) != digest:
+            raise SystemExit(f'input {p}: sha256 {sha(p)}, expected {digest}')
+
+
+# what the shim defines for an importer besides the ivar offsets (src/shim.c)
+SHIM_PROVIDES = ('_copyAndNullifyRefsInDescriptor',)
+
+
+def abi_module():
+    return runpy.run_path(str(HERE / 'abi.py'))
+
+
+def write_ivars(psp, out=SRC / 'ivars.inc'):
+    """src/ivars.inc from the Metal binds of every pinned importer (names only: interface facts, committed)."""
+    check_psp(psp)
+    n = abi_module()['write_ivars']([(m, label, [str(f) for f in files]) for m, label, files, _ in psp_importers(psp)], out)
+    print(f'{out}: {n[0]} ivars, {n[1]} superclasses, {len(INPUTS["driver_abi"]["importers"])} importers', file=sys.stderr)
+    return n
+
+
+def driver_abi(psp, cut, out=None):
+    """Each pinned importer's Metal binds, in the Metal it was built for against CUT (a pinned build's Metal cut):
+    refuses (after writing OUT) on any error, prints the deltas. OUT: the record, as JSON."""
+    if sha(cut) not in {b['metal27']['cut_sha256'] for b in BUILDS.values()}:
+        raise SystemExit(f'{cut}: not a pinned Metal cut')
+    check_psp(psp)
+    abi = abi_module()
+    record, errors = {'metal27_cut_sha256': sha(cut), 'drivers': {}}, 0
+    for _, label, files, donor in psp_importers(psp):
+        e, d = abi['drift'](str(donor), str(cut), [str(f) for f in files], SHIM_PROVIDES)
+        record['drivers'][label] = {'errors': [list(x) for x in e], 'deltas': [list(x) for x in d]}
+        errors += len(e)
+        print(f'driver-abi: {label}: {len(e)} errors, {len(d)} deltas', file=sys.stderr)
+        for kind, name, text in e:
+            print(f'  ERROR {kind} {name}: {text}', file=sys.stderr)
+    if out:
+        Path(out).write_text(json.dumps(record, indent=1) + '\n')
+    if errors:
+        raise SystemExit(f'driver-abi: {errors} errors (a driver binds what this Metal does not have)')
+    return record
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -455,6 +571,7 @@ def main(argv=None):
     b.add_argument('--metalold', required=True)
     b.add_argument('--template')
     b.add_argument('--tar', action='store_true')
+    b.add_argument('--psp')
     h = sub.add_parser('host-runtime')
     h.add_argument('out')
     h.add_argument('--from', dest='rt', required=True)
@@ -463,6 +580,7 @@ def main(argv=None):
     n.add_argument('out')
     n.add_argument('--cache', required=True)
     n.add_argument('--metalold', required=True)
+    n.add_argument('--psp')
     c = sub.add_parser('capture')
     c.add_argument('out')
     c2 = sub.add_parser('standins')
@@ -471,17 +589,33 @@ def main(argv=None):
     i.add_argument('--cache', required=True)
     i.add_argument('--metalold')
     i.add_argument('--template')
+    v = sub.add_parser('ivars')
+    v.add_argument('--psp', required=True)
+    v.add_argument('--out', default=str(SRC / 'ivars.inc'))
+    d = sub.add_parser('driver-abi')
+    d.add_argument('--psp', required=True)
+    d.add_argument('--cache', required=True)
+    d.add_argument('--out')
     a = ap.parse_args(argv)
     if a.cmd == 'bundle':
-        build_bundle(a.out, a.cache, a.metalold, a.template, a.tar)
+        build_bundle(a.out, a.cache, a.metalold, a.template, a.tar, a.psp)
     elif a.cmd == 'installed':
-        build_installed(a.out, a.cache, a.metalold)
+        build_installed(a.out, a.cache, a.metalold, a.psp)
+    elif a.cmd == 'ivars':
+        write_ivars(a.psp, a.out)
+    elif a.cmd == 'driver-abi':
+        cd, build = check_inputs(a.cache)
+        with tempfile.TemporaryDirectory(prefix='metal27-driver-abi-') as t:
+            run(sys.executable, '-I', cd / 'cache_dylib.py', 'extract', a.cache, 'x86_64', f'{METAL}/Metal',
+                Path(t) / 'Metal27.cut', '--report', Path(t) / 'report.json', stdout=subprocess.DEVNULL)
+            driver_abi(a.psp, Path(t) / 'Metal27.cut', a.out)
     elif a.cmd in ('capture', 'standins'):
         print(json.dumps(build_capture(a.out, a.cmd == 'capture'), indent=1))
     elif a.cmd == 'host-runtime':
         host_runtime(a.out, a.rt, a.laptop_paths)
     else:
-        print('inputs OK; cache-dylib', check_inputs(a.cache, a.template, a.metalold))
+        cd, build = check_inputs(a.cache, a.template, a.metalold)
+        print('inputs OK; build', build, '; cache-dylib', cd)
 
 
 def target(out, rosetta_cache):

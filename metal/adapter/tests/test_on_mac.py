@@ -2,8 +2,8 @@
 
 Without inputs: the UUID reader, the cache check, the release split of the row (published files plus the files made
 on the Mac are every file the row's sha256 covers) and the builder kit carrying the producer and what it imports.
-With METAL27_ROSETTA_CACHE=DIR (the 26B131 x86_64 cache folder): on-mac makes both files into a copy of the asset
-and they have the pinned hashes."""
+With METAL27_ROSETTA_CACHE=DIR[:DIR...] (pinned builds' x86_64 cache folders): on-mac makes both files into a copy of
+the asset and they have the build's pinned hashes."""
 import json
 import os
 from pathlib import Path
@@ -61,19 +61,21 @@ class Offline(unittest.TestCase):
             self.assertTrue((TOP / f).is_file(), f)
 
 
-@unittest.skipUnless(os.environ.get('METAL27_ROSETTA_CACHE'), 'set METAL27_ROSETTA_CACHE to the 26B131 x86_64 cache folder')
+@unittest.skipUnless(os.environ.get('METAL27_ROSETTA_CACHE'), 'set METAL27_ROSETTA_CACHE to pinned x86_64 cache folders')
 class FromTheCache(unittest.TestCase):
     def test_makes_the_pinned_files_without_developer_tools(self):
-        with tempfile.TemporaryDirectory() as d:
-            row = Path(d) / 'row'
-            row.mkdir()
-            env = dict(os.environ, PATH='/usr/bin:/bin:/usr/sbin:/sbin', DEVELOPER_DIR=str(Path(d) / 'no-xcode'))
-            r = subprocess.run([sys.executable, '-I', str(HERE / 'on-mac'), 'metal', str(row), '--cache',
-                                os.environ['METAL27_ROSETTA_CACHE']], env=env, capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            for p, want in INPUTS['metal27']['installed'].items():
-                self.assertEqual(MAKE['sha'](row / p), want, p)
-                self.assertEqual((row / p).stat().st_mode & 0o777, 0o644, p)
+        for cache in os.environ['METAL27_ROSETTA_CACHE'].split(':'):
+            build = ON_MAC['build_of'](cache)
+            with self.subTest(build=build), tempfile.TemporaryDirectory() as d:
+                row = Path(d) / 'row'
+                row.mkdir()
+                env = dict(os.environ, PATH='/usr/bin:/bin:/usr/sbin:/sbin', DEVELOPER_DIR=str(Path(d) / 'no-xcode'))
+                r = subprocess.run([sys.executable, '-I', str(HERE / 'on-mac'), 'metal', str(row), '--cache', cache],
+                                   env=env, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+                for p, want in MAKE['BUILDS'][build]['metal27']['installed'].items():
+                    self.assertEqual(MAKE['sha'](row / p), want, p)
+                    self.assertEqual((row / p).stat().st_mode & 0o777, 0o644, p)
 
 
 if __name__ == '__main__':

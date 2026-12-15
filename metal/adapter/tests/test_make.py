@@ -4,6 +4,7 @@ python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 Needs Xcode (clang, otool) for the add_reexport test; it skips otherwise."""
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import shutil
@@ -33,6 +34,57 @@ class Inputs(unittest.TestCase):
             self.assertRegex(d, r'^[0-9a-f]{64}$')
         self.assertRegex(i['cache_dylib']['commit'], r'^[0-9a-f]{40}$')
 
+    def test_every_build_is_pinned(self):
+        builds = MAKE['BUILDS']
+        self.assertEqual(sorted(builds), ['26B131', '26C62'])
+        uuids = [b['x86_64_cache']['uuid'] for b in builds.values()]
+        self.assertEqual(len(set(uuids)), len(uuids))
+        for name, b in builds.items():
+            with self.subTest(build=name):
+                self.assertEqual(sorted(b['x86_64_cache']['files']), sorted(MAKE['INPUTS']['x86_64_cache']['files']))
+                self.assertRegex(b['x86_64_cache']['uuid'], r'^[0-9a-f]{32}$')
+                for d in list(b['x86_64_cache']['files'].values()) + [b['metal27']['cut_sha256'],
+                                                                     *b['metal27']['installed'].values()]:
+                    self.assertRegex(d, r'^[0-9a-f]{64}$')
+                self.assertRegex(b['metal27']['cut_uuid'], r'^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$')
+                self.assertEqual(sorted(b['metal27']['installed']), sorted(MAKE['INPUTS']['metal27']['installed']))
+        self.assertEqual(MAKE['metal27_uuids'](), [b['metal27']['cut_uuid'] for b in builds.values()])
+
+    def test_build_by_cache_uuid(self):
+        with tempfile.TemporaryDirectory() as t:
+            for name, b in MAKE['BUILDS'].items():
+                Path(t, 'dyld_shared_cache_x86_64').write_bytes(b'dyld_v1  x86_64\0'.ljust(0x58, b'\0')
+                                                               + bytes.fromhex(b['x86_64_cache']['uuid']))
+                self.assertEqual(MAKE['build_of'](t), name)
+            Path(t, 'dyld_shared_cache_x86_64').write_bytes(b'dyld_v1  x86_64\0'.ljust(0x68, b'\0'))
+            with self.assertRaises(SystemExit) as e:
+                MAKE['build_of'](t)
+            self.assertIn('none of the pinned builds', str(e.exception))
+
+    def test_driver_abi_pins(self):
+        d = MAKE['INPUTS']['driver_abi']
+        matches = [x['match'] for x in d['importers']]
+        self.assertEqual(len(set(matches)), len(matches))
+        self.assertIn('/AppleIntelHD4000GraphicsMTLDriver.bundle/', matches)
+        for x in d['importers']:
+            self.assertIn(x['donor'], d['donors'])
+            self.assertTrue(x['files'])
+            for f, digest in x['files'].items():
+                self.assertRegex(digest, r'^[0-9a-f]{64}$')
+                self.assertIn(x['match'].strip('/'), f)
+        self.assertEqual(d['donors']['306.3.5']['sha256'], MAKE['INPUTS']['metalold']['sha256'])
+
+    def test_ivars_inc_names_every_importer(self):
+        text = (TOOL / 'src/ivars.inc').read_text()
+        importers = re.findall(r'^IMPORTER\((\d+), "([^"]+)", "([^"]+)"\)$', text, re.M)
+        self.assertEqual([m for _, m, _ in importers], [x['match'] for x in MAKE['INPUTS']['driver_abi']['importers']])
+        masks = [int(m, 16) for m in re.findall(r'^(?:IVAR\(.*|SUPER\(.*), (0x[0-9a-f]+)\)$', text, re.M)]
+        self.assertTrue(masks)
+        self.assertTrue(all(0 < m < 1 << len(importers) for m in masks))
+        ivars = re.findall(r'^IVAR\((\d+), (\w+), (\w+), "_OBJC_IVAR_\$_(\w+)\.(\w+)", 0x[0-9a-f]+\)$', text, re.M)
+        self.assertEqual([int(i) for i, *_ in ivars], list(range(len(ivars))))
+        self.assertTrue(all(c == c2 and v == v2 for _, c, v, c2, v2 in ivars))
+
     def test_missing_cache_is_refused(self):
         with tempfile.TemporaryDirectory() as t, self.assertRaises(SystemExit) as e:
             MAKE['check_inputs'](t)
@@ -42,6 +94,8 @@ class Inputs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             for n in json.loads((TOOL / 'inputs.json').read_text())['x86_64_cache']['files']:
                 Path(t, n).write_bytes(b'not a cache')
+            Path(t, 'dyld_shared_cache_x86_64').write_bytes(b'dyld_v1  x86_64\0'.ljust(0x58, b'\0')
+                                                           + bytes.fromhex(MAKE['INPUTS']['x86_64_cache']['uuid']))
             with self.assertRaises(SystemExit) as e:
                 MAKE['check_inputs'](t)
             self.assertIn('expected', str(e.exception))

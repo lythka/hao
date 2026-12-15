@@ -3,15 +3,16 @@
 
   on-mac metal ROW --cache DIR
       ROW is the placed metal27_installed folder (the release's asset: the shim, the two MTLCompiler stand-ins and
-      the cut's check). DIR is the 26B131 x86_64 dyld cache folder (System/Library/dyld of golden_gate_userspace's
-      rosetta.dmg, mounted read-only). Makes root/System/Library/Frameworks/Metal.framework/Versions/A/Metal
-      (Metal27: 27.2.1's Metal cut from that cache by release/host-tools/cache-dylib, LC_REEXPORT_DYLIB of
-      /usr/lib/libHaoMetalShim.dylib added, signed ad hoc) and work/Metal27.report.json (cache-dylib's report).
+      the cut's check). DIR is a pinned build's x86_64 dyld cache folder (27.2.1 26B131 or 27.3 26C62:
+      System/Library/dyld of its Rosetta cryptex, mounted read-only); the build is the cache's (its UUID). Makes
+      root/System/Library/Frameworks/Metal.framework/Versions/A/Metal (Metal27: that build's Metal cut from the cache
+      by release/host-tools/cache-dylib, LC_REEXPORT_DYLIB of /usr/lib/libHaoMetalShim.dylib added, signed ad hoc)
+      and work/Metal27.report.json (cache-dylib's report).
 
 Python and macOS's codesign only: no compiler, no developer tools. The same steps as make.py installed (cut_metal),
 without check.py, which reads the result with developer tools: the cut is checked against its pin
-(inputs.json metal27.cut_sha256) and each file made against inputs.json metal27.installed before it is moved into
-ROW; nothing is written on a mismatch. A file already there with the pinned hash is left alone.
+(the build's metal27.cut_sha256 in inputs.json) and each file made against the build's metal27.installed before it is
+moved into ROW; nothing is written on a mismatch. A file already there with the build's pinned hash is left alone.
 """
 import argparse
 from pathlib import Path
@@ -32,13 +33,15 @@ class Mismatch(SystemExit):
     pass
 
 
-def cache_uuid(cache):
-    """The UUID in the main cache file's header (dyld_cache_header.uuid, offset 0x58)."""
-    with open(Path(cache) / 'dyld_shared_cache_x86_64', 'rb') as f:
-        head = f.read(0x68)
-    if not head.startswith(b'dyld_v1') or len(head) < 0x68:
+def build_of(cache):
+    """The pinned build whose x86_64 cache CACHE is, by the UUID in its header (make.py cache_uuid)."""
+    got = MAKE['cache_uuid'](cache)
+    if got is None:
         raise Mismatch('%s: not a dyld shared cache' % cache)
-    return head[0x58:0x68].hex()
+    for name, b in MAKE['BUILDS'].items():
+        if b['x86_64_cache']['uuid'] == got:
+            return name
+    raise Mismatch('%s is cache %s, none of the pinned builds (%s)' % (cache, got, ', '.join(MAKE['BUILDS'])))
 
 
 def check_tools():
@@ -52,19 +55,17 @@ def check_tools():
 
 def metal(row, cache):
     row, cache = Path(row).resolve(), Path(cache).resolve()
-    want = INPUTS['metal27']['installed']
+    build = build_of(cache)
+    want = MAKE['BUILDS'][build]['metal27']['installed']
     if all((row / p).is_file() and MAKE['sha'](row / p) == want[p] for p in (METAL, REPORT)):
-        print('metal27_installed: Metal27 and its report already made')
+        print('metal27_installed: Metal27 and its report already made (%s)' % build)
         return 0
-    got = cache_uuid(cache)
-    if got != INPUTS['x86_64_cache']['uuid']:
-        raise Mismatch('%s is cache %s, not the 26B131 x86_64 cache %s' % (cache, got, INPUTS['x86_64_cache']['uuid']))
     cd = check_tools()
     with tempfile.TemporaryDirectory(prefix='metal27-on-mac-') as tmp:
         w = Path(tmp)
         made = w / 'root' / 'Metal'           # codesign names the signature after the file: Metal
         made.parent.mkdir()
-        MAKE['cut_metal'](cd, cache, w, made, SHIM, check=False)
+        MAKE['cut_metal'](cd, cache, w, made, SHIM, check=False, build=build)
         for p, f in ((METAL, made), (REPORT, w / 'Metal27.report.json')):
             if MAKE['sha'](f) != want[p]:
                 raise Mismatch('%s: made %s, inputs.json pins %s' % (p, MAKE['sha'](f), want[p]))
@@ -72,7 +73,7 @@ def metal(row, cache):
             (row / p).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f, row / p)
             (row / p).chmod(0o644)               # the modes the row's hash records (as make.py writes them)
-    print('metal27_installed: made %s and %s' % (METAL, REPORT))
+    print('metal27_installed: made %s and %s (%s)' % (METAL, REPORT, build))
     return 0
 
 

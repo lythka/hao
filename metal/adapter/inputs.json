@@ -1,6 +1,6 @@
 {
   "x86_64_cache": {
-    "what": "macOS 27.2.1 (26B131) x86_64 dyld cache: System/Library/dyld of the Rosetta cryptex in the 26B131 UniversalMac IPSW (input row ipsw_27_0), mounted read-only",
+    "what": "macOS 27.2.1 (26B131) x86_64 dyld cache: System/Library/dyld of the Rosetta cryptex in the 26B131 UniversalMac IPSW (input row ipsw_27_0), mounted read-only. The 26B131 build; builds lists the others (make.py picks the build by the cache's UUID)",
     "uuid": "262fa161f25b34f2b18bc7ed4369d620",
     "files": {
       "dyld_shared_cache_x86_64": "1ea9e2cfcec5b03603415d4f5e0f8f59884f7786a3f3a027e783847f3ef25057",
@@ -18,10 +18,41 @@
     "version": "383.1",
     "lc_uuid": "48F171CD-FACE-36BC-B493-35D09729952E",
     "cut_sha256": "dbb5e8e89d66ea1d12bdaf11297ca2c20ab13a495468a2ec6b3ae09405c30d2c",
+    "cut_uuid": "0A0F6749-E0A1-537B-0D25-5DE38A00D8E1",
     "is_internal_build_offset": "0x1a72d8",
     "installed": {
       "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal": "0578fc1a3ed7ac19c1d5cec037dbc5a5a01ad2b2a58cd0aa61f68f124884fc91",
       "work/Metal27.report.json": "c29369ca475d0f1c24960afdcb56ba276c45e096f2540838f53073d6de8cad93"
+    }
+  },
+  "builds": {
+    "26C62": {
+      "x86_64_cache": {
+        "what": "macOS 27.3 (26C62) x86_64 dyld cache: System/Library/dyld of the Rosetta cryptex (141-78745-087.dmg) in UniversalMac_27.3_26C62_Restore.ipsw, mounted read-only",
+        "uuid": "2faf0e8b21093e8da587e0885e369d8f",
+        "files": {
+          "dyld_shared_cache_x86_64": "0e8ef85005b721ec6e383dd89b16eda9f95895eeb81b4ae6b1de6b5854db6c1e",
+          "dyld_shared_cache_x86_64.01": "b8b57bfe4295e319e46b18e5fbcf623f79751f9e3aa3fb90fd02225952d0785a",
+          "dyld_shared_cache_x86_64.02": "4044666cd7341de932788bd50f41138b1f1562175215f3d4551697b5a6d070a8",
+          "dyld_shared_cache_x86_64.03": "5cf32b69d519583ca0172a861115fa9c8797032f77a8ba676331fbbbeaf74e4c",
+          "dyld_shared_cache_x86_64.04": "9f714d8cb7b372a3f99b3437edcc5a5414d87c0705edac10c918b51306a5be15",
+          "dyld_shared_cache_x86_64.05": "9d5a7b727a4acfce704987ce094b59136fe436c2af04d4b38c0320d3c5a791d6",
+          "dyld_shared_cache_x86_64.06": "59693e00d855a61b9ddd3339b8c357d45a41e844c25b9afcf439e2d6c4074ff6",
+          "dyld_shared_cache_x86_64.map": "eaeafb3d64ffc51ae2291bcdc86b5980cf2b43a0c7f64ad85fc469e0013dde7f"
+        }
+      },
+      "metal27": {
+        "image": "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+        "version": "384.7",
+        "lc_uuid": "12AD39CE-DA6F-3117-914B-6F05BD8F6215",
+        "cut_sha256": "fb78b3fa58bcb488f913c7fa0234898ac52ea9d8c2fb33c53faace75c953d9e2",
+        "cut_uuid": "0C728E18-1FC9-E791-6DB5-B7B9C1E23906",
+        "is_internal_build_offset": "0x1a7304",
+        "installed": {
+          "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal": "a2b8142254cbbf70b11a73972455fa11caeff1c59343f301c10569998fdddec0",
+          "work/Metal27.report.json": "97c888c0dbe36a44c6f548606acf8d6bff306eafb39a3706f3a617a006ab96ef"
+        }
+      }
     }
   },
   "cache_dylib": {
@@ -43,5 +74,132 @@
     "captured_sha256": "ce4640d4e1f3fba469a91c290a08ee06f5d48d2b886524c1e1d6676a422cd5aa",
     "framing_hex": "0000000604085000d80000000c000000e400000000000000e8000000000000000000000000000000200000007c00000002000000000000000000000000000000000000000000000000000000000000000000000000000000e800000005000000f000000008000000f80000000000000000000000f8000000000000000000000000000000f800000000000000000000000000000000000000000000000000000000000000f8000000000000000000000000000000000000000700000001000000da0e0000000000000000000001000000f80000000000000000000200da0e000000000000000000006164643100000000",
     "placeholder_module_size": 8
+  },
+  "driver_abi": {
+    "what": "OCLP PatcherSupportPkg 2.0.5 (Universal-Binaries.dmg, mounted read-only; --psp DIR): the MTL drivers and legacy compilers whose Metal binds make src/ivars.inc (make.py ivars) and are checked against each pinned 27 Metal (make.py driver-abi), each against the Metal it was built for (donors). match: the path fragment the shim knows the image by",
+    "donors": {
+      "306.3.5": {
+        "path": "13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+        "sha256": "90a1ff7a995b3ece3e7f0779676d3382a0614cc5c2652692250556d292f6e201"
+      },
+      "263.8": {
+        "path": "12.5/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+        "sha256": "15cbbd4eca87113010a8ce72b8296f691a4c8a2b1beb46c38d6cacf8e53f1409"
+      }
+    },
+    "importers": [
+      {
+        "name": "AppleIntelHD4000GraphicsMTLDriver",
+        "payload": "11.7.10",
+        "family": "Ivy Bridge",
+        "donor": "306.3.5",
+        "match": "/AppleIntelHD4000GraphicsMTLDriver.bundle/",
+        "files": {
+          "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver": "43ff24fc61c93a320f869ac913edf34e6c6af181a792c864c31511900bdbb6e9",
+          "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libMTLIntelCompilerPlugin.dylib": "1d49c79628e554bb44a9d549b944a7b3487d10adf12f8c1deea86a783662f483",
+          "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libigdmd.dylib": "7854e6e5deb2a078837b9cd930ac8929464c2aa11a1fd6b88af609026c00142b"
+        }
+      },
+      {
+        "name": "AppleIntelHD5000GraphicsMTLDriver",
+        "payload": "12.5",
+        "family": "Haswell",
+        "donor": "263.8",
+        "match": "/AppleIntelHD5000GraphicsMTLDriver.bundle/",
+        "files": {
+          "System/Library/Extensions/AppleIntelHD5000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD5000GraphicsMTLDriver": "357c4de2e4af7d16c6cb4a20e673e248f7fc7fc2a3e7ec8214b915ece67f54ba",
+          "System/Library/Extensions/AppleIntelHD5000GraphicsMTLDriver.bundle/Contents/MacOS/libMTLIntelCompilerPlugin.dylib": "c05821e767ef3c3782daedcdcf900e56a197ea3bd204e2bd892f89b7805bbc9f",
+          "System/Library/Extensions/AppleIntelHD5000GraphicsMTLDriver.bundle/Contents/MacOS/libigdmd.dylib": "cdfdff59acde6190b1f5c1945ffdb7225049f6e01d23aca25d52cd2820324ac8"
+        }
+      },
+      {
+        "name": "GeForceMTLDriver",
+        "payload": "11.0 Beta 3-22",
+        "family": "Kepler",
+        "donor": "306.3.5",
+        "match": "/GeForceMTLDriver.bundle/",
+        "files": {
+          "System/Library/Extensions/GeForceMTLDriver.bundle/Contents/MacOS/GeForceMTLDriver": "dcd50455835f08857eff723a162ffdd62dc615b0df611e982141c0290f7c2397",
+          "System/Library/Extensions/GeForceMTLDriver.bundle/Contents/MacOS/Shim.dylib": "5764e44677bbb4c8762a314914de79609eb3b972f5c6c9e7173009e5907c5dfa"
+        }
+      },
+      {
+        "name": "AppleIntelBDWGraphicsMTLDriver",
+        "payload": "12.5-25",
+        "family": "Broadwell",
+        "donor": "263.8",
+        "match": "/AppleIntelBDWGraphicsMTLDriver.bundle/",
+        "files": {
+          "System/Library/Extensions/AppleIntelBDWGraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelBDWGraphicsMTLDriver": "1bcdceb3efc8a8491ce15b8ddbd0cb2e4414ac56f217ab23d3eb9004569c8052",
+          "System/Library/Extensions/AppleIntelBDWGraphicsMTLDriver.bundle/Contents/MacOS/impostor.dylib": "f8421363efe2f5f6606ffd0ff3f03ab9593a152d7ffc78d50f31c6754f6651ca",
+          "System/Library/Extensions/AppleIntelBDWGraphicsMTLDriver.bundle/Contents/MacOS/libigdmd.dylib": "38ab0465c6d256329e7983faf07e7e98adc7c6288f139ed6b37ffb84d3c48b40"
+        }
+      },
+      {
+        "name": "AppleIntelSKLGraphicsMTLDriver",
+        "payload": "12.5-25",
+        "family": "Skylake",
+        "donor": "263.8",
+        "match": "/AppleIntelSKLGraphicsMTLDriver.bundle/",
+        "files": {
+          "System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelSKLGraphicsMTLDriver": "2f3ed19d69ea7a0afb3559fbd5fd659415fef2722d221b50c8ccad1850e18ed2",
+          "System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle/Contents/MacOS/impostor.dylib": "f8d0ab68837c4e8e961aea7ce142c04f0c6a17d649b619df5e46447076b21741",
+          "System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle/Contents/MacOS/libigdmd.dylib": "d830ee2c2ee51ac7553c4dd2eb4e6c19e14ab832a32aac5bc18239b25daa64d7"
+        }
+      },
+      {
+        "name": "AMDMTLBronzeDriver",
+        "payload": "12.5-25",
+        "family": "Legacy GCN, Polaris",
+        "donor": "263.8",
+        "match": "/AMDMTLBronzeDriver.bundle/",
+        "files": {
+          "System/Library/Extensions/AMDMTLBronzeDriver.bundle/Contents/MacOS/AMDMTLBronzeDriver": "542da6d22984ab43c3d8458cf0b5749af1f4103575bcb70aa253eeec57cc85da",
+          "System/Library/Extensions/AMDMTLBronzeDriver.bundle/Contents/MacOS/impostor.dylib": "50ba430e4fddef5a8063a3fbe71567c868d15aeb088ccedea52e1cc0533850be"
+        }
+      },
+      {
+        "name": "AMDRadeonX5000MTLDriver",
+        "payload": "12.5-25",
+        "family": "Vega",
+        "donor": "263.8",
+        "match": "/AMDRadeonX5000MTLDriver.bundle/",
+        "files": {
+          "System/Library/Extensions/AMDRadeonX5000MTLDriver.bundle/Contents/MacOS/AMDRadeonX5000MTLDriver": "849d94853519a5f585cd585f911d86b5cad40be620a4b84ed47210eaa955497a",
+          "System/Library/Extensions/AMDRadeonX5000MTLDriver.bundle/Contents/MacOS/impostor.dylib": "78fe06863bf9181e03190f8a11ef1517a0404699c26e80456125c881a6e938d9"
+        }
+      },
+      {
+        "name": "AMDRadeonX6000MTLDriver",
+        "payload": "12.5-25",
+        "family": "Navi",
+        "donor": "263.8",
+        "match": "/AMDRadeonX6000MTLDriver.bundle/",
+        "files": {
+          "System/Library/Extensions/AMDRadeonX6000MTLDriver.bundle/Contents/MacOS/AMDRadeonX6000MTLDriver": "00d402a19c229449dfeedbb637d3f46623e157fecd3f7f980f693c4fe3c8c14b",
+          "System/Library/Extensions/AMDRadeonX6000MTLDriver.bundle/Contents/MacOS/impostor.dylib": "2d54a8281857633f8d712ccf5c014a72c8cc08f0a7cc0e85d6b49f3fa5b3d837"
+        }
+      },
+      {
+        "name": "MTLCompiler 31001",
+        "payload": "13.6-25",
+        "family": "OCLP's legacy compiler the stand-in loads",
+        "donor": "306.3.5",
+        "match": "/MTLCompiler.framework/Versions/31001/",
+        "files": {
+          "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler": "0072817383f825a8b4e3abd0c8b1328d35ce65e485f9c6d74a471fa6649b735a"
+        }
+      },
+      {
+        "name": "MTLCompiler 3802",
+        "payload": "13.6-25",
+        "family": "OCLP's legacy compiler the stand-in loads",
+        "donor": "306.3.5",
+        "match": "/MTLCompiler.framework/Versions/3802/",
+        "files": {
+          "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler": "1c119004aefd4b854e46f2de1c529c6b7bd6a19c8c9513ce5121488b3cec3309"
+        }
+      }
+    ]
   }
 }
