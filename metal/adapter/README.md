@@ -22,7 +22,7 @@ installs them.
 |---|---|---|
 | Metal27 | (input) | 27.2.1's own x86_64 Metal, cut from the 26B131 Rosetta dyld cache with [src/host-tools/cache-dylib](../../host-tools/cache-dylib/README.md), under Apple's install name, plus `LC_REEXPORT_DYLIB` of the shim ([src/add_reexport.py](src/add_reexport.py)) |
 | `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/selectors.m](src/selectors.m), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 44 ivar offsets OCLP's 11.7.10 HD 4000 driver (31) and 31001 MTLCompiler (13) bind from Metal and 27's Metal no longer exports; a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the driver's view of three private descriptor structs in MetalOld's layout (render); the selectors 27's Metal sends to the driver's objects that the driver does not answer (Selectors, below) |
-| compiler stand-in | [src/standin.c](src/standin.c) | `MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler`, the in-process compiler 27's Metal `dlopen`s; routes every request to OCLP's 31001 and 3802 |
+| compiler stand-in | [src/standin.c](src/standin.c), [src/airpass.c](src/airpass.c) | `MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler`, the in-process compiler 27's Metal `dlopen`s; routes every request to OCLP's 31001 and 3802, translating 27's AIR forms the legacy compilers cannot take |
 | test program | [src/test.m](src/test.m), [src/kernels.metal](src/kernels.metal), [src/render.metal](src/render.metal) | one compute kernel checked against a CPU reference, or one offscreen draw read back pixel by pixel |
 | `q2log.dylib` | [src/q2log.c](src/q2log.c) | passive: echoes LLVM/MTLCompiler `os_log` faults to stderr, private strings included |
 | runner | [run.sh](run.sh) | the target run: manifest check, one sandboxed process per case, summary |
@@ -60,6 +60,35 @@ installs them.
      whole tail checks: an end offset pointing at the table, the table's end = its start + 8 + 36 × count, and the
      trailing length ending the blob exactly. Fragment blobs are the same for both readers and are left alone.
      `HAO_STANDIN_REFLECTION=0` turns it off (A/B).
+   - AIR translation and check ([src/airpass.c](src/airpass.c), with the C API of 27's own GPUCompiler 32023
+     `libLLVM.dylib`). Before the downgrade, on 27's module:
+     - sampler-form texture reads (since the macOS 26 target every `air.read_{texture,depth}_*` takes the builtin
+       read sampler and an offset): 31001 lowers them for 2d, 2d_array and 2d_ms and ends the process on 1d,
+       1d_array, 3d, cube, cube_array, depth_2d, depth_2d_array, depth_cube and texture_buffer. Each becomes the
+       declaration 27's toolchain writes for the macOS 15 target (sampler and constant-zero offset dropped); a
+       nonzero offset or another sampler leaves it as it is. 113 of 262 of 27.2.1's metallibs outside the AGX
+       bundles contain sampler-form reads; among their shapes 3d, cube, depth_2d and depth_2d_array.
+     - `air.atomic.fence(flags, order, scope)` (void) becomes the runtime's `i32 (flags, order, scope, i1 false)`:
+       linked against the three-operand form 3802 faulted.
+     - `sample_compare` with gradients (2d, 2d_array, cube, cube_array): 27's level form of the same shape at
+       lod = max(log2(rho), min_lod_clamp), rho = max(|dPdx * size|, |dPdy * size|) from the level-0 size (a cube
+       face scales by width / (2 |major axis|)). The HD 4000 sampler has no compare-with-gradient message: the
+       runtime's grad blocks end 3802 ("Cannot select").
+     - `os_log`: every call of a void variadic function that calls `air.os_log` is removed with that function (the
+       message is dropped, as on a queue without a log state); 3802 faults on the variadic body.
+     - multisample array textures: refused (a failed compile naming the function). 31001 asserts on a
+       texture2d_ms_array read and 3802 cannot select a depth2d_ms_array read, in the macOS 15 target's form too.
+     A module with nothing to translate is passed on byte for byte. After the downgrade, every `air.*` function the
+     module calls must be a block of the Intel runtime (`runtime.igil64.split`, `air.a.b` is `air_a_b`): 3802 ends
+     the process on a name it cannot link ("LLVM ERROR: undefined reference"). A missing one, a module 32023's
+     reader cannot read (`bfloat`, which 31001 passes through) and a simdgroup_matrix value used other than through
+     the runtime's simdgroup_matrix blocks (`thread_elements()`) give a failed compile that names it.
+     `HAO_STANDIN_AIR=0` turns both off; `HAO_STANDIN_RUNTIME` names another runtime file (tests). The runtime
+     blocks 27's AIR calls are added by [metallib's air_runtime.py](../shaders/metallib/README.md).
+     Host replay (r38 runtime with the extended split, metal-compiler-compat bound), 118 probe functions of 27's
+     MSL (compute, fragment, every read shape): 106 compile, 12 are refused with a reason, none ends the process;
+     before, of the first 103 (68 compute, 19 fragment, 16 read), 37 compiled and 66 ended the process
+     ([tests/test_airpass.py](tests/test_airpass.py)).
    - plugin-less requests (13 frontend, 15 specialization, …) → OCLP 31001 as they are. Type 13 gets three 27
      options rewritten (`-fmetal-math-mode=fast`, `-fmetal-math-fp32-functions=fast`, `-std=metal4.1`) and, with
      `HAO_FE_MODULE_CACHE`, its module cache moved (the sandbox denies the user cache dir). Type 15 gets its

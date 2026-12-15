@@ -2,7 +2,7 @@
 
 The worker the hao app runs to make the row `metal_quad_runtime_golden_gate` (`work/quad`), in one process:
 
-- the 40 quad and SIMD helpers that `helpers.py` takes from `src/cache/metallib` (`quad-shuffle/*.ll`, `lib/collective_runtime.py`)
+- the 1,218 helpers that `helpers.py` takes from `src/cache/metallib` (`quad-shuffle/*.ll`, `lib/collective_runtime.py`, `lib/air_runtime.py`)
   at build time, assembled by the HD 4000 compiler's own LLVM (OCLP's 3802 `libLLVM.dylib`, loaded once), whose
   bitcode that compiler reads; LLVM 15 writes other bitcode. So the worker is x86_64 (Rosetta on Apple silicon);
 - OCLP's `runtime.igil64.split` with the helpers added, every block of its own unchanged (`shader-runtime-helpers/build.py`);
