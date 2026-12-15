@@ -61,7 +61,7 @@ class AirPass(unittest.TestCase):
                         str(cls.tmp / 'logging-27.air')], check=True)
         subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / 'grads.metal'), '-o', str(cls.tmp / 'grads-27.air')],
                        check=True)
-        for src in ('matrix', 'matrix_elements'):
+        for src in ('matrix', 'matrix_elements', 'ms_array'):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
         for src in ('reads', 'fence'):
@@ -86,10 +86,10 @@ class AirPass(unittest.TestCase):
         out = self.tmp / 'reads-27x.air'
         r = self.run_driver('rewrite', self.tmp / 'reads-27.air', out)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('13 sampler-form read declaration(s)', r.stderr)
+        self.assertIn('15 sampler-form read declaration(s)', r.stderr)
         got, want, before = self.decls(out), self.decls(self.tmp / 'reads-15.air'), self.decls(self.tmp / 'reads-27.air')
         reads = sorted(n for n in want if n.startswith('air.read_'))
-        self.assertEqual(len(reads), 13)  # 2d with and without lod, and 3d read and read_write, share one
+        self.assertEqual(len(reads), 15)  # 2d with and without lod, and 3d read and read_write, share one
         for n in reads:
             self.assertEqual(got[n], want[n], n)
             self.assertNotEqual(before[n], want[n], n)
@@ -139,6 +139,11 @@ class AirPass(unittest.TestCase):
             self.assertEqual(r.returncode, 4 if refused else 0, r.stdout + r.stderr)
             if refused:
                 self.assertIn('thread_elements', r.stdout)
+
+    def test_multisample_arrays_are_refused_before_the_downgrade(self):
+        r = self.run_driver('rewrite', self.tmp / 'ms_array-27.air', self.tmp / 'ms.air')
+        self.assertEqual(r.returncode, 5, r.stderr)
+        self.assertIn('multisample array texture', r.stdout)
 
     def test_nothing_to_translate_is_left_alone(self):
         once = self.tmp / 'once.air'

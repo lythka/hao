@@ -344,12 +344,36 @@ static int air_drop_logging(LRef mod) {
   return removed;
 }
 
+// Texture types 31001 and 3802 cannot take at all: multisample arrays. 31001's AIR reader asserts on a 2d_ms_array
+// read ("isRegular||isMultisample||isArray", the process ends) and 3802 cannot select a depth_2d_ms_array read, in
+// 27's form and in the macOS 15 target's alike. A module that declares a function of such a texture is refused
+// before the downgrade (air_refusal names it).
+#define AIR_REFUSED (-2)
+static char *gAirRefusal;
+static char *air_refusal(void) { char *r = gAirRefusal; gAirRefusal = NULL; return r; }
+static int air_unsupported(LRef mod) {
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f)) {
+    const char *nm = air_name(f);
+    if (!L.LLVMIsDeclaration(f) || !air_prefix(nm, "air.") || !strstr(nm, "_ms_array")) continue;
+    free(gAirRefusal);
+    if (asprintf(&gAirRefusal, "the HD 4000 compilers cannot take %s (a multisample array texture)", nm) < 0) gAirRefusal = NULL;
+    return 1;
+  }
+  return 0;
+}
+
 // Pre-downgrade translation of module M (N bytes, as 27's request carries it). 1: *OUT (malloc'd, *ON bytes) is the
-// translated module; 0: nothing to translate; -1: not translated (unreadable, or the result did not verify).
+// translated module; 0: nothing to translate; -1: not translated (unreadable, or the result did not verify);
+// AIR_REFUSED: a module the legacy compilers cannot take (air_unsupported), not to be sent.
 static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t *on) {
   if (!air_on() || air_llvm()) return -1;
   LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
   if (!mod) { say("[standin] #%d air: module not readable by 32023's LLVM; not translated\n", i); L.LLVMContextDispose(ctx); return -1; }
+  if (air_unsupported(mod)) {
+    say("[standin] #%d air: %s: not sent to 31001\n", i, gAirRefusal ? gAirRefusal : "refused");
+    L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
+    return AIR_REFUSED;
+  }
   int reads = 0, fences = 0, grads = 0, r = 0;
   LRef fs[256]; int nf = 0;
   for (LRef f = L.LLVMGetFirstFunction(mod); f && nf < 256; f = L.LLVMGetNextFunction(f)) fs[nf++] = f;

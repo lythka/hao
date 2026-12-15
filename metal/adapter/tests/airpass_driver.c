@@ -1,5 +1,6 @@
 // Native driver for src/airpass.c (test_airpass.py): runs its two steps on files, with this host's 32023 libLLVM.
-//   airpass_driver rewrite IN OUT   exit 0 translated (OUT written), 3 nothing to translate, 1 not translated
+//   airpass_driver rewrite IN OUT   exit 0 translated (OUT written), 3 nothing to translate, 1 not translated,
+//                                   5 refused (the reason on stdout)
 //   airpass_driver decls FILE       one line per function: name, declaration flag, parameter count, return type kind
 //   airpass_driver check FILE RT    exit 4 and the reason when the guard refuses FILE against runtime RT, else 0
 #include <dlfcn.h>
@@ -25,7 +26,7 @@ int main(int argc, char **argv) {
   if (!m) return 2;
   if (!strcmp(argv[1], "rewrite") && argc == 4) {
     uint8_t *o; size_t on; int r = air_rewrite(0, m, n, &o, &on);
-    if (r <= 0) return r == 0 ? 3 : 1;
+    if (r <= 0) { if (r == AIR_REFUSED) { char *w = air_refusal(); printf("%s\n", w ? w : ""); return 5; } return r == 0 ? 3 : 1; }
     FILE *f = fopen(argv[3], "wb"); fwrite(o, 1, on, f); fclose(f); return 0;
   }
   if (!strcmp(argv[1], "decls")) {
