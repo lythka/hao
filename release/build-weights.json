@@ -29,12 +29,14 @@
   "hao_runtime_fold_catalog": 0.8,
   "live_text_framework": 3.9,
   "metal_compiler_compat": 0.05,
-  "metal27_installed": 5
+  "metal27_installed": 5,
+  "igil_compiler": 1
  },
  "estimated": [
   "qemu_reference_efi",
   "live_text_inputs",
   "metal27_installed",
+  "igil_compiler",
   "kit",
   "write"
  ],

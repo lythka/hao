@@ -46,6 +46,10 @@ DEVELOPER = {
     ('release/build/build', 'third_party/fetch'): 'only a target with {third_party:NAME}; make-on-mac builds none',
     ('cryptex/rebuild/llvm-disasm/llvm-disasm', 'third_party'): 'the producer of row llvm_disasm',
     ('cryptex/rebuild/llvm-disasm/llvm-disasm', 'third_party/fetch'): 'the producer of row llvm_disasm',
+    # replyseed.py hostrt: the host replay runtime a developer builds a reply seed in; the kit runs its check
+    ('metal/adapter/replyseed.py', 'metal/shaders/lib'): 'hostrt: a developer\'s host replay runtime',
+    ('metal/adapter/replyseed.py', 'metal/shaders/lib/prepare.py'): 'hostrt: a developer\'s host replay runtime',
+    ('metal/adapter/replyseed.py', 'metal/shaders/src'): 'hostrt: a developer\'s host replay runtime',
     ('release/host-tools/oclp-integration/oclp-integration',
      'third_party/patches/OpenCore-Legacy-Patcher/target.patch'): 'reconstructs the OCLP source (row oclp_source)',
 }
