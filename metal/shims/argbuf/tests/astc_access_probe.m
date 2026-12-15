@@ -10,6 +10,7 @@
 //   views     an ASTC view of the same block size (LDR, sRGB) reports its ASTC format and reads the same texels;
 //             one of another block size is nil
 //   6x6       libate cannot encode it: getBytes and blit readback are refused and the memory keeps its sentinel
+//   HDR       4x4 HDR blocks decode to RGBA16Float texels; readback refused, an LDR view nil
 // Host (x86_64 under Rosetta, the hooks installed on the host GPU's classes) and laptop (the driver loads libargbuf).
 // Prints "NAME: CORRECT|WRONG (...)" lines and "ALL CORRECT" or "FAILURES"; exit 3 on a failure.
 #import <Foundation/Foundation.h>
@@ -192,6 +193,32 @@ int main(void) { @autoreleasepool {
         report("6x6 blit readback refused, buffer untouched", untouched(out.contents, size), "status %ld", (long)cb.status);
         free(rb); free(blocks);
     }
+    // HDR 4x4: void-extent blocks of one half-float colour (2.0, 0.5, 0.0, 1.0); libate decodes HDR blocks into
+    // RGBA16Float texels (the kernel reads them saturated: 255 128 0 255) and encodes none, so readback is refused, and
+    // an LDR view of HDR texels is nil
+    {
+        NSUInteger bx = W / 4, by = H / 4, row = bx * 16, size = row * by;
+        uint8_t *blocks = malloc(size), got[W * H * 4];
+        for (NSUInteger k = 0; k < bx * by; k++) {
+            uint64_t lo = 0xFFFFFFFFFFFFFFFCull, hi = 0x3C00000038004000ull;   // bit 9 set: HDR void extent
+            memcpy(blocks + k * 16, &lo, 8); memcpy(blocks + k * 16 + 8, &hi, 8);
+        }
+        id<MTLTexture> t = astc_texture(MTLPixelFormatASTC_4x4_HDR);
+        if (t) {
+            [t replaceRegion:MTLRegionMake2D(0, 0, W, H) mipmapLevel:0 withBytes:blocks bytesPerRow:row];
+            texels(t, got);
+        }
+        int ok = 0; for (int k = 0; t && k < W * H; k++) ok += got[4 * k] == 255 && got[4 * k + 1] == 128 && got[4 * k + 2] == 0 && got[4 * k + 3] == 255;
+        report("HDR 4x4 upload, replaceRegion", t && ok == W * H && t.pixelFormat == MTLPixelFormatASTC_4x4_HDR,
+               "%d of %d texels the colour, reported %lu", ok, W * H, (unsigned long)t.pixelFormat);
+        uint8_t *rb = malloc(size); memset(rb, SENTINEL, size);
+        [t getBytes:rb bytesPerRow:row fromRegion:MTLRegionMake2D(0, 0, W, H) mipmapLevel:0];
+        report("HDR 4x4 getBytes refused, memory untouched", t && untouched(rb, size), "");
+        id<MTLTexture> v = [t newTextureViewWithPixelFormat:MTLPixelFormatASTC_4x4_LDR];
+        report("HDR 4x4 view as LDR refused", t && !v, "%s", v ? "made" : "nil");
+        free(rb); free(blocks);
+    }
+
     printf("%s\n", fails ? "FAILURES" : "ALL CORRECT");
     return fails ? 3 : 0;
 } }

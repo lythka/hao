@@ -19,6 +19,7 @@ the MacBookPro9,2 GPU through the real Metal API, with libargbuf loaded by the d
 | inline structs in argument buffers (constants + texture inside) | probe16 | CORRECT |
 | ASTC textures (created as RGBA8, decoded with libate at upload; replaceRegion and blit) | probe17 | CORRECT |
 | ASTC readback as blocks laid out as asked (`getBytes` both forms, blit into a buffer; 4x4 and 8x8, encoded again by libate), views of the same block size (LDR, sRGB), nil for another block size; readback of other block sizes refused without writing | tests/astc_access_probe | CORRECT |
+| ASTC HDR textures (decoded to RGBA16Float at upload), readback refused, no LDR view | tests/astc_access_probe (host) | CORRECT; not run on the HD 4000 |
 
 Apps on the MacBookPro9,2 (27.2.1), with libargbuf loaded by the driver bundle:
 
@@ -264,7 +265,8 @@ like `metalold-selectors`), or injected into a test program (`DYLD_INSERT_LIBRAR
   index order, resources 8/8, constants natural size/alignment (float3 = 16), inline structs natural C layout,
   nested argument indices relative to the parent member (probe15), arrays of structs by stride.
 - ASTC ([astc.m](src/device/astc.m)): `newTextureWithDescriptor:` (device, heap) creates ASTC textures as RGBA8
-  (sRGB as RGBA8 sRGB) and tags them; `replaceRegion` (slice form; the 4-argument form forwards to it) and both blit
+  (sRGB as RGBA8 sRGB; HDR as RGBA16Float, which the GPU samples) and tags them; an ASTC format libate has no decoder
+  for is refused with nil, not passed to Metal's validation, which aborts on a format the GPU cannot sample; `replaceRegion` (slice form; the 4-argument form forwards to it) and both blit
   `copyFromBuffer:...toTexture:` variants decode the blocks with libate (`at_encoder_decompress_texels`) first.
   `pixelFormat` answers the ASTC format to the app and RGBA8 to the Metal stack (Metal, MetalOld, MetalTools, the GPU
   drivers, our shims; by caller address): WeatherMaps uploads a tile only when the texture's format equals the KTX's
@@ -276,8 +278,10 @@ like `metalold-selectors`), or injected into a test program (`DYLD_INSERT_LIBRAR
   (before the handlers added after the copy, and before `waitUntilCompleted` returns). Readback of another block
   size is refused and logged, the caller's memory left as it was: before, `getBytes` wrote RGBA8 rows into memory
   sized for blocks (for 4x4, four times the blocks' size) and the process crashed. A view with an ASTC format of the
-  same block size is the RGBA8 view, tagged; another block size answers nil (tests/astc_access_probe.m, host and
-  laptop).
+  same block size is the RGBA8 view, tagged; another block size, or LDR over HDR texels and the reverse, answers nil
+  (tests/astc_access_probe.m, host and laptop). HDR blocks are decode-only in libate: an HDR texture's readback is
+  refused like another block size (host: a 4x4 HDR texture of void-extent blocks reads back in a kernel as the
+  blocks' half-float colour in every texel).
   The texture-class hooks go on when a class first makes an ASTC texture, once per method and under a lock: a
   class that inherits an already hooked method keeps it (a second hook would decode twice; with the original kept in
   one global, a second install made the upload hook call itself until Weather's stack ran out).
@@ -396,8 +400,8 @@ weak load).
 7. ASTC: readback of block sizes other than 4x4 and 8x8 is refused (libate encodes only those); 4x4 and 8x8 readback
    is a new encoding of the decoded texels, not the bytes uploaded (PSNR 47.7 and 34.8 dB on the probe's image); a
    blit readback's blocks are written by the completed handler, so a completed handler added before the copy, or a
-   later GPU command in the same command buffer that reads that buffer, sees it without them. ASTC HDR and buffer- or
-   IOSurface-backed ASTC textures are not handled. Which frameworks change course on the YES answer is not surveyed
+   later GPU command in the same command buffer that reads that buffer, sees it without them. ASTC HDR readback is
+   refused (decode only). Buffer- or IOSurface-backed ASTC textures are not handled. Which frameworks change course on the YES answer is not surveyed
    (VFX is the one measured).
 8. Shader caches harvested on an image without this tool, or with an older wrapper, hold binaries compiled without
    it (MetalOld's cache key ignores the compiler): `golden-gate-shader-caches` needs a pack harvested on an image with

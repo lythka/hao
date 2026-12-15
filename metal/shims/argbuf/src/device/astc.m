@@ -30,26 +30,28 @@ void agb_astc_install(Class device, Class heap, Class blit, void (*log)(const ch
 static void (*astc_log)(const char *, ...);
 static char astcKey, hookedKey;
 
-@interface AGBAstc : NSObject { @public at_encoder_t enc; NSUInteger bw, bh; MTLPixelFormat outFormat; } @end
+@interface AGBAstc : NSObject { @public at_encoder_t enc; NSUInteger bw, bh, bpp; BOOL hdr; MTLPixelFormat outFormat; } @end
 @implementation AGBAstc @end
 
-// ASTC sRGB formats are 186..200, LDR 204..218 (LDR = sRGB + 18); libate decodes LDR blocks.
-static int is_astc(MTLPixelFormat pf) { return (pf >= 186 && pf <= 200) || (pf >= 204 && pf <= 218); }
+// ASTC sRGB formats are 186..200, LDR 204..218 (LDR = sRGB + 18), HDR 222..236; libate decodes all three (HDR blocks
+// into RGBA16Float texels, which this GPU samples natively) and encodes LDR 4x4 and 8x8 only.
+static int is_astc(MTLPixelFormat pf) { return (pf >= 186 && pf <= 200) || (pf >= 204 && pf <= 218) || (pf >= 222 && pf <= 236); }
+static int is_astc_hdr(MTLPixelFormat pf) { return pf >= 222 && pf <= 236; }
 static AGBAstc *info_for(MTLPixelFormat pf) {
     static NSMutableDictionary<NSNumber *, AGBAstc *> *cache; static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
     os_unfair_lock_lock(&lock);
     if (!cache) cache = [NSMutableDictionary new];
     AGBAstc *i = cache[@(pf)];
     if (!i) {
-        int srgb = pf <= 200; MTLPixelFormat ldr = srgb ? pf + 18 : pf;
+        int srgb = pf <= 200, hdr = is_astc_hdr(pf); MTLPixelFormat block = srgb ? pf + 18 : pf;
         for (int b = 0; b < 64 && !i; b++) {
-            if (at_block_format_to_MTLPixelFormat((at_block_format_t)b) != ldr) continue;
-            at_encoder_t e = at_encoder_create(at_texel_format_rgba8_unorm, at_alpha_not_premultiplied, (at_block_format_t)b,
-                                               at_alpha_not_premultiplied, NULL);
+            if (at_block_format_to_MTLPixelFormat((at_block_format_t)b) != block) continue;
+            at_encoder_t e = at_encoder_create(hdr ? at_texel_format_rgba16_float : at_texel_format_rgba8_unorm,
+                                               at_alpha_not_premultiplied, (at_block_format_t)b, at_alpha_not_premultiplied, NULL);
             if (!e) break;
-            i = [AGBAstc new]; i->enc = e;
+            i = [AGBAstc new]; i->enc = e; i->hdr = hdr; i->bpp = hdr ? 8 : 4;
             at_size_t d = at_encoder_get_block_dimensions(e); i->bw = d.x; i->bh = d.y;
-            i->outFormat = srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
+            i->outFormat = hdr ? MTLPixelFormatRGBA16Float : srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
             cache[@(pf)] = i;
         }
         if (!i) astc_log("ASTC pixel format %lu: no decoder", (unsigned long)pf);
@@ -60,7 +62,7 @@ static AGBAstc *info_for(MTLPixelFormat pf) {
 
 // Decode `depth` slices of ASTC blocks into tightly packed RGBA8; returns malloc'd texels or NULL.
 static uint8_t *decode(AGBAstc *i, const void *blocks, NSUInteger bpr, NSUInteger bpi, MTLSize size) {
-    NSUInteger by = (size.height + i->bh - 1) / i->bh, outRow = size.width * 4, outImg = outRow * size.height;
+    NSUInteger by = (size.height + i->bh - 1) / i->bh, outRow = size.width * i->bpp, outImg = outRow * size.height;
     if (!bpi) bpi = bpr * by;
     uint8_t *out = malloc(outImg * MAX(size.depth, (NSUInteger)1));
     void *aligned = NULL;
@@ -139,7 +141,7 @@ static void hook_pixel_format(Class c) {
 }
 
 // libate encodes ASTC 4x4 and 8x8 (LDR) only (AppleTextureEncoder.h, at_encoder_compress_texels)
-static BOOL can_encode(AGBAstc *i) { return (i->bw == 4 && i->bh == 4) || (i->bw == 8 && i->bh == 8); }
+static BOOL can_encode(AGBAstc *i) { return !i->hdr && ((i->bw == 4 && i->bh == 4) || (i->bw == 8 && i->bh == 8)); }
 
 // Encode `depth` slices of tightly packed RGBA8 texels of `size` into ASTC blocks at dst, with the caller's bytes per
 // row and per image (0: packed). Writes nothing on failure.
@@ -191,6 +193,10 @@ static void hook_get_bytes(Class c) {
 static id astc_view(id tex, MTLPixelFormat pf, id (^make)(MTLPixelFormat)) {
     AGBAstc *i = objc_getAssociatedObject(tex, &astcKey), *vi = i && is_astc(pf) ? info_for(pf) : nil;
     if (!vi) return make(pf);
+    if (vi->hdr != i->hdr) {   // RGBA16Float texels under an RGBA8 view, or the reverse: not a view of the same data
+        astc_log("view of an ASTC %s texture as format %lu (%s): refused", i->hdr ? "HDR" : "LDR", (unsigned long)pf, vi->hdr ? "HDR" : "LDR");
+        return nil;
+    }
     if (vi->bw != i->bw || vi->bh != i->bh) {
         astc_log("view of an ASTC %lux%lu texture as format %lu: block sizes differ", (unsigned long)i->bw, (unsigned long)i->bh, (unsigned long)pf);
         return nil;
@@ -243,7 +249,7 @@ static void hook_replace(Class c) {
         if (!i || !bytes) { orig(tex, s, r, level, slice, bytes, bpr, bpi); return; }
         uint8_t *t = decode(i, bytes, bpr, bpi, r.size);
         if (!t) return;
-        orig(tex, s, r, level, slice, t, r.size.width * 4, r.size.width * 4 * r.size.height);
+        orig(tex, s, r, level, slice, t, r.size.width * i->bpp, r.size.width * i->bpp * r.size.height);
         free(t);
     }));
 }
@@ -267,6 +273,9 @@ static void hook_new_texture(Class c) {
     __block NewTexIMP orig = (NewTexIMP)method_getImplementation(m);
     IMP imp = imp_implementationWithBlock(^id(id owner, MTLTextureDescriptor *td) __attribute__((ns_returns_retained)) {
         AGBAstc *i = td && is_astc(td.pixelFormat) ? info_for(td.pixelFormat) : nil;
+        // An ASTC format without a decoder is refused here, nil as for any texture the device cannot make: the
+        // validation behind orig aborts the process on a format this GPU has no sampler for.
+        if (td && is_astc(td.pixelFormat) && !i) return nil;
         if (!i) return orig(owner, s, td);
         MTLTextureDescriptor *c2 = [td copy]; c2.pixelFormat = i->outFormat;
         id t = orig(owner, s, c2);
@@ -288,7 +297,7 @@ static id<MTLBuffer> decoded_buffer(id enc, id<MTLBuffer> src, NSUInteger off, N
     const uint8_t *p = src.contents;
     if (!p) { astc_log("ASTC blit from a buffer without CPU contents"); return nil; }
     uint8_t *t = decode(i, p + off, bpr, bpi, size); if (!t) return nil;
-    NSUInteger len = size.width * 4 * size.height * MAX(size.depth, (NSUInteger)1);
+    NSUInteger len = size.width * i->bpp * size.height * MAX(size.depth, (NSUInteger)1);
     id<MTLBuffer> b = [src.device newBufferWithBytes:t length:len options:MTLResourceStorageModeShared];
     free(t);
     NSMutableArray *temps = objc_getAssociatedObject(enc, &tempsKey);
@@ -359,7 +368,7 @@ static void hook_blit(Class c) {
                                                                   id<MTLTexture> tex, NSUInteger slice, NSUInteger level, MTLOrigin o) {
             AGBAstc *i = tex ? objc_getAssociatedObject(tex, &astcKey) : nil;
             id<MTLBuffer> d = i ? decoded_buffer(enc, buf, off, bpr, bpi, size, i) : nil;
-            if (d) o1(enc, s1, d, 0, size.width * 4, size.width * 4 * size.height, size, tex, slice, level, o);
+            if (d) o1(enc, s1, d, 0, size.width * i->bpp, size.width * i->bpp * size.height, size, tex, slice, level, o);
             else if (!i) o1(enc, s1, buf, off, bpr, bpi, size, tex, slice, level, o);
         }));
     }
@@ -369,7 +378,7 @@ static void hook_blit(Class c) {
                                                                   id<MTLTexture> tex, NSUInteger slice, NSUInteger level, MTLOrigin o, MTLBlitOption opt) {
             AGBAstc *i = tex ? objc_getAssociatedObject(tex, &astcKey) : nil;
             id<MTLBuffer> d = i ? decoded_buffer(enc, buf, off, bpr, bpi, size, i) : nil;
-            if (d) o2(enc, s2, d, 0, size.width * 4, size.width * 4 * size.height, size, tex, slice, level, o, opt);
+            if (d) o2(enc, s2, d, 0, size.width * i->bpp, size.width * i->bpp * size.height, size, tex, slice, level, o, opt);
             else if (!i) o2(enc, s2, buf, off, bpr, bpi, size, tex, slice, level, o, opt);
         }));
     }
