@@ -467,7 +467,7 @@ class Routing(Harness):
     def test_options_27_sends_and_31001_knows_are_kept(self):
         """Every option 27.2.1's Metal sent in 94 captured source requests (apps, Mac Catalyst, CoreImage), as it was."""
         opts = ('-DDST_VERTEX_BUFFER_INDEX=5 -DLENGTH=2 -active-platform=maccatalyst -std=macos-metal2.0 -w '
-                '--driver-mode=metal -x metal -working-directory "/Users/a b/c" -Os -fpreserve-invariance '
+                '--driver-mode=metal -x metal -working-directory "/Volumes/a b/c" -Os -fpreserve-invariance '
                 '-fframebuffer-fetch -include "x y.h" -std=metal3.0')
         got, err = self.options(opts)
         self.assertEqual(got, opts)
