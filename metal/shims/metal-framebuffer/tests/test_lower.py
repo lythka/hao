@@ -19,6 +19,19 @@ attributes #0 = { nounwind readnone }
 !3 = !{!4}
 !4 = !{i32 0, !"air.render_target", i32 2, !"air.arg_type_name", !"float4", !"air.arg_name", !"old"}
 '''
+TWO = '''target triple = "air64_v25-apple-macosx13.0.0"
+define <4 x half> @two(<4 x half> %0, <4 x i32> %1) local_unnamed_addr #0 {
+  ret <4 x half> %0
+}
+attributes #0 = { nounwind readnone }
+!air.fragment = !{!0}
+!0 = !{<4 x half> (<4 x half>, <4 x i32>)* @two, !1, !3}
+!1 = !{!2}
+!2 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"half4"}
+!3 = !{!4, !5}
+!4 = !{i32 0, !"air.render_target", i32 0, !"air.arg_type_name", !"half4", !"air.arg_name", !"a"}
+!5 = !{i32 1, !"air.render_target", i32 1, !"air.arg_type_name", !"int4", !"air.arg_name", !"b"}
+'''
 
 
 class Lower(unittest.TestCase):
@@ -52,6 +65,23 @@ class Lower(unittest.TestCase):
                        IR.replace('i32 0, !"air.render_target", i32 2', 'i32 0, !"air.render_target", i32 addrspace(2)* @dynamic')]:
             with self.assertRaisesRegex(ValueError, 'Specialize'):
                 lower.lower(change)
+
+    def test_int4_reads_integer_texels(self):
+        source = IR.replace('<4 x float>', '<4 x i32>').replace('float4', 'int4').replace(
+            'fadd <4 x i32> %0, <float 0.25, float 0.25, float 0.25, float 0.25>', 'add <4 x i32> %0, <i32 1, i32 1, i32 1, i32 1>')
+        text, plans = lower.lower(source)
+        self.assertIn('@air.read_texture_2d.v4i32', text)
+        self.assertEqual([(b['attachment'], b['type'], b['texture_index']) for b in plans[0]['bindings']], [(2, 'int4', 127)])
+
+    def test_two_attachments_mixed_types(self):
+        # attachments 0 (half4) and 1 (int4) in one fragment: one texture slot each, downward from 127, and each read
+        # with its own element type
+        source = TWO
+        text, plans = lower.lower(source)
+        self.assertEqual([(b['attachment'], b['type'], b['texture_index']) for b in plans[0]['bindings']],
+                         [(0, 'half4', 127), (1, 'int4', 126)])
+        self.assertIn('call { <4 x half>, i8 } @air.read_texture_2d.v4f16', text)
+        self.assertIn('call { <4 x i32>, i8 } @air.read_texture_2d.v4i32', text)
 
     def test_half2_swizzle(self):
         text, plans = lower.lower(IR.replace('<4 x float>', '<2 x half>').replace('float4', 'half2'))

@@ -1,0 +1,189 @@
+"""pack.py on fixtures (no store, no Apple files): pins, build records, edits, the manifest and its check, and the
+committed spec's shape. Run: python3.14 -I -B -m unittest discover -s metal/pack/tests"""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('pack', HERE.parent / 'pack.py')
+pack = importlib.util.module_from_spec(spec); spec.loader.exec_module(pack)
+SPEC = json.loads((HERE.parent / 'gpu-hd4000-metal27.json').read_text())
+HAVE_CLANG = sys.platform == 'darwin' and shutil.which('xcrun') is not None
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.store = self.tmp / 'store'
+        a = self.store / 'artifacts/a'
+        (a / 'tree/sub').mkdir(parents=True)
+        (a / 'tree/sub/f.txt').write_bytes(b'tree file')
+        os.symlink('sub/f.txt', a / 'tree/link')
+        (a / 'one.bin').write_bytes(b'one')
+        self.m27 = self.tmp / 'm27'
+        (self.m27 / 'root/usr/lib').mkdir(parents=True)
+        (self.m27 / 'root/usr/lib/libX.dylib').write_bytes(b'shim')
+        (self.m27 / 'build.json').write_text(json.dumps({'inputs': {'x86_64_cache_uuid': 'aa'}, 'files': ['usr/lib/libX.dylib']}))
+        self.system = self.tmp / 'system'
+        (self.system / 'System/Library/CoreServices').mkdir(parents=True)
+        (self.system / 'System/Library/CoreServices/SystemVersion.plist').write_text(
+            '<plist><dict><key>ProductBuildVersion</key>\n<string>27X1</string></dict></plist>')
+        (self.system / 'System/lib.metallib').write_bytes(b'apple original')
+        self.rep = self.tmp / 'rep'
+        (self.rep / 'System').mkdir(parents=True)
+        (self.rep / 'System/lib.metallib').write_bytes(b'repaired')
+        (self.rep / 'SOURCES').write_text(f'{sha(b"apple original")}  System/lib.metallib\n')
+        (self.rep / 'build.json').write_text(json.dumps({'system_build': '27X1'}))
+        self.spec = {
+            'format': 1, 'pack': 'p', 'builds': ['27X1'],
+            'inputs': {'a': {'store': 'artifacts/a'},
+                       'metal27': {'local': '--metal27', 'cache_uuid': {'27X1': 'aa'}},
+                       'repairs': {'local': '--input repairs=DIR', 'replaces_system': True, 'required': False}},
+            'files': [
+                {'to': 'T', 'from': 'a:tree', 'tree': pack.tree_digest(a / 'tree')},
+                {'to': 'usr/one.bin', 'from': 'a:one.bin', 'sha256': sha(b'one'), 'mode': '0755'},
+                {'to': 'usr/lib/libX.dylib', 'from': 'metal27:root/usr/lib/libX.dylib', 'verify': 'build-record'},
+                {'to': 'System/lib.metallib', 'from': 'repairs:System/lib.metallib', 'verify': 'build-record'},
+                {'to': 'usr/opt.bin', 'from': 'a:one.bin', 'sha256': sha(b'one'), 'option': 'extra'},
+            ]}
+        self.specfile = self.tmp / 'spec.json'
+        self.specfile.write_text(json.dumps(self.spec))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def build(self, out='out', *extra, spec=None):
+        if spec is not None:
+            self.specfile.write_text(json.dumps(spec))
+        return pack.main(['build', str(self.specfile), str(self.tmp / out), '--store', str(self.store), '--build', '27X1',
+                          '--metal27', str(self.m27), *extra])
+
+    def manifest(self, out='out'):
+        return json.loads((self.tmp / out / 'p.manifest.json').read_text())
+
+
+class Build(Fixture):
+    def test_tree_files_links_and_manifest(self):
+        self.assertEqual(self.build('out', '--system', str(self.system), '--input', f'repairs={self.rep}'), 0)
+        tree = self.tmp / 'out/p'
+        self.assertEqual(os.readlink(tree / 'T/link'), 'sub/f.txt')
+        self.assertEqual((tree / 'System/lib.metallib').read_bytes(), b'repaired')
+        self.assertEqual(oct((tree / 'usr/one.bin').stat().st_mode & 0o777), '0o755')
+        self.assertFalse((tree / 'usr/opt.bin').exists())   # an option not asked for
+        m = self.manifest()
+        paths = {f['path']: f for f in m['files']}
+        self.assertEqual(set(paths), {'T/link', 'T/sub/f.txt', 'usr/one.bin', 'usr/lib/libX.dylib', 'System/lib.metallib'})
+        self.assertEqual(paths['T/link']['link'], 'sub/f.txt')
+        self.assertEqual(paths['usr/one.bin']['source'], 'a:one.bin')
+        self.assertEqual(pack.main(['check', str(self.tmp / 'out')]), 0)
+
+    def test_option_and_omitted_optional_input(self):
+        self.assertEqual(self.build('out', '--with', 'extra'), 0)
+        self.assertTrue((self.tmp / 'out/p/usr/opt.bin').exists())
+        self.assertEqual(self.manifest()['omitted'], [{'input': 'repairs', 'reason': 'no input for 27X1'}])
+
+    def test_pin_mismatch_refused_and_nothing_left(self):
+        (self.store / 'artifacts/a/one.bin').write_bytes(b'two')
+        self.assertEqual(self.build(), 2)
+        self.assertFalse((self.tmp / 'out').exists())
+        self.assertEqual([p for p in self.tmp.iterdir() if p.name.startswith('.pack-')], [])
+
+    def test_tree_change_refused(self):
+        (self.store / 'artifacts/a/tree/sub/new').write_bytes(b'x')
+        self.assertEqual(self.build(), 2)
+
+    def test_metal27_from_another_cache_refused(self):
+        (self.m27 / 'build.json').write_text(json.dumps({'inputs': {'x86_64_cache_uuid': 'bb'}, 'files': []}))
+        self.assertEqual(self.build(), 2)
+
+    def test_repairs_need_the_system_they_replace(self):
+        self.assertEqual(self.build('o1', '--input', f'repairs={self.rep}'), 2)          # no --system
+        (self.system / 'System/lib.metallib').write_bytes(b'another build')
+        self.assertEqual(self.build('o2', '--system', str(self.system), '--input', f'repairs={self.rep}'), 2)
+        (self.system / 'System/lib.metallib').write_bytes(b'apple original')
+        (self.rep / 'build.json').write_text(json.dumps({'system_build': '27X0'}))
+        self.assertEqual(self.build('o3', '--system', str(self.system), '--input', f'repairs={self.rep}'), 2)
+
+    def test_system_of_another_build_refused(self):
+        (self.system / 'System/Library/CoreServices/SystemVersion.plist').write_text(
+            '<plist><dict><key>ProductBuildVersion</key>\n<string>27X9</string></dict></plist>')
+        self.assertEqual(self.build('out', '--system', str(self.system)), 2)
+
+    def test_check_finds_changes(self):
+        self.assertEqual(self.build(), 0)
+        (self.tmp / 'out/p/usr/one.bin').write_bytes(b'changed')
+        (self.tmp / 'out/p/extra').write_bytes(b'')
+        self.assertEqual(pack.main(['check', str(self.tmp / 'out')]), 1)
+
+    def test_bytes_edit_needs_one_match(self):
+        s = dict(self.spec, files=self.spec['files'][:2] + [{'to': 'usr/one.bin', 'edit': 'bytes', 'find': b'o'.hex(), 'replace': b'0'.hex()},
+                                                             {'to': 'usr/one.bin', 'edit': 'bytes', 'find': b'zz'.hex(), 'replace': b'yy'.hex()}])
+        self.assertEqual(self.build(spec=s), 2)   # 'zz' is not there
+
+
+@unittest.skipUnless(HAVE_CLANG, 'needs Xcode clang and codesign')
+class WeakDylibs(Fixture):
+    def test_weak_load_commands_and_signature(self):
+        src = self.tmp / 'b.c'
+        src.write_text('int f(void) { return 1; }\n')
+        lib = self.store / 'artifacts/a/drv'
+        subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-bundle', '-Wl,-headerpad,0x400', str(src), '-o', str(lib)], check=True)
+        subprocess.run(['codesign', '-f', '-s', '-', '-i', 'org.example.drv', str(lib)], check=True, capture_output=True)
+        s = dict(self.spec, files=[{'to': 'drv', 'from': 'a:drv', 'sha256': sha(lib.read_bytes())},
+                                   {'to': 'drv', 'edit': 'weak-dylibs', 'add': ['/usr/lib/libA.dylib', '/usr/lib/libB.dylib']}])
+        self.assertEqual(self.build(spec=s), 0)
+        out = self.tmp / 'out/p/drv'
+        names = pack.dylib_names(out.read_bytes())
+        self.assertEqual(names[-2:], [(pack.LC_LOAD_WEAK_DYLIB, '/usr/lib/libA.dylib'), (pack.LC_LOAD_WEAK_DYLIB, '/usr/lib/libB.dylib')])
+        v = subprocess.run(['codesign', '--verify', '-v', str(out)], capture_output=True, text=True)
+        self.assertEqual(v.returncode, 0, v.stderr)
+        self.assertEqual(pack.signing_identifier(out), 'org.example.drv')
+        # applied again, nothing is added twice
+        data, added = pack.add_weak_dylibs(out.read_bytes(), ['/usr/lib/libA.dylib'])
+        self.assertEqual(added, [])
+
+
+class CommittedSpec(unittest.TestCase):
+    def test_every_entry_is_pinned_or_checked_by_its_build_record(self):
+        for e in SPEC['files']:
+            if 'edit' in e:
+                continue
+            self.assertTrue(e.get('tree') or e.get('sha256') or e.get('verify') == 'build-record', e['to'])
+            self.assertIn(e['from'].split(':')[0], SPEC['inputs'])
+
+    def test_builds_and_installer_entry(self):
+        self.assertEqual(set(SPEC['builds']), {'26B131', '26C62'})
+        self.assertEqual(set(SPEC['inputs']['metal27']['cache_uuid']), {'26B131', '26C62'})
+        self.assertIn('gpu-hd4000', SPEC['installer']['conflicts'])
+        self.assertIn('gpu-metal-native', SPEC['installer']['conflicts'])
+
+    def test_replaces_oclp_metal_and_leaves_out_other_gpus(self):
+        targets = [e['to'] for e in SPEC['files']]
+        self.assertFalse([t for t in targets if 'MetalOld' in t or 'XPCServices/MTLCompilerService' in t or 'NVPTX' in t or 'nvptx' in t])
+        self.assertIn('System/Library/Frameworks/Metal.framework/Versions/A/Metal', targets)
+        # OCLP's 26.0 copies of 27's libraries are not shipped: the repaired 27 libraries are
+        self.assertFalse([e for e in SPEC['files'] if e.get('from', '').startswith('oclp:26.0')])
+        # nothing loads libhelloblur on this route (OCLP's wrapper did); it is not in the pack
+        self.assertFalse([t for t in targets if 'helloblur' in t])
+
+    def test_driver_weak_loads_are_in_the_pack(self):
+        edit = next(e for e in SPEC['files'] if e.get('edit') == 'weak-dylibs')
+        targets = {'/' + e['to'] for e in SPEC['files']}
+        for d in edit['add']:
+            self.assertIn(d, targets)
+
+
+if __name__ == '__main__':
+    unittest.main()

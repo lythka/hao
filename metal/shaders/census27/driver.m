@@ -1,0 +1,309 @@
+// census27-driver (x86_64 under the host replay, or native as a control): every function of every library in a list,
+// through whatever Metal the process links (the bundle's Metal27 + shim when DYLD_FRAMEWORK_PATH points at it).
+//   census27-driver LIBLIST FIRST_LIB FIRST_FN PARTNERS [load-only]
+// LIBLIST: one library per line: its absolute path, optionally TAB and the names (0x1f-separated) of its functions with
+// no stage (MTLB type 3), which are reported SKIP without asking Metal for them; then TAB and fragment partner hints;
+// then TAB and FROM:TO, the part of its functions (by sorted name) the line covers. FIRST_LIB/FIRST_FN: where to start.
+// PARTNERS: a metallib with census_vertex (position only, the vertex stage given to fragment functions), census_fragment
+// (no input, the fragment stage given to vertex functions) and census_kernel (a pipeline to attach binary archives to).
+// Per library: newLibraryWithURL:; a library with no function is also tried as a binary archive
+// (newBinaryArchiveWithDescriptor:, then a compute pipeline of the partners' census_kernel with it attached).
+// Per function (functionNames, sorted): specialized with every constant 0 when it has constants, then
+//   kernel -> newComputePipelineStateWithFunction:error:
+//   vertex -> render pipeline with census_fragment (rasterization off for a void vertex function), every active
+//             stage_in attribute in one buffer (index 30)
+//   fragment -> render pipeline with census_vertex, BGRA8 colour attachment 0
+//   visible, intersection, mesh, object -> not a pipeline stage on this device: SKIP
+// Lines on stdout (one per event, newline-free text):
+//   [census] LIB i status=OK functions=N | status=FAIL err=...   [census] ARCHIVE i status=OK|FAIL err=...
+//   [census] BEGIN i j name   [census] FN i j type=T constants=C   [census] END i j status=OK|FAIL|SKIP stage=S err=...
+//   [census] CRASH i j signal=N   [census] TIMEOUT i j   [census] DONE
+// Env (host replay): HAO_ACCEL_PORT, HAO_DEVICE_CLASS, HAO_DRIVER_BUNDLE; CENSUS_TIMEOUT seconds per function (120).
+// Host-only diagnostic tool: makes no texture or buffer, draws nothing, calls no display API.
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#include <execinfo.h>
+#include <objc/message.h>
+#include <signal.h>
+#include <limits.h>
+#include <unistd.h>
+
+static long gLib = -1, gFn = -1;
+static void say(const char *s) { write(1, s, strlen(s)); }
+static volatile int gCrashed;
+static void on_fatal(int sig) {
+  char line[160];
+  snprintf(line, sizeof line, "[census] CRASH %ld %ld signal=%d\n", gLib, gFn, sig); say(line);
+  gCrashed = 1; alarm(10);  // the backtrace can block (a crash inside malloc): end the process then
+
+  void *a[48]; int k = backtrace(a, 48); backtrace_symbols_fd(a, k, 2);
+  _exit(128 + sig);
+}
+static void on_alarm(int sig) {
+  (void)sig; char line[160];
+  if (gCrashed) _exit(128 + SIGABRT);
+  snprintf(line, sizeof line, "[census] TIMEOUT %ld %ld\n", gLib, gFn); say(line);
+  _exit(124);
+}
+// Pipelines are never released: on the host replay the fake device's pipeline teardown aborts in the driver
+// (freeKernelPrivateDataAndHeaps), which says nothing about the compile.
+static id keep(id p) { if (p) CFBridgingRetain(p); return p; }
+static NSString *flat(NSString *s) {
+  if (!s) return @"-";
+  NSString *t = [[s componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" | "];
+  return t.length > 1500 ? [t substringToIndex:1500] : t;
+}
+static NSString *errtext(NSError *e) {
+  if (!e) return @"-";
+  return flat([NSString stringWithFormat:@"%@/%ld %@", e.domain, (long)e.code, e.localizedDescription]);
+}
+
+static id<MTLDevice> make_device(void) {
+  const char *port = getenv("HAO_ACCEL_PORT");
+  if (!port) return MTLCreateSystemDefaultDevice();  // native control
+  NSBundle *b = [NSBundle bundleWithPath:@(getenv("HAO_DRIVER_BUNDLE") ?: "")]; NSError *e = nil;
+  if (![b loadAndReturnError:&e]) return nil;
+  Class C = NSClassFromString(@(getenv("HAO_DEVICE_CLASS") ?: "MTLIGAccelDevice"));
+  if (!C) return nil;
+  id dev = ((id (*)(id, SEL, unsigned))objc_msgSend)([C alloc], sel_registerName("initWithAcceleratorPort:"),
+                                                     (unsigned)strtoul(port, NULL, 0));
+  static const char *inits[] = {"initLimits", "initFeatureQueries"};
+  for (int k = 0; dev && k < 2; k++)
+    if ([dev respondsToSelector:sel_registerName(inits[k])]) ((void (*)(id, SEL))objc_msgSend)(dev, sel_registerName(inits[k]));
+  return dev;
+}
+
+static id<MTLFunction> zero_specialized(id<MTLLibrary> lib, id<MTLFunction> f, NSUInteger *count, NSError **e) {
+  NSDictionary *constants = f.functionConstantsDictionary;
+  *count = constants.count;
+  if (!constants.count) return f;
+  MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
+  static const uint8_t zero[256];
+  for (MTLFunctionConstant *c in constants.allValues) [cv setConstantValue:zero type:c.type atIndex:c.index];
+  return [lib newFunctionWithName:f.name constantValues:cv error:e];
+}
+
+// stage_in attribute type -> vertex format and size (MTLDataType -> MTLVertexFormat); 0 when there is none.
+static NSUInteger vformat(MTLDataType t, NSUInteger *size) {
+  static const struct { NSUInteger t, f, s; } m[] = {
+    {3, 28, 4}, {4, 29, 8}, {5, 30, 12}, {6, 31, 16}, {16, 53, 2}, {17, 25, 4}, {18, 26, 6}, {19, 27, 8},
+    {29, 32, 4}, {30, 33, 8}, {31, 34, 12}, {32, 35, 16}, {33, 36, 4}, {34, 37, 8}, {35, 38, 12}, {36, 39, 16},
+    {37, 50, 2}, {38, 16, 4}, {39, 17, 6}, {40, 18, 8}, {41, 49, 2}, {42, 13, 4}, {43, 14, 6}, {44, 15, 8},
+    {45, 46, 1}, {46, 4, 2}, {47, 5, 3}, {48, 6, 4}, {49, 45, 1}, {50, 1, 2}, {51, 2, 3}, {52, 3, 4}};
+  for (size_t i = 0; i < sizeof m / sizeof *m; i++) if (m[i].t == (NSUInteger)t) { *size = m[i].s; return m[i].f; }
+  return 0;
+}
+
+// Every active stage_in attribute of VERTEX in one interleaved buffer (index 30); NO for a type without a format.
+static BOOL describe(id<MTLFunction> vertex, MTLRenderPipelineDescriptor *d, NSString **err) {
+  MTLVertexDescriptor *vd = [MTLVertexDescriptor new]; NSUInteger offset = 0, described = 0;
+  for (MTLVertexAttribute *a in vertex.vertexAttributes) {
+    if (!a.isActive) continue;
+    NSUInteger size = 0, fmt = vformat(a.attributeType, &size);
+    if (!fmt) { *err = [NSString stringWithFormat:@"stage_in type %lu", (unsigned long)a.attributeType]; return NO; }
+    vd.attributes[a.attributeIndex].format = fmt; vd.attributes[a.attributeIndex].offset = offset;
+    vd.attributes[a.attributeIndex].bufferIndex = 30; offset += (size + 3) & ~3ul; described++;
+  }
+  if (described) { vd.layouts[30].stride = offset; d.vertexDescriptor = vd; }
+  return YES;
+}
+
+// The library's vertex functions as partners for FRAGMENT, by shared name (after vs/fs, vertex/fragment) first.
+static NSSet *gSkip;  // the current library's functions Metal cannot make (MTLB type 3, no stage: linked by others)
+static NSDictionary *gHints;  // fragment name -> vertex names of the same library, most likely partner first
+static NSArray *library_vertices(id<MTLLibrary> lib, NSString *fragment) {
+  NSString *(^stem)(NSString *) = ^NSString *(NSString *n) {
+    NSString *l = n.lowercaseString;
+    for (NSString *w in @[@"fragment", @"vertex", @"frag", @"vert", @"fs", @"vs", @"ps", @"_f", @"_v"])
+      l = [l stringByReplacingOccurrencesOfString:w withString:@""];
+    return l;
+  };
+  NSString *fs = stem(fragment);
+  NSMutableArray *v = [NSMutableArray array];
+  for (NSString *n in lib.functionNames) {
+    if ([gSkip containsObject:n]) continue;
+    id<MTLFunction> f = [lib newFunctionWithName:n];
+    if (f.functionType == MTLFunctionTypeVertex) [v addObject:f];
+  }
+  NSArray *hint = gHints[fragment] ?: @[];
+  [v sortUsingComparator:^NSComparisonResult(id<MTLFunction> a, id<MTLFunction> b) {
+    NSUInteger ha = [hint indexOfObject:a.name], hb = [hint indexOfObject:b.name];
+    if (ha != hb) return ha < hb ? NSOrderedAscending : NSOrderedDescending;
+    NSUInteger pa = [stem(a.name) commonPrefixWithString:fs options:0].length, pb = [stem(b.name) commonPrefixWithString:fs options:0].length;
+    return pa > pb ? NSOrderedAscending : pa < pb ? NSOrderedDescending : [a.name compare:b.name];
+  }];
+  NSUInteger cap = getenv("CENSUS_PARTNERS") ? (NSUInteger)atoi(getenv("CENSUS_PARTNERS")) : 10;
+  NSMutableArray *out = [NSMutableArray array];
+  for (id<MTLFunction> f in v) {
+    if (out.count >= cap) break;
+    NSUInteger n = 0; NSError *e = nil;
+    id<MTLFunction> g = zero_specialized(lib, f, &n, &e);
+    if (g) [out addObject:g];
+  }
+  return out;
+}
+
+static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> f, id<MTLFunction> partnerV,
+                         id<MTLFunction> partnerF, NSString **stage) {
+  NSError *e = nil;
+  NSUInteger constants = 0;
+  id<MTLFunction> g = zero_specialized(lib, f, &constants, &e);
+  if (!g) { *stage = @"specialize"; return errtext(e); }
+  switch (f.functionType) {
+    case MTLFunctionTypeKernel: {
+      *stage = @"compute";
+      id p = keep([dev newComputePipelineStateWithFunction:g error:&e]);
+      return p ? nil : errtext(e ?: [NSError errorWithDomain:@"census" code:0 userInfo:@{NSLocalizedDescriptionKey: @"nil"}]);
+    }
+    case MTLFunctionTypeVertex: {
+      *stage = @"vertex";
+      MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+      // census_fragment reads no input, so it links with any vertex stage; a vertex function without an output
+      // (void) runs with rasterization off
+      d.vertexFunction = g; d.fragmentFunction = partnerF;
+      d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+      NSString *err = nil;
+      if (!describe(g, d, &err)) { *stage = @"vertex-descriptor"; return err; }
+      id p = keep([dev newRenderPipelineStateWithDescriptor:d error:&e]);
+      // what Metal's validation names: a void vertex stage (rasterization off), a layer written (a triangle
+      // topology), a depth written (a depth attachment)
+      for (int k = 0; !p && k < 3; k++) {
+        NSString *t = errtext(e);
+        if ([t rangeOfString:@"void"].location != NSNotFound && d.rasterizationEnabled) { d.fragmentFunction = nil; d.rasterizationEnabled = NO; }
+        else if ([t rangeOfString:@"inputPrimitiveTopology"].location != NSNotFound) d.inputPrimitiveTopology = MTLPrimitiveTopologyClassTriangle;
+        else if ([t rangeOfString:@"depthAttachmentPixelFormat"].location != NSNotFound) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+        else break;
+        e = nil;
+        p = keep([dev newRenderPipelineStateWithDescriptor:d error:&e]);
+      }
+      return p ? nil : errtext(e);
+    }
+    case MTLFunctionTypeFragment: {
+      // census_vertex first; while Metal's link step names a fragment input the vertex stage lacks, the library's
+      // own vertex functions (closest name first, at most CENSUS_PARTNERS) until one links.
+      // colour attachment 0 BGRA8; Metal's validation names what else the fragment needs: every attachment (it reads
+      // one beyond 0), a format with fewer components (R32Float), or an integer one
+      NSMutableArray *partners = [NSMutableArray arrayWithObject:partnerV];
+      NSString *err = nil;
+      MTLPixelFormat pf = MTLPixelFormatBGRA8Unorm;
+      int attachments = 1, adjust = 0; BOOL depth = NO;
+      for (NSUInteger k = 0; k < partners.count; k++) {
+        MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = partners[k]; d.fragmentFunction = g;
+        for (int a = 0; a < attachments; a++) d.colorAttachments[a].pixelFormat = pf;
+        if (depth) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+        *stage = k ? [NSString stringWithFormat:@"fragment+%@", [partners[k] name]] : @"fragment";
+        if (!describe(partners[k], d, &err)) continue;
+        e = nil;
+        id p = keep([dev newRenderPipelineStateWithDescriptor:d error:&e]);
+        if (p) return nil;
+        err = errtext(e);
+        if (adjust < 4) {
+          BOOL again = YES;
+          if ([err rangeOfString:@"whose pixel format is MTLPixelFormatInvalid"].location != NSNotFound && attachments == 1) attachments = 8;
+          else if ([err rangeOfString:@"of type uint"].location != NSNotFound && pf != MTLPixelFormatR32Uint) pf = MTLPixelFormatR32Uint;
+          else if ([err rangeOfString:@"of type int"].location != NSNotFound && pf != MTLPixelFormatR32Sint) pf = MTLPixelFormatR32Sint;
+          else if ([err rangeOfString:@"of type ushort"].location != NSNotFound && pf != MTLPixelFormatR16Uint) pf = MTLPixelFormatR16Uint;
+          else if ([err rangeOfString:@"of type short"].location != NSNotFound && pf != MTLPixelFormatR16Sint) pf = MTLPixelFormatR16Sint;
+          else if ([err rangeOfString:@"not have enough components"].location != NSNotFound && pf != MTLPixelFormatR32Float) pf = MTLPixelFormatR32Float;
+          else if ([err rangeOfString:@"depthAttachmentPixelFormat"].location != NSNotFound && !depth) depth = YES;
+          else again = NO;
+          if (again) { adjust++; k--; continue; }
+        }
+        if ([err rangeOfString:@"Link failed"].location == NSNotFound) return err;  // the fragment's own result
+        if (!k) [partners addObjectsFromArray:library_vertices(lib, f.name)];
+      }
+      *stage = @"fragment-no-partner";
+      return err;
+    }
+    default:
+      *stage = @"skip";
+      return @"SKIP";
+  }
+}
+
+int main(int argc, char **argv) { @autoreleasepool {
+  if (argc < 5) { fprintf(stderr, "usage: census27-driver LIBLIST FIRST_LIB FIRST_FN PARTNERS [load-only]\n"); return 2; }
+  setvbuf(stdout, NULL, _IONBF, 0);
+  int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGFPE, SIGTRAP, SIGSYS};
+  for (size_t i = 0; i < sizeof sigs / sizeof *sigs; i++) signal(sigs[i], on_fatal);
+  signal(SIGALRM, on_alarm);
+  BOOL loadOnly = argc > 5 && !strcmp(argv[5], "load-only");
+  unsigned timeout = getenv("CENSUS_TIMEOUT") ? (unsigned)atoi(getenv("CENSUS_TIMEOUT")) : 120;
+  NSArray *libs = [[NSString stringWithContentsOfFile:@(argv[1]) encoding:NSUTF8StringEncoding error:nil]
+                   componentsSeparatedByString:@"\n"];
+  long firstLib = atol(argv[2]), firstFn = atol(argv[3]);
+  id<MTLDevice> dev = make_device();
+  if (!dev) { say("[census] NO-DEVICE\n"); return 3; }
+  printf("[census] device %s\n", dev.name.UTF8String);
+  NSError *e = nil;
+  id<MTLLibrary> partners = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[4])] error:&e];
+  id<MTLFunction> partnerV = [partners newFunctionWithName:@"census_vertex"];
+  id<MTLFunction> partnerF = [partners newFunctionWithName:@"census_fragment"];
+  id<MTLFunction> partnerK = [partners newFunctionWithName:@"census_kernel"];
+  if (!loadOnly && (!partnerV || !partnerF || !partnerK)) { printf("[census] NO-PARTNERS %s\n", errtext(e).UTF8String); return 3; }
+  for (long i = firstLib; i < (long)libs.count; i++) { @autoreleasepool {
+    // a line: PATH, then TAB and the names (separated by 0x1f) of functions with no stage, which
+    // newFunctionWithName: refuses with an assertion on every device
+    NSArray *fields = [libs[i] componentsSeparatedByString:@"\t"];
+    NSString *path = fields[0];
+    if (!path.length) continue;
+    gSkip = fields.count > 1 ? [NSSet setWithArray:[fields[1] componentsSeparatedByString:@"\x1f"]] : [NSSet set];
+    NSMutableDictionary *hints = [NSMutableDictionary dictionary];  // third field: FRAGMENT 0x1e V1 0x1f V2 ..., 0x1d between
+    for (NSString *h in fields.count > 2 ? [fields[2] componentsSeparatedByString:@"\x1d"] : @[]) {
+      NSArray *kv = [h componentsSeparatedByString:@"\x1e"];
+      if (kv.count == 2) hints[kv[0]] = [kv[1] componentsSeparatedByString:@"\x1f"];
+    }
+    gHints = hints;
+    // fourth field: FROM:TO, the part of the library's functions (sorted by name) this line covers
+    long from = 0, to = LONG_MAX;
+    if (fields.count > 3 && [fields[3] containsString:@":"]) {
+      NSArray *r = [fields[3] componentsSeparatedByString:@":"];
+      from = [r[0] longLongValue]; to = [r[1] longLongValue];
+    }
+    gLib = i; gFn = -1; e = nil;
+    alarm(timeout);
+    id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:path] error:&e];
+    NSArray *names = [lib.functionNames sortedArrayUsingSelector:@selector(compare:)];
+    alarm(0);
+    if (!lib) printf("[census] LIB %ld status=FAIL err=%s\n", i, errtext(e).UTF8String);
+    else printf("[census] LIB %ld status=OK functions=%lu\n", i, (unsigned long)names.count);
+    if (!names.count && !loadOnly && !from) {  // a binary archive (or nothing Metal can read as a library)
+      alarm(timeout);
+      MTLBinaryArchiveDescriptor *ad = [MTLBinaryArchiveDescriptor new]; ad.url = [NSURL fileURLWithPath:path];
+      NSError *ae = nil;
+      id<MTLBinaryArchive> archive = [dev newBinaryArchiveWithDescriptor:ad error:&ae];
+      NSString *pipe = @"-";
+      if (archive) {
+        MTLComputePipelineDescriptor *cd = [MTLComputePipelineDescriptor new];
+        cd.computeFunction = partnerK; cd.binaryArchives = @[archive];
+        NSError *pe = nil;
+        id p = keep([dev newComputePipelineStateWithDescriptor:cd options:MTLPipelineOptionNone reflection:nil error:&pe]);
+        pipe = p ? @"OK" : errtext(pe);
+      }
+      alarm(0);
+      printf("[census] ARCHIVE %ld status=%s pipeline=%s err=%s\n", i, archive ? "OK" : "FAIL", pipe.UTF8String,
+             errtext(ae).UTF8String);
+    }
+    if (loadOnly) continue;
+    for (long j = MAX(i == firstLib ? firstFn : 0, from); j < (long)names.count && j < to; j++) { @autoreleasepool {
+      gFn = j;
+      printf("[census] BEGIN %ld %ld %s\n", i, j, [names[j] UTF8String]);
+      if ([gSkip containsObject:names[j]]) { printf("[census] END %ld %ld status=SKIP stage=no-stage err=-\n", i, j); continue; }
+      id<MTLFunction> f = [lib newFunctionWithName:names[j]];
+      printf("[census] FN %ld %ld type=%lu constants=%lu\n", i, j, (unsigned long)f.functionType,
+             (unsigned long)f.functionConstantsDictionary.count);
+      if (!f) { printf("[census] END %ld %ld status=FAIL stage=function err=nil\n", i, j); continue; }
+      NSString *stage = @"-";
+      alarm(timeout);
+      NSString *err = compile(dev, lib, f, partnerV, partnerF, &stage);
+      alarm(0);
+      const char *status = !err ? "OK" : [err isEqualToString:@"SKIP"] ? "SKIP" : "FAIL";
+      printf("[census] END %ld %ld status=%s stage=%s err=%s\n", i, j, status, stage.UTF8String,
+             err && strcmp(status, "SKIP") ? err.UTF8String : "-");
+    }}
+  }}
+  gLib = gFn = -1;
+  say("[census] DONE\n");
+  _exit(0);  // no teardown: the census only needs the compile results
+}}

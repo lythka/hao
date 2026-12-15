@@ -118,9 +118,14 @@ device and real compiler from `src/cache/shaders`. No upstream compiler code is 
 The validated scope is direct and parallel rendering as used by RenderBox. Indirect
 GPU draws, tessellation, indirect command buffers, layered render targets, binary
 archives, integer pixel formats, per-instance vertex step rates above one and
-performance are not covered. Indirect draws and layered fragment inputs fail
-explicitly; other unsupported API routes are not yet intercepted. This is not
-complete Metal feature conformance.
+performance are not covered. A draw with framebuffer input that the lowering cannot
+serve (indirect, layered or 3D depth-plane input, an absent attachment) is not encoded:
+the draw is dropped and its reason logged once (`log show --predicate 'subsystem ==
+"org.hao.metal-framebuffer"'`), where it ended the process before. Other unsupported API
+routes are not yet intercepted. Depth and stencil inputs are not part of MSL's
+framebuffer fetch (`[[color(n)]]` only). This is not complete Metal feature conformance.
+Lowering tests cover float, half and int vectors and two attachments of different types
+in one fragment; the native probe covers attachments 0-2.
 
 ## Revisions
 

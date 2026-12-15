@@ -29,6 +29,14 @@ python3.14 -I src/cache/metallib/metallib SYSTEM NEW_OUTPUT --work NEW_WORK \
 for the run: `release/build/build metallib-repairs` and `release/build/build metallib-hello` make both rows that way, from the
 `golden_gate_userspace` row's `filesystem.dmg` with the `metal_llvm` row's tools (`--llvm-bin`), into `payload/`.
 
+A fat (`0xCAFEBABE`) library is repaired slice by slice: each AIR (MTLB) slice goes through the recipe as a library
+of its own and is put back in its place, and the native slices (other GPUs' binaries) stay byte for byte
+(`lib/fat_container.py`; QuartzCore's `default.metallib`: 21 slices, the AIR one rewritten, the 20 others identical).
+A fat library with no AIR slice is a binary archive of other GPUs' code (RenderBox's `archive.metallib`, CoreRE's
+and CoreImage's `*_bin`/`*binaryarchive` files): the build stops with `UNSUPPORTED/binary-archive`, since nothing in
+it reaches this GPU's compiler; 27's Metal loads such a file as an `MTLBinaryArchive` with no slice for the device and
+compiles the pipeline from the library's AIR ([census27](../census27/README.md)).
+
 `NEW_OUTPUT` is System-rooted and holds `SHA256SUMS`, `SOURCES` (the sha256 of SYSTEM's own copy of each library,
 which the output replaces) and `build.json` (revision, commit, SYSTEM's `ProductBuildVersion` as `system_build`,
 every input's sha256 and recipe). A listed library missing from SYSTEM stops the build (`MISSING/unsupported`). `--overlay DIR` (repeatable) takes a library from an existing System-rooted artifact instead of `SYSTEM`; the

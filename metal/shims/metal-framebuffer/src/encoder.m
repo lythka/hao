@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <objc/runtime.h>
+#include <os/log.h>
 #include <stdatomic.h>
 #import "frontend.h"
 
@@ -63,8 +64,21 @@ static void keepBuffer(FBState *state, BOOL vertex, id buffer, NSUInteger offset
     b->offset = offset; b->inlineBytes = NO; state->bufferMask[vertex] |= 1u << slot;
 }
 
+static NSString *const FBUnsupported = @"FramebufferEmulationUnsupported";
 static void fail(NSString *why) {
-    @throw [NSException exceptionWithName:@"FramebufferEmulationUnsupported" reason:why userInfo:nil];
+    @throw [NSException exceptionWithName:FBUnsupported reason:why userInfo:nil];
+}
+// A draw the lowering cannot serve (layered or 3D depth-plane input, indirect draws with framebuffer input, a missing
+// attachment) is not encoded: the draw is dropped and the reason logged once, as a device without the feature would
+// give no pixels, instead of an exception that ends the process.
+static void refused(NSString *why) {
+    static NSMutableSet *seen; static os_log_t log;
+    @synchronized(FBState.class) {
+        if (!seen) { seen = [NSMutableSet new]; log = os_log_create("org.hao.metal-framebuffer", "draw"); }
+        if ([seen containsObject:why]) return;
+        [seen addObject:why];
+    }
+    os_log_error(log, "framebuffer input: draw not encoded: %{public}@", why);
 }
 static void hook(Class c, SEL selector, id block) {
     Method method = class_getInstanceMethod(c, selector);
@@ -243,6 +257,9 @@ static void encoderHooks(Class c) { @synchronized(FBState.class) {
                     if(type==MTLPrimitiveTypeTriangleStrip)[e setFrontFacingWinding:state->winding^(primitive&1)];
                     ((void(*)(id,SEL,NSUInteger,NSUInteger,NSUInteger,NSUInteger,NSUInteger))directIMP)(e,direct,type,start+primitive*(strip(type)?1:size),size,1,base+instance);
                 }
+        } @catch (NSException *x) {
+            if (![x.name isEqualToString:FBUnsupported]) @throw;
+            refused(x.reason);
         } @finally { if(type==MTLPrimitiveTypeTriangleStrip)[e setFrontFacingWinding:state->winding];state->busy = NO; }
     };
     hook(c,direct,^(id e,NSUInteger a,NSUInteger b,NSUInteger n,NSUInteger i,NSUInteger base){drawDirect(e,a,b,n,i,base);});
@@ -275,6 +292,9 @@ static void encoderHooks(Class c) { @synchronized(FBState.class) {
                     if(type==MTLPrimitiveTypeTriangleStrip)[e setFrontFacingWinding:state->winding^(primitive&1)];
                     ((void(*)(id,SEL,NSUInteger,NSUInteger,NSUInteger,id,NSUInteger,NSUInteger,NSInteger,NSUInteger))indexedIMP)(e,indexed,type,size,it,buffer,offset+primitive*(strip(type)?1:size)*stride,1,vertex,base+instance);
                 }
+        } @catch (NSException *x) {
+            if (![x.name isEqualToString:FBUnsupported]) @throw;
+            refused(x.reason);
         } @finally {if(type==MTLPrimitiveTypeTriangleStrip)[e setFrontFacingWinding:state->winding];state->busy=NO;}
     };
     hook(c,indexed,^(id e,NSUInteger a,NSUInteger n,NSUInteger t,id b,NSUInteger o,NSUInteger i,NSInteger v,NSUInteger base){drawIndexed(e,a,n,t,b,o,i,v,base);});
@@ -294,13 +314,13 @@ static void encoderHooks(Class c) { @synchronized(FBState.class) {
     s=@selector(drawPrimitives:indirectBuffer:indirectBufferOffset:);p=class_getMethodImplementation(c,s);
     hook(c,s,^(id e,NSUInteger a,id b,NSUInteger o){
         FBState *state=objc_getAssociatedObject(e,&encoderKey);
-        if(state && state->bindings.count)fail(@"Indirect draws need GPU-side primitive expansion");
+        if(state && state->bindings.count){refused(@"Indirect draws need GPU-side primitive expansion");return;}
         ((void(*)(id,SEL,NSUInteger,id,NSUInteger))p)(e,s,a,b,o);
     });
     s=@selector(drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:);p=class_getMethodImplementation(c,s);
     hook(c,s,^(id e,NSUInteger a,NSUInteger t,id b,NSUInteger o,id indirect,NSUInteger io){
         FBState *state=objc_getAssociatedObject(e,&encoderKey);
-        if(state && state->bindings.count)fail(@"Indirect indexed draws need GPU-side primitive expansion");
+        if(state && state->bindings.count){refused(@"Indirect indexed draws need GPU-side primitive expansion");return;}
         ((void(*)(id,SEL,NSUInteger,NSUInteger,id,NSUInteger,id,NSUInteger))p)(e,s,a,t,b,o,indirect,io);
     });
 }}

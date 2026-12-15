@@ -1,0 +1,434 @@
+{
+ "format": 1,
+ "pack": "gpu-hd4000-metal27",
+ "summary": "Intel HD 4000 (Ivy Bridge) on macOS 27's own x86_64 Metal: OCLP's 11.7.10 driver and legacy compilers behind hao's shim and compiler stand-ins, the repaired system shader libraries, argument buffers, framebuffer reads and planar surfaces. Replaces OCLP's Metal wrapper and MetalOld.",
+ "installer": {
+  "id": "gpu-hd4000-metal27",
+  "category": "hardware",
+  "conflicts": [
+   "gpu-hd4000",
+   "gpu-metal-native"
+  ],
+  "post_install": true,
+  "recovery": false,
+  "default_enabled": false
+ },
+ "builds": [
+  "26B131",
+  "26C62"
+ ],
+ "inputs": {
+  "oclp": {
+   "store": "artifacts/oclp-hardware-20261201/payload",
+   "what": "OCLP hardware overlay (PatcherSupportPkg 2.0.5)"
+  },
+  "metal27": {
+   "local": "--metal27",
+   "what": "metal/adapter make.py installed OUT, cut from the build's own x86_64 cache",
+   "cache_uuid": {
+    "26B131": "262fa161f25b34f2b18bc7ed4369d620",
+    "26C62": "2faf0e8b21093e8da587e0885e369d8f"
+   },
+   "verify": "build.json: cut from the build's own x86_64 dyld cache (cache_uuid), every file present"
+  },
+  "compat": {
+   "store": "artifacts/live-text-26B131-20261127-0360c10e/compiler-service/replace",
+   "what": "libhaoMetalCompilerCompat (metal/shaders/metallib lib/runtime compat.c)"
+  },
+  "quad": {
+   "store": "artifacts/metal-ballot-runtime-26A428-20261106-e22a06e77430",
+   "what": "row metal_quad_runtime_golden_gate: runtime.igil64.split with the helpers, the repaired iCBE"
+  },
+  "argbuf": {
+   "store": "artifacts/metal-argbuf-26B131-20261213-48e49b8e",
+   "what": "row metal_argbuf: libargbuf, the iCBE wrapper"
+  },
+  "igil": {
+   "store": "artifacts/igil-compiler-20261201-2f273e3bae3f/payload",
+   "what": "row igil_compiler: the IGIL filter (metal/shaders/igil)"
+  },
+  "framebuffer": {
+   "store": "artifacts/metal-framebuffer-20261208-53f1c0cf6529",
+   "what": "row metal_framebuffer"
+  },
+  "planes": {
+   "store": "artifacts/hd4000-planes-20261114-3030c66cd852",
+   "what": "row hd4000_planes"
+  },
+  "repairs": {
+   "replaces_system": true,
+   "required": false,
+   "what": "metal/shaders/metallib with profiles/metallib-repairs-golden-gate.txt, made from the build's own System",
+   "verify": "build.json system_build, and SOURCES against --system: each repaired library replaces that System's own",
+   "local": "--input repairs=DIR"
+  },
+  "hello": {
+   "replaces_system": true,
+   "required": false,
+   "what": "metal/shaders/metallib with profiles/hello-golden-gate.txt",
+   "verify": "build.json system_build, and SOURCES against --system: each repaired library replaces that System's own",
+   "local": "--input hello=DIR"
+  },
+  "replies": {
+   "store_by_build": {
+    "26B131": "artifacts/metal27-replies-20261201-ea0afb7a272c"
+   },
+   "required": false,
+   "what": "metal/adapter replyseed.py: compile replies for one build and one compiler stack"
+  }
+ },
+ "seeds": [
+  {
+   "input": "replies",
+   "tar": "metal27-replies.tar",
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies"
+  }
+ ],
+ "files": [
+  {
+   "to": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle",
+   "from": "oclp:11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle",
+   "tree": "6a99f94c39378b9bdb1bc16f9112c3cf57f1b55a687a6c8251de5630719e9a2d"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle",
+   "from": "oclp:11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle",
+   "tree": "b87318a208af63a30c041eefe2c0bfa65f12c8687d22bee8a93f112f82c00469"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelHD4000GraphicsVADriver.bundle",
+   "from": "oclp:11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsVADriver.bundle",
+   "tree": "48ed4ae57b2832b0ded74be2f539491c29f8574bac50231e522d1d97375664ff"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelFramebufferCapri.kext",
+   "from": "oclp:11.7.10-23.4/System/Library/Extensions/AppleIntelFramebufferCapri.kext",
+   "tree": "fd7f1e0ed6f2621dcc9b921218baaf46a998fb72ce168c0d00a4eadf213ccf49"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelHD4000Graphics.kext",
+   "from": "oclp:11.7.10-23.4/System/Library/Extensions/AppleIntelHD4000Graphics.kext",
+   "tree": "e79f64056d14774645c71fa9eb74459111583e30ed34f276ddec04318f94d7b7"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelIVBVA.bundle",
+   "from": "oclp:11.7.10/System/Library/Extensions/AppleIntelIVBVA.bundle",
+   "tree": "ea1ecac07238d9990f690baae5254c35414709aa89c2064496f2eae17e8f778f"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelGraphicsShared.bundle",
+   "from": "oclp:11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle",
+   "tree": "cccbd3db261424959f44765e53a53c420b5b81c1f63d7edf89afe37631f89211"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001",
+   "from": "oclp:13.6-25/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001",
+   "tree": "25376d7c125b9290df7a0160ad05554f75229b51a779eef62481bcc1b145df79"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802",
+   "from": "oclp:13.6-25/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802",
+   "tree": "a6a5fd140c33e510d7b8cc25e0dacbeb4816fb45d896a2aa311a77962e799fdc"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001",
+   "from": "oclp:13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001",
+   "tree": "703e227f2ea3bf4b6c0b0da18b0915ed098f5f9429fb0991e1fff655f1087afd"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802",
+   "from": "oclp:13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802",
+   "tree": "f37cc1b707db253d05256ad5caaf7fe94e960bcedc165f54140f110fd49cfacb"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+   "from": "oclp:11.7.10/System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+   "sha256": "2a4fb1829b881c035bc416103a8f278fd5ffc46dfdd09c82eab7a242bf1b16c7"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore",
+   "from": "oclp:11.7.10/System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore",
+   "sha256": "81d63c8f755f26aea19a15dd7f7b1e76f1813b6d2380435ec70ce78be230fd73"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/IGIL.dylib",
+   "from": "oclp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/IGIL.dylib",
+   "sha256": "738d77249c6d054b2f27dc42d973f32ba715de4b2e0bdcd7e9420f61d5574e46"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGCPlugin.dylib",
+   "from": "oclp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGCPlugin.dylib",
+   "sha256": "a87a9e826caee1cbc3e407ad5b8005594ee5a09568accc6431f9cc1bb8f68a56"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGILPlugin.dylib",
+   "from": "oclp:11.6/System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries/libCLVMIGILPlugin.dylib",
+   "sha256": "c58af7594d43de02ba4751eef76e026ee365d5d36e47ba59f7587a9316064f3d"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.fmath.pch",
+   "from": "oclp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.fmath.pch",
+   "sha256": "a47b5ad8e3ed8643fd653553de654a79e1e2f5e2827cc4f4b3fcd237bee64005"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.pch",
+   "from": "oclp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil32.pch",
+   "sha256": "b0b7f7e8dba5744487b4ec68afe4f74dbd1f88f4543e4fb67ee2287930df05fa"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.fmath.pch",
+   "from": "oclp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.fmath.pch",
+   "sha256": "4c1b25736cb4757c39a427c5a7310c047b1ebf1729bd201b90e2e4ffcff8b69d"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.pch",
+   "from": "oclp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/cl_kernel.igil64.pch",
+   "sha256": "369b71589e7baa1671da81977b1ddb1c2ec36f67dd15a4ea36c0980fbb33e1e9"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil32.bc",
+   "from": "oclp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil32.bc",
+   "sha256": "d4360766a09cdfb69f3a480f39e4e75f90c0ddcedf4542197bc93081daffd6b7"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil64.bc",
+   "from": "oclp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Resources/runtime.igil64.bc",
+   "sha256": "a23dfe01cddb3fd7fa20e3d25f07c83ba10e7c955fe365aac6c121ef71797e09"
+  },
+  {
+   "to": "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+   "from": "metal27:root/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+   "verify": "build-record"
+  },
+  {
+   "to": "usr/lib/libHaoMetalShim.dylib",
+   "from": "metal27:root/usr/lib/libHaoMetalShim.dylib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+   "from": "metal27:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+   "from": "metal27:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+   "from": "compat:System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+   "sha256": "9ed9b335c2a93eb22b682b3192b8a017ac856d8819d2b845b630c2994c949b0c"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib",
+   "edit": "bytes",
+   "find": "53797374656d2f4c6962726172792f507269766174654672616d65776f726b732f475055436f6d70696c65722e6672616d65776f726b2f56657273696f6e732f33313030312f4c69627261726965732f6c69624c4c564d5f68656c7065722e64796c696200000000",
+   "replace": "2f53797374656d2f4c6962726172792f507269766174654672616d65776f726b732f475055436f6d70696c65722e6672616d65776f726b2f56657273696f6e732f33313030312f4c69627261726965732f6c69624c4c564d5f68656c7065722e64796c6962000000",
+   "why": "31001 links libLLVM_helper by a relative path, resolved against the current folder"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+   "from": "quad:System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+   "sha256": "e22a06e7743058d7a6faf9895d8dc2315c1bd74c9c7ac6f032ef7c0aecc1c45f"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib",
+   "from": "quad:System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+   "sha256": "25ea0603466f802f83f1521d0e9132bd3a7bc2ed82b9679e99a80f8aae0a59c0",
+   "mode": "0755"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+   "from": "argbuf:iCBE.dylib",
+   "sha256": "8482abb13ad0798273206903619ba0adf17e34b3fa637a113bf06887acc73086",
+   "mode": "0755"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+   "from": "argbuf:libargbuf.dylib",
+   "sha256": "bd5c98c0a341791280b89b67db5944d963b9f79c683a26a08427a80a4a6579e9",
+   "mode": "0755"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib",
+   "from": "igil:libIGIL-Metal.dylib",
+   "sha256": "e6edde5fe1e1f4a62f0ffc6d61515c9e4780890d3614d041e929cdee63f9f0de",
+   "mode": "0755"
+  },
+  {
+   "to": "usr/lib/libmetal-framebuffer.dylib",
+   "from": "framebuffer:libmetal-framebuffer.dylib",
+   "sha256": "3feb88cfa677c4cee5fc3fd02e14e7a00d272739e521d51934753fcf61eb06de",
+   "mode": "0755"
+  },
+  {
+   "to": "usr/lib/libhd4000-planes.dylib",
+   "from": "planes:libhd4000-planes.dylib",
+   "sha256": "fee66603f0ae5a3d130bc89cd345f077249ee2e7ce9b389ac63cbdaea79dd957",
+   "mode": "0755"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+   "edit": "weak-dylibs",
+   "add": [
+    "/usr/lib/libmetal-framebuffer.dylib",
+    "/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+    "/usr/lib/libhd4000-planes.dylib"
+   ],
+   "identifier": "AppleIntelHD4000GraphicsMTLDriver",
+   "why": "the driver loads the framebuffer-read adapter, argument buffers and the planar-surface pitch fix; weak, so it loads without them"
+  },
+  {
+   "to": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/Frameworks/MetalFX.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/Frameworks/MetalFX.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/Frameworks/ARKit.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/Frameworks/ARKit.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/AvatarKit.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/AvatarKit.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/CinematicUtil.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/CinematicUtil.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/CookingKit.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/CookingKit.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/Portrait.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/Portrait.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/TSReading.framework/Versions/A/Resources/KeynoteMetalLibrary.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/TSReading.framework/Versions/A/Resources/KeynoteMetalLibrary.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/TSReading.framework/Versions/A/Resources/TSDDefaultMetalLibrary.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/TSReading.framework/Versions/A/Resources/TSDDefaultMetalLibrary.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/iOSSupport/System/Library/PrivateFrameworks/WeatherUI.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/iOSSupport/System/Library/PrivateFrameworks/WeatherUI.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/Frameworks/CoreImage.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/Frameworks/CoreImage.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/HDRProcessing.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/HDRProcessing.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/CMImaging.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/CMImaging.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/SubFrameworks/RealityCoreTextureProcessing.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/SubFrameworks/RealityCoreTextureProcessing.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/PhotosSpatialMediaCore.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/PhotosSpatialMediaCore.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/CoreComposite.framework/Versions/A/Resources/default-cc.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/CoreComposite.framework/Versions/A/Resources/default-cc.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/ClothPhysics.framework/Versions/A/Resources/ClothPhysicsKernels.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/ClothPhysics.framework/Versions/A/Resources/ClothPhysicsKernels.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
+   "from": "hello:System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb",
+   "from": "oclp:12.5-3802/System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb",
+   "sha256": "c7d52a599ef8fc3d6d9547523eacfcc6f36fff0ddd84057111d8002d6be02982",
+   "option": "oclp-compiler-sandbox"
+  }
+ ]
+}

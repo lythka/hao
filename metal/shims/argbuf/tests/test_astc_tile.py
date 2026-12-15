@@ -84,7 +84,8 @@ class AstcTile(unittest.TestCase):
             for case in ('upload, replaceRegion', 'upload, blit', 'getBytes', 'getBytes, padded rows', 'blit readback',
                          'view, same format', 'view, sRGB', 'view, another block size'):
                 self.assertIn(f'{fmt} {case}', cases)
-        for case in ('6x6 upload, replaceRegion', '6x6 getBytes refused, memory untouched', '6x6 blit readback refused, buffer untouched'):
+        for case in ('6x6 upload, replaceRegion', '6x6 getBytes refused, memory untouched', '6x6 blit readback refused, buffer untouched',
+                     'HDR 4x4 upload, replaceRegion', 'HDR 4x4 getBytes refused, memory untouched', 'HDR 4x4 view as LDR refused'):
             self.assertIn(case, cases)
         self.assertEqual([l for l in lines if ': CORRECT' not in l], [])
         self.assertTrue(r.stdout.rstrip().endswith('ALL CORRECT'), r.stdout)
