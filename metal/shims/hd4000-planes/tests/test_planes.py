@@ -63,6 +63,22 @@ class Build(unittest.TestCase):
                      'newTextureWithDescriptor:iosurface:plane:', 'iosurfacePlane'):
             self.assertIn(name, src)
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'needs macOS (x86_64 build, Rosetta)')
+    def test_ten_bit_biplanar(self):
+        # x420 and x444 surfaces (16-bit luma, 2x16-bit chroma) with the chroma rows padded past the luma pitch: the
+        # library shadows plane 1 and a kernel reads every chroma texel exactly (tests/planes10_probe.m, host GPU)
+        probe = self.dir / 'planes10_probe'
+        subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=11.7', '-fobjc-arc',
+                        str(BUILD / 'tests/planes10_probe.m'), '-framework', 'Foundation', '-framework', 'Metal',
+                        '-framework', 'IOSurface', '-o', str(probe)], check=True, capture_output=True)
+        subprocess.run(['codesign', '-f', '-s', '-', str(probe)], check=True, capture_output=True)
+        r = subprocess.run(['arch', '-x86_64', '-e', f'DYLD_INSERT_LIBRARIES={self.lib}', '-e', 'HD4000_PLANES_HOST=1',
+                            '-e', 'HD4000_PLANES_LOG=2', str(probe)], capture_output=True, text=True, timeout=300)
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 0, out[-2000:])
+        self.assertIn('ALL CORRECT', out)
+        self.assertEqual(len(re.findall(r'shadow for surface \d+ plane 1 ', out)), 2, out)
+
     @unittest.skipUnless(os.environ.get('HD4000_PLANES_PROBE'), 'set HD4000_PLANES_PROBE to the ycbcr-plane-texture probe')
     def test_probe_phase_d(self):
         env = dict(os.environ, DYLD_INSERT_LIBRARIES=str(self.lib), HD4000_PLANES_HOST='1', HD4000_PLANES_LOG='2',
