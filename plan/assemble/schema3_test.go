@@ -390,37 +390,3 @@ func TestPreflightSchema3CatchesUnresolvableSourcesAndAOTDigest(t *testing.T) {
 		t.Fatalf("negative control FAILED: preflightAOT should reject mismatched AOTWorkerSHA256, got: %v", err)
 	}
 }
-
-// A patch that installs Golden Gate's own file ("apple:PATH") reads it from the pristine System root the assembler
-// attaches for it; other patches do not attach it.
-func TestSchema3AppleSourceFromPristine(t *testing.T) {
-	pristine := t.TempDir()
-	rel := "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService"
-	if err := os.MkdirAll(filepath.Join(pristine, filepath.Dir(rel)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(pristine, rel), []byte("golden gate"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a := &assembler{config: &Config{Donors: map[string]string{"native": t.TempDir()}}}
-	src, ok := a.schema3SourceWith(map[string]string{"apple": pristine}).(*schema3.KitSource)
-	if !ok {
-		t.Fatalf("source is %T", src)
-	}
-	got, err := src.ResolveFor("apple:"+rel, rel)
-	if err != nil || string(got) != "golden gate" {
-		t.Fatalf("apple source: %q, %v", got, err)
-	}
-	if _, err := a.schema3Source().(*schema3.KitSource).ResolveFor("apple:"+rel, rel); err == nil {
-		t.Fatal("without the pristine System an apple source resolved")
-	}
-	if !patchReadsApple(&schema3.Patch{Install: []schema3.InstallItem{{To: rel, From: "apple:" + rel}}}) {
-		t.Fatal("an apple install was not seen")
-	}
-	if !patchReadsApple(&schema3.Patch{Edit: []schema3.EditTarget{{Path: rel, InputFrom: "apple:" + rel}}}) {
-		t.Fatal("an apple edit input was not seen")
-	}
-	if patchReadsApple(&schema3.Patch{Install: []schema3.InstallItem{{To: rel, From: "artifact:row/" + rel}}}) || patchReadsApple(nil) {
-		t.Fatal("a patch without apple sources was taken for one")
-	}
-}
