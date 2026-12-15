@@ -57,6 +57,24 @@ func schema3HasDirectOps(p *schema3.Patch) bool {
 	return p != nil && (len(p.Mkdir) > 0 || len(p.Install) > 0 || len(p.Edit) > 0 || len(p.Remove) > 0)
 }
 
+// patchReadsApple reports whether p installs or edits from Golden Gate's own System ("apple:PATH").
+func patchReadsApple(p *schema3.Patch) bool {
+	if p == nil {
+		return false
+	}
+	for _, ins := range p.Install {
+		if strings.HasPrefix(ins.From, "apple:") {
+			return true
+		}
+	}
+	for _, ed := range p.Edit {
+		if strings.HasPrefix(ed.InputFrom, "apple:") {
+			return true
+		}
+	}
+	return false
+}
+
 func schema3HasLateOps(p *schema3.Patch) bool {
 	return p != nil && len(p.Late) > 0
 }
@@ -69,11 +87,20 @@ func (a *assembler) schema3Patch(id string) *schema3.Patch {
 }
 
 func (a *assembler) schema3Source() schema3.SourceResolver {
+	return a.schema3SourceWith(nil)
+}
+
+// schema3SourceWith is schema3Source with EXTRA donor roots added (e.g. "apple": the pristine System). A build's own
+// Schema3Source (tests) is returned as it is.
+func (a *assembler) schema3SourceWith(extra map[string]string) schema3.SourceResolver {
 	if a.build != nil && a.build.Schema3Source != nil {
 		return a.build.Schema3Source
 	}
 	donors := map[string]string{}
 	for k, v := range a.config.Donors {
+		donors[k] = v
+	}
+	for k, v := range extra {
 		donors[k] = v
 	}
 	if a.config.Hardware != nil && a.config.Hardware.Artifact != "" {
@@ -237,7 +264,20 @@ func (a *assembler) applySchema3Patch(ctx context.Context, _ *work.Report, p *sc
 		Privileged: os.Geteuid() == 0,
 		DataRoot:   dataRoot,
 	}
-	rep, err := schema3.ApplyToRootWithOptions(ctx, p, mountPath, a.schema3Source(), a.deltas, stock, opts)
+	var rep *schema3.ApplyReport
+	apply := func(src schema3.SourceResolver) (err error) {
+		rep, err = schema3.ApplyToRootWithOptions(ctx, p, mountPath, src, a.deltas, stock, opts)
+		return err
+	}
+	if patchReadsApple(p) {
+		// Golden Gate's own file as it ships ("apple:PATH"), over what an earlier layer put there: read from the
+		// build's pristine System, attached read-only for this patch only.
+		err = a.withPristine(ctx, item{recipe: p.ID}, func(pristine *os.Root) error {
+			return apply(a.schema3SourceWith(map[string]string{"apple": pristine.Name()}))
+		})
+	} else {
+		err = apply(a.schema3Source())
+	}
 	if err != nil {
 		return err
 	}
