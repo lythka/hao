@@ -9,6 +9,7 @@
 //     depth_2d, depth_2d_array, depth_cube, texture_buffer; read_write textures too). The read is rewritten to the
 //     legacy declaration: the sampler and a constant-zero offset dropped (the offset is the first operand after the
 //     coordinate with the coordinate's type). Any other sampler or a nonzero offset leaves the declaration as it is.
+//   - os_log (metal_logging): the message is dropped (air_drop_logging), as on a queue without a log state.
 //   - `air.atomic.fence(flags, order, scope)` (void): the legacy runtime's `air_atomic_fence` takes a fourth operand
 //     (volatile) and returns i32; linked against the three-operand void declaration 3802 faulted (every flag, order
 //     and scope). The declaration becomes the runtime's, with a constant false appended (the result is unused).
@@ -57,7 +58,8 @@ typedef void *LRef;
   X(unsigned, LLVMValueMetadataEntriesGetKind, (LRef, unsigned)) X(LRef, LLVMValueMetadataEntriesGetMetadata, (LRef, unsigned)) \
   X(void, LLVMDisposeValueMetadataEntries, (LRef)) X(LRef, LLVMMetadataAsValue, (LRef, LRef)) \
   X(void, LLVMSetMetadata, (LRef, unsigned, LRef)) X(void, LLVMInstructionSetDebugLoc, (LRef, LRef)) \
-  X(LRef, LLVMInstructionGetDebugLoc, (LRef)) X(void, LLVMContextSetDiagnosticHandler, (LRef, void (*)(LRef, void *), void *))
+  X(LRef, LLVMInstructionGetDebugLoc, (LRef)) X(void, LLVMContextSetDiagnosticHandler, (LRef, void (*)(LRef, void *), void *)) \
+  X(LRef, LLVMGetInstructionParent, (LRef)) X(LRef, LLVMGetBasicBlockParent, (LRef))
 #define AIRP_DECL(r, n, a) r(*n) a;
 static struct { AIRP_FUNCS(AIRP_DECL) } L;
 enum { LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
@@ -202,6 +204,37 @@ static int air_fence_form(LRef f) {
   return L.LLVMCountParamTypes(ft) == 3 && !L.LLVMIsFunctionVarArg(ft);
 }
 
+// os_log: the message is dropped. MSL's os_log::log is a variadic function around `air.os_log`; 3802 faults on the
+// variadic body (va_start), so every call of a void variadic function that calls air.os_log, and every remaining
+// direct call, is removed, then those functions. Returns the number of functions and calls removed, or 0.
+static int air_drop_logging(LRef mod) {
+  LRef log = NULL;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f)) if (!strcmp(air_name(f), "air.os_log")) log = f;
+  if (!log || !L.LLVMIsDeclaration(log)) return 0;
+  LRef *calls; int nc = air_calls(log, &calls), removed = 0;
+  if (nc <= 0) { if (nc == 0) free(calls); return 0; }
+  LRef wrap[16]; int nw = 0;
+  for (int c = 0; c < nc; c++) {
+    LRef fn = L.LLVMGetBasicBlockParent(L.LLVMGetInstructionParent(calls[c])), ft = L.LLVMGlobalGetValueType(fn);
+    int seen = 0; for (int k = 0; k < nw; k++) seen |= wrap[k] == fn;
+    if (!seen && nw < 16 && L.LLVMIsFunctionVarArg(ft) && L.LLVMGetTypeKind(L.LLVMGetReturnType(ft)) == 0) wrap[nw++] = fn;
+  }
+  free(calls);
+  for (int k = 0; k < nw; k++) {
+    LRef *wc; int n = air_calls(wrap[k], &wc);
+    if (n < 0) continue;  // its address is taken: left as it is
+    for (int c = 0; c < n; c++) { L.LLVMInstructionEraseFromParent(wc[c]); removed++; }
+    free(wc);
+    L.LLVMDeleteFunction(wrap[k]); removed++;
+  }
+  if ((nc = air_calls(log, &calls)) >= 0) {
+    for (int c = 0; c < nc; c++) { L.LLVMInstructionEraseFromParent(calls[c]); removed++; }
+    free(calls);
+    L.LLVMDeleteFunction(log);
+  }
+  return removed;
+}
+
 // Pre-downgrade translation of module M (N bytes, as 27's request carries it). 1: *OUT (malloc'd, *ON bytes) is the
 // translated module; 0: nothing to translate; -1: not translated (unreadable, or the result did not verify).
 static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t *on) {
@@ -219,6 +252,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       if (!air_redeclare(mod, fs[k], NULL, 0, &v, 1, L.LLVMInt32TypeInContext(ctx))) fences++;
     }
   }
+  int logs = air_drop_logging(mod);
   if (reads) {  // the read sampler getter, once unused
     for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
       if (!strcmp(air_name(f), "air.get_read_sampler")) {
@@ -230,7 +264,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
         break;
       }
   }
-  if (reads || fences) {
+  if (reads || fences || logs) {
     char *msg = NULL;
     if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
       say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
@@ -248,8 +282,8 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       memcpy(*out, m, bo); memcpy(*out + bo, ws, wn);
       if (bo >= 20) { uint32_t s32 = (uint32_t)wn; memcpy(*out + 12, &s32, 4); }
       L.LLVMDisposeMemoryBuffer(wb);
-      say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s) translated (%zu -> %zu B)\n",
-          i, reads, fences, n, *on);
+      say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s), %d os_log function(s) and "
+          "call(s) translated (%zu -> %zu B)\n", i, reads, fences, logs, n, *on);
       r = 1;
     }
     if (msg) L.LLVMDisposeMessage(msg);

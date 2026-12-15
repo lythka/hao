@@ -6,7 +6,7 @@ air_rewrite and air_unresolved on AIR that `xcrun metal` makes from tests/air/*.
 must be the ones the same toolchain writes for the macOS 15 target, which OCLP's 31001 takes.
 
 With METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (make.py bundle, its stand-ins built from
-this source), every kernel of tests/air/reads.metal and fence.metal also goes through the host replay
+this source), every kernel of tests/air/{reads,fence,logging}.metal also goes through the host replay
 (host-replay.sh: 31001 downgrade, 3802 and the Intel plugin) and must give its pipeline; METAL_ADAPTER_COMPAT names
 metal-compiler-compat for it (the installed route binds it into 3802)."""
 import ctypes
@@ -56,6 +56,8 @@ class AirPass(unittest.TestCase):
         subprocess.run(['xcrun', 'clang', '-O1', '-Wall', '-Wno-unused-function', str(HERE / 'airpass_driver.c'),
                         '-o', str(cls.driver)], check=True)
         subprocess.run(['codesign', '-f', '-s', '-', str(cls.driver)], check=True, capture_output=True)
+        subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / 'logging.metal'), '-o',
+                        str(cls.tmp / 'logging-27.air')], check=True)
         for src in ('reads', 'fence'):
             for tag, flags in (('27', []), ('15', ['-mmacos-version-min=15.0'])):
                 subprocess.run(['xcrun', 'metal', *flags, '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
@@ -96,6 +98,17 @@ class AirPass(unittest.TestCase):
         self.assertEqual(self.decls(self.tmp / 'fence-27.air')['air.atomic.fence'], (1, 3, 0))  # void (i32, i32, i32)
         self.assertEqual(self.decls(out)['air.atomic.fence'], (1, 4, 8))                     # i32 (i32, i32, i32, i1)
 
+    def test_os_log_is_dropped(self):
+        before = self.decls(self.tmp / 'logging-27.air')
+        self.assertIn('air.os_log', before)
+        out = self.tmp / 'logging-27x.air'
+        r = self.run_driver('rewrite', self.tmp / 'logging-27.air', out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        after = self.decls(out)
+        self.assertNotIn('air.os_log', after)
+        self.assertFalse([n for n in after if 'os_log' in n])
+        self.assertIn('logged', after)
+
     def test_nothing_to_translate_is_left_alone(self):
         once = self.tmp / 'once.air'
         self.assertEqual(self.run_driver('rewrite', self.tmp / 'reads-27.air', once).returncode, 0)
@@ -129,9 +142,10 @@ class HostReplay(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
-            for src in ('reads', 'fence'):
+            for src in ('reads', 'fence', 'logging'):
                 air, lib = d / f'{src}.air', d / f'{src}.metallib'
-                subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(air)], check=True)
+                subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
+                                str(air)], check=True)
                 subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
                 rel = os.path.relpath(lib, bundle / 'lib')
                 for k in kernels(HERE / 'air' / f'{src}.metal'):
