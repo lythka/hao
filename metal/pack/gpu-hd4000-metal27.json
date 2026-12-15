@@ -395,6 +395,31 @@
    "verify": "build-record"
   },
   {
+   "to": "System/Library/PrivateFrameworks/CMImaging.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/CMImaging.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/SubFrameworks/RealityCoreTextureProcessing.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/SubFrameworks/RealityCoreTextureProcessing.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/PhotosSpatialMediaCore.framework/Versions/A/Resources/default.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/PhotosSpatialMediaCore.framework/Versions/A/Resources/default.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/CoreComposite.framework/Versions/A/Resources/default-cc.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/CoreComposite.framework/Versions/A/Resources/default-cc.metallib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/ClothPhysics.framework/Versions/A/Resources/ClothPhysicsKernels.metallib",
+   "from": "repairs:System/Library/PrivateFrameworks/ClothPhysics.framework/Versions/A/Resources/ClothPhysicsKernels.metallib",
+   "verify": "build-record"
+  },
+  {
    "to": "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
    "from": "hello:System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
    "verify": "build-record"

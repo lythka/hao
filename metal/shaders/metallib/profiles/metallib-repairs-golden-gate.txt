@@ -23,3 +23,11 @@ golden-gate System/iOSSupport/System/Library/PrivateFrameworks/VFX.framework/Ver
 golden-gate System/iOSSupport/System/Library/PrivateFrameworks/WeatherUI.framework/Versions/A/Resources/default.metallib
 golden-gate System/Library/Frameworks/CoreImage.framework/Versions/A/Resources/default.metallib
 golden-gate System/Library/PrivateFrameworks/HDRProcessing.framework/Versions/A/Resources/default.metallib
+# metal27 census (census27/): libraries where the suite turns a crash into a compiled function and loses none, on 26B131
+# and 26C62 alike: CMImaging (2 functions), RealityCoreTextureProcessing (2), PhotosSpatialMediaCore (1), CoreComposite
+# (2), ClothPhysics (1).
+golden-gate System/Library/PrivateFrameworks/CMImaging.framework/Versions/A/Resources/default.metallib
+golden-gate System/Library/SubFrameworks/RealityCoreTextureProcessing.framework/Versions/A/Resources/default.metallib
+golden-gate System/Library/PrivateFrameworks/PhotosSpatialMediaCore.framework/Versions/A/Resources/default.metallib
+golden-gate System/Library/PrivateFrameworks/CoreComposite.framework/Versions/A/Resources/default-cc.metallib
+golden-gate System/Library/PrivateFrameworks/ClothPhysics.framework/Versions/A/Resources/ClothPhysicsKernels.metallib

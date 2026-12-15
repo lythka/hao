@@ -33,7 +33,7 @@ from that System (`profiles/metallib-repairs-golden-gate.txt`, `profiles/hello-g
 | 31001's `libLLVM.dylib` with its helper's path made absolute | OCLP's, one byte pattern replaced, ad hoc signed | `GPUCompiler.framework/Versions/31001/Libraries` |
 | Intel shader runtime with the SIMD/quad helpers, the repaired iCBE (`iCBE-real.dylib`), argbuf's iCBE wrapper, the IGIL filter | rows `metal_quad_runtime_golden_gate`, `metal_argbuf`, `igil_compiler` | `AppleIntelGraphicsShared.bundle`, `AppleIntelHD4000GraphicsGLDriver.bundle` |
 | argument buffers and ASTC (`libargbuf`), framebuffer reads, planar surfaces | rows `metal_argbuf`, `metal_framebuffer`, `hd4000_planes` | driver bundle, `usr/lib`; the driver weakly loads all three |
-| repaired system shader libraries (23) and the hello library | `metallib` from the build's own System | the libraries' own paths |
+| repaired system shader libraries (28, `profiles/metallib-repairs-golden-gate.txt`) and the hello library | `metallib` from the build's own System | the libraries' own paths |
 | the compile-reply seed | row `metal27_replies` | `MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies`, only when its key matches |
 
 Not in it, and why:
@@ -69,8 +69,8 @@ unchanged) into zero header padding; `bytes` replaces one exact match; both re-s
 
 | Build | Pack | Measured (host) |
 |---|---|---|
-| 27.2.1 (26B131) | builds: 198 files, 2 edits; the reply seed is left out (its stack's iCBE wrapper is the 2026-12-01 argbuf, the pinned one is 2026-12-13) | `pack.py check` 0 mismatches; driver's three weak loads and ad hoc signature verified |
-| 27.3 (26C62) | needs `make.py installed` for 26C62 (the adapter's inputs pin 26B131's cache) and repaired libraries from 26C62's System (every profile library differs from 26B131's) | the spec pins 26C62's x86_64 cache UUID |
+| 27.2.1 (26B131) | builds: 222 files with 23 repaired libraries and hello (store row and `make.py installed`), 2 edits; the reply seed is left out (its stack's iCBE wrapper is the 2026-12-01 argbuf, the pinned one is 2026-12-13) | `pack.py check` 0 mismatches; the driver's three weak loads and ad hoc signature verified |
+| 27.3 (26C62) | refused until `make.py installed` can cut 26C62's Metal (the adapter's inputs pin 26B131's cache); the repaired libraries are made from 26C62's System (all 23 earlier profile libraries differ from 26B131's) and pass the check against it | the spec pins 26C62's x86_64 cache UUID |
 
 Laptop proof needed: a first boot with the pack applied to a clean System (no `gpu-hd4000`), with 27's own
 compiler-service sandbox.
