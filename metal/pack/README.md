@@ -1,0 +1,91 @@
+# metal pack
+
+Writes the metal27 stack as an installer hardware pack: a file tree rooted at the target volume, which
+`hao-installer finalize` copies onto the System volume as it is (`<sources>/hardware/<pack>/`), and a manifest of
+every file in it. The pack is `gpu-hd4000-metal27`: macOS 27's own x86_64 Metal on the Intel HD 4000 (MacBookPro9,2)
+with OCLP's 11.7.10 driver and legacy compilers, in place of OCLP's Metal wrapper and MetalOld.
+
+```sh
+python3.14 -I metal/pack/pack.py build metal/pack/gpu-hd4000-metal27.json NEW_OUT --build 26B131 \
+    --store STORE --metal27 MAKE_PY_INSTALLED_OUT --system SYSTEM \
+    [--input repairs=METALLIB_OUT --input hello=METALLIB_OUT] [--with oclp-compiler-sandbox]
+# NEW_OUT/gpu-hd4000-metal27/        the tree, paths relative to the target volume's root
+# NEW_OUT/gpu-hd4000-metal27.manifest.json   path, sha256 (or link), mode and source of every file; edits; omissions
+python3.14 -I metal/pack/pack.py check NEW_OUT      # the tree against its manifest
+python3.14 -I -B -m unittest discover -s metal/pack/tests
+```
+
+`STORE` holds the pinned artifacts the spec names (`artifacts/...`). `--metal27` is
+[metal/adapter](../adapter/README.md) `make.py installed OUT` for the same build. `--system` is that build's System
+volume (mounted read only), needed for the repaired libraries. `--input NAME=DIR` gives any input from a local build
+instead of the store; `repairs` and `hello` are [metal/shaders/metallib](../shaders/metallib/README.md) outputs made
+from that System (`profiles/metallib-repairs-golden-gate.txt`, `profiles/hello-golden-gate.txt`).
+
+## What is in it
+
+| Piece | From | Where |
+|---|---|---|
+| HD 4000 driver stack: GL, MTL and VA drivers, the Capri framebuffer and HD 4000 kexts, IVBVA, GraphicsShared | OCLP (PatcherSupportPkg 2.0.5, 11.7.10 and 11.7.10-23.4) | `System/Library/Extensions` |
+| legacy compilers: MTLCompiler 31001 and 3802, GPUCompiler 31001 and 3802 | OCLP (13.6-25, 13.2.1-25) | `PrivateFrameworks/{MTL,GPU}Compiler.framework/Versions/` |
+| video decode (AppleGVA, AppleGVACore) and OpenCL (IGIL plugins, kernels, runtime) | OCLP (11.7.10; 12.5, then 11.6) | as OCLP installs them; no NVPTX (Kepler) files |
+| 27's own Metal with the shim re-exported, `libHaoMetalShim.dylib`, the compiler stand-ins (32023, 32024) | `make.py installed`, cut from the build's own x86_64 dyld cache | `Metal.framework/Versions/A/Metal`, `usr/lib`, `MTLCompiler.framework/Versions/3202{3,4}` |
+| the shader repair library the stand-ins bind into 3802 | `libhaoMetalCompilerCompat.dylib` | `MTLCompiler.framework/Versions/3802/Libraries` |
+| 31001's `libLLVM.dylib` with its helper's path made absolute | OCLP's, one byte pattern replaced, ad hoc signed | `GPUCompiler.framework/Versions/31001/Libraries` |
+| Intel shader runtime with the SIMD/quad helpers, the repaired iCBE (`iCBE-real.dylib`), argbuf's iCBE wrapper, the IGIL filter | rows `metal_quad_runtime_golden_gate`, `metal_argbuf`, `igil_compiler` | `AppleIntelGraphicsShared.bundle`, `AppleIntelHD4000GraphicsGLDriver.bundle` |
+| argument buffers and ASTC (`libargbuf`), framebuffer reads, planar surfaces | rows `metal_argbuf`, `metal_framebuffer`, `hd4000_planes` | driver bundle, `usr/lib`; the driver weakly loads all three |
+| repaired system shader libraries (23) and the hello library | `metallib` from the build's own System | the libraries' own paths |
+| the compile-reply seed | row `metal27_replies` | `MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies`, only when its key matches |
+
+Not in it, and why:
+
+| Left out | Why |
+|---|---|
+| OCLP's Metal wrapper (`Metal.framework/Versions/A/Metal`) and `MetalOld.dylib` | replaced by 27's own Metal |
+| OCLP's 13.2.1 `MTLCompilerService.xpc` | 27's Metal needs 27's own service (OCLP's knows only 3802 and 31001); the target's own stays |
+| OCLP's 12.5 compiler-service sandbox profile (`(allow default)`) | 27's own profile stays; `--with oclp-compiler-sandbox` installs OCLP's, the profile every metal27 trial so far ran with |
+| OCLP's 26.0 copies of RenderBox, Tungsten, VFX, VectorKit and AlloyCommonLibrary metallibs | the repaired 27 libraries replace them |
+| `libmetalold-selectors.dylib` | its selectors are MetalOld's; the shim's `selectors.m` gives 27's Metal the same answers on the driver's classes |
+| `libhelloblur.dylib` | only OCLP's wrapper loads it; nothing does on this route |
+| shader caches (`PerUserSeed/metal/...`) | MetalOld's cache layout and compiler keys (`com.apple.metal/31001`); 27's Metal does not read them |
+| RenderBox `archive.metallib` removal | not needed: 27's Metal loads it as a binary archive with no slice for this GPU and compiles from AIR (`metal/shaders/metallib/census27`) |
+| OCLP bookkeeping (`OpenCore-Legacy-Patcher.plist`, `rc.server`, `Library/Relocated Extensions`) | not Metal; the installer's OCLP layer |
+
+## Checks
+
+Every input is checked before anything is written; on any refusal no output is left:
+
+- store files and trees by the sha256 the spec pins (a tree: every file's path, sha256 and mode, every link);
+- `--metal27` by its `build.json`: cut from the build's own x86_64 dyld cache (`cache_uuid` per build), every file present;
+- repaired libraries by their `build.json` (`system_build` is the build) and `SOURCES`: each library they replace has
+  the sha256 of `--system`'s own (`--system`'s own build must be the build asked for);
+- the reply seed by its key: made for the build, and the compiler stack's digest (metal/adapter `replyseed.py`
+  `stack()`, the identity the stand-in computes) measured on the pack's own tree equals the seed's. Otherwise it is
+  left out and the manifest says why.
+
+Edits are made in the pack's tree: `weak-dylibs` adds `LC_LOAD_WEAK_DYLIB` commands after the existing ones (ordinals
+unchanged) into zero header padding; `bytes` replaces one exact match; both re-sign ad hoc keeping the identifier.
+
+## Status
+
+| Build | Pack | Measured (host) |
+|---|---|---|
+| 27.2.1 (26B131) | builds: 198 files, 2 edits; the reply seed is left out (its stack's iCBE wrapper is the 2026-12-01 argbuf, the pinned one is 2026-12-13) | `pack.py check` 0 mismatches; driver's three weak loads and ad hoc signature verified |
+| 27.3 (26C62) | needs `make.py installed` for 26C62 (the adapter's inputs pin 26B131's cache) and repaired libraries from 26C62's System (every profile library differs from 26B131's) | the spec pins 26C62's x86_64 cache UUID |
+
+Laptop proof needed: a first boot with the pack applied to a clean System (no `gpu-hd4000`), with 27's own
+compiler-service sandbox.
+
+## What the installer needs
+
+A pack ID with the tree under `<sources>/hardware/gpu-hd4000-metal27/`, its manifest beside it:
+
+- registry: `{ID: "gpu-hd4000-metal27", Category: hardware, Conflicts: ["gpu-hd4000", "gpu-metal-native"],
+  PostInstall: true, Recovery: false, DefaultEnabled: false}`, and `gpu-hd4000-metal27` in finalize's list of
+  hardware packs and in the GPU-pack test (`isValidHardwarePack`: it holds `.kext`, `.bundle`, `.framework` and
+  `.dylib` files);
+- hardware detection: offered for the HD 4000 (the same detection as `gpu-hd4000`), opt-in;
+- applied to a System that never had `gpu-hd4000`: the copy cannot remove OCLP's `MetalOld.dylib`,
+  `MTLCompilerService.xpc` or sandbox profile, and 27's own service must be on disk;
+- the kernel-collection rebuild the kexts need (`AppleIntelFramebufferCapri.kext`, `AppleIntelHD4000Graphics.kext`),
+  as for `gpu-hd4000`;
+- after an OTA, the pack for the new build (a pack is made for one build) applied again.

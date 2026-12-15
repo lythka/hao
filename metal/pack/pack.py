@@ -1,0 +1,468 @@
+#!/usr/bin/env python3
+"""pack.py: the metal27 stack as an installer hardware pack, a file tree rooted at the target volume.
+
+  pack.py build SPEC OUT --store STORE --build BUILD [--metal27 DIR] [--system SYSTEM] [--input NAME=DIR ...]
+                [--with OPTION ...]
+  pack.py check OUT
+  pack.py pin SPEC --store STORE [--build BUILD --metal27 DIR --system SYSTEM]   (maintainers: refresh the pins)
+
+build: OUT/<pack>/ (the tree hao-installer finalize copies onto the target volume as it is) and OUT/<pack>.manifest.json
+(every file and link of the tree: path, sha256 or link target, mode, source). Every input is checked against SPEC's pin
+for BUILD before anything is written; any mismatch, a missing required input, or an input made for another build
+stops the build and OUT is not left behind. Inputs come from the store (STORE/<path> as SPEC names it), from a
+local build (--metal27: make.py installed's output; --input NAME=DIR for any other input), and from the target System
+(--system, read only: its build, and the sha256 of each library a repaired metallib replaces).
+check: OUT/<pack> against its manifest: every file's sha256, mode and link, and nothing more.
+
+SPEC entries (`files`):
+  {"to": PATH, "from": "INPUT:PATH", "sha256": HEX | {BUILD: HEX}}          one file
+  {"to": PATH, "from": "INPUT:PATH", "tree": DIGEST}                          a folder (files, links, modes)
+  {"to": PATH, "edit": "weak-dylibs", "add": [PATH...]}                       LC_LOAD_WEAK_DYLIB commands, ad hoc re-sign
+  {"to": PATH, "edit": "bytes", "find": HEX, "replace": HEX}                  one exact match, ad hoc re-sign
+  "builds": [BUILD...] limits an entry to those builds; "option": NAME only with --with NAME.
+`inputs`: NAME -> {"store": PATH} | {"store_by_build": {BUILD: PATH}} | {"local": OPTION}; "required": false lets a
+build without that input leave its entries out (recorded in the manifest's `omitted`).
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+MH_MAGIC_64, CPU_X86_64 = 0xFEEDFACF, 0x01000007
+LC_SEGMENT_64, LC_LOAD_WEAK_DYLIB, LC_CODE_SIGNATURE = 0x19, 0x80000018, 0x1D
+DYLIB_COMMANDS = {0xC, 0x80000018, 0x8000001F, 0x80000023, 0x20}
+
+
+class Refused(Exception):
+    pass
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def tree_entries(root):
+    """(relative path, kind, sha256 or link target, mode) for everything under ROOT, sorted; ROOT may be a file."""
+    root = Path(root)
+    if root.is_symlink() or root.is_file():
+        return [('', 'link' if root.is_symlink() else 'file',
+                 os.readlink(root) if root.is_symlink() else sha(root), oct(root.lstat().st_mode & 0o7777))]
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()
+        for name in sorted(dirnames + filenames):
+            p = Path(dirpath) / name
+            rel = str(p.relative_to(root))
+            mode = oct(p.lstat().st_mode & 0o7777)
+            if p.is_symlink():
+                out.append((rel, 'link', os.readlink(p), mode))
+            elif p.is_file():
+                out.append((rel, 'file', sha(p), mode))
+            elif p.is_dir():
+                out.append((rel, 'dir', '', mode))
+    return sorted(out)
+
+
+def tree_digest(root):
+    h = hashlib.sha256()
+    for rel, kind, value, mode in tree_entries(root):
+        if kind == 'dir':
+            continue  # folder modes are the installer's; files and links are what the pack carries
+        h.update(f'{rel}\0{kind}\0{value}\0{mode if kind == "file" else ""}\n'.encode())
+    return h.hexdigest()
+
+
+def system_build(system):
+    p = Path(system) / 'System/Library/CoreServices/SystemVersion.plist'
+    m = re.search(r'<key>ProductBuildVersion</key>\s*<string>([^<]+)</string>', p.read_text()) if p.exists() else None
+    return m.group(1) if m else None
+
+
+# ---- Mach-O edits ------------------------------------------------------------------------------------------------
+def _commands(data):
+    magic, cpu, _, _, ncmds, sizeofcmds = struct.unpack_from('<IiiIII', data, 0)
+    if magic != MH_MAGIC_64 or cpu != CPU_X86_64:
+        raise Refused('not a thin x86_64 Mach-O')
+    at, cmds, first = 32, [], len(data)
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from('<II', data, at)
+        if size < 8 or at + size > 32 + sizeofcmds:
+            raise Refused('malformed load commands')
+        cmds.append((cmd, at, size))
+        if cmd == LC_SEGMENT_64:
+            fileoff, filesize = struct.unpack_from('<QQ', data, at + 40)
+            if fileoff and filesize:
+                first = min(first, fileoff)
+            nsects, = struct.unpack_from('<I', data, at + 64)
+            for i in range(nsects):
+                s = at + 72 + i * 80
+                off, = struct.unpack_from('<I', data, s + 48)
+                ssize, = struct.unpack_from('<Q', data, s + 40)
+                if off and ssize and struct.unpack_from('<I', data, s + 64)[0] & 0xff not in (1, 0xc, 0x12):
+                    first = min(first, off)
+        at += size
+    return cmds, 32 + sizeofcmds, first
+
+
+def dylib_names(data):
+    cmds, _, _ = _commands(data)
+    names = []
+    for cmd, at, size in cmds:
+        if cmd in DYLIB_COMMANDS:
+            off, = struct.unpack_from('<I', data, at + 8)
+            names.append((cmd, data[at + off:at + size].split(b'\0')[0].decode()))
+    return names
+
+
+def add_weak_dylibs(data, paths):
+    """PATHS as LC_LOAD_WEAK_DYLIB after every existing command (ordinals unchanged), into zero header padding.
+    The old signature's command stays; codesign replaces the signature afterwards."""
+    data = bytearray(data)
+    have = {n for _, n in dylib_names(data)}
+    paths = [p for p in paths if p not in have]
+    if not paths:
+        return bytes(data), []
+    cmds, end, first = _commands(data)
+    body = bytearray()
+    for p in paths:
+        name = p.encode() + b'\0'
+        size = (24 + len(name) + 7) & ~7
+        body += struct.pack('<6I', LC_LOAD_WEAK_DYLIB, size, 24, 2, 0, 0) + name + bytes(size - 24 - len(name))
+    sig = [c for c in cmds if c[0] == LC_CODE_SIGNATURE]
+    if sig and sig[0][1] + sig[0][2] == end:  # keep LC_CODE_SIGNATURE last: insert before it
+        at = sig[0][1]
+        moved = bytes(data[at:end])
+        if end + len(body) > first or any(data[end:end + len(body)]):
+            raise Refused(f'no room for {len(body)} bytes of load commands')
+        data[at:at + len(body)] = body
+        data[at + len(body):at + len(body) + len(moved)] = moved
+    else:
+        if end + len(body) > first or any(data[end:end + len(body)]):
+            raise Refused(f'no room for {len(body)} bytes of load commands')
+        data[end:end + len(body)] = body
+    ncmds, sizeofcmds = struct.unpack_from('<II', data, 16)
+    struct.pack_into('<II', data, 16, ncmds + len(paths), sizeofcmds + len(body))
+    return bytes(data), paths
+
+
+def adhoc_sign(path, identifier=None):
+    args = ['codesign', '-f', '-s', '-', '--preserve-metadata=entitlements,flags,runtime']
+    if identifier:
+        args += ['-i', identifier]
+    r = subprocess.run(args + [str(path)], capture_output=True, text=True)
+    if r.returncode:
+        raise Refused(f'codesign {path}: {r.stderr.strip()}')
+
+
+def signing_identifier(path):
+    r = subprocess.run(['codesign', '-d', '-v', str(path)], capture_output=True, text=True)
+    m = re.search(r'^Identifier=(.+)$', r.stderr, re.M)
+    return m.group(1) if m else None
+
+
+# ---- build -------------------------------------------------------------------------------------------------------
+def resolve_inputs(spec, args, build):
+    roots, omitted = {}, []
+    local = dict(kv.split('=', 1) for kv in (args.input or []))
+    if args.metal27:
+        local['metal27'] = args.metal27
+    for name, inp in spec['inputs'].items():
+        root = None
+        if name in local:
+            root = Path(local[name])
+        elif 'store' in inp:
+            root = Path(args.store) / inp['store'] if args.store else None
+        elif 'store_by_build' in inp and build in inp['store_by_build']:
+            root = Path(args.store) / inp['store_by_build'][build] if args.store else None
+        if root is None or not root.exists():
+            if inp.get('required', True):
+                raise Refused(f'input {name}: none for {build}' + (f' ({root} missing)' if root else ''))
+            omitted.append(dict(input=name, reason=f'no input for {build}'))
+            continue
+        roots[name] = root.resolve()
+    return roots, omitted
+
+
+def check_metal27(spec, roots, build):
+    """make.py installed's output: cut from BUILD's own x86_64 cache (the pinned UUID), its four files present."""
+    if 'metal27' not in roots:
+        return
+    rec = json.loads((roots['metal27'] / 'build.json').read_text())
+    want = spec['inputs']['metal27'].get('cache_uuid', {}).get(build)
+    got = rec.get('inputs', {}).get('x86_64_cache_uuid')
+    if not want:
+        raise Refused(f'metal27: no pinned x86_64 cache for {build}')
+    if got != want:
+        raise Refused(f'metal27: cut from x86_64 cache {got}, {build} has {want}')
+    for f in rec.get('files', []):
+        if not (roots['metal27'] / 'root' / f).is_file():
+            raise Refused(f'metal27: {f} missing')
+
+
+def check_repairs(spec, roots, build, system):
+    """A repaired metallib replaces one library of one build: its build record names BUILD, and with --system each
+    replaced library's sha256 is SYSTEM's own (the SOURCES list the repair tool writes)."""
+    for name, inp in spec['inputs'].items():
+        if not inp.get('replaces_system') or name not in roots:
+            continue
+        if not system:
+            raise Refused(f'{name}: --system is needed to check the libraries it replaces')
+        root = roots[name]
+        rec = json.loads((root / 'build.json').read_text()) if (root / 'build.json').exists() else {}
+        if rec.get('system_build') != build:
+            raise Refused(f'{name}: made from {rec.get("system_build")}, not {build}')
+        if not (root / 'SOURCES').exists():
+            raise Refused(f'{name}: no SOURCES list')
+        for line in (root / 'SOURCES').read_text().splitlines():
+            digest, rel = line.split(None, 1)
+            target = Path(system) / rel
+            if not target.is_file() or sha(target) != digest:
+                raise Refused(f'{name}: {rel} is not the library the repair was made from')
+
+
+def source_path(roots, ref):
+    name, _, rel = ref.partition(':')
+    if name not in roots:
+        return None, name
+    return roots[name] / rel, name
+
+
+def pinned(entry, build):
+    p = entry.get('sha256')
+    return p.get(build) if isinstance(p, dict) else p
+
+
+def copy_entry(src, dst):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.is_symlink() or src.is_file():
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        if src.is_symlink():
+            os.symlink(os.readlink(src), dst)
+        else:
+            shutil.copy2(src, dst, follow_symlinks=False)
+    else:
+        shutil.copytree(src, dst, symlinks=True, dirs_exist_ok=True)
+
+
+def build(args):
+    spec = json.loads(Path(args.spec).read_text())
+    bld = args.build
+    if args.system:
+        sb = system_build(args.system)
+        if sb != bld:
+            raise Refused(f'--system is {sb}, not {bld}')
+    if bld not in spec['builds']:
+        raise Refused(f'{spec["pack"]} has no pins for {bld} (builds: {", ".join(spec["builds"])})')
+    roots, omitted = resolve_inputs(spec, args, bld)
+    check_metal27(spec, roots, bld)
+    check_repairs(spec, roots, bld, args.system)
+    out = Path(args.out)
+    if out.exists():
+        raise Refused(f'{out} exists')
+    stage = Path(tempfile.mkdtemp(prefix='.pack-', dir=out.parent if out.parent.exists() else None))
+    tree = stage / spec['pack']
+    tree.mkdir()
+    sources, edits = {}, []
+    try:
+        for entry in spec['files']:
+            if 'builds' in entry and bld not in entry['builds']:
+                continue
+            if 'option' in entry and entry['option'] not in (args.with_ or []):
+                continue
+            dst = tree / entry['to']
+            if 'edit' in entry:
+                if not dst.is_file():
+                    raise Refused(f'edit {entry["to"]}: not in the pack')
+                ident = signing_identifier(dst) or entry.get('identifier')
+                data = dst.read_bytes()
+                if entry['edit'] == 'weak-dylibs':
+                    new, added = add_weak_dylibs(data, entry['add'])
+                    detail = dict(edit='weak-dylibs', added=added)
+                elif entry['edit'] == 'bytes':
+                    find, repl = bytes.fromhex(entry['find']), bytes.fromhex(entry['replace'])
+                    if len(find) != len(repl) or data.count(find) != 1:
+                        raise Refused(f'edit {entry["to"]}: the pattern is found {data.count(find)} times, not once')
+                    new, detail = data.replace(find, repl), dict(edit='bytes', at=data.index(find))
+                else:
+                    raise Refused(f'unknown edit {entry["edit"]}')
+                dst.write_bytes(new)
+                adhoc_sign(dst, ident)
+                edits.append(dict(path=entry['to'], identifier=ident, **detail))
+                sources[entry['to']] = sources.get(entry['to'], '') + f' +edit:{entry["edit"]}'
+                continue
+            src, name = source_path(roots, entry['from'])
+            if src is None:
+                if spec['inputs'][name].get('required', True):
+                    raise Refused(f'{entry["to"]}: input {name} missing')
+                continue
+            if not (src.exists() or src.is_symlink()):
+                raise Refused(f'{entry["to"]}: {entry["from"]} not in the input')
+            if 'tree' in entry:
+                got = tree_digest(src)
+                want = entry['tree'].get(bld) if isinstance(entry['tree'], dict) else entry['tree']
+                if want != got:
+                    raise Refused(f'{entry["to"]}: tree digest {got[:16]}, pinned {str(want)[:16]}')
+            else:
+                if src.is_symlink() or not src.is_file():
+                    raise Refused(f'{entry["to"]}: {entry["from"]} is not a file')
+                # a local build is checked by its build record (check_metal27, check_repairs), not by bytes
+                if entry.get('verify') != 'build-record':
+                    want, got = pinned(entry, bld), sha(src)
+                    if want != got:
+                        raise Refused(f'{entry["to"]}: sha256 {got[:16]}, pinned {str(want)[:16]}')
+            copy_entry(src, dst)
+            if 'mode' in entry:
+                os.chmod(dst, int(entry['mode'], 8))
+            for rel, kind, _, _ in tree_entries(dst):
+                if kind != 'dir':
+                    sources[str(Path(entry['to']) / rel) if rel else entry['to']] = entry['from'] + (f'/{rel}' if rel else '')
+        seeds = check_seeds(spec, roots, tree, bld, omitted)
+        files = []
+        for rel, kind, value, mode in tree_entries(tree):
+            if kind == 'dir':
+                continue
+            row = dict(path=rel, mode=mode, source=sources.get(rel, '?'))
+            row['link' if kind == 'link' else 'sha256'] = value
+            files.append(row)
+        manifest = dict(format=1, pack=spec['pack'], build=bld, spec=Path(args.spec).name,
+                        spec_sha256=sha(args.spec), options=sorted(args.with_ or []),
+                        inputs={n: str(r) for n, r in sorted(roots.items())}, omitted=omitted, edits=edits,
+                        seeds=seeds, files=files)
+        out.mkdir(parents=True)
+        os.replace(tree, out / spec['pack'])
+        (out / f'{spec["pack"]}.manifest.json').write_text(json.dumps(manifest, indent=1) + '\n')
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    print(f'{spec["pack"]} for {bld}: {len(files)} files, {len(edits)} edits, {len(omitted)} omitted -> {out}')
+    return 0
+
+
+def stack_identity(tree):
+    """The compiler stack's digest as the stand-in computes it (metal/adapter/replyseed.py stack(): replycache.c's
+    kStack, code identity for Mach-O files), measured on the pack's tree."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'adapter'))
+    import replyseed  # noqa: E402
+    return replyseed.stack(tree)
+
+
+def check_seeds(spec, roots, tree, build, omitted):
+    """A compile-reply seed answers only under the key it was made with: the OS build and the compiler stack's digest.
+    The pack's own stack must give the seed's digest, or the seed is left out."""
+    seeds = []
+    for entry in spec.get('seeds', []):
+        name = entry['input']
+        if name not in roots:
+            continue
+        manifest = json.loads((roots[name] / 'manifest.json').read_text())
+        key = manifest.get('key', {})
+        if key.get('os') != build:
+            omitted.append(dict(input=name, reason=f'seed made for {key.get("os")}'))
+            continue
+        stack = stack_identity(tree)
+        if stack['digest'] != key.get('stack'):
+            theirs = {c['path']: c['identity'] for c in manifest['stack']}
+            differ = [c['path'] for c in stack['components'] if theirs.get(c['path']) != c['identity']]
+            omitted.append(dict(input=name, reason='compiler stack differs: ' + ', '.join(differ[:6])))
+            continue
+        listing = subprocess.run(['tar', '-tf', str(roots[name] / entry['tar'])], capture_output=True, text=True)
+        members = [m for m in listing.stdout.splitlines() if m and not m.endswith('/')]
+        if listing.returncode or not members or any(not m.startswith(entry['to'] + '/') or '..' in m for m in members):
+            raise Refused(f'seed {name}: its tar holds more than {entry["to"]}')
+        r = subprocess.run(['tar', '-xf', str(roots[name] / entry['tar']), '-C', str(tree)], capture_output=True, text=True)
+        if r.returncode:
+            raise Refused(f'seed {name}: {r.stderr.strip()}')
+        seeds.append(dict(input=name, entries=len(members), stack=stack['digest'], to=entry['to']))
+    return seeds
+
+
+def check(args):
+    out = Path(args.out)
+    manifests = sorted(out.glob('*.manifest.json'))
+    if len(manifests) != 1:
+        raise Refused(f'{out}: expected one manifest')
+    m = json.loads(manifests[0].read_text())
+    tree = out / m['pack']
+    want = {f['path']: f for f in m['files']}
+    have = {rel: (kind, value, mode) for rel, kind, value, mode in tree_entries(tree) if kind != 'dir'}
+    bad = [p for p in want if p not in have] + [p for p in have if p not in want]
+    for p, f in want.items():
+        if p in have:
+            kind, value, mode = have[p]
+            if ('link' in f) != (kind == 'link') or value != f.get('link', f.get('sha256')) or (kind == 'file' and mode != f['mode']):
+                bad.append(p)
+    for p in bad:
+        print('MISMATCH', p)
+    print(f'{m["pack"]} {m["build"]}: {len(want)} files, {len(bad)} mismatches')
+    return 1 if bad else 0
+
+
+def pin(args):
+    """Rewrite SPEC's pins from the inputs as they are (store, and --build's local inputs)."""
+    spec = json.loads(Path(args.spec).read_text())
+    builds = [args.build] if args.build else spec['builds']
+    for bld in builds:
+        roots, _ = resolve_inputs(spec, argparse.Namespace(store=args.store, input=args.input, metal27=args.metal27), bld) \
+            if args.build else resolve_store_only(spec, args.store, bld)
+        for entry in spec['files']:
+            if 'edit' in entry or entry.get('verify') == 'build-record' or ('builds' in entry and bld not in entry['builds']):
+                continue
+            src, _ = source_path(roots, entry['from'])
+            if src is None or not (src.exists() or src.is_symlink()):
+                continue
+            if 'tree' in entry:
+                value = tree_digest(src)
+                key = 'tree'
+            else:
+                value = sha(src)
+                key = 'sha256'
+            old = entry.get(key)
+            if isinstance(old, dict) or entry.get('per_build'):
+                entry[key] = dict(old or {}, **{bld: value})
+            else:
+                entry[key] = value
+    Path(args.spec).write_text(json.dumps(spec, indent=1) + '\n')
+    return 0
+
+
+def resolve_store_only(spec, store, build):
+    roots = {}
+    for name, inp in spec['inputs'].items():
+        path = inp.get('store') or inp.get('store_by_build', {}).get(build)
+        if path and (Path(store) / path).exists():
+            roots[name] = Path(store) / path
+    return roots, []
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    a = sub.add_parser('build')
+    a.add_argument('spec'); a.add_argument('out')
+    a.add_argument('--store'); a.add_argument('--build', required=True); a.add_argument('--metal27')
+    a.add_argument('--system'); a.add_argument('--input', action='append')
+    a.add_argument('--with', dest='with_', action='append')
+    a = sub.add_parser('check'); a.add_argument('out')
+    a = sub.add_parser('pin'); a.add_argument('spec'); a.add_argument('--store', required=True)
+    a.add_argument('--build'); a.add_argument('--metal27'); a.add_argument('--system'); a.add_argument('--input', action='append')
+    args = ap.parse_args(argv)
+    try:
+        return dict(build=build, check=check, pin=pin)[args.cmd](args)
+    except Refused as e:
+        print(f'pack: refused: {e}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
