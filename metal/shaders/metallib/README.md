@@ -35,7 +35,7 @@ of its own and is put back in its place, and the native slices (other GPUs' bina
 A fat library with no AIR slice is a binary archive of other GPUs' code (RenderBox's `archive.metallib`, CoreRE's
 and CoreImage's `*_bin`/`*binaryarchive` files): the build stops with `UNSUPPORTED/binary-archive`, since nothing in
 it reaches this GPU's compiler; 27's Metal loads such a file as an `MTLBinaryArchive` with no slice for the device and
-compiles the pipeline from the library's AIR ([census27](census27/README.md)).
+compiles the pipeline from the library's AIR ([census27](../census27/README.md)).
 
 `NEW_OUTPUT` is System-rooted and holds `SHA256SUMS`, `SOURCES` (the sha256 of SYSTEM's own copy of each library,
 which the output replaces) and `build.json` (revision, commit, SYSTEM's `ProductBuildVersion` as `system_build`,

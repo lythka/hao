@@ -47,7 +47,7 @@ Not in it, and why:
 | `libmetalold-selectors.dylib` | its selectors are MetalOld's; the shim's `selectors.m` gives 27's Metal the same answers on the driver's classes |
 | `libhelloblur.dylib` | only OCLP's wrapper loads it; nothing does on this route |
 | shader caches (`PerUserSeed/metal/...`) | MetalOld's cache layout and compiler keys (`com.apple.metal/31001`); 27's Metal does not read them |
-| RenderBox `archive.metallib` removal | not needed: 27's Metal loads it as a binary archive with no slice for this GPU and compiles from AIR (`metal/shaders/metallib/census27`) |
+| RenderBox `archive.metallib` removal | not needed: 27's Metal loads it as a binary archive with no slice for this GPU and compiles from AIR (`metal/shaders/census27`) |
 | OCLP bookkeeping (`OpenCore-Legacy-Patcher.plist`, `rc.server`, `Library/Relocated Extensions`) | not Metal; the installer's OCLP layer |
 
 ## Checks

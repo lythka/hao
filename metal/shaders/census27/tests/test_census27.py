@@ -1,6 +1,6 @@
 """census27.py without Apple files: the lenient MTLB function reader, the driver-log parser and classifier, the
 baseline comparison, and the committed baselines' consistency. Run:
-python3.14 -I -B -m unittest discover -s metal/shaders/metallib/census27/tests"""
+python3.14 -I -B -m unittest discover -s metal/shaders/census27/tests"""
 import argparse
 import importlib.util
 import json

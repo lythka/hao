@@ -27,7 +27,7 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'lib'))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'metallib' / 'lib'))
 import resource_formats  # noqa: E402
 
 TOPS = ('System', 'usr', 'Library')
@@ -451,7 +451,7 @@ def summary(args):
     totals['library_verdicts'] = dict(sorted(lib_status.items()))
     print(json.dumps(totals, indent=1))
     if args.baseline:
-        base = dict(format=1, tool='metal/shaders/metallib/census27', **totals,
+        base = dict(format=1, tool='metal/shaders/census27', **totals,
                     libraries_detail={p: dict(container=l['container'], load=l['load'], verdict=l['verdict'],
                                               **({'mtlb_types': l['types']} if l.get('types') else {}),
                                               **({'repaired': True} if l.get('repaired') else {}),

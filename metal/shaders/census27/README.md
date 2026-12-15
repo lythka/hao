@@ -16,11 +16,11 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
 
 - `SYSTEM`: a Golden Gate System root (read only), or a folder holding its `*.metallib` files at their System paths
   and `System/Library/CoreServices/SystemVersion.plist`.
-- `HOSTRT`: [metal/adapter](../../../adapter/README.md) `make.py host-runtime`, with the image's Intel shader runtime
+- `HOSTRT`: [metal/adapter](../../adapter/README.md) `make.py host-runtime`, with the image's Intel shader runtime
   (`runtime.igil64.split`, the repaired `iCBE.dylib`: row `metal_quad_runtime_golden_gate`),
   `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image) and
   `dl/libGPUCompilerImplLazy.dylib` (a link to its 3802 copy: the Intel plugin loads it by its `/System` path).
-- `--overlay`: a [metallib](../README.md) output; its copy of a library is used, so the census sees the pack's
+- `--overlay`: a [metallib](../metallib/README.md) output; its copy of a library is used, so the census sees the pack's
   repaired libraries. `--split`: a library with more functions is cut into parts run as separate lines (GESS's
   `mlx.metallib` has 12,812 kernels).
 - `BUNDLE`: `make.py bundle`'s `metal27-adapter-test` (Metal27, shim, stand-ins, q2log).
@@ -86,7 +86,7 @@ whole; QuartzCore fails 48 of 240 (46 tile kernels calling `imageblock_data`). R
 class, intrinsic family and language version, and per library its container, verdict, counts and failing functions.
 Both ran on the 26B131 adapter bundle (Metal27 cut from 26B131's x86_64 cache): the libraries' AIR is the build's own,
 27's Metal is 27.2.1's. The profile's libraries are counted as the pack installs them (repaired, `repaired: true`).
-Failing functions are grouped by class and detail. What failed where is the input for repairs (`profiles/`) and for
+Failing functions are grouped by class and detail. What failed where is the input for repairs (`metal/shaders/metallib/profiles/`) and for
 the AIR lowerings; `compare` between the two builds lists one new failure on 27.3 (CoreRE `fsClearDepthWithBlur`, a
 visible function).
 
