@@ -69,7 +69,7 @@ unchanged) into zero header padding; `bytes` replaces one exact match; both re-s
 
 | Build | Pack | Measured (host) |
 |---|---|---|
-| 27.2.1 (26B131) | builds: 222 files with 23 repaired libraries and hello (store row and `make.py installed`), 2 edits; the reply seed is left out (its stack's iCBE wrapper is the 2026-12-01 argbuf, the pinned one is 2026-12-13) | `pack.py check` 0 mismatches; the driver's three weak loads and ad hoc signature verified |
+| 27.2.1 (26B131) | builds: 227 files with the 28 repaired libraries and hello (`metallib` from 26B131, `make.py installed`), 2 edits; the reply seed is left out (its stack's iCBE wrapper is the 2026-12-01 argbuf, the pinned one is 2026-12-13) | `pack.py check` 0 mismatches; the driver's three weak loads and ad hoc signature verified |
 | 27.3 (26C62) | refused until `make.py installed` can cut 26C62's Metal (the adapter's inputs pin 26B131's cache); the repaired libraries are made from 26C62's System (all 23 earlier profile libraries differ from 26B131's) and pass the check against it | the spec pins 26C62's x86_64 cache UUID |
 
 Laptop proof needed: a first boot with the pack applied to a clean System (no `gpu-hd4000`), with 27's own
