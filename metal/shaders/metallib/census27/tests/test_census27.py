@@ -1,0 +1,143 @@
+"""census27.py without Apple files: the lenient MTLB function reader, the driver-log parser and classifier, the
+baseline comparison, and the committed baselines' consistency. Run:
+python3.14 -I -B -m unittest discover -s metal/shaders/metallib/census27/tests"""
+import argparse
+import importlib.util
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('census27', HERE.parent / 'census27.py')
+census27 = importlib.util.module_from_spec(spec); spec.loader.exec_module(census27)
+
+
+def tag(name, payload):
+    return name + struct.pack('<H', len(payload)) + payload
+
+
+def mtlb(functions):
+    """A minimal MTLB: header, function list (NAME, TYPE, VERS), nothing else; enough for mtlb_types."""
+    entries = b''
+    for name, ftype, lang in functions:
+        body = tag(b'NAME', name.encode() + b'\0') + tag(b'TYPE', bytes([ftype])) + \
+            tag(b'VERS', struct.pack('<4H', 2, 9, *lang)) + b'ENDT'
+        entries += struct.pack('<I', 4 + len(body)) + body
+    flist = struct.pack('<I', len(functions)) + entries
+    header = b'MTLB' + struct.pack('<HHH', 0x8001, 2, 9) + bytes(6)
+    header += struct.pack('<9Q', 88 + len(flist), 88, len(flist) - 4, 0, 0, 0, 0, 0, 0)
+    return header + flist
+
+
+class Reader(unittest.TestCase):
+    def test_types_and_language(self):
+        data = mtlb([('v', 0, (4, 1)), ('f', 1, (3, 2)), ('k', 2, (2, 4)), ('linked', 3, (4, 1))])
+        self.assertEqual(census27.mtlb_types(data), [('v', 0, '4.1'), ('f', 1, '3.2'), ('k', 2, '2.4'), ('linked', 3, '4.1')])
+
+    def test_not_a_library(self):
+        self.assertEqual(census27.mtlb_types(b'\x00' * 100), [])
+        self.assertEqual(census27.partner_hints(b'junk', []), {})
+
+
+LOG = '''[census] device Intel HD Graphics 4000
+[census] LIB 0 status=OK functions=6
+[census] BEGIN 0 0 good_kernel
+[census] FN 0 0 type=3 constants=0
+[census] END 0 0 status=OK stage=compute err=-
+[census] BEGIN 0 1 blend_fragment
+[census] FN 0 1 type=2 constants=0
+[census] END 0 1 status=FAIL stage=fragment err=CompilerError/2 the legacy compiler cannot read this function: error: unresolved visible function reference: custom_blend | x
+[census] BEGIN 0 2 lonely_fragment
+[census] FN 0 2 type=2 constants=0
+[standin] #7 downgrade: type 7 to 31001, 100 B, module 80 B, name lonely_fragment, 0 linked function(s)
+[standin] #7 3802 reply status=0 size=100 err=-
+[standin] #8 downgrade: type 7 to 31001, 100 B, module 80 B, name census_vertex, 0 linked function(s)
+[standin] #8 3802 reply status=2 size=0 err=Link failed: fragment input uv was not found in vertex shader outputs
+[census] END 0 2 status=FAIL stage=fragment-no-partner err=CompilerError/2 Link failed: fragment input uv was not found in vertex shader outputs
+[census] BEGIN 0 3 tile_kernel
+[census] FN 0 3 type=3 constants=0
+[q2log] error MTLCompiler fmt="LLVM ERROR: %s" arg0="undefined reference to `air_imageblock_data()'"
+[census] CRASH 0 3 signal=6
+7   libIGIL-Metal.dylib                  0x1 _ZN24IGILErrorMessageHandlers39reportUnsupportedFunctionReferenceErrorEN4llvm9StringRefE + 0
+[census] BEGIN 0 4 linked_only
+[census] END 0 4 status=SKIP stage=no-stage err=-
+[census] BEGIN 0 5 hangs
+[census] FN 0 5 type=3 constants=0
+rosetta error: unexpectedly need to EmulateForward on a synchronous exception
+'''
+
+
+class Parse(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        out = Path(self.tmp.name)
+        libs = [dict(path='/System/A.metallib', kind='MTLB', size=1, function_language={'good_kernel': '4.1'}),
+                dict(path='/System/archive.metallib', kind='fat', size=1),
+                dict(path='/System/index.metallib', kind='indexed-LLVM', size=1)]
+        (out / 'inventory.json').write_text(json.dumps(dict(system_build='27X1', libraries=libs)))
+        shard = out / 'shard-00'
+        shard.mkdir()
+        (shard / 'libs.txt').write_text('/root/System/A.metallib\t\x1f\n/root/System/archive.metallib\t\n/root/System/index.metallib\t\n')
+        (shard / 'attempt-000.txt').write_text(LOG)
+        (shard / 'attempt-001.txt').write_text('[census] LIB 1 status=FAIL err=MTLLibraryErrorDomain/1 no AIR slice\n'
+                                               '[census] ARCHIVE 1 status=OK pipeline=OK err=-\n'
+                                               '[census] LIB 2 status=OK functions=0\n[census] ARCHIVE 2 status=OK pipeline=OK err=-\n'
+                                               '[census] DONE\n')
+        self.out = out
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_classes(self):
+        _, _, records = census27.parse(self.out)
+        got = {name: census27.classify(r)[0] for (_, name), r in records.items()}
+        self.assertEqual(got, {'good_kernel': 'ok', 'blend_fragment': 'visible-function', 'lonely_fragment': 'ok-fragment-unlinked',
+                               'tile_kernel': 'crash-igil-unsupported-function', 'linked_only': 'not-a-pipeline-stage',
+                               'hangs': 'host-rosetta'})
+        tile = next(r for (_, n), r in records.items() if n == 'tile_kernel')
+        self.assertEqual(census27.classify(tile)[1], 'air_imageblock_data')
+
+    def test_baseline_and_verdicts(self):
+        base = self.out / 'base.json'
+        census27.summary(argparse.Namespace(out=self.out, baseline=base))
+        b = json.loads(base.read_text())
+        d = b['libraries_detail']
+        self.assertEqual(d['/System/A.metallib']['verdict'], 'fails')
+        self.assertEqual(sorted(census27.failing_of(d['/System/A.metallib'])), ['blend_fragment', 'hangs', 'tile_kernel'])
+        self.assertEqual(d['/System/archive.metallib']['verdict'], 'binary-archive')
+        self.assertEqual(d['/System/index.metallib']['verdict'], 'llvm-module-index')
+        self.assertEqual(b['by_language']['4.1'], {'ok': 1})
+
+    def test_compare_finds_new_failures(self):
+        old, new = self.out / 'old.json', self.out / 'new.json'
+        census27.summary(argparse.Namespace(out=self.out, baseline=old))
+        b = json.loads(old.read_text())
+        b['libraries_detail']['/System/A.metallib']['failing'].setdefault('crash-llvm-fatal', {})['x'] = ['good_kernel']
+        new.write_text(json.dumps(b))
+        self.assertEqual(census27.compare(argparse.Namespace(old=old, new=new)), 1)
+        self.assertEqual(census27.compare(argparse.Namespace(old=new, new=old)), 0)
+
+
+class Baselines(unittest.TestCase):
+    def test_committed_baselines_add_up(self):
+        files = sorted(HERE.parent.glob('baseline-*.json'))
+        for f in files:
+            b = json.loads(f.read_text())
+            self.assertEqual(b['format'], 1)
+            self.assertEqual(f.name, f'baseline-{b["system_build"]}.json')
+            self.assertEqual(len(b['libraries_detail']), b['libraries'])
+            self.assertEqual(sum(b['classes'].values()), b['functions'])
+            counted = {}
+            for lib in b['libraries_detail'].values():
+                for k, v in lib['counts'].items():
+                    counted[k] = counted.get(k, 0) + v
+                for fn, cls in census27.failing_of(lib).items():
+                    self.assertNotIn(cls, ('ok', 'not-a-pipeline-stage', 'ok-fragment-unlinked'), fn)
+            self.assertEqual(counted, b['classes'])
+            self.assertLess(f.stat().st_size, 1 << 20)   # the repository's file size limit
+
+
+if __name__ == '__main__':
+    unittest.main()
