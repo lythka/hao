@@ -6,9 +6,9 @@ air_rewrite and air_unresolved on AIR that `xcrun metal` makes from tests/air/*.
 must be the ones the same toolchain writes for the macOS 15 target, which OCLP's 31001 takes.
 
 With METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (make.py bundle, its stand-ins built from
-this source), every kernel of tests/air/{reads,fence,logging}.metal also goes through the host replay
-(host-replay.sh: 31001 downgrade, 3802 and the Intel plugin) and must give its pipeline; METAL_ADAPTER_COMPAT names
-metal-compiler-compat for it (the installed route binds it into 3802)."""
+this source), every kernel of tests/air/{reads,fence,logging}.metal and the render pipeline of grads.metal go
+through the host replay (host-replay.sh: 31001 downgrade, 3802 and the Intel plugin) and must give its pipeline;
+METAL_ADAPTER_COMPAT names metal-compiler-compat for it (the installed route binds it into 3802)."""
 import ctypes
 import os
 from pathlib import Path
@@ -58,6 +58,8 @@ class AirPass(unittest.TestCase):
         subprocess.run(['codesign', '-f', '-s', '-', str(cls.driver)], check=True, capture_output=True)
         subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / 'logging.metal'), '-o',
                         str(cls.tmp / 'logging-27.air')], check=True)
+        subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / 'grads.metal'), '-o', str(cls.tmp / 'grads-27.air')],
+                       check=True)
         for src in ('reads', 'fence'):
             for tag, flags in (('27', []), ('15', ['-mmacos-version-min=15.0'])):
                 subprocess.run(['xcrun', 'metal', *flags, '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
@@ -109,6 +111,20 @@ class AirPass(unittest.TestCase):
         self.assertFalse([n for n in after if 'os_log' in n])
         self.assertIn('logged', after)
 
+    def test_compare_with_gradients_becomes_the_level_form(self):
+        out = self.tmp / 'grads-27x.air'
+        r = self.run_driver('rewrite', self.tmp / 'grads-27.air', out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('4 compare-with-gradient declaration(s)', r.stderr)
+        got = self.decls(out)
+        self.assertFalse([n for n in got if n.endswith('_grad.f32')])
+        # 27's level forms, as MSL's level() writes them (tests/air/grads.metal has no level() call)
+        self.assertEqual({n: got[n][1] for n in got if n.startswith('air.sample_compare_depth_')},
+                         {'air.sample_compare_depth_2d.f32': 11, 'air.sample_compare_depth_2d_array.f32': 12,
+                          'air.sample_compare_depth_cube.f32': 9, 'air.sample_compare_depth_cube_array.f32': 10})
+        for n in ('air.get_width_depth_2d', 'air.get_height_depth_2d', 'air.get_width_depth_cube', 'air.fast_log2.f32'):
+            self.assertIn(n, got)
+
     def test_nothing_to_translate_is_left_alone(self):
         once = self.tmp / 'once.air'
         self.assertEqual(self.run_driver('rewrite', self.tmp / 'reads-27.air', once).returncode, 0)
@@ -136,20 +152,21 @@ class AirPass(unittest.TestCase):
 @unittest.skipUnless(tools() and os.environ.get('METAL_ADAPTER_HOSTRT') and os.environ.get('METAL_ADAPTER_BUNDLE'),
                      'set METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (macOS 27 host)')
 class HostReplay(unittest.TestCase):
-    def test_every_read_shape_and_fence_compiles(self):
+    def test_every_probe_compiles(self):
         hostrt, bundle = os.environ['METAL_ADAPTER_HOSTRT'], Path(os.environ['METAL_ADAPTER_BUNDLE'])
         extra = [f'HAO_METAL_COMPAT={os.environ["METAL_ADAPTER_COMPAT"]}'] if os.environ.get('METAL_ADAPTER_COMPAT') else []
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
-            for src in ('reads', 'fence', 'logging'):
+            for src in ('reads', 'fence', 'logging', 'grads'):
                 air, lib = d / f'{src}.air', d / f'{src}.metallib'
                 subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
                                 str(air)], check=True)
                 subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
                 rel = os.path.relpath(lib, bundle / 'lib')
-                for k in kernels(HERE / 'air' / f'{src}.metal'):
-                    r = subprocess.run([str(HERE.parent / 'host-replay.sh'), hostrt, str(bundle), str(d / 'runs'), k, k,
+                for k in kernels(HERE / 'air' / f'{src}.metal') or [f'{src}-render']:
+                    case = 'render-color' if k.endswith('-render') else k  # a fragment file: tri_vertex, solid_fragment
+                    r = subprocess.run([str(HERE.parent / 'host-replay.sh'), hostrt, str(bundle), str(d / 'runs'), k, case,
                                         rel, *extra], capture_output=True, text=True)
                     if 'status=COMPILE-OK' not in r.stdout:
                         bad.append(r.stdout.strip())

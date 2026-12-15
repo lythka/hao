@@ -10,6 +10,7 @@
 //     legacy declaration: the sampler and a constant-zero offset dropped (the offset is the first operand after the
 //     coordinate with the coordinate's type). Any other sampler or a nonzero offset leaves the declaration as it is.
 //   - os_log (metal_logging): the message is dropped (air_drop_logging), as on a queue without a log state.
+//   - sample_compare with gradients: the level form at the LOD the gradients give (air_compare_grad).
 //   - `air.atomic.fence(flags, order, scope)` (void): the legacy runtime's `air_atomic_fence` takes a fourth operand
 //     (volatile) and returns i32; linked against the three-operand void declaration 3802 faulted (every flag, order
 //     and scope). The declaration becomes the runtime's, with a constant false appended (the result is unused).
@@ -59,10 +60,17 @@ typedef void *LRef;
   X(void, LLVMDisposeValueMetadataEntries, (LRef)) X(LRef, LLVMMetadataAsValue, (LRef, LRef)) \
   X(void, LLVMSetMetadata, (LRef, unsigned, LRef)) X(void, LLVMInstructionSetDebugLoc, (LRef, LRef)) \
   X(LRef, LLVMInstructionGetDebugLoc, (LRef)) X(void, LLVMContextSetDiagnosticHandler, (LRef, void (*)(LRef, void *), void *)) \
-  X(LRef, LLVMGetInstructionParent, (LRef)) X(LRef, LLVMGetBasicBlockParent, (LRef))
+  X(LRef, LLVMGetInstructionParent, (LRef)) X(LRef, LLVMGetBasicBlockParent, (LRef)) \
+  X(LRef, LLVMGetUndef, (LRef)) X(LRef, LLVMStructGetTypeAtIndex, (LRef, unsigned)) \
+  X(LRef, LLVMBuildInsertValue, (LRef, LRef, LRef, unsigned, const char *)) X(LRef, LLVMGetNamedFunction, (LRef, const char *)) \
+  X(LRef, LLVMBuildFMul, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildFAdd, (LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMBuildFSub, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildFDiv, (LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMBuildFCmp, (LRef, int, LRef, LRef, const char *)) X(LRef, LLVMBuildSelect, (LRef, LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMBuildExtractElement, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildUIToFP, (LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMConstReal, (LRef, double)) X(LRef, LLVMFloatTypeInContext, (LRef)) X(unsigned, LLVMGetVectorSize, (LRef))
 #define AIRP_DECL(r, n, a) r(*n) a;
 static struct { AIRP_FUNCS(AIRP_DECL) } L;
-enum { LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
+enum { LK_STRUCT = 10, LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
 
 static int air_on(void) { const char *v = getenv("HAO_STANDIN_AIR"); return !v || strcmp(v, "0"); }
 // 32023's libLLVM, once (under the compile lock). 0: ready. Only the C API is used; the stand-in creates its own
@@ -128,9 +136,11 @@ static void air_copy_attrs(LRef from, LRef to, unsigned idx_from, unsigned idx_t
 }
 // Replace declaration F by one named the same whose parameters are F's without DROP (indices, ascending; ndrop) and
 // with EXTRA appended (nextra values, the same for every call), returning RET (NULL: F's return type; another type
-// only for a function whose calls' results are unused); every call is rebuilt with its other operands, attributes,
+// only for a function whose calls' results are unused, or with FIRST_OF_STRUCT the first element of F's struct
+// return, put back into an undef struct for the calls' users); every call is rebuilt with its other operands, attributes,
 // calling convention, tail flag and metadata. Returns 0, or -1 (nothing changed).
-static int air_redeclare(LRef mod, LRef f, const unsigned *drop, unsigned ndrop, LRef *extra, unsigned nextra, LRef ret) {
+static int air_redeclare(LRef mod, LRef f, const unsigned *drop, unsigned ndrop, LRef *extra, unsigned nextra, LRef ret,
+                         int first_of_struct) {
   LRef ft = L.LLVMGlobalGetValueType(f);
   unsigned np = L.LLVMCountParamTypes(ft);
   if (L.LLVMIsFunctionVarArg(ft) || np > 32) return -1;
@@ -140,7 +150,7 @@ static int air_redeclare(LRef mod, LRef f, const unsigned *drop, unsigned ndrop,
   for (unsigned e = 0; e < nextra; e++) nt[nk + e] = L.LLVMTypeOf(extra[e]);
   LRef *calls; int nc = air_calls(f, &calls);
   if (nc < 0) return -1;
-  for (int c = 0; ret && c < nc; c++) if (L.LLVMGetFirstUse(calls[c])) { free(calls); return -1; }
+  for (int c = 0; ret && !first_of_struct && c < nc; c++) if (L.LLVMGetFirstUse(calls[c])) { free(calls); return -1; }
   char name[256]; snprintf(name, sizeof name, "%s", air_name(f));
   L.LLVMSetValueName2(f, "", 0);
   LRef nf = L.LLVMAddFunction(mod, name, L.LLVMFunctionType(ret ? ret : L.LLVMGetReturnType(ft), nt, nk + nextra, 0));
@@ -164,7 +174,11 @@ static int air_redeclare(LRef mod, LRef f, const unsigned *drop, unsigned ndrop,
     if (md) L.LLVMDisposeValueMetadataEntries(md);
     LRef dl = L.LLVMInstructionGetDebugLoc(old);
     if (dl) L.LLVMInstructionSetDebugLoc(call, dl);
-    if (!ret) L.LLVMReplaceAllUsesWith(old, call);
+    if (first_of_struct) {  // { value, i8 } undef with the value in, as 31001 rebuilds a converted call's result
+      L.LLVMPositionBuilderBefore(b, old);
+      LRef agg = L.LLVMBuildInsertValue(b, L.LLVMGetUndef(L.LLVMTypeOf(old)), call, 0, "");
+      L.LLVMReplaceAllUsesWith(old, agg);
+    } else if (!ret) L.LLVMReplaceAllUsesWith(old, call);
     L.LLVMInstructionEraseFromParent(old);
   }
   L.LLVMDisposeBuilder(b);
@@ -204,6 +218,98 @@ static int air_fence_form(LRef f) {
   return L.LLVMCountParamTypes(ft) == 3 && !L.LLVMIsFunctionVarArg(ft);
 }
 
+// sample_compare with gradients (27's form, by its arity): the HD 4000 sampler has no compare-with-gradient message,
+// and the runtime's grad blocks end 3802 ("Cannot select"). Each call becomes 27's level form of the same shape, at
+// the LOD the gradients give for isotropic filtering: lod = max(log2(rho), min_lod_clamp), rho = max(|dPdx * size|,
+// |dPdy * size|) with the level-0 size (air.get_width/height); a cube face scales the direction's derivative by
+// width / (2 |major axis|). 31001 then takes the level form as it takes MSL's own level(). Returns 1 when F's calls
+// were translated.
+static LRef air_decl(LRef mod, const char *name, LRef ret, LRef *params, unsigned n) {
+  LRef f = L.LLVMGetNamedFunction(mod, name);
+  return f ? f : L.LLVMAddFunction(mod, name, L.LLVMFunctionType(ret, params, n, 0));
+}
+static LRef air_fmax(LRef b, LRef x, LRef y) { return L.LLVMBuildSelect(b, L.LLVMBuildFCmp(b, 2 /* ogt */, x, y, ""), x, y, ""); }
+static int air_compare_grad(LRef mod, LRef f) {
+  static const struct { const char *shape; unsigned arity; int array, offset, cube; } forms[] = {
+    {"2d", 11, 0, 1, 0}, {"2d_array", 12, 1, 1, 0}, {"cube", 9, 0, 0, 1}, {"cube_array", 10, 1, 0, 1}};
+  const char *nm = air_name(f);
+  for (size_t k = 0; k < sizeof forms / sizeof forms[0]; k++) {
+    char want[96]; snprintf(want, sizeof want, "air.sample_compare_depth_%s_grad.f32", forms[k].shape);
+    LRef ft = L.LLVMGlobalGetValueType(f);
+    if (strcmp(nm, want) || !L.LLVMIsDeclaration(f) || L.LLVMCountParamTypes(ft) != forms[k].arity) continue;
+    LRef pt[16]; L.LLVMGetParamTypes(ft, pt);
+    LRef *calls; int nc = air_calls(f, &calls);
+    if (nc <= 0) { if (nc == 0) free(calls); return 0; }
+    LRef ctx = L.LLVMGetModuleContext(mod), fl = L.LLVMFloatTypeInContext(ctx), i32 = L.LLVMInt32TypeInContext(ctx);
+    int a = forms[k].array;
+    // the level form: tex, smp, format, coord, [array], ref, [offset_en, offset], i1 lod, float lod, float clamp, access
+    LRef lp[16]; unsigned ln = 0;
+    for (unsigned j = 0; j < 5u + a; j++) lp[ln++] = pt[j];
+    if (forms[k].offset) { lp[ln++] = pt[8 + a]; lp[ln++] = pt[9 + a]; }
+    lp[ln++] = L.LLVMInt1TypeInContext(ctx); lp[ln++] = fl; lp[ln++] = fl; lp[ln++] = i32;
+    char lname[96]; snprintf(lname, sizeof lname, "air.sample_compare_depth_%s.f32", forms[k].shape);
+    LRef level = air_decl(mod, lname, L.LLVMGetReturnType(ft), lp, ln);
+    char wname[96], hname[96]; snprintf(wname, sizeof wname, "air.get_width_depth_%s", forms[k].shape);
+    snprintf(hname, sizeof hname, "air.get_height_depth_%s", forms[k].shape);
+    LRef szp[2] = {pt[0], i32};
+    LRef getw = air_decl(mod, wname, i32, szp, 2), geth = forms[k].cube ? NULL : air_decl(mod, hname, i32, szp, 2);
+    LRef logp[1] = {fl}; LRef log2f = air_decl(mod, "air.fast_log2.f32", fl, logp, 1);
+    LRef b = L.LLVMCreateBuilderInContext(ctx), zero = L.LLVMConstInt(i32, 0, 0);
+    for (int c = 0; c < nc; c++) {
+      LRef old = calls[c], op[16];
+      for (unsigned j = 0; j < forms[k].arity; j++) op[j] = L.LLVMGetOperand(old, j);
+      L.LLVMPositionBuilderBefore(b, old);
+      LRef wa[2] = {op[0], zero};
+      LRef w = L.LLVMBuildUIToFP(b, L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(getw), getw, wa, 2, ""), fl, "");
+      LRef h = geth ? L.LLVMBuildUIToFP(b, L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(geth), geth, wa, 2, ""), fl, "") : w;
+      unsigned nv = L.LLVMGetVectorSize(pt[3]);
+      LRef len2[2];
+      for (int d = 0; d < 2; d++) {
+        LRef g = op[5 + a + d], acc = NULL;
+        for (unsigned e = 0; e < nv; e++) {
+          LRef x = L.LLVMBuildExtractElement(b, g, L.LLVMConstInt(i32, e, 0), "");
+          if (!forms[k].cube) x = L.LLVMBuildFMul(b, x, e ? h : w, "");
+          LRef q = L.LLVMBuildFMul(b, x, x, "");
+          acc = acc ? L.LLVMBuildFAdd(b, acc, q, "") : q;
+        }
+        len2[d] = acc;
+      }
+      LRef rho2 = air_fmax(b, len2[0], len2[1]);
+      if (forms[k].cube) {
+        LRef ma = NULL;
+        for (unsigned e = 0; e < 3; e++) {
+          LRef x = L.LLVMBuildExtractElement(b, op[3], L.LLVMConstInt(i32, e, 0), "");
+          LRef ax = air_fmax(b, x, L.LLVMBuildFSub(b, L.LLVMConstReal(fl, 0.0), x, ""));
+          ma = ma ? air_fmax(b, ma, ax) : ax;
+        }
+        LRef kf = L.LLVMBuildFDiv(b, w, L.LLVMBuildFMul(b, ma, L.LLVMConstReal(fl, 2.0), ""), "");
+        rho2 = L.LLVMBuildFMul(b, rho2, L.LLVMBuildFMul(b, kf, kf, ""), "");
+      }
+      LRef la[1] = {rho2};
+      LRef lod = L.LLVMBuildFMul(b, L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(log2f), log2f, la, 1, ""),
+                                 L.LLVMConstReal(fl, 0.5), "");
+      lod = air_fmax(b, lod, op[7 + a]);
+      LRef args[16]; unsigned na = 0;
+      for (unsigned j = 0; j < 5u + a; j++) args[na++] = op[j];
+      if (forms[k].offset) { args[na++] = op[8 + a]; args[na++] = op[9 + a]; }
+      args[na++] = L.LLVMConstInt(L.LLVMInt1TypeInContext(ctx), 1, 0); args[na++] = lod; args[na++] = op[7 + a];
+      args[na++] = op[forms[k].arity - 1];
+      LRef call = L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(level), level, args, na, "");
+      L.LLVMSetTailCall(call, L.LLVMIsTailCall(old));
+      air_copy_attrs(old, call, FN_INDEX, FN_INDEX, 1);
+      LRef dl = L.LLVMInstructionGetDebugLoc(old);
+      if (dl) L.LLVMInstructionSetDebugLoc(call, dl);
+      L.LLVMReplaceAllUsesWith(old, call);
+      L.LLVMInstructionEraseFromParent(old);
+    }
+    L.LLVMDisposeBuilder(b);
+    free(calls);
+    L.LLVMDeleteFunction(f);
+    return 1;
+  }
+  return 0;
+}
+
 // os_log: the message is dropped. MSL's os_log::log is a variadic function around `air.os_log`; 3802 faults on the
 // variadic body (va_start), so every call of a void variadic function that calls air.os_log, and every remaining
 // direct call, is removed, then those functions. Returns the number of functions and calls removed, or 0.
@@ -241,15 +347,16 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
   if (!air_on() || air_llvm()) return -1;
   LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
   if (!mod) { say("[standin] #%d air: module not readable by 32023's LLVM; not translated\n", i); L.LLVMContextDispose(ctx); return -1; }
-  int reads = 0, fences = 0, r = 0;
+  int reads = 0, fences = 0, grads = 0, r = 0;
   LRef fs[256]; int nf = 0;
   for (LRef f = L.LLVMGetFirstFunction(mod); f && nf < 256; f = L.LLVMGetNextFunction(f)) fs[nf++] = f;
   for (int k = 0; k < nf; k++) {
     unsigned drop[2]; int nd = air_read_form(fs[k], drop);
-    if (nd > 0 && !air_redeclare(mod, fs[k], drop, (unsigned)nd, NULL, 0, NULL)) { reads++; continue; }
+    if (nd > 0 && !air_redeclare(mod, fs[k], drop, (unsigned)nd, NULL, 0, NULL, 0)) { reads++; continue; }
+    if (air_compare_grad(mod, fs[k])) { grads++; continue; }
     if (air_fence_form(fs[k])) {
       LRef v = L.LLVMConstInt(L.LLVMInt1TypeInContext(ctx), 0, 0);
-      if (!air_redeclare(mod, fs[k], NULL, 0, &v, 1, L.LLVMInt32TypeInContext(ctx))) fences++;
+      if (!air_redeclare(mod, fs[k], NULL, 0, &v, 1, L.LLVMInt32TypeInContext(ctx), 0)) fences++;
     }
   }
   int logs = air_drop_logging(mod);
@@ -264,7 +371,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
         break;
       }
   }
-  if (reads || fences || logs) {
+  if (reads || fences || logs || grads) {
     char *msg = NULL;
     if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
       say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
@@ -282,8 +389,9 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       memcpy(*out, m, bo); memcpy(*out + bo, ws, wn);
       if (bo >= 20) { uint32_t s32 = (uint32_t)wn; memcpy(*out + 12, &s32, 4); }
       L.LLVMDisposeMemoryBuffer(wb);
-      say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s), %d os_log function(s) and "
-          "call(s) translated (%zu -> %zu B)\n", i, reads, fences, logs, n, *on);
+      say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s), %d compare-with-gradient "
+          "declaration(s), %d os_log function(s) and call(s) translated (%zu -> %zu B)\n", i, reads, fences, grads, logs,
+          n, *on);
       r = 1;
     }
     if (msg) L.LLVMDisposeMessage(msg);
