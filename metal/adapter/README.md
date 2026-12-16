@@ -1043,13 +1043,13 @@ Measured on the host (27.2.1, 26B131, Apple silicon, Rosetta), 2026-12-16, stand
 
 | | 26B131 | 26C62 (host engine) |
 |---|---:|---:|
-| distinct requests (records) | 693 (1,933) | 693 (1,933) |
-| ok / refused / abort | 692 / 1 / 0 | 692 / 1 / 0 |
-| seeded entries, family entries; seed tar | 692, 113; 23.1 MB | 692, 113; 23.1 MB |
+| distinct requests (records) | 693 (1,933) | 693 (1,933) recorded, 774 (1,371) remade for 26C62 (`requests.py`) |
+| ok / refused / abort | 692 / 1 / 0 | 1,466 / 1 / 0 |
+| seeded entries, family entries; seed tar | 692, 113; 23.1 MB | 1,466, 238; 44.5 MB |
 | keys shared with the other build | 0 | 0 |
-| WindowServer requests served from the seed (records), slowest answer (8 processes at once) | 70 of 70 (75), 2.7 ms | 70 of 70 (75), 2.9 ms |
+| WindowServer requests served from the seed (records), slowest answer (8 processes at once) | 70 of 70 (75), 2.7 ms | recorded: 70 of 70 (75), 2.9 ms; remade: 122 of 122 (210), 2.5 ms |
 | every recorded request served from the seed (stamp `17f1b97d…`, before the native route's change) | 692 of 693 (the refusal is not seeded) | |
-| #30 after a switch, the OS build, Metal27, the stack, the target data or the plugin path changes | miss, compiled (12.9-13.3 s) | miss, compiled (10.2-13.2 s) |
+| #30 after a switch, the OS build, Metal27, the stack, the target data or the plugin path changes | miss, compiled (12.9-13.3 s) | miss, compiled (10.2-13.2 s); the slowest remade WindowServer request: 8.3-8.5 s |
 | #30 with its entry damaged, or another key's entry under its name | entry ignored; its family entry answers | entry ignored; its family entry answers |
 | `keys.json` of two runs (stamp `17f1b97d…`) | identical | identical |
 
@@ -1064,11 +1064,60 @@ libraries give byte-identical requests (36 of 38; the two type-13 requests diffe
 26C62's system libraries are other bytes: 395 of 397 common `*.metallib` files differ, and every function module of
 QuartzCore (240), SkyLight (33), CoreDisplay, CoreImage, SceneKit and CoreUI differs (`metalfe-32023.925.10`,
 `macosx27.3.0` in place of `32023.922.4`, `macosx27.2.0`). 1,888 of the 1,933 recorded requests carry 26B131's
-modules (every type 14 and 15, 1,169 of 1,193 type 1), so on a 26C62 image their keys are other keys: a seed made
-from these recordings serves none of the 70 WindowServer requests there. A 26C62 seed that serves the first boot
-needs 26C62 requests: a capture on a 26C62 install, or requests made on the host from 26C62's libraries (a type-15
-request carries a 32-byte hash that is neither the module's SHA-256 nor in the library, so splicing modules is not
-enough).
+modules (every type 14 and 15, 1,169 of 1,193 type 1), so on a 26C62 image their keys are other keys. The 26C62 seed
+therefore also holds 26C62 requests remade on the host from the recorded ones ([requests.py](requests.py), below).
+
+### Another build's requests (`requests.py`)
+
+A recorded request names what its process asked 27's Metal for, and every part of it can be read back:
+
+- **Type 15** (`MTLSpecializeFunctionToArchive`): the function's name and module (the module is the library function's
+  bitcode verbatim; the library's HASH tag is its SHA-256, which also sits at 0xf0), the constant-values block at the
+  header pair 0x08 (u32 count, then per value u16 index, u8 `MTLDataType`, the value), the specialized name at the pair
+  0xa8. The 32-byte hash at 0x38 is SHA-256 of u32 15, the module's SHA-256, the constants block and, with a specialized
+  name, its `-[NSString hash]` as a u64 (27's Metal `createSpecializedFunctionHashForArchive`; a u64 1 follows when
+  `MTL_REPLACE_FAST_MATH_WITH_RELAXED_MATH` is set). Recomputed for all 245 distinct recorded type-15 requests.
+- **Type 1**: the stage's function and module, and after the module the pipeline script, an `AIRP` flatbuffer
+  (`Air.PipelineScript`, the schema 27's Metal toolchain carries): both stages' function names and the render, compute
+  or tile descriptor's state. Its enums have Metal's values; [requests.py](requests.py) maps each field to the
+  descriptor's key path (`colorAttachments[0].pixelFormat`, `vertexDescriptor.layouts[1].stride`,
+  `forwardProgressUsage`). Word 1 bit 0 is `MTLPipelineOptionArgumentInfo` (or `BufferTypeInfo`) asked.
+- A function constant is set by name (Metal's reflection of the recording's library names each index), so a library
+  that renumbers its constants gets the same values: 27.3's QuartzCore `fixed_frag_lpf_cpf` moves 65 and 66 to 67 and 68
+  and declares two new optional constants, `fc_color_match_skip_premultiply0` and `1`, at 65 and 66.
+
+`requests.py plan` writes one unit per recorded request that a System library can answer: its library by System path,
+its functions (a stage named by a recorded specialization gets that specialization; each candidate is a unit of its
+own), the constants by name, the descriptor's key paths. `run` asks the build's own Metal27 for each unit in a process
+of its own ([requests/driver.m](requests/driver.m), the host replay, the libraries read from that build's System), the
+stand-in recording what Metal sends (`HAO_STANDIN_CAPTURE_DIR`). `check` proves the plan on the recording's own build:
+a unit's request that is byte for byte a recorded one stands for it. `collect` takes, from another build's run, the
+request in the same place of the same unit as that request's counterpart. `make` does all of it from
+[requests/pins.json](requests/pins.json) and builds the seed.
+
+Measured 2026-12-16 (host 26B131; this checkout's stand-in, stamp `75359acf…`; the recorded set of 693 distinct
+requests):
+
+| | |
+|---|---:|
+| units planned (type 1 and 15 requests a System library answers) | 595 (542 requests) |
+| recorded requests remade on 26B131 byte for byte | 457: 266 type 1, 191 type 15 (WindowServer 70 of 70) |
+| planned, not remade | 85: 84 of one Mac Catalyst process (below), 1 SetupAssistantSupportUI fragment whose specialization's module is no library function |
+| not planned | 129: 82 type 1 and 45 type 15 of modules made at run time (MPS and Espresso graphs, CoreImage's stitched kernels, 31001's source compiles), 2 type 1 without a pipeline script; and the 22 requests of types 13, 14 and 10 |
+| 26C62 counterparts of the 457, per fill (unset, zero, one) | 457, 457, 457; 774 distinct requests |
+| type 1 the same with the new constants unset and 0 | 266 of 266; with them 1, 91 differ |
+| 26C62 seed: recorded and remade requests, replies, family entries | 1,467 distinct, 1,466 kept, 238; 44.5 MB tar |
+| WindowServer's remade 26C62 requests served from the seed (`replyseed.py hits`) | 122 of 122 (210 records), at most 2.5 ms; 0 compiled |
+| remade 26C62 requests the recorded-only seed answers (exact or family) | 0 of 774 |
+
+The one process the driver does not remake ran as Mac Catalyst (it loads iOSSupport's AvatarKit): its requests carry the
+process's platform at 0x110 (6, where every other process has 1) and word 1 bit 15, which 27's Metal takes from
+bit 7 of `[[device compiler] compilerFlags]` (`MTLGetCompilerOptions`), flags the HD 4000 driver gives it. A Mac
+Catalyst build of the driver gives the platform field, not the flag.
+
+What only a 26C62 install can show: that 27.3's WindowServer asks for the same pipelines with the same constants and
+state as 27.2.1's (its framework code changed with its shaders; the two new QuartzCore constants are the one change
+the libraries show, and the seed holds them unset, 0 and 1); a capture there (`make.py capture`) answers it.
 
 Tests: [tests/test_replycache.py](tests/test_replycache.py) (a fake compiler: key parts and every switch, the image's
 identities, replyseed.py's key model against the harness, hit and miss, seed then cache, damaged entries, switch
