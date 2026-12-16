@@ -13,6 +13,8 @@
 //                    the ordinary kernel's pipeline is made, the other's is refused with a reason
 //     unreachable    MSL 4.1, one kernel whose texture atomic sits behind a function constant: false gives the
 //                    pipeline, true a refusal
+//     lib FILE       every kernel of the metallib FILE (a type-13 reply's library made elsewhere): its pipeline
+//                    or its refusal, one line each; PASS when none crashed
 //     linked         MSL 4.1, a kernel calling a [[visible]] function another source library defines; with an
 //                    ordinary definition the pipeline is made, with a texture atomic in it the pipeline is refused
 // Env: as metal-adapter-test (HAO_ACCEL_PORT, HAO_DEVICE_CLASS, HAO_DRIVER_BUNDLE, HAO_TIMEOUT).
@@ -125,7 +127,7 @@ static id<MTLFunction> specialized(id<MTLLibrary> l, NSString *name, bool v) {
 
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
-  if (argc != 2) return 2;
+  if (argc != 2 && !(argc == 3 && !strcmp(argv[1], "lib"))) return 2;
   gCase = argv[1];
   signal(SIGSEGV, on_fatal); signal(SIGBUS, on_fatal); signal(SIGABRT, on_fatal); signal(SIGILL, on_fatal);
   signal(SIGALRM, on_alarm); alarm(getenv("HAO_TIMEOUT") ? (unsigned)atoi(getenv("HAO_TIMEOUT")) : 300);
@@ -141,6 +143,17 @@ int main(int argc, char **argv) {
     } else if ([c isEqualToString:@"basic41"]) {
       id<MTLLibrary> l = library(kBasic, MTLLanguageVersion4_1, "4.1", 1);
       pipeline([l newFunctionWithName:@"basic41"], nil, "basic41", 1, NULL);
+    } else if ([c isEqualToString:@"lib"]) {
+      NSError *e = nil;
+      id<MTLLibrary> l = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
+      fprintf(stdout, "[probe] library %s %s\n", l ? "ok" : "fail", l ? "" : e.localizedDescription.UTF8String);
+      if (!l) { printf("RESULT case=lib status=NO-LIBRARY\n"); return 1; }
+      for (NSString *n in [l.functionNames sortedArrayUsingSelector:@selector(compare:)]) {
+        id<MTLFunction> f = [l newFunctionWithName:n];
+        if (f.functionType != MTLFunctionTypeKernel || f.functionConstantsDictionary.count) continue;
+        pipeline(f, nil, n.UTF8String, 1, NULL);
+      }
+      bad = 0;  // refusals are expected for some kernels; the lines say which
     } else if ([c isEqualToString:@"precise41"]) {
       gPreciseFast = 1;
       id<MTLLibrary> l = library(kPrecise, MTLLanguageVersion4_1, "4.1 fast, precise fp32", 1);

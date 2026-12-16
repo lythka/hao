@@ -654,7 +654,7 @@ class Manifest(unittest.TestCase):
     def test_stand_in_stamp_covers_every_source(self):
         srcs = MAKE['STANDIN_SOURCES']
         self.assertEqual(set(srcs), {'standin.c', 'replycache.c', 'replycache.h', 'options31001.inc', 'airpass.c', 'native.c',
-                                     'fnptr.c'})
+                                     'fnptr.c', 'frontend27.c'})
         h = hashlib.sha256()
         for s in srcs:
             h.update((ADAPTER / 'src' / s).read_bytes())

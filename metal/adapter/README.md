@@ -391,6 +391,43 @@ installs them.
      caller, not a crash, and its error text ends with a note naming the version the source asked for and the one
      it was compiled as (host: a `bfloat` kernel). 31001 cannot accept 3.1 constructs: neither its frontend nor its
      headers have them.
+   - Source requests through 27's own frontend ([src/frontend27.c](src/frontend27.c), off by default:
+     `HAO_STANDIN_FRONTEND27=1`, or the root-owned switch file `/private/var/db/hao/metal27-frontend27`; part of the
+     reply key). A type-3 or type-13 request that asks for a language above 3.0 (`-std=metalM.N`, `macos-metal`,
+     `ios-metal`) or for `-fmetal-rtz-fp-conversion` goes to 27's own MTLCompiler (`MTLCompilerOS.dylib`, the native
+     route's file; `HAO_MTLCOMPILER_NATIVE` moves it) with 27's own bytes; every other source request keeps 31001 as
+     above, and each request's route is logged. Its reply is 27's own library of 27's AIR, and each pipeline stage of
+     it then takes the type-1 route above (AIR translation, function pointers, the downgrade, 3802). Two changes to the
+     request: `-fmetal-math-fp32-functions=precise` turns a fast or relaxed `-fmetal-math-mode` (or none: 27's
+     default is fast) into `safe`, as 31001's route compiles it with `-fno-fast-math` (27's frontend marks the precise
+     calls and the module fast, and the downgrade keeps the marks); `HAO_FE_MODULE_CACHE` moves the module cache. A
+     native failure is the answer, with 27's diagnostics: no version is lowered because a retry compiles. Without
+     27's compiler the request is a failed compile that says so. `HAO_STANDIN_FRONTEND27=all` sends every source
+     request (A/B).
+     27's compiler and its frontend library (`libGPUCompilerImplLazy.dylib`) are files on disk, so dyld bound their
+     weak LLVM references to OCLP's libLLVMs, loaded first: 9 of 9 captured source requests (26B131 capture set)
+     ended in a fault (in `llvm::StoreInst` with 3802 loaded, in 31001's `PassManager::run` with 31001 loaded). The
+     stand-in loads 3802 and 31001 first, then 27's compiler, and binds each pointer of 27's images into an OCLP
+     image to the same name in 32023's libLLVM, libGPUCompilerImpl, the frontend library or 27's compiler, the name
+     read from the OCLP image's export trie (OCLP's 31001 libLLVM keeps no symbol table): 9 moved, 0 left
+     (`HAO_STANDIN_FRONTEND27_BINDS=0`: A/B).
+     Host replay, 26C62 (its Metal27 and `MTLCompilerOS`, the host's GPUCompiler) and 26B131: the 9 captured source
+     requests compile through the bridge (with `=all`; 1 of them, Photo Booth's Core Image source at `metal4.0` with
+     `CIKernelMetalLib.h`, takes it with `=1`); 26C62's own frontend alone (its GPUCompiler cut from its cache, its
+     frontend library and headers) takes the 9 unchanged. [tests/frontend27_probe.m](tests/frontend27_probe.m) cases
+     ([tests/test_frontend27.py](tests/test_frontend27.py) `Replay`), each from an empty reply cache and again from
+     the kept replies: a 4.1 kernel storing `__METAL_VERSION__` stores 410 and takes its `>= 410` branch (300 and the
+     other branch with the switch off); bfloat kernels make their pipelines (the switch off: 31001's error); a
+     library holding a kernel with a texture atomic gives its other kernel a pipeline and refuses that one with the
+     reason; a texture atomic behind a function constant: false gives the pipeline, true the refusal; a linked
+     function with a texture atomic refuses the caller's pipeline, an ordinary one gives it; precise fp32 functions
+     reach 3802 as precise calls without fast math. The bfloat library's kernels (float to bfloat, bfloat to float,
+     `a * b + 0.25` in bfloat steps, `bfloat4` scaling), as 27's frontend wrote them and as airpass.c translates them,
+     on this Mac's GPU against a CPU model of MSL's bfloat ([tests/bfloat_model.py](tests/bfloat_model.py), exact
+     arithmetic, ties to even, denormals off): 0 of 720,896 outputs differ for either (the two differ in 2,031 NaN
+     payloads). On the HD 4000 itself: not run. Type 14 and 15: 27's own compiler takes the 257 distinct captured
+     stitching and specialization requests unchanged (status 0, both builds), and so does the legacy route; nothing
+     measured differs, so they stay on 31001. The `gpu-hd4000-metal27` pack does not carry `MTLCompilerOS.dylib`.
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
    - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
