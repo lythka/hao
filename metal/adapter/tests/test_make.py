@@ -173,7 +173,6 @@ def can_run_x86_64():
     return subprocess.run(['arch', '-x86_64', '/usr/bin/true'], capture_output=True).returncode == 0
 
 
-SHADERS_SRC = TOOL.parent / 'shaders' / 'src'
 OPENER = r'''
 #include <dlfcn.h>
 #include <stdio.h>
@@ -193,6 +192,8 @@ class HostRuntime(unittest.TestCase):
     path (precompiled headers, libGPUCompilerImplLazy.dylib)."""
 
     def setUp(self):
+        if not have('clang'):
+            self.skipTest('needs Xcode: host-runtime builds the interposer')
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
         rt = self.tmp / 'rt'
@@ -214,16 +215,14 @@ class HostRuntime(unittest.TestCase):
     @unittest.skipUnless(have('clang') and can_run_x86_64(), 'needs Xcode and x86_64 (an Intel Mac or Rosetta)')
     def test_interposer_serves_system_paths_from_root(self):
         cc = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-O1']
-        ip, opener, lib = self.tmp / 'ip.dylib', self.tmp / 'opener', self.tmp / 'libLazy.dylib'
-        subprocess.run(cc + ['-dynamiclib', str(SHADERS_SRC / 'interpose.c'), str(SHADERS_SRC / 'IOAccelerator.tbd'),
-                             '-framework', 'IOKit', '-o', str(ip)], check=True, capture_output=True)
+        ip, opener, lib = self.out / 'bin/ip.dylib', self.tmp / 'opener', self.tmp / 'libLazy.dylib'   # host-runtime's
         (self.tmp / 'opener.c').write_text(OPENER)
         subprocess.run(cc + [str(self.tmp / 'opener.c'), '-o', str(opener)], check=True, capture_output=True)
         (self.tmp / 'lazy.c').write_text('int lazy(void) { return 1; }\n')
         subprocess.run(cc + ['-dynamiclib', str(self.tmp / 'lazy.c'), '-o', str(lib)], check=True, capture_output=True)
         libs = self.out / 'fw/GPUCompiler.framework/Versions/3802/Libraries'
         shutil.copy(lib, libs / 'libGPUCompilerImplLazy.dylib')
-        for p in (ip, opener, libs / 'libGPUCompilerImplLazy.dylib'):
+        for p in (opener, libs / 'libGPUCompilerImplLazy.dylib'):
             subprocess.run(['codesign', '-f', '-s', '-', str(p)], check=True, capture_output=True)
         gpu = '/System/Library/PrivateFrameworks/GPUCompiler.framework/'
         args = [str(opener), gpu + self.pch, gpu + 'Versions/3802/Libraries/libGPUCompilerImplLazy.dylib']

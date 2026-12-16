@@ -368,6 +368,7 @@ def stack_identity(tree):
 
 RUNTIME = 'System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
 STANDIN = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler'
+STANDINS = (STANDIN, 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler')
 COMPILER_3802 = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler'
 
 
@@ -416,8 +417,10 @@ def check_runtime(tree):
 
 
 def check_seeds(spec, roots, tree, build, omitted):
-    """A compile-reply seed answers only under the key it was made with: the OS build and the compiler stack's digest.
-    The pack's own stack must give the seed's digest, or the seed is left out."""
+    """A compile-reply seed answers only under the key it was made with: the OS build, the stand-in that made it (its
+    source stamp, the key's translator, and its downgrade template) and the compiler stack's digest. The pack must be
+    for the seed's build, both its stand-ins must carry the seed's stamp and template (as metal/adapter stackcheck.py
+    checks an image), and the pack's own stack must give the seed's digest, or the seed is left out."""
     seeds = []
     for entry in spec.get('seeds', []):
         name = entry['input']
@@ -427,6 +430,14 @@ def check_seeds(spec, roots, tree, build, omitted):
         key = manifest.get('key', {})
         if key.get('os') != build:
             omitted.append(dict(input=name, reason=f'seed made for {key.get("os")}'))
+            continue
+        stamp, template = key.get('translator', ''), bytes.fromhex(key.get('template_hex', ''))
+        standins = [(tree / p).read_bytes() if (tree / p).is_file() else b'' for p in STANDINS]
+        if not stamp or not all(stamp.encode() in s for s in standins):
+            omitted.append(dict(input=name, reason=f'made by another stand-in (source stamp {stamp[:16]})'))
+            continue
+        if not template or not all(template in s for s in standins):
+            omitted.append(dict(input=name, reason='the stand-ins do not carry the seed\'s downgrade template'))
             continue
         stack = stack_identity(tree)
         if stack['digest'] != key.get('stack'):

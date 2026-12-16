@@ -221,6 +221,66 @@ class Runtime(Fixture):
             pack.runtime_blocks(split(['air_a'])[:-2])
 
 
+class Seeds(Fixture):
+    """A reply seed goes in only when its key is the pack's: the build, the stand-ins' source stamp and template,
+    and the compiler stack's digest measured on the pack's tree; otherwise it is left out with the reason."""
+    STAMP, TEMPLATE = 'ab' * 32, b'\x00\x00\x00\x06add1\x00\x00'
+    TO = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies'
+
+    def seed(self, os_build='27X1', stamp=STAMP, template=TEMPLATE, stack=None, standin=None):
+        a = self.store / 'artifacts/a'
+        (a / 'standin').write_bytes(standin if standin is not None else b'code ' + self.STAMP.encode() + b'\0' + self.TEMPLATE)
+        s = self.tmp / 'seed'
+        (s / self.TO).mkdir(parents=True)
+        (s / self.TO / 'entry').write_bytes(b'HAOREPL1')
+        subprocess.run(['tar', '-cf', str(s / 'r.tar'), '-C', str(s), self.TO + '/entry'], check=True)
+        empty = self.tmp / 'empty'
+        empty.mkdir(exist_ok=True)
+        digest = stack or pack.stack_identity(empty)['digest']   # the fixture holds none of the stack's files
+        (s / 'manifest.json').write_text(json.dumps({'key': {'os': os_build, 'translator': stamp,
+                                                             'template_hex': template.hex(), 'stack': digest},
+                                                     'stack': []}))
+        spec = json.loads(json.dumps(self.spec))
+        spec['inputs']['replies'] = {'local': '--input replies=DIR', 'required': False}
+        spec['seeds'] = [{'input': 'replies', 'tar': 'r.tar', 'to': self.TO}]
+        spec['files'] += [{'to': p, 'from': 'a:standin', 'sha256': sha((a / 'standin').read_bytes())} for p in pack.STANDINS]
+        return spec
+
+    def build_with(self, spec):
+        return self.build('out', '--input', f'replies={self.tmp / "seed"}', spec=spec)
+
+    def test_seed_with_the_packs_key_goes_in(self):
+        self.assertEqual(self.build_with(self.seed()), 0)
+        m = self.manifest()
+        self.assertEqual([(s['input'], s['entries']) for s in m['seeds']], [('replies', 1)])
+        self.assertTrue((self.tmp / 'out/p' / self.TO / 'entry').is_file())
+
+    def omitted(self, spec):
+        self.assertEqual(self.build_with(spec), 0)
+        m = self.manifest()
+        self.assertEqual(m['seeds'], [])
+        self.assertFalse((self.tmp / 'out/p' / self.TO).exists())
+        return [o['reason'] for o in m['omitted'] if o['input'] == 'replies']
+
+    def test_seed_of_another_build_left_out(self):
+        self.assertEqual(self.omitted(self.seed(os_build='27X0')), ['seed made for 27X0'])
+
+    def test_seed_of_another_standin_left_out(self):
+        reasons = self.omitted(self.seed(stamp='cd' * 32))
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('another stand-in', reasons[0])
+
+    def test_seed_with_another_template_left_out(self):
+        reasons = self.omitted(self.seed(template=b'\x00\x00\x00\x06add2\x00\x00'))
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('template', reasons[0])
+
+    def test_seed_of_another_stack_left_out(self):
+        reasons = self.omitted(self.seed(stack='00' * 32))
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('compiler stack differs', reasons[0])
+
+
 class CommittedSpec(unittest.TestCase):
     def test_every_entry_is_pinned_or_checked_by_its_build_record(self):
         for e in SPEC['files']:
