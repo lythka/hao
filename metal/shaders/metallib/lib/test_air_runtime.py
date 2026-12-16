@@ -28,6 +28,10 @@ static unsigned long long checks;
 uint32_t test_mask(void) { return active; }
 uint32_t test_lane(void) { return lane; }
 uint32_t test_size(void) { return width; }
+static uint32_t lid[3], lsize[3] = {1, 1, 1}, gid[3];
+uint32_t test_local_id(uint32_t d) { return d < 3 ? lid[d] : 0xdeadbeef; }
+uint32_t test_local_size(uint32_t d) { return d < 3 ? lsize[d] : 0xdeadbeef; }
+uint32_t test_group_id(uint32_t d) { return d < 3 ? gid[d] : 0xdeadbeef; }
 uint32_t test_shuffle(uint32_t value, uint32_t source) {
   unsigned k = call_k++ % slots;
   if (value != table[lane][k]) { fprintf(stderr, "lane %u slot %u: value %x, table %x\n", lane, k, value, table[lane][k]); abort(); }
@@ -63,6 +67,8 @@ class Builder:
         self.added.add(name)
         text = (text.replace('llvm.igil.active.channel.mask', 'test_mask').replace('llvm.igil.get.simd.id', 'test_lane')
                 .replace('llvm.igil.get.simd.size', 'test_size').replace('llvm.igil.simd.shuffle', 'test_shuffle')
+                .replace('llvm.igil.get.local.id', 'test_local_id').replace('llvm.igil.get.local.size', 'test_local_size')
+                .replace('llvm.igil.get.group.id', 'test_group_id')
                 .replace('llvm.igil.minf', 'fminf').replace('llvm.igil.maxf', 'fmaxf').replace(' readnone', ''))
         m = re.search(r'^define (.+?) @' + name + r'\((.*)\) [^(]*\{$', text, re.M)
         ret, params = m.group(1), [x.strip() for x in m.group(2).split(',') if x.strip()]
@@ -366,6 +372,81 @@ class AirRuntime(unittest.TestCase):
   }
 }''')
         self.assertGreater(self.check(b), 1000000)
+
+    def test_positions_bits_and_packed_floats(self):
+        b = self.builder('extras')
+        names = ['air_get_local_size_i16', 'air_get_group_id_i16', 'air_extract_bits_u_i64', 'air_extract_bits_s_i64',
+                 'air_insert_bits_u_i64', 'air_insert_bits_s_i64', 'air_unpack_unorm_rg11b10f_v3f32',
+                 'air_unpack_unorm_rgb9e5_v3f32', 'air_unpack_unorm_rg11b10f_v3f16', 'air_unpack_unorm_rgb9e5_v3f16']
+        for f in ('thread_index_in_simdgroup', 'simdgroup_index_in_threadgroup', 'simdgroups_per_threadgroup',
+                  'local_linear_id'):
+            names += [f'air_get_{f}_i16', f'air_get_{f}_i32']
+        names.append('air_get_simdgroup_size_i32')
+        for n in names:
+            b.add(n, self.src[n])
+        b.decls += ['typedef float f3 __attribute__((ext_vector_type(3)));',
+                    'typedef _Float16 h3 __attribute__((ext_vector_type(3)));',
+                    'extern uint16_t air_get_local_size_i16(uint16_t);', 'extern uint16_t air_get_group_id_i16(uint16_t);',
+                    'extern uint64_t air_extract_bits_u_i64(uint64_t, uint32_t, uint32_t);',
+                    'extern uint64_t air_extract_bits_s_i64(uint64_t, uint32_t, uint32_t);',
+                    'extern uint64_t air_insert_bits_u_i64(uint64_t, uint64_t, uint32_t, uint32_t);',
+                    'extern uint64_t air_insert_bits_s_i64(uint64_t, uint64_t, uint32_t, uint32_t);',
+                    'extern f3 air_unpack_unorm_rg11b10f_v3f32(uint32_t);', 'extern f3 air_unpack_unorm_rgb9e5_v3f32(uint32_t);',
+                    'extern h3 air_unpack_unorm_rg11b10f_v3f16(uint32_t);', 'extern h3 air_unpack_unorm_rgb9e5_v3f16(uint32_t);',
+                    *[f'extern uint{w}_t air_get_{f}_i{w}(void);' for f in ('thread_index_in_simdgroup', 'simdgroup_index_in_threadgroup',
+                      'simdgroups_per_threadgroup', 'local_linear_id') for w in (16, 32)],
+                    'extern uint32_t air_get_simdgroup_size_i32(void);',
+                    # references from the definitions (D3D's R11G11B10_FLOAT and R9G9B9E5_SHAREDEXP)
+                    'static float uf(uint32_t v, unsigned mb) { unsigned e = (v >> mb) & 31, m = v & ((1u << mb) - 1);'
+                    ' if (e == 0) return ldexpf((float)m, -14 - (int)mb); if (e == 31) return m ? NAN : INFINITY;'
+                    ' return ldexpf(1.0f + (float)m / (float)(1u << mb), (int)e - 15); }',
+                    'static uint64_t ref_ext(uint64_t v, unsigned o, unsigned n, int s) { if (n == 0) return 0; if (n == 64) return v;'
+                    ' uint64_t f = (v >> o) & ((1ull << n) - 1); if (s && (f >> (n - 1)) & 1) f |= ~0ull << n; return f; }',
+                    'static uint64_t ref_ins(uint64_t b, uint64_t x, unsigned o, unsigned n) { if (n == 64) return x;'
+                    ' uint64_t m = ((1ull << n) - 1) << o; return (b & ~m) | ((x << o) & m); }',
+                    'static int same(float a, float b) { return a == b || (isnan(a) && isnan(b)); }']
+        b.tests.append(r'''{
+  for (unsigned k = 0; k < 400000; k++) {
+    uint64_t v = ((uint64_t)rnd() << 32) | rnd(), x = ((uint64_t)rnd() << 32) | rnd();
+    unsigned n = rnd() % 65, o = n == 64 ? 0 : rnd() % (65 - n);
+    if (air_extract_bits_u_i64(v, o, n) != ref_ext(v, o, n, 0) || air_extract_bits_s_i64(v, o, n) != ref_ext(v, o, n, 1) ||
+        air_insert_bits_u_i64(v, x, o, n) != ref_ins(v, x, o, n) || air_insert_bits_s_i64(v, x, o, n) != ref_ins(v, x, o, n)) {
+      fprintf(stderr, "bits %llx %llx %u %u\n", (unsigned long long)v, (unsigned long long)x, o, n); abort(); }
+    checks += 4;
+  }
+  for (uint64_t w = 0; w < (1ull << 32); w += 4093) {   /* every exponent and mantissa pattern of each field */
+    uint32_t v = (uint32_t)w * 2654435761u;
+    f3 a = air_unpack_unorm_rg11b10f_v3f32(v); h3 ah = air_unpack_unorm_rg11b10f_v3f16(v);
+    float ra[3] = {uf(v & 0x7ff, 6), uf((v >> 11) & 0x7ff, 6), uf(v >> 22, 5)};
+    unsigned e = v >> 27; float sc = ldexpf(1.0f, (int)e - 24);
+    float rb[3] = {(float)(v & 511) * sc, (float)((v >> 9) & 511) * sc, (float)((v >> 18) & 511) * sc};
+    f3 bb = air_unpack_unorm_rgb9e5_v3f32(v); h3 bh = air_unpack_unorm_rgb9e5_v3f16(v);
+    for (int c = 0; c < 3; c++)
+      if (!same(a[c], ra[c]) || !same((float)ah[c], ra[c]) || !same(bb[c], rb[c]) || !same((float)bh[c], rb[c])) {
+        fprintf(stderr, "packed %08x [%d]: %a %a want %a; %a %a want %a\n", v, c, a[c], (double)ah[c], ra[c], bb[c], (double)bh[c], rb[c]); abort(); }
+    checks += 12;
+  }
+  unsigned shapes[][3] = {{64, 1, 1}, {8, 8, 1}, {5, 3, 2}, {32, 4, 2}, {7, 1, 9}};
+  for (unsigned s = 0; s < 5; s++)
+    for (width = 8; width <= 32; width *= 2) {
+      memcpy(lsize, shapes[s], sizeof lsize);
+      unsigned total = lsize[0] * lsize[1] * lsize[2];
+      for (unsigned t = 0; t < total; t++) {
+        lid[0] = t % lsize[0]; lid[1] = (t / lsize[0]) % lsize[1]; lid[2] = t / (lsize[0] * lsize[1]);
+        lane = t % width; gid[0] = 3; gid[1] = 5; gid[2] = 7;
+        if (air_get_local_linear_id_i32() != t || air_get_local_linear_id_i16() != t ||
+            air_get_simdgroup_index_in_threadgroup_i32() != t / width || air_get_simdgroup_index_in_threadgroup_i16() != t / width ||
+            air_get_simdgroups_per_threadgroup_i32() != (total + width - 1) / width ||
+            air_get_simdgroups_per_threadgroup_i16() != (total + width - 1) / width ||
+            air_get_thread_index_in_simdgroup_i32() != lane || air_get_thread_index_in_simdgroup_i16() != lane ||
+            air_get_simdgroup_size_i32() != width) { fprintf(stderr, "positions %u %u\n", s, t); abort(); }
+        for (uint16_t d = 0; d < 4; d++)
+          if (air_get_local_size_i16(d) != (d < 3 ? lsize[d] : 1) || air_get_group_id_i16(d) != (d < 3 ? gid[d] : 0)) abort();
+        checks += 17;
+      }
+    }
+}''')
+        self.assertGreater(self.check(b), 4000000)
 
     def test_float_atomics_and_lod_build(self):
         # one thread: the compare-and-swap loop's result and the stored value; the LOD bodies build for every shape
