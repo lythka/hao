@@ -1237,6 +1237,7 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
 #define HAO_RC_SYSTEM 1
 #endif
 #include "replycache.c"
+#include "frontend27.c"  // source requests through 27's own frontend (HAO_STANDIN_FRONTEND27)
 #ifndef HAO_STANDIN_SOURCE_SHA256
 #define HAO_STANDIN_SOURCE_SHA256 "unstamped"
 #endif
@@ -1278,11 +1279,15 @@ static int env_is(const char *k, const char *v) { const char *e = getenv(k); ret
 //   types       HAO_STANDIN_TYPES=1: request types the legacy compilers do not serve sent to them (1 here)
 //   link        HAO_STANDIN_LINK=1 or the switch file metal27-link-functions: linked functions to the downgrade
 //   native      HAO_STANDIN_NATIVE=0: every service keeps the 3802 route (native_off)
+//   frontend27  HAO_STANDIN_FRONTEND27=1|all or the switch file metal27-frontend27: source requests through 27's own
+//               frontend (frontend27_on); HAO_STANDIN_FRONTEND27_BINDS=0: its weak binds left (frontend27_stamp:
+//               named only when set, so the default key is the one before frontend27.c)
 static void key_switches(char *sw, size_t n) {
   snprintf(sw, n, "reflection=%d stitch=%d binds=%d compat=%d layouts=%d fnptr=%d air=%d types=%d link=%d native=%d",
            reflection_fix(), !env_is("HAO_STANDIN_STITCH", "1"), !env_is("HAO_STANDIN_HELPER_BINDS", "0"),
            !env_is("HAO_METAL_COMPAT", "0"), !env_is("HAO_STANDIN_LAYOUTS", "0"), fnptr_on(), air_on(),
            env_is("HAO_STANDIN_TYPES", "1"), link_functions(), !native_off());
+  frontend27_stamp(sw, n);
 }
 // The stand-in's part of the key, once per process (under the lock): 1 when the cache can key requests.
 static int rc_ready(void) {
@@ -1658,6 +1663,10 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     }
     // type 3 (MTLBuildLibraryFromSource) is type 13's request without the archive: one handler in 32023, one layout
     char std_from[24] = "";  // type 3 and 13: the language version the source asked for, when lowered to 3.0
+    if ((type == 13 || type == 3) && frontend27_build(i, type, d, sz, cb)) {  // frontend27.c: 27's own frontend
+      dumplog(i, "#%d delivered to 27 (type %u, frontend27)\n", i, type);
+      return;
+    }
     if (type == 13 || type == 3) {
       size_t nsz; int ch; d = translate13(i, d, sz, &nsz, &ch, std_from); sz = nsz; if (ch) dump("sent", i, d, sz); }
     char *nogo = NULL;  // type 15 of a module 31001 cannot read (airpass.c): a failed compile

@@ -162,7 +162,8 @@ class ReplyCache(unittest.TestCase):
         }
         # every switch that changes what the stand-in sends or answers (standin.c key_switches) is a miss
         for name, value in (('HAO_STANDIN_STITCH', '1'), ('HAO_STANDIN_HELPER_BINDS', '0'), ('HAO_STANDIN_LAYOUTS', '0'), ('HAO_STANDIN_FNPTR', '0'), ('HAO_STANDIN_AIR', '0'),
-                            ('HAO_STANDIN_TYPES', None), ('HAO_STANDIN_LINK', '1'), ('HAO_STANDIN_NATIVE', '0')):
+                            ('HAO_STANDIN_TYPES', None), ('HAO_STANDIN_LINK', '1'), ('HAO_STANDIN_NATIVE', '0'),
+                            ('HAO_STANDIN_FRONTEND27', '1'), ('HAO_STANDIN_FRONTEND27_BINDS', '0')):
             variants[f'switch {name}'] = self.key(c, **{name: value})
         for what, v in variants.items():
             self.assertNotEqual(v, k, what)
@@ -715,7 +716,7 @@ class Manifest(unittest.TestCase):
     def test_stand_in_stamp_covers_every_source(self):
         srcs = MAKE['STANDIN_SOURCES']
         self.assertEqual(set(srcs), {'standin.c', 'replycache.c', 'replycache.h', 'options31001.inc', 'airpass.c', 'native.c',
-                                     'fnptr.c'})
+                                     'fnptr.c', 'frontend27.c'})
         h = hashlib.sha256()
         for s in srcs:
             h.update((ADAPTER / 'src' / s).read_bytes())
@@ -741,7 +742,7 @@ class Manifest(unittest.TestCase):
             names |= set(re.findall(r'(?:getenv|env|env_is|set_env)\("(HAO_[A-Z0-9_]+)"', (ADAPTER / 'src' / f).read_text()))
         keyed = {'HAO_STANDIN_REFLECTION', 'HAO_STANDIN_STITCH', 'HAO_STANDIN_HELPER_BINDS', 'HAO_METAL_COMPAT',
                  'HAO_STANDIN_LAYOUTS', 'HAO_STANDIN_FNPTR', 'HAO_STANDIN_AIR', 'HAO_STANDIN_TYPES', 'HAO_STANDIN_LINK',
-                 'HAO_STANDIN_NATIVE'}
+                 'HAO_STANDIN_NATIVE', 'HAO_STANDIN_FRONTEND27', 'HAO_STANDIN_FRONTEND27_BINDS'}
         paths = {'HAO_MTLCOMPILER_3802', 'HAO_MTLCOMPILER_31001', 'HAO_LLVM_HELPER_31001', 'HAO_GPUCOMPILER_32023',
                  'HAO_DOWNGRADE_TEMPLATE', 'HAO_STANDIN_ROUTE', 'HAO_STANDIN_RUNTIME', 'HAO_MTLCOMPILER_NATIVE'}
         neutral = {'HAO_STANDIN_LOG', 'HAO_STANDIN_DUMP', 'HAO_STANDIN_CAPTURE_DIR', 'HAO_FE_MODULE_CACHE',

@@ -162,8 +162,8 @@
   },
   "replies": {
    "store_by_build": {
-    "26C62": "artifacts/metal27-replies-26C62-20261216-76a4255d4570",
-    "26B131": "artifacts/metal27-replies-26B131-20261216-6389761998e0"
+    "26C62": "artifacts/metal27-replies-26C62-20261216-23c7e25d2cfd",
+    "26B131": "artifacts/metal27-replies-26B131-20261216-27c73aab2c0c"
    },
    "required": false,
    "what": "metal/adapter replyseed.py build: compile replies for one build and one compiler stack, keyed as that build's installed compiler service keys (the artifact's name carries the first 12 digits of its tar's SHA-256)",
