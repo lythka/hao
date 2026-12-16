@@ -1,9 +1,11 @@
 // Rosetta probe for tests/test_abi.py (needs a built bundle: its Metal27 + shim through DYLD_FRAMEWORK_PATH).
 // Builds descriptors with known values through 27's public API, then asks each for its private struct twice:
-// directly (27's layout expected) and through probe.dylib, which sits in a folder named like a Metal driver bundle
-// (the shim translates only for callers inside "...GraphicsMTLDriver.bundle/"); then reuse of the copy, eight threads
-// reading new descriptors at once, and a write into the copy. Prints one JSON object.
-//   abi_probe PROBE_DYLIB
+// directly (27's layout expected) and through probe.dylib, which sits in a folder named like the HD 4000 driver's
+// bundle (the shim translates for callers inside an importer's image, into that importer's donor layout: MetalOld
+// 306); then reuse of the copy, eight threads reading new descriptors at once, and a write into the copy. With a second
+// probe in a folder named like OCLP's 12.5 SKL driver (donor Metal 263.8), the same descriptors and a compute pipeline
+// and render pass descriptor through it. Prints one JSON object.
+//   abi_probe PROBE_DYLIB [PROBE_DYLIB_263]
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <dlfcn.h>
@@ -24,6 +26,15 @@ static NSString *hex(const void *p, size_t n) {
 }
 int main(int argc, char **argv) {
   @autoreleasepool {
+    // HAO_PROBE_ABI_OK=PATH: only the shim's verdict on a driver image at PATH (its first device); a refusal ends the
+    // process with 70 (test build)
+    const char *abi = getenv("HAO_PROBE_ABI_OK");
+    if (abi) {
+      int (*ok)(const char *) = dlsym(RTLD_DEFAULT, "hao_driver_abi_ok");
+      if (!ok) return 3;
+      printf("{\"ok\": %d}", ok(abi));
+      return 0;
+    }
     if (argc < 2) return 2;
     void *h = dlopen(argv[1], RTLD_NOW);
     void *(*probe)(id, SEL) = h ? dlsym(h, "hao_probe_private") : NULL;
@@ -91,6 +102,38 @@ int main(int argc, char **argv) {
     w[168] = 9;
     probe(rp, udp);
     out[@"write"] = @{@"direct": @(*(uint64_t *)((uint8_t *)((void *(*)(id, SEL))objc_msgSend)(rp, udp) + 184))};
+
+    // a 12.5 driver (donor Metal 263.8) reading the same descriptors, a compute pipeline and a render pass descriptor;
+    // the HD 4000 probe reading the compute pipeline gets 27's own struct (MetalOld's set has no compute table)
+    void *h2 = argc > 2 ? dlopen(argv[2], RTLD_NOW) : NULL;
+    void *(*probe2)(id, SEL) = h2 ? dlsym(h2, "hao_probe_private") : NULL;
+    if (argc > 2 && !probe2) { fprintf(stderr, "no probe 2: %s\n", dlerror()); return 2; }
+    if (probe2) {
+      MTLComputePipelineDescriptor *cp = [MTLComputePipelineDescriptor new];
+      cp.label = @"compute";
+      cp.maxTotalThreadsPerThreadgroup = 256;
+      cp.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
+      cp.supportIndirectCommandBuffers = YES;
+      cp.maxCallStackDepth = 7;
+      cp.supportAddingBinaryFunctions = YES;
+      cp.linkedFunctions = [MTLLinkedFunctions linkedFunctions];
+      MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+      pass.renderTargetWidth = 640;
+      pass.renderTargetHeight = 480;
+      SEL dither = sel_registerName("setDitherEnabled:");
+      if ([pass respondsToSelector:dither]) ((void (*)(id, SEL, BOOL))objc_msgSend)(pass, dither, YES);
+      void *cpd = ((void *(*)(id, SEL))objc_msgSend)(cp, udp);
+      out[@"263"] = @{
+        @"texture": hex(probe2(td, dp), 176), @"textureDirect": hex(((void *(*)(id, SEL))objc_msgSend)(td, dp), 216),
+        @"pipeline": hex(probe2(rp, udp), 400), @"pipelineDirect": hex(((void *(*)(id, SEL))objc_msgSend)(rp, udp), 736),
+        @"attachment": hex(probe2(ca, udp), 8),
+        @"compute": hex(probe2(cp, udp), 168), @"computeDirect": hex(cpd, 264),
+        @"computeHD4000IsDirect": @(probe(cp, udp) == cpd), @"computeIsCopy": @(probe2(cp, udp) != cpd),
+        @"linkedFunctions": [NSString stringWithFormat:@"%p", (__bridge void *)cp.linkedFunctions],
+        @"pass": hex(probe2(pass, udp), 192), @"passDirect": hex(((void *(*)(id, SEL))objc_msgSend)(pass, udp), 208),
+        @"dither": @([pass respondsToSelector:dither]),
+        @"pipelineCopies": @(probe2(rp, udp) != probe(rp, udp))};
+    }
     NSData *j = [NSJSONSerialization dataWithJSONObject:out options:NSJSONWritingSortedKeys error:nil];
     fwrite(j.bytes, 1, j.length, stdout);
   }
