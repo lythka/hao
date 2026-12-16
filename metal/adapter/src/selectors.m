@@ -73,7 +73,8 @@ static os_log_t sel_log(void) {
 static void (*gSay)(const char *, ...);
 
 // A call this device cannot honour as asked: once per selector and process, to the unified log.
-enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_ICB, R_COUNTERS, R_MESH, R_FUNCTIONS, R_TENSOR, R_ATTACHMAP, R_COUNT };
+enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_ICB, R_COUNTERS, R_MESH, R_FUNCTIONS, R_TENSOR, R_ATTACHMAP, R_RESIDENCY,
+       R_BARRIER, R_COUNT };
 static void report(int which, SEL sel, const char *what) {
   static int done[R_COUNT];
   if (__atomic_exchange_n(&done[which], 1, __ATOMIC_RELAXED)) return;
@@ -166,20 +167,28 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelDevice @end
 }
 @end
 
-// ---- command queue (_MTLCommandQueue): the device never hands out a residency set, so there is nothing to add -------
+// ---- residency sets. The device makes none (newResidencySetWithDescriptor:error: nil and an error), so the only set
+// these can be handed is nil, or one of another device, which Metal does not allow on this one: nothing to make
+// resident (the driver makes a command buffer's resources resident from the resources it is told of: useResource(s),
+// bound resources). A set that is not nil is reported once.
+#define RESIDENCY_SET(x) do { if (x) report(R_RESIDENCY, _cmd, "a residency set this device did not make: ignored"); } while (0)
+static BOOL any_set(const id *sets, unsigned long count) {
+  for (unsigned long i = 0; sets && i < count; i++) if (sets[i]) return YES;
+  return NO;
+}
 __attribute__((objc_root_class)) @interface HaoMetal27SelCommandQueue @end
 @implementation HaoMetal27SelCommandQueue
-- (void)addResidencySet:(id)set { (void)set; }
-- (void)addResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
-- (void)removeResidencySet:(id)set { (void)set; }
-- (void)removeResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+- (void)addResidencySet:(id)set { RESIDENCY_SET(set); }
+- (void)addResidencySets:(const id *)sets count:(unsigned long)count { RESIDENCY_SET(any_set(sets, count)); }
+- (void)removeResidencySet:(id)set { RESIDENCY_SET(set); }
+- (void)removeResidencySets:(const id *)sets count:(unsigned long)count { RESIDENCY_SET(any_set(sets, count)); }
 @end
 
 // ---- command buffer (_MTLCommandBuffer) ----------------------------------------------------------------------------
 __attribute__((objc_root_class)) @interface HaoMetal27SelCommandBuffer @end
 @implementation HaoMetal27SelCommandBuffer
-- (void)useResidencySet:(id)set { (void)set; }
-- (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+- (void)useResidencySet:(id)set { RESIDENCY_SET(set); }
+- (void)useResidencySets:(const id *)sets count:(unsigned long)count { RESIDENCY_SET(any_set(sets, count)); }
 // SPI: a commit with a presentation deadline (mach time) for the scheduler. The driver has no deadline scheduling.
 - (void)commitWithDeadline:(uint64_t)deadline { (void)deadline; if (answers(self, @selector(commit))) [FWD(self) commit]; }
 // SPI: resource group dashboards (27's base is an abstract stub). The device makes no resource groups
@@ -195,14 +204,19 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelCommandBuffer @end
 @end
 
 // ---- every encoder (_MTLCommandEncoder: render, compute, blit) ------------------------------------------------------
-// barrierAfterQueueStages:beforeStages: orders this encoder's work after earlier encoders' work. The driver runs a
-// queue's encoders one after another and tracks hazards on tracked resources itself; 27's own memory barrier on this
-// device class (-[MTLIOAccelComputeCommandEncoder memoryBarrierWithScope:]) only posts a notification. A no-op.
+// barrierAfterQueueStages:beforeStages: orders this pass after earlier passes of the queue. What holds without it on
+// this device: Metal's own hazard tracking for tracked resources (the default; 27's MTLIOAccel classes hand the
+// driver each command buffer's resources), which orders dependent passes whatever the caller asks. Nothing here can
+// add ordering the driver does not give: 27's own barrier on this device class (-[MTLIOAccelComputeCommandEncoder
+// memoryBarrierWithScope:]) only posts a notification, and the 11.7.10 driver's own barriers act inside one render
+// pass. Untracked resources across passes rely on the driver's pass boundaries alone: not proven (a laptop proof,
+// metal/adapter README "Ordering"). A no-op, reported once so a trace shows who asks.
+#define BARRIER() report(R_BARRIER, _cmd, "queue barrier: ordering left to Metal's hazard tracking and the driver's pass boundaries")
 __attribute__((objc_root_class)) @interface HaoMetal27SelCommandEncoder @end
 @implementation HaoMetal27SelCommandEncoder
-- (void)useResidencySet:(id)set { (void)set; }
-- (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
-- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; }
+- (void)useResidencySet:(id)set { RESIDENCY_SET(set); }
+- (void)useResidencySets:(const id *)sets count:(unsigned long)count { RESIDENCY_SET(any_set(sets, count)); }
+- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; BARRIER(); }
 // SPI: ends the current pass's command stream at this point on a tile-based GPU. Nothing to split here.
 - (void)insertSplit {}
 // Counter sampling: the device has no counter sets (counterSets is nil), so no sample buffer of it exists.
@@ -214,7 +228,7 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelCommandEncoder @end
 // _MTLParallelRenderCommandEncoder is not a _MTLCommandEncoder and answers nothing for it
 __attribute__((objc_root_class)) @interface HaoMetal27SelParallelEncoder @end
 @implementation HaoMetal27SelParallelEncoder
-- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; }
+- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; BARRIER(); }
 - (void)insertSplit {}
 @end
 

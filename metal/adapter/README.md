@@ -533,13 +533,13 @@ installs them.
 
    | Class (27 base) | Selectors | Answer |
    |---|---|---|
-   | queue | `add/removeResidencySet(s)` | no-op: the device never hands out a residency set |
-   | command buffer, every encoder | `useResidencySet(s)` | no-op |
+   | queue | `add/removeResidencySet(s)` | no-op: the device makes no residency set (below), so the only set it can be handed is nil; a set that is not nil (another device's) is reported once |
+   | command buffer, every encoder | `useResidencySet(s)` | the same |
    | device | `newResidencySetWithDescriptor:error:` | nil and `NSCocoaErrorDomain`/`NSFeatureUnsupportedError` (27's base returned nil without an error) |
-   | every encoder, parallel encoder | `barrierAfterQueueStages:beforeStages:` | no-op: the driver runs a queue's encoders in order and tracks hazards itself; 27's compute memory barrier on this class only posts a notification |
+   | every encoder, parallel encoder | `barrierAfterQueueStages:beforeStages:` | no-op, reported once: ordering is left to Metal's hazard tracking of tracked resources and to the driver's pass boundaries (Ordering, below) |
    | render, compute encoder | the 8 dynamic-attribute-stride setters | the static call; another stride than `MTLAttributeStrideStatic` is bound with the pipeline's stride and reported once (unified log) |
    | render encoder | `setDepthTestMinBound:maxBound:` | no-op; bounds other than [0, 1] reported once |
-   | compute encoder | `useHeap:`, `useHeaps:count:` | no-op, as 27's render encoder of this class |
+   | compute encoder | `useHeap:`, `useHeaps:count:` | no-op, as 27's render encoder of this class (libargbuf's hook, when present, turns its emulated heaps into `useResources`; Ordering, below) |
    | device | `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | nil: nothing can run one here (the render encoder's execute calls are abstract stubs in 27 and in MetalOld, the compute ones do nothing; the device answers both indirect-command-buffer capabilities NO), so no buffer is made and a caller takes its direct path. This replaces a working 27 method on purpose |
    | render encoder | `executeCommandsInBuffer:withRange:`, `…indirectBuffer:indirectBufferOffset:` | no-op, reported once |
    | render, compute, blit encoder | `sampleCountersInBuffer:atSampleIndex:withBarrier:`; blit `resolveCounters:inRange:destinationBuffer:destinationOffset:` | no-op: the device has no counter sets, so no sample buffer of it exists |
@@ -569,6 +569,20 @@ installs them.
    | heap | `detachBacking`, `replaceBackingWithRanges:readOnly:` (optional SPI that 27 stubs) | NO |
    | device, texture | metalold-selectors' 15 that nobody answers under 27 (`newBufferWithDescriptor:`, `newBufferWith…gpuAddress:`, `newTextureWithBytesNoCopy:…`, `newLibraryWithGraphs…`, `newLibraryWithCIFilters…`, `newIndirectArgumentEncoderWithArguments:`, `newMotionEstimationPipelineWithDescriptor:`, `newResourceGroupFromResources:count:`, `newTextureLayoutWithDescriptor:…`, `newCompressedTextureViewWithPixelFormat:…`; the two page-size sparse tile sizes are in the capability table below) | metalold-selectors' answers |
 
+   **Ordering and residency (what the no-ops rest on).** Residency: exact. The device makes no residency set, so
+   there is nothing to add, remove or use, and the driver makes a command buffer's resources resident from what it
+   is told (bound resources, `useResource(s)`). Queue barriers: nothing here adds ordering the driver does not give.
+   27's own barrier on this device class (`-[MTLIOAccelComputeCommandEncoder memoryBarrierWithScope:]`) only posts a
+   notification. The 11.7.10 driver's own `memoryBarrierWithScope:…`, `textureBarrier` and fences act inside a render
+   pass or between encoders through its fence lists, not on a queue. For tracked resources (Metal's default), Metal
+   orders dependent passes whatever a barrier asks. Untracked resources and heaps across passes rely on the
+   driver's pass boundaries alone, which is not proven. `useHeap(s):` on compute relies on the heap's resources being
+   resident through the driver's own tracking, as on 27's render encoder of this class. Laptop proofs needed: (1) a
+   producer kernel writing an untracked buffer, then a consumer kernel in the next pass of one command buffer, with
+   and without the barrier, 1,000 iterations; (2) the same with a render pass as producer; (3) a kernel reading a
+   real driver heap's buffer through an argument buffer after compute `useHeap:`. Until then, the barrier report
+   (`log show --predicate 'subsystem == "org.hao.metal27"'`) names the processes that ask for one.
+
    **Function pointers ([src/fnptr.m](src/fnptr.m)).** For a pipeline whose compiler output carries the stand-in's
    names trailer (above), read per stage in `-storeCompilerOutput:` (compute) and the render pipeline's init with
    its two variants: `functionHandleWithFunction:`, `functionHandleWithName:` and the render per-stage hooks give a
@@ -576,11 +590,21 @@ installs them.
    Descriptor:` (compute; the render pipeline's vertex and fragment forms) gives a shared buffer of the device of
    `functionCount + 1` words, its class a subclass of the driver's own buffer class with `setFunction:atIndex:`,
    `setFunctions:withRange:` and `gpuResourceID` (the buffer's GPU address), so the driver binds, tracks
-   (`useResource:`) and frees it as the buffer it is; the encoders' `set…VisibleFunctionTable(s):` bind such a table
-   as the buffer at that index. The device answers `supportsFunctionPointers` and `supportsFunctionPointersFromRender`
-   YES when its compiler is OCLP's 3802 (`llvmVersion` 3802: the stand-in lowers every stage of such a device),
-   otherwise the driver's own answer; `supportsBinaryFunctionPointers` stays the driver's (HD 4000: NO). A pipeline
-   without the trailer (OCLP's 12.5 drivers on 27's own compiler) keeps the driver's own handles and tables.
+   (`useResource:`) and frees it as the buffer it is. The encoders' `set…VisibleFunctionTable(s):` bind such a table
+   as the buffer at that index. A table that cannot be made is nil, never an ordinary buffer: no device, more than
+   2^24 entries, no buffer, or a buffer whose contents cannot be written. The device answers
+   `supportsFunctionPointers` YES when its compiler is OCLP's 3802 (`llvmVersion` 3802), otherwise the driver's own
+   answer. The evidence for compute: the lowered kernels run on a GPU (tests/test_fnptr.py) and compile through
+   31001 and 3802 in the host replay. `supportsFunctionPointersFromRender` stays the driver's own (HD 4000: NO). The
+   stand-in lowers a fragment stage too, and its handles and tables are made, but no lowered render stage has run on
+   any GPU and no vertex stage has been lowered in a test, so render is not claimed. Tables inside argument buffers
+   are covered for neither: the stand-in lowers table arguments only, and argbuf's encoder logs
+   `setVisibleFunctionTable(s):` as unsupported. `supportsBinaryFunctionPointers` stays the driver's (HD 4000: NO). A
+   pipeline without the trailer (OCLP's 12.5 drivers on 27's own compiler) keeps the driver's own handles and tables.
+   Host test ([tests/test_fnptr_shim.py](tests/test_fnptr_shim.py), on the fake driver): the answers with and
+   without 3802, the handles in request order and nil for an unlinked name, the table words after nulls,
+   rebinding, a write past the end and ranges (one running past the end), the compute encoder binding tables (and a
+   nil in a range) as buffers, and nil with no buffer or with a buffer without contents (the buffer released).
    `HAO_METAL27_FNPTR=0` turns this off. Host replay: on the HD 4000, `fnptr` gives handles 1, 2, 3 (the request's
    order) and table words 4, 2, 1, 3, 2, `fnptr-render` a fragment handle and table; on the SKL driver (27's own
    compiler and the IGC plugin, 27's AIR as it is) both compute pipelines compile and the driver makes its own handles
@@ -801,7 +825,7 @@ Cases (`KERNEL` argument of the test program):
 | `fc-all` | every function of METALLIB with function constants (`lib/quartzcore.metallib`: QuartzCore's), each specialized with every constant 0 (or every byte `HAO_FC_FILL`) | specializations only |
 | `binary-archive` | `-newBinaryArchiveWithDescriptor:error:` with METALLIB as the archive's URL (`lib/renderbox-archive.metallib` links to RenderBox's own); with `HAO_ARCHIVE_KERNELS=LIB`, then `add1`'s compute pipeline with that archive in `binaryArchives`, and the pipeline added to a new archive that is serialized into `TMPDIR` | an archive or nil with an error, and the pipeline; add and serialize are reported only |
 | `fnptr` | `fnptr-27.metallib`: `fp_table` through a table of [twice, add_one, neg, twice] (entry `i % 4`) and `fp_addr` through taken addresses, each pipeline linking the three (`MTLLinkedFunctions.functions`) | 512 outputs exact; the handles' IDs and, for the shim's table, its words are printed |
-| `fnptr-render` | as `render-color` with `fp_fragment`, whose red channel goes through entry 0 of a fragment-stage table (twice) | as `render-color`; UNSUPPORTED when the device answers no function pointers from render stages |
+| `fnptr-render` | as `render-color` with `fp_fragment`, whose red channel goes through entry 0 of a fragment-stage table (twice) | as `render-color`; UNSUPPORTED when the stage has no function handle and the device answers no function pointers from render stages (the lowered stage still gets its handle and table; the HD 4000 device answers NO) |
 | `device-info` | `supportsFamily:` for every GPU family, the capability getters that gate paths the driver has no code for, a few limits | every answer printed (`[test] family`, `capability`, `value`); nothing raised |
 
 Render read-back: a blit `synchronizeResource:` of the managed target, then `getBytes:`. On the host's own GPU
