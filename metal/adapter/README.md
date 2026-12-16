@@ -34,6 +34,7 @@ installs them.
 | user's Mac | [on-mac](on-mac) | Metal27 of the installed build, made from the user's own 26B131 cache (Python and codesign) |
 | host replay | [host-replay.sh](host-replay.sh), [host-control.sh](host-control.sh) | the bundle against the fake HD 4000 (or another replay driver); the same under MetalOld, with its requests captured |
 | installed trial | `make.py installed` | Metal27 (the bundle's file), and the installed builds of the shim and the stand-in, as System files |
+| reply seed | [replyseed.py](replyseed.py), [recorded.py](recorded.py), [tests/recorded](tests/recorded) | the compile-reply seed of an image, keyed as its installed service keys; the recorded-request suite (Compile-reply cache and seed, below) |
 
 ## How it works
 
@@ -982,15 +983,23 @@ filter), which blocks WindowServer until its watchdog ends it. [src/replycache.c
 [src/replycache.h](src/replycache.h), included by the stand-in, usable in a compiler service) answers a request from a
 reply kept under a content key:
 
-- **Key** (format 2): SHA-256 over the format, the stand-in's source stamp (`make.py standin_source_sha`:
-  `standin.c`, `replycache.c`, `replycache.h`, `options31001.inc`), the type-7 template, the OS build
+- **Profile** (format 3): one SHA-256 over every request-independent part: the format, the stand-in's source stamp
+  (`make.py standin_source_sha`: every file the stand-in is built from), the type-7 template, the OS build
   (`kern.osversion`), the LC_UUIDs of Golden Gate's own Metal and GPUCompiler 32023 `libLLVM` and
-  `libGPUCompilerImpl` (31001's `fixIr` reads 27's AIR with them; a loaded image's own UUID, else the one the
-  process's dyld shared cache records, so nothing is loaded), the switches that change a reply, the compiler
-  stack's digest, plugin-bound or not, the type, the plugin path and target data, and 27's request bytes. 27's
-  bytes, not the translated ones: every translation is a function of what the key holds, and a hit must not pay for
-  the type-1 AIR downgrade (a 31001 compile). 26B131's and 26C62's Metal (383.1, 384.7) and 32023 (922.4, 925.10)
-  differ, so a seed is never served to another build of either, whatever `kern.osversion` says.
+  `libGPUCompilerImpl` (31001's `fixIr` reads 27's AIR with them), the switches that change a reply, and the
+  compiler stack's digest. Each image counts as dyld loads it: the image loaded at its exact path, else the Mach-O on
+  disk there (the pack's Metal27), else the process's dyld shared cache record, so a service that has not loaded
+  Metal and a client that has agree. On an image these are its Metal27 (the cut's UUID: `0A0F6749…` 26B131,
+  `0C728E18…` 26C62; Apple's `48F171CD…` / `12AD39CE…` stay in the cache) and its build's 32023 (26B131 `BA514B58…`
+  `9BA459B6…`, 26C62 `C95FFABC…` `ABC291F2…`; `inputs.json` pins each build's).
+- **Key**: SHA-256 over the profile, plugin-bound or not, the type, the plugin path, the plugin file's identity, the
+  target data, and 27's request bytes. 27's bytes, not the translated ones: every translation is a function of what
+  the key holds, and a hit must not pay for the type-1 AIR downgrade (a 31001 compile).
+- **Switches in the key** (`standin.c key_switches`): `reflection`, `stitch`, `binds`, `compat`, `layouts`, `fnptr`,
+  `air`, `types`, `link` (also the switch file `metal27-link-functions`), `native`. A test checks that every
+  environment variable a stand-in source reads is keyed, moves a compiler input (the installed build then turns the
+  cache off: the compilers, the helper, 32023, the template, `HAO_STANDIN_ROUTE`, `HAO_STANDIN_RUNTIME`,
+  `HAO_MTLCOMPILER_NATIVE`), or changes no reply (logging, dumps, capture, the module-cache folder).
 - **Stack**: `kStack` in `replycache.c` (OCLP's 3802/31001 MTLCompiler and GPUCompiler libraries,
   metal-compiler-compat, the Intel plugin, libIGIL-Metal, iCBE and iCBE-real, the IGIL runtime bitcode). A signed
   Mach-O counts by its code identity (load commands and page hashes, without the signature's size: a file signed in
@@ -1000,29 +1009,73 @@ reply kept under a content key:
   org.hao.metal27.replies`, recipe [golden-gate-metal27-replies](../../../patches/golden-gate-metal27-replies/README.md)),
   then the process's own cache, `DARWIN_USER_TEMP_DIR/org.hao.metal27/replies` (in the compiler service
   `/private/var/folders/…/T/com.apple.MTLCompilerService/org.hao.metal27/replies`, shared by every service instance of
-  one user; written atomically, 256 MB at most). An entry carries its key and the SHA-256 of its bytes; one that does not check is ignored. Only status-0
-  replies are kept.
-- **Switches**: root-owned files in `/private/var/db/hao` (a compiler service gets no client environment):
+  one user; written atomically, 256 MB at most). An entry carries its key and the SHA-256 of its bytes; one that does
+  not check is ignored. Only status-0 replies are kept.
+- **Switch files**: root-owned files in `/private/var/db/hao` (a compiler service gets no client environment):
   `metal27-replies-off`, `metal27-replies-seed-only`, `metal27-replies-cache-only`, `metal27-log`,
-  `metal27-link-functions` (linked functions, above). The test build
-  reads `HAO_REPLY_*` instead.
+  `metal27-link-functions` (linked functions, above). The test build reads `HAO_REPLY_*` instead, and derives another
+  image's profile as that image's service would: `HAO_REPLY_STACK_ROOT` (the image's root: its stack, plugin and
+  Metal27 measured there), `HAO_REPLY_OS`, `HAO_REPLY_APPLE` (`NAME=UUID,…`: images the image has only in its cache).
 - **Capture** (`make.py capture`): the installed stand-ins with the cache off that write every request with its key
   (`PROG-PID-NNNNN.cap`, `.caplog`, `.stack`) to `/private/var/db/hao/metal27-capture` (1777, root-owned), else to
   `DARWIN_USER_TEMP_DIR/org.hao.metal27/capture`. `make.py standins` builds the product stand-ins alone.
-- **Seed**: [replyseed.py](replyseed.py) (`src/build metal27-replies`, row `metal27_replies`) builds the image's
-  stack from the set's rows (`view`: OCLP's install map, then `pipeline/materialize.py` for the declared files), a
-  Rosetta runtime of it (`hostrt`: relinked, ad hoc signed, checked section by section against the view), and replays
-  every request of the row `metal27_capture_set` through the stand-in (`tests/standin_harness.c replay`).
-  `keys.json` is the locked part; the replies themselves differ from run to run in a few bytes (3802 writes heap
-  pointers and the compile time into them). Remake it whenever the stand-in's sources, the capture set or a stack
-  file changes; the recipe's check refuses an image the seed was not made for. The key's Metal and 32023 parts are
-  the build host's own, so `build` refuses unless the host's Metal is the `--metal27` row's (same LC_UUID): a
-  26C62 seed is made on a 26C62 host.
+- **Seed**: [replyseed.py](replyseed.py) `build OUT --view PACK_TREE --captures SET --build BUILD --cache CACHE
+  --expect tests/recorded/26B131.json`. The key is BUILD's installed service's, never the host's: `identity` checks
+  separately against BUILD's record in `inputs.json` the image's Metal27 (the installed file's SHA-256 and the cut's
+  UUID, neither Apple's Metal nor another build's), the build's x86_64 cache (its UUID and the three image UUIDs) and
+  the replay engine; the harness's description of the key must equal replyseed.py's own derivation
+  (`profile_digest`), and every key the harness gives must equal `request_key`'s. Every distinct request replays in a
+  process of its own; only status-0 replies of processes that ended normally, with the outcome the recorded suite
+  expects, are seeded; a family entry only after the family's other formats and hash give the same reply. The
+  replay engine's GPUCompiler 32023 is the host's: 26C62's does not load on a 26B131 host (its `libLLVM` binds
+  `_exclaves_indicator_chillpill_state`, which 26B131's libSystem lacks), so a 26C62 seed made here needs
+  `--other-engine` and records it (`build.replay_engine_32023`). `replyseed.py hits` replays a process's requests
+  against a built seed as the installed service reads it, then checks that #30's key misses after each
+  code-generating input changes and that a damaged or misplaced entry is ignored.
+- **Recorded-request suite**: [recorded.py](recorded.py) `run tests/recorded/26B131.json --captures SET --view
+  PACK_TREE --build BUILD` replays the 693 distinct requests of the capture set (1,933 records of 26B131 laptop
+  boots: Setup, the desktop, 48 apps), each in a process of its own with the cache off, and names every outcome
+  (ok, refused, abort, timeout) that differs from [tests/recorded/26B131.json](tests/recorded/26B131.json); `check`
+  checks the file without the store (CI).
 
-Tests: [tests/test_replycache.py](tests/test_replycache.py) (a fake compiler: key parts, hit and miss, seed then
-cache, damaged entries, switches, capture records, the C and Python identities, the manifest check; the installed
-cache inside 27's own compiler-service sandbox, [tests/sandbox_probe.c](tests/sandbox_probe.c);
-`REPLYSEED_BUILD=DIR` also replays WindowServer's request #30 from a seed on the host's Rosetta runtime).
+Measured on the host (27.2.1, 26B131, Apple silicon, Rosetta), 2026-12-16, stand-in source stamp `75359acf…`, the
+`gpu-hd4000-metal27` trees of this checkout (stack `429a2611…`, the same in both builds):
+
+| | 26B131 | 26C62 (host engine) |
+|---|---:|---:|
+| distinct requests (records) | 693 (1,933) | 693 (1,933) |
+| ok / refused / abort | 692 / 1 / 0 | 692 / 1 / 0 |
+| seeded entries, family entries; seed tar | 692, 113; 23.1 MB | 692, 113; 23.1 MB |
+| keys shared with the other build | 0 | 0 |
+| WindowServer requests served from the seed (records), slowest answer (8 processes at once) | 70 of 70 (75), 2.7 ms | 70 of 70 (75), 2.9 ms |
+| every recorded request served from the seed (stamp `17f1b97d…`, before the native route's change) | 692 of 693 (the refusal is not seeded) | |
+| #30 after a switch, the OS build, Metal27, the stack, the target data or the plugin path changes | miss, compiled (12.9-13.3 s) | miss, compiled (10.2-13.2 s) |
+| #30 with its entry damaged, or another key's entry under its name | entry ignored; its family entry answers | entry ignored; its family entry answers |
+| `keys.json` of two runs (stamp `17f1b97d…`) | identical | identical |
+
+The refusal is MPSNDArray's `custom_fn` (a call through a function cast). The 44 SceneKit `commonprofile_vert`
+requests the Intel plugin asserted on (`hsModule`) under the replay runtime compile: the plugin compiles their vertex
+fetch from source with 3802's frontend, which reads its precompiled headers by System path, and the replay runtime
+now maps `/System/Library/PrivateFrameworks/{GPU,MTL}Compiler.framework` to its compilers (as `make.py host-runtime`
+does); the laptop's own service had compiled all 44 (the capture set's device entries, status 0).
+
+**26C62 requests are not 26B131's.** The same test-program cases through 26B131's and 26C62's Metal27 with the same
+libraries give byte-identical requests (36 of 38; the two type-13 requests differ only in the bundle's own paths), but
+26C62's system libraries are other bytes: 395 of 397 common `*.metallib` files differ, and every function module of
+QuartzCore (240), SkyLight (33), CoreDisplay, CoreImage, SceneKit and CoreUI differs (`metalfe-32023.925.10`,
+`macosx27.3.0` in place of `32023.922.4`, `macosx27.2.0`). 1,888 of the 1,933 recorded requests carry 26B131's
+modules (every type 14 and 15, 1,169 of 1,193 type 1), so on a 26C62 image their keys are other keys: a seed made
+from these recordings serves none of the 70 WindowServer requests there. A 26C62 seed that serves the first boot
+needs 26C62 requests: a capture on a 26C62 install, or requests made on the host from 26C62's libraries (a type-15
+request carries a 32-byte hash that is neither the module's SHA-256 nor in the library, so splicing modules is not
+enough).
+
+Tests: [tests/test_replycache.py](tests/test_replycache.py) (a fake compiler: key parts and every switch, the image's
+identities, replyseed.py's key model against the harness, hit and miss, seed then cache, damaged entries, switch
+files, capture records, the C and Python identities, the build records, the manifest check; the installed cache
+inside 27's own compiler-service sandbox, [tests/sandbox_probe.c](tests/sandbox_probe.c);
+`REPLYSEED_BUILD=DIR REPLYSEED_VIEW=TREE` also replays WindowServer's request #30 from a seed on the host's Rosetta
+runtime), [tests/test_recorded.py](tests/test_recorded.py) (the suite's file; out-of-process outcomes).
 
 ## Compiler-service sandbox
 

@@ -539,12 +539,33 @@ def build(args):
     return 0
 
 
+def replyseed():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'adapter'))
+    import replyseed  # noqa: E402
+    return replyseed
+
+
 def stack_identity(tree):
     """The compiler stack's digest as the stand-in computes it (metal/adapter/replyseed.py stack(): replycache.c's
     kStack, code identity for Mach-O files), measured on the pack's tree."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'adapter'))
-    import replyseed  # noqa: E402
-    return replyseed.stack(tree)
+    return replyseed().stack(tree)
+
+
+def seed_profile_problem(tree, key, stack):
+    """Why the pack's installed compiler service would not derive the seed's profile (replycache.c format 3), or None:
+    the key's Metal is the pack's Metal27 (its LC_UUID: what the service loads), and the profile replyseed.py derives
+    from the key's parts with the pack's own stack digest is the key's."""
+    rs = replyseed()
+    if key.get('format') != rs.KEY_FORMAT:
+        return f'key format {key.get("format")}, the stand-in derives format {rs.KEY_FORMAT}'
+    metal = rs.macho_uuid(tree / rs.METAL) if (tree / rs.METAL).is_file() else None
+    if key.get('apple', {}).get('metal') != metal:
+        return f'made for the Metal {key.get("apple", {}).get("metal")}, the pack\'s Metal27 is {metal}'
+    parts = {'format': key['format'], 'translator': key['translator'], 'template_sha256': key['template_sha256'],
+             'os': key['os'], 'apple': key['apple'], 'switches': key['switches'], 'stack': stack}
+    if rs.profile_digest(parts) != key.get('profile'):
+        return 'its profile is not the one its parts give'
+    return None
 
 
 RUNTIME = 'System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
@@ -599,9 +620,10 @@ def check_runtime(tree):
 
 def check_seeds(spec, roots, tree, build, omitted):
     """A compile-reply seed answers only under the key it was made with: the OS build, the stand-in that made it (its
-    source stamp, the key's translator, and its downgrade template) and the compiler stack's digest. The pack must be
-    for the seed's build, both its stand-ins must carry the seed's stamp and template (as metal/adapter stackcheck.py
-    checks an image), and the pack's own stack must give the seed's digest, or the seed is left out."""
+    source stamp, the key's translator, and its downgrade template), the compiler stack's digest and the Metal27 the
+    service loads. The pack must be for the seed's build, both its stand-ins must carry the seed's stamp and template
+    (as metal/adapter stackcheck.py checks an image), the pack's own stack must give the seed's digest, its Metal27
+    the key's Metal and the key's parts its profile, or the seed is left out."""
     seeds = []
     for entry in spec.get('seeds', []):
         name = entry['input']
@@ -626,6 +648,10 @@ def check_seeds(spec, roots, tree, build, omitted):
             differ = [c['path'] for c in stack['components'] if theirs.get(c['path']) != c['identity']]
             omitted.append(dict(input=name, reason='compiler stack differs: ' + ', '.join(differ[:6])))
             continue
+        why = seed_profile_problem(tree, key, stack['digest'])
+        if why:
+            omitted.append(dict(input=name, reason=why))
+            continue
         listing = subprocess.run(['tar', '-tf', str(roots[name] / entry['tar'])], capture_output=True, text=True)
         members = [m for m in listing.stdout.splitlines() if m and not m.endswith('/')]
         if listing.returncode or not members or any(not m.startswith(entry['to'] + '/') or '..' in m for m in members):
@@ -633,7 +659,8 @@ def check_seeds(spec, roots, tree, build, omitted):
         r = subprocess.run(['tar', '-xf', str(roots[name] / entry['tar']), '-C', str(tree)], capture_output=True, text=True)
         if r.returncode:
             raise Refused(f'seed {name}: {r.stderr.strip()}')
-        seeds.append(dict(input=name, entries=len(members), stack=stack['digest'], to=entry['to']))
+        seeds.append(dict(input=name, entries=len(members), stack=stack['digest'], profile=key['profile'],
+                          metal=key['apple']['metal'], to=entry['to']))
     return seeds
 
 

@@ -2,6 +2,11 @@
   "x86_64_cache": {
     "what": "macOS 27.2.1 (26B131) x86_64 dyld cache: System/Library/dyld of the Rosetta cryptex in the 26B131 UniversalMac IPSW (input row ipsw_27_0), mounted read-only. The 26B131 build; builds lists the others (make.py picks the build by the cache's UUID)",
     "uuid": "262fa161f25b34f2b18bc7ed4369d620",
+    "images": {
+      "metal": "48F171CD-FACE-36BC-B493-35D09729952E",
+      "gpucompiler-32023-llvm": "BA514B58-2E8B-3D57-9051-4968813B892D",
+      "gpucompiler-32023-impl": "9BA459B6-5E0D-3D4B-A0C0-EE53CC8E0177"
+    },
     "files": {
       "dyld_shared_cache_x86_64": "1ea9e2cfcec5b03603415d4f5e0f8f59884f7786a3f3a027e783847f3ef25057",
       "dyld_shared_cache_x86_64.01": "2992c56ec67804a411c973c715dd86984bde657f52e5aa07dfefec69fa5bd9d5",
@@ -30,6 +35,11 @@
       "x86_64_cache": {
         "what": "macOS 27.3 (26C62) x86_64 dyld cache: System/Library/dyld of the Rosetta cryptex (141-78745-087.dmg) in UniversalMac_27.3_26C62_Restore.ipsw, mounted read-only",
         "uuid": "2faf0e8b21093e8da587e0885e369d8f",
+        "images": {
+          "metal": "12AD39CE-DA6F-3117-914B-6F05BD8F6215",
+          "gpucompiler-32023-llvm": "C95FFABC-03E8-33E2-9BB3-9C8E7E940005",
+          "gpucompiler-32023-impl": "ABC291F2-BF96-333D-9B79-41813B530550"
+        },
         "files": {
           "dyld_shared_cache_x86_64": "0e8ef85005b721ec6e383dd89b16eda9f95895eeb81b4ae6b1de6b5854db6c1e",
           "dyld_shared_cache_x86_64.01": "b8b57bfe4295e319e46b18e5fbcf623f79751f9e3aa3fb90fd02225952d0785a",

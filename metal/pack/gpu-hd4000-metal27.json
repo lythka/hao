@@ -162,11 +162,12 @@
   },
   "replies": {
    "store_by_build": {
-    "26B131": "artifacts/metal27-replies-20261201-ea0afb7a272c"
+    "26C62": "artifacts/metal27-replies-26C62-20261216-fcbabf708e92",
+    "26B131": "artifacts/metal27-replies-26B131-20261216-6389761998e0"
    },
    "required": false,
-   "what": "metal/adapter replyseed.py: compile replies for one build and one compiler stack",
-   "verified_by": "check_seeds: the seed key (build, stand-in source stamp and downgrade template, compiler stack digest)"
+   "what": "metal/adapter replyseed.py build: compile replies for one build and one compiler stack, keyed as that build's installed compiler service keys (the artifact's name carries the first 12 digits of its tar's SHA-256)",
+   "verified_by": "check_seeds: the seed key (build, stand-in source stamp and downgrade template, compiler stack digest, the pack's Metal27, the key format and profile)"
   }
  },
  "seeds": [

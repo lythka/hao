@@ -1224,7 +1224,7 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
 // plugin path and target data, 27's request). A hit goes to 27 without loading a compiler; a status-0 reply is kept.
 // The installed build turns the cache off when an environment variable moves a compiler input (HAO_MTLCOMPILER_*,
 // HAO_LLVM_HELPER_31001, HAO_GPUCOMPILER_32023, HAO_DOWNGRADE_TEMPLATE, HAO_METAL_COMPAT other than 0,
-// HAO_STANDIN_ROUTE): replycache measures the stack at its System paths. Switches: replycache.c (HAO_REPLY_*).
+// HAO_STANDIN_ROUTE, HAO_STANDIN_RUNTIME, HAO_MTLCOMPILER_NATIVE): replycache measures the stack at its System paths. Switches: replycache.c (HAO_REPLY_*).
 // Capture build (-DHAO_STANDIN_CAPTURE, make.py capture; or HAO_STANDIN_CAPTURE_DIR in the test build): the cache is
 //   off and every request of every process is written, with its key, before it compiles: PROG-PID-NNNNN.cap
 //   ("HAOCAP01", u32 type, plugin, sequence, pid, the key, the stack digest, u64 request and target-data sizes, u32
@@ -1247,7 +1247,8 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
 static int moved_inputs(void) {
 #ifdef HAO_STANDIN_INSTALLED
   static const char *const moved[] = {"HAO_MTLCOMPILER_3802", "HAO_MTLCOMPILER_31001", "HAO_LLVM_HELPER_31001",
-                                      "HAO_GPUCOMPILER_32023", "HAO_DOWNGRADE_TEMPLATE", "HAO_STANDIN_ROUTE"};
+                                      "HAO_GPUCOMPILER_32023", "HAO_DOWNGRADE_TEMPLATE", "HAO_STANDIN_ROUTE",
+                                      "HAO_STANDIN_RUNTIME", "HAO_MTLCOMPILER_NATIVE"};
   for (size_t k = 0; k < sizeof moved / sizeof moved[0]; k++) if (set_env(moved[k])) return 1;
   const char *c = getenv("HAO_METAL_COMPAT"); if (c && *c && strcmp(c, "0")) return 1;
 #endif
@@ -1263,6 +1264,26 @@ static int template_sha(uint8_t out[32]) {
 #endif
 }
 static int env_is(const char *k, const char *v) { const char *e = getenv(k); return e && !strcmp(e, v); }
+// Every switch that changes what the stand-in sends a compiler or answers 27, as the code reads it (1: the default),
+// in the key: a reply made with any other setting is a miss. Logging, dumps, capture and the module-cache folder
+// change no reply; the compilers' and the runtime's paths are the stack (the installed build turns the cache off when
+// the environment moves one: moved_inputs).
+//   reflection  HAO_STANDIN_REFLECTION=0: 3802's reflection to 27 unchanged (reflection_fix)
+//   stitch      HAO_STANDIN_STITCH=1: type 14 sent as 27 framed it (0 here)
+//   binds       HAO_STANDIN_HELPER_BINDS=0: 31001's imports left in OCLP's LLVM
+//   compat      HAO_METAL_COMPAT=0: 3802 without the shader repair library
+//   layouts     HAO_STANDIN_LAYOUTS=0: 27's vertex and stage-input layouts sent as they are (layouts13)
+//   fnptr       HAO_STANDIN_FNPTR=0: function pointers not lowered (fnptr_on)
+//   air         HAO_STANDIN_AIR=0: no AIR translation (air_on)
+//   types       HAO_STANDIN_TYPES=1: request types the legacy compilers do not serve sent to them (1 here)
+//   link        HAO_STANDIN_LINK=1 or the switch file metal27-link-functions: linked functions to the downgrade
+//   native      HAO_STANDIN_NATIVE=0: every service keeps the 3802 route (native_off)
+static void key_switches(char *sw, size_t n) {
+  snprintf(sw, n, "reflection=%d stitch=%d binds=%d compat=%d layouts=%d fnptr=%d air=%d types=%d link=%d native=%d",
+           reflection_fix(), !env_is("HAO_STANDIN_STITCH", "1"), !env_is("HAO_STANDIN_HELPER_BINDS", "0"),
+           !env_is("HAO_METAL_COMPAT", "0"), !env_is("HAO_STANDIN_LAYOUTS", "0"), fnptr_on(), air_on(),
+           env_is("HAO_STANDIN_TYPES", "1"), link_functions(), !native_off());
+}
 // The stand-in's part of the key, once per process (under the lock): 1 when the cache can key requests.
 static int rc_ready(void) {
   static int tried, on;
@@ -1272,9 +1293,8 @@ static int rc_ready(void) {
   uint8_t t[32];
   if (moved_inputs()) { say("[standin] reply cache: a compiler input is moved by the environment; cache off\n"); return 0; }
   if (template_sha(t)) { say("[standin] reply cache: no downgrade template; cache off\n"); return 0; }
-  char sw[96];
-  snprintf(sw, sizeof sw, "reflection=%d stitch=%d binds=%d compat=%d", !env_is("HAO_STANDIN_REFLECTION", "0"),
-           !env_is("HAO_STANDIN_STITCH", "1"), !env_is("HAO_STANDIN_HELPER_BINDS", "0"), !env_is("HAO_METAL_COMPAT", "0"));
+  char sw[160];
+  key_switches(sw, sizeof sw);
   on = !hao_rc_init(HAO_STANDIN_SOURCE_SHA256, t, sw);
   return on;
 }

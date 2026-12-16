@@ -231,7 +231,8 @@ class Seeds(Fixture):
     STAMP, TEMPLATE = 'ab' * 32, b'\x00\x00\x00\x06add1\x00\x00'
     TO = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies'
 
-    def seed(self, os_build='27X1', stamp=STAMP, template=TEMPLATE, stack=None, standin=None):
+    def seed(self, os_build='27X1', stamp=STAMP, template=TEMPLATE, stack=None, standin=None, metal=None,
+             profile=None, key_format=3):
         a = self.store / 'artifacts/a'
         (a / 'standin').write_bytes(standin if standin is not None else b'code ' + self.STAMP.encode() + b'\0' + self.TEMPLATE)
         s = self.tmp / 'seed'
@@ -241,9 +242,12 @@ class Seeds(Fixture):
         empty = self.tmp / 'empty'
         empty.mkdir(exist_ok=True)
         digest = stack or pack.stack_identity(empty)['digest']   # the fixture holds none of the stack's files
-        (s / 'manifest.json').write_text(json.dumps({'key': {'os': os_build, 'translator': stamp,
-                                                             'template_hex': template.hex(), 'stack': digest},
-                                                     'stack': []}))
+        rs = pack.replyseed()
+        key = {'format': key_format, 'os': os_build, 'translator': stamp, 'template_hex': template.hex(),
+               'template_sha256': '11' * 32, 'switches': rs.SWITCHES, 'stack': digest,
+               'apple': {'metal': metal, 'gpucompiler-32023-llvm': '22' * 16, 'gpucompiler-32023-impl': '33' * 16}}
+        key['profile'] = profile or rs.profile_digest(dict(key, template_sha256=key['template_sha256']))
+        (s / 'manifest.json').write_text(json.dumps({'key': key, 'stack': []}))
         spec = json.loads(json.dumps(self.spec))
         spec['inputs']['replies'] = {'local': '--input replies=DIR', 'required': False}
         spec['seeds'] = [{'input': 'replies', 'tar': 'r.tar', 'to': self.TO}]
@@ -283,6 +287,18 @@ class Seeds(Fixture):
         reasons = self.omitted(self.seed(stack='00' * 32))
         self.assertEqual(len(reasons), 1)
         self.assertIn('compiler stack differs', reasons[0])
+
+    def test_seed_for_another_metal27_left_out(self):
+        """The key names the Metal the installed service loads: the pack's Metal27 (here none)."""
+        reasons = self.omitted(self.seed(metal='0c' * 16))
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('made for the Metal 0c0c', reasons[0])
+
+    def test_seed_whose_profile_its_parts_do_not_give_left_out(self):
+        self.assertIn('profile', self.omitted(self.seed(profile='44' * 32))[0])
+
+    def test_seed_of_an_older_key_format_left_out(self):
+        self.assertIn('key format 2', self.omitted(self.seed(key_format=2))[0])
 
 
 class Provenance(Fixture):
