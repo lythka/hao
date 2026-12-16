@@ -401,7 +401,8 @@ def parse(out):
     records, libs = {}, {}
     for shard in sorted(out.glob('shard-*')):
         paths = [relative(l.split('\t')[0], by_path) for l in (shard / 'libs.txt').read_text().split('\n')]
-        for log in sorted(shard.glob('attempt-*.txt')):
+        # in the order they ran (attempt-1000 after attempt-999)
+        for log in sorted(shard.glob('attempt-*.txt'), key=lambda p: int(p.stem.split('-')[1])):
             current, notes, crashed = None, [], None
             for line in log.read_text(errors='replace').splitlines():
                 m = EVENT.match(line)
@@ -556,9 +557,8 @@ def contents(out, inv, repaired):
     return result
 
 
-def rows_of(out, inv, records, repaired):
+def rows_of(out, inv, records, repaired, content):
     meta = run_meta(out)
-    content = contents(out, inv, repaired)
     by_path = {r['path']: r for r in inv['libraries']}
     rows = []
     for (path, name), r in sorted(records.items()):
@@ -640,7 +640,10 @@ def summary(args):
             lib['archive'] = info['archive']
             lib['archive_pipeline'] = info.get('archive_pipeline', '-')[:200]
     (out / 'results.json').write_text(json.dumps([dict(r) for r in records.values()], indent=1) + '\n')
-    meta, rows = rows_of(out, inv, records, repaired)
+    content = contents(out, inv, repaired)
+    for path, lib in per_lib.items():
+        lib['content'] = content.get(path)
+    meta, rows = rows_of(out, inv, records, repaired, content)
     with open(out / 'rows.jsonl', 'w') as f:
         for row in rows:
             f.write(json.dumps(row, separators=(',', ':')) + '\n')
@@ -678,7 +681,7 @@ def baseline_text(meta, totals, per_lib, rows):
     libraries = {}
     for p, l in sorted(per_lib.items()):
         entry = dict(container=l['container'], load=l['load'], verdict=l['verdict'],
-                     **({'content': by_lib[p][0]['content']} if by_lib.get(p) else {}),
+                     **({'content': l['content']} if l.get('content') else {}),
                      **({'mtlb_types': l['types']} if l.get('types') else {}),
                      **({'repaired': True} if l.get('repaired') else {}),
                      counts=dict(sorted(l['counts'].items())),
@@ -843,13 +846,18 @@ def reviewed_entries(path, old, new):
     return out
 
 
-def is_reviewed(entries, library, symbol, category):
+def is_reviewed(entries, library, symbol, category, changed=()):
+    """The reviewed entry covering a change: its library (a trailing * matches a prefix), symbol and category (a list
+    of categories; '*' any); an entry with "content_changed": true covers only libraries whose file differs between the two sides."""
     for e in entries:
+        if e.get('content_changed') and library not in changed:
+            continue
         if e['library'] != library and not (e['library'].endswith('*') and library.startswith(e['library'][:-1])):
             continue
         if e.get('symbol', '*') not in ('*', symbol):
             continue
-        if e.get('change', '*') not in ('*', category):
+        change = e.get('change', '*')
+        if change != '*' and category not in ([change] if isinstance(change, str) else change):
             continue
         return e
     return None
@@ -914,8 +922,9 @@ def compare(args):
     totals = collections.Counter()
     unexplained = collections.Counter()
     listing = []
+    changed = {path for cat, path, *_ in found if cat == 'content-changed'}
     for cat, path, name, a, b, note in found:
-        e = is_reviewed(entries, path, name, cat)
+        e = is_reviewed(entries, path, name, cat, changed)
         tag = 'reviewed' if e else 'REGRESSION' if cat in REGRESSIONS else 'info' if cat in INFORMATIONAL or cat == 'improvement' else 'CHANGE'
         totals[cat, tag] += 1
         if not e and cat not in INFORMATIONAL:
