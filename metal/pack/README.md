@@ -66,9 +66,10 @@ Every input is checked before anything is written; on any refusal no output is l
   checkout's generators make (`metal/shaders/metallib` `quad-shuffle`, `lib/collective_runtime.py`,
   `lib/air_runtime.py`: 1,237): the stand-in's AIR translation links against them, and a module calling a name the
   runtime lacks is a failed compile. The manifest records the counts (`runtime`);
-- the reply seed by its key: made for the build, and the compiler stack's digest (metal/adapter `replyseed.py`
-  `stack()`, the identity the stand-in computes) measured on the pack's own tree equals the seed's. Otherwise it is
-  left out and the manifest says why.
+- the reply seed by its key: made for the build, made by the pack's stand-in (both stand-ins carry the seed's source
+  stamp, the key's `translator`, and its downgrade template, as metal/adapter `stackcheck.py` checks an image), and
+  the compiler stack's digest (`replyseed.py` `stack()`, the identity the stand-in computes) measured on the pack's
+  own tree equals the seed's. Otherwise it is left out and the manifest says why.
 
 Edits are made in the pack's tree: `weak-dylibs` adds `LC_LOAD_WEAK_DYLIB` commands after the existing ones (ordinals
 unchanged) into zero header padding; `bytes` replaces one exact match; both re-sign ad hoc keeping the identifier.
