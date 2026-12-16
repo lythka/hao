@@ -22,8 +22,9 @@ PRELUDE = r'''#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 static unsigned lane, width, slots, call_k;
+static int recording;  /* a pass that only records each lane's shuffled values (table) */
 static uint32_t active;
-static uint32_t table[32][8];
+static uint32_t table[32][32];
 static unsigned long long checks;
 uint32_t test_mask(void) { return active; }
 uint32_t test_lane(void) { return lane; }
@@ -34,12 +35,103 @@ uint32_t test_local_size(uint32_t d) { return d < 3 ? lsize[d] : 0xdeadbeef; }
 uint32_t test_group_id(uint32_t d) { return d < 3 ? gid[d] : 0xdeadbeef; }
 uint32_t test_shuffle(uint32_t value, uint32_t source) {
   unsigned k = call_k++ % slots;
+  if (recording) { table[lane][k] = value; return 0; }
   if (value != table[lane][k]) { fprintf(stderr, "lane %u slot %u: value %x, table %x\n", lane, k, value, table[lane][k]); abort(); }
   return source < width ? table[source][k] : 0xdeadbeef;
 }
 static uint32_t rnd(void) { static uint64_t s = 0x9e3779b97f4a7c15ull; s ^= s << 13; s ^= s >> 7; s ^= s << 17; return (uint32_t)s; }
 static int on(unsigned l) { return l < width && ((active >> l) & 1); }
 '''
+
+
+# C bodies of the simdgroup_matrix tests (format with %; one 32-lane SIMD-group: the blocks need 32 lanes)
+LS_TEST = r'''{
+  %(c)s src[16 * 16], dst[16 * 16];
+  width = 32; active = 0xffffffffu;
+  for (unsigned it = 0; it < 300; it++) {
+    for (unsigned i = 0; i < 256; i++) { src[i] = (%(c)s)%(gen)s; dst[i] = (%(c)s)-99.0f; }
+    unsigned ox = rnd() %% 9, oy = rnd() %% 9, t = rnd() & 1;
+    l2 ext = {8, 8}, st = t ? (l2){16, 1} : (l2){1, 16}, org = t ? (l2){oy, ox} : (l2){ox, oy};
+    %(c)s x = (%(c)s)%(gen)s;
+    for (lane = 0; lane < 32; lane++) {
+      %(m)s a = %(load)s(src, ext, st, org), d = %(diag)s(x), f = %(fill)s(x);
+      for (unsigned j = 0; j < 2; j++) {
+        unsigned e = layout_[lane] + j, r = e / 8, cc = e %% 8;   /* MSL: element (r, cc); t: of the transposed source */
+        %(c)s want = t ? src[(oy + cc) * 16 + ox + r] : src[(oy + r) * 16 + ox + cc];
+        if (a[j] != want) { fprintf(stderr, "%(sc)s load t=%%u lane %%u (%%u,%%u)\n", t, lane, r, cc); abort(); }
+        if (d[j] != (r == cc ? x : (%(c)s)0)) { fprintf(stderr, "%(sc)s init_diag lane %%u\n", lane); abort(); }
+        if (f[j] != x) { fprintf(stderr, "%(sc)s init_filled lane %%u\n", lane); abort(); }
+        checks += 3;
+      }
+      a[0] = a[0] + (%(c)s)1;            /* thread_elements()[0] += 1, then the matrix is stored */
+      %(store)s(a, dst, ext, (l2){1, 16}, (l2){ox, oy});
+    }
+    for (unsigned i = 0; i < 256; i++) {
+      unsigned y = i / 16, xx = i %% 16; int in = y >= oy && y < oy + 8 && xx >= ox && xx < ox + 8;
+      %(c)s want = (%(c)s)-99.0f;
+      if (in) {
+        unsigned r = y - oy, cc = xx - ox, e = r * 8 + cc;
+        want = t ? src[(oy + cc) * 16 + ox + r] : src[i];
+        for (unsigned l = 0; l < 32; l++) if (layout_[l] == e) want = want + (%(c)s)1;
+      }
+      if (dst[i] != want) { fprintf(stderr, "%(sc)s store t=%%u %%u\n", t, i); abort(); }
+      checks++;
+    }
+  }
+}'''
+
+MMA_TEST = r'''{
+  width = 32; active = 0xffffffffu; slots = 24;
+  for (unsigned it = 0; it < 120; it++) {
+    %(ca)s A[64]; %(cb)s B[64]; %(cc)s C[64]; %(cd)s D[64];
+    for (unsigned i = 0; i < 64; i++) { A[i] = (%(ca)s)%(ga)s; B[i] = (%(cb)s)%(gb)s; C[i] = (%(cc)s)%(gc)s; }
+    if (it == 0) for (unsigned i = 0; i < 64; i++) { A[i] = (%(ca)s)(float)i; B[i] = (%(cb)s)(float)(i %% 9 == 0); C[i] = (%(cc)s)0; }
+    for (unsigned i = 0; i < 64; i++) {
+      unsigned r = i / 8, cc = i %% 8; float acc = (float)C[i];
+      for (unsigned k = 0; k < 8; k++) %(step)s
+      D[i] = (%(cd)s)acc;
+    }
+    %(ma)s fa[32]; %(mb)s fb[32]; %(mc)s fc[32];
+    for (lane = 0; lane < 32; lane++) for (unsigned j = 0; j < 2; j++) {   /* thread_elements()[j] = ... */
+      unsigned e = layout_[lane] + j; fa[lane][j] = A[e]; fb[lane][j] = B[e]; fc[lane][j] = C[e]; }
+    recording = 1;   /* the lanes' shuffled values, then the run that reads them */
+    for (lane = 0; lane < 32; lane++) { call_k = 0; (void)%(n)s(fa[lane], fb[lane], fc[lane]); }
+    recording = 0;
+    for (lane = 0; lane < 32; lane++) {
+      call_k = 0; %(md)s got = %(n)s(fa[lane], fb[lane], fc[lane]);
+      for (unsigned j = 0; j < 2; j++) {
+        unsigned e = layout_[lane] + j;
+        if (got[j] != D[e]) { fprintf(stderr, "%(n)s it %%u lane %%u element %%u: %%a, want %%a\n", it, lane, e, (double)got[j], (double)D[e]); abort(); }
+        checks++;
+      }
+    }
+  }
+}'''
+
+MIX_TEST = r'''{
+  width = 32; active = 0xffffffffu; slots = 24;
+  for (unsigned it = 0; it < 200; it++) {
+    float A[64], B[64], D[64], out[64], elems[64]; for (unsigned i = 0; i < 64; i++) { A[i] = rf_(); B[i] = rf_(); }
+    float x = rf_();
+    for (unsigned i = 0; i < 64; i++) { unsigned r = i / 8, c = i %% 8; double s = r == c ? x : 0;
+      for (unsigned k = 0; k < 8; k++) s += (double)A[r * 8 + k] * B[k * 8 + c]; D[i] = (float)s; }
+    mf a[32], bm[32], cm[32];
+    for (lane = 0; lane < 32; lane++) {
+      a[lane] = %(load)s(A, (l2){8, 8}, (l2){1, 8}, (l2){0, 0}); cm[lane] = %(diag)s(x);
+      bm[lane][0] = B[layout_[lane]]; bm[lane][1] = B[layout_[lane] + 1]; }
+    recording = 1; for (lane = 0; lane < 32; lane++) { call_k = 0; (void)%(mma)s(a[lane], bm[lane], cm[lane]); }
+    recording = 0;
+    for (unsigned i = 0; i < 64; i++) out[i] = -99.0f;
+    for (lane = 0; lane < 32; lane++) {
+      call_k = 0; mf d = %(mma)s(a[lane], bm[lane], cm[lane]);
+      elems[layout_[lane]] = d[0]; elems[layout_[lane] + 1] = d[1];
+      %(store)s(d, out, (l2){8, 8}, (l2){1, 8}, (l2){0, 0});
+    }
+    for (unsigned i = 0; i < 64; i++) {
+      if (fabs(elems[i] - D[i]) > 1e-4 * (1 + fabs(D[i])) || out[i] != elems[i]) { fprintf(stderr, "mix %%u: %%g %%g %%g\n", i, elems[i], out[i], D[i]); abort(); }
+      checks++; }
+  }
+}'''
 
 
 def scalar_of(t):
@@ -478,43 +570,93 @@ class AirRuntime(unittest.TestCase):
             self.assertNotIn('query_lod', self.src[n])
 
 
-    def test_simdgroup_matrix(self):
-        b = self.builder('matrix')
-        names = ['air_simdgroup_matrix_8x8_init_diag_v64f32_f32', 'air_simdgroup_matrix_8x8_init_filled_v64f32_f32',
-                 'air_simdgroup_matrix_8x8_load_v64f32_p1f32', 'air_simdgroup_matrix_8x8_store_v64f32_p3f32',
-                 'air_simdgroup_matrix_8x8_multiply_accumulate_v64f32_v64f32_v64f32_v64f32']
+    # Apple's lane layout, as an Apple GPU reports it (thread_elements() of a loaded 0..63 matrix, lane by lane):
+    # lane l holds elements LAYOUT[l] and LAYOUT[l] + 1 (row-major). Written out, not computed, so that the blocks'
+    # own arithmetic is checked against the measurement.
+    LAYOUT = (0, 2, 8, 10, 16, 18, 24, 26, 4, 6, 12, 14, 20, 22, 28, 30,
+              32, 34, 40, 42, 48, 50, 56, 58, 36, 38, 44, 46, 52, 54, 60, 62)
+
+    def matrix_prelude(self, b):
+        b.decls += ['typedef float mf __attribute__((ext_vector_type(64)));',
+                    'typedef _Float16 mh __attribute__((ext_vector_type(64)));',
+                    'typedef uint64_t l2 __attribute__((ext_vector_type(2)));',
+                    'static const unsigned layout_[32] = {%s};' % ', '.join(map(str, self.LAYOUT)),
+                    # floats with low mantissa bits set; halves of every bit pattern in [2^-6, 4), either sign
+                    'static float rf_(void) { return (float)((int)(rnd() % 4096) - 2048) / 512.0f + (float)(rnd() % 1024) / 1048576.0f; }',
+                    'static float rh_(void) { _Float16 h; uint16_t u; do { u = (uint16_t)rnd() & 0x7fff; memcpy(&h, &u, 2); }'
+                    ' while (!(h < (_Float16)4.0f) || (u >> 10) < 9); float f = h; return rnd() & 1 ? -f : f; }']
+
+    def test_simdgroup_matrix_layout_load_store_init(self):
+        """load, store, init_diag and init_filled put each lane's two elements where Apple's layout has them, and
+        thread_elements() (vector elements 0 and 1) reads and writes those same elements."""
+        b = self.builder('matrix-ls')
+        self.matrix_prelude(b)
+        for sc, m, c in (('f32', 'mf', 'float'), ('f16', 'mh', '_Float16')):
+            names = {k: f'air_simdgroup_matrix_8x8_{k}_v64{sc}_{x}' for k, x in
+                     (('init_diag', sc), ('init_filled', sc), ('load', f'p1{sc}'), ('store', f'p3{sc}'))}
+            for n in names.values():
+                b.add(n, re.sub(r' addrspace\(\d\)', '', self.src[n]))
+            b.decls += [f'extern {m} {names["init_diag"]}({c});', f'extern {m} {names["init_filled"]}({c});',
+                        f'extern {m} {names["load"]}({c} *, l2, l2, l2);',
+                        f'extern void {names["store"]}({m}, {c} *, l2, l2, l2);']
+            gen = 'rf_()' if sc == 'f32' else 'rh_()'
+            b.tests.append(LS_TEST % dict(c=c, m=m, sc=sc, gen=gen, load=names['load'], store=names['store'],
+                                          diag=names['init_diag'], fill=names['init_filled']))
+        self.assertEqual(self.check(b), 2 * 300 * (32 * 2 * 3 + 256))
+
+    def test_simdgroup_matrix_multiply_accumulate(self):
+        """Every multiply_accumulate.D.A.B.C against a reference product: each lane passes its share (thread_elements,
+        in the measured layout) and gets the two elements of D the layout gives it. The reference rounds as an Apple
+        GPU does (measured, all 16 type combinations bit for bit): a fused multiply-add per k = 0..7 in float from C,
+        rounded once to D; all half: a half fma per step."""
+        b = self.builder('matrix-mma')
+        self.matrix_prelude(b)
+        ty = {'f32': ('mf', 'float', 'rf_()'), 'f16': ('mh', '_Float16', 'rh_()')}
+        combos = 0
+        for d in ty:
+            for a in ty:
+                for bt in ty:
+                    for c in ty:
+                        n = f'air_simdgroup_matrix_8x8_multiply_accumulate_v64{d}_v64{a}_v64{bt}_v64{c}'
+                        b.add(n, self.src[n])
+                        b.decls.append(f'extern {ty[d][0]} {n}({ty[a][0]}, {ty[bt][0]}, {ty[c][0]});')
+                        half = d == a == bt == c == 'f16'
+                        # all half: the product of two halves is exact in double, and so is its sum with a half
+                        # whenever the sum can round to a half tie: one rounding, a half fma
+                        step = ('acc = (float)(_Float16)fma((double)A[r * 8 + k], (double)B[k * 8 + cc], (double)acc);'
+                                if half else 'acc = fmaf((float)A[r * 8 + k], (float)B[k * 8 + cc], acc);')
+                        b.tests.append(MMA_TEST % dict(
+                            n=n, step=step, ma=ty[a][0], mb=ty[bt][0], mc=ty[c][0], md=ty[d][0], ca=ty[a][1],
+                            cb=ty[bt][1], cc=ty[c][1], cd=ty[d][1], ga=ty[a][2], gb=ty[bt][2], gc=ty[c][2]))
+                        combos += 1
+        self.assertEqual(combos, 16)
+        self.assertEqual(self.check(b), 16 * 120 * 64)
+
+    def test_simdgroup_matrix_mixed_use(self):
+        """A kernel's mix, as MLX writes it: A loaded, B written through thread_elements(), C from init_diag; D read
+        through thread_elements() and stored; both checked against the product of the whole matrices."""
+        b = self.builder('matrix-mix')
+        self.matrix_prelude(b)
+        names = ['air_simdgroup_matrix_8x8_load_v64f32_p1f32', 'air_simdgroup_matrix_8x8_init_diag_v64f32_f32',
+                 'air_simdgroup_matrix_8x8_multiply_accumulate_v64f32_v64f32_v64f32_v64f32',
+                 'air_simdgroup_matrix_8x8_store_v64f32_p3f32']
         for n in names:
             b.add(n, re.sub(r' addrspace\(\d\)', '', self.src[n]))
-        b.decls += ['typedef float m64 __attribute__((ext_vector_type(64)));',
-                    'typedef uint64_t l2 __attribute__((ext_vector_type(2)));',
-                    f'extern m64 {names[0]}(float);', f'extern m64 {names[1]}(float);',
-                    f'extern m64 {names[2]}(float *, l2, l2, l2);', f'extern void {names[3]}(m64, float *, l2, l2, l2);',
-                    f'extern m64 {names[4]}(m64, m64, m64);']
-        b.tests.append(r'''{
-  float src[16 * 16], dst[16 * 16];
-  for (unsigned it = 0; it < 200; it++) {
-    for (unsigned i = 0; i < 256; i++) src[i] = (float)((int)(rnd() % 17) - 8) * 0.25f;
-    unsigned ox = rnd() % 8, oy = rnd() % 8, t = rnd() & 1;
-    l2 ext = {16, 16}, st = t ? (l2){16, 1} : (l2){1, 16}, org = t ? (l2){oy, ox} : (l2){ox, oy};
-    m64 a = air_simdgroup_matrix_8x8_load_v64f32_p1f32(src, ext, st, org);
-    for (unsigned r = 0; r < 8; r++) for (unsigned c = 0; c < 8; c++) {   // MSL: element (r, c) of the 16-wide source
-      float want = t ? src[(oy + c) * 16 + ox + r] : src[(oy + r) * 16 + ox + c];
-      if (a[r * 8 + c] != want) { fprintf(stderr, "load t=%u (%u,%u)\n", t, r, c); abort(); } checks++; }
-    m64 bm = air_simdgroup_matrix_8x8_load_v64f32_p1f32(src + 1, ext, (l2){1, 16}, (l2){0, 0});
-    m64 cm = air_simdgroup_matrix_8x8_init_diag_v64f32_f32(1.5f), z = air_simdgroup_matrix_8x8_init_filled_v64f32_f32(0.0f);
-    m64 d = air_simdgroup_matrix_8x8_multiply_accumulate_v64f32_v64f32_v64f32_v64f32(a, bm, cm);
-    for (unsigned r = 0; r < 8; r++) for (unsigned c = 0; c < 8; c++) {
-      float acc = r == c ? 1.5f : 0.0f;
-      for (unsigned k = 0; k < 8; k++) acc += a[r * 8 + k] * bm[k * 8 + c];
-      if (d[r * 8 + c] != acc || z[r * 8 + c] != 0.0f) { fprintf(stderr, "mma (%u,%u)\n", r, c); abort(); } checks++; }
-    for (unsigned i = 0; i < 256; i++) dst[i] = -99.0f;
-    air_simdgroup_matrix_8x8_store_v64f32_p3f32(d, dst, ext, (l2){1, 16}, (l2){ox, oy});
-    for (unsigned i = 0; i < 256; i++) {
-      unsigned r = i / 16 - oy, c = i % 16 - ox; int in = i / 16 >= oy && i / 16 < oy + 8 && i % 16 >= ox && i % 16 < ox + 8;
-      if (dst[i] != (in ? d[r * 8 + c] : -99.0f)) { fprintf(stderr, "store %u\n", i); abort(); } checks++; }
-  }
-}''')
-        self.assertGreater(self.check(b), 60000)
+        b.decls += [f'extern mf {names[0]}(float *, l2, l2, l2);', f'extern mf {names[1]}(float);',
+                    f'extern mf {names[2]}(mf, mf, mf);', f'extern void {names[3]}(mf, float *, l2, l2, l2);']
+        b.tests.append(MIX_TEST % dict(load=names[0], diag=names[1], mma=names[2], store=names[3]))
+        self.assertEqual(self.check(b), 200 * 64)
+
+    def test_simdgroup_matrix_family(self):
+        """Init, load and store for float and half (device and threadgroup memory) and multiply_accumulate for every
+        combination of float and half: 28 blocks, each taking its lane from the Intel intrinsic."""
+        m = sorted(n for n in self.src if n.startswith('air_simdgroup_matrix_8x8_'))
+        self.assertEqual(len(m), 28)
+        for n in m:
+            if 'filled' not in n:
+                self.assertIn('@llvm.igil.get.simd.id()', self.src[n], n)
+            if 'multiply' in n:
+                self.assertEqual(self.src[n].count('@llvm.igil.simd.shuffle(i32'), 24 + 1, n)  # 24 calls, the declaration
 
 
 if __name__ == '__main__':

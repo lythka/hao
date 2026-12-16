@@ -149,13 +149,24 @@ installs them.
      CoreRE3DGSFoundation, CoreOCModules; 26B131 host replay): pipelines 9,718 → 12,297; bfloat refusals 2,269 → 0,
      max_work_group_size process ends 900 → 0; no function newly fails. 1,770 of what still fails there use
      `simdgroup_matrix::thread_elements()` (MLX's GEMM and attention, written for 32-lane SIMD groups).
+     - simdgroup_matrix (8x8): 27's AIR types a matrix `<64 x T>`, but a lane's value holds only the lane's own two
+       elements, at vector elements 0 and 1: `thread_elements()` is an `extractelement`/`insertelement` at index 0 or
+       1, and arithmetic on the vector acts on those two. Lane l holds row (l & 16 ? 4 : 0) + ((l >> 1) & 3), columns
+       (l & 8 ? 4 : 0) + (l & 1) × 2 and the next (measured on this host's GPU; MLX's `mma.h` computes the same). The
+       runtime's blocks keep that layout (init, load, store; multiply_accumulate for every combination of float and
+       half, a fused multiply-add per k in float as Apple's GPU rounds, all-half in half steps: bit for bit against
+       this host's GPU in all 16 combinations), so modules pass as they are. The layout needs a 32-lane SIMD-group,
+       and the Intel compiler picks the width per kernel: any cross-lane operation (`simd_shuffle`, `simd_broadcast`,
+       a multiply_accumulate) gives at most 16 lanes, and register use less (host replay: 8 live floats compile at 32,
+       16 at 16, 24 or more at 8). A kernel that calls a simdgroup_matrix block is a failed compile, naming the
+       width, unless 3802 built it for 32 lanes (LargestCompiledSIMDSize of the execution-environment patch token of
+       the kernel binary in the reply; a reply that does not read so is refused too). Kernels that only load, store
+       and use `thread_elements()` compile at 32 lanes; none that multiplies does.
      A module with nothing to translate is passed on byte for byte. After the downgrade, every `air.*` function the
      module calls must be a block of the Intel runtime (`runtime.igil64.split`, `air.a.b` is `air_a_b`), and every
      `mtl.*` one (MetalTools' `mtl.force_not_checked.load.*`) one by its own name: 3802 ends the process on a name it
-     cannot link ("LLVM ERROR: undefined reference"). A missing one, a module 32023's reader cannot read, a
-     simdgroup_matrix value used other than through the runtime's simdgroup_matrix blocks, phis and selects
-     (`thread_elements()`), and a loop that never exits with a branch inside it whose condition depends on more than
-     constants or that holds a barrier (a block from which no return is reachable ending in a branch to two places:
+     cannot link ("LLVM ERROR: undefined reference"). A missing one, a module 32023's reader cannot read, and a loop
+     that never exits with a branch inside it whose condition depends on more than constants or that holds a barrier (a block from which no return is reachable ending in a branch to two places:
      IGIL's uniformity analysis ends the process on it; with every function constant 0, MTLBVHBuilder's and
      MPSRayIntersector's binning loops step by 0; such a loop whose branches follow constants alone and that holds no
      barrier compiles, as MPSNeuralNetwork's LSTM kernels, and so does one without a branch) give a failed compile

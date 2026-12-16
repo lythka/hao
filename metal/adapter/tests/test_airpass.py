@@ -6,11 +6,11 @@ air_rewrite and air_unresolved on AIR that `xcrun metal` makes from tests/air/*.
 must be the ones the same toolchain writes for the macOS 15 target, which OCLP's 31001 takes.
 
 With METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (make.py bundle, its stand-ins built from
-this source), every kernel of tests/air/{reads,fence,logging,matrix}.metal and the render pipeline of grads.metal go
+this source), every kernel of tests/air/{reads,fence,logging}.metal and the render pipeline of grads.metal go
 through the host replay (host-replay.sh: 31001 downgrade, 3802 and the Intel plugin) and must give its pipeline,
 with METAL_ADAPTER_COMPAT (metal-compiler-compat, which the installed route binds into 3802; the threadgroup barrier
-of matrix.metal needs its repair). The host runtime needs the extended Intel runtime (metal/shaders/metallib
-runtime-build) for matrix.metal."""
+of matrix.metal needs its repair); matrix.metal's and matrix_elements.metal's kernels compile at 32 lanes or are
+refused for their width. The host runtime needs the extended Intel runtime (metal/shaders/metallib runtime-build)."""
 import ctypes
 import os
 from pathlib import Path
@@ -230,16 +230,45 @@ class AirPass(unittest.TestCase):
         self.assertNotIn('i1 addrspace(3)*', text)
         self.assertEqual(text.count('store i8 '), 2)
 
-    def test_guard_refuses_simdgroup_matrix_elements(self):
-        for src, refused in (('matrix', False), ('matrix_elements', True)):
+    def test_simdgroup_matrix_modules_pass_with_their_elements(self):
+        # thread_elements() is vector elements 0 and 1 of a lane's value, as the runtime's blocks keep them: modules
+        # that read or write them pass the check; the kernel's width decides after 3802 (air_matrix_width)
+        for src in ('matrix', 'matrix_elements'):
             mod = self.tmp / f'{src}-27.air'
             names = sorted(n.replace('.', '_') for n, (d, p, k) in self.decls(mod).items() if n.startswith('air.') and d)
             rt = self.tmp / f'{src}.split'
             rt.write_bytes(split(names))
             r = self.run_driver('check', mod, rt)
-            self.assertEqual(r.returncode, 4 if refused else 0, r.stdout + r.stderr)
-            if refused:
-                self.assertIn('thread_elements', r.stdout)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn('air.simdgroup_matrix_8x8_load.v64f32.p1f32', ' '.join(self.decls(mod)))
+
+    def test_simdgroup_matrix_kernels_need_32_lanes(self):
+        def reply(simd, kernels=1, token=23, extra=b''):
+            """A 3802 reply: a section list (an empty type 5, the driver section) whose kernel binary is Intel's
+            program binary ("CTNI", one kernel, its patch list with the execution environment)."""
+            name = b'k\0\0\0\0\0\0\0'
+            env = struct.pack('<II6I', token, 32, 0, 0, 0, simd, 1 << (simd // 8 + 4), 0)  # X, Y, Z, largest SIMD, flags
+            patch = struct.pack('<II', 18, 16) + bytes(8) + env + extra
+            heap = bytes(64)
+            kernel = struct.pack('<IQ7I', 0x12345678, 0, 0, len(name), len(patch), len(heap), 0, 32, 16)
+            prog = b'CTNI' + struct.pack('<6I', 0x3ff, 9, 8, kernels, 9, 0) + kernel + name + heap + bytes(32 + 16) + patch
+            data = struct.pack('<4I', 1, 3, 16, len(prog)) + prog
+            out = struct.pack('<Q', 2) + struct.pack('<QQ', 5, 0) + struct.pack('<QQ', 0, len(data)) + data
+            return out + bytes(-len(out) % 8)
+        for simd, rc in ((32, 0), (16, 7), (8, 7)):
+            f = self.tmp / f'reply{simd}'
+            f.write_bytes(reply(simd))
+            r = self.run_driver('width', f)
+            self.assertEqual((r.stdout.split()[0], r.returncode), (str(simd), rc), r.stdout + r.stderr)
+            if rc:
+                self.assertIn(f'built this simdgroup_matrix kernel for {simd} lanes', r.stdout)
+        for bad in (reply(32, kernels=2), reply(32, token=99), reply(32, extra=struct.pack('<II6I', 23, 32, 0, 0, 0, 16, 0, 0)),
+                    reply(32)[:-60], reply(24)):
+            f = self.tmp / 'reply-bad'
+            f.write_bytes(bad)
+            r = self.run_driver('width', f)
+            self.assertEqual((r.stdout.split()[0], r.returncode), ('0', 7), r.stdout)
+            self.assertIn('could not be read', r.stdout)
 
     def test_multisample_arrays_are_refused_before_the_downgrade(self):
         r = self.run_driver('rewrite', self.tmp / 'ms_array-27.air', self.tmp / 'ms.air')
@@ -333,7 +362,7 @@ class HostReplay(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
-            for src in ('reads', 'fence', 'logging', 'grads', 'matrix', 'bfloat', 'float_cas', 'tg_bool', 'inserts', 'generic',
+            for src in ('reads', 'fence', 'logging', 'grads', 'bfloat', 'float_cas', 'tg_bool', 'inserts', 'generic',
                         'argbuf_sample', 'endless_plain', 'max_threads'):
                 air, lib = d / f'{src}.air', d / f'{src}.metallib'
                 if src == 'tg_bool':  # IR (the global optimizer's i1 form)
@@ -375,6 +404,21 @@ class HostReplay(unittest.TestCase):
                 self.assertIn('status=NO-PIPELINE', line, log[-2000:])
                 self.assertIn('exit=1 ', line)
                 self.assertIn(why, line)
+
+    def test_simdgroup_matrix_kernels_compile_only_at_32_lanes(self):
+        # load, store and thread_elements() alone: 32 lanes, a pipeline; a multiply_accumulate (shuffles): 16 lanes,
+        # a failed compile that names the width
+        with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
+            d = Path(d)
+            for src, kernel in (('matrix', 'tg'), ('matrix_elements', 'elems')):
+                line, log = self.replay(d, src, kernel)
+                self.assertIn('status=COMPILE-OK', line, log[-2000:])
+                self.assertIn('threadExecutionWidth=32', line)
+                self.assertIn('simdgroup_matrix kernel compiled for 32 lanes', log)
+            line, log = self.replay(d, 'matrix', 'gemm')
+            self.assertIn('status=NO-PIPELINE', line, log[-2000:])
+            self.assertIn('exit=1 ', line)
+            self.assertIn('built this simdgroup_matrix kernel for 16 lanes', line)
 
     def test_pipeline_maximum_is_the_least_of_driver_kernel_and_descriptor(self):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
