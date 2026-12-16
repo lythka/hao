@@ -17,8 +17,8 @@ creates its resource pools and fixed allocators: device-info answers, and the de
 device-info fields the driver declines the device (nil). The SKL device answers llvmVersion 3902 and compiles through
 the IGC plugin of 12.5's AppleIntelGraphicsShared (libMTLIGCCompilerPlugin), which links no GPUCompiler 3802: the
 stand-in gives its service 27's own MTLCompiler (src/native.c). With METAL_ADAPTER_NATIVE (native.py build OUT, for
-the bundle's build) that compiler and the impostor re-export are OUT's: a compute kernel and a render pipeline compile
-with the 12.5 IGC plugin from 27's AIR as it is; with OCLP's 3802 absent every request (the library from source too)
+the bundle's build) that compiler and the impostor re-export are OUT's: a compute kernel, a render pipeline and a
+dynamic library compile with the 12.5 IGC plugin from 27's AIR as it is; with OCLP's 3802 absent every request (the library from source too)
 goes there. Without 27's own compiler the 3802 route keeps the service: OCLP's 3802 also takes the IGC plugin and
 compiles the downgraded module."""
 import os
@@ -182,6 +182,10 @@ class Replay125SKL(unittest.TestCase):
         self.assertEqual(len(re.findall(r'native #\d+ reply status 0', render)), 2)          # vertex, fragment
         self.assertIn('RESULT kernel=render-color status=COMPILE-OK device="Intel(R) Iris(TM) Graphics 550" via=manual '
                       'pipeline=MTLIGRenderPipelineState', render)
+        dylib = self.compiles('skl-dylib', 'dynamic-library')                  # a type-10 request, not refused
+        self.assertRegex(dylib, r'native #\d+ type 10 plugin 0')
+        self.assertIn('RESULT kernel=dynamic-library status=COMPILE-OK device="Intel(R) Iris(TM) Graphics 550" via=manual '
+                      'supportsDynamicLibraries=1 dylib=@executable_path/hao-dylib.metallib', dylib)
 
     def test_without_oclps_3802_every_request_is_native(self):
         if not self.native:

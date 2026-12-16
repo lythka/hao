@@ -876,7 +876,11 @@ stand-in gives to 27's own MTLCompiler (Native route). The bundle's cases, 26B13
 build's `MTLCompilerOS.dylib`: 21/21 COMPILE-OK or PASS (`add1`, `saxpy_long_name`, `source`, `render-color`,
 `render-texture`, `render-source` with `HAO_REFLECTION=1`, `fc-compute`, `fc-render` at the 27 and 11 targets,
 `fc-coredisplay`, `stitch`, `linked`, `binary-archive`, `device-info`), threadExecutionWidth 32, teardown OK; the same
-21/21 with OCLP's 3802 and 31001 absent, every request then native (types 1, 13, 14, 15). With the native route off
+21/21 with OCLP's 3802 and 31001 absent, every request then native (types 1, 13, 14, 15). `dynamic-library` (a
+dynamic library from source made an `MTLDynamicLibrary` for the device) gives one too: its type-10 request goes to
+27's compiler, which answers it through the plugin's classic entry point (status 0, 6,352 B; the plugin has no
+`AIRNTEmitDylibImageWithModuleRef`); whether that code runs needs the GPU. The HD 4000 answers it NO-DYLIB (not
+supported, the shim's capability answer). With the native route off
 (`HAO_STANDIN_NATIVE=0`) OCLP's 3802 also takes the IGC plugin and compiles the downgraded modules: 20/21 (`linked`
 fails).
 
