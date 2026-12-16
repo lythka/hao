@@ -714,6 +714,24 @@ UUID (the real table's `D5CE0008-…` against a fake driver), and a missing weak
 selectors. An unrelated image and 27's own `MTLIOAccelDevice` are left alone. All 8 cases passed on 26C62, 26B131 and
 the host on 2026-12-16.
 
+**The device-side shims on an installed system** ([tests/devshims_probe.m](tests/devshims_probe.m), built by
+[tests/test_devshims.py](tests/test_devshims.py)). A loadable driver can hide a missing adapter, so the probe reports,
+for each library the default device's driver image loads weakly, these facts: whether it is loaded, the image dyld
+loaded, its UUID, version and file sha256 (to compare with the pack's manifest), and the image that answers the
+selector the shim is known by (a block IMP is attributed to its invoke function's image). It then runs three
+functional checks on that device:
+
+- an argument buffer read and written by a kernel (two buffer members, 64 values);
+- a fragment function reading its colour attachment (`[[color(0)]]`, 0.25 cleared, 0.5 expected);
+- plane 1 of a two-plane IOSurface whose row pitches differ (64 and 256 bytes), read through a texture of that plane.
+
+On the host: the functional checks pass on this Mac's own GPU (the control: Metal's own answers, no shim). The
+driver section on a fake driver that weakly loads three fake shims (one deleted) gives each shim's path, UUID and
+sha256, attributes the block IMPs, and reports the missing one as not loaded. The host replay cannot run these
+checks: its 11.7.10 driver is not the pack's edited one, and its GPU is a fake. Laptop proof needed: run
+`devshims_probe` on the HD 4000 with the pack applied, compare the three sha256 with the pack manifest, and expect
+three PASS results.
+
 `make.py driver-abi --psp DIR --cache DIR` (and `bundle`/`installed` with `--psp`, into `OUT/work/driver-abi.json`)
 compares each importer's binds in the Metal it was built for with the cut: an error for an ivar, superclass, class or
 symbol 27 lacks and for an ivar whose size changed; a delta for a moved offset (the driver binds 27's), a changed type
