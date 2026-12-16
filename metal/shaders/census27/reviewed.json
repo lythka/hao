@@ -1,0 +1,29 @@
+{
+ "about": "Reviewed changes of OS inputs between two builds (census27.py compare --reviewed). An entry covers a change of its category in its library (a trailing * matches a prefix) and symbol ('*' any) for the build pair it names; content_changed: only where the library's file differs between the builds.",
+ "entries": [
+  {"builds": ["26B131", "26C62"], "library": "/*", "symbol": "*", "change": "content-changed",
+   "reason": "27.3 ships rebuilt libraries: 401 of the 403 libraries both builds have differ in bytes (inventory sha256); a baseline (format 2) counts the functions with a pipeline made or no stage in a digest, which then differs with a new function or another partner"},
+  {"builds": ["26B131", "26C62"], "library": "/*", "symbol": "*", "change": ["variant-changed", "digest-changed"], "content_changed": true,
+   "reason": "the same class with another partner stage or specialization: partners are ranked by the identifiers a fragment's module shares with the library's vertex functions, and the rebuilt library's modules share others (70 functions, all in rebuilt libraries)"},
+  {"builds": ["26B131", "26C62"], "library": "/System/Library/PrivateFrameworks/MusicUI.framework/Versions/A/Resources/default.metallib", "change": "missing-library",
+   "reason": "27.3's System volume has no MusicUI library (4 functions, all ok on 27.2.1)"},
+  {"builds": ["26B131", "26C62"], "library": "/System/Library/PrivateFrameworks/MusicUI_Mac.framework/Versions/A/Resources/default.metallib", "change": "missing-library",
+   "reason": "27.3's System volume has no MusicUI_Mac library (4 functions, all ok on 27.2.1)"},
+  {"builds": ["26B131", "26C62"], "library": "/System/Library/PrivateFrameworks/AccessibilityPhysicalInteraction.framework/Versions/A/Resources/default.metallib", "change": "new-library",
+   "reason": "new in 27.3: a binary archive (verdict binary-archive)"},
+  {"builds": ["26B131", "26C62"], "library": "/System/Library/PrivateFrameworks/VideoProcessing.framework/Versions/A/Resources/ProcessAccelerateAOT.metallib", "change": "new-library",
+   "reason": "new in 27.3: a binary archive (verdict binary-archive)"},
+  {"builds": ["26B131", "26C62"], "library": "/System/Library/PrivateFrameworks/NodesUI.framework/Versions/A/Resources/default.metallib", "change": ["new-input", "count-changed", "digest-changed"], "content_changed": true,
+   "reason": "27.3 adds NodesUI's fluid simulation (23 functions, every pipeline made)"},
+  {"builds": ["26B131", "26C62"], "library": "/System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/custom.metallib", "change": ["new-input", "count-changed", "digest-changed"], "content_changed": true,
+   "reason": "27.3 adds 20 RealityKit surface API functions (refraction, thin film, transmission), all with no stage"},
+  {"builds": ["26B131", "26C62"], "library": "/System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib", "change": ["new-input", "count-changed", "digest-changed"], "content_changed": true,
+   "reason": "27.3 adds 5 CoreRE functions (transmission backdrop copy, polyphase mip generation, one-pass light spill), every pipeline made"},
+  {"builds": ["26B131", "26C62"], "library": "/System/iOSSupport/System/Library/PrivateFrameworks/CommunicationsUI.framework/Versions/A/Resources/default.metallib", "change": ["new-input", "count-changed", "digest-changed"], "content_changed": true,
+   "reason": "27.3 adds CommunicationsUI's noisy gradient (2 pipelines made, 2 stitchable functions with no stage)"},
+  {"builds": ["26B131", "26C62"], "library": "/System/Library/SubFrameworks/ShaderGraph.framework/Versions/A/Resources/MaterialX-Common.metallib", "change": ["new-input", "count-changed", "digest-changed"], "content_changed": true,
+   "reason": "27.3 adds 2 MaterialX nodes, with no stage"},
+  {"builds": ["26B131", "26C62"], "library": "/System/iOSSupport/System/Library/PrivateFrameworks/WeatherMaps.framework/Versions/A/Resources/WeatherMapsMetalLib.metallib", "change": ["new-input", "count-changed", "digest-changed"], "content_changed": true,
+   "reason": "27.3 adds 2 WeatherMaps wind kernels, both pipelines made"}
+ ]
+}
