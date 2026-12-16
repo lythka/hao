@@ -296,6 +296,10 @@ SITES = [  # where a crash ended the compile: a backtrace frame or a message, an
     ('MTLCompilerBuildRequestWithOptions', 'intel-plugin'),
     ('backendCompileExecutableRequest', '3802-read'),   # 3802 reading the downgraded module
     ('fixIr', '31001-downgrade'),
+    ('downgradeAIRModule', '31001-downgrade'),          # 31001's AIR downgrade pass (MetalOld's route)
+    ('WriteBitcode31001', '31001-downgrade'),
+    ('IGILUniformAnalysis', 'intel-plugin'),
+    ('IGILInstructionCleanup', 'intel-plugin'),
     ('getLazyBitcodeModule', 'bitcode-read'),
     ('report_fatal_error', 'llvm-fatal'),
     ('MTLReportFailure', 'metal-validation'),
@@ -462,7 +466,8 @@ def parse(out):
 def keep_note(line):
     return bool(re.search(r'LLVM ERROR|error|Error|air\.|status=[1-9]|abort|ssertion|nsupported|Cannot|fault|q2log|'
                           r'generateIGIL|BuildRequestWithOptions|getLazyBitcodeModule|fixIr|report_fatal|ReportFailure|'
-                          r'backendCompileExecutableRequest', line)) \
+                          r'backendCompileExecutableRequest|downgradeAIRModule|WriteBitcode31001|IGILUniformAnalysis|'
+                          r'IGILInstructionCleanup', line)) \
         and not line.startswith('[ip]') or line.startswith(('rosetta error', '[census] ')) or 'PCH file' in line
 
 
@@ -515,7 +520,7 @@ def variant_of(record, where=lambda source: source):
                  'census_vertex' if stage == 'fragment' else '-' if stage == 'compute' else '?')
         v.update({k: '?' for k in VARIANT_KEYS if k not in v and k != 'linked'})
     # a linked function's library by its System path (the file the run loaded may be an overlay's copy)
-    v['linked'] = ','.join(f'{l["name"]}@{where(l["source"])}' for l in record.get('linked', [])) or '-'
+    v['linked'] = ','.join(sorted(f'{l["name"]}@{where(l["source"])}' for l in record.get('linked', []))) or '-'
     return v
 
 
@@ -657,6 +662,8 @@ def summary(args):
         lib_status[lib['verdict']] += 1
     totals['library_verdicts'] = dict(sorted(lib_status.items()))
     totals['scorecards'] = scorecards(per_lib, repaired)
+    (out / 'libraries.json').write_text(json.dumps({p: dict(verdict=l['verdict'], load=l['load'], archive=l.get('archive'))
+                                                    for p, l in sorted(per_lib.items())}, indent=0) + '\n')
     print(json.dumps(totals, indent=1))
     if args.baseline:
         Path(args.baseline).write_text(baseline_text(meta, totals, per_lib, rows))
@@ -769,18 +776,21 @@ class Side:
             self.format, self.build, self.route, self.target = 'run', inv['system_build'], meta.get('route'), meta.get('target')
             for row in inv['libraries']:
                 self.libs[row['path']] = dict(counts=collections.Counter(), content=row.get('sha256'))
+            verdicts = json.loads((where / 'libraries.json').read_text()) if (where / 'libraries.json').exists() else {}
+            for path, v in verdicts.items():
+                self.libs.setdefault(path, dict(counts=collections.Counter()))['verdict'] = v['verdict']
             for line in (where / 'rows.jsonl').read_text().splitlines():
                 r = json.loads(line)
                 self.rows[r['library'], r['symbol']] = r
                 lib = self.libs.setdefault(r['library'], dict(counts=collections.Counter()))
-                lib['counts'][r['outcome']] += 1
+                lib.setdefault('counts', collections.Counter())[r['outcome']] += 1
                 lib['content'] = r['content']
             return
         b = json.loads(where.read_text())
         self.format, self.build = b['format'], b['system_build']
         self.route, self.target = b.get('route', 'metal27'), b.get('target')
         for path, lib in b['libraries_detail'].items():
-            self.libs[path] = dict(counts=collections.Counter(lib['counts']), content=lib.get('content'))
+            self.libs[path] = dict(counts=collections.Counter(lib['counts']), content=lib.get('content'), verdict=lib.get('verdict'))
             if b['format'] == 1:
                 for fn, cls in failing_of(lib).items():
                     self.rows[path, fn] = dict(library=path, symbol=fn, outcome=cls, rank=rank(cls), detail=None,
@@ -975,7 +985,7 @@ def peer(args):
             if (x.get('content') or '') != (y.get('content') or ''):
                 entry = 'different-input'
             if sx != 'decided' or sy != 'decided':
-                cat = 'both-undecided' if sx == sy else f'scope {sx}/{sy}'
+                cat = f'both {sx}' if sx == sy else f'scope {sx}/{sy}'
             elif x['rank'] == y['rank']:
                 cat = f'same {OUTCOME[x["rank"]]}'
             else:
@@ -985,7 +995,7 @@ def peer(args):
             if match(path):
                 cards[n][cat] += 1
         per_lib[path][cat] += 1
-        if not cat.startswith(('same ', 'both-undecided')):
+        if not cat.startswith(('same ', 'both ')):
             functions.append(dict(library=path, symbol=name, category=cat,
                                   **{names[0]: x and dict(outcome=x['outcome'], detail=(x.get('detail') or '')[:200],
                                                           variant=variant_text(x))},
@@ -997,15 +1007,20 @@ def peer(args):
         print(f'  {cat}: {k}')
     print('scorecards (functions per category):')
     for n, c in cards.items():
-        better = {k: v for k, v in c.items() if '-better' in k or k.startswith(('only-', 'scope'))}
         print(f'  {n}: ' + ', '.join(f'{k} {v}' for k, v in sorted(c.items())))
     print('libraries where the routes differ:')
     for path, c in sorted(per_lib.items()):
-        diff = {k: v for k, v in c.items() if not k.startswith(('same ', 'both-undecided'))}
+        diff = {k: v for k, v in c.items() if not k.startswith(('same ', 'both '))}
         if diff:
             print(f'  {path}: ' + ', '.join(f'{k} {v}' for k, v in sorted(diff.items())))
+    verdicts = {p: (a.libs.get(p, {}).get('verdict'), b.libs.get(p, {}).get('verdict')) for p in sorted(set(a.libs) | set(b.libs))}
+    verdicts = {p: v for p, v in verdicts.items() if v[0] != v[1]}
+    print('libraries whose verdict differs:')
+    for p, (x, y) in verdicts.items():
+        print(f'  {p}: {x} / {y}')
     if args.json:
         Path(args.json).write_text(json.dumps(dict(
+            verdicts={p: {names[0]: x, names[1]: y} for p, (x, y) in verdicts.items()},
             sides={names[0]: dict(build=a.build, route=a.route, target=a.target),
                    names[1]: dict(build=b.build, route=b.route, target=b.target)},
             totals=dict(sorted(total.items())), scorecards={n: dict(sorted(c.items())) for n, c in cards.items()},
