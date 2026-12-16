@@ -73,14 +73,39 @@ static id<MTLDevice> make_device(void) {
   return dev;
 }
 
+// Every constant of F set to 0, or (ONE) to 1 of its type (1, 1.0, true in every element).
+static id<MTLFunction> specialized(id<MTLLibrary> lib, id<MTLFunction> f, BOOL one, NSError **e) {
+  MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
+  for (MTLFunctionConstant *c in f.functionConstantsDictionary.allValues) {
+    uint8_t v[64] = {0}; MTLDataType t = c.type;
+    unsigned n = 1, size = 4, fl = 0;  // elements, element size, float kind (1 float, 2 half)
+    if (t >= MTLDataTypeFloat && t <= MTLDataTypeFloat4) { n = (unsigned)(t - MTLDataTypeFloat) + 1; fl = 1; }
+    else if (t >= MTLDataTypeHalf && t <= MTLDataTypeHalf4) { n = (unsigned)(t - MTLDataTypeHalf) + 1; size = 2; fl = 2; }
+    else if (t >= MTLDataTypeInt && t <= MTLDataTypeUInt4) n = (unsigned)(t - MTLDataTypeInt) % 4 + 1;
+    else if (t >= MTLDataTypeShort && t <= MTLDataTypeUShort4) { n = (unsigned)(t - MTLDataTypeShort) % 4 + 1; size = 2; }
+    else if (t >= MTLDataTypeChar && t <= MTLDataTypeBool4) { n = (unsigned)(t - MTLDataTypeChar) % 4 + 1; size = 1; }
+    else if (t >= MTLDataTypeLong && t <= MTLDataTypeULong4) { n = (unsigned)(t - MTLDataTypeLong) % 4 + 1; size = 8; }
+    for (unsigned k = 0; one && k < n; k++) {
+      if (fl == 1) { float x = 1; memcpy(v + 4 * k, &x, 4); } else if (fl == 2) v[2 * k + 1] = 0x3c; else v[size * k] = 1;
+    }
+    [cv setConstantValue:v type:t atIndex:c.index];
+  }
+  return [lib newFunctionWithName:f.name constantValues:cv error:e];
+}
+// F specialized with every constant 0. Some libraries compute argument locations from their constants (MPS: a texture
+// at index MPSMaxBatchSize), so all zeros can be a specialization Metal's own compiler refuses ("invalid location"):
+// then every constant 1, and a [census] RETRY line names the first refusal.
 static id<MTLFunction> zero_specialized(id<MTLLibrary> lib, id<MTLFunction> f, NSUInteger *count, NSError **e) {
   NSDictionary *constants = f.functionConstantsDictionary;
   *count = constants.count;
   if (!constants.count) return f;
-  MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
-  static const uint8_t zero[256];
-  for (MTLFunctionConstant *c in constants.allValues) [cv setConstantValue:zero type:c.type atIndex:c.index];
-  return [lib newFunctionWithName:f.name constantValues:cv error:e];
+  NSError *z = nil;
+  id<MTLFunction> g = specialized(lib, f, NO, &z);
+  if (g) return g;
+  printf("[census] RETRY constants=1 err=%s\n", errtext(z).UTF8String);
+  g = specialized(lib, f, YES, e);
+  if (!g && e && !*e) *e = z;
+  return g;
 }
 
 // stage_in attribute type -> vertex format and size (MTLDataType -> MTLVertexFormat); 0 when there is none.
