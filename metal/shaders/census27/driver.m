@@ -23,6 +23,8 @@
 //   [census] LIB i status=OK functions=N | status=FAIL err=...   [census] ARCHIVE i status=OK|FAIL err=...
 //   [census] BEGIN i j name   [census] FN i j type=T constants=C   [census] END i j status=OK|FAIL|SKIP stage=S err=...
 //   [census] LINK i j NAME from=same|PATH
+//   [census] VARIANT i j spec=MODE partner=NAME raster=0|1 topology=T color=F,... depth=F layout=L   (before END: the
+//            variant the stage's last attempt used: constants, partner stage, descriptors)
 //   [census] CRASH i j signal=N   [census] TIMEOUT i j   [census] DONE
 // Env (host replay): HAO_ACCEL_PORT, HAO_DEVICE_CLASS, HAO_DRIVER_BUNDLE; CENSUS_TIMEOUT seconds per function (120).
 // Host-only diagnostic tool: makes no texture or buffer, draws nothing, calls no display API.
@@ -113,16 +115,19 @@ static const int kFirst[] = {ZERO, ONE, REQUIRED_ZERO, -1};
 // the retry of a function the stand-in refused as an endless loop: counts and strides 1, switches as before
 static const int kLoop[] = {NUMBERS_ONE, ONE, -1};
 static const int *gModes = kFirst;
+static const char *gMode = "none";   // the specialization zero_specialized last made ("none": no constants, "-": refused)
 static id<MTLFunction> zero_specialized(id<MTLLibrary> lib, id<MTLFunction> f, NSUInteger *count, NSError **e) {
   NSDictionary *constants = f.functionConstantsDictionary;
   *count = constants.count;
+  gMode = "none";
   if (!constants.count) return f;
   NSError *last = nil;
+  gMode = "-";
   for (const int *m = gModes; *m >= 0; m++) {
     NSError *z = nil;
     if (m != gModes) printf("[census] RETRY constants=%s\n", kModes[*m]);
     id<MTLFunction> g = specialized(lib, f, *m, &z);
-    if (g) return g;
+    if (g) { gMode = kModes[*m]; return g; }
     last = z;
     printf("[census] REFUSED constants=%s err=%s\n", kModes[*m], errtext(z).UTF8String);
   }
@@ -270,11 +275,46 @@ static BOOL attachment_probe(NSString *err, MTLPixelFormat *pfs, int attachments
   return NO;
 }
 
+// The variant of the stage's last attempt (VARIANT line): what the comparison of two runs holds fixed
+static NSString *gVariant;
+static NSString *layout_text(MTLVertexDescriptor *vd) {
+  NSMutableArray *parts = [NSMutableArray array];
+  for (NSUInteger a = 0; vd && a < 31; a++)
+    if (vd.attributes[a].format)
+      [parts addObject:[NSString stringWithFormat:@"a%lu:%lu@%lu:b%lu", (unsigned long)a, (unsigned long)vd.attributes[a].format,
+                        (unsigned long)vd.attributes[a].offset, (unsigned long)vd.attributes[a].bufferIndex]];
+  for (NSUInteger l = 0; vd && l < 31; l++)
+    if (vd.layouts[l].stride)
+      [parts addObject:[NSString stringWithFormat:@"l%lu:%lu:%lu", (unsigned long)l, (unsigned long)vd.layouts[l].stride,
+                        (unsigned long)vd.layouts[l].stepFunction]];
+  return parts.count ? [parts componentsJoinedByString:@","] : @"-";
+}
+static void note_render(MTLRenderPipelineDescriptor *d, NSString *partner) {
+  NSMutableArray *color = [NSMutableArray array];
+  for (int a = 0; a < 8; a++) if (d.colorAttachments[a].pixelFormat) [color addObject:@(d.colorAttachments[a].pixelFormat).stringValue];
+  gVariant = [NSString stringWithFormat:@"spec=%s partner=%@ raster=%d topology=%lu color=%@ depth=%lu layout=%@", gMode,
+              partner ?: @"-", d.rasterizationEnabled ? 1 : 0, (unsigned long)d.inputPrimitiveTopology,
+              color.count ? [color componentsJoinedByString:@","] : @"-", (unsigned long)d.depthAttachmentPixelFormat,
+              layout_text(d.vertexDescriptor)];
+}
+static void note_compute(MTLStageInputOutputDescriptor *sd) {
+  NSMutableArray *parts = [NSMutableArray array];
+  for (NSUInteger a = 0; sd && a < 31; a++)
+    if (sd.attributes[a].format)
+      [parts addObject:[NSString stringWithFormat:@"a%lu:%lu@%lu:b%lu", (unsigned long)a, (unsigned long)sd.attributes[a].format,
+                        (unsigned long)sd.attributes[a].offset, (unsigned long)sd.attributes[a].bufferIndex]];
+  if (sd && sd.layouts[30].stride) [parts addObject:[NSString stringWithFormat:@"l30:%lu:%lu", (unsigned long)sd.layouts[30].stride, (unsigned long)sd.layouts[30].stepFunction]];
+  gVariant = [NSString stringWithFormat:@"spec=%s partner=- raster=- topology=- color=- depth=- layout=%@", gMode,
+              parts.count ? [parts componentsJoinedByString:@","] : @"-"];
+}
+
 static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> f, id<MTLFunction> partnerV,
                          id<MTLFunction> partnerF, NSString **stage) {
   NSError *e = nil;
   NSUInteger constants = 0;
   id<MTLFunction> g = zero_specialized(lib, f, &constants, &e);
+  const char *mode = gMode;
+  gVariant = [NSString stringWithFormat:@"spec=%s partner=- raster=- topology=- color=- depth=- layout=-", mode];
   if (!g) { *stage = @"specialize"; return errtext(e); }
   switch (f.functionType) {
     case MTLFunctionTypeKernel: {
@@ -282,6 +322,7 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
       NSString *err = nil;
       MTLStageInputOutputDescriptor *sd = stage_input(g, &err);
       if (err) { *stage = @"stage-input-descriptor"; return err; }
+      gMode = mode; note_compute(sd);
       id p = nil;
       if (sd || gLinked.count) {
         MTLComputePipelineDescriptor *cd = [MTLComputePipelineDescriptor new];
@@ -299,6 +340,7 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
       d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
       NSString *err = nil;
       if (!describe(g, d, &err)) { *stage = @"vertex-descriptor"; return err; }
+      gMode = mode; note_render(d, partnerF.name);
       id p = keep([dev newRenderPipelineStateWithDescriptor:d error:&e]);
       // what Metal's validation names: a void vertex stage (rasterization off), a layer written (a triangle
       // topology), a depth written (a depth attachment)
@@ -309,6 +351,7 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
         else if ([t rangeOfString:@"depthAttachmentPixelFormat"].location != NSNotFound) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
         else break;
         e = nil;
+        note_render(d, d.fragmentFunction ? partnerF.name : nil);
         p = keep([dev newRenderPipelineStateWithDescriptor:d error:&e]);
       }
       return p ? nil : errtext(e);
@@ -331,6 +374,7 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
         if (depth) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
         *stage = k ? [NSString stringWithFormat:@"fragment+%@", [partners[k] name]] : @"fragment";
         if (!describe(partners[k], d, &err)) continue;
+        gMode = mode; note_render(d, [partners[k] name]);
         e = nil;
         id p = keep([dev newRenderPipelineStateWithDescriptor:d error:&e]);
         if (p) return nil;
@@ -503,7 +547,7 @@ int main(int argc, char **argv) { @autoreleasepool {
       if (!f) { printf("[census] END %ld %ld status=FAIL stage=function err=nil\n", i, j); continue; }
       NSString *stage = @"-";
       alarm(timeout);
-      gModes = kFirst;
+      gModes = kFirst; gVariant = nil;
       NSString *err = compile_linking(dev, lib, f, partnerV, partnerF, &stage);
       // the stand-in refuses a loop that never exits; with every constant 0 a loop can step by a constant 0
       // (MTLBVHBuilder's binning loops): once more with counts and strides 1, and a [census] LOOP-RETRY line names it
@@ -516,6 +560,7 @@ int main(int argc, char **argv) { @autoreleasepool {
       }
       alarm(0);
       const char *status = !err ? "OK" : [err isEqualToString:@"SKIP"] ? "SKIP" : "FAIL";
+      if (gVariant) printf("[census] VARIANT %ld %ld %s\n", i, j, gVariant.UTF8String);
       printf("[census] END %ld %ld status=%s stage=%s err=%s\n", i, j, status, stage.UTF8String,
              err && strcmp(status, "SKIP") ? err.UTF8String : "-");
     }}
@@ -524,3 +569,21 @@ int main(int argc, char **argv) { @autoreleasepool {
   say("[census] DONE\n");
   _exit(0);  // no teardown: the census only needs the compile results
 }}
+
+#ifdef CENSUS_CONTROL_EXPORTS
+// Host-only build for the MetalOld control (census27.py run --control): the replay runtime's patched MetalOld (its
+// in-process compiler, metal/shaders/lib/prepare.py) looks these entry points up in the main executable; they go to
+// $RP_MTLCOMPILER (OCLP's 3802 MTLCompiler), as metal/shaders/src/replay.m and the adapter's r38 test build do. On the
+// target MetalOld sends the same requests to that compiler through its MTLCompilerService.
+#include <dlfcn.h>
+static void *gMC;
+static void *mc(const char *s) { if (!gMC) gMC = dlopen(getenv("RP_MTLCOMPILER"), RTLD_NOW | RTLD_GLOBAL); return gMC ? dlsym(gMC, s) : NULL; }
+__attribute__((visibility("default"), used)) void *MTLCodeGenServiceCreate(void) { return ((void *(*)(void))mc("MTLCodeGenServiceCreate"))(); }
+__attribute__((visibility("default"), used)) void MTLCodeGenServiceDestroy(void *s) { ((void (*)(void *))mc("MTLCodeGenServiceDestroy"))(s); }
+__attribute__((visibility("default"), used)) int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *t, size_t n) {
+  return ((int (*)(void *, const char *, const void *, size_t))mc("MTLCodeGenServiceSetPluginPath"))(s, p, t, n); }
+__attribute__((visibility("default"), used)) void MTLCodeGenServiceBuildRequest(void *s, unsigned a, unsigned b, const void *d, size_t n,
+                                                                              void (^cb)(unsigned, const void *, size_t, const char *)) {
+  ((void (*)(void *, unsigned, unsigned, const void *, size_t, void (^)(unsigned, const void *, size_t, const char *)))
+   mc("MTLCodeGenServiceBuildRequest"))(s, a, b, d, n, cb); }
+#endif

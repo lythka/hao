@@ -10,8 +10,11 @@ library and per failure class; the baselines here are the recorded results.
 python3.14 -I census27.py run SYSTEM NEW_OUT --hostrt HOSTRT --bundle BUNDLE --driver DRIVER --partners PARTNERS [-j N] \
     [--only REGEX] [--overlay REPAIRED_SYSTEM_ROOTED_DIR] [--split 1500 --start K]
 python3.14 -I census27.py summary NEW_OUT [--baseline baseline-BUILD.json] [--system SYSTEM]
-python3.14 -I census27.py compare baseline-BUILD.json NEW.json      # exit 1 on a function that newly fails
-python3.14 -I -B -m unittest discover -s tests                      # parser, classifier, baselines (no Apple files)
+python3.14 -I census27.py compare OLD NEW [--strict] [--json OUT]  # OLD, NEW: a baseline or a run folder; exit 1 on a regression
+python3.14 -I control.py runtime CTL --store STORE --ip HOSTRT/bin/ip.dylib --q2log BUNDLE/bin/q2log.dylib
+python3.14 -I census27.py run SYSTEM CTL_OUT --control --hostrt CTL/runtime --driver DRIVER_CONTROL --partners PARTNERS ...
+python3.14 -I census27.py peer NEW_OUT CTL_OUT [--json OUT]        # the two routes, function by function
+python3.14 -I -B -m unittest discover -s tests                      # parser, classifier, join, baselines (no Apple files)
 ```
 
 - `SYSTEM`: a Golden Gate System root (read only), or a folder holding its `*.metallib` files at their System paths
@@ -93,6 +96,59 @@ compiles from AIR with it attached), `llvm-module-index` (CoreImage's indexed LL
 
 The detail of a crash or compile failure names an intrinsic family where the compiler's message does (IGIL's
 `undefined reference to `air_...`'); the AIR lowerings in `metal/shaders` match failures by it.
+
+## Rows and the comparison
+
+`summary` writes one row per function and variant to the run's `rows.jsonl`: the library's content (sha256 of the file
+the run loaded: a repaired copy's own), symbol, stage, Metal language version, target (the fake HD 4000), route
+(`metal27` or `metalold-control`), where the outcome was decided (`compiler`, `stand-in`, `metal`, `census`), the
+number of function constants and the specialization used (`spec`: `none`, `0`, `1`, `required-0`, `numbers-1`), the
+partner stage, rasterization, input topology, colour and depth formats, vertex or stage-input layout (the driver's
+`[census] VARIANT` line), the functions linked with their source, the class and its detail. A run from before the
+VARIANT line gives what its log shows (specialization, partner) and `?` for the rest; a `?` is not compared.
+
+`compare OLD NEW` joins the two sides' rows on (library, symbol) as a full outer join. Outcomes rank: pipeline made,
+fragment compiled with its link unchecked, a clean failure (an error to the caller: `refused-*`, `compile-*`,
+`visible-function`, `specialize`), the process ended or stalled (`crash-*`, `timeout`, `killed`); no stage, an Apple
+GPU driver's resource and what the host could not decide are outside the ranks. Every difference is listed:
+
+| Category | Tag | Meaning |
+|---|---|---|
+| `regression` | REGRESSION | a lower rank: a pipeline lost, a link lost (`ok` → `ok-fragment-unlinked`), a clean failure that now ends the process |
+| `missing`, `missing-library` | REGRESSION | in OLD, not in NEW |
+| `new-failure` | REGRESSION | a function NEW lists failing that OLD did not list failing |
+| `scope-loss` | REGRESSION | decided in OLD, undecided or out of scope in NEW |
+| `class-changed`, `variant-changed`, `content-changed`, `count-changed`, `digest-changed`, `new-input`, `new-library`, `scope-gain`, `unlisted` | CHANGE | the same rank with another class or variant; another library file; a baseline's counts or digest (below) |
+| `improvement` | info | a higher rank |
+| `detail-changed` | info | the same class with another detail (compiler message) |
+
+[reviewed.json](reviewed.json) holds the reviewed changes of OS inputs between builds (entries by build pair,
+library, symbol and category, each with its reason); a change it covers is tagged `reviewed`. Exit 1 on an unreviewed
+regression; `--strict` also on any other unreviewed change except `detail-changed`.
+
+A baseline (format 2) names every function except those with a pipeline made and those with no stage, which it keeps
+per library as a count and the sha256 of their sorted `symbol TAB variant` lines (the run's rows.jsonl names them: the
+repository's 1 MiB file limit does not hold 44,000 names). Against a baseline the join covers the named rows, and the
+counts and digests the rest; against a format 1 baseline (failing functions named, the rest counted per class) the
+named failures and the per-class counts. A run folder against a run folder joins every row.
+
+Workload scorecards (`summary`, baseline `scorecards`; `peer`): CoreDisplay, QuartzCore, RenderBox, VectorKit,
+WeatherUI, CoreComposite and GESS by library path, the repaired-library overlay (`repaired`: the libraries the census
+took from `--overlay`), everything, everything but GESS. Per scorecard: libraries, functions, `ok`, `unlinked`,
+`failed` (clean), `aborted`, `not-a-stage`, `not-applicable`, `undecided`.
+
+## The shipping stack as a peer
+
+[control.py](control.py) makes a host replay runtime of the stack the HD 4000 image ships: OCLP's wrapper in front of
+Ventura's MetalOld 306.3.5, OCLP's 31001/3802 compilers and HD 4000 driver, and hao's recipes, each file the one its
+release row pins for the Golden Gate image (oclp_hardware, metal_quad_runtime_golden_gate, metal_compiler_compat,
+metalold_selectors, metal_framebuffer, metal_argbuf); the driver with the recipes' three weak load commands. Its
+docstring lists what it takes and what not. `run --control` sends the same census through it: the same libraries,
+overlays, partner library, constants policy, fake HD 4000 (the metal27 host runtime's interposer) and driver source
+(`driver.m` built with `-DCENSUS_CONTROL_EXPORTS`). The entry point differs: on the target MetalOld compiles through
+its MTLCompilerService, here in process (the replay's one-byte MetalOld patch), with compat inserted into the process.
+`peer` joins the two runs: per function which route made the pipeline the other did not, a function whose variants
+differ (another specialization, partner stage, attachment or layout) apart, per library and per scorecard.
 
 ## Results
 
