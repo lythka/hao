@@ -1,6 +1,6 @@
 // A stand-in for OCLP's HD 4000 driver image (tests/test_selectors.py): classes named and placed like the driver's
 // (each a direct subclass of the 27 base class the real one subclasses), built into
-// FakeGraphicsMTLDriver.bundle/Contents/MacOS/ and loaded under Rosetta into a process whose Metal is the host's own
+// AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/ (or another importer's bundle folder) and loaded under Rosetta into a process whose Metal is the host's own
 // x86_64 27 Metal. Each class answers the Metal 306 selectors the shim forwards to and records the call in fake_log.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -35,7 +35,13 @@ static void rec(const char *fmt, ...) {
 
 @interface FakeIGAccelDevice : MTLIOAccelDevice @end
 @implementation FakeIGAccelDevice
-- (id)initWithAcceleratorPort:(unsigned int)port { rec("driver init port=%u", port); return [super initWithAcceleratorPort:port]; }
+- (id)initWithAcceleratorPort:(unsigned int)port {
+  rec("driver init port=%u", port);
+  id s = [super initWithAcceleratorPort:port];
+  rec("driver init super=%s", s ? "object" : "nil");
+  return s;
+}
+- (void)dealloc { rec("driver dealloc"); [super dealloc]; }
 - (id)newTextureWithDescriptor:(id)d iosurface:(void *)s plane:(NSUInteger)p { rec("newTextureWithDescriptor:iosurface:plane: %p %lu", s, (unsigned long)p); return nil; }
 - (MTLSize)sparseTileSizeWithTextureType:(NSUInteger)t pixelFormat:(NSUInteger)f sampleCount:(NSUInteger)c {
   rec("sparseTileSizeWithTextureType:pixelFormat:sampleCount: %lu %lu %lu", (unsigned long)t, (unsigned long)f, (unsigned long)c);

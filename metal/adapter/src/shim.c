@@ -4,8 +4,9 @@
 // (LC_REEXPORT_DYLIB), so OCLP's driver, which links /System/.../Metal, resolves through it unchanged.
 //   - the ivar offsets the pinned drivers and OCLP's 31001 MTLCompiler bind (ivars.inc, generated from their binds:
 //     make.py ivars). 27's Metal exports every one of them itself, and its own symbol wins; the shim's copy, filled
-//     at load from the Objective-C runtime, is there for a Metal that does not. A driver whose ivars or Metal
-//     superclasses this Metal lacks is refused when its first device is made (hao_driver_abi_ok).
+//     at load from the Objective-C runtime, is there for a Metal that does not. A managed driver's first device is
+//     admitted only when the facts about it hold (hao_device_admission: Metal, ivars, superclasses, donor tables,
+//     plugin UUID, bound offsets, weak libraries); otherwise it gets no device at all (selectors.m device_init).
 //   - copyAndNullifyRefsInDescriptor: bound (never called) by the 31001 cut; 27 does not export it.
 //   - the private descriptor structs a driver reads by the offsets of the Metal it was built for (its donor: MetalOld
 //     306 for the HD 4000, Metal 263.8 for OCLP's 12.5 drivers), handed to it in that layout (layouts.inc: one table
@@ -21,7 +22,7 @@
 // compiles the way Apple ships it, out of process through 27's own MTLCompilerService (which dlopens the stand-in
 // at MTLCompiler.framework/Versions/32023); the flip happens only with HAO_METAL27_INTERNAL=1. Nothing is printed
 // unless HAO_SHIM_LOG=1, and a refusal never ends the process: it goes to the unified log (subsystem
-// org.hao.metal27) and the shim does nothing more in that process.
+// org.hao.metal27) and the shim does nothing more in that process but refuse a managed driver's devices.
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #include <objc/runtime.h>
@@ -47,22 +48,27 @@
 #error "build with -DMETAL27_UUIDS=\"<uuid of each pinned build's Metal27, comma-separated>\""
 #endif
 
-// ivars.inc: IMPORTER(bit, match, label, donor), IVAR(i, class, ivar, symbol, importers), SUPER(class, importers)
+// ivars.inc: IMPORTER(bit, match, label, donor), IVAR(i, class, ivar, symbol, importers), SUPER(class, importers),
+// PLUGIN(bit, uuid). HAO_IVARS_INC names another table (host tests: fake importers).
+#ifndef HAO_IVARS_INC
+#define HAO_IVARS_INC "ivars.inc"
+#endif
 #define IMPORTER(bit, match, label, donor)
 #define SUPER(cls, mask)
+#define PLUGIN(bit, uuid)
 #define IVAR(i, cls, ivar, sym, mask) __attribute__((visibility("default"))) ptrdiff_t hao_ivar_##i __asm__(sym) = -1;
-#include "ivars.inc"
+#include HAO_IVARS_INC
 #undef IVAR
-static const struct { const char *cls, *ivar; ptrdiff_t *slot; uint32_t mask; } table[] = {
-#define IVAR(i, cls, ivar, sym, mask) {#cls, #ivar, &hao_ivar_##i, mask},
-#include "ivars.inc"
+static const struct { const char *cls, *ivar, *sym; ptrdiff_t *slot; uint32_t mask; } table[] = {
+#define IVAR(i, cls, ivar, sym, mask) {#cls, #ivar, sym, &hao_ivar_##i, mask},
+#include HAO_IVARS_INC
 #undef IVAR
 };
 static const struct { const char *cls; uint32_t mask; } supers[] = {
 #undef SUPER
 #define SUPER(cls, mask) {#cls, mask},
 #define IVAR(...)
-#include "ivars.inc"
+#include HAO_IVARS_INC
 #undef IVAR
 #undef SUPER
 };
@@ -71,13 +77,26 @@ static const struct { const char *match, *label, *donor; } importers[] = {
 #define IMPORTER(bit, match, label, donor) [bit] = {match, label, donor},
 #define IVAR(...)
 #define SUPER(...)
-#include "ivars.inc"
+#include HAO_IVARS_INC
 #undef IVAR
 #undef SUPER
 #undef IMPORTER
 };
 #define NIMPORTERS (sizeof importers / sizeof *importers)
 _Static_assert(NIMPORTERS <= 32, "importer masks are 32-bit");
+// The image each importer's facts were taken from (LC_UUID): another image at its path is another plugin.
+static const char *const plugin_uuid[NIMPORTERS] = {
+#undef PLUGIN
+#define IMPORTER(...)
+#define IVAR(...)
+#define SUPER(...)
+#define PLUGIN(bit, uuid) [bit] = uuid,
+#include HAO_IVARS_INC
+#undef IMPORTER
+#undef IVAR
+#undef SUPER
+#undef PLUGIN
+};
 
 // OCLP's 31001 MTLCompiler (13.6-25) is cut from a shared cache: its GOT binds 146 Metal symbols, among them this
 // function and 31 ivar offsets, but its code reads 8 of those slots (none of these). dyld must still resolve every
@@ -134,6 +153,8 @@ static void uuid_of(const struct mach_header_64 *h, char out[37]) {
 }
 
 static const struct mach_header_64 *gMetal;
+// Why this process's Metal cannot serve a managed driver (check_metal), or NULL: every managed device is refused.
+static const char *gProcessWhy;
 
 static int uuid_pinned(const char *u) {
   const char *l = METAL27_UUIDS;
@@ -157,10 +178,10 @@ static int check_metal(void) {
       if (uuid_pinned(u)) gMetal = (const struct mach_header_64 *)_dyld_get_image_header(i);
     }
   }
-  if (!gMetal) return refuse("the loaded Metal is not a pinned build's Metal27 (uuid " METAL27_UUIDS ")");
-  if (metals != 1) return refuse("more than one Metal image is loaded");
-  if (old) return refuse("MetalOld is loaded next to Metal27");
-  return 0;
+  if (!gMetal) gProcessWhy = "the loaded Metal is not a pinned build's Metal27 (uuid " METAL27_UUIDS ")";
+  else if (metals != 1) gProcessWhy = "more than one Metal image is loaded";
+  else if (old) gProcessWhy = "MetalOld is loaded next to Metal27";
+  return gProcessWhy ? refuse(gProcessWhy) : 0;
 }
 
 // The importers (ivars.inc) that bind an ivar or subclass a class this Metal lacks, or whose descriptor structs this
@@ -212,6 +233,79 @@ __attribute__((visibility("default"))) int hao_driver_abi_ok(const char *path) {
   return 1;
 }
 
+// ---- device admission. A managed driver (an importer of ivars.inc whose image is at its path) gets a device only when
+// everything the shim's facts about it rest on holds at that device's creation; otherwise the device is not made (a
+// nil from its initializer, selectors.m) and nothing of the shim is attached to the driver. Checked, first failure
+// wins:
+//   - this process's Metal is a pinned build's Metal27, alone, without MetalOld (check_metal);
+//   - every ivar and Metal superclass the importer binds exists, and its descriptor tables are in this shim (fill_ivars,
+//     install_layouts);
+//   - the image is the one the facts were taken from (PLUGIN: its LC_UUID);
+//   - every ivar offset the image binds (the symbol as it resolves from Metal: 27's own, else the shim's copy) is the
+//     runtime's offset of that ivar now;
+//   - every library the image loads weakly is loaded (OCLP's drivers load none weakly: each is one a pack added, a
+//     device-side shim the driver is incomplete without).
+// An image at no importer's path (27's own classes, Apple's drivers, anything else) is not managed: -1, left alone.
+static const struct mach_header_64 *image_header(const char *path) {
+  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const char *n = _dyld_get_image_name(i);
+    if (n && !strcmp(n, path)) return (const struct mach_header_64 *)_dyld_get_image_header(i);
+  }
+  return NULL;
+}
+static void *metal_handle(void) {
+  static void *h;
+  Dl_info i;
+  if (!h && gMetal && dladdr(gMetal, &i) && i.dli_fname) h = dlopen(i.dli_fname, RTLD_NOLOAD | RTLD_LAZY);
+  return h;
+}
+static int admission(size_t b, const char *path, char *why, size_t n) {
+  if (gProcessWhy) { snprintf(why, n, "%s", gProcessWhy); return 0; }
+  if (gBadImporters >> b & 1) { snprintf(why, n, "%s", gBadWhy[b] ? gBadWhy[b] : "cannot be served"); return 0; }
+  const struct mach_header_64 *h = image_header(path);
+  if (!h) { snprintf(why, n, "its image is not loaded under its path"); return 0; }
+  if (plugin_uuid[b]) {
+    char u[37]; uuid_of(h, u);
+    if (strcmp(u, plugin_uuid[b])) { snprintf(why, n, "is not the pinned plugin (uuid %s, pinned %s)", u[0] ? u : "none", plugin_uuid[b]); return 0; }
+  }
+  void *mh = metal_handle();
+  for (size_t i = 0; i < sizeof table / sizeof *table; i++) {
+    if (!(table[i].mask >> b & 1)) continue;
+    const ptrdiff_t *bound = mh ? dlsym(mh, table[i].sym + 1) : NULL;
+    if (!bound) bound = table[i].slot;
+    Class c = objc_getClass(table[i].cls);
+    Ivar v = c ? class_getInstanceVariable(c, table[i].ivar) : NULL;
+    if (!v || *bound != ivar_getOffset(v)) {
+      snprintf(why, n, "binds ivar %s.%s at offset %td, the runtime's is %td", table[i].cls, table[i].ivar, *bound,
+               v ? ivar_getOffset(v) : (ptrdiff_t)-1);
+      return 0;
+    }
+  }
+  const uint8_t *p = (const uint8_t *)(h + 1);
+  for (uint32_t i = 0; i < h->ncmds; i++, p += ((const struct load_command *)p)->cmdsize) {
+    const struct dylib_command *d = (const void *)p;
+    if (d->cmd != LC_LOAD_WEAK_DYLIB) continue;
+    const char *name = (const char *)p + d->dylib.name.offset;
+    void *l = dlopen(name, RTLD_NOLOAD | RTLD_LAZY);
+    if (!l) { snprintf(why, n, "weakly loads %s, which is not loaded", name); return 0; }
+    dlclose(l);
+  }
+  return 1;
+}
+// Exported for selectors.m and the host tests: 1 a managed image admitted, 0 refused (one diagnostic: the unified log,
+// stderr with HAO_SHIM_LOG=1; test build: the process ends with 70), -1 not managed.
+__attribute__((visibility("default"))) int hao_device_admission(const char *path) {
+  for (size_t b = 0; b < NIMPORTERS; b++) {
+    if (!path || !importers[b].match || !strstr(path, importers[b].match)) continue;
+    char why[512], msg[768];
+    if (admission(b, path, why, sizeof why)) return 1;
+    snprintf(msg, sizeof msg, "no device of %s (%s): %s", importers[b].label, path, why);
+    refuse(msg);
+    return 0;
+  }
+  return -1;
+}
+
 // MTLEnvVarAggregator::isInternalBuild(bool), x86_64: the same code in 27.2 and 27.2.1 (Metal 383.1, 26B123 and 26B131,
 // at +0x1a72d8) and 27.3 (Metal 384.7, 26C62, at +0x1a7304), found by this pattern alone, which must match once:
 //   55 48 89 e5 53 50       push rbp; mov rbp,rsp; push rbx; push rax
@@ -250,6 +344,7 @@ static int flip_internal(void) {
 }
 
 int hao_selectors_install(const void *stub, void (*say)(const char *, ...));   // selectors.m
+int hao_selectors_guard(const void *metal, void (*say)(const char *, ...));     // selectors.m
 
 // ---- private descriptor structs. A driver asks a descriptor for its private struct (-_descriptorPrivate /
 // -descriptorPrivate) and reads fields at the offsets of the Metal it was built for (its donor, ivars.inc IMPORTER).
@@ -448,9 +543,23 @@ static int want_internal(void) {
   return e && !strcmp(e, "1");
 }
 
+// Any Metal image loaded (the refused process's), for the admission hook.
+static const struct mach_header_64 *any_metal(void) {
+  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const char *n = _dyld_get_image_name(i);
+    size_t l = n ? strlen(n) : 0, k = strlen("/Metal.framework/Versions/A/Metal");
+    if (l >= k && !strcmp(n + l - k, "/Metal.framework/Versions/A/Metal")) return (const struct mach_header_64 *)_dyld_get_image_header(i);
+  }
+  return NULL;
+}
+
 __attribute__((constructor)) static void shim_init(void) {
   say("[shim] libHaoMetalShim loaded (pid %d)\n", getpid());
-  if (check_metal()) return;
+  if (check_metal()) {
+    // installed build: nothing else of the shim here, but a managed driver's devices are refused (admission)
+    hao_selectors_guard(any_metal(), say);
+    return;
+  }
   fill_ivars();
   install_layouts();
   hao_selectors_install(gMetal, say);

@@ -1,13 +1,14 @@
 """metal-adapter: the shim's Metal27 selector table (src/selectors.m).
 python3.14 -I -B -m unittest discover -s metal/adapter/tests -k Selectors
 
-Without Apple binaries (Xcode and Rosetta needed): the installed shim (built with an empty layout table, as in
-test_installed.py) and a fake driver image (tests/selectors_fake_driver.m: classes named and placed like OCLP's HD 4000
-driver, each a direct subclass of the 27 base class the real one subclasses, in a FakeGraphicsMTLDriver.bundle) are
-loaded under Rosetta into a process whose Metal is the host's own x86_64 27 Metal, which has the same abstract stubs.
-tests/selectors_probe.m installs the table with that Metal as 27's, makes a device of the fake driver (the attach runs
-from 27's -[MTLIOAccelDevice initWithAcceleratorPort:], as on the target) and calls every selector of the table on
-the fake driver's objects.
+Without Apple binaries (Xcode and Rosetta needed): the installed shim (built with no descriptor tables, pinned to this
+host's x86_64 Metal and, for the HD 4000 importer, to the fake driver's image: tests/admission_kit.py) and a fake driver
+image (tests/selectors_fake_driver.m: classes named and placed like OCLP's HD 4000 driver, each a direct subclass of
+the 27 base class the real one subclasses, in an AppleIntelHD4000GraphicsMTLDriver.bundle folder) are loaded under
+Rosetta into a process whose Metal is the host's own x86_64 27 Metal, which has the same abstract stubs. The shim's
+constructor installs the table with that Metal as 27's; tests/selectors_probe.m makes a device of the fake driver (the
+admission and the attach run from 27's -[MTLIOAccelDevice initWithAcceleratorPort:], as on the target) and calls every
+selector of the table on the fake driver's objects.
 
 Checked: before, 27's stubs answer (and raise) or nothing answers; after, every selector answers from the shim without
 raising: residency sets no-ops, newResidencySetWithDescriptor: and the other unsupported factories nil with
@@ -38,6 +39,7 @@ HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 MAKE = runpy.run_path(str(TOOL / 'make.py'))
 INST = runpy.run_path(str(HERE / 'test_installed.py'))
+KIT = runpy.run_path(str(HERE / 'admission_kit.py'))
 CC = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=27.0', '-O1', '-Wall']
 NSERR = {'domain': 'NSCocoaErrorDomain', 'code': 3328}
 
@@ -47,23 +49,15 @@ class Selectors(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp())
-        (cls.tmp / 'layouts.inc').write_text('')
-        cls.shim = cls.tmp / 'shim-installed.dylib'
-        subprocess.run(CC + ['-Wno-gnu-empty-initializer', '-Wno-zero-length-array', '-dynamiclib',
-                             '-install_name', '@loader_path/shim-installed.dylib',
-                             '-DMETAL27_UUID="00000000-0000-0000-0000-000000000000"', '-DHAO_METAL27_INSTALLED',
-                             f'-I{cls.tmp}', f'-I{TOOL / "src"}', *(str(TOOL / 'src' / n) for n in MAKE['SHIM_SOURCES']),
-                             '-o', str(cls.shim), '-lobjc', '-framework', 'CoreFoundation'], check=True)
-        d = cls.tmp / 'FakeGraphicsMTLDriver.bundle/Contents/MacOS'
-        d.mkdir(parents=True)
-        cls.driver = d / 'FakeGraphicsMTLDriver'
-        subprocess.run(CC + ['-dynamiclib', '-install_name', '@loader_path/FakeGraphicsMTLDriver',
-                             str(HERE / 'selectors_fake_driver.m'), '-framework', 'Foundation', '-framework', 'Metal',
-                             '-o', str(cls.driver)], check=True)
+        # the fake driver at the HD 4000 driver's path, admitted by a shim pinned to this host's Metal and to the fake's
+        # own image (admission: tests/test_admission.py)
+        cls.driver = KIT['build_driver'](cls.tmp, KIT['HD4000'])
+        ivars = KIT['ivars_inc'](cls.tmp / 'ivars-test.inc', {0: KIT['ABI']['macho_uuid'](cls.driver)})
+        cls.shim = KIT['build_shim'](cls.tmp, 'shim-installed', KIT['host_metal_uuid'](cls.tmp), ivars)
         cls.probe = cls.tmp / 'probe'
         subprocess.run(CC + [str(HERE / 'selectors_probe.m'), '-framework', 'Foundation', '-framework', 'Metal',
                              '-o', str(cls.probe)], check=True)
-        INST['sign'](cls.shim, cls.driver, cls.probe)
+        INST['sign'](cls.probe)
         cls.on = cls.run_probe()
         cls.off = cls.run_probe(HAO_METAL27_SELECTORS='0')
         cls.capable = cls.run_probe(FAKE_CAPABLE='1')
@@ -196,6 +190,7 @@ class Selectors(unittest.TestCase):
 
     def test_links_neither_foundation_nor_metal(self):
         libs = subprocess.run(['otool', '-L', str(self.shim)], capture_output=True, text=True, check=True).stdout
+        libs = '\n'.join(l for l in libs.splitlines()[1:] if 'libHaoMetal.dylib' not in l)     # its own install name
         self.assertNotIn('/Foundation.framework', libs)
         self.assertNotIn('/Metal.framework', libs)
 

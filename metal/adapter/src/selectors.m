@@ -4,8 +4,9 @@
 // so respondsToSelector: says YES and the call ends the process) or answer nothing; MetalOld's equivalents are in
 // src/shims/metalold-selectors, whose rules this file follows (README "Selectors").
 //
-// When: the first time 27's -[MTLIOAccelDevice initWithAcceleratorPort:] runs for a device class from another image
-// (the driver's -initWithAcceleratorPort: calls it through super), every class of that image is attached, before
+// When: the first time 27's -[MTLIOAccelDevice initWithAcceleratorPort:] runs for a device class of a managed driver
+// image (shim.c hao_device_admission) that is admitted (the driver's -initWithAcceleratorPort: calls it through
+// super), every class of that image is attached, before
 // any queue, buffer or encoder of the device exists. dyld tells add-image callbacks about an image before the
 // Objective-C runtime has its classes, and the runtime's own load-image callback holds its lock, so neither can add
 // methods.
@@ -715,53 +716,89 @@ __attribute__((visibility("default"))) unsigned hao_selectors_attach_image(const
   return total;
 }
 
-int hao_driver_abi_ok(const char *path);   // shim.c: 0 refuses a driver image this Metal lacks something for
+int hao_device_admission(const char *path);   // shim.c: 1 admitted, 0 refused (logged once), -1 not managed
 
-static void attach_once(Class cls) {
+// Each driver image's verdict, made at its first device and kept: admitted (its classes get the selectors once),
+// refused (every device of it fails), or not managed (left alone).
+static struct { const char *img; int verdict; } gSeen[16];
+static int gNSeen;
+static int gAttach;                  // selectors are added to admitted images (HAO_METAL27_SELECTORS)
+static int admit_once(Class cls) {
   const char *img = cls ? class_getImageName(cls) : NULL;
   Dl_info i;
-  if (!img || !gStub || (dladdr(gStub, &i) && i.dli_fname && !strcmp(i.dli_fname, img))) return;   // 27's own class
-  static const char *done[8];
-  static int ndone;
+  if (!img || !gStub || (dladdr(gStub, &i) && i.dli_fname && !strcmp(i.dli_fname, img))) return -1;   // 27's own class
   pthread_mutex_lock(&gLock);
-  int seen = 0;
-  for (int k = 0; k < ndone; k++) seen |= !strcmp(done[k], img);
-  if (!seen) {
-    if (ndone < (int)(sizeof done / sizeof *done)) done[ndone++] = strdup(img);
-    if (hao_driver_abi_ok(img)) hao_selectors_attach_image(img, gStub);
+  int k = 0;
+  while (k < gNSeen && strcmp(gSeen[k].img, img)) k++;
+  int v;
+  if (k < gNSeen) v = gSeen[k].verdict;
+  else {
+    v = hao_device_admission(img);
+    if (v == 1 && gAttach) hao_selectors_attach_image(img, gStub);
+    if (gNSeen < (int)(sizeof gSeen / sizeof *gSeen)) { gSeen[gNSeen].img = strdup(img); gSeen[gNSeen].verdict = v; gNSeen++; }
+    else if (v == 1) v = 0;          // no room to remember an attach: refuse rather than attach twice (17+ driver images)
   }
   pthread_mutex_unlock(&gLock);
+  return v;
 }
 
 typedef id (*InitIMP)(id, SEL, uint64_t);
 static InitIMP gOrigInit;
+// A refused device: what 27's own initializer does when the accelerator cannot be opened (its IOAccel device ref is
+// NULL): -[_MTLDevice init] has run, then the object is released and nil returned. The driver's initializer sees nil
+// from super and returns nil (11.7.10's -[MTLIGAccelDevice initWithAcceleratorPort:] tests it), so the caller gets no
+// device and the alloc'd object is released exactly once, by its own class's dealloc.
+static id refuse_device(id self) {
+  Class base = objc_getClass("MTLIOAccelDevice");
+  struct objc_super sup = {self, base ? class_getSuperclass(base) : Nil};
+  id s = sup.super_class ? ((id (*)(struct objc_super *, SEL))objc_msgSendSuper)(&sup, sel_registerName("init")) : self;
+  if (s) ((void (*)(id, SEL))objc_msgSend)(s, sel_registerName("release"));
+  return nil;
+}
 static id device_init(id self, SEL cmd, uint64_t port) {
-  if (self) attach_once(object_getClass(self));
+  if (self && admit_once(object_getClass(self)) == 0) return refuse_device(self);
   return gOrigInit(self, cmd, port);
 }
 
-// Called by the shim's constructor once Metal27 is recognised (STUB: its mach header). Returns 1 when the device-init
-// hook is in place. Exported for the host test (STUB: the host's Metal).
-__attribute__((visibility("default"))) int hao_selectors_install(const void *stub, void (*say)(const char *, ...)) {
-  const char *off = getenv("HAO_METAL27_SELECTORS");
-  gSay = say;
-  if (off && !strcmp(off, "0")) {
-    if (say) say("[shim] selectors: off (HAO_METAL27_SELECTORS=0)\n");
-    return 0;
-  }
+static int hook_device_init(const void *metal, void (*say)(const char *, ...)) {
+  pthread_mutex_lock(&gLock);
+  int done = gOrigInit != NULL;
+  pthread_mutex_unlock(&gLock);
+  if (done) return 1;
   Class dev = objc_getClass("MTLIOAccelDevice");
   Method m = dev ? class_getInstanceMethod(dev, sel_registerName("initWithAcceleratorPort:")) : NULL;
-  if (!m || !in_image((const void *)method_getImplementation(m), stub)) {
-    os_log_error(sel_log(), "no -[MTLIOAccelDevice initWithAcceleratorPort:] in 27's Metal: selectors not added");
+  if (!m || !metal || !in_image((const void *)method_getImplementation(m), metal)) {
+    os_log_error(sel_log(), "no -[MTLIOAccelDevice initWithAcceleratorPort:] in this Metal: no device admission");
     if (say) say("[shim] selectors: no -[MTLIOAccelDevice initWithAcceleratorPort:] in this Metal; not installed\n");
     return 0;
   }
   pthread_mutex_lock(&gLock);
   if (!gOrigInit) {
-    gStub = stub;
+    gStub = metal;
     gOrigInit = (InitIMP)method_setImplementation(m, (IMP)device_init);
   }
   pthread_mutex_unlock(&gLock);
-  if (say) say("[shim] selectors: attach at the first device of a driver image\n");
   return 1;
+}
+
+// Called by the shim's constructor when this process's Metal is refused (installed build): only the admission hook,
+// which refuses every managed driver's devices (hao_device_admission) and leaves every other device alone.
+__attribute__((visibility("default"))) int hao_selectors_guard(const void *metal, void (*say)(const char *, ...)) {
+  gSay = say;
+  gAttach = 0;
+  return hook_device_init(metal, say);
+}
+
+// Called by the shim's constructor once Metal27 is recognised (STUB: its mach header). Returns 1 when the selectors
+// will be added at the first admitted device of a driver image. The admission hook is installed whatever
+// HAO_METAL27_SELECTORS says (that switch only leaves the selectors out). Exported for the host test (STUB: the host's
+// Metal).
+__attribute__((visibility("default"))) int hao_selectors_install(const void *stub, void (*say)(const char *, ...)) {
+  const char *off = getenv("HAO_METAL27_SELECTORS");
+  gSay = say;
+  gAttach = !(off && !strcmp(off, "0"));
+  if (!gAttach && say) say("[shim] selectors: off (HAO_METAL27_SELECTORS=0)\n");
+  if (!hook_device_init(stub, say)) return 0;
+  if (gAttach && say) say("[shim] selectors: attach at the first device of a driver image\n");
+  return gAttach;
 }

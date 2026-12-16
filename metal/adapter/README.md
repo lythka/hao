@@ -513,8 +513,9 @@ installs them.
    the answer a device without the feature gives, by the rules of
    [metalold-selectors](../../shims/metalold-selectors/README.md) (MetalOld's equivalent), whose answers it reuses
    where 27 does not answer them either. **When:** at the first `-[MTLIOAccelDevice initWithAcceleratorPort:]` for a
-   device class of another image (the driver's init reaches it through `super`; 27's `MTLIOAccelService` makes every
-   such device that way), every class of that image is attached, before any queue, buffer or encoder exists. dyld
+   device class of a managed driver image that is admitted (Driver ABI, Device admission, below; the driver's init
+   reaches it through `super`; 27's `MTLIOAccelService` makes every such device that way), every class of that image is
+   attached, before any queue, buffer or encoder exists. dyld
    reports a new image to add-image callbacks before the Objective-C runtime knows its classes, and the runtime's
    load-image callback holds its lock, so neither can add a method. **What:** a driver class whose superclass is
    outside the image gets the donor methods of each 27 base class above it, unless it already answers with code
@@ -656,9 +657,38 @@ of them, among them 31 ivar offsets and `copyAndNullifyRefsInDescriptor`, which 
 never called).
 
 27's Metal exports every one of the 72 ivar symbols itself and its own definition wins; the shim's copies, filled at
-load from the Objective-C runtime, stand in for a Metal that does not. A driver image whose ivars or Metal
-superclasses the running Metal lacks is refused at its first device (test bundle: exit 70; installed build: logged,
-no selectors added).
+load from the Objective-C runtime, stand in for a Metal that does not.
+
+**Device admission** ([src/shim.c](src/shim.c) `hao_device_admission`, [src/selectors.m](src/selectors.m)
+`device_init`). A managed driver is an image at an `IMPORTER` path. At the first device of such an image, the
+shim checks every fact it holds about the image. The first failure refuses the image:
+
+1. this process's Metal is a pinned build's Metal27, it is the only Metal, and MetalOld is not loaded;
+2. every ivar and Metal superclass the importer binds exists, and the shim has the descriptor tables of its donor;
+3. the image is the one the facts were taken from: its LC_UUID equals the `PLUGIN` row (the main binary of
+   `inputs.json` `driver_abi`; the pack's weak-dylib edit keeps the UUID);
+4. every ivar offset the image binds, as the symbol resolves from Metal (27's own, else the shim's copy), is the
+   runtime's offset of that ivar at that moment;
+5. every library the image loads weakly is loaded. OCLP's drivers load no library weakly, so each one is a
+   device-side shim that a pack added (`libargbuf`, `libmetal-framebuffer`, `libhd4000-planes`).
+
+A refused image gets no device. Its initializer returns nil, as 27's own `-[MTLIOAccelDevice
+initWithAcceleratorPort:]` does when it cannot open the accelerator (`-[_MTLDevice init]`, then a release). The
+11.7.10 driver's initializer tests for that nil, so the object is released once, by its own class's dealloc. No
+selector is added to the image, and the refusal is written once (unified log, subsystem `org.hao.metal27`; stderr with
+`HAO_SHIM_LOG=1`; test bundle: exit 70). The verdict is kept for every later device of the image. When this
+process's Metal is refused at load (check 1), the shim installs only this hook, so a managed driver is refused and
+not left without the shim. Devices of 27's own classes and of images at no importer's path are not managed. The shim
+leaves them alone and adds no selectors to them. `HAO_METAL27_SELECTORS=0` leaves out the selectors only, not the
+admission.
+
+Host tests ([tests/test_admission.py](tests/test_admission.py), installed build, no display). On this host's x86_64
+Metal, and with `METAL_ADAPTER_INSTALLED_26C62`/`_26B131` on that build's cut Metal27 with its own descriptor
+tables, these cases are refused with one diagnostic, and each of two devices is nil and deallocated once: a Metal UUID
+that is not pinned, a missing superclass, a missing ivar, a wrong bound offset, a donor without tables, a wrong plugin
+UUID (the real table's `D5CE0008-…` against a fake driver), and a missing weak library. An admitted image gets the
+selectors. An unrelated image and 27's own `MTLIOAccelDevice` are left alone. All 8 cases passed on 26C62, 26B131 and
+the host on 2026-12-16.
 
 `make.py driver-abi --psp DIR --cache DIR` (and `bundle`/`installed` with `--psp`, into `OUT/work/driver-abi.json`)
 compares each importer's binds in the Metal it was built for with the cut: an error for an ivar, superclass, class or

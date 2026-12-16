@@ -4,6 +4,8 @@
 //   Metal it was built for (inputs.json driver_abi donors)
 // IVAR(i, class, ivar, symbol, importers): the ivar offset symbol; importers = mask of IMPORTER bits
 // SUPER(class, importers): a Metal class the importers' classes subclass
+// PLUGIN(bit, uuid): the LC_UUID of the importer's main image (its first file): the image these facts are
+//   for; a device of an image at the importer's path with another UUID is refused
 IMPORTER(0, "/AppleIntelHD4000GraphicsMTLDriver.bundle/", "AppleIntelHD4000GraphicsMTLDriver 11.7.10", "306.3.5")
 IMPORTER(1, "/AppleIntelHD5000GraphicsMTLDriver.bundle/", "AppleIntelHD5000GraphicsMTLDriver 12.5", "263.8")
 IMPORTER(2, "/GeForceMTLDriver.bundle/", "GeForceMTLDriver 11.0 Beta 3-22", "306.3.5")
@@ -117,3 +119,13 @@ SUPER(_MTLParallelRenderCommandEncoder, 0xe0)
 SUPER(_MTLRasterizationRateMap, 0x80)
 SUPER(_MTLRenderPipelineState, 0xff)
 SUPER(_MTLSamplerState, 0xff)
+PLUGIN(0, "D5CE0008-CAE6-34E9-90E3-7F28F989A2CB")
+PLUGIN(1, "D5CF0007-37A7-35CF-BB5E-A6BAAA145AD2")
+PLUGIN(2, "DC9E7EE8-2B92-3FC3-9524-FCAE13D2F69D")
+PLUGIN(3, "D5CE000A-C826-32E1-8A17-C6C1D28D7650")
+PLUGIN(4, "D5CE000A-926B-3598-AC06-A53EE3080E65")
+PLUGIN(5, "D5CE000A-0CE6-303F-8525-E3E2548A00A8")
+PLUGIN(6, "D5CE000A-2BC3-36E3-B81A-C2CB7EE73FBE")
+PLUGIN(7, "D5CE000A-2DA3-368A-81FF-3532641F162E")
+PLUGIN(8, "D5CF0007-F726-3EC4-8635-F872C0E4A4BF")
+PLUGIN(9, "D5CE0007-FAD0-3468-A62E-A21995BCA9F5")
