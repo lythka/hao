@@ -182,7 +182,8 @@ Tests that need Apple binaries are skipped unless `METALLIB_RUNTIME` (a prepared
 - Not lowered for shaders compiled at run time (27's metal27 route refuses them with a failed compile, and the device
   reports none of the features): 64-bit atomics, texture atomics, `critical_section`, `bfloat`, pull-model
   interpolation (`interpolate_at_*`), multisample array textures, `simdgroup_matrix::thread_elements()`.
-- OCLP's runtime compares float `compare_exchange` operands converted to integers (`fptosi`), not by bit pattern.
+- OCLP's runtime compares float `compare_exchange` operands converted to integers (`fptosi`), not by bit pattern; on
+  the metal27 route the stand-in sends the i32 form instead ([adapter](../../adapter/README.md)).
 - The compiler-entry translation runs only in private test processes; the image installs only the offline repairs.
 - The all-0 / all-1 function-constant specializations used by host sweeps are diagnostic controls, not a claim about
   every application's constants.

@@ -62,7 +62,7 @@ class AirPass(unittest.TestCase):
                         str(cls.tmp / 'logging-27.air')], check=True)
         subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / 'grads.metal'), '-o', str(cls.tmp / 'grads-27.air')],
                        check=True)
-        for src in ('matrix', 'matrix_elements', 'ms_array', 'bfloat_external'):
+        for src in ('matrix', 'matrix_elements', 'ms_array', 'bfloat_external', 'float_cas'):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
         for tag, flags in (('27', []), ('safe', ['-fmetal-math-mode=safe'])):
@@ -192,6 +192,26 @@ class AirPass(unittest.TestCase):
             if tag == 'safe':  # every output bit for bit: 1,245,184 words
                 self.assertEqual(r.stdout.count(': 0 of '), 6, r.stdout)
 
+    def test_float_compare_exchange_takes_the_integer_form(self):
+        src, out = self.tmp / 'float_cas-27.air', self.tmp / 'float_cas-27x.air'
+        self.assertEqual(self.decls(src)['air.atomic.global.cmpxchg.weak.f32'][2], 2)  # float
+        r = self.run_driver('rewrite', src, out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('1 float compare-and-exchange declaration(s)', r.stderr)
+        got = self.decls(out)
+        self.assertNotIn('air.atomic.global.cmpxchg.weak.f32', got)
+        self.assertEqual(got['air.atomic.global.cmpxchg.weak.i32'], (1, 8, 8))  # i32 (i32*, i32*, i32, ...)
+        tool = self.tmp / 'cas_gpu'
+        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-O1', '-Wall', '-framework', 'Foundation', '-framework', 'Metal',
+                        str(HERE / 'cas_gpu.m'), '-o', str(tool)], check=True)
+        for air in (src, out):  # this Mac's GPU: 27's own and the translation give MSL's results
+            lib = air.with_suffix('.metallib')
+            subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
+            g = subprocess.run([str(tool), str(lib)], capture_output=True, text=True)
+            if g.returncode == 3:
+                self.skipTest('no Metal device')
+            self.assertEqual(g.returncode, 0, g.stdout + g.stderr)
+
     def test_guard_refuses_simdgroup_matrix_elements(self):
         for src, refused in (('matrix', False), ('matrix_elements', True)):
             mod = self.tmp / f'{src}-27.air'
@@ -243,7 +263,7 @@ class HostReplay(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
-            for src in ('reads', 'fence', 'logging', 'grads', 'matrix', 'bfloat'):
+            for src in ('reads', 'fence', 'logging', 'grads', 'matrix', 'bfloat', 'float_cas'):
                 air, lib = d / f'{src}.air', d / f'{src}.metallib'
                 subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
                                 str(air)], check=True)

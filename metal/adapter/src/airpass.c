@@ -14,6 +14,7 @@
 //   - `air.atomic.fence(flags, order, scope)` (void): the legacy runtime's `air_atomic_fence` takes a fourth operand
 //     (volatile) and returns i32; linked against the three-operand void declaration 3802 faulted (every flag, order
 //     and scope). The declaration becomes the runtime's, with a constant false appended (the result is unused).
+//   - float compare-and-exchange: the i32 form on the same bits (air_float_cas).
 //   - bfloat: i16 storage, float arithmetic; air.max_work_group_size: dropped (air_text, in the module's text).
 // A module with nothing to translate is passed on byte for byte. The rewritten module is verified and written with
 // 32023's writer, in the input's bitcode wrapper.
@@ -74,7 +75,9 @@ typedef void *LRef;
   X(LRef, LLVMGetNextInstruction, (LRef)) X(int, LLVMGetInstructionOpcode, (LRef)) X(int, LLVMGetNumOperands, (LRef)) \
   X(char *, LLVMPrintModuleToString, (LRef)) X(int, LLVMParseIRInContext, (LRef, LRef, LRef *, char **)) \
   X(LRef, LLVMGetElementType, (LRef)) X(unsigned, LLVMCountStructElementTypes, (LRef)) \
-  X(LRef, LLVMGetFirstGlobal, (LRef)) X(LRef, LLVMGetNextGlobal, (LRef)) X(LRef, LLVMBFloatTypeInContext, (LRef))
+  X(LRef, LLVMGetFirstGlobal, (LRef)) X(LRef, LLVMGetNextGlobal, (LRef)) X(LRef, LLVMBFloatTypeInContext, (LRef)) \
+  X(LRef, LLVMBuildBitCast, (LRef, LRef, LRef, const char *)) X(LRef, LLVMPointerType, (LRef, unsigned)) \
+  X(unsigned, LLVMGetPointerAddressSpace, (LRef))
 #define AIRP_DECL(r, n, a) r(*n) a;
 static struct { AIRP_FUNCS(AIRP_DECL) } L;
 enum { LK_STRUCT = 10, LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
@@ -223,6 +226,58 @@ static int air_fence_form(LRef f) {
   if (strcmp(air_name(f), "air.atomic.fence") || !L.LLVMIsDeclaration(f)) return 0;
   LRef ft = L.LLVMGlobalGetValueType(f);
   return L.LLVMCountParamTypes(ft) == 3 && !L.LLVMIsFunctionVarArg(ft);
+}
+
+// Float compare-and-exchange (atomic<float>::compare_exchange_*): OCLP's runtime blocks
+// air_atomic_{global,local}_cmpxchg_{weak,strong}_f32 convert the expected and desired values to integers (fptosi),
+// compare and store those, and convert the old value back (sitofp): 1.5 is stored as the bits 0x00000001. MSL compares
+// and exchanges the bits. Each call becomes the i32 form of the same name on the same memory (operands and the
+// result bitcast), which 31001 lowers to the runtime's integer blocks: a bitwise compare-and-exchange. Returns 1 when
+// F's calls were translated.
+static int air_float_cas(LRef mod, LRef f) {
+  const char *nm = air_name(f);
+  static const char *const forms[] = {"air.atomic.global.cmpxchg.weak.f32", "air.atomic.global.cmpxchg.strong.f32",
+                                      "air.atomic.local.cmpxchg.weak.f32", "air.atomic.local.cmpxchg.strong.f32"};
+  size_t k = 0;
+  while (k < 4 && strcmp(nm, forms[k])) k++;
+  if (k == 4 || !L.LLVMIsDeclaration(f)) return 0;
+  LRef ft = L.LLVMGlobalGetValueType(f);
+  unsigned np = L.LLVMCountParamTypes(ft);
+  if (np < 3 || np > 16 || L.LLVMIsFunctionVarArg(ft)) return 0;
+  LRef pt[16]; L.LLVMGetParamTypes(ft, pt);
+  LRef ctx = L.LLVMGetModuleContext(mod), i32 = L.LLVMInt32TypeInContext(ctx), fl = L.LLVMFloatTypeInContext(ctx);
+  if (L.LLVMGetReturnType(ft) != fl || L.LLVMGetTypeKind(pt[0]) != LK_POINTER || L.LLVMGetTypeKind(pt[1]) != LK_POINTER ||
+      pt[2] != fl)
+    return 0;
+  LRef *calls; int nc = air_calls(f, &calls);
+  if (nc <= 0) { if (nc == 0) free(calls); return 0; }
+  LRef it[16];
+  for (unsigned j = 0; j < np; j++) it[j] = pt[j];
+  it[0] = L.LLVMPointerType(i32, L.LLVMGetPointerAddressSpace(pt[0]));
+  it[1] = L.LLVMPointerType(i32, L.LLVMGetPointerAddressSpace(pt[1]));
+  it[2] = i32;
+  char iname[64]; snprintf(iname, sizeof iname, "%.*si32", (int)(strlen(nm) - 3), nm);
+  LRef g = L.LLVMGetNamedFunction(mod, iname);
+  if (g && L.LLVMGlobalGetValueType(g) != L.LLVMFunctionType(i32, it, np, 0)) { free(calls); return 0; }
+  if (!g) { g = L.LLVMAddFunction(mod, iname, L.LLVMFunctionType(i32, it, np, 0)); air_copy_attrs(f, g, FN_INDEX, FN_INDEX, 0); }
+  LRef b = L.LLVMCreateBuilderInContext(ctx);
+  for (int c = 0; c < nc; c++) {
+    LRef old = calls[c], args[16];
+    L.LLVMPositionBuilderBefore(b, old);
+    for (unsigned j = 0; j < np; j++) args[j] = L.LLVMGetOperand(old, j);
+    for (unsigned j = 0; j < 3; j++) args[j] = L.LLVMBuildBitCast(b, args[j], it[j], "");
+    LRef call = L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(g), g, args, np, "");
+    L.LLVMSetTailCall(call, L.LLVMIsTailCall(old));
+    air_copy_attrs(old, call, FN_INDEX, FN_INDEX, 1);
+    LRef dl = L.LLVMInstructionGetDebugLoc(old);
+    if (dl) L.LLVMInstructionSetDebugLoc(call, dl);
+    L.LLVMReplaceAllUsesWith(old, L.LLVMBuildBitCast(b, call, fl, ""));
+    L.LLVMInstructionEraseFromParent(old);
+  }
+  L.LLVMDisposeBuilder(b);
+  free(calls);
+  L.LLVMDeleteFunction(f);
+  return 1;
 }
 
 // sample_compare with gradients (27's form, by its arity): the HD 4000 sampler has no compare-with-gradient message,
@@ -854,13 +909,14 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
     L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
     return AIR_REFUSED;
   }
-  int reads = 0, fences = 0, grads = 0, r = 0;
+  int reads = 0, fences = 0, grads = 0, cas = 0, r = 0;
   LRef fs[256]; int nf = 0;
   for (LRef f = L.LLVMGetFirstFunction(mod); f && nf < 256; f = L.LLVMGetNextFunction(f)) fs[nf++] = f;
   for (int k = 0; k < nf; k++) {
     unsigned drop[2]; int nd = air_read_form(fs[k], drop);
     if (nd > 0 && !air_redeclare(mod, fs[k], drop, (unsigned)nd, NULL, 0, NULL, 0)) { reads++; continue; }
     if (air_compare_grad(mod, fs[k])) { grads++; continue; }
+    if (air_float_cas(mod, fs[k])) { cas++; continue; }
     if (air_fence_form(fs[k])) {
       LRef v = L.LLVMConstInt(L.LLVMInt1TypeInContext(ctx), 0, 0);
       if (!air_redeclare(mod, fs[k], NULL, 0, &v, 1, L.LLVMInt32TypeInContext(ctx), 0)) fences++;
@@ -878,7 +934,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
         break;
       }
   }
-  if (reads || fences || logs || grads || tx > 0) {
+  if (reads || fences || logs || grads || cas || tx > 0) {
     char *msg = NULL;
     if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
       say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
@@ -897,9 +953,9 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       if (bo >= 20) { uint32_t s32 = (uint32_t)wn; memcpy(*out + 12, &s32, 4); }
       L.LLVMDisposeMemoryBuffer(wb);
       say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s), %d compare-with-gradient "
-          "declaration(s), %d os_log function(s) and call(s), %s bfloat, %d max_work_group_size entr%s translated "
-          "(%zu -> %zu B)\n", i, reads, fences, grads, logs, nbf ? "the module's" : "no", nmwg, nmwg == 1 ? "y" : "ies",
-          n, *on);
+          "declaration(s), %d os_log function(s) and call(s), %d float compare-and-exchange declaration(s), %s bfloat, "
+          "%d max_work_group_size entr%s translated (%zu -> %zu B)\n", i, reads, fences, grads, logs, cas,
+          nbf ? "the module's" : "no", nmwg, nmwg == 1 ? "y" : "ies", n, *on);
       r = 1;
     }
     if (msg) L.LLVMDisposeMessage(msg);

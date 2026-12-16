@@ -80,6 +80,13 @@ installs them.
        message is dropped, as on a queue without a log state); 3802 faults on the variadic body.
      - multisample array textures: refused (a failed compile naming the function). 31001 asserts on a
        texture2d_ms_array read and 3802 cannot select a depth2d_ms_array read, in the macOS 15 target's form too.
+     - float compare-and-exchange (`atomic<float>` `compare_exchange_weak`, device and threadgroup, weak and
+       strong): OCLP's runtime blocks convert the expected and desired values to integers (`fptosi`), compare and
+       store those, and convert the old value back, so 1.5 is stored as the bits 0x00000001. MSL compares and
+       exchanges the bits. Each call becomes the i32 form on the same memory (operands and result bitcast), which
+       31001 lowers to the runtime's integer blocks. This host's GPU gives MSL's results for 27's form and the
+       translation alike (tests/cas_gpu.m: a compare-and-exchange add loop, -0.0 against +0.0, a NaN against its
+       own bits); no system library of 27.2.1 uses it.
      - `bfloat` (MLX's, Morpheus's and MPSNDArray's kernels): 31001 passes the type through and 3802's reader ends
        the process on it ("Invalid value"). Every bfloat becomes i16, its storage, and arithmetic on it is done in
        float: a load widens exactly (`zext << 16`), a store rounds to nearest even (NaN kept quiet; a subnormal
