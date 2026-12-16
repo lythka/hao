@@ -1071,9 +1071,15 @@ bad:
 // A type-14 request translate14 refused, kept for the host: the dump folder when this process may write there,
 // else /private/var/tmp/hao-metal27-PROG-PID-NNN.req14 (WHERE says which, or "not written").
 static void keep14(int i, const uint8_t *d, size_t sz, char *where, size_t wn) {
-  const char *dirs[] = {"/private/var/db/hao/metal27-dump/", "/private/var/tmp/hao-metal27-"};
+  // the dump trigger folder when there is one, the process's temporary folder (the only one MTLCompilerService may
+  // write), /private/var/tmp
+  char temp[PATH_MAX] = "", tp[PATH_MAX + 16] = ""; struct stat st;
+  if (confstr(_CS_DARWIN_USER_TEMP_DIR, temp, sizeof temp) > 1) snprintf(tp, sizeof tp, "%s%shao-metal27-", temp,
+                                                                         temp[strlen(temp) - 1] == '/' ? "" : "/");
+  const char *dirs[] = {lstat(TRIGGER, &st) || !S_ISDIR(st.st_mode) ? "" : TRIGGER "/", tp, "/private/var/tmp/hao-metal27-"};
   int fd = -1;
-  for (int k = 0; k < 2 && fd < 0; k++) {
+  for (int k = 0; k < 3 && fd < 0; k++) {
+    if (!dirs[k][0]) continue;
     snprintf(where, wn, "%s%s-%d-%03d.req14", dirs[k], getprogname(), getpid(), i);
     fd = open(where, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
   }
