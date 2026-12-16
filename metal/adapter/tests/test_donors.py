@@ -2,7 +2,7 @@
 python3.14 -B -m unittest discover -s metal/adapter/tests
 
 Without Apple binaries: the .map parser, the cache-file count, the error split and the inventory of a bundle tree
-written here. With the store (~/hao-store, or METAL_ADAPTER_STORE): Tahoe 25G342's extension donors and its x86_64h
+written here. With the store (METAL_ADAPTER_STORE): Tahoe 25G342's extension donors and its x86_64h
 cache map: the Kaby Lake and Ice Lake MTL and GL executables are missing from the bundles and are in the cache's .03
 file. With METAL_ADAPTER_TAHOE_CACHE (25G342's System/Library/dyld, from its x86_64 system cryptex): their LC_UUIDs."""
 import os
@@ -14,7 +14,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 DONORS = runpy.run_path(str(HERE.parent / 'donors.py'))
-STORE = Path(os.environ.get('METAL_ADAPTER_STORE') or Path.home() / 'hao-store')
+STORE = Path(os.environ.get('METAL_ADAPTER_STORE') or '/nonexistent/store')
 EXT = STORE / 'mac27/artifacts/di-extensions-donors-25G342-20261110/payload/extensions/System/Library/Extensions'
 MAP = STORE / 'mac27/inputs/25G342/os-cryptex-x86_64h/dyld_shared_cache_x86_64h.map'
 CACHE = os.environ.get('METAL_ADAPTER_TAHOE_CACHE')
