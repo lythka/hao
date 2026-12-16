@@ -40,7 +40,7 @@
    "what": "metal/shaders/metallib runtime-build (or the quad-runtime worker) of the oclp_hardware row's 11.7.10 runtime.igil64.split, 13.2.1-25 3802 libLLVM and 11.7.10 iCBE: OCLP's 4,357 blocks and the 1,251 helpers the stand-in's AIR translation links against (lib/air_runtime.py, collective_runtime.py, quad-shuffle), the repaired iCBE"
   },
   "argbuf": {
-   "store": "artifacts/metal-argbuf-26B131-20261213-48e49b8e",
+   "store": "artifacts/metal-argbuf-26B131-20261216-9c8facef",
    "what": "row metal_argbuf: libargbuf, the iCBE wrapper"
   },
   "igil": {
@@ -241,7 +241,7 @@
   {
    "to": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
    "from": "argbuf:iCBE.dylib",
-   "sha256": "8482abb13ad0798273206903619ba0adf17e34b3fa637a113bf06887acc73086",
+   "sha256": "ac807bdfc2c17a1341dec9f53a105bdb1fdc7828267c765fb7e41cea8ca345a1",
    "mode": "0755"
   },
   {
