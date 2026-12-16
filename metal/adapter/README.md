@@ -882,6 +882,26 @@ the shim's donor-layout copy a second time. The drivers bind only `IOConnectCall
 it. Measured: 26B131 32023 `dc35d7f2…`, 32024 `4dd0d9cd…`; 26C62 32023 `8f7887bf…`, 32024 `7546398a…`; 0 `check.py`
 errors each. [metal/pack](../pack/README.md) `gpu-skl-metal27` ships them.
 
+## Donor drivers in a dyld cache (`donors.py`)
+
+```sh
+python3.14 -I metal/adapter/donors.py inventory EXTENSIONS [--name KBL] [--cache DIR ARCH] [--map MAP]
+python3.14 -I metal/adapter/donors.py closure DIR ARCH IMAGE [--root DIR]... [--target DIR ARCH] [--direct]
+python3.14 -I metal/adapter/donors.py cut DIR ARCH IMAGE OUT
+```
+
+A donor bundle whose executable is in the donor OS's dyld cache, not beside it: `inventory` lists each bundle's files
+and whether its executable is present, and finds a missing one in the cache (file, LC_UUID, segments); `closure` its
+dependencies, recursively, against another OS's cache; `cut` extracts it with
+[cache-dylib](../../release/host-tools/cache-dylib), runs `check.py` (errors split into instructions Ivy Bridge lacks and
+structural ones) and signs a copy ad hoc. Measured 2026-12-16 on macOS 26's 25G342 (`di-extensions-donors-25G342-20261110`,
+its only cache is x86_64h): the KBL and ICL MTL and GL bundles hold `libigdmd.dylib` and no executable; the four are in
+`dyld_shared_cache_x86_64h.03`. Cut: 0 structural errors each (CPU-only errors: KBL MTL 1,164, ICL MTL 1,191, KBL GL
+7,795, ICL GL 7,820, instructions Haswell and later have); every symbol they bind exists in 26B131. Against 27's
+Metal (abi.py drift, donor 25G342's Metal 373.7.1): KBL and ICL MTL each bind 36 ivars, 23 superclasses, 0 errors
+(26C62: 27 deltas, 26B131: 23); the descriptor structs they read (30 call sites each) keep every field in 27: no
+translation tables. Their IGC plugin (26's, x86_64h, AIRNT version 17) links no GPUCompiler 3802: the native route.
+
 ## Compile-reply cache and seed
 
 With 27's Metal every compile runs in the calling process (or, later, in one compiler service instance per client),
