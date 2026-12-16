@@ -59,14 +59,16 @@ class Worker(unittest.TestCase):
             if isinstance(v, bytes):
                 (out.parent / (out.name + k)).write_bytes(v)
                 request[k] = str(out.parent / (out.name + k))
-        p = subprocess.Popen([self.worker], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=out,
-                             env={'PATH': '/usr/bin:/bin', 'TMPDIR': str(out)})
-        p.stdin.write((json.dumps(dict(request, out=str(out))) + '\n').encode())
-        p.stdin.flush()
-        p.wait(timeout=120)  # its input stays open until it has ended, as the app keeps it
-        p.stdin.close()
-        err = p.stderr.read()
-        p.stderr.close()
+        # its messages go to a file, not a pipe: a real run writes more than a pipe holds (1,218 helpers: 70 KB)
+        with tempfile.TemporaryFile(dir=self.tmp.name) as log:
+            p = subprocess.Popen([self.worker], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log, cwd=out,
+                                 env={'PATH': '/usr/bin:/bin', 'TMPDIR': str(out)})
+            p.stdin.write((json.dumps(dict(request, out=str(out))) + '\n').encode())
+            p.stdin.flush()
+            p.wait(timeout=120)  # its input stays open until it has ended, as the app keeps it
+            p.stdin.close()
+            log.seek(0)
+            err = log.read()
         lines = [json.loads(l) for l in err.decode().splitlines() if l.startswith('{')]
         return lines, sorted(f.name for f in out.iterdir())
 
@@ -100,7 +102,7 @@ class Worker(unittest.TestCase):
         files = {f['path']: f['sha256'] for f in lines[-1]['result']['files']}
         sums = dict(reversed(line.split('  ')) for line in (Path(os.environ['QUAD_RUNTIME_ROW']) / 'SHA256SUMS').read_text().splitlines())
         self.assertEqual(files['runtime.igil64.split'], sums[RUNTIME])
-        self.assertEqual(lines[-1]['result']['counts'], {'helpers': 40})
+        self.assertEqual(lines[-1]['result']['counts'], {'helpers': 1218})
         self.assertEqual(left, ['iCBE.dylib', 'runtime.igil64.split'])
         out = Path(self.worker.parent.parent).glob('*/iCBE.dylib')
         made, original = next(out).read_bytes(), (oclp / '11.7.10' / COMPILER).read_bytes()

@@ -36,8 +36,8 @@
    "what": "libhaoMetalCompilerCompat (metal/shaders/metallib lib/runtime compat.c)"
   },
   "quad": {
-   "store": "artifacts/metal-ballot-runtime-26A428-20261106-e22a06e77430",
-   "what": "row metal_quad_runtime_golden_gate: runtime.igil64.split with the helpers, the repaired iCBE"
+   "store": "artifacts/metal-quad-runtime-20261215-fa5f6761f571",
+   "what": "metal/shaders/metallib runtime-build (or the quad-runtime worker) of the oclp_hardware row's 11.7.10 runtime.igil64.split, 13.2.1-25 3802 libLLVM and 11.7.10 iCBE: OCLP's 4,357 blocks and the 1,218 helpers the stand-in's AIR translation links against (lib/air_runtime.py, collective_runtime.py, quad-shuffle), the repaired iCBE"
   },
   "argbuf": {
    "store": "artifacts/metal-argbuf-26B131-20261213-48e49b8e",
@@ -230,7 +230,7 @@
   {
    "to": "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
    "from": "quad:System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
-   "sha256": "e22a06e7743058d7a6faf9895d8dc2315c1bd74c9c7ac6f032ef7c0aecc1c45f"
+   "sha256": "fa5f6761f571f0c62182aab5cb43ae0f71346d00444bf6f78d497ce03c92c140"
   },
   {
    "to": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib",

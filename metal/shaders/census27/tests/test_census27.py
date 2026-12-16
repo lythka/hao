@@ -63,6 +63,15 @@ LOG = '''[census] device Intel HD Graphics 4000
 7   libIGIL-Metal.dylib                  0x1 _ZN24IGILErrorMessageHandlers39reportUnsupportedFunctionReferenceErrorEN4llvm9StringRefE + 0
 [census] BEGIN 0 4 linked_only
 [census] END 0 4 status=SKIP stage=no-stage err=-
+[census] BEGIN 0 6 bf16_kernel
+[census] FN 0 6 type=3 constants=0
+[census] END 0 6 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: the downgraded module is not readable (a type the HD 4000 compiler lacks, such as bfloat)
+[census] BEGIN 0 7 interp_fragment
+[census] FN 0 7 type=2 constants=0
+[census] END 0 7 status=FAIL stage=fragment err=CompilerError/2 the legacy compiler cannot read this function: the HD 4000 compiler has no implementation of air.interpolate_center_perspective.v4f32
+[census] BEGIN 0 8 ms_array_kernel
+[census] FN 0 8 type=3 constants=0
+[census] END 0 8 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: the HD 4000 compilers cannot take air.read_texture_2d_ms_array.v4f32 (a multisample array texture)
 [census] BEGIN 0 5 hangs
 [census] FN 0 5 type=3 constants=0
 rosetta error: unexpectedly need to EmulateForward on a synchronous exception
@@ -95,7 +104,14 @@ class Parse(unittest.TestCase):
         got = {name: census27.classify(r)[0] for (_, name), r in records.items()}
         self.assertEqual(got, {'good_kernel': 'ok', 'blend_fragment': 'visible-function', 'lonely_fragment': 'ok-fragment-unlinked',
                                'tile_kernel': 'crash-igil-unsupported-function', 'linked_only': 'not-a-pipeline-stage',
-                               'hangs': 'host-rosetta'})
+                               'hangs': 'host-rosetta', 'bf16_kernel': 'refused-unreadable-module',
+                               'interp_fragment': 'compile-intrinsic', 'ms_array_kernel': 'refused-multisample-array'})
+        interp = next(r for (_, n), r in records.items() if n == 'interp_fragment')
+        self.assertEqual(census27.classify(interp)[1], 'air.interpolate_center_perspective')
+        for name in ('air.load.implicit_imageblock.v4f32', 'air_load_implicit_imageblock_v4f32'):
+            self.assertEqual(census27.family(name), 'air.load_implicit_imageblock')
+        self.assertEqual(census27.family('air.map_screen_to_physical_coordinates.p2i8'),
+                         census27.family('air_map_screen_to_physical_coordinates_p2i8'))
         tile = next(r for (_, n), r in records.items() if n == 'tile_kernel')
         self.assertEqual(census27.classify(tile)[1], 'air_imageblock_data')
 
@@ -105,7 +121,8 @@ class Parse(unittest.TestCase):
         b = json.loads(base.read_text())
         d = b['libraries_detail']
         self.assertEqual(d['/System/A.metallib']['verdict'], 'fails')
-        self.assertEqual(sorted(census27.failing_of(d['/System/A.metallib'])), ['blend_fragment', 'hangs', 'tile_kernel'])
+        self.assertEqual(sorted(census27.failing_of(d['/System/A.metallib'])), ['bf16_kernel', 'blend_fragment', 'hangs',
+                                                                             'interp_fragment', 'ms_array_kernel', 'tile_kernel'])
         self.assertEqual(d['/System/archive.metallib']['verdict'], 'binary-archive')
         self.assertEqual(d['/System/index.metallib']['verdict'], 'llvm-module-index')
         self.assertEqual(b['by_language']['4.1'], {'ok': 1})

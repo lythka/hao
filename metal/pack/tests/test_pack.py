@@ -155,6 +155,41 @@ class WeakDylibs(Fixture):
         self.assertEqual(added, [])
 
 
+def split(names):
+    """A runtime.igil64.split with blocks NAMES (empty bodies)."""
+    table = b''.join(n.encode() + b'\0' + struct.pack('<I', 0) for n in names)
+    return struct.pack('<I', len(names)) + table
+
+
+class Runtime(Fixture):
+    """A pack with the compiler stand-in carries a runtime holding every helper the checkout generates."""
+    def with_runtime(self, names):
+        a = self.store / 'artifacts/a'
+        (a / 'standin').write_bytes(b'standin')
+        (a / 'runtime').write_bytes(split(names))
+        spec = json.loads(json.dumps(self.spec))
+        spec['files'] += [{'to': pack.STANDIN, 'from': 'a:standin', 'sha256': sha(b'standin')},
+                          {'to': pack.RUNTIME, 'from': 'a:runtime', 'sha256': sha(split(names))}]
+        return spec
+
+    def test_runtime_with_every_helper(self):
+        helpers = sorted(pack.generated_helpers())
+        self.assertGreaterEqual(len(helpers), 1218)
+        self.assertEqual(self.build('out', spec=self.with_runtime(['air_original_block'] + helpers)), 0)
+        self.assertEqual(self.manifest()['runtime'], {'blocks': len(helpers) + 1, 'helpers': len(helpers)})
+
+    def test_runtime_without_the_new_helpers_refused(self):
+        helpers = sorted(pack.generated_helpers())
+        self.assertEqual(self.build('out', spec=self.with_runtime(helpers[:40])), 2)
+        self.assertFalse((self.tmp / 'out').exists())
+        self.assertEqual([p for p in self.tmp.iterdir() if p.name.startswith('.pack-')], [])
+
+    def test_runtime_read_like_the_standin(self):
+        self.assertEqual(pack.runtime_blocks(split(['air_a', 'air_b_c'])), {'air_a', 'air_b_c'})
+        with self.assertRaises(pack.Refused):
+            pack.runtime_blocks(split(['air_a'])[:-2])
+
+
 class CommittedSpec(unittest.TestCase):
     def test_every_entry_is_pinned_or_checked_by_its_build_record(self):
         for e in SPEC['files']:
