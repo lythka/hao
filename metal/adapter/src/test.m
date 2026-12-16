@@ -62,6 +62,10 @@ static void context_frames(void *ucv) {
 #if defined(__x86_64__)
   ucontext_t *uc = ucv; char line[512]; Dl_info i;
   uintptr_t pc = uc->uc_mcontext->__ss.__rip, *fp = (uintptr_t *)uc->uc_mcontext->__ss.__rbp;
+  if (!pc && uc->uc_mcontext->__ss.__rsp) {   // a call through a null pointer: the caller is at the top of the stack
+    say("[test]   #- 0x0 (a call to address 0)\n");
+    pc = *(uintptr_t *)uc->uc_mcontext->__ss.__rsp;
+  }
   for (int n = 0; n < 32 && pc; n++) {
     int k = dladdr((void *)pc, &i);
     snprintf(line, sizeof line, "[test]   #%d %#lx %s %s + %#lx\n", n, (unsigned long)pc, k && i.dli_fname ? i.dli_fname : "?",

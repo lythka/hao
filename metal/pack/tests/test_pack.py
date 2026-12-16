@@ -95,6 +95,10 @@ class Build(Fixture):
         self.assertTrue((self.tmp / 'out/p/usr/opt.bin').exists())
         self.assertEqual(self.manifest()['omitted'], [{'input': 'repairs', 'reason': 'no input for 27X1'}])
 
+    def test_unknown_option_refused(self):
+        self.assertEqual(self.build('out', '--with', 'extras'), 2)     # a misspelt option does not build the default
+        self.assertFalse((self.tmp / 'out').exists())
+
     def test_pin_mismatch_refused_and_nothing_left(self):
         (self.store / 'artifacts/a/one.bin').write_bytes(b'two')
         self.assertEqual(self.build(), 2)
@@ -313,7 +317,8 @@ class CommittedSpec(unittest.TestCase):
 
 class SkylakeSpec(unittest.TestCase):
     """gpu-skl-metal27: OCLP's intel_skylake.py and monterey_opencl.py file set for macOS 26 and later (PatcherSupportPkg
-    2.0.5), 27's Metal with the shim and stand-ins, 27's own MTLCompiler, OCLP's impostor replaced; no legacy compiler."""
+    2.0.5), 27's Metal with the shim, OCLP's impostor replaced; no legacy compiler. The System's own MTLCompiler is left
+    alone; option standin adds the stand-ins with 27's own MTLCompiler beside them (the native route)."""
 
     def test_every_entry_is_pinned_or_checked_by_its_build_record(self):
         for e in SKL['files']:
@@ -344,11 +349,15 @@ class SkylakeSpec(unittest.TestCase):
         self.assertGreater(order.index(imp), order.index(drv))
         self.assertTrue(next(e for e in SKL['files'] if e['to'] == imp)['from'].startswith('native:'))
 
-    def test_27s_own_compiler_and_no_legacy_compiler(self):
+    def test_27s_own_compiler_untouched_unless_the_standin_option(self):
         targets = {e['to'] for e in SKL['files']}
+        option = {e['to']: e.get('option') for e in SKL['files']}
         for v in (32023, 32024):
-            self.assertIn(f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/Libraries/MTLCompilerOS.dylib', targets)
-            self.assertIn(f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/MTLCompiler', targets)
+            for t in (f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/Libraries/MTLCompilerOS.dylib',
+                      f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/MTLCompiler'):
+                self.assertEqual(option[t], 'standin', t)
+        self.assertEqual({t for t, o in option.items() if 'MTLCompiler.framework' in t and o != 'standin'}, set())
+        self.assertEqual({o for o in option.values() if o}, {'standin'})
         self.assertFalse([t for t in targets if '/Versions/3802' in t or '/Versions/31001' in t or 'MetalOld' in t])
         self.assertIn('System/Library/Frameworks/Metal.framework/Versions/A/Metal', targets)
         self.assertNotIn(pack.RUNTIME, targets)
