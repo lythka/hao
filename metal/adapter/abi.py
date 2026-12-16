@@ -185,10 +185,11 @@ _OBJC = {}
 
 
 def objc_classes(macho):
-    """{class: {'super', 'start', 'size', 'ivars': {name: (offset, type, size)}, 'selectors': set}} for the classes
-    MACHO defines (its __objc_classlist, as otool -ov prints it; instance side only). 'super' is the superclass's
-    name (bound or not), 'start'/'size' the class's instanceStart/instanceSize, an ivar's offset the value of its
-    offset variable in the file. Cached per path."""
+    """{class: {'super', 'start', 'size', 'ivars': {name: (offset, type, size)}, 'selectors': set, 'imps': {selector:
+    address}}} for the classes MACHO defines (its __objc_classlist, as otool -ov prints it; instance side only).
+    'super' is the superclass's name (bound or not), 'start'/'size' the class's instanceStart/instanceSize, an ivar's
+    offset the value of its offset variable in the file, 'imps' the method addresses of a relative method list (a
+    shared-cache image's). Cached per path."""
     if macho in _OBJC:
         return _OBJC[macho]
     out = subprocess.run(['otool', '-ov', macho], capture_output=True, text=True, errors='replace', check=True).stdout
@@ -217,10 +218,10 @@ def objc_classes(macho):
         if re.match(r'^ {8}name ', l) and cur is None:
             name = s.split()[-1]
             if name in res:                       # listed twice (a non-lazy class): the first record is the class
-                cur = {'ivars': {}, 'selectors': set()}
+                cur = {'ivars': {}, 'selectors': set(), 'imps': {}}
             else:
                 cur = res[name] = {'super': sup, 'start': pend.get('instanceStart'), 'size': pend.get('instanceSize'),
-                                   'ivars': {}, 'selectors': set()}
+                                   'ivars': {}, 'selectors': set(), 'imps': {}}
             pend = {}
             continue
         if cur is None:
@@ -236,6 +237,13 @@ def objc_classes(macho):
             sel = m.group(1) if m else (s.split()[-1] if s.startswith('name ') and not s.endswith(')') else None)
             if sel:
                 cur['selectors'].add(sel)
+            if s.startswith('name '):
+                pend = {'sel': sel}
+            else:
+                a = re.match(r'imp\s+0x[0-9a-f]+ \((0x[0-9a-f]+)\)$', s)
+                if a and pend.get('sel'):
+                    cur['imps'].setdefault(pend['sel'], int(a.group(1), 16))
+                pend = {}
         elif sect == 'i' and s.startswith('offset '):
             v = s.split()[-1]
             pend = {'offset': int(v) if v.isdigit() else None}
@@ -420,6 +428,38 @@ def drift(donor, metal27, files, provided=()):
         for s in sorted(imp['symbols'] - have):
             errors.append(('symbol', s, 'not exported by 27'))
     return errors, deltas
+
+
+def self_reads(macho, addr, limit=60):
+    """The displacements of the memory operands based on a general register (not rip, rsp or rbp) in the first LIMIT
+    instructions of the function at ADDR, up to its first ret: where a getter reads its object's ivars."""
+    out = subprocess.run(['xcrun', 'llvm-objdump', '-d', '--no-show-raw-insn', f'--start-address={addr}',
+                          f'--stop-address={addr + 16 * limit}', macho], capture_output=True, text=True, check=True).stdout
+    insns = [x.group(1) for x in map(re.compile(r'\s*[0-9a-f]+:\s+(.*)').match, out.splitlines()) if x]
+    res = []
+    for t in insns[:limit]:
+        res += [int(d, 16) for d in re.findall(r'\b(0x[0-9a-f]+)\(%r(?:ax|bx|cx|dx|si|di|8|9|10|11|12|13|14|15)\b', t)]
+        if t.startswith('ret'):
+            break
+    return res
+
+
+def moved_ivar_readers(cut_a, cut_b, cls='_MTLDevice'):
+    """{selector: (ivar, offset in A, offset in B)} for CLS's methods that read an ivar whose offset differs between the
+    two Metal cuts (the first such read in each); a method that reads different ivars in A and B is (ivar_a, ivar_b)."""
+    ca, cb = objc_classes(cut_a)[cls], objc_classes(cut_b)[cls]
+    moved = {n for n, v in ca['ivars'].items() if n in cb['ivars'] and cb['ivars'][n][0] != v[0]}
+    res = {}
+    for sel in sorted(set(ca['imps']) & set(cb['imps'])):
+        got = []
+        for c, cut in ((ca, cut_a), (cb, cut_b)):
+            byoff = {c['ivars'][n][0]: n for n in moved}
+            hit = [byoff[o] for o in self_reads(cut, c['imps'][sel]) if o in byoff]
+            got.append(hit[0] if hit else None)
+        if got[0] or got[1]:
+            res[sel] = (got[0] if got[0] == got[1] else (got[0], got[1]),
+                        ca['ivars'][got[0]][0] if got[0] else None, cb['ivars'][got[1]][0] if got[1] else None)
+    return res
 
 
 class MachO:

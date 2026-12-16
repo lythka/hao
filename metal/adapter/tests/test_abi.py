@@ -363,6 +363,68 @@ class Table263(unittest.TestCase):
         self.assertLessEqual(ABI['READS']['263.8'], names)
 
 
+# 27.3 (26C62) dropped _recompiledBinaryArchiveMap and _binaryArchiveUsage from _MTLDevice: every ivar after them sits
+# 16 bytes earlier. The offsets of each build (objc metadata of the pinned cuts) and how many of _MTLDevice's methods
+# read each moved ivar (the same ivar in both builds, each at its own build's offset).
+MTLDEVICE = {'26B131': {'size': 712, '_isFirstParty': 608, '_architecture': 616, '_initConnectionOnceToken': 624,
+                        '_supportedGPUFamilies': 648, '_featureQueries': 680, '_commandBufferErrorOptions': 704},
+             '26C62': {'size': 696, '_isFirstParty': 592, '_architecture': 600, '_initConnectionOnceToken': 608,
+                       '_supportedGPUFamilies': 632, '_featureQueries': 664, '_commandBufferErrorOptions': 688}}
+MOVED_READERS = {'_featureQueries': 242, '_internalLogBufferResidencySet': 4, '_requiresLegacyCompilerProcessesCount': 4,
+                 '_initConnectionOnceToken': 3, '_supportedGPUFamilies': 3, '_commandBufferErrorOptions': 2,
+                 '_workaroundNewLibraryWithSourceImplicitInvariantPosition': 2, '_isFirstParty': 2,
+                 '_shouldMaximizeConcurrentCompilation': 2, '_architecture': 1, '_defaultLogState': 1,
+                 '_initDefaultLogState': 1, '_workaroundNewLibraryWithSourceReplaceFastMathWithRelaxedMath': 1}
+GETTERS_MOVED = {'supportsFamily:': '_supportedGPUFamilies', 'supportsFunctionPointers': '_featureQueries',
+                 'supportsDynamicAttributeStride': '_featureQueries', 'supportsMeshShaders': '_featureQueries',
+                 'supportsDynamicLibraries': '_featureQueries', 'commandBufferErrorOptions': '_commandBufferErrorOptions',
+                 'lookupRecompiledBinaryArchive:': '_isFirstParty', 'recordBinaryArchiveUsage:': '_isFirstParty'}
+
+
+@unittest.skipUnless(HAVE_INPUTS and len(os.environ.get('METAL_ADAPTER_METAL27', '').split(':')) > 1,
+                     'set METAL_ADAPTER_METAL27 to both pinned cuts (26B131:26C62)')
+class DeviceGetters(unittest.TestCase):
+    """_MTLDevice's feature getters on 26B131 and 26C62: every method that reads an ivar 27.3 moved reads the same ivar
+    at its own build's offset, and nothing outside 27's Metal reads those ivars by offset."""
+    @classmethod
+    def setUpClass(cls):
+        c = cuts()
+        if set(c) != {'26B131', '26C62'}:
+            raise unittest.SkipTest('needs the 26B131 and 26C62 cuts')
+        cls.cuts = c
+        cls.readers = ABI['moved_ivar_readers'](c['26B131'], c['26C62'])
+
+    def test_offsets(self):
+        for build, want in MTLDEVICE.items():
+            d = ABI['objc_classes'](self.cuts[build])['_MTLDevice']
+            with self.subTest(build=build):
+                self.assertEqual(d['size'], want['size'])
+                self.assertEqual({k: d['ivars'][k][0] for k in want if k != 'size'}, {k: v for k, v in want.items() if k != 'size'})
+                self.assertEqual('_binaryArchiveUsage' in d['ivars'], build == '26B131')
+                self.assertEqual('_recompiledBinaryArchiveMap' in d['ivars'], build == '26B131')
+
+    def test_every_moved_reader_reads_the_same_ivar_at_its_builds_offset(self):
+        self.assertEqual({k: v for k, v in self.readers.items() if not isinstance(v[0], str)}, {})
+        counts = {}
+        for sel, (ivar, a, b) in self.readers.items():
+            counts[ivar] = counts.get(ivar, 0) + 1
+            if ivar in MTLDEVICE['26B131']:
+                self.assertEqual((a, b), (MTLDEVICE['26B131'][ivar], MTLDEVICE['26C62'][ivar]), sel)
+        self.assertEqual(counts, MOVED_READERS)
+
+    def test_pinned_getters(self):
+        for sel, ivar in GETTERS_MOVED.items():
+            self.assertEqual(self.readers[sel], (ivar, MTLDEVICE['26B131'][ivar], MTLDEVICE['26C62'][ivar]), sel)
+
+    def test_nothing_else_reads_them_by_offset(self):
+        # no importer binds a _MTLDevice ivar (the drivers subclass MTLIOAccelDevice; the runtime slides their ivars);
+        # the two 27 methods whose ivars 26C62 dropped are the shim's on both builds (selectors.m)
+        self.assertNotRegex((TOOL / 'src/ivars.inc').read_text(), r'IVAR\(\d+, _MTLDevice,')
+        sel = (TOOL / 'src/selectors.m').read_text()
+        for m in ('lookupRecompiledBinaryArchive:', 'recordBinaryArchiveUsage:'):
+            self.assertIn(m.rstrip(':'), sel)
+
+
 def bits(hexs, off, bit, w):
     b = bytes.fromhex(hexs)
     v = int.from_bytes(b[off:off + 8].ljust(8, b'\0'), 'little')
