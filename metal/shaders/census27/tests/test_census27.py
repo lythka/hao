@@ -108,6 +108,10 @@ class Parse(unittest.TestCase):
                                'interp_fragment': 'compile-intrinsic', 'ms_array_kernel': 'refused-multisample-array'})
         interp = next(r for (_, n), r in records.items() if n == 'interp_fragment')
         self.assertEqual(census27.classify(interp)[1], 'air.interpolate_center_perspective')
+        for name in ('air.load.implicit_imageblock.v4f32', 'air_load_implicit_imageblock_v4f32'):
+            self.assertEqual(census27.family(name), 'air.load_implicit_imageblock')
+        self.assertEqual(census27.family('air.map_screen_to_physical_coordinates.p2i8'),
+                         census27.family('air_map_screen_to_physical_coordinates_p2i8'))
         tile = next(r for (_, n), r in records.items() if n == 'tile_kernel')
         self.assertEqual(census27.classify(tile)[1], 'air_imageblock_data')
 

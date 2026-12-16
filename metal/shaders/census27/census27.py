@@ -249,16 +249,17 @@ TYPE_TOKEN = re.compile(r'(v\d+)?[fiu]\d+|[su]|p\d+[a-z]*\d*|v\d+[a-z]\d+')
 
 
 def family(name):
-    """An intrinsic's family: its name without the type and address-space suffixes (air.simd_max.u.i32 and IGIL's
-    air_simd_max_u_i32 are both air.simd_max)."""
+    """An intrinsic's family: its name without the type and address-space suffixes, in IGIL's spelling after `air.`
+    (air.simd_max.u.i32 and IGIL's air_simd_max_u_i32 are both air.simd_max; air.load.implicit_imageblock and
+    air_load_implicit_imageblock both air.load_implicit_imageblock)."""
     if name.startswith('air_'):
         parts = name.split('_')
         while len(parts) > 2 and TYPE_TOKEN.fullmatch(parts[-1]):
             parts.pop()
         return 'air.' + '_'.join(parts[1:])
     parts = name.split('.')
-    keep = [p for p in parts if not re.fullmatch(r'(v\d+)?[fiu]\d+|p\d+|i1|[sul]|v\d+[a-z]\d+|f16|f32|f64|\d+', p)]
-    return '.'.join(keep)
+    keep = [p for p in parts if not re.fullmatch(r'(v\d+)?[fiu]\d+|p\d+[a-z]*\d*|i1|[sul]|v\d+[a-z]\d+|f16|f32|f64|\d+', p)]
+    return keep[0] + '.' + '_'.join(keep[1:]) if len(keep) > 1 else '.'.join(keep)
 
 
 SITES = [  # where a crash ended the compile: a backtrace frame or a message, and the class it gives

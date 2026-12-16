@@ -147,7 +147,10 @@ installs them.
      reflection readers; elsewhere in the compile path only register allocation, assertion line numbers and one
      outlined flag setter differ), Metal dlopens the same two MTLCompiler paths for the same four entry points,
      32023's request types are the same, the option strings Metal sends are the same, and the 47 symbols OCLP's
-     `libLLVM_helper` imports from 32023 are all exported by 26C62's (no 26B131 export is gone). Not yet run on 26C62.
+     `libLLVM_helper` imports from 32023 are all exported by 26C62's (no 26B131 export is gone). Host replay through
+     26C62's own Metal27 (`make.py bundle` from 26C62's cache): every function of 26C62's 408 metallibs, 20,729
+     pipelines, and none that made its pipeline through 26B131's Metal27 fails ([census27](../shaders/census27/README.md)).
+     Not yet run on the target.
    - Type 10 `MTLStatelessBackendCompileRequest` (one function, no entry point) is served in one form: reflection
      only (option word bit 1) with a plugin, what `-[_MTLFunctionInternal returnType]` and `-arguments` of a
      stitchable function send (CoreImage's kernel reflection; Photo Booth's effects). 27's completion block releases
