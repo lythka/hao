@@ -452,7 +452,7 @@ class Routing(Harness):
     def test_27_options_translated_by_class(self):
         cases = {'-fmetal-math-mode=fast': '-ffast-math', '-fmetal-math-mode=relaxed': '-frelaxed-math',
                  '-fmetal-math-mode=safe': '-fno-fast-math', '-fmetal-math-fp32-functions=fast': '',
-                 '-fmetal-math-fp32-functions=precise': '', '-fmetal-enable-logging': '',
+                 '-fmetal-math-fp32-functions=precise': '-fno-fast-math', '-fmetal-enable-logging': '',
                  '-fimplicit-invariant-position': '', '-fmetal-rtz-fp-conversion': ''}
         for o, want in cases.items():
             with self.subTest(o):
@@ -462,13 +462,28 @@ class Routing(Harness):
     def test_lossy_drops_are_named(self):
         """A dropped option whose request the compile no longer honours is named in the unified log (note()); the
         others are not."""
-        for o in ('-fmetal-math-fp32-functions=precise', '-fmetal-enable-logging', '-fmetal-rtz-fp-conversion'):
+        for o in ('-fmetal-enable-logging', '-fmetal-rtz-fp-conversion'):
             with self.subTest(o):
                 got, err = self.options(f'-fmetal-math-mode=fast {o} -O2')
                 self.assertEqual(got, '-ffast-math -O2')
                 self.assertIn(f'option {o} dropped: ', err)
         _, err = self.options('-fmetal-math-fp32-functions=fast -fimplicit-invariant-position -fpreserve-invariance')
         self.assertNotIn('dropped: ', err)
+
+    def test_precise_fp32_functions_turn_fast_math_off(self):
+        """Precise fp32 functions: 13.x has them only without fast math, so the whole compile goes with -fno-fast-math
+        and the math mode is dropped, whichever comes first; the unified log says so."""
+        p = '-fmetal-math-fp32-functions=precise'
+        for mode in ('fast', 'relaxed', 'safe'):
+            for opts, want in ((f'-fmetal-math-mode={mode} {p} -O2', '-fno-fast-math -O2'),
+                               (f'{p} -fmetal-math-mode={mode} -O2', '-fno-fast-math -O2')):
+                with self.subTest(opts):
+                    got, err = self.options(opts)
+                    self.assertEqual(got, want)
+                    self.assertIn(f'option {p}: compiled with -fno-fast-math', err)
+        got, err = self.options('-fmetal-math-mode=fast -fmetal-math-fp32-functions=fast -O2')
+        self.assertEqual(got, '-ffast-math -O2')
+        self.assertNotIn('-fno-fast-math', err)
 
     def test_options_31001_does_not_know_are_dropped(self):
         got, err = self.options('-gaming-tier -O2 -gv-emulation -fmetal-something-new=1 -Os')

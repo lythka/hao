@@ -844,6 +844,9 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
 // argument is translated by class:
 //   1. kOpt27: 27's options 31001's frontend does not know (each one answered "error: unknown argument" by 31001 on
 //      the host) and what 13.x's Metal (OCLP's MetalOld 13.2.1) sent for the same MTLCompileOptions property.
+//      -fmetal-math-fp32-functions=precise (mathFloatingPointFunctions precise) has no 13.x spelling; 13.x's fp32
+//      functions are precise only without fast math, so the compile goes with -fno-fast-math in its place and
+//      -fmetal-math-mode is dropped, in either order: at least the precision asked for, at the cost of speed.
 //   2. The language standard: 27 sends the client's version (-std=metal4.1 for its own default; an app may ask for 3.1,
 //      3.2, 4.0 ...); 31001's frontend knows none above 3.0, so any -std=metalM.N above 3.0 becomes -std=metal3.0.
 //      Older versions and macos-metal* are left alone. A compile that then fails says so (std_note).
@@ -862,8 +865,7 @@ static const struct { const char *from, *to, *lost; } kOpt27[] = {
   {"-fmetal-math-mode=relaxed", "-frelaxed-math", NULL}, // MetalOld's relaxed math
   {"-fmetal-math-mode=safe", "-fno-fast-math", NULL},    // MetalOld: fastMathEnabled NO
   {"-fmetal-math-fp32-functions=fast", "", NULL},        // 13.x: the functions follow the math mode
-  {"-fmetal-math-fp32-functions=precise", "",            // no 13.x spelling; precise:: functions stay precise
-   "fp32 math functions follow the math mode (13.x has no spelling for precise ones)"},
+  {"-fmetal-math-fp32-functions=precise", "-fno-fast-math", NULL},  // see 1. above: precise_fp32 in translate13
   {"-fimplicit-invariant-position", "", NULL},           // 27 sends it with -fpreserve-invariance, which 31001 knows
   {"-fmetal-enable-logging", "", "no shader logging (13.x has none)"},   // enableLogging (MSL 3.2)
   {"-fmetal-rtz-fp-conversion", "", "float conversions round as 13.x does (no spelling for round to zero)"},
@@ -947,11 +949,19 @@ static uint8_t *translate13(int i, const void *d, size_t sz, size_t *osz, int *c
   char *b = malloc(bc);
   int skip = 0;  // arguments of the previous option
   static const char mc[] = "-fmodules-cache-path=\"";
+  int precise_fp32 = 0;  // -fmetal-math-fp32-functions=precise: fast math off for the whole compile (1. above)
+  for (size_t pa = 0, pl; next_arg(o, on, &pa, &pl); pa += pl)
+    if (!opt_cmp(o + pa, pl, "-fmetal-math-fp32-functions=precise")) precise_fp32 = 1;
+  if (precise_fp32)
+    note("#%d option -fmetal-math-fp32-functions=precise: compiled with -fno-fast-math (13.x has no spelling for "
+         "precise fp32 functions alone)", i);
   while (next_arg(o, on, &at, &len)) {
     const char *t = o + at, *to = t; size_t tn = len; char rep[1100];
     if (skip) skip--;
     else if (t[0] == '-') {
       int args = 0, hit = 0, noted = 0;
+      static const char mm[] = "-fmetal-math-mode=";
+      if (precise_fp32 && len >= sizeof mm - 1 && !memcmp(t, mm, sizeof mm - 1)) { to = ""; tn = 0; hit = 1; }
       for (size_t k = 0; k < sizeof kOpt27 / sizeof kOpt27[0] && !hit; k++)
         if (!opt_cmp(t, len, kOpt27[k].from)) {
           to = kOpt27[k].to; tn = strlen(to); hit = 1;

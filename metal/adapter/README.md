@@ -171,11 +171,12 @@ installs them.
      27's options 31001 does not know, each a failed compile on 31001 ("unknown argument"), become what OCLP's
      MetalOld 13.2.1 sent for the same `MTLCompileOptions` property (`-fmetal-math-mode=fast|relaxed|safe` →
      `-ffast-math`, `-frelaxed-math`, `-fno-fast-math`, three different outputs from 31001), or are dropped when
-     13.x had no spelling (`-fmetal-math-fp32-functions=fast|precise`, `-fmetal-enable-logging`,
+     13.x had no spelling (`-fmetal-math-fp32-functions=fast`, `-fmetal-enable-logging`,
      `-fmetal-rtz-fp-conversion`, and `-fimplicit-invariant-position`, which 27's Metal sends only together with
-     `-fpreserve-invariance`); a drop that changes what the caller gets (`-fmetal-math-fp32-functions=precise`: fp32
-     functions then follow the math mode; `-fmetal-enable-logging`; `-fmetal-rtz-fp-conversion`) is a unified-log line
-     naming the option, every time; `-std=metalM.N` above 3.0 becomes `metal3.0`; with `HAO_FE_MODULE_CACHE` (test
+     `-fpreserve-invariance`); `-fmetal-math-fp32-functions=precise` (13.x's fp32 functions are precise only without
+     fast math) becomes `-fno-fast-math` and the math mode is dropped, in either order: at least the precision asked
+     for, at the cost of speed; that, and a drop that changes what the caller gets (`-fmetal-enable-logging`;
+     `-fmetal-rtz-fp-conversion`), is a unified-log line naming the option, every time; `-std=metalM.N` above 3.0 becomes `metal3.0`; with `HAO_FE_MODULE_CACHE` (test
      harness: run.sh's sandbox denies the user cache dir) the module cache moves, and the installed build keeps 27's
      path (Compiler-service sandbox, below); then every
      option must be one of 31001's own: [src/options31001.inc](src/options31001.inc), its clang option table read
