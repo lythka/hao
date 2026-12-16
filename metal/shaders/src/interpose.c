@@ -39,11 +39,17 @@ static uint64_t my_MaxRes(void*d){ if(d==fakedev) return target_value("RP_MAX_RE
 INTERPOSE(my_MaxRes, IOAccelDeviceGetMaxResourceSize)
 static io_connect_t my_GetConn(void*d){ LOG("IOAccelDeviceGetConnect"); if(d==fakedev) return FAKECONN; return IOAccelDeviceGetConnect(d);}
 INTERPOSE(my_GetConn, IOAccelDeviceGetConnect)
-static io_connect_t my_ShConn(void*d){ LOG("IOAccelSharedGetConnect"); if(d==fakeshared) return FAKESHCONN; return IOAccelSharedGetConnect(d);}
+static int rs_is_shared(const void*);
+static io_connect_t my_ShConn(void*d){ LOG("IOAccelSharedGetConnect"); if(d==fakeshared||rs_is_shared(d)) return FAKESHCONN; return IOAccelSharedGetConnect(d);}
 INTERPOSE(my_ShConn, IOAccelSharedGetConnect)
-static void* my_ShCreate(void*d, uint64_t a, uint64_t b, uint64_t c){ LOG("IOAccelSharedCreate(%p)",d); if(d==fakedev) return fakeshared; return IOAccelSharedCreate(d,a,b,c);}
+#include "resources.h"
+static void* my_ShCreate(void*d, uint64_t a, uint64_t b, uint64_t c){ LOG("IOAccelSharedCreate(%p)",d); if(d==fakedev) return rs_shared(fakedev,FAKESHCONN,fakeshared); return IOAccelSharedCreate(d,a,b,c);}
 INTERPOSE(my_ShCreate, IOAccelSharedCreate)
-static void* my_ResCreate(void*d, uint64_t a, uint64_t b, uint64_t c, uint64_t e, uint64_t f){ LOG("IOAccelResourceCreate(%p) -> NULL",d); if(d==fakedev||d==fakeshared) return NULL; return IOAccelResourceCreate(d,a,b,c,e,f);}
+// With the resource fake (resources.h) IOAccelerator's own IOAccelResourceCreate runs on the fake shared object and
+// asks the fake kernel (selector 0 on FAKESHCONN) for the memory; without it (RP_RESOURCES=0) every resource is NULL.
+static void* my_ResCreate(void*d, uint64_t a, uint64_t b, uint64_t c, uint64_t e, uint64_t f){
+  if(d==fakedev||d==fakeshared){ LOG("IOAccelResourceCreate(%p) -> NULL",d); return NULL; }
+  void* r=IOAccelResourceCreate(d,a,b,c,e,f); if(rs_is_shared(d)) LOG("IOAccelResourceCreate(%p) -> %p",d,r); return r;}
 INTERPOSE(my_ResCreate, IOAccelResourceCreate)
 static kern_return_t my_RegID(io_registry_entry_t e, uint64_t* id){ if(e==FAKEPORT){ *id=target_value("RP_REGISTRY_ID"); return 0;} return IORegistryEntryGetRegistryEntryID(e,id);}
 INTERPOSE(my_RegID, IORegistryEntryGetRegistryEntryID)
@@ -59,6 +65,7 @@ static kern_return_t my_CallStruct(mach_port_t c, uint32_t sel, const void* in, 
 INTERPOSE(my_CallStruct, IOConnectCallStructMethod)
 static kern_return_t my_Call(mach_port_t c, uint32_t sel, const uint64_t* in, uint32_t inCnt, const void* inS, size_t inSSz, uint64_t* out, uint32_t* outCnt, void* outS, size_t* outSSz){
   if(c==FAKECONN||c==FAKESHCONN){ LOG("IOConnectCallMethod(%x,sel=%u,outS=%zu)",c,sel,outSSz?*outSSz:0);
+    if(c==FAKESHCONN&&rs_obj){ int k=rs_call(sel,in,inCnt,inS,inSSz,outS,outSSz); if(k!=-1) return k; }
     if(outS&&outSSz){ memset(outS,0,*outSSz);
       if(sel==0xa && getenv("RP_WATABLE")){ FILE*f=fopen(getenv("RP_WATABLE"),"rb"); if(f){ fread(outS,1,*outSSz,f); fclose(f);} } }
     if(out&&outCnt) memset(out,0,*outCnt*8); return 0; }
@@ -76,11 +83,11 @@ __attribute__((constructor)) static void rp_init(void){
   LOG("__globalCommPage at %p val %p", gp, gp?*gp:0); if(gp && !*gp) *gp=fakecomm;
 }
 extern int IOAccelSharedSetupDirtyRing(void*);
-static int my_Dirty(void*s){ LOG("SetupDirtyRing"); if(s==fakeshared) return 0; return IOAccelSharedSetupDirtyRing(s);}
+static int my_Dirty(void*s){ LOG("SetupDirtyRing"); if(s==fakeshared||rs_is_shared(s)) return 0; return IOAccelSharedSetupDirtyRing(s);}
 INTERPOSE(my_Dirty, IOAccelSharedSetupDirtyRing)
 extern int IOAccelSharedCreateDeviceShmem(void*, uint64_t, void*);
 static char fakeshmem[1<<16];
-static int my_Shmem(void*s,uint64_t sz,void*out){ LOG("CreateDeviceShmem(%llu)",sz); if(s==fakeshared){ if(out) memset(out,0,32); return 0;} return IOAccelSharedCreateDeviceShmem(s,sz,out);}
+static int my_Shmem(void*s,uint64_t sz,void*out){ LOG("CreateDeviceShmem(%llu)",sz); if(s==fakeshared||rs_is_shared(s)){ if(out) memset(out,0,32); return 0;} return IOAccelSharedCreateDeviceShmem(s,sz,out);}
 INTERPOSE(my_Shmem, IOAccelSharedCreateDeviceShmem)
 #include <sys/stat.h>
 #include <fcntl.h>
