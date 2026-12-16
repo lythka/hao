@@ -1,0 +1,23 @@
+{
+ "what": "requests.py make: the inputs that remake another build's compile requests and its reply seed (store paths, SHA-256)",
+ "recording": {
+  "build": "26B131",
+  "expect": "metal/adapter/tests/recorded/26B131.json",
+  "system": {"path": "artifacts/golden-gate-userspace-26B131-20261111-233e85a09887/payload/filesystem.dmg",
+             "sha256": "6a7a7d1e4ddf03760b976527e9ede8585dc4c1357ce5127e9079445d274efbc1"},
+  "rosetta": {"path": "artifacts/golden-gate-userspace-26B131-20261111-233e85a09887/payload/rosetta.dmg",
+              "sha256": "d2d35e62654a74b0eb9eaa71fe49733ca2d70c0b239af38054772f38b8d97551"}
+ },
+ "targets": {
+  "26C62": {
+   "system": {"path": "artifacts/metal27-final-20261215-806ecbcb/payload/ipsw/141-78788-086.dmg",
+              "sha256": "09751f838c922bc2fcd0f96263691e4e65935b12cc21255aabd0ed82421cc6db"},
+   "rosetta": {"path": "artifacts/metal27-final-20261215-806ecbcb/payload/ipsw/141-78745-087.dmg",
+               "sha256": "f823ce36b92dea48c97fc2023d4162ba458e30a856e2aa533779c0dbb600e506"},
+   "fills": ["unset", "zero", "one"]
+  }
+ },
+ "metalold": {"path": "artifacts/oclp-hardware-20261201/payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+              "sha256": "90a1ff7a995b3ece3e7f0779676d3382a0614cc5c2652692250556d292f6e201"},
+ "runtime": {"path": "artifacts/shader-replay-runtime-r38-58517acfb9fa/runtime"}
+}

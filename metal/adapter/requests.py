@@ -21,6 +21,19 @@ through the other build's own Metal27 over its own libraries, give that build's 
       capture set (PROG-PID-SEQ.cap, index.json) for replyseed.py build
   requests.py decode CAP...
       what a record asks for (json)
+  requests.py make OUT --store STORE --pack PACK_TREE [--build 26C62] [--jobs N]
+      all of it from requests/pins.json: the recording's and the target's System and Rosetta cryptex (cp -c copies,
+      checked, attached read-only, detached and deleted at the end), both builds' adapter bundles (make.py bundle:
+      this checkout's stand-in), the host runtime (make.py host-runtime --pack PACK_TREE, the target's
+      gpu-hd4000-metal27 tree), plan, run and check on the recording's build (every WindowServer request must be
+      remade byte for byte), run and collect on the target for every fill, replyseed.py build over the recorded and
+      the remade requests (the host's 32023 as replay engine, recorded), replyseed.py hits for WindowServer's remade
+      requests: OUT/artifacts/metal27-requests-BUILD-DATE-HASH and metal27-replies-BUILD-DATE-HASH, with SHA256SUMS
+
+Fills (run --fill): a constant the target's library declares and the recording's did not (27.3's QuartzCore
+fixed_frag_lpf_cpf has fc_color_match_skip_premultiply0 and 1) has no recorded value: unset (the recording's
+values only), zero, one. The recordings set every constant of a function, so 27.3's QuartzCore likely sets these too;
+the type-1 requests made with them unset and with them 0 are the same bytes.
 
 Type 15 (MTLSpecializeFunctionToArchive) carries, besides the module and the specialized name, a 32-byte hash at
 0x38: SHA-256 of the request type (u32 15), the module's SHA-256 (the HASH tag of the library's function), the
@@ -420,10 +433,12 @@ def plan(expect, captures, system, out, only='boot', index=None):
         for p, n in entries:
             by_name[n].add(p)
     # every type-15 request whose module is a System library function: the specializations type-1 stages can name
+    # (a module can be in several libraries, e.g. a framework's and its iOSSupport twin: each is a candidate; the
+    # library's platform is part of the request)
     specs = {}
     for g, d in decoded.items():
         if d['type'] == 15 and 'module' in d and lib_of(d):
-            specs[g] = function_step(d, lib_of(d)[0])
+            specs[g] = [function_step(d, lib) for lib in lib_of(d)[:3]]
     units, unplanned = [], []
 
     def selected(g):
@@ -440,8 +455,8 @@ def plan(expect, captures, system, out, only='boot', index=None):
                 unplanned.append({'request': g, 'record': name, 'type': 15, 'why': 'its module is no System library function'
                                   if 'module' in d else 'not a function request'})
                 continue
-            units.append({'id': f'f-{g[:16]}', 'for': g, 'record': name, 'type': 15,
-                          'steps': [dict(specs[g], id='f')]})
+            for k, st in enumerate(specs[g]):
+                units.append({'id': f'f-{g[:16]}-{k}', 'for': g, 'record': name, 'type': 15, 'steps': [dict(st, id='f')]})
             continue
         if 'script' not in d:
             unplanned.append({'request': g, 'record': name, 'type': 1, 'why': d.get('script_error', 'no module')})
@@ -462,15 +477,15 @@ def plan(expect, captures, system, out, only='boot', index=None):
                 continue
             cands = []
             if n == d['name'] and own_libs:
-                cands.append((role, {'lib': own_libs[0], 'name': n}))
+                cands += [(role, {'lib': lib, 'name': n}) for lib in own_libs[:3]]
             else:
                 seen = set()
                 for sg in sorted(specs):
-                    s = specs[sg]
-                    if s['specializedName'] == n or (s['name'] == n and not s['specializedName']):
-                        k = step_key(s)
-                        if k not in seen:
-                            seen.add(k); cands.append((role, s))
+                    for s in specs[sg]:
+                        if s['specializedName'] == n or (s['name'] == n and not s['specializedName']):
+                            k = step_key(s)
+                            if k not in seen:
+                                seen.add(k); cands.append((role, s))
                 if n != d['name']:
                     near = [p for p in sorted(by_name.get(n, ())) if own_libs and p == own_libs[0]] or sorted(by_name.get(n, ()))
                     cands += [(role, {'lib': p, 'name': n}) for p in near[:3]]
@@ -729,6 +744,149 @@ def collect(run_dir, proof, captures, out):
     return index, missing
 
 
+# --- make: everything from the pins ----------------------------------------------------------------------------------
+PINS = HERE / 'requests' / 'pins.json'
+
+
+def sh(*cmd, log=None, **kw):
+    cmd = [str(c) for c in cmd]
+    print('requests: ' + ' '.join(cmd), file=sys.stderr)
+    with open(log, 'w') if log else open(os.devnull, 'w') as f:
+        r = subprocess.run(cmd, stdout=f if log else None, stderr=subprocess.STDOUT if log else None, **kw)
+    if r.returncode:
+        raise SystemExit(f'{cmd[0]} {cmd[1] if len(cmd) > 1 else ""} failed (rc {r.returncode})' + (f': {log}' if log else ''))
+
+
+class Images:
+    """Copies (cp -c) of the pinned disk images, each checked against its pin and attached read-only under WORK;
+    detached and deleted on exit."""
+    def __init__(self, work, store):
+        self.work, self.store, self.mounts = Path(work), Path(store), []
+
+    def attach(self, name, pin, verify=True):
+        src = self.store / pin['path']
+        img, mnt = self.work / 'img' / f'{name}.dmg', self.work / 'mnt' / name
+        img.parent.mkdir(parents=True, exist_ok=True)
+        mnt.mkdir(parents=True, exist_ok=True)
+        if not img.exists():
+            sh('cp', '-c', src, img)
+        if verify:
+            h = subprocess.run(['shasum', '-a', '256', str(img)], capture_output=True, text=True, check=True).stdout.split()[0]
+            if h != pin['sha256']:
+                raise SystemExit(f'{src}: sha256 {h}, pinned {pin["sha256"]}')
+        sh('hdiutil', 'attach', '-readonly', '-nobrowse', '-noautoopen', '-owners', 'on', '-mountpoint', mnt, img)
+        self.mounts.append((mnt, img))
+        return mnt
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        for mnt, img in reversed(self.mounts):
+            subprocess.run(['hdiutil', 'detach', str(mnt)], capture_output=True)
+            if subprocess.run(['mount'], capture_output=True, text=True).stdout.count(f' on {mnt} '):
+                subprocess.run(['hdiutil', 'detach', '-force', str(mnt)], capture_output=True)
+            img.unlink(missing_ok=True)
+
+
+def artifact(src_files, out, prefix, build, key_file):
+    """OUT/artifacts/PREFIX-BUILD-DATE-<first 12 digits of KEY_FILE's SHA-256>/ holding SRC_FILES ({name: path}),
+    with SHA256SUMS."""
+    import datetime
+    name = f'{prefix}-{build}-{datetime.date.today():%Y%m%d}-{hashlib.sha256(Path(key_file).read_bytes()).hexdigest()[:12]}'
+    d = Path(out) / 'artifacts' / name
+    d.mkdir(parents=True)
+    sums = []
+    for n, f in sorted(src_files.items()):
+        dst = d / n
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if Path(f).is_dir():
+            shutil.copytree(f, dst)
+        else:
+            shutil.copyfile(f, dst)
+    for f in sorted(x for x in d.rglob('*') if x.is_file()):
+        sums.append(f'{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(d)}')
+    (d / 'SHA256SUMS').write_text('\n'.join(sums) + '\n')
+    return d
+
+
+def make(out, store, pack, target='26C62', jobs=None, verify=True):
+    """From the pins: the recording's and TARGET's System and Rosetta cryptex (copies, attached read-only), each
+    build's adapter bundle (this checkout's stand-in), the host runtime (PACK: a gpu-hd4000-metal27 tree for TARGET);
+    the plan, its proof on the recording's build, TARGET's requests (every fill), TARGET's reply seed over the
+    recorded and the remade requests (replyseed.py build, the host's 32023 as replay engine), WindowServer's hits.
+    OUT/artifacts: metal27-requests-TARGET-… and metal27-replies-TARGET-…, each with SHA256SUMS."""
+    pins = json.loads(PINS.read_text())
+    rec, tgt = pins['recording'], pins['targets'][target]
+    out, store, pack = Path(out).resolve(), Path(store).resolve(), Path(pack).resolve()
+    expect = HERE.parents[1] / rec['expect']
+    captures = store / json.loads(expect.read_text())['capture_set']['store']
+    if out.exists():
+        raise SystemExit(f'{out} exists; give a new folder')
+    out.mkdir(parents=True)
+    mo = store / pins['metalold']['path']
+    if verify and sha256_file(mo) != pins['metalold']['sha256']:
+        raise SystemExit(f'{mo}: not the pinned MetalOld')
+    py = [sys.executable, '-I']
+    with Images(out / 'work', store) as im:
+        A, B = rec['build'], target
+        sysA, rosA = im.attach('sys-' + A, rec['system'], verify), im.attach('ros-' + A, rec['rosetta'], verify)
+        sysB, rosB = im.attach('sys-' + B, tgt['system'], verify), im.attach('ros-' + B, tgt['rosetta'], verify)
+        b = out / 'work' / 'b'
+        for build, ros in ((A, rosA), (B, rosB)):
+            sh(*py, HERE / 'make.py', 'bundle', b / f'bun-{build}', '--cache', ros / 'System/Library/dyld', '--metalold', mo,
+               log=out / 'work' / f'bundle-{build}.log')
+        rt = b / 'hostrt'
+        sh(*py, HERE / 'make.py', 'host-runtime', rt, '--from', store / pins['runtime']['path'], '--pack', pack,
+           log=out / 'work' / 'hostrt.log')
+        bunA, bunB = b / f'bun-{A}/metal27-adapter-test', b / f'bun-{B}/metal27-adapter-test'
+        r = out / 'work' / 'requests'
+        r.mkdir()
+        pl = plan(expect, [captures], sysA, r / 'plan.json', 'all')
+        name_constants(pl, build_driver(r), sysA, rt, bunA, r)
+        (r / 'plan.json').write_text(json.dumps(pl, indent=1) + '\n')
+        run(r / 'plan.json', sysA, bunA, rt, r / f'run-{A}', jobs)
+        proof = check(r / f'run-{A}', [captures], r / 'proof.json')
+        want = json.loads(expect.read_text())['requests']
+        boot = [g for g, e in want.items() if e.get('windowserver')]
+        lost = [g for g in boot if g not in proof['proven']]
+        if lost:
+            raise SystemExit(f'{len(lost)} WindowServer requests not remade on {A} (first {lost[0][:16]}): {r / "proof.json"}')
+        reqset = r / 'set'
+        for fill in tgt['fills']:
+            run(r / 'plan.json', sysB, bunB, rt, r / f'run-{B}-{fill}', jobs, fill=fill)
+            index, missing = collect(r / f'run-{B}-{fill}', r / 'proof.json', [captures], reqset)
+            if missing:
+                raise SystemExit(f'{B} ({fill}): {len(missing)} proven requests without a counterpart')
+        for f in ('plan.json', 'proof.json'):
+            shutil.copyfile(r / f, reqset / f)
+        seed = out / 'work' / 'seed'
+        sh(*py, HERE / 'replyseed.py', 'build', seed, '--view', pack, '--captures', captures, reqset, '--build', B,
+           '--cache', rosB / 'System/Library/dyld', '--other-engine', '--expect', expect,
+           *(['--jobs', jobs] if jobs else []), log=out / 'work' / 'seed.log')
+        hits_json = out / 'work' / 'hits-windowserver.json'
+        cmd = [*py, HERE / 'replyseed.py', 'hits', seed, '--view', pack, '--captures', reqset, '--process',
+               'WindowServer', '--build', B, '--cache', rosB / 'System/Library/dyld', '--other-engine', '--hostrt',
+               seed / 'work/hostrt', *(['--jobs', jobs] if jobs else [])]
+        with open(hits_json, 'w') as so, open(out / 'work' / 'hits.log', 'w') as se:
+            if subprocess.run([str(c) for c in cmd], stdout=so, stderr=se).returncode:
+                raise SystemExit(f'WindowServer\'s {B} requests are not all served from the seed: {out / "work" / "hits.log"}')
+    ra = artifact({p.name: p for p in sorted(reqset.iterdir())}, out, 'metal27-requests', B, reqset / 'index.json')
+    sa = artifact({n: seed / n for n in ('manifest.json', 'metal27-replies.tar', 'keys.json', 'timings.json',
+                                         'outcomes.json', 'replyseed.json')} | {'hits-windowserver.json': hits_json},
+                  out, 'metal27-replies', B, seed / 'metal27-replies.tar')
+    print(json.dumps({'requests': str(ra), 'replies': str(sa)}, indent=1))
+    return ra, sa
+
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for blk in iter(lambda: f.read(1 << 20), b''):
+            h.update(blk)
+    return h.hexdigest()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -745,6 +903,10 @@ def main(argv=None):
     k = sub.add_parser('collect'); k.add_argument('run'); k.add_argument('--proof', required=True)
     k.add_argument('--captures', nargs='+', required=True); k.add_argument('--out', required=True)
     d = sub.add_parser('decode'); d.add_argument('caps', nargs='+')
+    m = sub.add_parser('make'); m.add_argument('out'); m.add_argument('--store', required=True)
+    m.add_argument('--pack', required=True, help='a gpu-hd4000-metal27 pack tree for the target build')
+    m.add_argument('--build', default='26C62'); m.add_argument('--jobs', type=int)
+    m.add_argument('--no-verify', action='store_true', help='skip the SHA-256 of the pinned images')
     a = ap.parse_args(argv)
     if a.cmd == 'plan':
         work = Path(a.out).resolve().parent / (Path(a.out).stem + '-work')
@@ -770,6 +932,8 @@ def main(argv=None):
             print(f'{g[:16]}: {why}')
         print(f'collect: {len(index)} requests, {len(missing)} without a counterpart')
         return 1 if missing else 0
+    elif a.cmd == 'make':
+        make(a.out, a.store, a.pack, a.build, a.jobs, not a.no_verify)
     elif a.cmd == 'decode':
         S = seed_tools()
         for f in a.caps:
