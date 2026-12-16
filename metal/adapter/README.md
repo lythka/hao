@@ -1038,7 +1038,7 @@ reply kept under a content key:
   (ok, refused, abort, timeout) that differs from [tests/recorded/26B131.json](tests/recorded/26B131.json); `check`
   checks the file without the store (CI).
 
-Measured on the host (27.2.1, 26B131, Apple silicon, Rosetta), 2026-12-16, stand-in source stamp `17f1b97d…`, the
+Measured on the host (27.2.1, 26B131, Apple silicon, Rosetta), 2026-12-16, stand-in source stamp `75359acf…`, the
 `gpu-hd4000-metal27` trees of this checkout (stack `429a2611…`, the same in both builds):
 
 | | 26B131 | 26C62 (host engine) |
@@ -1047,11 +1047,11 @@ Measured on the host (27.2.1, 26B131, Apple silicon, Rosetta), 2026-12-16, stand
 | ok / refused / abort | 692 / 1 / 0 | 692 / 1 / 0 |
 | seeded entries, family entries; seed tar | 692, 113; 23.1 MB | 692, 113; 23.1 MB |
 | keys shared with the other build | 0 | 0 |
-| WindowServer requests served from the seed (records), slowest answer (8 processes at once) | 70 of 70 (75), 5.8 ms | 70 of 70 (75), 33.7 ms |
-| every recorded request served from the seed | 692 of 693 (the refusal is not seeded) | |
-| #30 after a switch, the OS build, Metal27, the stack, the target data or the plugin path changes | miss, compiled (11.0-12.0 s) | miss, compiled (11.4-19.6 s) |
+| WindowServer requests served from the seed (records), slowest answer (8 processes at once) | 70 of 70 (75), 2.7 ms | 70 of 70 (75), 2.9 ms |
+| every recorded request served from the seed (stamp `17f1b97d…`, before the native route's change) | 692 of 693 (the refusal is not seeded) | |
+| #30 after a switch, the OS build, Metal27, the stack, the target data or the plugin path changes | miss, compiled (12.9-13.3 s) | miss, compiled (10.2-13.2 s) |
 | #30 with its entry damaged, or another key's entry under its name | entry ignored; its family entry answers | entry ignored; its family entry answers |
-| `keys.json` of two runs | identical | identical |
+| `keys.json` of two runs (stamp `17f1b97d…`) | identical | identical |
 
 The refusal is MPSNDArray's `custom_fn` (a call through a function cast). The 44 SceneKit `commonprofile_vert`
 requests the Intel plugin asserted on (`hsModule`) under the replay runtime compile: the plugin compiles their vertex
