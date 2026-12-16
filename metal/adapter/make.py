@@ -510,12 +510,10 @@ def host_runtime(out, rt, laptop_paths=False):
         if not (pf / fw).exists():
             (pf / fw).symlink_to(os.path.relpath(out / 'fw' / fw, pf))
     log = []
-    ip, shaders = out / 'bin/ip.dylib', REPO / 'metal/shaders/src'
+    ip = out / 'bin/ip.dylib'
     if ip.exists():
         ip.unlink()
-    subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-O1', '-dynamiclib',
-                    shaders / 'interpose.c', shaders / 'IOAccelerator.tbd', '-framework', 'IOKit', '-o', ip],
-                   check=True, capture_output=True)
+    runpy.run_path(str(HERE / 'replyseed.py'))['interposer'](ip)
     for p in sorted(x for x in out.rglob('*') if macho(x)):
         deps = subprocess.run(['otool', '-L', p], capture_output=True, text=True, check=True).stdout.splitlines()[1:]
         changes = []

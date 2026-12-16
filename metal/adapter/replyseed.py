@@ -302,6 +302,16 @@ def section_identity(path):
     return h.hexdigest()
 
 
+def interposer(ip):
+    """IP: this checkout's host replay interposer (metal/shaders/src/interpose.c), x86_64, ad hoc signed (also
+    make.py host-runtime's)."""
+    shaders = REPO / 'metal' / 'shaders' / 'src'
+    subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-O1', '-dynamiclib',
+                    str(shaders / 'interpose.c'), str(shaders / 'IOAccelerator.tbd'), '-framework', 'IOKit',
+                    '-install_name', str(ip), '-o', str(ip)], check=True, capture_output=True)
+    subprocess.run(['codesign', '-f', '-s', '-', str(ip)], check=True, capture_output=True)
+
+
 def hostrt(out, viewdir, metal27):
     """A host replay runtime from VIEWDIR (see the module doc). Returns {System path: RT path} for kStack."""
     out, viewdir, metal27 = Path(out), Path(viewdir), Path(metal27)
@@ -338,12 +348,7 @@ def hostrt(out, viewdir, metal27):
         os.chmod(p, 0o755)
         subprocess.run(['codesign', '-f', '-s', '-', p], check=True, capture_output=True)
     (out / 'bin').mkdir()
-    shaders = REPO / 'metal' / 'shaders' / 'src'
-    ip = out / 'bin' / 'ip.dylib'
-    subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-O1', '-dynamiclib',
-                    str(shaders / 'interpose.c'), str(shaders / 'IOAccelerator.tbd'), '-framework', 'IOKit',
-                    '-install_name', str(ip), '-o', str(ip)], check=True, capture_output=True)
-    subprocess.run(['codesign', '-f', '-s', '-', str(ip)], check=True, capture_output=True)
+    interposer(out / 'bin' / 'ip.dylib')
     # the runtime's stack is the view's: the same sections in every Mach-O (only links and signatures moved), the
     # same bytes in the rest
     mism = []
