@@ -674,6 +674,30 @@ class Manifest(unittest.TestCase):
         self.assertEqual(SEED['SWITCHES'], 'reflection=1 stitch=1 binds=1 compat=1')
 
 
+SERVICE_PROFILE = Path('/System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb')
+
+
+@unittest.skipUnless(have_clang() and SERVICE_PROFILE.exists(), "needs Xcode and macOS 27's MTLCompilerService profile")
+class ServiceSandbox(unittest.TestCase):
+    """The installed reply cache inside 27's own MTLCompilerService sandbox, entered as the service enters it (its
+    user-dir suffix, _TMPDIR, the named profile): its folder is the service's temporary one, an entry is kept and read
+    back; DARWIN_USER_CACHE_DIR is closed to the service."""
+
+    def test_cache_lives_in_the_services_temporary_folder(self):
+        with tempfile.TemporaryDirectory() as t:
+            probe = Path(t) / 'sandbox_probe'
+            subprocess.run(['xcrun', 'clang', '-O1', '-Wall', '-Wno-unused-function', '-DHAO_RC_SYSTEM',
+                            str(HERE / 'sandbox_probe.c'), str(ADAPTER / 'src' / 'replycache.c'), '-o', str(probe)],
+                           check=True)
+            subprocess.run(['codesign', '-f', '-s', '-', str(probe)], check=True, capture_output=True)
+            r = subprocess.run([str(probe), f'replycache-test-{os.getpid()}'], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = dict(l.split(' ', 1) for l in r.stdout.splitlines())
+        self.assertEqual(lines['cache-dir-write'], 'denied')
+        self.assertTrue(lines['root'].endswith('/com.apple.MTLCompilerService/org.hao.metal27/'), lines['root'])
+        self.assertEqual((lines['store'], lines['lookup'], lines['remove']), ('ok', 'hit', 'ok'))
+
+
 @unittest.skipUnless(os.environ.get('REPLYSEED_BUILD'), 'REPLYSEED_BUILD names a replyseed.py build output')
 class HostReplay(unittest.TestCase):
     """WindowServer's request #30 (QuartzCore's generic fragment shader: 81.5 s on the HD 4000, 17-24 s on the host)

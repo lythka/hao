@@ -18,8 +18,9 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
   and `System/Library/CoreServices/SystemVersion.plist`.
 - `HOSTRT`: [metal/adapter](../../adapter/README.md) `make.py host-runtime`, with the image's Intel shader runtime
   (`runtime.igil64.split`, the repaired `iCBE.dylib`: row `metal_quad_runtime_golden_gate`),
-  `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image) and
-  `dl/libGPUCompilerImplLazy.dylib` (a link to its 3802 copy: the Intel plugin loads it by its `/System` path).
+  and `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image). The compilers' own
+  files at `/System` paths (3802's precompiled headers, `libGPUCompilerImplLazy.dylib`) come from the runtime's `root/`
+  through the replay interposer.
 - `--overlay`: a [metallib](../metallib/README.md) output; its copy of a library is used, so the census sees the pack's
   repaired libraries. `--split`: a library with more functions is cut into parts run as separate lines (GESS's
   `mlx.metallib` has 12,812 kernels).
@@ -31,7 +32,8 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
 Each shard is one sandboxed process (writes only into its folder) in the host replay's environment; a process that
 crashes, times out (180 s per function) or stops writing is started again after the function it was on. Per library:
 `newLibraryWithURL:`; a library with no function is tried as a binary archive (`newBinaryArchiveWithDescriptor:`, then
-a compute pipeline with it attached). Per function, constants all 0: kernels get a compute pipeline; vertex functions a
+a compute pipeline with it attached). Per function, constants all 0 (all 1 when Metal refuses that specialization; a
+`[census] RETRY` line names the refusal): kernels get a compute pipeline; vertex functions a
 render pipeline with a fragment stage that reads nothing (rasterization off for a `void` one); fragment functions a
 render pipeline with a position-only vertex stage, then, when Metal's link step names an input it lacks, the
 library's vertex functions that share most identifiers with it. Functions with no stage (MTLB type 3, linked by other
@@ -80,6 +82,15 @@ location in a specialization 285; Intel plugin crashes 258; others 190. Weather'
 whole; QuartzCore fails 48 of 240 (46 tile kernels calling `imageblock_data`). Repaired, the profile's 29 libraries
 (28 and hello) make 5,888 pipelines where Apple's make 5,757, and fail 738 functions where Apple's fail 872 (26B131).
 
+Since the baselines (26B131, the same libraries and overlay): AvatarKit's two libraries make 1,098 of 1,098 pipelines
+(the runtime's `root/` serves 3802's `/System` files; 965 were undecided). The 285 specialization failures are
+argument locations computed from function constants (MPS places a texture at index `MPSMaxBatchSize`; with every
+constant 0 two arguments share index 0): of the 282 a native run reached, 27's own compiler (host M4 Max) refuses 280
+with the same text, and the other 2 are the MPSNDArray ones below. With every constant 1 the route makes 270 of the 285 pipelines; 11 are still refused by both compilers
+(VideoToolbox, PencilKit: constants that need other values), 2 by 31001 alone (MPSNDArray's
+`NDArrayQuantizedMatmul{,_int8Affine}`: it cannot evaluate their two constructors; both call a visible function, which
+this device refuses anyway), and 2 end in the Intel plugin. No other function of the nine libraries changes class.
+
 ## Baselines
 
 [baseline-26B131.json](baseline-26B131.json) (27.2.1) and [baseline-26C62.json](baseline-26C62.json) (27.3): totals by
@@ -90,5 +101,5 @@ Failing functions are grouped by class and detail. What failed where is the inpu
 the AIR lowerings; `compare` between the two builds lists one new failure on 27.3 (CoreRE `fsClearDepthWithBlur`, a
 visible function).
 
-Limits: compile only (no pixels); constants all 0; vertex descriptors invented from the stage-in types; fragments
+Limits: compile only (no pixels); constants all 0 (or all 1); vertex descriptors invented from the stage-in types; fragments
 paired with vertex stages by name and shared identifiers; the host's x86_64 compilers run under Rosetta.

@@ -8,6 +8,7 @@ carried the captured one). Optional METAL_ADAPTER_TEMPLATE: the captured templat
 Needs Xcode (clang)."""
 import hashlib
 import json
+import re
 import os
 from pathlib import Path
 import runpy
@@ -458,6 +459,17 @@ class Routing(Harness):
                 got, _ = self.options(f'{o} -fpreserve-invariance -O2')
                 self.assertEqual(got, (want + ' ' if want else '') + '-fpreserve-invariance -O2')
 
+    def test_lossy_drops_are_named(self):
+        """A dropped option whose request the compile no longer honours is named in the unified log (note()); the
+        others are not."""
+        for o in ('-fmetal-math-fp32-functions=precise', '-fmetal-enable-logging', '-fmetal-rtz-fp-conversion'):
+            with self.subTest(o):
+                got, err = self.options(f'-fmetal-math-mode=fast {o} -O2')
+                self.assertEqual(got, '-ffast-math -O2')
+                self.assertIn(f'option {o} dropped: ', err)
+        _, err = self.options('-fmetal-math-fp32-functions=fast -fimplicit-invariant-position -fpreserve-invariance')
+        self.assertNotIn('dropped: ', err)
+
     def test_options_31001_does_not_know_are_dropped(self):
         got, err = self.options('-gaming-tier -O2 -gv-emulation -fmetal-something-new=1 -Os')
         self.assertEqual(got, '-O2 -Os')
@@ -505,6 +517,18 @@ class Routing(Harness):
                 self.assertEqual((rc, sent), (0, [f'001-{typ}.req']), err)
         rc, err, sent = self.via_fake(1, request(b'f\0', b'\xde\xc0\x17\x0b' + bytes(28)), plugin=True)
         self.assertEqual((rc, sent), (0, ['001-7.req', '002-1.req']), err)   # downgraded by 31001, then 3802
+
+    def test_unrecognised_stitching_request_kept_in_the_temporary_folder(self):
+        """keep14: without a dump trigger folder the request goes to the process's DARWIN_USER_TEMP_DIR, the folder
+        27's compiler-service sandbox lets the service write (not /private/var/tmp)."""
+        if Path('/private/var/db/hao/metal27-dump').is_dir():
+            self.skipTest('a dump trigger folder exists on this host')
+        rc, err, sent = self.via_fake(14, b'xxxx' + bytes(60))
+        self.assertEqual((rc, sent), (1, []), err)                    # a failed compile, sent to no compiler
+        temp = subprocess.run(['getconf', 'DARWIN_USER_TEMP_DIR'], capture_output=True, text=True, check=True).stdout.strip()
+        m = re.search(r'not recognised, answered as a failed compile; request (\S+)', err)
+        self.assertTrue(m and m.group(1).startswith(temp.rstrip('/') + '/hao-metal27-'), err)
+        Path(m.group(1)).unlink()
 
     def test_unserved_types_fail_without_a_compiler(self):
         mod = request(b'f\0', b'\xde\xc0\x17\x0b' + bytes(28))
