@@ -3,17 +3,21 @@
 
   census27.py inventory SYSTEM OUT.json
   census27.py run SYSTEM OUT --hostrt HOSTRT --bundle BUNDLE --driver DRIVER --partners PARTNERS [-j N] [--only REGEX]
+  census27.py run SYSTEM OUT --control --hostrt CONTROL_RUNTIME --driver DRIVER_CONTROL --partners PARTNERS ...
   census27.py summary OUT [--baseline NEW.json]
-  census27.py compare BASELINE.json NEW.json
+  census27.py compare OLD NEW [--reviewed FILE] [--peer] [--json OUT.json] [--strict]   (a baseline or a run folder each)
+  census27.py peer RUN_A RUN_B [--json OUT.json]         (two routes' runs of the same inputs, function by function)
 
 inventory: each regular *.metallib under SYSTEM (System, usr, Library), its sha256, container kind and slices
 (lib/resource_formats.py), the function count our MTLB parser sees, and every AIR intrinsic name its modules declare.
 run: the libraries in N shards, each a census27-driver process in the host replay's environment (the adapter bundle's
 Metal27 + shim + stand-ins, the replay runtime's OCLP compilers and HD 4000 driver, a fake IOAccelerator), sandboxed
 to write only into OUT; a process that crashes or times out is started again after the function it was on.
-summary: one record per function (results.json), classified (classify()), and per-library counts; --baseline writes
-the committed form: per library its counts, and its failing functions with class and intrinsic family.
-compare: the libraries, functions and classes that differ between two baselines (exit 1 on a new failure).
+--control: the same census through the shipping stack's host replay (control.py: OCLP's wrapper and MetalOld).
+summary: one record per function (results.json), classified (classify()); one row per input and variant (rows.jsonl:
+library content, symbol, stage, target, constants, descriptors, partner, linked set, route, outcome, diagnostic);
+per-library counts and the workload scorecards; --baseline writes the committed form (format 2, below).
+compare: a full outer join of two runs' rows (exit 1 on a regression; --strict also on any other unreviewed change).
 Nothing Apple's is written into the repository: the baseline holds library paths, function names and counts.
 """
 import argparse
@@ -186,7 +190,25 @@ def environment(hostrt, bundle, out):
     return env
 
 
-EVENT = re.compile(r'^\[census\] (BEGIN|FN|LINK|END|CRASH|TIMEOUT|LIB|ARCHIVE|DONE|NO-DEVICE|NO-PARTNERS)\b ?(.*)$')
+EVENT = re.compile(r'^\[census\] (BEGIN|FN|LINK|VARIANT|END|CRASH|TIMEOUT|LIB|ARCHIVE|DONE|NO-DEVICE|NO-PARTNERS)\b ?(.*)$')
+DEVICE = re.compile(r'^\[census\] device (.*)$')
+
+
+def environment_control(rt, out):
+    """The census driver's environment for the shipping stack's host replay (control.py runtime RT): OCLP's wrapper
+    and MetalOld (DYLD_FRAMEWORK_PATH), its in-process compile through the driver's MTLCodeGenService* exports to 3802
+    (RP_MTLCOMPILER), compat inserted as the compiler service loads it, the same fake device as environment()."""
+    h = Path(rt)
+    return dict(
+        HOME=os.environ.get('HOME', '/'), PATH='/usr/bin:/bin', TMPDIR=f'{out}/tmp/',
+        DYLD_INSERT_LIBRARIES=f'{h}/bin/ip.dylib:{h}/bin/q2log.dylib:{h}/dl/libhaoMetalCompilerCompat.dylib',
+        DYLD_FRAMEWORK_PATH=f'{h}/fw', DYLD_LIBRARY_PATH=f'{h}/dl', MTL_MONOLITHIC_COMPILER='1',
+        RP_MTLCOMPILER=f'{h}/fw/MTLCompiler.framework/Versions/3802/MTLCompiler',
+        RP_ROOT=f'{h}/root', RP_DEVICE_CLASS='MTLIGAccelDevice', RP_STEP0='9', RP_SLEEP='0', RP_OUT=f'{out}/dump',
+        RP_CACHE_DIR=f'{out}/cache/', RP_PCI_ID='0x01668086', RP_REGISTRY_ID='0x100000a1f',
+        RP_MAX_RESOURCE='1610612736', RP_SHARED_MEMORY='1610612736',
+        HAO_ACCEL_PORT='0x4d54', HAO_DEVICE_CLASS='MTLIGAccelDevice',
+        HAO_DRIVER_BUNDLE=f'{h}/bundles/AppleIntelHD4000GraphicsMTLDriver.bundle')
 
 
 def run_shard(args, shard, paths):
@@ -194,7 +216,7 @@ def run_shard(args, shard, paths):
     for sub in ('tmp', 'dump', 'cache'):
         (out / sub).mkdir(parents=True, exist_ok=True)
     (out / 'libs.txt').write_text(''.join(p + '\n' for p in paths))
-    env = environment(args.hostrt, args.bundle, out)
+    env = environment_control(args.hostrt, out) if args.control else environment(args.hostrt, args.bundle, out)
     env['CENSUS_TIMEOUT'] = str(args.timeout)
     env['CENSUS_VISIBLE'] = str(Path(args.out) / 'visible.tsv')
     first_lib, first_fn, attempt = 0, 0, 0
@@ -204,7 +226,7 @@ def run_shard(args, shard, paths):
             # DYLD_* go through /usr/bin/env's argv: SIP strips them from sandbox-exec's own environment
             proc = subprocess.Popen(['/usr/bin/sandbox-exec', '-p', PROFILE.format(out=out), '/usr/bin/env', '-i',
                                      *(f'{k}={v}' for k, v in env.items()), args.driver, str(out / 'libs.txt'),
-                                     str(first_lib), str(first_fn), args.partners], cwd=args.bundle, env={},
+                                     str(first_lib), str(first_fn), args.partners], cwd=args.bundle or args.hostrt, env={},
                                     stdout=f, stderr=subprocess.STDOUT)
             # the driver's own alarm ends a slow function; a process that writes nothing for longer than that (Rosetta
             # stopped it with signals blocked) is ended from here
@@ -274,6 +296,10 @@ SITES = [  # where a crash ended the compile: a backtrace frame or a message, an
     ('MTLCompilerBuildRequestWithOptions', 'intel-plugin'),
     ('backendCompileExecutableRequest', '3802-read'),   # 3802 reading the downgraded module
     ('fixIr', '31001-downgrade'),
+    ('downgradeAIRModule', '31001-downgrade'),          # 31001's AIR downgrade pass (MetalOld's route)
+    ('WriteBitcode31001', '31001-downgrade'),
+    ('IGILUniformAnalysis', 'intel-plugin'),
+    ('IGILInstructionCleanup', 'intel-plugin'),
     ('getLazyBitcodeModule', 'bitcode-read'),
     ('report_fatal_error', 'llvm-fatal'),
     ('MTLReportFailure', 'metal-validation'),
@@ -379,7 +405,8 @@ def parse(out):
     records, libs = {}, {}
     for shard in sorted(out.glob('shard-*')):
         paths = [relative(l.split('\t')[0], by_path) for l in (shard / 'libs.txt').read_text().split('\n')]
-        for log in sorted(shard.glob('attempt-*.txt')):
+        # in the order they ran (attempt-1000 after attempt-999)
+        for log in sorted(shard.glob('attempt-*.txt'), key=lambda p: int(p.stem.split('-')[1])):
             current, notes, crashed = None, [], None
             for line in log.read_text(errors='replace').splitlines():
                 m = EVENT.match(line)
@@ -412,6 +439,8 @@ def parse(out):
                 elif kind == 'LINK' and current:
                     records[current].setdefault('linked', []).append(
                         dict(name=fields[2], source=rest.split('from=', 1)[-1]))
+                elif kind == 'VARIANT' and current:
+                    records[current]['variant'] = dict(f.split('=', 1) for f in fields[2:] if '=' in f)
                 elif kind == 'FN' and current:
                     kv = dict(f.split('=', 1) for f in fields[2:] if '=' in f)
                     records[current].update(type=int(kv.get('type', 0)), constants=int(kv.get('constants', 0)))
@@ -437,8 +466,143 @@ def parse(out):
 def keep_note(line):
     return bool(re.search(r'LLVM ERROR|error|Error|air\.|status=[1-9]|abort|ssertion|nsupported|Cannot|fault|q2log|'
                           r'generateIGIL|BuildRequestWithOptions|getLazyBitcodeModule|fixIr|report_fatal|ReportFailure|'
-                          r'backendCompileExecutableRequest', line)) \
+                          r'backendCompileExecutableRequest|downgradeAIRModule|WriteBitcode31001|IGILUniformAnalysis|'
+                          r'IGILInstructionCleanup', line)) \
         and not line.startswith('[ip]') or line.startswith(('rosetta error', '[census] ')) or 'PCH file' in line
+
+
+FUNCTION_TYPES = {1: 'vertex', 2: 'fragment', 3: 'kernel', 5: 'visible', 6: 'intersection', 7: 'mesh', 8: 'object'}
+VARIANT_KEYS = ('spec', 'partner', 'raster', 'topology', 'color', 'depth', 'layout', 'linked')
+# Workload scorecards: libraries by System path (and the repaired-library overlay as its own); GESS (MLX) apart
+WORKLOADS = [('CoreDisplay', r'/CoreDisplay\.framework/'), ('QuartzCore', r'/QuartzCore\.framework/'),
+             ('RenderBox', r'/RenderBox\.framework/'), ('VectorKit', r'/VectorKit\.framework/'),
+             ('WeatherUI', r'/WeatherUI\.framework/'), ('CoreComposite', r'/CoreComposite\.framework/'),
+             ('GESS', r'/GESS\.framework/')]
+
+
+def rank(cls):
+    """How far a function got: 0 pipeline made, 1 fragment compiled with its link unchecked, 2 a clean failure (the
+    caller gets an error), 3 the compile ended or stalled the process; None when not decided (no stage, an Apple GPU
+    driver's resource, undecided on the host)."""
+    if cls == 'ok':
+        return 0
+    if cls == 'ok-fragment-unlinked':
+        return 1
+    if cls in ('not-a-pipeline-stage',) + NOT_APPLICABLE + UNCHECKED + ('not-reached',):
+        return None
+    if cls.startswith('crash-') or cls in ('timeout', 'killed'):
+        return 3
+    return 2
+
+
+OUTCOME = {0: 'ok', 1: 'unlinked', 2: 'failed', 3: 'aborted', None: 'undecided'}
+
+
+def scope(cls):
+    if cls == 'not-a-pipeline-stage':
+        return 'not-a-stage'
+    if cls in NOT_APPLICABLE:
+        return 'not-applicable'
+    return 'decided' if rank(cls) is not None else 'undecided'
+
+
+def variant_of(record, where=lambda source: source):
+    """The variant a record's stage used: the driver's VARIANT line, else (runs before it) what the log shows, '?' for
+    the rest; and the linked set."""
+    v = dict(record.get('variant') or {})
+    if not v:
+        stage, notes = record.get('stage', ''), record.get('notes', [])
+        tried = [n.split('constants=', 1)[1].split()[0] for n in notes
+                 if n.startswith(('[census] RETRY constants=', '[census] LOOP-RETRY constants='))]
+        v = dict(spec='-' if stage == 'specialize' else tried[-1] if tried else ('0' if record.get('constants') else 'none'),
+                 # a vertex stage's partner: census_fragment, or none with rasterization off (not in the log)
+                 partner=stage.split('+', 1)[1] if stage.startswith('fragment+') else
+                 'census_vertex' if stage == 'fragment' else '-' if stage == 'compute' else '?')
+        v.update({k: '?' for k in VARIANT_KEYS if k not in v and k != 'linked'})
+    # a linked function's library by its System path (the file the run loaded may be an overlay's copy)
+    v['linked'] = ','.join(sorted(f'{l["name"]}@{where(l["source"])}' for l in record.get('linked', []))) or '-'
+    return v
+
+
+def variant_text(v):
+    return ' '.join(f'{k}={v.get(k, "?")}' for k in VARIANT_KEYS)
+
+
+def run_meta(out):
+    """route, target and inputs of a run (run.json; a run before it was the metal27 route)."""
+    out = Path(out)
+    meta = json.loads((out / 'run.json').read_text()) if (out / 'run.json').exists() else dict(route='metal27')
+    if 'target' not in meta:
+        for shard in sorted(out.glob('shard-*')):
+            for log in sorted(shard.glob('attempt-*.txt'))[:1]:
+                for line in log.read_text(errors='replace').splitlines()[:50]:
+                    m = DEVICE.match(line)
+                    if m:
+                        meta['target'] = f'{m.group(1)} (PCI 0x01668086, MTLIGAccelDevice, host replay)'
+                        break
+            if 'target' in meta:
+                break
+    return meta
+
+
+def contents(out, inv, repaired):
+    """{library: sha256 of the file the run loaded}: a repaired copy's own, else the System file's (inventory)."""
+    out = Path(out)
+    by_path = {r['path']: r for r in inv['libraries']}
+    loaded = {}
+    for shard in sorted(out.glob('shard-*')):
+        for line in (shard / 'libs.txt').read_text().split('\n'):
+            f = line.split('\t')[0]
+            if f:
+                loaded.setdefault(relative(f, by_path), f)
+    result = {}
+    for path, row in by_path.items():
+        f = loaded.get(path)
+        result[path] = sha(Path(f).read_bytes()) if path in repaired and f and Path(f).is_file() else row.get('sha256')
+    return result
+
+
+def rows_of(out, inv, records, repaired, content):
+    meta = run_meta(out)
+    by_path = {r['path']: r for r in inv['libraries']}
+    rows = []
+    for (path, name), r in sorted(records.items()):
+        v = variant_of(r, lambda source: source if source == 'same' else relative(source, by_path))
+        cls, detail = r['class'], r['detail']
+        decided = ('census' if cls in UNCHECKED or cls == 'census-no-partner' else
+                   'stand-in' if cls.startswith('refused-') else
+                   'metal' if cls in ('specialize', 'visible-function') or cls.startswith('crash-metal') else
+                   'compiler' if rank(cls) is not None else '-')
+        rows.append(dict(library=path, content=content.get(path), repaired=path in repaired, symbol=name,
+                         stage=FUNCTION_TYPES.get(r.get('type'), 'no-stage' if r.get('stage') == 'no-stage' else str(r.get('type', '-'))),
+                         language=by_path.get(path, {}).get('function_language', {}).get(name),
+                         target=meta.get('target'), route=meta.get('route'), decided=decided,
+                         constants=r.get('constants', 0), **v, outcome=cls, rank=rank(cls), detail=detail,
+                         status=r.get('status')))
+    return meta, rows
+
+
+def scorecards(per_lib, repaired):
+    """Per workload (WORKLOADS, the repaired libraries, everything, everything but GESS): libraries, functions, and
+    functions per outcome."""
+    cards = collections.OrderedDict()
+    groups = [(n, lambda p, rx=rx: re.search(rx, p)) for n, rx in WORKLOADS]
+    groups += [('repaired', lambda p: p in repaired), ('all', lambda p: True),
+               ('all-but-GESS', lambda p: not re.search(r'/GESS\.framework/', p))]
+    for name, match in groups:
+        c = collections.Counter()
+        libs = 0
+        for path, lib in per_lib.items():
+            if not match(path):
+                continue
+            libs += 1
+            for cls, n in lib['counts'].items():
+                key = OUTCOME[rank(cls)] if rank(cls) is not None else scope(cls)
+                c[key] += n
+                c['functions'] += n
+        cards[name] = dict(libraries=libs, **{k: c[k] for k in ('functions', 'ok', 'unlinked', 'failed', 'aborted',
+                                                                 'not-a-stage', 'not-applicable', 'undecided')})
+    return cards
 
 
 def summary(args):
@@ -481,6 +645,13 @@ def summary(args):
             lib['archive'] = info['archive']
             lib['archive_pipeline'] = info.get('archive_pipeline', '-')[:200]
     (out / 'results.json').write_text(json.dumps([dict(r) for r in records.values()], indent=1) + '\n')
+    content = contents(out, inv, repaired)
+    for path, lib in per_lib.items():
+        lib['content'] = content.get(path)
+    meta, rows = rows_of(out, inv, records, repaired, content)
+    with open(out / 'rows.jsonl', 'w') as f:
+        for row in rows:
+            f.write(json.dumps(row, separators=(',', ':')) + '\n')
     totals = dict(system_build=inv['system_build'], libraries=len(by_path), functions=len(records),
                   classes=dict(sorted(classes.items())), families=dict(families.most_common()),
                   by_language={v: dict(sorted(c.items())) for v, c in sorted(by_language.items())},
@@ -490,19 +661,55 @@ def summary(args):
         lib['verdict'] = verdict(lib, path)
         lib_status[lib['verdict']] += 1
     totals['library_verdicts'] = dict(sorted(lib_status.items()))
+    totals['scorecards'] = scorecards(per_lib, repaired)
+    (out / 'libraries.json').write_text(json.dumps({p: dict(verdict=l['verdict'], load=l['load'], archive=l.get('archive'))
+                                                    for p, l in sorted(per_lib.items())}, indent=0) + '\n')
     print(json.dumps(totals, indent=1))
     if args.baseline:
-        base = dict(format=1, tool='metal/shaders/census27', **totals,
-                    libraries_detail={p: dict(container=l['container'], load=l['load'], verdict=l['verdict'],
-                                              **({'mtlb_types': l['types']} if l.get('types') else {}),
-                                              **({'repaired': True} if l.get('repaired') else {}),
-                                              counts=dict(sorted(l['counts'].items())),
-                                              **({'archive': l['archive'], 'archive_pipeline': l['archive_pipeline']}
-                                                 if 'archive' in l else {}),
-                                              **({'failing': grouped(l['failing'])} if l['failing'] else {}))
-                                      for p, l in sorted(per_lib.items())})
-        Path(args.baseline).write_text(json.dumps(base, indent=None, separators=(',', ':'), sort_keys=False)
-                                       .replace('},"/', '},\n"/') + '\n')
+        Path(args.baseline).write_text(baseline_text(meta, totals, per_lib, rows))
+
+
+# Rows the committed baseline lists by name: every function but those with a pipeline made or no stage, which it
+# keeps per library as a count and the sha256 of their sorted "symbol TAB variant" lines (the run's rows.jsonl lists
+# them; the repository's 1 MiB file limit does not hold 44,000 names).
+DIGESTED = ('ok', 'not-a-pipeline-stage')
+
+
+def digest_lines(lines):
+    return hashlib.sha256(''.join(sorted(l + '\n' for l in lines)).encode()).hexdigest()
+
+
+def baseline_text(meta, totals, per_lib, rows):
+    variants, details = {}, {}
+    intern = lambda table, x: table.setdefault(x, len(table))
+    by_lib = collections.defaultdict(list)
+    for row in rows:
+        by_lib[row['library']].append(row)
+    libraries = {}
+    for p, l in sorted(per_lib.items()):
+        entry = dict(container=l['container'], load=l['load'], verdict=l['verdict'],
+                     **({'content': l['content']} if l.get('content') else {}),
+                     **({'mtlb_types': l['types']} if l.get('types') else {}),
+                     **({'repaired': True} if l.get('repaired') else {}),
+                     counts=dict(sorted(l['counts'].items())),
+                     **({'archive': l['archive'], 'archive_pipeline': l['archive_pipeline']} if 'archive' in l else {}))
+        listed, digested = [], collections.defaultdict(list)
+        for row in by_lib.get(p, []):
+            vt = variant_text(row)
+            if row['outcome'] in DIGESTED:
+                digested[row['outcome']].append(f'{row["symbol"]}\t{vt}')
+            else:
+                listed.append([row['symbol'], row['outcome'], intern(details, row['detail'][:160]), intern(variants, vt)])
+        if digested:
+            entry['digest'] = {k: [len(v), digest_lines(v)] for k, v in sorted(digested.items())}
+        if listed:
+            entry['rows'] = listed
+        libraries[p] = entry
+    base = dict(format=2, tool='metal/shaders/census27', route=meta.get('route'), target=meta.get('target'),
+                **{k: v for k, v in meta.items() if k in ('hostrt', 'bundle', 'driver', 'partners', 'overlays')},
+                **totals, variants=list(variants), details=list(details), libraries_detail=libraries)
+    return (json.dumps(base, indent=None, separators=(',', ':'), sort_keys=False)
+            .replace(',"libraries_detail":{', ',\n"libraries_detail":{\n').replace('},"/', '},\n"/') + '\n')
 
 
 PASSING = ('ok', 'not-a-pipeline-stage', 'ok-fragment-unlinked')
@@ -525,7 +732,9 @@ def grouped(failing):
 
 
 def failing_of(lib):
-    """{function: class} of a baseline library."""
+    """{function: class} of a baseline library's failing functions (format 1: grouped; format 2: its rows)."""
+    if 'rows' in lib or 'failing' not in lib:
+        return {fn: cls for fn, cls, _, _ in lib.get('rows', []) if cls not in PASSING + NOT_APPLICABLE}
     return {fn: cls for cls, details in lib.get('failing', {}).items() for fns in details.values() for fn in fns}
 
 
@@ -551,29 +760,273 @@ def verdict(lib, path=''):
     return 'passes'
 
 
-def compare(args):
-    old, new = (json.loads(Path(p).read_text()) for p in (args.old, args.new))
-    regressions = []
-    for path, n in new['libraries_detail'].items():
-        o = old['libraries_detail'].get(path)
-        if o is None:
-            print(f'new library {path}: {n["verdict"]}')
+class Side:
+    """One side of a comparison: rows by (library, symbol) and libraries, from a run folder (rows.jsonl: every row),
+    a format 2 baseline (listed rows; the passing and no-stage ones as digests) or a format 1 baseline (failing
+    functions and per-class counts)."""
+
+    def __init__(self, where):
+        where = Path(where)
+        self.rows, self.libs, self.digests = {}, {}, {}
+        if where.is_dir():
+            if not (where / 'rows.jsonl').exists():
+                summary(argparse.Namespace(out=where, baseline=None))
+            inv = json.loads((where / 'inventory.json').read_text())
+            meta = run_meta(where)
+            self.format, self.build, self.route, self.target = 'run', inv['system_build'], meta.get('route'), meta.get('target')
+            for row in inv['libraries']:
+                self.libs[row['path']] = dict(counts=collections.Counter(), content=row.get('sha256'))
+            verdicts = json.loads((where / 'libraries.json').read_text()) if (where / 'libraries.json').exists() else {}
+            for path, v in verdicts.items():
+                self.libs.setdefault(path, dict(counts=collections.Counter()))['verdict'] = v['verdict']
+            for line in (where / 'rows.jsonl').read_text().splitlines():
+                r = json.loads(line)
+                self.rows[r['library'], r['symbol']] = r
+                lib = self.libs.setdefault(r['library'], dict(counts=collections.Counter()))
+                lib.setdefault('counts', collections.Counter())[r['outcome']] += 1
+                lib['content'] = r['content']
+            return
+        b = json.loads(where.read_text())
+        self.format, self.build = b['format'], b['system_build']
+        self.route, self.target = b.get('route', 'metal27'), b.get('target')
+        for path, lib in b['libraries_detail'].items():
+            self.libs[path] = dict(counts=collections.Counter(lib['counts']), content=lib.get('content'), verdict=lib.get('verdict'))
+            if b['format'] == 1:
+                for fn, cls in failing_of(lib).items():
+                    self.rows[path, fn] = dict(library=path, symbol=fn, outcome=cls, rank=rank(cls), detail=None,
+                                               **{k: '?' for k in VARIANT_KEYS})
+                continue
+            self.digests[path] = lib.get('digest', {})
+            for name, cls, d, v in lib.get('rows', []):
+                vt = dict(x.split('=', 1) for x in b['variants'][v].split(' '))
+                self.rows[path, name] = dict(library=path, symbol=name, outcome=cls, rank=rank(cls),
+                                             detail=b['details'][d], content=lib.get('content'), **vt)
+
+    def lists(self, outcome):
+        """Whether this side names every function of OUTCOME (a run names all; baselines name failing ones only)."""
+        return self.format == 'run' or (self.format == 2 and outcome not in DIGESTED) or \
+            (self.format == 1 and outcome not in PASSING + NOT_APPLICABLE)
+
+    def digest_of(self, path):
+        """{outcome: [count, sha256]} of the digested outcomes of PATH."""
+        if self.format == 2:
+            return self.digests.get(path, {})
+        lines = collections.defaultdict(list)
+        for (lib, name), r in self.rows.items():
+            if lib == path and r['outcome'] in DIGESTED:
+                lines[r['outcome']].append(f'{name}\t{variant_text(r)}')
+        return {k: [len(v), digest_lines(v)] for k, v in sorted(lines.items())}
+
+
+def same_variant(a, b):
+    """The fields both sides know agree (a '?' is not known: a run before the VARIANT line)."""
+    return all(a.get(k, '?') == b.get(k, '?') or '?' in (a.get(k, '?'), b.get(k, '?')) for k in VARIANT_KEYS)
+
+
+def change_of(o, n, peer=False):
+    """The category of a row present on both sides, or None when nothing differs."""
+    ro, rn = o['rank'], n['rank']
+    so, sn = scope(o['outcome']), scope(n['outcome'])
+    if so != sn and 'decided' in (so, sn):
+        return 'scope-loss' if so == 'decided' else 'scope-gain'
+    if ro is not None and rn is not None and ro != rn:
+        return 'regression' if rn > ro else 'improvement'
+    if o['outcome'] != n['outcome']:
+        return None if peer and ro == rn else 'class-changed'
+    if not same_variant(o, n):
+        return 'variant-changed'
+    if not peer and None not in (o.get('detail'), n.get('detail')) and o['detail'][:160] != n['detail'][:160]:
+        return 'detail-changed'
+    return None
+
+
+# what counts against a comparison: a regression exits 1; --strict also every other unreviewed change
+REGRESSIONS = ('regression', 'scope-loss', 'missing', 'new-failure', 'missing-library')
+INFORMATIONAL = ('detail-changed',)
+
+
+def reviewed_entries(path, old, new):
+    if not path or not Path(path).exists():
+        return []
+    out = []
+    for e in json.loads(Path(path).read_text())['entries']:
+        if e.get('builds') and e['builds'] != [old.build, new.build]:
             continue
-        nf, of = failing_of(n), failing_of(o)
-        for fn, cls in nf.items():
-            if fn not in of and cls not in UNCHECKED:
-                regressions.append(f'{path} {fn}: {cls}')
-            elif fn in of and of[fn] != cls:
-                print(f'changed {path} {fn}: {of[fn]} -> {cls}')
-        for fn in of:
-            if fn not in nf:
-                print(f'fixed {path} {fn}')
-    for path in old['libraries_detail']:
-        if path not in new['libraries_detail']:
-            print(f'gone {path}')
-    for r in regressions:
-        print('REGRESSION', r)
-    return 1 if regressions else 0
+        out.append(e)
+    return out
+
+
+def is_reviewed(entries, library, symbol, category, changed=()):
+    """The reviewed entry covering a change: its library (a trailing * matches a prefix), symbol and category (a list
+    of categories; '*' any); an entry with "content_changed": true covers only libraries whose file differs between the two sides."""
+    for e in entries:
+        if e.get('content_changed') and library not in changed:
+            continue
+        if e['library'] != library and not (e['library'].endswith('*') and library.startswith(e['library'][:-1])):
+            continue
+        if e.get('symbol', '*') not in ('*', symbol):
+            continue
+        change = e.get('change', '*')
+        if change != '*' and category not in ([change] if isinstance(change, str) else change):
+            continue
+        return e
+    return None
+
+
+def compare(args):
+    old, new = Side(args.old), Side(args.new)
+    peer = getattr(args, 'peer', False)
+    entries = reviewed_entries(getattr(args, 'reviewed', None), old, new)
+    found = []   # (category, library, symbol, old outcome, new outcome, note)
+    for path in sorted(set(old.libs) | set(new.libs)):
+        if path not in new.libs:
+            found.append(('missing-library', path, '*', '-', '-', ''))
+            continue
+        if path not in old.libs:
+            found.append(('new-library', path, '*', '-', '-', ''))
+        elif old.libs[path].get('content') and new.libs[path].get('content') and \
+                old.libs[path]['content'] != new.libs[path]['content']:
+            found.append(('content-changed', path, '*', old.libs[path]['content'][:12], new.libs[path]['content'][:12], ''))
+    for key in sorted(set(old.rows) | set(new.rows)):
+        path, name = key
+        o, n = old.rows.get(key), new.rows.get(key)
+        if path not in old.libs or path not in new.libs:
+            continue   # a library one side lacks: listed above
+        if o and n:
+            c = change_of(o, n, peer)
+            if c:
+                note = '' if same_variant(o, n) else 'variant: ' + ' '.join(
+                    f'{k}={o.get(k)}->{n.get(k)}' for k in VARIANT_KEYS if o.get(k) != n.get(k) and '?' not in (o.get(k), n.get(k)))
+                found.append((c, path, name, o['outcome'], n['outcome'], note))
+        elif o:
+            if not new.lists(o['outcome']):
+                continue   # the new side counts it without naming it: the counts and digests below
+            found.append(('missing', path, name, o['outcome'], '-', '') if new.format == 'run' else
+                         ('unlisted', path, name, o['outcome'], '?', ''))
+        else:
+            if not old.lists(n['outcome']):
+                continue
+            if old.format == 'run':   # a new input
+                cat = 'new-failure' if (n['rank'] or 0) >= 2 else 'new-input'
+            else:   # the old side counted it without naming it: a pipeline made or no stage
+                cat = ('new-failure' if n['rank'] >= 2 else 'regression') if n['rank'] is not None else 'scope-loss'
+            found.append((cat, path, name, '-' if old.format == 'run' else '?', n['outcome'], ''))
+    # what a baseline counts without naming: format 1 every passing or not-applicable class, format 2 the digests
+    for path in sorted(set(old.libs) & set(new.libs)):
+        if 1 in (old.format, new.format):
+            oc, nc = old.libs[path]['counts'], new.libs[path]['counts']
+            for cls in sorted(set(oc) | set(nc)):
+                if oc.get(cls, 0) != nc.get(cls, 0):
+                    found.append(('count-changed', path, cls, str(oc.get(cls, 0)), str(nc.get(cls, 0)), ''))
+            continue
+        if old.format == 'run' and new.format == 'run':
+            continue   # every row was joined
+        od, nd = old.digest_of(path), new.digest_of(path)
+        for cls in sorted(set(od) | set(nd)):
+            x, y = od.get(cls, [0, '']), nd.get(cls, [0, ''])
+            if x[0] != y[0]:
+                found.append(('count-changed', path, cls, str(x[0]), str(y[0]), ''))
+            elif x[1] != y[1] and not peer:
+                found.append(('digest-changed', path, cls, str(x[0]), str(y[0]), 'names or variants differ'))
+    # print, with the reviewed entries applied
+    totals = collections.Counter()
+    unexplained = collections.Counter()
+    listing = []
+    changed = {path for cat, path, *_ in found if cat == 'content-changed'}
+    for cat, path, name, a, b, note in found:
+        e = is_reviewed(entries, path, name, cat, changed)
+        tag = 'reviewed' if e else 'REGRESSION' if cat in REGRESSIONS else 'info' if cat in INFORMATIONAL or cat == 'improvement' else 'CHANGE'
+        totals[cat, tag] += 1
+        if not e and cat not in INFORMATIONAL:
+            unexplained[cat] += 1
+        listing.append(dict(category=cat, tag=tag, library=path, symbol=name, old=a, new=b, note=note,
+                            reason=e.get('reason') if e else None))
+        if not getattr(args, 'quiet', False):
+            print(f'{tag} {cat} {path} {name}: {a} -> {b}' + (f' ({note})' if note else '') + (f' [{e["reason"]}]' if e else ''))
+    print(f'compare {old.route}/{old.build} -> {new.route}/{new.build}: {len(old.rows)} and {len(new.rows)} rows listed')
+    for (cat, tag), k in sorted(totals.items()):
+        print(f'  {cat} ({tag}): {k}')
+    regressions = sum(k for (cat, tag), k in totals.items() if tag == 'REGRESSION')
+    print(f'  unexplained: {sum(unexplained.values())}, regressions: {regressions}')
+    if getattr(args, 'json', None):
+        Path(args.json).write_text(json.dumps(dict(old=dict(build=old.build, route=old.route),
+                                                   new=dict(build=new.build, route=new.route),
+                                                   totals={f'{c} ({t})': k for (c, t), k in sorted(totals.items())},
+                                                   changes=listing), indent=1) + '\n')
+    if regressions:
+        return 1
+    return 1 if getattr(args, 'strict', False) and sum(unexplained.values()) else 0
+
+
+def peer(args):
+    """Two routes' runs of the same inputs, function by function (run folders): where each made the pipeline the other
+    did not (by rank: a pipeline made, a fragment compiled with its link unchecked, a clean failure, an end of the
+    process), with the variant each used. A function whose variants differ (another specialization, partner stage,
+    attachment or vertex layout) was not given the same entry on both and is listed apart. Per library and per
+    workload scorecard the same counts. --json writes everything."""
+    a, b = Side(args.a), Side(args.b)
+    names = (a.route or 'a', b.route or 'b')
+    if names[0] == names[1]:
+        names = (f'{names[0]}:{a.build}', f'{names[1]}:{b.build}')
+    groups = [(n, lambda p, rx=rx: re.search(rx, p)) for n, rx in WORKLOADS]
+    repaired = {r['library'] for r in list(a.rows.values()) + list(b.rows.values()) if r.get('repaired')}
+    groups += [('repaired', lambda p: p in repaired), ('all', lambda p: True),
+               ('all-but-GESS', lambda p: not re.search(r'/GESS\.framework/', p))]
+    functions, per_lib = [], collections.defaultdict(collections.Counter)
+    cards = {n: collections.Counter() for n, _ in groups}
+    for key in sorted(set(a.rows) | set(b.rows)):
+        x, y = a.rows.get(key), b.rows.get(key)
+        path, name = key
+        if not x or not y:
+            cat = f'only-{names[0]}' if x else f'only-{names[1]}'
+        else:
+            sx, sy = scope(x['outcome']), scope(y['outcome'])
+            entry = 'same-entry' if same_variant(x, y) else 'different-entry'
+            if (x.get('content') or '') != (y.get('content') or ''):
+                entry = 'different-input'
+            if sx != 'decided' or sy != 'decided':
+                cat = f'both {sx}' if sx == sy else f'scope {sx}/{sy}'
+            elif x['rank'] == y['rank']:
+                cat = f'same {OUTCOME[x["rank"]]}'
+            else:
+                cat = f'{names[0]}-better' if x['rank'] < y['rank'] else f'{names[1]}-better'
+            cat = f'{cat} ({entry})'
+        for n, match in groups:
+            if match(path):
+                cards[n][cat] += 1
+        per_lib[path][cat] += 1
+        if not cat.startswith(('same ', 'both ')):
+            functions.append(dict(library=path, symbol=name, category=cat,
+                                  **{names[0]: x and dict(outcome=x['outcome'], detail=(x.get('detail') or '')[:200],
+                                                          variant=variant_text(x))},
+                                  **{names[1]: y and dict(outcome=y['outcome'], detail=(y.get('detail') or '')[:200],
+                                                          variant=variant_text(y))}))
+    total = cards['all']
+    print(f'peer {names[0]} ({a.build}) vs {names[1]} ({b.build}): {len(a.rows)} and {len(b.rows)} functions')
+    for cat, k in sorted(total.items()):
+        print(f'  {cat}: {k}')
+    print('scorecards (functions per category):')
+    for n, c in cards.items():
+        print(f'  {n}: ' + ', '.join(f'{k} {v}' for k, v in sorted(c.items())))
+    print('libraries where the routes differ:')
+    for path, c in sorted(per_lib.items()):
+        diff = {k: v for k, v in c.items() if not k.startswith(('same ', 'both '))}
+        if diff:
+            print(f'  {path}: ' + ', '.join(f'{k} {v}' for k, v in sorted(diff.items())))
+    verdicts = {p: (a.libs.get(p, {}).get('verdict'), b.libs.get(p, {}).get('verdict')) for p in sorted(set(a.libs) | set(b.libs))}
+    verdicts = {p: v for p, v in verdicts.items() if v[0] != v[1]}
+    print('libraries whose verdict differs:')
+    for p, (x, y) in verdicts.items():
+        print(f'  {p}: {x} / {y}')
+    if args.json:
+        Path(args.json).write_text(json.dumps(dict(
+            verdicts={p: {names[0]: x, names[1]: y} for p, (x, y) in verdicts.items()},
+            sides={names[0]: dict(build=a.build, route=a.route, target=a.target),
+                   names[1]: dict(build=b.build, route=b.route, target=b.target)},
+            totals=dict(sorted(total.items())), scorecards={n: dict(sorted(c.items())) for n, c in cards.items()},
+            libraries={p: dict(sorted(c.items())) for p, c in sorted(per_lib.items())},
+            functions=functions), indent=1) + '\n')
+    return 0
 
 
 def main(argv=None):
@@ -581,7 +1034,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     a = sub.add_parser('inventory'); a.add_argument('system'); a.add_argument('output')
     a = sub.add_parser('run'); a.add_argument('system'); a.add_argument('out')
-    a.add_argument('--hostrt', required=True); a.add_argument('--bundle', required=True)
+    a.add_argument('--hostrt', required=True); a.add_argument('--bundle')
+    a.add_argument('--control', action='store_true', help="HOSTRT is control.py's runtime of the shipping stack (MetalOld)")
     a.add_argument('--driver', required=True); a.add_argument('--partners', required=True)
     a.add_argument('-j', '--jobs', type=int, default=8); a.add_argument('--only'); a.add_argument('--timeout', type=int, default=900)
     a.add_argument('--split', type=int, default=1500, help='cut a library with more functions than this into parts')
@@ -590,16 +1044,38 @@ def main(argv=None):
     a = sub.add_parser('summary'); a.add_argument('out'); a.add_argument('--baseline')
     a.add_argument('--system', help='write the inventory again from SYSTEM first (the same libraries)')
     a = sub.add_parser('compare'); a.add_argument('old'); a.add_argument('new')
+    a.add_argument('--reviewed', default=str(Path(__file__).resolve().parent / 'reviewed.json'),
+                   help='reviewed OS-input changes (entries for this pair of builds apply)')
+    a.add_argument('--peer', action='store_true', help='two routes: outcomes by rank, classes not compared')
+    a.add_argument('--strict', action='store_true', help='exit 1 on any unreviewed change, not only a regression')
+    a.add_argument('--json', help='write every change found here'); a.add_argument('--quiet', action='store_true')
+    a = sub.add_parser('peer'); a.add_argument('a'); a.add_argument('b'); a.add_argument('--json')
     args = ap.parse_args(argv)
     if args.cmd == 'inventory':
         Path(args.output).write_text(json.dumps(inventory(args.system), indent=1) + '\n')
     elif args.cmd == 'run':
+        if not args.control and not args.bundle:
+            ap.error('--bundle is required without --control')
         for name in ('hostrt', 'bundle', 'driver', 'partners'):
-            setattr(args, name, str(Path(getattr(args, name)).resolve()))
+            if getattr(args, name):
+                setattr(args, name, str(Path(getattr(args, name)).resolve()))
         args.overlay = [str(Path(o).resolve()) for o in (args.overlay or [])]
         args.out = str(Path(args.out).resolve())
         Path(args.out).mkdir(parents=True)
         (Path(args.out) / 'hostrt.txt').write_text(args.hostrt + '\n')
+        files = lambda d, names: {n: sha((Path(d) / n).read_bytes()) for n in names if (Path(d) / n).is_file()}
+        meta = dict(route='metalold-control' if args.control else 'metal27', hostrt=args.hostrt, bundle=args.bundle,
+                    driver=sha(Path(args.driver).read_bytes()), partners=sha(Path(args.partners).read_bytes()),
+                    overlays=args.overlay, timeout=args.timeout,
+                    files=files(args.hostrt, ('pack.txt', 'bin/ip.dylib', 'dl/iCBE.dylib', 'dl/iCBE-real.dylib',
+                                              'dl/libhaoMetalCompilerCompat.dylib', 'dl/libIGIL-Metal.dylib',
+                                              'fw/Metal.framework/Versions/A/Metal', 'fw/Metal.framework/Versions/A/MetalOld.dylib',
+                                              'bundles/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver',
+                                              'root/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split')))
+        if args.bundle:
+            meta['files'].update(files(args.bundle, ('fw/Metal.framework/Versions/A/Metal', 'fw/Metal.framework/Versions/A/libHaoMetalShim.dylib',
+                                                     'fw/MTLCompiler.framework/Versions/32023/MTLCompiler')))
+        (Path(args.out) / 'run.json').write_text(json.dumps(meta, indent=1) + '\n')
         run(args)
     elif args.cmd == 'summary':
         if args.system:
@@ -609,6 +1085,8 @@ def main(argv=None):
         summary(args)
     elif args.cmd == 'compare':
         return compare(args)
+    elif args.cmd == 'peer':
+        return peer(args)
     return 0
 
 

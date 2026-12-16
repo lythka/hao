@@ -178,11 +178,16 @@ class Parse(unittest.TestCase):
         base = self.out / 'base.json'
         census27.summary(argparse.Namespace(out=self.out, baseline=base))
         b = json.loads(base.read_text())
+        self.assertEqual(b['format'], 2)
         d = b['libraries_detail']
         self.assertEqual(d['/System/A.metallib']['verdict'], 'fails')
         self.assertEqual(sorted(census27.failing_of(d['/System/A.metallib'])),
                          ['bf16_kernel', 'blend_fragment', 'bvh_kernel', 'checked_kernel', 'endless_kernel', 'hangs',
                           'interp_fragment', 'mma_kernel', 'ms_array_kernel', 'rt_kernel', 'stage_in_kernel', 'tile_kernel'])
+        # every function is either listed or counted in a digest
+        a = d['/System/A.metallib']
+        self.assertEqual(len(a['rows']) + sum(n for n, _ in a['digest'].values()), sum(a['counts'].values()))
+        self.assertEqual(a['digest']['ok'][0], 3)
         self.assertEqual(d['/System/archive.metallib']['verdict'], 'binary-archive')
         self.assertEqual(d['/System/index.metallib']['verdict'], 'llvm-module-index')
         self.assertEqual(b['by_language']['4.1'], {'ok': 1})
@@ -190,28 +195,115 @@ class Parse(unittest.TestCase):
         # an Apple GPU driver's resource: its failures are not applicable on this GPU and not failing
         self.assertEqual(agx['verdict'], 'agx-driver-resource')
         self.assertEqual(agx['counts'], {'agx-driver-resource': 1, 'not-a-pipeline-stage': 1})
-        self.assertNotIn('failing', agx)
+        self.assertEqual(census27.failing_of(agx), {})
         self.assertEqual(b['classes']['agx-driver-resource'], 1)
         self.assertEqual(b['loop_retry'], {'ok': 1, 'refused-ray-tracing': 1})
+        self.assertEqual(b['scorecards']['all']['functions'], 19)
+        self.assertEqual(b['scorecards']['all']['aborted'], 1)   # tile_kernel
+        # one row per function, with its variant
+        rows = [json.loads(l) for l in (self.out / 'rows.jsonl').read_text().splitlines()]
+        self.assertEqual(len(rows), 19)
+        picked = next(r for r in rows if r['symbol'] == 'picked_kernel')
+        self.assertEqual((picked['spec'], picked['outcome'], picked['rank']), ('required-0', 'ok', 0))
+        lonely = next(r for r in rows if r['symbol'] == 'lonely_fragment')
+        self.assertEqual(lonely['rank'], 1)
 
-    def test_compare_finds_new_failures(self):
-        old, new = self.out / 'old.json', self.out / 'new.json'
-        census27.summary(argparse.Namespace(out=self.out, baseline=old))
-        b = json.loads(old.read_text())
-        b['libraries_detail']['/System/A.metallib']['failing'].setdefault('crash-llvm-fatal', {})['x'] = ['good_kernel']
-        new.write_text(json.dumps(b))
-        self.assertEqual(census27.compare(argparse.Namespace(old=old, new=new)), 1)
-        self.assertEqual(census27.compare(argparse.Namespace(old=new, new=old)), 0)
-        # a function failing in both with another class is listed, not a new failure
-        b = json.loads(old.read_text())
-        a = b['libraries_detail']['/System/A.metallib']['failing']
-        rt = a.pop('refused-ray-tracing')
-        a.setdefault('compile-other', {}).update(rt)
-        new.write_text(json.dumps(b))
+    def rows(self):
+        census27.summary(argparse.Namespace(out=self.out, baseline=None))
+        return [json.loads(l) for l in (self.out / 'rows.jsonl').read_text().splitlines()]
+
+    def second_run(self, edit):
+        """a copy of the run whose rows EDIT changed"""
+        rows = self.rows()
+        other = self.out / 'other'
+        other.mkdir()
+        (other / 'inventory.json').write_text((self.out / 'inventory.json').read_text())
+        rows = edit(rows)
+        (other / 'rows.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        return other
+
+    def compare(self, old, new, **kw):
         listing = io.StringIO()
         with contextlib.redirect_stdout(listing):
-            self.assertEqual(census27.compare(argparse.Namespace(old=old, new=new)), 0)
-        self.assertIn('changed /System/A.metallib bvh_kernel: refused-ray-tracing -> compile-other', listing.getvalue())
+            rc = census27.compare(argparse.Namespace(old=old, new=new, reviewed=kw.get('reviewed'), peer=kw.get('peer', False),
+                                                     strict=kw.get('strict', False), json=None, quiet=False))
+        return rc, listing.getvalue()
+
+    def test_compare_outer_join(self):
+        def edit(rows):
+            out = []
+            for r in rows:
+                r = dict(r)
+                if r['symbol'] == 'good_kernel':
+                    continue                                                # a function the new run lacks
+                if r['symbol'] == 'picked_kernel':
+                    r.update(outcome='ok-fragment-unlinked', rank=1)         # a link regression
+                if r['symbol'] == 'rt_kernel':
+                    r.update(outcome='crash-intel-plugin', rank=3)           # an abort where a clean refusal was
+                if r['symbol'] == 'bins_kernel':
+                    r.update(outcome='host-rosetta', rank=None)              # out of what was decided
+                if r['symbol'] == 'mma_kernel':
+                    r.update(outcome='ok', rank=0)                           # better
+                if r['symbol'] == 'endless_kernel':
+                    r.update(spec='numbers-1')                               # the same class with another variant
+                out.append(r)
+            return out
+        new = self.second_run(edit)
+        rc, text = self.compare(self.out, new)
+        self.assertEqual(rc, 1)
+        for line in ('REGRESSION missing /System/A.metallib good_kernel: ok -> -',
+                     'REGRESSION regression /System/A.metallib picked_kernel: ok -> ok-fragment-unlinked',
+                     'REGRESSION regression /System/A.metallib rt_kernel: refused-ray-tracing -> crash-intel-plugin',
+                     'REGRESSION scope-loss /System/A.metallib bins_kernel: ok -> host-rosetta',
+                     'info improvement /System/A.metallib mma_kernel: refused-matrix-width -> ok',
+                     'CHANGE variant-changed /System/A.metallib endless_kernel'):
+            self.assertIn(line, text)
+        self.assertEqual(self.compare(self.out, self.out)[0], 0)
+        self.assertIn('unexplained: 0, regressions: 0', self.compare(self.out, self.out)[1])
+
+    def test_compare_reviewed_and_baselines(self):
+        base = self.out / 'base.json'
+        census27.summary(argparse.Namespace(out=self.out, baseline=base))
+        # a baseline against its own run: nothing differs
+        rc, text = self.compare(base, self.out, strict=True)
+        self.assertEqual(rc, 0, text)
+        new = self.second_run(lambda rows: [dict(r, outcome='compile-other', rank=2, detail='x')
+                                            if r['symbol'] == 'good_kernel' else r for r in rows])
+        rc, text = self.compare(base, new)
+        self.assertEqual(rc, 1)
+        self.assertIn('REGRESSION new-failure /System/A.metallib good_kernel: ? -> compile-other', text)
+        self.assertIn('count-changed /System/A.metallib ok: 3 -> 2', text)
+        reviewed = self.out / 'reviewed.json'
+        reviewed.write_text(json.dumps(dict(entries=[dict(builds=['27X1', '27X1'], library='/System/A.metallib',
+                                                          symbol='*', change='*', reason='an input change')])))
+        rc, text = self.compare(base, new, reviewed=reviewed, strict=True)
+        self.assertEqual(rc, 0, text)
+        self.assertIn('reviewed new-failure /System/A.metallib good_kernel', text)
+        # a format 1 baseline: failing functions by name, every other class by count
+        old1 = self.out / 'old1.json'
+        b = json.loads(base.read_text())
+        for lib in b['libraries_detail'].values():
+            rows = lib.pop('rows', [])
+            lib.pop('digest', None)
+            failing = {}
+            for fn, cls, d, _ in rows:
+                if cls not in census27.PASSING + census27.NOT_APPLICABLE:
+                    failing.setdefault(cls, {}).setdefault(b['details'][d], []).append(fn)
+            if failing:
+                lib['failing'] = failing
+        b['format'] = 1
+        old1.write_text(json.dumps(b))
+        rc, text = self.compare(old1, self.out, strict=True)
+        self.assertEqual(rc, 0, text)
+        rc, text = self.compare(old1, new)
+        self.assertEqual(rc, 1)
+        self.assertIn('REGRESSION new-failure /System/A.metallib good_kernel', text)
+
+    def test_peer_compares_ranks(self):
+        new = self.second_run(lambda rows: [dict(r, outcome='compile-other', rank=2) if r['outcome'] == 'refused-ray-tracing'
+                                            else r for r in rows])
+        rc, text = self.compare(self.out, new, peer=True, strict=True)
+        self.assertEqual(rc, 0, text)
 
 
 class Baselines(unittest.TestCase):
@@ -219,7 +311,7 @@ class Baselines(unittest.TestCase):
         files = sorted(HERE.parent.glob('baseline-*.json'))
         for f in files:
             b = json.loads(f.read_text())
-            self.assertEqual(b['format'], 1)
+            self.assertIn(b['format'], (1, 2))
             self.assertEqual(f.name, f'baseline-{b["system_build"]}.json')
             self.assertEqual(len(b['libraries_detail']), b['libraries'])
             self.assertEqual(sum(b['classes'].values()), b['functions'])
@@ -229,6 +321,9 @@ class Baselines(unittest.TestCase):
                     counted[k] = counted.get(k, 0) + v
                 for fn, cls in census27.failing_of(lib).items():
                     self.assertNotIn(cls, census27.PASSING + census27.NOT_APPLICABLE, fn)
+                if b['format'] == 2:   # every function listed or digested
+                    listed = len(lib.get('rows', [])) + sum(n for n, _ in lib.get('digest', {}).values())
+                    self.assertEqual(listed, sum(lib['counts'].values()))
             self.assertEqual(counted, b['classes'])
             self.assertLess(f.stat().st_size, 1 << 20)   # the repository's file size limit
 
