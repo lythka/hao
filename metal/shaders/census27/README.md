@@ -21,7 +21,12 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
   `iCBE.dylib`: [metallib](../metallib/README.md)
   `runtime-build`, the pack's input `quad`; the stand-in reads the runtime's block names through the replay's `/System`
   redirection, as on the target),
-  and `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image). The compilers' own
+  and `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image). As the pack installs it,
+  `dl/iCBE.dylib` should be the argument-buffer iCBE wrapper ([argbuf](../../shims/argbuf/README.md), the pack's input
+  `argbuf`) with the repaired iCBE beside it as `dl/iCBE-real.dylib`: its AIR hook rewrites the pointers vertex and
+  fragment functions load from constant memory (argument buffers), on which 3802 ends the process without it (20
+  functions of the 2026-12-15 baselines, VFX, VectorKit, CoreRE, Vista, CommunicationsUI; 26B131 and 26C62 alike,
+  2026-12-16). The baselines here were recorded without the wrapper. The compilers' own
   files at `/System` paths (3802's precompiled headers, `libGPUCompilerImplLazy.dylib`) come from the runtime's `root/`
   through the replay interposer.
 - `--overlay`: a [metallib](../metallib/README.md) output; its copy of a library is used, so the census sees the pack's
