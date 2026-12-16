@@ -9,31 +9,51 @@
                        IGIL-filter variant when the set has one)
   replyseed.py stack ROOT [--json]
       the stack's components (label, System path, kind, identity) and digest, as the stand-in measures them
-  replyseed.py hostrt OUT --view VIEW --metal27 DIR
-      a host replay runtime made from VIEW (relinked into OUT, signed ad hoc) and the metal27_installed row DIR
-      (Metal27 and its shim): the image's own compiler stack, run under Rosetta
-  replyseed.py build OUT --view VIEW --metal27 DIR --captures DIR [DIR...] [--dumps DIR...] [--jobs N]
+  replyseed.py hostrt OUT --view VIEW [--metal27 DIR]
+      a host replay runtime made from VIEW (relinked into OUT, signed ad hoc) and VIEW's Metal27 and shim (or the
+      metal27_installed row DIR's): the image's own compiler stack, run under Rosetta
+  replyseed.py identity BUILD --view VIEW [--cache DIR]
+      the identities BUILD's installed compiler service keys by, each checked against BUILD's record in inputs.json
+  replyseed.py build OUT --view VIEW --captures DIR [DIR...] [--build BUILD] [--cache DIR] [--other-engine]
+                     [--expect FILE] [--metal27 DIR] [--dumps DIR...] [--jobs N] [--hostrt RT]
       replays every captured request through the stand-in (tests/standin_harness.c, built here with the stand-in's
-      stamp) and the host runtime, and writes OUT/metal27-replies.tar (System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies: one entry per
-      key and manifest.json), OUT/manifest.json (the same file), OUT/keys.json (the key parts, the stack and every
-      entry's key, request and reply size: no reply bytes), OUT/timings.json (host compile times; not in the tar),
-      OUT/replyseed.json (inputs and counts)
+      stamp) and the host runtime, each in a process of its own, and writes OUT/metal27-replies.tar
+      (System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies: one
+      entry per key and manifest.json), OUT/manifest.json (the same file), OUT/keys.json (the key parts, the stack and
+      every entry's key, request and reply size: no reply bytes), OUT/timings.json and OUT/outcomes.json (host compile
+      times and each request's outcome; not in the tar), OUT/replyseed.json (inputs and counts)
   replyseed.py captures OUT [--captures DIR...] [--dumps DIR...]
       a capture set (a row): every record once, named PROCESS-PID-SEQ.cap, and index.json
 
-The seed's key parts (manifest.json "key"): the stand-in's source stamp (make.py standin_source_sha), the template,
-the OS build (the host's kern.osversion: it must be the image's), the LC_UUIDs of Golden Gate's own Metal and
-GPUCompiler 32023 LLVM (the host's, which build refuses unless the host's Metal is --metal27's), the switches, and the
-stack digest of VIEW (keys.json: the deterministic part, what release/build/build locks; 3802's replies carry heap
-pointers and the compile time, so the entries' bytes differ from run to run). A seed
-answers only requests whose key matches all of them, so it must be remade whenever one changes: the stand-in's
-sources, the template, OCLP's compilers, metal-compiler-compat, the plugin, libIGIL-Metal, iCBE, the IGIL runtime.
+VIEW is the image's compiler stack at its System paths with its Metal27: a gpu-hd4000-metal27 pack tree
+(metal/pack), or `view`'s output with the metal27_installed row's Metal27 (target). The key (replycache.c, format 3)
+is the one the image's own installed compiler service derives, never the host's: the stand-in's source stamp, the
+template, BUILD (default the host's kern.osversion), the switches, the stack digest and the plugin file measured on
+VIEW, the image's Metal27 as dyld loads it there (VIEW's file: the cut's LC_UUID), and GPUCompiler 32023's LLVM and
+Impl as BUILD's own x86_64 cache records them (inputs.json). `identity` checks each of these separately against
+BUILD's one record: the image's Metal27 is the installed file (SHA-256) with the cut's UUID, not Apple's Metal or
+another build's; --cache, BUILD's x86_64 cache, has the pinned cache UUID and image UUIDs; the replay engine's 32023 is
+BUILD's. The harness's description of the key (format, translator, os, switches, stack, Golden Gate's images,
+profile) must equal replyseed.py's own derivation, and every key the harness gives must equal request_key's: the
+seed's keys are shown, request by request, to be the installed service's.
+
+The replay engine's GPUCompiler 32023 (31001's fixIr and the stand-in's AIR passes read 27's AIR with it) is the
+host's: another build's does not load on this host (26C62's libLLVM binds a libSystem symbol 26B131 lacks).
+--other-engine accepts the host's for another BUILD; the manifest records it (build.replay_engine_32023).
+
+Only validated successes are seeded: a compile that gave status 0 in a process that ended normally, the outcome
+--expect (the recorded-request suite, tests/recorded) records for it on BUILD (any other outcome refuses the build),
+its entry checking under the key both derivations agree on. A seed answers only requests whose key matches all of its
+parts, so it must be remade whenever one changes: the stand-in's sources, the template, OCLP's compilers,
+metal-compiler-compat, the plugin, libIGIL-Metal, iCBE, the IGIL runtime, Metal27, the build. metal/pack refuses a
+seed whose stamp, template, stack, Metal27 or profile the pack's own tree does not give;
 patches/golden-gate-metal27-replies refuses an image whose stack differs from the manifest's.
 
 Captures: the capture build's records (PROG-PID-NNNNN.cap, make.py capture) or, with --dumps, the older dump folders
 (PROG-PID-NNN.reqT with PROG-PID.log and PROG-PID-000.targetdata). Identical requests (same key) are compiled once.
-A request that fails (status != 0) or crashes the harness is listed under "not_kept" and not kept. Output is
-deterministic: entries and the tar depend only on the requests and the stack (timings.json aside).
+A request that fails (status != 0) or ends its process is listed under "not_kept" with its outcome. keys.json is
+deterministic; 3802 writes heap pointers and the compile time into its replies, so the entries' bytes differ from
+run to run.
 """
 import argparse
 import concurrent.futures
@@ -54,13 +74,18 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SEED_PATH = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies'
-FORMAT = 1
+FORMAT = 2   # the manifest's (key format 3: replycache.h HAO_RC_FORMAT)
+KEY_FORMAT = 3
 TREES = ['System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802',
          'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001',
          'System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802',
          'System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001']
 PLUGIN = '/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libMTLIntelCompilerPlugin.dylib'
-SWITCHES = 'reflection=1 stitch=1 binds=1 compat=1'   # the stand-in's defaults (standin.c rc_ready)
+# the stand-in's defaults (standin.c key_switches): every switch that changes a reply
+SWITCHES = 'reflection=1 stitch=1 binds=1 compat=1 layouts=1 fnptr=1 air=1 types=0 link=0 native=1'
+APPLE = ('metal', 'gpucompiler-32023-llvm', 'gpucompiler-32023-impl')   # replycache.c kApple, in order
+METAL = 'System/Library/Frameworks/Metal.framework/Versions/A/Metal'
+SHIM = 'System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetal.dylib'
 
 
 def make():
@@ -194,6 +219,171 @@ def stack(root):
     return {'digest': h.hexdigest(), 'components': comps}
 
 
+# --- the key, as replycache.c derives it ------------------------------------------------------------------------------
+def uuid_hex(u):
+    """A UUID as 32 lowercase hex digits (the pins are written 8-4-4-4-12)."""
+    return u.replace('-', '').lower()
+
+
+def apple_digest(apple):
+    """replycache.c's digest of Golden Gate's images: APPLE {name: 32 hex digits, or None absent}."""
+    h = hashlib.sha256(b'hao-metal27-apple-1\0')
+    for name in APPLE:
+        h.update(name.encode() + b'\0'); h.update(bytes.fromhex(apple.get(name) or '00' * 16))
+    return h.digest()
+
+
+def profile_digest(parts):
+    """replycache.c profile_digest: PARTS {format, translator, template_sha256, os, apple, switches, stack}."""
+    h = hashlib.sha256(b'hao-metal27-profile-3\0')
+    h.update(struct.pack('<I', parts['format'])); h.update(parts['translator'].encode() + b'\0')
+    h.update(bytes.fromhex(parts['template_sha256'])); h.update(parts['os'].encode() + b'\0')
+    h.update(apple_digest(parts['apple'])); h.update(parts['switches'].encode() + b'\0')
+    h.update(bytes.fromhex(parts['stack']))
+    return h.hexdigest()
+
+
+def request_key(profile, cap, root, type_=None, request=None):
+    """replycache.c hao_rc_key for the capture record CAP (read_cap) under PROFILE (hex), the plugin file measured
+    under the image root ROOT; TYPE_ and REQUEST replace the record's (a family key)."""
+    bound = cap['plugin'] != 0xffffffff
+    req = cap['request'] if request is None else request
+    h = hashlib.sha256(b'hao-metal27-reply-key-3\0')
+    h.update(bytes.fromhex(profile))
+    h.update(struct.pack('<II', 1 if bound else 0, cap['type'] if type_ is None else type_))
+    if bound:
+        kind, ident = ident_file(Path(root) / cap['plugin_path'].lstrip('/'))
+        td = cap['target_data']
+        h.update(cap['plugin_path'].encode() + b'\0'); h.update(bytes([kind])); h.update(ident)
+        h.update(struct.pack('<Q', len(td))); h.update(hashlib.sha256(td).digest())
+    h.update(struct.pack('<Q', len(req))); h.update(req)
+    return h.hexdigest()
+
+
+def describe_parts(text):
+    """The parts of a harness describe (hao_rc_describe) as a dict."""
+    d = {'apple': {}, 'apple_how': {}}
+    for line in text.splitlines():
+        w = line.split()
+        if not w:
+            continue
+        if w[0] == 'apple':
+            d['apple'][w[1]] = None if w[2] == 'absent' else w[2]
+            d['apple_how'][w[1]] = w[3]
+        elif w[0] in ('format', 'translator', 'os', 'template', 'stack', 'profile', 'process-cache'):
+            d[w[0]] = w[1]
+        elif w[0] == 'switches':
+            d['switches'] = line.split(' ', 1)[1]
+    d['format'] = int(d.get('format', 0))
+    return d
+
+
+# --- one build's identities -------------------------------------------------------------------------------------------
+def build_record(build):
+    """BUILD's pinned identities (inputs.json): its x86_64 cache and the images in it the key names, Apple's Metal, the
+    Metal27 cut and the installed (signed) Metal27 file."""
+    builds = make()['BUILDS']
+    if build not in builds:
+        raise SystemExit(f'inputs.json has no build {build} (builds: {", ".join(sorted(builds))})')
+    c, m = builds[build]['x86_64_cache'], builds[build]['metal27']
+    if 'images' not in c:
+        raise SystemExit(f'inputs.json: build {build} pins no cache images')
+    return {'build': build, 'cache_uuid': uuid_hex(c['uuid']),
+            'cache_images': {k: uuid_hex(v) for k, v in c['images'].items()},
+            'metal_uuid': uuid_hex(m['lc_uuid']), 'cut_uuid': uuid_hex(m['cut_uuid']), 'cut_sha256': m['cut_sha256'],
+            'installed_sha256': m['installed'][f'root/{METAL}']}
+
+
+def cache_image_uuids(cache_dir, paths):
+    """{path: LC_UUID hex} of the images at PATHS in the x86_64 dyld cache CACHE_DIR, and the cache's UUID."""
+    sys.path.insert(0, str(make()['CACHE_DYLIB']))
+    import dsc   # noqa: E402  release/host-tools/cache-dylib
+    c = dsc.Cache(str(cache_dir), 'x86_64')
+    out = {}
+    for addr, path in c.image_list:
+        if path in paths:
+            head = c.read(addr, 32)
+            ncmds, size = struct.unpack_from('<II', head, 16)
+            lc, at = c.read(addr + 32, size), 0
+            for _ in range(ncmds):
+                cmd, sz = struct.unpack_from('<II', lc, at)
+                if cmd == 0x1b:
+                    out[path] = lc[at + 8:at + 24].hex()
+                at += sz
+    return c.uuid.hex(), out
+
+
+def apple_paths():
+    """{name: System path} of replycache.c's kApple."""
+    src = (HERE / 'src' / 'replycache.c').read_text()
+    block = src.split('kApple[][2] = {', 1)[1].split('};', 1)[0]
+    rows = dict(re.findall(r'\{"([^"]+)", "([^"]+)"\}', block))
+    if tuple(rows) != APPLE:
+        raise SystemExit(f'replycache.c kApple is {tuple(rows)}, replyseed.py knows {APPLE}')
+    return rows
+
+
+def identity(build, tree, cache=None, engine=None):
+    """The identities BUILD's installed compiler service keys by, each checked on its own against BUILD's record:
+    the image's Metal (TREE's file: the installed file's SHA-256, the cut's LC_UUID, neither Apple's Metal nor another
+    build's), Apple's Metal and GPUCompiler 32023 in the build's cache (record; CACHE, the build's x86_64 dyld cache
+    folder, read when given: its UUID and the images'), and the replay engine's 32023 (ENGINE {'cache': the cache it
+    is from, 'images': {name: LC_UUID hex}}: what the harness loads, the build's own). Returns {'record', 'apple' (the key's), 'how', 'checked'}; SystemExit on any
+    other combination."""
+    rec = build_record(build)
+    bad, checked = [], []
+    others = [build_record(b) for b in make()['BUILDS'] if b != build]
+    if rec['metal_uuid'] == rec['cut_uuid']:
+        bad.append(f'{build}: the record\'s Metal and its cut have one UUID')
+    if rec['cache_images'].get('metal') != rec['metal_uuid']:
+        bad.append(f'{build}: the record\'s cache Metal {rec["cache_images"].get("metal")} is not its Metal {rec["metal_uuid"]}')
+    for o in others:
+        for k in ('cache_uuid', 'metal_uuid', 'cut_uuid', 'installed_sha256'):
+            if o[k] == rec[k]:
+                bad.append(f'{build} and {o["build"]} pin the same {k} {rec[k]}')
+        for name, u in rec['cache_images'].items():
+            if o['cache_images'].get(name) == u:
+                bad.append(f'{build} and {o["build"]} pin the same {name} {u}')
+    metal = Path(tree) / METAL
+    if not metal.is_file():
+        bad.append(f'{metal}: no Metal27 in the image')
+    else:
+        got_sha, got_uuid = sha256(metal), macho_uuid(metal)
+        if got_sha != rec['installed_sha256']:
+            bad.append(f'{metal}: sha256 {got_sha[:16]}, {build}\'s installed Metal27 is {rec["installed_sha256"][:16]}')
+        if got_uuid == rec['metal_uuid']:
+            bad.append(f'{metal}: Apple\'s own Metal ({got_uuid}), not Metal27')
+        elif any(got_uuid in (o['cut_uuid'], o['metal_uuid']) for o in others):
+            bad.append(f'{metal}: LC_UUID {got_uuid} is another build\'s')
+        elif got_uuid != rec['cut_uuid']:
+            bad.append(f'{metal}: LC_UUID {got_uuid}, {build}\'s cut is {rec["cut_uuid"]}')
+        checked.append(f'image Metal27 sha256 {got_sha} LC_UUID {got_uuid}')
+    paths = apple_paths()
+    if cache:
+        cu, imgs = cache_image_uuids(cache, set(paths.values()))
+        if cu != rec['cache_uuid']:
+            bad.append(f'{cache}: cache UUID {cu}, {build}\'s is {rec["cache_uuid"]}')
+        for name, path in paths.items():
+            if imgs.get(path) != rec['cache_images'].get(name):
+                bad.append(f'{cache}: {name} {imgs.get(path)}, {build}\'s is {rec["cache_images"].get(name)}')
+        checked.append(f'cache {cu}: ' + ', '.join(f'{n} {imgs.get(p)}' for n, p in paths.items()))
+    if engine:   # {'cache': the x86_64 cache the replay engine's 32023 is from, 'images': {name: uuid}}
+        if engine['cache'] != rec['cache_uuid']:
+            bad.append(f'the replay engine\'s GPUCompiler 32023 is from the cache {engine["cache"]}, {build}\'s is '
+                       f'{rec["cache_uuid"]}')
+        for name, u in (engine.get('images') or {}).items():
+            if u != rec['cache_images'].get(name):
+                bad.append(f'the replay engine\'s {name} is {u}, {build}\'s is {rec["cache_images"].get(name)}')
+        checked.append(f'replay engine: GPUCompiler 32023 of the cache {engine["cache"]}' +
+                       ''.join(f', {n} {u}' for n, u in (engine.get('images') or {}).items()))
+    if bad:
+        raise SystemExit('identities do not make one build record:\n  ' + '\n  '.join(bad))
+    # the installed service: Metal27 on disk (or folded into the cache, the same image), 32023 from the cache
+    apple = {'metal': rec['cut_uuid'], **{n: rec['cache_images'][n] for n in APPLE if n != 'metal'}}
+    how = {'metal': 'disk', **{n: 'given' for n in APPLE if n != 'metal'}}
+    return {'record': rec, 'apple': apple, 'how': how, 'checked': checked}
+
+
 # --- the image view ---------------------------------------------------------------------------------------------------
 def oclp_view(oclp, want_trees, want_files, out):
     """Copy what OCLP's install map puts at WANT_TREES (folders) and WANT_FILES into OUT (later entries win)."""
@@ -312,9 +502,14 @@ def interposer(ip):
     subprocess.run(['codesign', '-f', '-s', '-', str(ip)], check=True, capture_output=True)
 
 
-def hostrt(out, viewdir, metal27):
-    """A host replay runtime from VIEWDIR (see the module doc). Returns {System path: RT path} for kStack."""
-    out, viewdir, metal27 = Path(out), Path(viewdir), Path(metal27)
+def hostrt(out, viewdir, metal27=None):
+    """A host replay runtime from VIEWDIR (see the module doc). Returns {System path: RT path} for kStack. METAL27: a
+    make.py installed output whose Metal27 and shim the runtime takes (default: VIEWDIR's own, a pack tree). The
+    runtime's GPUCompiler 32023 (31001's fixIr and the stand-in's AIR passes read 27's AIR with it) is the host's own:
+    another build's cannot load here (26C62's libLLVM binds _exclaves_indicator_chillpill_state, which 26B131's
+    libSystem does not export)."""
+    out, viewdir = Path(out), Path(viewdir)
+    mroot = Path(metal27) / 'root' if metal27 else viewdir
     if out.exists():
         raise SystemExit(f'{out} exists; give a new folder')
     where = {}
@@ -338,9 +533,17 @@ def hostrt(out, viewdir, metal27):
             shutil.copyfile(src, where[p])
     m = out / 'fw/Metal.framework/Versions/A'
     m.mkdir(parents=True)
-    shutil.copyfile(metal27 / 'root/System/Library/Frameworks/Metal.framework/Versions/A/Metal', m / 'Metal')
+    shutil.copyfile(mroot / METAL, m / 'Metal')
     shim = make()['SHIM_INSTALLED']   # found in dl/ by its leaf name (DYLD_LIBRARY_PATH)
-    shutil.copyfile(metal27 / 'root' / shim.lstrip('/'), out / 'dl' / Path(shim).name)
+    shutil.copyfile(mroot / shim.lstrip('/'), out / 'dl' / Path(shim).name)
+    # the compilers also open their own files by System path (3802's frontend its precompiled headers when the Intel
+    # plugin compiles a vertex fetch, libGPUCompiler its libGPUCompilerImplLazy.dylib): the replay interposer maps a
+    # /System path to root/'s copy when there is one. Without these links 3802's frontend finds no header and the
+    # plugin asserts (hsModule) on every vertex function whose fetch it compiles from source.
+    pf = out / 'root/System/Library/PrivateFrameworks'
+    pf.mkdir(parents=True, exist_ok=True)
+    for fw in ('GPUCompiler.framework', 'MTLCompiler.framework'):
+        (pf / fw).symlink_to(os.path.relpath(out / 'fw' / fw, pf))
     prep = runpy.run_path(str(REPO / 'metal' / 'shaders' / 'lib' / 'prepare.py'))
     log = io.StringIO()
     bins = prep['relink'](str(out), log)
@@ -426,27 +629,70 @@ def harness(work, stamp):
     return h
 
 
-def run_env(rt, template, digest, entries, modcache):
-    return {'HOME': os.environ.get('HOME', '/'), 'PATH': '/usr/bin:/bin',
-            'DYLD_INSERT_LIBRARIES': str(rt / 'bin/ip.dylib'), 'DYLD_FRAMEWORK_PATH': str(rt / 'fw'),
-            'DYLD_LIBRARY_PATH': str(rt / 'dl'), 'RP_ROOT': str(rt / 'root'),
-            'HAO_MTLCOMPILER_3802': str(rt / 'fw/MTLCompiler.framework/Versions/3802/MTLCompiler'),
-            'HAO_MTLCOMPILER_31001': str(rt / 'fw/MTLCompiler.framework/Versions/31001/MTLCompiler'),
-            'HAO_LLVM_HELPER_31001': str(rt / 'fw/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib'),
-            'HAO_METAL_COMPAT': str(rt / 'fw/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib'),
-            'HAO_DOWNGRADE_TEMPLATE': str(template), 'HAO_REPLY_STACK': digest,
-            'HAO_REPLY_CACHE': 'cache', 'HAO_REPLY_CACHE_DIR': str(entries), 'HAO_REPLY_CACHE_MB': '100000',
-            'HAO_FE_MODULE_CACHE': str(modcache)}
+def run_env(rt, template, entries, modcache, image=None, os_build=None, apple=None, digest=None):
+    """The harness's environment on the host runtime RT. The key is the one IMAGE's (a pack tree) own compiler service
+    derives: its stack, plugin and Metal27 measured under IMAGE, OS_BUILD its build, APPLE {name: LC_UUID hex} the
+    identities of the images it does not have on disk (its build's cache's). DIGEST gives the stack digest instead
+    (tests)."""
+    rt = Path(rt)
+    env = {'HOME': os.environ.get('HOME', '/'), 'PATH': '/usr/bin:/bin',
+           'DYLD_INSERT_LIBRARIES': str(rt / 'bin/ip.dylib'), 'DYLD_FRAMEWORK_PATH': str(rt / 'fw'),
+           'DYLD_LIBRARY_PATH': str(rt / 'dl'), 'RP_ROOT': str(rt / 'root'),
+           'HAO_MTLCOMPILER_3802': str(rt / 'fw/MTLCompiler.framework/Versions/3802/MTLCompiler'),
+           'HAO_MTLCOMPILER_31001': str(rt / 'fw/MTLCompiler.framework/Versions/31001/MTLCompiler'),
+           'HAO_LLVM_HELPER_31001': str(rt / 'fw/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib'),
+           'HAO_METAL_COMPAT': str(rt / 'fw/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib'),
+           'HAO_DOWNGRADE_TEMPLATE': str(template),
+           'HAO_REPLY_CACHE': 'cache', 'HAO_REPLY_CACHE_DIR': str(entries), 'HAO_REPLY_CACHE_MB': '100000',
+           'HAO_FE_MODULE_CACHE': str(modcache)}
+    if image:
+        env['HAO_REPLY_STACK_ROOT'] = str(image)
+    if os_build:
+        env['HAO_REPLY_OS'] = os_build
+    if apple:
+        env['HAO_REPLY_APPLE'] = ','.join(f'{k}={v}' for k, v in sorted(apple.items()))
+    if digest:
+        env['HAO_REPLY_STACK'] = digest
+    return env
 
 
-def replay_one(h, env, cap, out):
-    r = subprocess.run([str(h), 'replay', str(cap), str(out)], env=env, capture_output=True, text=True, timeout=1800)
-    key = re.search(r'\[harness\] key (\S+) captured (\S+)', r.stderr)
-    ms = re.search(r'\[harness\] compile ([\d.]+) ms status (-?\d+)', r.stderr)
-    err = re.search(r'reply error: (.*)', r.stderr)
-    return {'rc': r.returncode, 'key': key[1] if key else None, 'ms': float(ms[1]) if ms else None,
-            'status': int(ms[2]) if ms else None, 'error': err[1][:300] if err else None,
-            'tail': r.stderr[-1500:] if r.returncode not in (0, 1) else ''}
+def outcome(rc, status, error):
+    """What one replay in its own process gave: ok (status 0), refused (the stand-in's or a compiler's failed compile,
+    answered to 27), abort (the process ended by a signal or another exit: a crash, an assertion), timeout."""
+    if rc == 0 and status == 0:
+        return 'ok'
+    if rc == 1 and status not in (None, 0):
+        return 'refused'
+    return 'timeout' if rc == 'timeout' else 'abort'
+
+
+def replay_one(h, env, cap, out, timeout=1800):
+    """CAP through the harness in a process of its own (a crash ends only that process)."""
+    try:
+        r = subprocess.run([str(h), 'replay', str(cap), str(out)], env=env, capture_output=True, text=True,
+                           timeout=timeout, errors='replace')
+        rc, err_text = r.returncode, r.stderr
+    except subprocess.TimeoutExpired as e:
+        rc, err_text = 'timeout', (e.stderr or b'').decode(errors='replace') if isinstance(e.stderr, bytes) else (e.stderr or '')
+    key = re.search(r'\[harness\] key (\S+) captured (\S+)', err_text)
+    ms = re.search(r'\[harness\] compile ([\d.]+) ms status (-?\d+)', err_text)
+    err = re.search(r'reply error: (.*)', err_text)
+    status = int(ms[2]) if ms else None
+    errline = err[1][:300] if err else None
+    if errline is None and rc not in (0, 1):
+        tail = [l for l in err_text.splitlines() if l.strip() and not l.startswith('[')]
+        errline = tail[-1][:300] if tail else f'exit {rc}'
+    engine = sorted(set(re.findall(r'-> (\S+/Versions/32023/Libraries/lib\w+\.dylib)', err_text)))
+    return {'rc': rc, 'key': key[1] if key else None, 'ms': float(ms[1]) if ms else None, 'status': status,
+            'error': errline, 'outcome': outcome(rc, status, errline), 'engine': engine,
+            'tail': err_text[-1500:] if rc not in (0, 1) else ''}
+
+
+def group_id(c):
+    """The identity of a distinct request (everything of the key a record carries: type, binding, plugin path, target
+    data, request bytes; the process aside)."""
+    return hashlib.sha256(b'%d %d\0' % (c['type'], c['plugin'] != 0xffffffff) + c['plugin_path'].encode() + b'\0' +
+                          hashlib.sha256(c['target_data']).digest() + c['request']).hexdigest()
 
 
 def deterministic_tar(folder, members, tar):
@@ -503,6 +749,22 @@ def with_format(req, fmt=None, hash_byte=None):
         b[at] = fmt
     if hash_byte is not None:
         b[56:88] = bytes([hash_byte]) * 32
+    return bytes(b)
+
+
+FAMILY_TYPE = 0x80000000   # standin.c: a family key is keyed as type | FAMILY_TYPE
+
+
+def family_request(req):
+    """standin.c family_bytes: the request with the descriptor hash and both format fields zeroed, or None."""
+    f = format_fields(req)
+    if f is None:
+        return None
+    u, at, _ = f
+    b = bytearray(req)
+    b[56:88] = bytes(32)
+    struct.pack_into('<H', b, u, struct.unpack_from('<H', b, u)[0] & 0xf)
+    b[at] = 0
     return bytes(b)
 
 
@@ -601,70 +863,133 @@ def macho_uuid(path):
     return None
 
 
-def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
-    out, viewdir, metal27 = Path(out), Path(viewdir), Path(metal27)
-    if out.exists():
-        raise SystemExit(f'{out} exists; give a new folder')
-    work = out / 'work'
-    work.mkdir(parents=True)
-    M = make()
-    stamp = M['standin_source_sha']()
-    template = work / 'downgrade-template.req7'
-    template.write_bytes(M['template_bytes']())
-    st = stack(viewdir)
-    osb = subprocess.run(['sysctl', '-n', 'kern.osversion'], capture_output=True, text=True, check=True).stdout.strip()
-    rt = Path(rt) if rt else work / 'hostrt'
-    if not (rt / 'stack-map.json').is_file():
-        hostrt(rt, viewdir, metal27)
-    h = harness(work, stamp)
+def host_build():
+    return subprocess.run(['sysctl', '-n', 'kern.osversion'], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def load_captures(captures=(), dumps=()):
     caps = []
     for c in captures:
         caps += [read_cap(p) for p in sorted(Path(c).rglob('*.cap'))]
     for d in dumps:
         caps += from_dumps(d)
-    # the request files the harness replays (dump conversions written as records)
-    reqs = work / 'requests'
-    reqs.mkdir()
-    entries = work / 'entries'
-    modcache = work / 'module-cache'
-    modcache.mkdir()
-    env = run_env(rt, template, st['digest'], entries, modcache)
-    # parts check: the harness's own description of the key must name this stamp, template and stack
+    return caps
+
+
+def prepare(work, viewdir, metal27=None, rt=None, target=None, cache=None, other_engine=False):
+    """The harness, the host runtime and the environment that derive TARGET's installed key for the image VIEWDIR (a
+    pack tree), every identity checked against TARGET's build record (identity). The replay engine's GPUCompiler 32023
+    (31001's fixIr and the stand-in's AIR passes read 27's AIR with it) is the host's: it must be TARGET's, unless
+    OTHER_ENGINE accepts the host's for another build (recorded in the manifest; the key still names TARGET's).
+    Returns a dict: h, env, rt, desc (describe_parts), parts (the profile's parts), identity, stamp, template (path),
+    engine, host, target."""
+    work, viewdir = Path(work).resolve(), Path(viewdir).resolve()
+    M = make()
+    stamp = M['standin_source_sha']()
+    host = host_build()
+    target = target or host
+    template = work / 'downgrade-template.req7'
+    template.write_bytes(M['template_bytes']())
+    rt = Path(rt) if rt else work / 'hostrt'
+    if not (rt / 'stack-map.json').is_file():
+        hostrt(rt, viewdir, metal27)
+    h = harness(work, stamp)
+    for d in ('entries', 'module-cache'):
+        (work / d).mkdir(exist_ok=True)
+    host_env = run_env(rt, template, work / 'entries', work / 'module-cache')
+    r = subprocess.run([str(h), 'describe', 'x', str(work / 'host-describe.txt')], env=host_env, capture_output=True,
+                       text=True)
+    if r.returncode:
+        raise SystemExit('harness describe failed: ' + r.stderr[-800:])
+    hd = describe_parts((work / 'host-describe.txt').read_text())
+    eng = {'build': host, 'cache': hd.get('process-cache'), 'images': {n: hd['apple'][n] for n in APPLE if n != 'metal'}}
+    if target != host and not other_engine:
+        raise SystemExit(f'the host is {host}: its GPUCompiler 32023 is not {target}\'s (--other-engine accepts it as the '
+                         'replay engine; the key still names the image\'s)')
+    idn = identity(target, viewdir, cache, eng if target == host else None)
+    apple_given = {n: u for n, u in idn['apple'].items() if idn['how'][n] == 'given'}
+    env = run_env(rt, template, work / 'entries', work / 'module-cache', image=viewdir, os_build=target, apple=apple_given)
     r = subprocess.run([str(h), 'describe', 'x', str(work / 'describe.txt')], env=env, capture_output=True, text=True)
     if r.returncode:
         raise SystemExit('harness describe failed: ' + r.stderr[-800:])
-    desc = (work / 'describe.txt').read_text()
-    if f'translator {stamp}\n' not in desc or f'stack {st["digest"]} (given)' not in desc or f'os {osb}\n' not in desc \
-            or f'switches {SWITCHES}\n' not in desc:
-        raise SystemExit('the harness keys with other parts:\n' + desc)
-    tmpl_sha = re.search(r'^template (\S+)$', desc, re.M)[1]
-    # Golden Gate's own Metal and 32023 LLVM are key parts (replycache.c kApple): the harness measures the host's.
-    # They must be the image's, so the host's Metal must be the one in DIR (Metal27 keeps Apple's LC_UUID).
-    apple = {m[1]: m[2] for m in re.finditer(r'^apple (\S+) (\S+) \S+$', desc, re.M)}
-    want = macho_uuid(metal27 / 'root/System/Library/Frameworks/Metal.framework/Versions/A/Metal')
-    if apple.get('metal') != want:
-        raise SystemExit(f'the host\'s Metal is {apple.get("metal")}, the image\'s (--metal27) {want}: a seed is '
-                         'made on a host of the image\'s own build')
-    # one replay per distinct request (process name aside): keys are computed by the harness
-    groups = {}
-    for i, c in enumerate(caps):
-        ident = hashlib.sha256(b'%d %d\0' % (c['type'], c['plugin'] != 0xffffffff) + c['plugin_path'].encode() + b'\0' +
-                               hashlib.sha256(c['target_data']).digest() + c['request']).hexdigest()
-        groups.setdefault(ident, []).append(c)
+    desc = describe_parts((work / 'describe.txt').read_text())
+    st = stack(viewdir)
+    want = {'format': KEY_FORMAT, 'translator': stamp, 'os': target, 'switches': SWITCHES, 'stack': st['digest'],
+            'apple': idn['apple'], 'apple_how': idn['how'], 'template': sha256(template)}
+    differ = [k for k, v in want.items() if desc.get(k) != v]
+    if differ:
+        raise SystemExit('the harness keys with other parts (' + ', '.join(differ) + '):\n' +
+                         (work / 'describe.txt').read_text())
+    parts = {'format': KEY_FORMAT, 'translator': stamp, 'template_sha256': desc['template'], 'os': target,
+             'apple': idn['apple'], 'switches': SWITCHES, 'stack': st['digest']}
+    if profile_digest(parts) != desc['profile']:
+        raise SystemExit(f'profile: the harness {desc["profile"]}, replyseed.py {profile_digest(parts)}')
+    return {'h': h, 'env': env, 'rt': rt, 'desc': desc, 'parts': parts, 'identity': idn, 'stamp': stamp,
+            'template': template, 'stack': st, 'engine': eng, 'host': host, 'target': target}
+
+
+def replay_groups(P, groups, work, jobs=None, quiet=False):
+    """Every distinct request of GROUPS ({group id: [records]}) through the harness of P (prepare), each in its own
+    process, the cache writing to work/entries. {group id: replay_one's result + 'pykey'}."""
+    reqs = work / 'requests'
+    reqs.mkdir(exist_ok=True)
     todo = []
     for ident in sorted(groups):
         c = groups[ident][0]
-        p = reqs / f'{ident}.cap'
-        write_cap(p, c)
-        todo.append((ident, p))
+        f = reqs / f'{ident}.cap'
+        write_cap(f, c)
+        todo.append((ident, f))
     results = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs or os.cpu_count()) as ex:
-        futs = {ex.submit(replay_one, h, env, p, work / f'{ident}.reply'): ident
-                for ident, p in todo}
+        futs = {ex.submit(replay_one, P['h'], P['env'], f, work / f'{ident}.reply'): ident for ident, f in todo}
         for f in concurrent.futures.as_completed(futs):
-            results[futs[f]] = f.result()
-            r = results[futs[f]]
-            print(f'replyseed: {futs[f][:12]} key {str(r["key"])[:12]} status {r["status"]} {r["ms"]} ms', file=sys.stderr)
+            ident = futs[f]
+            r = results[ident] = f.result()
+            r['pykey'] = request_key(P['desc']['profile'], groups[ident][0], P['env']['HAO_REPLY_STACK_ROOT'])
+            (work / f'{ident}.reply').unlink(missing_ok=True)
+            if not quiet:
+                print(f'replyseed: {ident[:12]} key {str(r["key"])[:12]} {r["outcome"]} {r["ms"]} ms', file=sys.stderr)
+    return results
+
+
+def engine_problems(P, results):
+    """Every compile must have read 27's AIR with the host's own GPUCompiler 32023, the one prepare checked."""
+    return sorted({p for r in results.values() for p in r['engine'] if not p.startswith('/System/')})
+
+
+def build(out, viewdir, metal27=None, captures=(), dumps=(), jobs=None, rt=None, target=None, cache=None,
+          other_engine=False, expect=None):
+    out, viewdir = Path(out).resolve(), Path(viewdir).resolve()   # absolute: the frontend's module cache is a path
+    if out.exists():
+        raise SystemExit(f'{out} exists; give a new folder')
+    work = out / 'work'
+    work.mkdir(parents=True)
+    P = prepare(work, viewdir, metal27, rt, target, cache, other_engine)
+    target, st, h, env = P['target'], P['stack'], P['h'], P['env']
+    caps = load_captures(captures, dumps)
+    groups = {}
+    for c in caps:
+        groups.setdefault(group_id(c), []).append(c)
+    results = replay_groups(P, groups, work, jobs)
+    # the key the harness derived is the one replyseed.py derives from the image's files and the build record
+    keyerr = sorted(i for i, r in results.items() if r['key'] and r['key'] != r['pykey'])
+    if keyerr:
+        raise SystemExit(f'{len(keyerr)} keys differ between the harness and replyseed.py (first {keyerr[0][:16]})')
+    bad_engine = engine_problems(P, results)
+    if bad_engine:
+        raise SystemExit('a compile loaded GPUCompiler 32023 from elsewhere: ' + ', '.join(bad_engine))
+    exp = json.loads(Path(expect).read_text()) if expect else None
+    unexpected = []
+    if exp:
+        want = {g: e['outcome'].get(target) for g, e in exp['requests'].items()}
+        for ident, r in results.items():
+            w = want.get(ident)
+            if w and r['outcome'] != w:
+                unexpected.append({'request_group': ident, 'expected': w, 'outcome': r['outcome'], 'error': r['error']})
+        if unexpected:
+            (out / 'unexpected.json').write_text(json.dumps(unexpected, indent=1) + '\n')
+            raise SystemExit(f'{len(unexpected)} requests did not give their recorded outcome ({out / "unexpected.json"})')
+    entries = work / 'entries'
     seed = work / 'seed'
     (seed / SEED_PATH).mkdir(parents=True)
     kept, not_kept, timings, reqfile = {}, [], [], {}
@@ -673,47 +998,44 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
         srcs = sorted({(c['process'], c['pid'], c['seq']) for c in cs})
         src = [{'process': a, 'pid': b, 'seq': s} for a, b, s in srcs]
         c0 = cs[0]
-        timings.append({'key': r['key'], 'ms': r['ms'], 'status': r['status'], 'type': c0['type'],
-                        'request_size': len(c0['request']), 'sources': src})
-        # a device key made with the same stand-in and stack (another stand-in's keys differ by design)
-        mism = sorted({c['key'] for c in cs if c['key'] != '00' * 32 and c['stack'] == st['digest'] and
-                       c['key'] != r['key']})
+        timings.append({'key': r['key'], 'ms': r['ms'], 'status': r['status'], 'outcome': r['outcome'],
+                        'type': c0['type'], 'request_size': len(c0['request']), 'sources': src})
         e = entries / (r['key'] or '-')
-        source = 'host'
-        if (r['rc'] != 0 or r['status'] != 0 or not e.is_file()) and r['key'] and any(
-                (Path(cd) / 'entries' / r['key']).is_file() and verify_entry(Path(cd) / 'entries' / r['key'], r['key'])
-                for cd in captures):
-            # the host could not compile it; a device compiled it with this stand-in and stack (same key)
-            e = next(Path(cd) / 'entries' / r['key'] for cd in captures if (Path(cd) / 'entries' / r['key']).is_file())
-            source = 'device'
-        elif r['rc'] != 0 or r['status'] != 0:
-            e = Path('-')
-        if not r['key'] or not e.is_file():
-            not_kept.append({'request_sha256': hashlib.sha256(c0['request']).hexdigest(), 'type': c0['type'],
-                             'rc': r['rc'], 'status': r['status'], 'error': r['error'], 'sources': src,
-                             'tail': r['tail'][-400:]})
+        # only a validated success: the compile gave status 0 in a process that ended normally, the recorded suite
+        # expects it to (when given), and the entry checks under the key both derivations agree on
+        if r['outcome'] != 'ok' or not e.is_file() or not verify_entry(e, r['key']):
+            not_kept.append({'request_group': ident, 'request_sha256': hashlib.sha256(c0['request']).hexdigest(),
+                             'type': c0['type'], 'outcome': r['outcome'], 'rc': r['rc'], 'status': r['status'],
+                             'error': r['error'], 'sources': src})
             continue
         ent = kept.setdefault(r['key'], {'key': r['key'], 'type': c0['type'], 'bound': c0['plugin'] != 0xffffffff,
-                                         'plugin_path': c0['plugin_path'] or None,
+                                         'plugin_path': c0['plugin_path'] or None, 'request_group': ident,
                                          'request_size': len(c0['request']),
                                          'request_sha256': hashlib.sha256(c0['request']).hexdigest(),
-                                         'entry_size': e.stat().st_size, 'entry_sha256': sha256(e), 'source': source,
-                                         'sources': [], 'device_keys_differ': []})
+                                         'entry_size': e.stat().st_size, 'source': 'host', 'sources': []})
         ent['sources'] = sorted(ent['sources'] + src, key=lambda x: (x['process'], x['pid'], x['seq']))
-        ent['device_keys_differ'] = sorted(set(ent['device_keys_differ']) | set(mism))
         shutil.copyfile(e, seed / SEED_PATH / r['key'])
-        reqfile.setdefault(r['key'], reqs / f'{ident}.cap')
+        reqfile.setdefault(r['key'], work / 'requests' / f'{ident}.cap')
     fam = families(h, env, work, seed / SEED_PATH, kept, reqfile, jobs)
+    for f in fam:   # the family key, derived the same way
+        c = read_cap(reqfile[f['members'][0]])
+        fb = family_request(c['request'])
+        if f['kept'] and request_key(P['desc']['profile'], c, viewdir, c['type'] | FAMILY_TYPE, fb) != f['key']:
+            raise SystemExit(f'family {f["key"][:16]}: the harness and replyseed.py derive other keys')
+    idn = P['identity']
     manifest = {
         'format': FORMAT, 'what': 'Metal27 compile-reply seed (metal/adapter/replyseed.py)', 'path': '/' + SEED_PATH,
-        'key': {'translator': stamp, 'template_sha256': tmpl_sha, 'os': osb, 'switches': SWITCHES,
-                'stack': st['digest'], 'apple': apple},
+        'key': {'format': KEY_FORMAT, 'translator': P['stamp'], 'template_sha256': P['parts']['template_sha256'],
+                'os': target, 'switches': SWITCHES, 'stack': st['digest'], 'apple': idn['apple'],
+                'apple_how': idn['how'], 'profile': P['desc']['profile'],
+                'template_hex': P['template'].read_bytes().hex()},
+        'build': {'record': idn['record'], 'checked': idn['checked'], 'replay_host': P['host'],
+                  'replay_engine_32023': P['engine']},
         'stack': st['components'],
         'entries': [kept[k] for k in sorted(kept)],
-        'not_kept': sorted(not_kept, key=lambda x: x['request_sha256']),
+        'not_kept': sorted(not_kept, key=lambda x: x['request_group']),
         'families': fam,
     }
-    manifest['key']['template_hex'] = template.read_bytes().hex()
     text = json.dumps(manifest, indent=1, sort_keys=True) + '\n'
     (seed / SEED_PATH / 'manifest.json').write_text(text)
     (out / 'manifest.json').write_text(text)
@@ -722,24 +1044,131 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
     members = [f'{SEED_PATH}/{k}' for k in sorted(set(kept) | {f['key'] for f in fam if f['kept']})] + \
         [f'{SEED_PATH}/manifest.json', f'{SEED_PATH}/stack.txt']
     deterministic_tar(seed, members, out / 'metal27-replies.tar')
-    keys = {'format': FORMAT, 'key': manifest['key'],
+    keys = {'format': FORMAT, 'key': manifest['key'], 'build': manifest['build'],
             'stack': [{k: c[k] for k in ('label', 'path', 'kind', 'identity')} for c in st['components']],
-            'entries': [{k: e[k] for k in ('key', 'type', 'bound', 'plugin_path', 'request_sha256', 'request_size',
-                                           'sources', 'source')} | {'reply_size': struct.unpack_from('<Q', (seed / SEED_PATH / e['key']).read_bytes(), 48)[0]}
+            'entries': [{k: e[k] for k in ('key', 'type', 'bound', 'plugin_path', 'request_group', 'request_sha256',
+                                           'request_size', 'sources', 'source')} |
+                        {'reply_size': struct.unpack_from('<Q', (seed / SEED_PATH / e['key']).read_bytes(), 48)[0]}
                         for e in manifest['entries']],
-            'not_kept': [{k: n[k] for k in ('request_sha256', 'type', 'status', 'sources')} for n in manifest['not_kept']],
+            'not_kept': [{k: n[k] for k in ('request_group', 'request_sha256', 'type', 'outcome', 'sources')}
+                         for n in manifest['not_kept']],
             'families': fam}
     (out / 'keys.json').write_text(json.dumps(keys, indent=1, sort_keys=True) + '\n')
     (out / 'timings.json').write_text(json.dumps(sorted(timings, key=lambda x: -(x['ms'] or 0)), indent=1) + '\n')
-    record = {'tool': 'metal/adapter/replyseed.py build', 'view': json.loads((viewdir / 'view.json').read_text())
-              if (viewdir / 'view.json').is_file() else None,
-              'metal27_installed': metal27.name, 'captures': [Path(c).name for c in captures],
-              'dumps': [Path(d).name for d in dumps],
+    (out / 'outcomes.json').write_text(json.dumps({i: {k: r[k] for k in ('outcome', 'rc', 'status', 'error', 'ms', 'key')}
+                                                   for i, r in sorted(results.items())}, indent=1) + '\n')
+    record = {'tool': 'metal/adapter/replyseed.py build', 'build': target, 'replay_host': P['host'],
+              'view': json.loads((viewdir / 'view.json').read_text()) if (viewdir / 'view.json').is_file() else None,
+              'metal27_installed': Path(metal27).name if metal27 else None,
+              'captures': [Path(c).name for c in captures], 'dumps': [Path(d).name for d in dumps],
               'requests': len(caps), 'distinct': len(groups), 'kept': len(kept), 'not_kept': len(not_kept),
+              'families_kept': sum(1 for f in fam if f['kept']), 'profile': P['desc']['profile'],
               'tar_sha256': sha256(out / 'metal27-replies.tar')}
     (out / 'replyseed.json').write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
-    print(json.dumps({k: record[k] for k in ('requests', 'distinct', 'kept', 'not_kept', 'tar_sha256')}), file=sys.stderr)
+    print(json.dumps({k: record[k] for k in ('build', 'requests', 'distinct', 'kept', 'not_kept', 'tar_sha256')}),
+          file=sys.stderr)
     return record
+
+
+def hits(seed_out, viewdir, captures, process='WindowServer', target=None, cache=None, other_engine=False, rt=None,
+         jobs=None, misses=True):
+    """The seed SEED_OUT (a build output) as the image's installed compiler service reads it: every request of the
+    capture folders CAPTURES that PROCESS sent (all with PROCESS None) replayed with the cache reading the seed only
+    must be answered from the seed (exact or family entry), without a compile. MISSES: then request #REP (the
+    slowest of them) must miss, and compile, after each code-generating input changes (a switch, the OS build,
+    Metal27, the stack, the plugin's target data, the plugin path), and when its entry is damaged or holds another
+    key's reply. Returns a report dict; SystemExit when any check fails."""
+    seed_out = Path(seed_out).resolve()
+    m = json.loads((seed_out / 'manifest.json').read_text())
+    work = Path(tempfile.mkdtemp(prefix='replyseed-hits-'))
+    try:
+        P = prepare(work, viewdir, None, rt or (seed_out / 'work/hostrt'), target or m['key']['os'], cache, other_engine)
+        if P['desc']['profile'] != m['key']['profile']:
+            raise SystemExit(f'the image derives the profile {P["desc"]["profile"]}, the seed was made for {m["key"]["profile"]}')
+        sd = work / 'seed'
+        sd.mkdir()
+        subprocess.run(['tar', '-xf', str(seed_out / 'metal27-replies.tar'), '-C', str(sd)], check=True)
+        seed_dir = sd / SEED_PATH
+        env = dict(P['env'], HAO_REPLY_CACHE='seed', HAO_REPLY_SEED=str(seed_dir))
+        caps = load_captures(captures)
+        groups = {}
+        for c in caps:
+            if process is None or c['process'] == process:
+                groups.setdefault(group_id(c), []).append(c)
+        reqs = work / 'requests'
+        reqs.mkdir()
+
+        def one(ident, e=env, cap=None):
+            f = cap or reqs / f'{ident}.cap'
+            if not f.exists():
+                write_cap(f, groups[ident][0])
+            r = subprocess.run([str(P['h']), 'replay', str(f), str(work / f'{ident}.reply')], env=e, capture_output=True,
+                               text=True, errors='replace', timeout=1800)
+            src = re.search(r'reply \S+ from the (seed|family)', r.stderr)
+            ms = re.search(r'\[harness\] compile ([\d.]+) ms status (-?\d+)', r.stderr)
+            compiled = bool(re.search(r'\[standin\] #\d+ BuildRequest service=', r.stderr))   # build(): a compile
+            return {'from': src[1] if src else None, 'ms': float(ms[1]) if ms else None, 'rc': r.returncode,
+                    'compiled': compiled, 'ignored': 'does not check, ignored' in r.stderr}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs or os.cpu_count()) as ex:
+            got = dict(zip(sorted(groups), ex.map(one, sorted(groups))))
+        missed = sorted(i for i, g in got.items() if not g['from'] or g['compiled'] or g['rc'])
+        report = {'process': process, 'requests': len(groups), 'records': sum(len(g) for g in groups.values()),
+                  'served': {k: sum(1 for g in got.values() if g['from'] == k) for k in ('seed', 'family')},
+                  'missed': missed, 'max_ms': max((g['ms'] or 0) for g in got.values()) if got else 0}
+        if misses and groups:
+            t = {x['key']: x['ms'] for x in json.loads((seed_out / 'timings.json').read_text()) if x.get('ms')}
+            keyof = {e['request_group']: e['key'] for e in m['entries']}
+            rep = max(groups, key=lambda i: t.get(keyof.get(i), 0))
+            c = groups[rep][0]
+            checks = {}
+            checks['switch HAO_STANDIN_LAYOUTS=0'] = one(rep, dict(env, HAO_STANDIN_LAYOUTS='0'))
+            checks['OS build'] = one(rep, dict(env, HAO_REPLY_OS='26A1'))
+            checks['Metal27'] = one(rep, dict(env, HAO_REPLY_APPLE=env['HAO_REPLY_APPLE'] + ',metal=' + '00' * 16))
+            img = work / 'image'
+            shutil.copytree(Path(viewdir) / 'System/Library/Extensions/AppleIntelGraphicsShared.bundle',
+                            img / 'System/Library/Extensions/AppleIntelGraphicsShared.bundle', symlinks=True)
+            rf = img / 'System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
+            rf.write_bytes(rf.read_bytes() + b'\0')
+            for lbl, path in stack_table():   # the rest of the image as it is
+                src, dst = Path(viewdir) / path.lstrip('/'), img / path.lstrip('/')
+                if src.is_file() and not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    os.symlink(src, dst)
+            mt = img / METAL
+            mt.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(Path(viewdir) / METAL, mt)
+            checks['stack (the IGIL runtime)'] = one(rep, dict(env, HAO_REPLY_STACK_ROOT=str(img)))
+            if c['plugin'] != 0xffffffff:
+                f = work / 'td.cap'; write_cap(f, dict(c, target_data=c['target_data'][:-1] + bytes([c['target_data'][-1] ^ 1])))
+                checks['target data (another GPU)'] = one(rep, env, f)
+                f = work / 'pp.cap'; write_cap(f, dict(c, plugin_path=c['plugin_path'].replace('HD4000', 'HD5000')))
+                checks['plugin path (another driver)'] = one(rep, env, f)
+            key = keyof[rep]
+            damaged = work / 'damaged'
+            shutil.copytree(seed_dir, damaged)
+            b = bytearray((damaged / key).read_bytes()); b[-1] ^= 1; (damaged / key).write_bytes(bytes(b))
+            checks['damaged entry'] = one(rep, dict(env, HAO_REPLY_SEED=str(damaged)))
+            stale = work / 'stale'
+            shutil.copytree(seed_dir, stale)
+            other = next(e['key'] for e in m['entries'] if e['key'] != key)
+            shutil.copyfile(seed_dir / other, stale / key)
+            checks['another key\'s entry under its name'] = one(rep, dict(env, HAO_REPLY_SEED=str(stale)))
+            report['miss_request'] = {'group': rep, 'captures': [Path(x['file']).name for x in groups[rep]],
+                                      'seed_ms': got[rep]['ms']}
+            report['misses'] = {k: {'from': v['from'], 'compiled': v['compiled'], 'ms': v['ms'],
+                                    'entry_ignored': v['ignored']} for k, v in checks.items()}
+            # a changed input misses and compiles; a damaged or misplaced entry is ignored (the request's validated
+            # family entry, if it has one, may answer instead)
+            entry = ('damaged entry', 'another key\'s entry under its name')
+            bad = [k for k, v in checks.items() if k not in entry and (v['from'] or not v['compiled'])]
+            bad += [k for k in entry if not checks[k]['ignored'] or checks[k]['from'] == 'seed']
+            if bad:
+                missed.append('misses: ' + ', '.join(bad))
+        if missed:
+            raise SystemExit(f'seed {seed_out}: {json.dumps(report, indent=1)}')
+        return report
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def verify_entry(path, key=None):
@@ -804,7 +1233,10 @@ def target(out):
     work = Path(tempfile.mkdtemp(prefix='replyseed-'))
     try:
         view(work / 'view')
-        build(work / 'seed', work / 'view', metal27, captures=[caps])
+        for f in (METAL, SHIM):   # the image's Metal27, which the key names
+            (work / 'view' / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(metal27 / 'root' / f, work / 'view' / f)
+        build(work / 'seed', work / 'view', metal27, captures=[caps], expect=HERE / 'tests' / 'recorded' / '26B131.json')
         for name in ('keys.json', 'metal27-replies.tar', 'manifest.json', 'timings.json', 'replyseed.json'):
             shutil.copyfile(work / 'seed' / name, Path(out) / name)
         shutil.copyfile(work / 'view' / 'view.json', Path(out) / 'view.json')
@@ -838,11 +1270,23 @@ def main(argv=None):
     v.add_argument('--build', default='25G342'); v.add_argument('--golden', default='26B131')
     s = sub.add_parser('stack'); s.add_argument('root')
     r = sub.add_parser('hostrt'); r.add_argument('out'); r.add_argument('--view', required=True)
-    r.add_argument('--metal27', required=True)
+    r.add_argument('--metal27')
+    i = sub.add_parser('identity'); i.add_argument('build'); i.add_argument('--view', required=True)
+    i.add_argument('--cache')
     b = sub.add_parser('build'); b.add_argument('out'); b.add_argument('--view', required=True)
-    b.add_argument('--metal27', required=True); b.add_argument('--captures', nargs='*', default=[])
+    b.add_argument('--metal27'); b.add_argument('--captures', nargs='*', default=[])
     b.add_argument('--dumps', nargs='*', default=[]); b.add_argument('--jobs', type=int)
     b.add_argument('--hostrt', help='a runtime hostrt made from the same view (reused)')
+    b.add_argument('--build', dest='target', help='the image\'s OS build (default: the host\'s)')
+    b.add_argument('--cache', help='the build\'s x86_64 dyld cache folder (its identities are checked)')
+    b.add_argument('--other-engine', action='store_true',
+                   help='replay another build\'s image with the host\'s GPUCompiler 32023 (recorded in the manifest)')
+    b.add_argument('--expect', help='the recorded-request suite\'s expectations (tests/recorded/BUILD.json)')
+    t = sub.add_parser('hits'); t.add_argument('seed'); t.add_argument('--view', required=True)
+    t.add_argument('--captures', nargs='+', required=True); t.add_argument('--process', default='WindowServer')
+    t.add_argument('--all', action='store_true'); t.add_argument('--build'); t.add_argument('--cache')
+    t.add_argument('--other-engine', action='store_true'); t.add_argument('--hostrt'); t.add_argument('--jobs', type=int)
+    t.add_argument('--no-misses', action='store_true')
     c = sub.add_parser('check'); c.add_argument('manifest'); c.add_argument('root')
     k = sub.add_parser('captures'); k.add_argument('out'); k.add_argument('--captures', nargs='*', default=[])
     k.add_argument('--dumps', nargs='*', default=[]); k.add_argument('--entries', nargs='*', default=[])
@@ -853,8 +1297,14 @@ def main(argv=None):
         print(json.dumps(stack(a.root), indent=1))
     elif a.cmd == 'hostrt':
         hostrt(a.out, a.view, a.metal27)
+    elif a.cmd == 'identity':
+        print(json.dumps(identity(a.build, a.view, a.cache), indent=1))
     elif a.cmd == 'build':
-        build(a.out, a.view, a.metal27, a.captures, a.dumps, a.jobs, a.hostrt)
+        build(a.out, a.view, a.metal27, a.captures, a.dumps, a.jobs, a.hostrt, a.target, a.cache, a.other_engine,
+              a.expect)
+    elif a.cmd == 'hits':
+        print(json.dumps(hits(a.seed, a.view, a.captures, None if a.all else a.process, a.build, a.cache,
+                              a.other_engine, a.hostrt, a.jobs, not a.no_misses), indent=1))
     elif a.cmd == 'captures':
         print(len(captures(a.out, a.captures, a.dumps, a.entries)), 'records', file=sys.stderr)
     elif a.cmd == 'check':

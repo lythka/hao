@@ -180,8 +180,8 @@ class Frontend27(T['Harness']):
             subprocess.run([str(self.h), 'describe', 'x', str(out)], env={**env, 'HAO_STANDIN_FRONTEND27': v},
                            check=True, capture_output=True)
             parts[v] = out.read_text()
-        self.assertIn('frontend27=0', parts['0'])
-        self.assertIn('frontend27=1', parts['1'])
+        self.assertNotIn('frontend27', parts['0'])        # off: the key the stand-in made without frontend27.c
+        self.assertIn('native=1 frontend27=1', parts['1'])
 
 
 PROBE_CASES = ('version41', 'version30', 'basic41', 'precise41', 'bfloat', 'unused', 'unreachable', 'linked')

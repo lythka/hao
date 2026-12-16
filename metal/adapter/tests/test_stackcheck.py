@@ -94,6 +94,19 @@ class Check(unittest.TestCase):
         self.assertIn('igil', bad[0])
         self.assertEqual(CHECK['main'](['stackcheck.py', str(root)]), 1)
 
+    def test_refuses_another_metal27(self):
+        """Format 3 names the Metal the image's compiler service loads: the image's Metal27 on disk."""
+        root, m = self.system('metal')
+        metal = root / CHECK['METAL']
+        metal.parent.mkdir(parents=True)
+        shutil.copyfile(self.lib, metal)
+        m['key'].update(format=3, apple={'metal': SEED['macho_uuid'](self.lib)})
+        (root / SEED['SEED_PATH'] / 'manifest.json').write_text(json.dumps(m))
+        self.assertEqual(CHECK['problems'](root), [])
+        self.assertEqual(CHECK['macho_uuid'](self.lib.read_bytes()), SEED['macho_uuid'](self.lib))
+        shutil.copyfile(self.other, metal)
+        self.assertTrue(any('the seed was made for the Metal' in b for b in CHECK['problems'](root)))
+
     def test_refuses_another_stand_in_os_or_missing_entry(self):
         root, m = self.system('standin')
         p = root / 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler'

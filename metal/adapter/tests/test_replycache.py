@@ -11,6 +11,7 @@ milliseconds."""
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import shutil
@@ -155,24 +156,85 @@ class ReplyCache(unittest.TestCase):
             'compat': self.key(c, HAO_METAL_COMPAT=self.d / 'compat.dylib'),
             'stack': self.key(c, HAO_REPLY_STACK='cd' * 32),
             'translator': self.key(c, h=self.h2),
+            'os build': self.key(c, HAO_REPLY_OS='26C62'),
+            'metal': self.key(c, HAO_REPLY_APPLE='metal=' + '0c' * 16),
+            'plugin file': self.key(c, HAO_REPLY_STACK_ROOT=self.plugin_root()),
         }
+        # every switch that changes what the stand-in sends or answers (standin.c key_switches) is a miss
+        for name, value in (('HAO_STANDIN_STITCH', '1'), ('HAO_STANDIN_HELPER_BINDS', '0'), ('HAO_STANDIN_LAYOUTS', '0'), ('HAO_STANDIN_FNPTR', '0'), ('HAO_STANDIN_AIR', '0'),
+                            ('HAO_STANDIN_TYPES', None), ('HAO_STANDIN_LINK', '1'), ('HAO_STANDIN_NATIVE', '0'),
+                            ('HAO_STANDIN_FRONTEND27', '1'), ('HAO_STANDIN_FRONTEND27_BINDS', '0')):
+            variants[f'switch {name}'] = self.key(c, **{name: value})
         for what, v in variants.items():
             self.assertNotEqual(v, k, what)
         self.assertEqual(len(set(variants.values())), len(variants))
         self.assertEqual(self.key(cap(self.d / 'g.cap', b'REQUEST-1' * 20, process='Other')), k,
                          'the process is not part of the key')
 
-    def test_key_names_golden_gates_own_metal_and_32023_llvm(self):
-        """Metal and GPUCompiler 32023's LLVM count with their LC_UUIDs (loaded image, else the shared cache's
-        record): a reply is never served to another build of either."""
+    def plugin_root(self):
+        """An image root whose plugin file (at PLUGIN) is another file than the host's (none)."""
+        root = self.tmp / 'plugin-root'
+        f = root / PLUGIN.lstrip('/')
+        if not f.exists():
+            f.parent.mkdir(parents=True)
+            f.write_bytes(b'another plugin')
+        return root
+
+    def describe(self, **kw):
         out = self.d / 'desc'
-        r = subprocess.run([str(self.h), 'describe', 'x', str(out)], env=self.env(), capture_output=True, text=True)
+        r = subprocess.run([str(self.h), 'describe', 'x', str(out)], env=self.env(**kw), capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-        apple = {l.split()[1]: l.split()[2:] for l in out.read_text().splitlines() if l.startswith('apple ')}
-        self.assertEqual(set(apple), {'metal', 'gpucompiler-32023-llvm', 'gpucompiler-32023-impl'})
+        return out.read_text()
+
+    def test_key_names_golden_gates_own_metal_and_32023_llvm(self):
+        """Metal and GPUCompiler 32023's LLVM and Impl count with their LC_UUIDs (loaded image, else the Mach-O on
+        disk at the path, else the shared cache's record): a reply is never served to another build of either."""
+        text = self.describe()
+        apple = {l.split()[1]: l.split()[2:] for l in text.splitlines() if l.startswith('apple ')}
+        self.assertEqual(list(apple), list(SEED['APPLE']))
         self.assertRegex(apple['metal'][0], '^[0-9a-f]{32}$')
-        self.assertIn(apple['metal'][1], ('loaded', 'cache'))
-        self.assertIn('format 2\n', out.read_text())
+        self.assertIn(apple['metal'][1], ('loaded', 'disk', 'cache'))
+        self.assertIn('format 3\n', text)
+
+    def test_an_images_metal_on_disk_is_its_identity(self):
+        """The image's Metal27 on disk at Metal's path (the installed pack's file) is the identity its compiler
+        service keys with, as dyld loads it in place of the shared cache's; the other two come from the image's own
+        build (HAO_REPLY_APPLE, the build record's pins)."""
+        root = self.tmp / 'metal-root'
+        m = root / SEED['METAL']
+        if not m.exists():
+            m.parent.mkdir(parents=True)
+            src = self.tmp / 'm.c'
+            src.write_text('int metal(void) { return 27; }\n')
+            subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-dynamiclib', str(src), '-o', str(m)], check=True)
+        given = {'gpucompiler-32023-llvm': '11' * 16, 'gpucompiler-32023-impl': '22' * 16}
+        parts = SEED['describe_parts'](self.describe(HAO_REPLY_STACK_ROOT=root, HAO_REPLY_OS='26C62',
+                                                     HAO_REPLY_APPLE=','.join(f'{k}={v}' for k, v in given.items())))
+        self.assertEqual(parts['apple'], {'metal': SEED['macho_uuid'](m), **given})
+        self.assertEqual(parts['apple_how'], {'metal': 'disk', 'gpucompiler-32023-llvm': 'given',
+                                              'gpucompiler-32023-impl': 'given'})
+        self.assertEqual(parts['os'], '26C62')
+
+    def test_replyseed_derives_the_stand_ins_profile_and_keys(self):
+        """replyseed.py's key model (profile_digest, request_key) is the stand-in's: the generator checks every key
+        it seeds against it, and the pack checks a seed's profile with it."""
+        root = self.plugin_root()
+        apple = {'metal': '0c' * 16, 'gpucompiler-32023-llvm': '11' * 16, 'gpucompiler-32023-impl': '22' * 16}
+        kw = dict(HAO_REPLY_STACK_ROOT=root, HAO_REPLY_OS='26C62',
+                  HAO_REPLY_APPLE=','.join(f'{k}={v}' for k, v in apple.items()))
+        parts = SEED['describe_parts'](self.describe(**kw))
+        model = {'format': 3, 'translator': 'stamp-a', 'template_sha256': hashlib.sha256(self.template.read_bytes()).hexdigest(),
+                 'os': '26C62', 'apple': apple, 'switches': SEED['SWITCHES'].replace('types=0', 'types=1').replace('compat=1', 'compat=0'),
+                 'stack': self.stack}   # (the fake compiler: HAO_STANDIN_TYPES=1, HAO_METAL_COMPAT=0)
+        self.assertEqual(parts['switches'], model['switches'])
+        self.assertEqual(SEED['profile_digest'](model), parts['profile'])
+        for name, c in (('bound', cap(self.d / 'b.cap', b'REQ' * 40)), ('plugin-less', cap(self.d / 'p.cap', b'R2' * 9, bound=False)),
+                        ('no plugin file', cap(self.d / 'n.cap', b'R3' * 9, plugin_path='/no/such/plugin.dylib'))):
+            self.assertEqual(SEED['request_key'](parts['profile'], SEED['read_cap'](c), root), self.key(c, **kw), name)
+        c = cap(self.d / 'f.cap', self.stage(fmt=70), type_=1)
+        rec = SEED['read_cap'](c)
+        self.assertEqual(SEED['request_key'](parts['profile'], rec, root, 1 | SEED['FAMILY_TYPE'],
+                                             SEED['family_request'](rec['request'])), self.family(c, **kw))
 
     def test_seed_builder_reads_a_macho_uuid(self):
         src = self.d / 'u.c'
@@ -671,8 +733,69 @@ class Manifest(unittest.TestCase):
 
     def test_switches_match_the_stand_in(self):
         src = (ADAPTER / 'src' / 'standin.c').read_text()
-        self.assertIn('"reflection=%d stitch=%d binds=%d compat=%d"', src)
-        self.assertEqual(SEED['SWITCHES'], 'reflection=1 stitch=1 binds=1 compat=1')
+        self.assertIn('"reflection=%d stitch=%d binds=%d compat=%d layouts=%d fnptr=%d air=%d types=%d link=%d native=%d"', src)
+        self.assertEqual(SEED['SWITCHES'], 'reflection=1 stitch=1 binds=1 compat=1 layouts=1 fnptr=1 air=1 types=0 link=0 '
+                                           'native=1')
+        # every getenv of a stand-in source that is not in the key is one that changes no reply
+        names = set()
+        for f in MAKE['STANDIN_SOURCES']:
+            names |= set(re.findall(r'(?:getenv|env|env_is|set_env)\("(HAO_[A-Z0-9_]+)"', (ADAPTER / 'src' / f).read_text()))
+        keyed = {'HAO_STANDIN_REFLECTION', 'HAO_STANDIN_STITCH', 'HAO_STANDIN_HELPER_BINDS', 'HAO_METAL_COMPAT',
+                 'HAO_STANDIN_LAYOUTS', 'HAO_STANDIN_FNPTR', 'HAO_STANDIN_AIR', 'HAO_STANDIN_TYPES', 'HAO_STANDIN_LINK',
+                 'HAO_STANDIN_NATIVE', 'HAO_STANDIN_FRONTEND27', 'HAO_STANDIN_FRONTEND27_BINDS'}
+        paths = {'HAO_MTLCOMPILER_3802', 'HAO_MTLCOMPILER_31001', 'HAO_LLVM_HELPER_31001', 'HAO_GPUCOMPILER_32023',
+                 'HAO_DOWNGRADE_TEMPLATE', 'HAO_STANDIN_ROUTE', 'HAO_STANDIN_RUNTIME', 'HAO_MTLCOMPILER_NATIVE'}
+        neutral = {'HAO_STANDIN_LOG', 'HAO_STANDIN_DUMP', 'HAO_STANDIN_CAPTURE_DIR', 'HAO_FE_MODULE_CACHE',
+                   'HAO_31001_CWD', 'HAO_STANDIN_IGIL'}
+        test_build = {'HAO_REPLY_STACK', 'HAO_REPLY_STACK_ROOT', 'HAO_REPLY_OS', 'HAO_REPLY_APPLE', 'HAO_REPLY_CACHE',
+                      'HAO_REPLY_SEED', 'HAO_REPLY_CACHE_DIR', 'HAO_REPLY_ROOT', 'HAO_REPLY_CACHE_MB', 'HAO_REPLY_FLAGS'}
+        self.assertEqual(names - keyed - paths - neutral - test_build, set(), 'a switch the key does not name')
+        moved = src.split('static int moved_inputs(void)', 1)[1].split('\n}', 1)[0]
+        for name in paths - {'HAO_DOWNGRADE_TEMPLATE'}:
+            self.assertIn(f'"{name}"', moved, f'{name} moves a compiler input: the installed build must turn the cache off')
+
+
+class BuildIdentity(unittest.TestCase):
+    """Each build's identities (inputs.json) are one record: the image's Metal27 (the cut's LC_UUID, the installed
+    file's SHA-256), Apple's Metal and GPUCompiler 32023 in that build's cache. The seed's key names the record's, never
+    the host's; any other combination is refused."""
+
+    def test_every_build_record_is_its_own(self):
+        recs = {b: SEED['build_record'](b) for b in MAKE['BUILDS']}
+        self.assertEqual(set(recs), {'26B131', '26C62'})
+        self.assertEqual((recs['26B131']['metal_uuid'][:8], recs['26B131']['cut_uuid'][:8]), ('48f171cd', '0a0f6749'))
+        self.assertEqual((recs['26C62']['metal_uuid'][:8], recs['26C62']['cut_uuid'][:8]), ('12ad39ce', '0c728e18'))
+        for b, r in recs.items():
+            self.assertNotEqual(r['metal_uuid'], r['cut_uuid'], b)
+            self.assertEqual(r['cache_images']['metal'], r['metal_uuid'], b)
+            self.assertEqual(set(r['cache_images']), set(SEED['APPLE']), b)
+        a, c = recs['26B131'], recs['26C62']
+        for k in ('cache_uuid', 'metal_uuid', 'cut_uuid', 'installed_sha256', 'cut_sha256'):
+            self.assertNotEqual(a[k], c[k], k)
+        for n in SEED['APPLE']:
+            self.assertNotEqual(a['cache_images'][n], c['cache_images'][n], n)
+        self.assertEqual(tuple(SEED['apple_paths']()), SEED['APPLE'])
+
+    def test_identity_refuses_an_image_that_is_not_the_builds(self):
+        with tempfile.TemporaryDirectory() as t:
+            with self.assertRaises(SystemExit) as e:
+                SEED['identity']('26C62', t)
+            self.assertIn('no Metal27', str(e.exception))
+            m = Path(t) / SEED['METAL']
+            m.parent.mkdir(parents=True)
+            m.write_bytes(b'not the installed Metal27')
+            with self.assertRaises(SystemExit) as e:
+                SEED['identity']('26C62', t)
+            self.assertIn("26C62's installed Metal27", str(e.exception))
+            with self.assertRaises(SystemExit) as e:
+                SEED['identity']('25A1', t)
+            self.assertIn('no build 25A1', str(e.exception))
+
+    def test_identity_refuses_another_builds_replay_engine(self):
+        rec = SEED['build_record']('26B131')
+        with tempfile.TemporaryDirectory() as t, self.assertRaises(SystemExit) as e:
+            SEED['identity']('26C62', t, engine={'cache': rec['cache_uuid'], 'images': {}})
+        self.assertIn('replay engine', str(e.exception))
 
 
 SERVICE_PROFILE = Path('/System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb')
@@ -699,7 +822,8 @@ class ServiceSandbox(unittest.TestCase):
         self.assertEqual((lines['store'], lines['lookup'], lines['remove']), ('ok', 'hit', 'ok'))
 
 
-@unittest.skipUnless(os.environ.get('REPLYSEED_BUILD'), 'REPLYSEED_BUILD names a replyseed.py build output')
+@unittest.skipUnless(os.environ.get('REPLYSEED_BUILD') and os.environ.get('REPLYSEED_VIEW'),
+                     'REPLYSEED_BUILD names a replyseed.py build output, REPLYSEED_VIEW its image (pack tree)')
 class HostReplay(unittest.TestCase):
     """WindowServer's request #30 (QuartzCore's generic fragment shader: 81.5 s on the HD 4000, 17-24 s on the host)
     served from the seed through the stand-in and the image's compiler stack under Rosetta."""
@@ -712,8 +836,9 @@ class HostReplay(unittest.TestCase):
                 if hashlib.sha256(SEED['read_cap'](p)['request']).hexdigest() == e['request_sha256']]
         seed = out / 'work/seed' / SEED['SEED_PATH']
         rt = Path(os.environ.get('REPLYSEED_HOSTRT') or out / 'work/hostrt')
-        env = SEED['run_env'](rt, out / 'work/downgrade-template.req7', m['key']['stack'], out / 'work/none',
-                              out / 'work/module-cache')
+        env = SEED['run_env'](rt, out / 'work/downgrade-template.req7', out / 'work/none', out / 'work/module-cache',
+                              image=os.environ['REPLYSEED_VIEW'], os_build=m['key']['os'],
+                              apple={n: u for n, u in m['key']['apple'].items() if m['key']['apple_how'][n] == 'given'})
         env.update(HAO_REPLY_CACHE='seed', HAO_REPLY_SEED=str(seed))
         r = subprocess.run([str(out / 'work/standin_harness'), 'replay', str(caps[0]), str(out / 'work/r30')], env=env,
                            capture_output=True, text=True)

@@ -38,6 +38,7 @@ import bisect
 import re
 import struct
 import subprocess
+from pathlib import Path
 import sys
 
 SIZES = {'c': 1, 'C': 1, 'B': 1, 's': 2, 'S': 2, 'i': 4, 'I': 4, 'l': 4, 'L': 4, 'f': 4, 'q': 8, 'Q': 8, 'd': 8,
@@ -597,16 +598,39 @@ def write_ivars(importers, path):
              '// IMPORTER(bit, match, label, donor): a driver or compiler, by a fragment of its image\'s path, and the',
              '//   Metal it was built for (inputs.json driver_abi donors)',
              '// IVAR(i, class, ivar, symbol, importers): the ivar offset symbol; importers = mask of IMPORTER bits',
-             '// SUPER(class, importers): a Metal class the importers\' classes subclass']
+             '// SUPER(class, importers): a Metal class the importers\' classes subclass',
+             '// PLUGIN(bit, uuid): the LC_UUID of the importer\'s main image (its first file): the image these facts are',
+             '//   for; a device of an image at the importer\'s path with another UUID is refused']
     for bit, (match, label, _, donor) in enumerate(importers):
         lines.append(f'IMPORTER({bit}, {c_string(match)}, {c_string(label)}, {c_string(donor)})')
     for i, ((c, v), mask) in enumerate(sorted(ivars.items())):
         lines.append(f'IVAR({i}, {c}, {v}, "_OBJC_IVAR_$_{c}.{v}", {mask:#x})')
     for c, mask in sorted(supers.items()):
         lines.append(f'SUPER({c}, {mask:#x})')
+    for bit, (_, _, files, _) in enumerate(importers):
+        u = macho_uuid(files[0])
+        if u:
+            lines.append(f'PLUGIN({bit}, {c_string(u)})')
     with open(path, 'w') as f:
         f.write('\n'.join(lines) + '\n')
     return len(ivars), len(supers)
+
+
+def macho_uuid(path):
+    """The LC_UUID of the thin x86_64 Mach-O PATH (upper case, dashed), or None."""
+    import struct
+    data = Path(path).read_bytes()
+    magic, _, _, _, ncmds, _ = struct.unpack_from('<IiiIII', data, 0)
+    if magic != 0xFEEDFACF:
+        return None
+    at = 32
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from('<II', data, at)
+        if cmd == 0x1B:
+            u = data[at + 8:at + 24].hex().upper()
+            return f'{u[:8]}-{u[8:12]}-{u[12:16]}-{u[16:20]}-{u[20:]}'
+        at += size
+    return None
 
 
 def c_string(s):

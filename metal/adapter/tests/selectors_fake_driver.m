@@ -1,9 +1,10 @@
 // A stand-in for OCLP's HD 4000 driver image (tests/test_selectors.py): classes named and placed like the driver's
 // (each a direct subclass of the 27 base class the real one subclasses), built into
-// FakeGraphicsMTLDriver.bundle/Contents/MacOS/ and loaded under Rosetta into a process whose Metal is the host's own
+// AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/ (or another importer's bundle folder) and loaded under Rosetta into a process whose Metal is the host's own
 // x86_64 27 Metal. Each class answers the Metal 306 selectors the shim forwards to and records the call in fake_log.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#include <objc/message.h>
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -33,15 +34,31 @@ static void rec(const char *fmt, ...) {
 @interface _MTLDepthStencilState : NSObject @end
 @interface _MTLSamplerState : NSObject @end
 
+@interface FakeIGAccelBuffer : MTLIOAccelBuffer { void *_bytes; NSUInteger _length; }
+- (id)initWithLength:(NSUInteger)l;
+@end
 @interface FakeIGAccelDevice : MTLIOAccelDevice @end
 @implementation FakeIGAccelDevice
-- (id)initWithAcceleratorPort:(unsigned int)port { rec("driver init port=%u", port); return [super initWithAcceleratorPort:port]; }
+- (id)initWithAcceleratorPort:(unsigned int)port {
+  rec("driver init port=%u", port);
+  id s = [super initWithAcceleratorPort:port];
+  rec("driver init super=%s", s ? "object" : "nil");
+  return s;
+}
+- (void)dealloc { rec("driver dealloc"); [super dealloc]; }
 - (id)newTextureWithDescriptor:(id)d iosurface:(void *)s plane:(NSUInteger)p { rec("newTextureWithDescriptor:iosurface:plane: %p %lu", s, (unsigned long)p); return nil; }
 - (MTLSize)sparseTileSizeWithTextureType:(NSUInteger)t pixelFormat:(NSUInteger)f sampleCount:(NSUInteger)c {
   rec("sparseTileSizeWithTextureType:pixelFormat:sampleCount: %lu %lu %lu", (unsigned long)t, (unsigned long)f, (unsigned long)c);
   return (MTLSize){11, 22, 33};
 }
-- (id)newBufferWithLength:(NSUInteger)l options:(NSUInteger)o { rec("newBufferWithLength:options: %lu %lu", (unsigned long)l, (unsigned long)o); return nil; }
+// a buffer only with FAKE_BUFFERS=1 (tests/fnptr_shim_probe.m; =nocontents: a buffer whose contents are NULL)
+- (id)newBufferWithLength:(NSUInteger)l options:(NSUInteger)o {
+  rec("newBufferWithLength:options: %lu %lu", (unsigned long)l, (unsigned long)o);
+  const char *e = getenv("FAKE_BUFFERS");
+  if (!e) return nil;
+  return [[FakeIGAccelBuffer alloc] initWithLength:(strcmp(e, "nocontents") ? l : 0)];
+}
+- (long)llvmVersion { const char *e = getenv("FAKE_LLVM"); return e ? atol(e) : 0; }
 // capabilities: none unless FAKE_CAPABLE=1 (then ray tracing and sparse textures, and the driver's own size answers)
 static BOOL capable(void) { const char *e = getenv("FAKE_CAPABLE"); return e && !strcmp(e, "1"); }
 - (BOOL)supportsRaytracing { return capable(); }
@@ -105,8 +122,18 @@ static BOOL capable(void) { const char *e = getenv("FAKE_CAPABLE"); return e && 
 }
 @end
 
-@interface FakeIGAccelBuffer : MTLIOAccelBuffer @end
-@implementation FakeIGAccelBuffer @end
+@implementation FakeIGAccelBuffer
+- (id)initWithLength:(NSUInteger)l { _bytes = l ? calloc(1, l) : NULL; _length = l; return self; }
+- (void *)contents { return _bytes; }
+- (NSUInteger)length { return _length; }
+- (uint64_t)gpuAddress { return 0x10000; }
+// never initialized by 27's MTLIOAccelBuffer: freed as the NSObject it is
+- (void)dealloc {
+  rec("buffer dealloc"); free(_bytes);
+  struct objc_super s = {self, [NSObject class]};
+  ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&s, @selector(dealloc));
+}
+@end
 @interface FakeIGAccelHeap : MTLIOAccelHeap @end
 @implementation FakeIGAccelHeap @end
 // the HD 4000 driver's compute pipeline: its own maximum (1024) from storeCompilerOutput:, its descriptor; the variant
@@ -118,7 +145,7 @@ static BOOL capable(void) { const char *e = getenv("FAKE_CAPABLE"); return e && 
 - (const void *)getCompilerOutputData { return self.output.bytes; }
 - (unsigned long)getCompilerOutputSize { return self.output.length; }
 @end
-@interface FakeIGComputePipelineState : _MTLComputePipelineState { NSUInteger _max; } @property (strong) id descriptor; @end
+@interface FakeIGComputePipelineState : _MTLComputePipelineState { NSUInteger _max; } @property (strong) id descriptor; @property (strong) id device; @end
 @implementation FakeIGComputePipelineState
 - (void)storeCompilerOutput:(id)variant { rec("storeCompilerOutput:"); _max = 1024; }
 - (NSUInteger)maxTotalThreadsPerThreadgroup { return _max; }

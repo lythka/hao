@@ -19,8 +19,8 @@ the IGC plugin of 12.5's AppleIntelGraphicsShared (libMTLIGCCompilerPlugin), whi
 stand-in gives its service 27's own MTLCompiler (src/native.c). With METAL_ADAPTER_NATIVE (native.py build OUT, for
 the bundle's build) that compiler and the impostor re-export are OUT's: a compute kernel, a render pipeline and a
 dynamic library compile with the 12.5 IGC plugin from 27's AIR as it is; with OCLP's 3802 absent every request (the library from source too)
-goes there. Without 27's own compiler the 3802 route keeps the service: OCLP's 3802 also takes the IGC plugin and
-compiles the downgraded module."""
+goes there. Without 27's own compiler the service's plugin is refused and nothing goes to OCLP's 3802. 27's own
+MTLCompiler loaded by 27's Metal itself (no stand-in in the process) gives the same results as the stand-in."""
 import os
 from pathlib import Path
 import re
@@ -131,11 +131,11 @@ class Replay125SKL(unittest.TestCase):
         cls.without_info = cls.run_case('skl-noinfo')
 
     @classmethod
-    def run_case(cls, label, kernel='device-info', lib='kernels-27.metallib', **env):
-        out = cls.tmp / 'runs'
-        r = subprocess.run([str(TOOL / 'host-replay.sh'), str(cls.h), str(cls.bundle), str(out), label, kernel, lib,
+    def run_case(cls, label, kernel='device-info', lib='kernels-27.metallib', _bundle=None, **env):
+        out, bundle = cls.tmp / 'runs', _bundle or cls.bundle
+        r = subprocess.run([str(TOOL / 'host-replay.sh'), str(cls.h), str(bundle), str(out), label, kernel, lib,
                             f'HAO_DRIVER_BUNDLE={cls.drv}', 'RP_PCI_ID=0x19168086', 'RP_LOG=1',
-                            f'DYLD_INSERT_LIBRARIES={cls.h}/bin/ip.dylib:{cls.devinfo}:{cls.bundle}/bin/q2log.dylib',
+                            f'DYLD_INSERT_LIBRARIES={cls.h}/bin/ip.dylib:{cls.devinfo}:{bundle}/bin/q2log.dylib',
                             *(f'{k}={v}' for k, v in env.items())], capture_output=True, text=True, timeout=300)
         return r.stdout + (out / label / 'log.txt').read_text(errors='replace')
 
@@ -143,8 +143,8 @@ class Replay125SKL(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def compiles(self, label, kernel, lib='kernels-27.metallib', **env):
-        return self.run_case(label, kernel, lib, RP_DEVINFO='0x14=24,0x38=3', **env)
+    def compiles(self, label, kernel, lib='kernels-27.metallib', _bundle=None, **env):
+        return self.run_case(label, kernel, lib, _bundle, RP_DEVINFO='0x14=24,0x38=3', **env)
 
     def test_the_shim_lets_the_driver_through(self):
         log = self.with_info
@@ -215,14 +215,41 @@ class Replay125SKL(unittest.TestCase):
         self.assertNotIn('to 31001', log)
         self.assertIn('RESULT kernel=source status=COMPILE-OK', log)
 
-    def test_without_27s_own_compiler_the_3802_route_keeps_it(self):
-        """OCLP's 3802 takes the 12.5 IGC plugin too (SetPluginPath 0), and compiles 27's AIR after the downgrade."""
+    def test_without_27s_own_compiler_nothing_goes_to_3802(self):
+        """The IGC plugin is for 27's own compiler: when that cannot be loaded, SetPluginPath fails and so does the
+        request; OCLP's 3802 is never asked (it would compile a downgraded module for a plugin not built for it)."""
         log = self.compiles('skl-nonative', 'add1', HAO_MTLCOMPILER_NATIVE='/nonexistent/MTLCompilerOS.dylib')
-        self.assertIn("27's own compiler not available, the 3802 route keeps it", log)
-        self.assertIn('[standin] #1 downgrade: type 7 to 31001', log)
-        self.assertIn('[standin] #1 3802 reply status=0', log)
-        self.assertIn('RESULT kernel=add1 status=COMPILE-OK', log)
-        self.assertIn('TEARDOWN kernel=add1 status=OK', log)
+        self.assertIn("27's own compiler not available; SetPluginPath fails", log)
+        self.assertNotIn('to 31001', log)
+        self.assertNotIn('3802 reply', log)
+        self.assertNotIn('status=COMPILE-OK', log)
+        self.assertRegex(log, r'RESULT kernel=add1 status=(NO-PIPELINE|NO-LIBRARY|SETUP-ERROR)')
+
+    def test_27s_own_compiler_without_the_standin_gives_the_same_results(self):
+        """27's own MTLCompiler (OUT's cut) at both Versions/3202x/MTLCompiler paths of a copy of the bundle: 27's Metal
+        loads Apple's compiler itself, no stand-in in the process, and every case answers as through the stand-in
+        (gpu-skl-metal27's two variants; neither has OCLP's 3802 or 31001)."""
+        if not self.native:
+            self.skipTest('set METAL_ADAPTER_NATIVE (native.py build OUT)')
+        stock = self.tmp / 'stock'
+        if not stock.exists():
+            shutil.copytree(self.bundle, stock, symlinks=True)
+            for v in ('32023', '32024'):
+                dst = stock / f'fw/MTLCompiler.framework/Versions/{v}/MTLCompiler'
+                dst.unlink()
+                shutil.copy(self.native / OS_COMPILER.replace('32023', v), dst)
+        def result(log):
+            return [re.sub(r' ms=\d+', '', l) for l in log.splitlines() if l.startswith(('RESULT', 'TEARDOWN', '[test] reflection'))]
+        for label, kernel, lib in (('add1', 'add1', 'kernels-27.metallib'), ('render', 'render-color', 'render-27.metallib'),
+                                   ('fnptr', 'fnptr', 'fnptr-27.metallib'), ('async', 'async', 'render-27.metallib')):
+            with self.subTest(kernel):
+                a = self.compiles(f'skl-ab-{label}', kernel, lib, HAO_REFLECTION='1',     # as the pack: no OCLP 3802
+                                  HAO_MTLCOMPILER_3802='/nonexistent/3802')
+                b = self.compiles(f'skl-stock-{label}', kernel, lib, HAO_REFLECTION='1', _bundle=stock)
+                self.assertRegex(a, r'native #\d+ reply status 0')
+                self.assertNotIn('[standin]', b)
+                self.assertEqual(result(a), result(b))
+                self.assertRegex(b, r'status=(COMPILE-OK|PASS)')
 
 if __name__ == '__main__':
     unittest.main()

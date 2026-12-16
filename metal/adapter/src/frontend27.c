@@ -39,10 +39,13 @@ static int frontend27_on(void) {
                          : hao_rc_flag("frontend27") || HAO_STANDIN_FRONTEND27_DEFAULT, __ATOMIC_RELAXED); }
   return __atomic_load_n(&v, __ATOMIC_RELAXED);
 }
-// The reply-cache key's switch list (rc_ready): a type-13 reply differs with the route
+// The reply-cache key's switch list (standin.c key_switches): named only when not the default, so a key made with
+// the switch off is the key the stand-in made before this file existed (the seed's switch list, replyseed.py SWITCHES)
 static void frontend27_stamp(char *sw, size_t n) {
   size_t l = strlen(sw);
-  if (l < n) snprintf(sw + l, n - l, " frontend27=%d", frontend27_on());
+  const char *b = getenv("HAO_STANDIN_FRONTEND27_BINDS");
+  if (frontend27_on() && l < n) l += (size_t)snprintf(sw + l, n - l, " frontend27=%d", frontend27_on());
+  if (b && !strcmp(b, "0") && l < n) snprintf(sw + l, n - l, " frontend27_binds=0");
 }
 
 // The source request's options: *O and *ON (without the NUL), *OO their offset; 0 when the layout is not type 13's

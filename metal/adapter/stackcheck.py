@@ -6,6 +6,8 @@ being built:
     Mach-O, else the SHA-256 of the file, else absent) is the manifest's; the stand-in keys every reply by them
   - both stand-ins (MTLCompiler 32023, 32024) carry the manifest's source stamp and its downgrade template
   - the System's ProductBuildVersion is the manifest's OS build
+  - the System's Metal (Metal27) on disk has the LC_UUID the key names (format 3: the image's compiler service keys
+    with the Metal it loads); a Metal the shared-cache fold took off the disk is checked by the fold
   - stack.txt lists the manifest's components, and every entry the manifest lists is there, under its own key
 Prints what differs and exits 1, else one line and 0. Python 3.9 or later (the builder kit's), standard library only;
 code_ident is replyseed.py's (tests/test_recipe.py checks they agree)."""
@@ -108,6 +110,34 @@ def ident(path):
     return ('code', c.hex()) if c is not None else ('sha256', hashlib.sha256(data).hexdigest())
 
 
+METAL = 'System/Library/Frameworks/Metal.framework/Versions/A/Metal'
+
+
+def macho_uuid(data):
+    """LC_UUID (32 hex digits) of the x86_64 Mach-O DATA (thin, or a fat file's slice), or None."""
+    base = 0
+    if len(data) >= 8 and struct.unpack_from('>I', data, 0)[0] == 0xcafebabe:
+        base = None
+        for k in range(min(struct.unpack_from('>I', data, 4)[0], 64)):
+            if struct.unpack_from('>I', data, 8 + 20 * k)[0] == 0x01000007:
+                base = struct.unpack_from('>I', data, 8 + 20 * k + 8)[0]
+        if base is None:
+            return None
+    if len(data) < base + 32 or struct.unpack_from('<I', data, base)[0] != 0xfeedfacf:
+        return None
+    ncmds, at = struct.unpack_from('<I', data, base + 16)[0], base + 32
+    for _ in range(ncmds):
+        if at + 8 > len(data):
+            return None
+        cmd, size = struct.unpack_from('<II', data, at)
+        if cmd == 0x1b and at + 24 <= len(data):
+            return data[at + 8:at + 24].hex()
+        if size < 8:
+            return None
+        at += size
+    return None
+
+
 def problems(system):
     system = Path(system)
     seed = system / SEED
@@ -141,6 +171,9 @@ def problems(system):
         build = f'unreadable ({e})'
     if build != m['key']['os']:
         bad.append(f"the System is {build}, the seed was made on {m['key']['os']}")
+    metal, want_metal = system / METAL, m['key'].get('apple', {}).get('metal')
+    if m['key'].get('format', 2) >= 3 and metal.is_file() and macho_uuid(metal.read_bytes()) != want_metal:
+        bad.append(f"{METAL}: LC_UUID {macho_uuid(metal.read_bytes())}, the seed was made for the Metal {want_metal}")
     want = ''.join(f"{c['label']} {c['kind']} {c['identity']}\n" for c in m['stack'])
     if not (seed / 'stack.txt').is_file() or (seed / 'stack.txt').read_text() != want:
         bad.append(f'{SEED}/stack.txt does not list the manifest\'s components')

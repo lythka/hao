@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define HAO_RC_FORMAT 2u
+#define HAO_RC_FORMAT 3u
 // read-only, on the sealed System volume (not /System/Library/Caches: a firmlink to the Data volume)
 #define HAO_RC_SEED "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies"
 #define HAO_RC_ROOT_SUB "org.hao.metal27/"             // the writable root, under the process's DARWIN_USER_TEMP_DIR
@@ -22,7 +22,7 @@
 int hao_rc_init(const char *translator, const uint8_t template_sha[32], const char *switches);
 
 // The key of one request: PLUGIN_PATH and TARGET_DATA are what SetPluginPath gave the request's service
-// (PLUGIN_PATH NULL: a plugin-less request). 0 and KEY, or -1.
+// (PLUGIN_PATH NULL: a plugin-less request); the plugin file's identity at that path is part of it. 0 and KEY, or -1.
 int hao_rc_key(int bound, unsigned type, const char *plugin_path, const void *target_data, size_t target_size,
                const void *request, size_t size, uint8_t key[32]);
 
@@ -48,10 +48,12 @@ uint8_t *hao_rc_lookup_in(const uint8_t key[32], int where, size_t *len, char **
 // Keep a successful reply (status 0) in the process's own cache. 0 kept, -1 not.
 int hao_rc_store(const uint8_t key[32], const void *reply, size_t len, const char *err);
 
-// The key's parts as text (format, translator, os, switches, template, every stack component, the stack digest), and
-// the stack digest; NULL / -1 before a successful hao_rc_init.
+// The key's parts as text (format, translator, os, switches, template, Golden Gate's images, every stack component,
+// the stack digest, the profile digest), the stack digest and the profile digest (every request-independent part of
+// the key); NULL / -1 before a successful hao_rc_init.
 const char *hao_rc_describe(void);
 int hao_rc_stack(uint8_t digest[32]);
+int hao_rc_profile(uint8_t digest[32]);
 void hao_rc_hex(const uint8_t *b, size_t n, char *out);
 
 // Diagnostics (printf-like); NULL: silent.
