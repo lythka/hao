@@ -1090,10 +1090,11 @@ Measured on the host (27.2.1, 26B131, Apple silicon, Rosetta), 2026-12-16, stand
 | #30 with its entry damaged, or another key's entry under its name | entry ignored; its family entry answers | entry ignored; its family entry answers |
 | `keys.json` of two runs (stamp `17f1b97d…`) | identical | identical |
 
-Remade at stand-in source stamp `82c75baf…` (frontend27.c, metal/metal27-frontend): 692 seeded entries and 113 family
-entries per build again, 0 keys shared between the builds or with the `75359acf…` seeds; the 70 WindowServer requests
-served from each seed (2.5 ms at most); the recorded suite with the switch off: 692 ok, 1 refused, 0 differences on
-26C62 and 26B131.
+Remade at stand-in source stamp `82c75baf…` (frontend27.c, metal/metal27-frontend): 26B131 `replyseed.py build`, 692
+seeded entries and 113 family entries, the 70 WindowServer requests served (2.5 ms at most); 26C62 `requests.py make`
+(the recorded and the remade 26C62 requests), 1,466 and 238, the 122 WindowServer-equivalent requests served (2.5 ms at
+most); no key shared with the `75359acf…` seeds; the recorded suite with the switch off: 692 ok, 1 refused, 0
+differences on 26C62 and 26B131.
 
 The refusal is MPSNDArray's `custom_fn` (a call through a function cast). The 44 SceneKit `commonprofile_vert`
 requests the Intel plugin asserted on (`hsModule`) under the replay runtime compile: the plugin compiles their vertex
