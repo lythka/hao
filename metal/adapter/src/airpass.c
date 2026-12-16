@@ -15,6 +15,7 @@
 //     (volatile) and returns i32; linked against the three-operand void declaration 3802 faulted (every flag, order
 //     and scope). The declaration becomes the runtime's, with a constant false appended (the result is unused).
 //   - float compare-and-exchange: the i32 form on the same bits (air_float_cas).
+//   - threadgroup globals of type i1: i8 (air_tg_bools).
 //   - bfloat: i16 storage, float arithmetic; air.max_work_group_size: dropped (air_text, in the module's text).
 // A module with nothing to translate is passed on byte for byte. The rewritten module is verified and written with
 // 32023's writer, in the input's bitcode wrapper.
@@ -77,7 +78,16 @@ typedef void *LRef;
   X(LRef, LLVMGetElementType, (LRef)) X(unsigned, LLVMCountStructElementTypes, (LRef)) \
   X(LRef, LLVMGetFirstGlobal, (LRef)) X(LRef, LLVMGetNextGlobal, (LRef)) X(LRef, LLVMBFloatTypeInContext, (LRef)) \
   X(LRef, LLVMBuildBitCast, (LRef, LRef, LRef, const char *)) X(LRef, LLVMPointerType, (LRef, unsigned)) \
-  X(unsigned, LLVMGetPointerAddressSpace, (LRef))
+  X(unsigned, LLVMGetPointerAddressSpace, (LRef)) \
+  X(LRef, LLVMAddGlobalInAddressSpace, (LRef, LRef, const char *, unsigned)) X(LRef, LLVMGetInitializer, (LRef)) \
+  X(void, LLVMSetInitializer, (LRef, LRef)) X(int, LLVMGetLinkage, (LRef)) X(void, LLVMSetLinkage, (LRef, int)) \
+  X(unsigned, LLVMGetAlignment, (LRef)) X(void, LLVMSetAlignment, (LRef, unsigned)) \
+  X(LRef, LLVMBuildLoad2, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildStore, (LRef, LRef, LRef)) \
+  X(LRef, LLVMBuildZExt, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildTrunc, (LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMIsAStoreInst, (LRef)) X(LRef, LLVMIsALoadInst, (LRef)) X(void, LLVMDeleteGlobal, (LRef)) \
+  X(LRef, LLVMInt8TypeInContext, (LRef)) X(int, LLVMGetUnnamedAddress, (LRef)) \
+  X(void, LLVMSetUnnamedAddress, (LRef, int)) X(int, LLVMGetVolatile, (LRef)) X(void, LLVMSetVolatile, (LRef, int)) \
+  X(int, LLVMGetOrdering, (LRef))
 #define AIRP_DECL(r, n, a) r(*n) a;
 static struct { AIRP_FUNCS(AIRP_DECL) } L;
 enum { LK_STRUCT = 10, LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
@@ -278,6 +288,58 @@ static int air_float_cas(LRef mod, LRef f) {
   free(calls);
   L.LLVMDeleteFunction(f);
   return 1;
+}
+
+// Threadgroup globals of type i1: LLVM's global optimizer gives a threadgroup bool that is only ever set to one value
+// the type i1 (CMImaging's tgValid), and the Intel backend cannot select a 1-bit store to threadgroup memory ("Cannot
+// select: store<ST1>", the process ends). Each becomes an i8 global with no initial value (as 27's compiler emits an
+// unshrunk threadgroup bool): a store writes the zero-extended value, a load reads the byte and truncates. Only globals whose every use is a plain (non-atomic) load
+// or store of the global itself; returns the number translated.
+static int air_tg_bools(LRef mod) {
+  LRef ctx = L.LLVMGetModuleContext(mod), i1 = L.LLVMInt1TypeInContext(ctx), i8 = L.LLVMInt8TypeInContext(ctx);
+  int done = 0;
+  LRef gs[64]; int ng = 0;
+  for (LRef g = L.LLVMGetFirstGlobal(mod); g && ng < 64; g = L.LLVMGetNextGlobal(g))
+    if (L.LLVMGlobalGetValueType(g) == i1 && L.LLVMGetPointerAddressSpace(L.LLVMTypeOf(g)) == 3) gs[ng++] = g;
+  for (int k = 0; k < ng; k++) {
+    LRef g = gs[k], init = L.LLVMGetInitializer(g);
+    int ok = 1;
+    for (LRef u = L.LLVMGetFirstUse(g); u && ok; u = L.LLVMGetNextUse(u)) {
+      LRef user = L.LLVMGetUser(u);
+      ok = (L.LLVMIsALoadInst(user) && L.LLVMGetOperand(user, 0) == g && !L.LLVMGetOrdering(user)) ||
+           (L.LLVMIsAStoreInst(user) && L.LLVMGetOperand(user, 1) == g && L.LLVMGetOperand(user, 0) != g && !L.LLVMGetOrdering(user));
+    }
+    if (!ok) continue;
+    char name[512]; snprintf(name, sizeof name, "%s", air_name(g));
+    L.LLVMSetValueName2(g, "", 0);
+    LRef w = L.LLVMAddGlobalInAddressSpace(mod, i8, name, 3);
+    L.LLVMSetLinkage(w, L.LLVMGetLinkage(g));
+    L.LLVMSetUnnamedAddress(w, L.LLVMGetUnnamedAddress(g));
+    L.LLVMSetAlignment(w, L.LLVMGetAlignment(g) ? L.LLVMGetAlignment(g) : 1);
+    // undef, as for every threadgroup variable: threadgroup memory starts with no value on the GPU, and with a
+    // constant initializer the global optimizer of 3802 shrinks the byte back to i1
+    if (init) L.LLVMSetInitializer(w, L.LLVMGetUndef(i8));
+    LRef b = L.LLVMCreateBuilderInContext(ctx);
+    for (LRef u = L.LLVMGetFirstUse(g); u; u = L.LLVMGetFirstUse(g)) {
+      LRef user = L.LLVMGetUser(u);
+      L.LLVMPositionBuilderBefore(b, user);
+      if (L.LLVMIsAStoreInst(user)) {
+        LRef st = L.LLVMBuildStore(b, L.LLVMBuildZExt(b, L.LLVMGetOperand(user, 0), i8, ""), w);
+        L.LLVMSetAlignment(st, L.LLVMGetAlignment(user) ? L.LLVMGetAlignment(user) : 1);
+        L.LLVMSetVolatile(st, L.LLVMGetVolatile(user));
+      } else {
+        LRef ld = L.LLVMBuildLoad2(b, i8, w, "");
+        L.LLVMSetAlignment(ld, L.LLVMGetAlignment(user) ? L.LLVMGetAlignment(user) : 1);
+        L.LLVMSetVolatile(ld, L.LLVMGetVolatile(user));
+        L.LLVMReplaceAllUsesWith(user, L.LLVMBuildTrunc(b, ld, i1, ""));
+      }
+      L.LLVMInstructionEraseFromParent(user);
+    }
+    L.LLVMDisposeBuilder(b);
+    L.LLVMDeleteGlobal(g);
+    done++;
+  }
+  return done;
 }
 
 // sample_compare with gradients (27's form, by its arity): the HD 4000 sampler has no compare-with-gradient message,
@@ -922,7 +984,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       if (!air_redeclare(mod, fs[k], NULL, 0, &v, 1, L.LLVMInt32TypeInContext(ctx), 0)) fences++;
     }
   }
-  int logs = air_drop_logging(mod);
+  int logs = air_drop_logging(mod), bools = air_tg_bools(mod);
   if (reads) {  // the read sampler getter, once unused
     for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
       if (!strcmp(air_name(f), "air.get_read_sampler")) {
@@ -934,7 +996,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
         break;
       }
   }
-  if (reads || fences || logs || grads || cas || tx > 0) {
+  if (reads || fences || logs || grads || cas || bools || tx > 0) {
     char *msg = NULL;
     if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
       say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
@@ -953,9 +1015,9 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       if (bo >= 20) { uint32_t s32 = (uint32_t)wn; memcpy(*out + 12, &s32, 4); }
       L.LLVMDisposeMemoryBuffer(wb);
       say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s), %d compare-with-gradient "
-          "declaration(s), %d os_log function(s) and call(s), %d float compare-and-exchange declaration(s), %s bfloat, "
-          "%d max_work_group_size entr%s translated (%zu -> %zu B)\n", i, reads, fences, grads, logs, cas,
-          nbf ? "the module's" : "no", nmwg, nmwg == 1 ? "y" : "ies", n, *on);
+          "declaration(s), %d os_log function(s) and call(s), %d float compare-and-exchange declaration(s), %d threadgroup "
+          "bool(s), %s bfloat, %d max_work_group_size entr%s translated (%zu -> %zu B)\n", i, reads, fences, grads, logs,
+          cas, bools, nbf ? "the module's" : "no", nmwg, nmwg == 1 ? "y" : "ies", n, *on);
       r = 1;
     }
     if (msg) L.LLVMDisposeMessage(msg);

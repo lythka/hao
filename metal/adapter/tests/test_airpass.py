@@ -65,6 +65,8 @@ class AirPass(unittest.TestCase):
         for src in ('matrix', 'matrix_elements', 'ms_array', 'bfloat_external', 'float_cas'):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
+        subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'tg_bool.ll'), '-o', str(cls.tmp / 'tg_bool-27.air')],
+                       check=True)
         for tag, flags in (('27', []), ('safe', ['-fmetal-math-mode=safe'])):
             subprocess.run(['xcrun', 'metal', *flags, '-c', str(HERE / 'air' / 'bfloat.metal'), '-o',
                             str(cls.tmp / f'bfloat-{tag}.air')], check=True)
@@ -212,6 +214,16 @@ class AirPass(unittest.TestCase):
                 self.skipTest('no Metal device')
             self.assertEqual(g.returncode, 0, g.stdout + g.stderr)
 
+    def test_threadgroup_i1_global_becomes_a_byte(self):
+        src, out = self.tmp / 'tg_bool-27.air', self.tmp / 'tg_bool-27x.air'
+        r = self.run_driver('rewrite', src, out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('1 threadgroup bool(s)', r.stderr)
+        text = self.text(out)
+        self.assertIn('addrspace(3) global i8 undef', text)
+        self.assertNotIn('i1 addrspace(3)*', text)
+        self.assertEqual(text.count('store i8 '), 2)
+
     def test_guard_refuses_simdgroup_matrix_elements(self):
         for src, refused in (('matrix', False), ('matrix_elements', True)):
             mod = self.tmp / f'{src}-27.air'
@@ -263,13 +275,16 @@ class HostReplay(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
-            for src in ('reads', 'fence', 'logging', 'grads', 'matrix', 'bfloat', 'float_cas'):
+            for src in ('reads', 'fence', 'logging', 'grads', 'matrix', 'bfloat', 'float_cas', 'tg_bool'):
                 air, lib = d / f'{src}.air', d / f'{src}.metallib'
-                subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
-                                str(air)], check=True)
+                if src == 'tg_bool':  # IR (the global optimizer's i1 form)
+                    subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'tg_bool.ll'), '-o', str(air)], check=True)
+                else:
+                    subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / f'{src}.metal'),
+                                    '-o', str(air)], check=True)
                 subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
                 rel = os.path.relpath(lib, bundle / 'lib')
-                for k in kernels(HERE / 'air' / f'{src}.metal') or [f'{src}-render']:
+                for k in (['tg_flag'] if src == 'tg_bool' else kernels(HERE / 'air' / f'{src}.metal')) or [f'{src}-render']:
                     case = 'render-color' if k.endswith('-render') else k  # a fragment file: tri_vertex, solid_fragment
                     r = subprocess.run([str(HERE.parent / 'host-replay.sh'), hostrt, str(bundle), str(d / 'runs'), k, case,
                                         rel, *extra], capture_output=True, text=True)
