@@ -16,8 +16,9 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
 
 - `SYSTEM`: a Golden Gate System root (read only), or a folder holding its `*.metallib` files at their System paths
   and `System/Library/CoreServices/SystemVersion.plist`.
-- `HOSTRT`: [metal/adapter](../../adapter/README.md) `make.py host-runtime`, with the Intel shader runtime the pack
-  installs (`runtime.igil64.split` with the 1,218 helpers and the repaired `iCBE.dylib`: [metallib](../metallib/README.md)
+- `HOSTRT`: [metal/adapter](../../adapter/README.md) `make.py host-runtime` (with this checkout's replay interposer),
+  with the Intel shader runtime the pack installs (`runtime.igil64.split` with the 1,237 helpers and the repaired
+  `iCBE.dylib`: [metallib](../metallib/README.md)
   `runtime-build`, the pack's input `quad`; the stand-in reads the runtime's block names through the replay's `/System`
   redirection, as on the target),
   and `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image). The compilers' own
@@ -65,91 +66,56 @@ The detail of a crash or compile failure names an intrinsic family where the com
 
 ## Results
 
-Each build through its own Metal27 (the bundle cut from that build's x86_64 cache), the stand-in with its AIR
-translation and check, the runtime with the 1,218 helpers, and the profile's 29 libraries as the pack installs them
-(`--overlay` of `metallib` made from that build's System):
+Measured 2026-12-15. Each build through its own bundle (`make.py bundle` from that build's x86_64 cache: the Metal27
+cut is the pinned one, `dbb5e8e8…` and `fb78b3fa…`; stand-in source stamp `40410ab5…`, the same in the installed
+stand-ins), `make.py host-runtime` from the r38 replay runtime with the pack's runtime (`30d829c9…`: OCLP's 4,357
+blocks and the 1,237 helpers), repaired `iCBE.dylib` and `libhaoMetalCompilerCompat.dylib`, `-j 14`, and `--overlay`
+of the profile's 28 repaired libraries and the hello library, made by `metallib` from that build's System. 27.2.1
+is the Golden Gate System; 27.3 is the System volume of `UniversalMac_27.3_26C62_Restore.ipsw` (`141-78788-086`),
+which does not hold the App cryptex's 3 Safari libraries.
 
 | | 27.2.1 (26B131) | 27.3 (26C62) |
-|---|---|---|
-| libraries (regular `*.metallib` files) | 405 | 408 |
-| functions | 44,056 | 44,105 |
-| pipeline made (`ok`) | 20,700 | 20,729 |
-| fragment compiled, link unchecked | 264 | 264 |
-| not a pipeline stage | 13,870 | 13,895 |
-| undecided on the host (`host-rosetta`: AvatarKit's SceneKit profiles need 3802 files at `/System` paths) | 966 | 966 |
-| failing | 8,256 | 8,251 |
-| libraries: passes / passes where checked / fails | 164 / 8 / 67 | 163 / 8 / 67 |
-| libraries: binary archives / stitchable-only / AGX driver resources | 14 / 9 / 143 | 16 / 11 / 143 |
-
-26C62's libraries through 26B131's Metal27 with the same code give every function the same class as through 26C62's
-own: what changed below is the AIR translation and the runtime, not 27's Metal. Failing functions by family (26C62;
-26B131 within 5 of each), against the same census before the AIR translation and the 1,218 helpers (2026-12-15, both
-builds through 26B131's Metal27):
-
-| Family | before | after |
 |---|---:|---:|
-| IGIL has no definition for a call (`crash-igil-unsupported-function`, now `compile-intrinsic`) | 2,042 | 793 |
-| module 3802 cannot read: bfloat (`crash-3802-read` "Invalid value", now `refused-unreadable-module`) | 2,269 | 2,269 |
-| IGIL refuses `air.max_work_group_size` metadata (process ends) | 1,750 | 900 |
-| `simdgroup_matrix` element by element (`refused-matrix-elements`) | 0 | 1,181 |
-| Intel plugin crashes | 256 | 155 |
-| visible functions | 398 | 398 |
-| MPS texture argument location in a specialization | 285 | 285 |
-| other compile failures (1,892 AGX archives' bitcode, links, validation) | 2,097 | 2,100 |
-| other crashes and timeouts | 190 | 170 |
+| libraries (regular `*.metallib` files) | 405 | 405 |
+| functions | 44,056 | 44,104 |
+| pipeline made (`ok`) | 24,645 | 24,669 |
+| fragment compiled, link unchecked (`ok-fragment-unlinked`) | 326 | 326 |
+| not a pipeline stage | 13,870 | 13,894 |
+| undecided on the host (`host-rosetta`: MLCompute `pad_channels_mps_image`, Rosetta) | 1 | 1 |
+| failing | 5,214 | 5,214 |
+| compiles that ended the compiler process (`crash-*` but `crash-metal-validation`) | 42 | 42 |
+| libraries: passes / passes where checked / fails | 167 / 7 / 65 | 165 / 7 / 65 |
+| libraries: binary archives / stitchable-only / AGX driver resources | 14 / 9 / 143 | 16 / 9 / 143 |
 
-Of the 2,042 functions that called what IGIL had no definition for, 1,015 now make their pipeline
-(`get_simdgroup_size` 283, `simd_max`/`min`/`product` 422, prefix scans 145, `quad_sum` 120, float
-`atomic_global_add` 12, ...); the 330 MLX kernels calling `simdgroup_matrix_8x8_multiply_accumulate` are refused for
-`thread_elements()`; 36 (CorePhotogrammetry's `radix_reorder_*`) now reach 3802 and end it in the Intel backend
-("Cannot select: v4i16 = IGILISD::SELECT", from the inlined `simd_prefix_exclusive_sum` ushort4 helper, which compiles
-in a kernel of its own); CoreComposite's 10 `simd_shuffle_rotate_down` functions get "Compilation failed"; 648 still
-call what the runtime lacks (793 in all, with 137 former Intel plugin crashes and 8 others; by family:
-`imageblock_data` 147, visible and intersection function tables 157, ray tracing
-intersection and acceleration structures, `map_screen_to_physical_coordinates` 21, implicit imageblocks 21,
-`unpack_unorm_rg11b10f` 12, `get_local_size` 9. The 137 found their missing call before 3802 now. 850 of the `air.max_work_group_size` functions are MLX kernels refused for
-`thread_elements()` first. No function that made its pipeline before fails now (`compare`, both builds). Ten
-libraries pass whole that failed: Espresso (1,988 pipelines), AppleMetalGLRenderer (274), FRC, AccelerateGPU,
-VideoProcessing's three, AppleDepth, DeepVideoProcessingCore's frame-rate conversion, RealityCoreTextureImport.
-Weather's `ForegroundEffectShaders` (5) and `WeatherMapsMetalLib` (11; 13 on 26C62), SkyLight (33), CoreDisplay,
-Vision, PhotosUICore and MediaAnalysis compile whole; QuartzCore fails 48 of 240 (46 tile kernels calling
-`imageblock_data`). Repaired, the profile's 29 libraries make 5,912 pipelines and fail 712 functions (26B131).
+Failing functions by class (the same counts on both builds):
 
-Since the baselines (26B131, the same libraries and overlay): AvatarKit's two libraries make 1,098 of 1,098 pipelines
-(the runtime's `root/` serves 3802's `/System` files; 965 were undecided). The 285 specialization failures are
-argument locations computed from function constants (MPS places a texture at index `MPSMaxBatchSize`; with every
-constant 0 two arguments share index 0): of the 282 a native run reached, 27's own compiler (host M4 Max) refuses 280
-with the same text, and the other 2 are the MPSNDArray ones below. With every constant 1 the route makes 270 of the 285 pipelines; 11 are still refused by both compilers
-(VideoToolbox, PencilKit: constants that need other values), 2 by 31001 alone (MPSNDArray's
-`NDArrayQuantizedMatmul{,_int8Affine}`: it cannot evaluate their two constructors; both call a visible function, which
-this device refuses anyway), and 2 end in the Intel plugin. No other function of the nine libraries changes class.
+| Class | Functions | Where |
+|---|---:|---|
+| `compile-other` | 2,000 | 1,892 the AGX driver archives' bitcode; 108 others |
+| `refused-matrix-elements` | 1,771 | GESS 1,734 (MLX), CorePhotogrammetry 27, Morpheus 9, MPSNeuralNetwork 1 |
+| `refused-ray-tracing` | 546 | GPUToolsReplay 507, VFX 18, Metal 8, CoreUSDEdit 6, Eryx 3, GPUToolsCapture 2, 2 others |
+| `compile-intrinsic` | 351 | CoreImage 90, QuartzCore 46, CMImaging 46, GPUToolsReplay 40, Portrait 22, ...; by family `imageblock_data` 144, visible function tables 133, `map_screen_to_physical_coordinates` 14, implicit imageblocks 21 |
+| `visible-function` | 345 | MPSNDArray 262, CinematicCommunication 34, CoreRE 19, ComputeGraph 10, RenderBox 8, ... |
+| `refused-imageblock` | 49 | |
+| `refused-endless-loop` | 43 | Metal (MTLBVHBuilder) 33, MPSRayIntersector 9, MPSNeuralNetwork 1 |
+| `crash-intel-plugin` | 42 | below |
+| `crash-metal-validation` | 28 | vertex descriptors the census invents |
+| `refused-argument-buffer-texture-write` | 24 | CoreComposite 15, Vista 5, MXI 4 |
+| `specialize` | 13 | VideoToolbox 9, MPSNDArray 2, PencilKit 2 |
+| `refused-multisample-array` | 1 | |
+| `timeout` | 1 | CoreUSDEdit `generate_camera_rays` |
 
-Process-ending compiles, 26B131, all 405 libraries, the merged stand-in against the one with the translations and
-refusals of [metal/adapter's AIR pass](../../adapter/README.md) (both with this driver; `compare` lists 3 new
-failures, CoreRE's `fsBreakthroughMeshStoreBreakers`, which reads imageblock data and is refused):
+The 42 compiles that end the compiler process, all in the Intel plugin (the same on both builds): MetalTools'
+`MTLGPUDebugICBSupport` 8, VFX 8, CoreRE 6, VectorKit 6, CoreOCModules 5, PortraitFilters 2, SceneKit 2,
+MagnifierSupport 2, CoreRE3DGSFoundation 1, Vista 1, CommunicationsUI 1. The profile's 29 libraries, repaired: 14
+pass, 15 fail; 6,745 pipelines (6,750 on 27.3), 312 failing functions.
 
-| | before | after |
-|---|---:|---:|
-| pipeline made (`ok`) | 23,647 | 23,680 |
-| failing | 5,247 | 5,214 |
-| compiles that ended the compiler process (`crash-*` but `crash-metal-validation`) | 304 | 42 |
-| `crash-metal-validation` (vertex descriptors the census invents) | 28 | 28 |
-| libraries: passes / passes where checked / fails | 164 / 9 / 66 | 165 / 9 / 65 |
-
-Where the 262 went: CorePhotogrammetry's 36 `radix_reorder_*` make their pipelines (narrow dynamic inserts; the
-library passes); `refused-ray-tracing` 140 (GPUToolsReplay 116, VFX 18, Eryx 3, GESS and CorePhotogrammetry `rtak`,
-CoreUSDEdit 1; 406 more that were refused after the downgrade for a missing `air.intersect*` block are now refused
-before it); `refused-endless-loop` 43 (MTLBVHBuilder 33, MPSRayIntersector 9, MPSNeuralNetwork 1);
-`refused-imageblock` 36 (Vista 16, CoreRE 8, CoreComposite 5, VectorKit 5, CoreRE3DGSFoundation 2);
-`refused-argument-buffer-texture-write` 4 (MXI); `refused-multisample-array` 1 (a specialization); MetalTools' 2 `mtl.force_not_checked.load` calls are
-`compile-intrinsic`. The 42 left: vertex and fragment functions the Intel plugin ends the process on in
-IGILair_ldst_handling or IGILInstructionCleanup (VFX 8, MetalTools' ICB encoders 8, CoreRE 6, VectorKit 6, Vista 1,
-CommunicationsUI 1; most use a buffer, texture or sampler they read from an argument buffer, but the same form
-compiles in other functions, so the module does not tell them apart),
-CoreOCModules 5 (IGILUniformAnalysis on a call), SceneKit 2 ("Broken function found"), MagnifierSupport 2 (a 64-bit
-shift by a variable amount in a fragment function, "Cannot select: shl_parts"), PortraitFilters 2,
-CoreRE3DGSFoundation 1. CoreComposite's 11 `simd_shuffle_rotate_down` kernels fail cleanly ("Compilation failed")
-for the textures they read from an argument buffer, as under OCLP's own MetalOld; the shuffle compiles.
+Against the baselines these replace (20,700 and 20,729 pipelines; 26C62's with the 3 Safari libraries), `compare`
+lists 4,010 (26B131) and 4,005
+(26C62) functions that no longer fail and 3 new failures on each build: CoreRE's `fsBreakthroughMeshStoreBreakers`
+in `default`, `custom` and `mxi.metallib`, which made its pipeline and is now `refused-imageblock` (a fragment
+function reading imageblock data: tile memory, which nothing on this GPU writes). `compare` 26B131 against 26C62:
+no new failure.
 
 ## Baselines
 
@@ -157,8 +123,8 @@ for the textures they read from an argument buffer, as under OCLP's own MetalOld
 class, intrinsic family and language version, and per library its container, verdict, counts and failing functions,
 each build through its own Metal27 as above. The profile's libraries are counted as the pack installs them (repaired,
 `repaired: true`). Failing functions are grouped by class and detail. What failed where is the input for repairs
-(`metal/shaders/metallib/profiles/`) and for the AIR lowerings; `compare` between the two builds lists one new failure
-on 27.3 (CoreRE `fsClearDepthWithBlur`, a visible function).
+(`metal/shaders/metallib/profiles/`) and for the AIR lowerings; `compare` between the two builds lists no new failure
+on 27.3.
 
 Limits: compile only (no pixels); constants all 0 (or all 1); vertex descriptors invented from the stage-in types; fragments
 paired with vertex stages by name and shared identifiers; the host's x86_64 compilers run under Rosetta.

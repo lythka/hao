@@ -607,6 +607,8 @@ def run(args):
                 lines.append((r['size'] * args.split // n, line + f'\t{a}:{a + args.split}'))
         else:
             lines.append((r['size'], line))
+    # the libraries an overlay serves: summary marks them `repaired` (counted as the pack installs them)
+    (Path(args.out) / 'repaired.txt').write_text(''.join(r['path'] + '\n' for r in rows if r.get('source')))
     shards = [[] for _ in range(args.jobs)]
     loads = [0] * args.jobs
     for size, line in sorted(lines, key=lambda x: -x[0]):  # largest first onto the least loaded shard
