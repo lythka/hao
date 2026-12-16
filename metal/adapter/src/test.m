@@ -26,7 +26,7 @@
 // Whatever Metal the process links (/System/.../Metal) is used: OCLP's wrapper + MetalOld normally, the bundle's
 // Metal27 when DYLD_FRAMEWORK_PATH points at the bundle's fw/. Prints the Metal images loaded, the device, the
 // pipeline (threadExecutionWidth, maxTotalThreadsPerThreadgroup) and one line
-//   RESULT kernel=K status=PASS|FAIL|COMPILE-OK|SETUP-ERROR|NO-DEVICE|NO-LIBRARY|NO-PIPELINE|GPU-ERROR|CRASH|TIMEOUT ...
+//   RESULT kernel=K status=PASS|FAIL|COMPILE-OK|UNSUPPORTED|SETUP-ERROR|NO-DEVICE|NO-LIBRARY|NO-PIPELINE|GPU-ERROR|CRASH|TIMEOUT ...
 // then releases everything and prints TEARDOWN kernel=K status=OK|CRASH|TIMEOUT.
 // Env: HAO_DEVICE=auto (default: MTLCreateSystemDefaultDevice, then manual) | default | manual
 //      (manual = load the IOAccelerator's MetalPluginName bundle and -initWithAcceleratorPort: on the service).
@@ -274,6 +274,7 @@ static id<MTLFunction> gpupass(id<MTLLibrary> lib) {
 }
 
 static const char *obj(id o);
+static unsigned long long handle_id(id h);
 static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
   const char *k = argv[1];
   int tex = !strcmp(k, "render-texture"), src = !strcmp(k, "render-source"), fc = !strcmp(k, "fc-render"),
@@ -312,10 +313,12 @@ static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
     id<MTLFunctionHandle> h = [pso functionHandleWithFunction:[lib newFunctionWithName:@"twice"] stage:MTLRenderStageFragment];
     MTLVisibleFunctionTableDescriptor *vd = [MTLVisibleFunctionTableDescriptor new]; vd.functionCount = 1;
     ft = [pso newVisibleFunctionTableWithDescriptor:vd stage:MTLRenderStageFragment];
-    fprintf(stderr, "[test] fnptr fragment handle=%s index=%llu table=%s\n", obj(h), h ? h.gpuResourceID._impl : 0, obj(ft));
+    fprintf(stderr, "[test] fnptr fragment handle=%s index=%llu table=%s\n", obj(h), handle_id(h), obj(ft));
+    if (!h && !dev.supportsFunctionPointersFromRender)  // the device has none from render stages, and says so
+      return result("UNSUPPORTED", [props stringByAppendingString:@" supportsFunctionPointersFromRender=0, no function handle"]);
     if (!h || !ft) return result("NO-PIPELINE", [props stringByAppendingString:@" no function handle or table"]);
     [ft setFunction:h atIndex:0];
-    props = [props stringByAppendingFormat:@" handle=%llu", h.gpuResourceID._impl];
+    props = [props stringByAppendingFormat:@" handle=%llu", handle_id(h)];
   }
   if (compile_only() || cd) return result("COMPILE-OK", props);
 
@@ -745,6 +748,10 @@ static int run_device_info(id<MTLDevice> dev, NSString *how) {
   }
 }
 
+// A function handle's resource ID, 0 when the handle has none (OCLP's 12.5 drivers' handles predate gpuResourceID)
+static unsigned long long handle_id(id h) {
+  return h && [h respondsToSelector:@selector(gpuResourceID)] ? ((id<MTLFunctionHandle>)h).gpuResourceID._impl : 0;
+}
 // fnptr: fp_table with a table of [twice, add_one, neg, twice] and sel[i] = i % 4, and fp_addr (add_one for even i,
 // twice for odd), each pipeline linking add_one, twice and neg (MTLLinkedFunctions.functions). Prints the handles'
 // resource IDs (on the HD 4000 route: the functions' indices) and the table's words when it is a buffer; checks every
@@ -771,9 +778,9 @@ static int run_fnptr(id<MTLDevice> dev, NSString *how, char **argv) {
   id<MTLFunctionHandle> h[3];
   for (int k = 0; k < 3; k++) {
     h[k] = [ps[0] functionHandleWithFunction:fns[k]];
-    fprintf(stderr, "[test] fnptr handle %s %s id=%llu\n", [names[k] UTF8String], obj(h[k]), h[k] ? h[k].gpuResourceID._impl : 0);
+    fprintf(stderr, "[test] fnptr handle %s %s id=%llu\n", [names[k] UTF8String], obj(h[k]), handle_id(h[k]));
     if (!h[k]) return result("NO-PIPELINE", [props stringByAppendingFormat:@" no handle for %@", names[k]]);
-    props = [props stringByAppendingFormat:@" %@=%llu", names[k], h[k].gpuResourceID._impl];
+    props = [props stringByAppendingFormat:@" %@=%llu", names[k], handle_id(h[k])];
   }
   MTLVisibleFunctionTableDescriptor *td = [MTLVisibleFunctionTableDescriptor new]; td.functionCount = 4;
   id<MTLVisibleFunctionTable> t = [ps[0] newVisibleFunctionTableWithDescriptor:td];

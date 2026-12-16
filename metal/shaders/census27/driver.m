@@ -14,9 +14,14 @@
 //             stage_in attribute in one buffer (index 30)
 //   fragment -> render pipeline with census_vertex, BGRA8 colour attachment 0
 //   visible, intersection, mesh, object -> not a pipeline stage on this device: SKIP
+// A stage Metal answers "unresolved visible function reference: NAME" is compiled again with NAME linked, as an app
+// links what its stage names (MTLLinkedFunctions.functions of that stage): the library's own NAME, else the library
+// that defines NAME as a visible function (CENSUS_VISIBLE: lines NAME TAB PATH; of several, the one whose path shares
+// the most with the stage's library), specialized like the stage; at most 16 names. A [census] LINK line names each.
 // Lines on stdout (one per event, newline-free text):
 //   [census] LIB i status=OK functions=N | status=FAIL err=...   [census] ARCHIVE i status=OK|FAIL err=...
 //   [census] BEGIN i j name   [census] FN i j type=T constants=C   [census] END i j status=OK|FAIL|SKIP stage=S err=...
+//   [census] LINK i j NAME from=same|PATH
 //   [census] CRASH i j signal=N   [census] TIMEOUT i j   [census] DONE
 // Env (host replay): HAO_ACCEL_PORT, HAO_DEVICE_CLASS, HAO_DRIVER_BUNDLE; CENSUS_TIMEOUT seconds per function (120).
 // Host-only diagnostic tool: makes no texture or buffer, draws nothing, calls no display API.
@@ -133,6 +138,18 @@ static BOOL describe(id<MTLFunction> vertex, MTLRenderPipelineDescriptor *d, NSS
   return YES;
 }
 
+// The functions the stage under test links (MTLLinkedFunctions.functions of its stage), and what supplies them
+static NSArray *gLinked;
+static NSString *gLibPath;
+static NSDictionary<NSString *, NSArray<NSString *> *> *gVisible;   // visible function name -> defining libraries
+static NSMutableDictionary<NSString *, id<MTLLibrary>> *gOtherLibs;
+static MTLLinkedFunctions *linked_functions(void) {
+  if (!gLinked.count) return nil;
+  MTLLinkedFunctions *lf = [MTLLinkedFunctions new];
+  lf.functions = gLinked;
+  return lf;
+}
+
 // The library's vertex functions as partners for FRAGMENT, by shared name (after vs/fs, vertex/fragment) first.
 static NSSet *gSkip;  // the current library's functions Metal cannot make (MTLB type 3, no stage: linked by others)
 static NSDictionary *gHints;  // fragment name -> vertex names of the same library, most likely partner first
@@ -177,7 +194,12 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
   switch (f.functionType) {
     case MTLFunctionTypeKernel: {
       *stage = @"compute";
-      id p = keep([dev newComputePipelineStateWithFunction:g error:&e]);
+      id p = nil;
+      if (gLinked.count) {
+        MTLComputePipelineDescriptor *cd = [MTLComputePipelineDescriptor new];
+        cd.computeFunction = g; cd.linkedFunctions = linked_functions();
+        p = keep([dev newComputePipelineStateWithDescriptor:cd options:MTLPipelineOptionNone reflection:nil error:&e]);
+      } else p = keep([dev newComputePipelineStateWithFunction:g error:&e]);
       return p ? nil : errtext(e ?: [NSError errorWithDomain:@"census" code:0 userInfo:@{NSLocalizedDescriptionKey: @"nil"}]);
     }
     case MTLFunctionTypeVertex: {
@@ -185,7 +207,7 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
       MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
       // census_fragment reads no input, so it links with any vertex stage; a vertex function without an output
       // (void) runs with rasterization off
-      d.vertexFunction = g; d.fragmentFunction = partnerF;
+      d.vertexFunction = g; d.fragmentFunction = partnerF; d.vertexLinkedFunctions = linked_functions();
       d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
       NSString *err = nil;
       if (!describe(g, d, &err)) { *stage = @"vertex-descriptor"; return err; }
@@ -214,7 +236,7 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
       int attachments = 1, adjust = 0; BOOL depth = NO;
       for (NSUInteger k = 0; k < partners.count; k++) {
         MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
-        d.vertexFunction = partners[k]; d.fragmentFunction = g;
+        d.vertexFunction = partners[k]; d.fragmentFunction = g; d.fragmentLinkedFunctions = linked_functions();
         for (int a = 0; a < attachments; a++) d.colorAttachments[a].pixelFormat = pf;
         if (depth) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
         *stage = k ? [NSString stringWithFormat:@"fragment+%@", [partners[k] name]] : @"fragment";
@@ -252,6 +274,61 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
   }
 }
 
+// NAME in "unresolved visible function reference: NAME" (Metal's answer for a stage that names a function its pipeline
+// does not link), or nil
+static NSString *unresolved_name(NSString *err) {
+  NSRange r = [err rangeOfString:@"unresolved visible function reference: "];
+  if (r.location == NSNotFound) return nil;
+  NSString *rest = [err substringFromIndex:NSMaxRange(r)];
+  NSRange end = [rest rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@" |\n"]];
+  rest = end.location == NSNotFound ? rest : [rest substringToIndex:end.location];
+  return rest.length ? rest : nil;
+}
+// NAME's definition for the stage of library LIB: LIB's own, else the visible function of the defining library nearest
+// to LIB's path; specialized as the stage is (every constant 0, then 1)
+static id<MTLFunction> definition(id<MTLDevice> dev, id<MTLLibrary> lib, NSString *name, NSString **from) {
+  id<MTLLibrary> in = nil;
+  if ([lib.functionNames containsObject:name]) { in = lib; *from = @"same"; }
+  else {
+    NSString *best = nil; NSUInteger bl = 0;
+    for (NSString *p in gVisible[name]) {
+      if ([p isEqualToString:gLibPath]) continue;
+      NSUInteger l = [p commonPrefixWithString:gLibPath options:NSLiteralSearch].length;
+      if (!best || l > bl || (l == bl && [p compare:best] == NSOrderedAscending)) { best = p; bl = l; }
+    }
+    if (!best) return nil;
+    in = gOtherLibs[best];
+    if (!in) {
+      NSError *e = nil;
+      in = [dev newLibraryWithURL:[NSURL fileURLWithPath:best] error:&e];
+      if (!in) return nil;
+      gOtherLibs[best] = in;
+    }
+    *from = best;
+  }
+  id<MTLFunction> f = [in newFunctionWithName:name];
+  if (!f) return nil;
+  NSUInteger n = 0; NSError *e = nil;
+  return zero_specialized(in, f, &n, &e);
+}
+// compile(), linking each function Metal names as unresolved and compiling again
+static NSString *compile_linking(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> f, id<MTLFunction> partnerV,
+                                 id<MTLFunction> partnerF, NSString **stage) {
+  gLinked = @[];
+  NSMutableArray *names = [NSMutableArray array];
+  for (;;) {
+    NSString *err = compile(dev, lib, f, partnerV, partnerF, stage);
+    NSString *name = err ? unresolved_name(err) : nil;
+    if (!name || names.count >= 16 || [names containsObject:name]) { gLinked = nil; return err; }
+    NSString *from = nil;
+    id<MTLFunction> g = definition(dev, lib, name, &from);
+    if (!g) { gLinked = nil; return err; }
+    [names addObject:name];
+    gLinked = [gLinked arrayByAddingObject:g];
+    printf("[census] LINK %ld %ld %s from=%s\n", gLib, gFn, name.UTF8String, from.UTF8String);
+  }
+}
+
 int main(int argc, char **argv) { @autoreleasepool {
   if (argc < 5) { fprintf(stderr, "usage: census27-driver LIBLIST FIRST_LIB FIRST_FN PARTNERS [load-only]\n"); return 2; }
   setvbuf(stdout, NULL, _IONBF, 0);
@@ -265,6 +342,15 @@ int main(int argc, char **argv) { @autoreleasepool {
   long firstLib = atol(argv[2]), firstFn = atol(argv[3]);
   id<MTLDevice> dev = make_device();
   if (!dev) { say("[census] NO-DEVICE\n"); return 3; }
+  NSMutableDictionary *vis = [NSMutableDictionary dictionary];   // CENSUS_VISIBLE: NAME TAB PATH per line
+  NSString *vtext = getenv("CENSUS_VISIBLE") ? [NSString stringWithContentsOfFile:@(getenv("CENSUS_VISIBLE")) encoding:NSUTF8StringEncoding error:nil] : nil;
+  for (NSString *l in [vtext componentsSeparatedByString:@"\n"]) {
+    NSArray *kv = [l componentsSeparatedByString:@"\t"];
+    if (kv.count != 2) continue;
+    NSMutableArray *a = vis[kv[0]] ?: (vis[kv[0]] = [NSMutableArray array]);
+    [a addObject:kv[1]];
+  }
+  gVisible = vis; gOtherLibs = [NSMutableDictionary dictionary];
   printf("[census] device %s\n", dev.name.UTF8String);
   NSError *e = nil;
   id<MTLLibrary> partners = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[4])] error:&e];
@@ -291,7 +377,7 @@ int main(int argc, char **argv) { @autoreleasepool {
       NSArray *r = [fields[3] componentsSeparatedByString:@":"];
       from = [r[0] longLongValue]; to = [r[1] longLongValue];
     }
-    gLib = i; gFn = -1; e = nil;
+    gLib = i; gFn = -1; e = nil; gLibPath = path;
     alarm(timeout);
     id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:path] error:&e];
     NSArray *names = [lib.functionNames sortedArrayUsingSelector:@selector(compare:)];
@@ -326,7 +412,7 @@ int main(int argc, char **argv) { @autoreleasepool {
       if (!f) { printf("[census] END %ld %ld status=FAIL stage=function err=nil\n", i, j); continue; }
       NSString *stage = @"-";
       alarm(timeout);
-      NSString *err = compile(dev, lib, f, partnerV, partnerF, &stage);
+      NSString *err = compile_linking(dev, lib, f, partnerV, partnerF, &stage);
       alarm(0);
       const char *status = !err ? "OK" : [err isEqualToString:@"SKIP"] ? "SKIP" : "FAIL";
       printf("[census] END %ld %ld status=%s stage=%s err=%s\n", i, j, status, stage.UTF8String,

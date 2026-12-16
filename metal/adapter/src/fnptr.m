@@ -284,6 +284,15 @@ __attribute__((objc_root_class)) @interface HaoMetal27FnRenderEncoder @end
 }
 @end
 
+// ---- a driver's own function handles (_MTLFunctionHandle): OCLP's 12.5 drivers make theirs (MTLIGFunctionHandle) on
+// 27's base class, whose gpuResourceID is an abstract stub (doesNotRecognizeSelector:, the process ends); their handles
+// predate resource IDs, so nothing on such a device reads one: 0, as the depth-stencil state's (selectors.m). A donor
+// (selectors.m kTable): a driver's own answer is kept.
+__attribute__((objc_root_class)) @interface HaoMetal27SelFunctionHandle @end
+@implementation HaoMetal27SelFunctionHandle
+- (HaoFnResourceID)gpuResourceID { return (HaoFnResourceID){0}; }
+@end
+
 // ---- device: function pointers where the stand-in lowers them ------------------------------------------------------
 static BOOL fn_lowered_device(id dev) {
   SEL v = sel_registerName("llvmVersion");

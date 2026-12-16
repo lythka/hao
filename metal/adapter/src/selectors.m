@@ -643,6 +643,7 @@ static const struct { const char *base, *donor; } kTable[] = {
     {"_MTLRenderPipelineState", "HaoMetal27SelRenderPipeline"},
     {"_MTLDepthStencilState", "HaoMetal27SelDepthStencil"},
     {"MTLIOAccelHeap", "HaoMetal27SelHeap"},
+    {"_MTLFunctionHandle", "HaoMetal27SelFunctionHandle"},   // fnptr.m
 };
 
 // 27 base class -> the answers that follow the device's capabilities (attach_gated)

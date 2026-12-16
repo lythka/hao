@@ -150,7 +150,7 @@ class Replay125SKL(unittest.TestCase):
         log = self.with_info
         self.assertNotIn('[shim] REFUSE', log)
         self.assertIn('[shim] 72 ivar offsets filled, 31 superclasses checked, 0 missing', log)
-        self.assertRegex(log, r'\[shim\] selectors: \d+ added to 13 classes of \S+/AppleIntelSKLGraphicsMTLDriver\n')
+        self.assertRegex(log, r'\[shim\] selectors: \d+ added to 14 classes of \S+/AppleIntelSKLGraphicsMTLDriver\n')
         self.assertIn('in 263.8 layout', log)
 
     def test_the_driver_initializes_its_device(self):
@@ -186,6 +186,24 @@ class Replay125SKL(unittest.TestCase):
         self.assertRegex(dylib, r'native #\d+ type 10 plugin 0')
         self.assertIn('RESULT kernel=dynamic-library status=COMPILE-OK device="Intel(R) Iris(TM) Graphics 550" via=manual '
                       'supportsDynamicLibraries=1 dylib=@executable_path/hao-dylib.metallib', dylib)
+
+    def test_function_pointers_are_the_drivers_own(self):
+        """27's own compiler and the IGC plugin compile a pipeline's function pointers (27's AIR, no lowering); the
+        driver makes its own function handles and tables (no stand-in trailer: the shim's are not used), answers
+        function pointers YES for compute and NO from render stages; its handles get the shim's gpuResourceID (0) in
+        place of 27's abstract stub, which ended the process."""
+        if not self.native:
+            self.skipTest('set METAL_ADAPTER_NATIVE (native.py build OUT)')
+        log = self.compiles('skl-fnptr', 'fnptr', 'fnptr-27.metallib')
+        self.assertEqual(len(re.findall(r'native #\d+ reply status 0', log)), 2)
+        self.assertNotIn('fnptr:', log)                                           # the stand-in's lowering: not here
+        self.assertEqual(log.count('MTLIGFunctionHandle id=0'), 3)
+        self.assertIn('RESULT kernel=fnptr status=COMPILE-OK device="Intel(R) Iris(TM) Graphics 550" via=manual '
+                      'functionPointers=1 add_one=0 twice=0 neg=0', log)
+        render = self.compiles('skl-fnptr-render', 'fnptr-render', 'fnptr-27.metallib')
+        self.assertIn('table=MTLIGAccelVisibleFunctionTable', render)
+        self.assertIn('status=UNSUPPORTED', render)
+        self.assertIn('supportsFunctionPointersFromRender=0', render)
 
     def test_without_oclps_3802_every_request_is_native(self):
         if not self.native:

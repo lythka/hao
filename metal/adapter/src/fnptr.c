@@ -24,8 +24,10 @@
 //     get_function_pointer(t, i) loads [1 + i]; get_size loads [0]; is_null compares the table pointer with null;
 //     get_null is the null pointer. The shim (fnptr.m) makes the tables and function handles that hold these values.
 //   - NAME.MTL_VISIBLE_FN_REF (how a stage names a linked function): a call of it calls NAME directly (visible or
-//     private); any other use (an address taken) is NAME's index. NAME not linked, or its address taken when it is
-//     only private, is refused (Metal requires it linked).
+//     private); any other use (an address taken) is NAME's index. NAME not linked: a failed compile with Metal's text
+//     ("unresolved visible function reference: NAME") when the stage lists it among the references it needs
+//     (!air.visible_function_references), else the null function (RenderBox's stitched fragments name a custom_blend
+//     they do not list, and link only custom_fn); its address taken when it is only private is refused.
 //   - every indirect call becomes a call of one dispatcher per function type: switch (index) { case k: return
 //     visible_k(args...); } for the visible functions of exactly that type, and for any other index the type's zero
 //     (calling a null or foreign entry is undefined in Metal).
@@ -46,7 +48,9 @@
   X(LRef, LLVMConstIntToPtr, (LRef, LRef)) X(LRef, LLVMInt64TypeInContext, (LRef)) \
   X(LRef, LLVMGetCalledFunctionType, (LRef)) X(LRef, LLVMVoidTypeInContext, (LRef)) X(LRef, LLVMBuildAdd, (LRef, LRef, LRef, const char *)) \
   X(unsigned, LLVMGetEnumAttributeKindForName, (const char *, size_t)) X(LRef, LLVMCreateEnumAttribute, (LRef, unsigned, uint64_t)) \
-  X(LRef, LLVMIsAConstantExpr, (LRef)) X(int, LLVMGetConstOpcode, (LRef)) X(LRef, LLVMConstBitCast, (LRef, LRef))
+  X(LRef, LLVMIsAConstantExpr, (LRef)) X(int, LLVMGetConstOpcode, (LRef)) X(LRef, LLVMConstBitCast, (LRef, LRef)) \
+  X(const char *, LLVMGetTarget, (LRef)) X(void, LLVMSetTarget, (LRef, const char *)) \
+  X(const char *, LLVMGetDataLayoutStr, (LRef)) X(void, LLVMSetDataLayout, (LRef, const char *))
 #define FP_DECL(r, nm, a) r(*nm) a;
 static struct { FP_FUNCS(FP_DECL) } FP;
 enum { FP_INTERNAL = 8, FP_INT_EQ = 32, FP_REC = 56, FP_MAX = 4096, FP_BITCAST = 41, FP_ASCAST = 60 };
@@ -183,6 +187,19 @@ static int fnptr_tables(LRef ctx, LRef mod, int *lowered) {
   return 0;
 }
 
+// Named lists that describe the module itself (AIR version, language version, compiler, options, source): linking appends
+// each linked module's entries after the stage's own; only the stage's own count (gFpOwn, before linking) is kept
+static const char *const kFpOwn[] = {"air.version", "air.language_version", "llvm.ident", "air.compile_options",
+                                     "air.source_file_name"};
+enum { FP_OWN = sizeof kFpOwn / sizeof *kFpOwn };
+static unsigned gFpOwn[FP_OWN];
+static int fnptr_own_list(const char *ln) {
+  for (int i = 0; i < FP_OWN; i++) {
+    size_t l = strlen(kFpOwn[i]);
+    if (ln[0] == '!' && !strncmp(ln + 1, kFpOwn[i], l) && !strncmp(ln + 1 + l, " = !{", 5)) return i;
+  }
+  return -1;
+}
 // A visible_function_table argument (stage metadata `air.visible_function_table`) becomes the buffer it is here: the
 // opaque `%struct._visible_function_table_t` gets the body { i32 } and the argument's metadata that of a read-only
 // device `uint` buffer at the same location index, so 31001, 3802 and the driver bind it as a buffer (the encoder's
@@ -204,6 +221,12 @@ static int fnptr_text(int i, LRef *ctx, LRef *mod, int *args) {
     if (!strncmp(ln, "!air.visible_function_references = ", 35) || !strncmp(ln, "!air.visible = ", 15)) {
       // the stage's references to linked functions and the linked functions' own entries: all resolved here (31001's
       // loader does not finish on a reference whose function is defined)
+    } else if (fnptr_own_list(ln) >= 0 && gFpOwn[fnptr_own_list(ln)]) {
+      // the stage's own entries: a linked function built for another AIR version would give the module two versions
+      const char *c = ln, *close = memchr(ln, '}', len);
+      for (unsigned k = 0; c && close && c < close && k < gFpOwn[fnptr_own_list(ln)]; k++) c = memchr(c + 1, ',', (size_t)(close - c - 1));
+      if (c && close && c < close) { sb_add(&out, ln, (size_t)(c - ln)); sb_add(&out, close, (size_t)(le - close)); }
+      else sb_add(&out, ln, len);
     } else if (!strncmp(ln, "%struct._visible_function_table_t", 33) && memmem(ln, len, " = type opaque", 14)) {
       const char *eq = memmem(ln, len, " = type opaque", 14);
       sb_add(&out, ln, (size_t)(eq - ln)); sb_str(&out, " = type { i32 }"); sb_add(&out, eq + 14, (size_t)(le - eq - 14));
@@ -237,6 +260,23 @@ static int fnptr_text(int i, LRef *ctx, LRef *mod, int *args) {
   return 1;
 }
 
+// Whether NAME is among the stage's !air.visible_function_references (each {"air.visible_function_reference", the
+// reference, NAME}): the functions it needs linked
+static int fnptr_listed(LRef mod, const char *name) {
+  unsigned n = L.LLVMGetNamedMetadataNumOperands(mod, "air.visible_function_references");
+  if (!n || n > 65536) return 0;
+  LRef *ops = malloc(n * sizeof *ops); int hit = 0;
+  L.LLVMGetNamedMetadataOperands(mod, "air.visible_function_references", ops);
+  for (unsigned k = 0; k < n && !hit; k++) {
+    unsigned m = L.LLVMGetMDNodeNumOperands(ops[k]);
+    if (m < 3 || m > 16) continue;
+    LRef v[16]; L.LLVMGetMDNodeOperands(ops[k], v);
+    unsigned len = 0; const char *s = v[2] ? L.LLVMGetMDString(v[2], &len) : NULL;
+    hit = s && len == strlen(name) && !memcmp(s, name, len);
+  }
+  free(ops);
+  return hit;
+}
 // 27's request D (type 1 or 10, 27's header) whose stage module is M (N bytes): the module with its linked functions
 // linked in and its function pointers lowered (*OUT, malloc'd, *ON bytes): 1; 0 when there is nothing to do (no linked
 // function, no table, no function reference); -1 when it was not translated (the request goes on as before);
@@ -251,7 +291,11 @@ static int fnptr_lower(int i, const uint8_t *d, size_t dsz, const uint8_t *m, si
   if (fnptr_llvm()) return -1;
   LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
   if (!mod) { L.LLVMContextDispose(ctx); return -1; }
-  int r = 0, linked = 0, tables = 0, refs = 0, indirect = 0, dispatchers = 0;
+  int r = 0, linked = 0, tables = 0, refs = 0, indirect = 0, dispatchers = 0, nulls = 0;
+  for (int k = 0; k < FP_OWN; k++) gFpOwn[k] = L.LLVMGetNamedMetadataNumOperands(mod, kFpOwn[k]);
+  // the stage's target: the linker takes a linked module's triple over it (a function built for another platform or
+  // AIR version: VFX's iOS-on-Mac library linked into a macOS 13 stage gave the stage air64_v28-apple-ios26.0.0-macabi)
+  char *triple = strdup(FP.LLVMGetTarget(mod) ?: ""), *layout = strdup(FP.LLVMGetDataLayoutStr(mod) ?: "");
   LRef *vis = calloc(nv + 1, sizeof *vis);
   char **lnames = calloc(nv + np + 1, sizeof *lnames); unsigned nl = 0;
   for (uint32_t j = 0; j < nv + np && !r; j++) {
@@ -265,6 +309,7 @@ static int fnptr_lower(int i, const uint8_t *d, size_t dsz, const uint8_t *m, si
     if (FP.LLVMLinkModules2(mod, lm)) { r = fnptr_refuse("linked function %s could not be linked", name); break; }
     lnames[nl++] = strdup(name); linked++;
   }
+  FP.LLVMSetTarget(mod, triple); FP.LLVMSetDataLayout(mod, layout); free(triple); free(layout);
   for (uint32_t j = 0; j < nv && !r; j++) {
     const char *name = fnptr_rec_name(d, va, j);
     vis[j] = L.LLVMGetNamedFunction(mod, name);
@@ -288,8 +333,17 @@ static int fnptr_lower(int i, const uint8_t *d, size_t dsz, const uint8_t *m, si
       LRef v = L.LLVMTypeOf(def) == L.LLVMTypeOf(f) ? def : FP.LLVMConstBitCast(def, L.LLVMTypeOf(f));
       L.LLVMReplaceAllUsesWith(f, v);
     } else if (j < nv) L.LLVMReplaceAllUsesWith(f, FP.LLVMConstIntToPtr(L.LLVMConstInt(i64, j + 1, 0), L.LLVMTypeOf(f)));
-    else { r = fnptr_refuse(def ? "%s is used as a function pointer but is not a visible linked function" :
-                            "%s is not among the pipeline's linked functions", base); break; }
+    else if (def) { r = fnptr_refuse("%s is used as a function pointer but is not a visible linked function", base); break; }
+    else if (!fnptr_listed(mod, base)) {  // not linked and not among the references the stage needs: the null function
+      L.LLVMReplaceAllUsesWith(f, FP.LLVMConstNull(L.LLVMTypeOf(f)));
+      say("[standin] #%d fnptr: %s not linked and not listed among the stage's references: null\n", i, base);
+      nulls++;
+    } else {  // listed and not linked: what Metal answers (31001's text, as before)
+      free(gAirRefusal);
+      if (asprintf(&gAirRefusal, "unresolved visible function reference: %s", base) < 0) gAirRefusal = NULL;
+      say("[standin] #%d fnptr: unresolved visible function reference: %s\n", i, base);
+      r = AIR_REFUSED; break;
+    }
     L.LLVMDeleteFunction(f);
     refs++;
   }
@@ -355,8 +409,8 @@ static int fnptr_lower(int i, const uint8_t *d, size_t dsz, const uint8_t *m, si
       gFpNames = malloc(len + 1); gFpNamesLen = len; gFpCount = nv;
       for (uint32_t j = 0, p = 0; j < nv; j++) { const char *s = fnptr_rec_name(d, va, j); size_t l = strlen(s) + 1; memcpy(gFpNames + p, s, l); p += l; }
       say("[standin] #%d fnptr: %d linked function(s) (%u visible, %u private), %d table call(s), %d function reference(s), "
-          "%d indirect call(s) through %d dispatcher(s), %d table argument(s) (%zu -> %zu B)\n", i, linked, nv, np, tables,
-          refs, indirect, dispatchers, targs, n, *on);
+          "%d indirect call(s) through %d dispatcher(s), %d table argument(s), %d null reference(s) (%zu -> %zu B)\n", i,
+          linked, nv, np, tables, refs, indirect, dispatchers, targs, nulls, n, *on);
     }
     if (msg) L.LLVMDisposeMessage(msg);
   }

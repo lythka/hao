@@ -16,6 +16,7 @@ The host replay of the test program's `fnptr` and `fnptr-render` cases (fake HD 
 tables, the device's answers) is in test_helper_binds.py (METAL_ADAPTER_HOSTRT, METAL_ADAPTER_BUNDLE).
 """
 import os
+import re
 from pathlib import Path
 import shutil
 import struct
@@ -157,7 +158,7 @@ class Lowering(unittest.TestCase):
         (self.tmp / 'r1.req1').write_bytes(req)
         r = self.lower(self.tmp / 'r1.req1', self.tmp / 'r1.air')
         self.assertEqual(r.returncode, 5)
-        self.assertIn("neg is not among the pipeline's linked functions", r.stdout)
+        self.assertEqual(r.stdout.strip(), 'unresolved visible function reference: neg')
         # an address taken of a function linked only as private
         req = request('k_addr', self.air['k_addr'], [(n, self.air[n]) for n in ('twice', 'add_one')],
                       [('neg', self.air['neg'])])
@@ -165,6 +166,61 @@ class Lowering(unittest.TestCase):
         r = self.lower(self.tmp / 'r2.req1', self.tmp / 'r2.air')
         self.assertEqual(r.returncode, 5)
         self.assertIn('neg is used as a function pointer but is not a visible linked function', r.stdout)
+
+    def test_the_stage_keeps_its_target_and_version(self):
+        """A function built for another target (here the stage is built for macOS 13, the function for 27): the
+        linker would take the function's triple; the stage keeps its own, and one AIR version."""
+        old = self.tmp / 'k_direct-13.air'
+        subprocess.run(['xcrun', 'metal', '-c', '-mmacos-version-min=13.0', '-DK_DIRECT', str(SRC), '-o', str(old)], check=True)
+        (self.tmp / 'v13.req1').write_bytes(request('k_direct', old.read_bytes(), [], [('priv_fn', self.air['priv_fn'])]))
+        self.assertEqual(self.lower(self.tmp / 'v13.req1', self.tmp / 'v13.air').returncode, 0)
+        t, own = self.print_module(self.tmp / 'v13.air'), self.print_module(old)
+        triple = next(l for l in own.splitlines() if l.startswith('target triple'))
+        self.assertIn('macosx13.0.0', triple)
+        self.assertIn(triple, t.splitlines())
+        for lst in ('air.version', 'air.language_version', 'air.source_file_name', 'llvm.ident'):
+            self.assertRegex(t, rf'\n!{re.escape(lst)} = !\{{![0-9]+\}}\n', lst)
+
+    def test_a_reference_the_stage_does_not_list_is_null(self):
+        """A function the stage names but does not list among the references it needs (!air.visible_function_references)
+        and the pipeline does not link is the null function (RenderBox's stitched fragments name such a function);
+        one it lists is Metal's unresolved reference (test_refusals)."""
+        ll = subprocess.run(['xcrun', 'metal', '-S', '-emit-llvm', '-DK_ADDR', str(SRC), '-o', '-'], capture_output=True,
+                            text=True, check=True).stdout
+        neg = next(l.split(' = ', 1)[0] for l in ll.splitlines() if l.startswith('!') and '!"air.visible_function_reference"' in l
+                   and '!"neg"' in l)
+        lines = []
+        for l in ll.splitlines():
+            if l.startswith('!air.visible_function_references = '):
+                l = l.replace(f'{neg}, ', '').replace(f', {neg}}}', '}').replace(f'{{{neg}}}', '{}')
+            lines.append(l)
+        (self.tmp / 'unlisted.ll').write_text('\n'.join(lines) + '\n')
+        subprocess.run(['xcrun', 'metal-as', str(self.tmp / 'unlisted.ll'), '-o', str(self.tmp / 'unlisted.air')], check=True)
+        req = request('k_addr', (self.tmp / 'unlisted.air').read_bytes(), [(n, self.air[n]) for n in ('twice', 'add_one')])
+        (self.tmp / 'unlisted.req1').write_bytes(req)
+        r = self.lower(self.tmp / 'unlisted.req1', self.tmp / 'unlisted.low.air')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('neg not linked and not listed among the stage\'s references: null', r.stderr)
+        self.assertIn('1 null reference(s)', r.stderr)
+
+    def print_module(self, path):
+        """The module's text by this host's 32023 LLVM (any AIR version; air-opt checks the version against the target)."""
+        import ctypes
+        L = ctypes.CDLL('/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/libLLVM.dylib')
+        L.LLVMContextCreate.restype = ctypes.c_void_p
+        L.LLVMCreateMemoryBufferWithMemoryRangeCopy.restype = ctypes.c_void_p
+        L.LLVMCreateMemoryBufferWithMemoryRangeCopy.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p]
+        L.LLVMParseBitcodeInContext2.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        L.LLVMPrintModuleToString.restype = ctypes.c_void_p
+        L.LLVMPrintModuleToString.argtypes = [ctypes.c_void_p]
+        d = path.read_bytes()
+        if d[:4] == b'\xde\xc0\x17\x0b':
+            o, n = struct.unpack_from('<II', d, 8)
+            d = d[o:o + n]
+        m = ctypes.c_void_p()
+        buf = L.LLVMCreateMemoryBufferWithMemoryRangeCopy(d, len(d), b'm')
+        self.assertEqual(L.LLVMParseBitcodeInContext2(L.LLVMContextCreate(), buf, ctypes.byref(m)), 0)
+        return ctypes.string_at(L.LLVMPrintModuleToString(m)).decode()
 
     def test_nothing_to_do_is_left_alone(self):
         (self.tmp / 'plain.req1').write_bytes(request('twice', self.air['twice']))

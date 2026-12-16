@@ -136,6 +136,7 @@ def inventory(system):
             row['language'] = dict(sorted(collections.Counter(str(v) for _, _, v in types).items()))
             row['function_language'] = {n: v for n, _, v in types}
             row['no_stage'] = sorted(n for n, t, _ in types if t == 3)
+            row['visible'] = sorted(n for n, t, _ in types if t == 4)
         try:
             decoded = resource_formats.decode(data)
             row['kind'] = decoded['kind']
@@ -185,7 +186,7 @@ def environment(hostrt, bundle, out):
     return env
 
 
-EVENT = re.compile(r'^\[census\] (BEGIN|FN|END|CRASH|TIMEOUT|LIB|ARCHIVE|DONE|NO-DEVICE|NO-PARTNERS)\b ?(.*)$')
+EVENT = re.compile(r'^\[census\] (BEGIN|FN|LINK|END|CRASH|TIMEOUT|LIB|ARCHIVE|DONE|NO-DEVICE|NO-PARTNERS)\b ?(.*)$')
 
 
 def run_shard(args, shard, paths):
@@ -195,6 +196,7 @@ def run_shard(args, shard, paths):
     (out / 'libs.txt').write_text(''.join(p + '\n' for p in paths))
     env = environment(args.hostrt, args.bundle, out)
     env['CENSUS_TIMEOUT'] = str(args.timeout)
+    env['CENSUS_VISIBLE'] = str(Path(args.out) / 'visible.tsv')
     first_lib, first_fn, attempt = 0, 0, 0
     while True:
         log = out / f'attempt-{attempt:03d}.txt'
@@ -287,6 +289,7 @@ STANDIN_REFUSALS = [  # the stand-in's message, and the class it gives
     ('a write to a texture read from memory', 'refused-argument-buffer-texture-write'),
     ('the generic address space', 'refused-generic-pointer'),
     ('a loop that never exits with a branch inside it', 'refused-endless-loop'),
+    ("this pipeline's function pointers", 'refused-function-pointer'),   # src/fnptr.c: a form it cannot lower
 ]
 
 
@@ -395,6 +398,9 @@ def parse(out):
                     current = (paths[i], name)
                     records[current] = dict(library=current[0], function=name, status='BEGIN')
                     notes = []
+                elif kind == 'LINK' and current:
+                    records[current].setdefault('linked', []).append(
+                        dict(name=fields[2], source=rest.split('from=', 1)[-1]))
                 elif kind == 'FN' and current:
                     kv = dict(f.split('=', 1) for f in fields[2:] if '=' in f)
                     records[current].update(type=int(kv.get('type', 0)), constants=int(kv.get('constants', 0)))
@@ -581,8 +587,10 @@ def main(argv=None):
     return 0
 
 
-def write_inventory(system, out, only=None):
+def write_inventory(system, out, only=None, every=None):
     rows = inventory(system)
+    if every is not None:
+        every.extend(rows)
     if only:
         rows = [r for r in rows if re.search(only, r['path'])]
     (Path(out) / 'inventory.json').write_text(json.dumps(dict(system_build=system_build(system), libraries=rows), indent=1) + '\n')
@@ -591,7 +599,8 @@ def write_inventory(system, out, only=None):
 
 def run(args):
     system = Path(args.system)
-    rows = write_inventory(system, args.out, args.only)
+    every = []
+    rows = write_inventory(system, args.out, args.only, every)
     # a library with more than --split functions is cut into parts by sorted name, each a line of its own
     lines = []
     overlay = [Path(o) for o in (args.overlay or [])]
@@ -607,6 +616,15 @@ def run(args):
                 lines.append((r['size'] * args.split // n, line + f'\t{a}:{a + args.split}'))
         else:
             lines.append((r['size'], line))
+    # every visible function of the System (all libraries, whatever --only), for the stages that name one: the driver
+    # links it as an app would (CENSUS_VISIBLE)
+    with open(Path(args.out) / 'visible.tsv', 'w') as f:
+        for r in every:
+            path = next((str(o / r['path'].lstrip('/')) for o in reversed(overlay) if (o / r['path'].lstrip('/')).is_file()),
+                        str(system) + r['path'])
+            for name in r.get('visible', []):
+                if '\t' not in name and '\n' not in name:
+                    f.write(f'{name}\t{path}\n')
     # the libraries an overlay serves: summary marks them `repaired` (counted as the pack installs them)
     (Path(args.out) / 'repaired.txt').write_text(''.join(r['path'] + '\n' for r in rows if r.get('source')))
     shards = [[] for _ in range(args.jobs)]
