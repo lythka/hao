@@ -765,6 +765,7 @@ static uint8_t *req7_link(uint8_t *q, size_t *qn, const uint8_t *d, size_t dsz) 
   return o;
 }
 #include "airpass.c"
+#include "fnptr.c"  // function pointers: linked functions linked in, indirect calls to switches
 // Linked functions are handed to the downgrade only when asked for: HAO_STANDIN_LINK=1, or the switch file
 // /private/var/db/hao/metal27-link-functions (root-owned, as the reply cache's switches). With them a kernel that
 // failed cleanly ("unresolved visible function reference") reaches 3802 and the Intel backend, and what the backend
@@ -783,18 +784,23 @@ static int link_functions(void) {
 // unresolved.
 static uint8_t *req7_for(const uint8_t *t, size_t tn, const void *d, size_t dsz, size_t *qn) {
   const uint32_t *w = d;
+  const uint8_t *m = (const uint8_t *)d + w[24]; size_t mn = w[25];
+  uint8_t *fm = NULL; size_t fmn = 0;  // fnptr.c: the linked functions linked in, function pointers lowered
+  int fp = (size_t)w[24] + w[25] <= dsz ? fnptr_lower(n, d, dsz, m, mn, &fm, &fmn) : 0;
+  if (fp == AIR_REFUSED) return NULL;
+  if (fp > 0) { m = fm; mn = fmn; }
   uint8_t *am = NULL; size_t an = 0;  // airpass.c: 27's AIR forms 31001 cannot take, translated
-  int air = (size_t)w[24] + w[25] <= dsz ? air_rewrite(n, (const uint8_t *)d + w[24], w[25], &am, &an) : 0;
-  if (air == AIR_REFUSED) return NULL;
+  int air = (size_t)w[24] + w[25] <= dsz ? air_rewrite(n, m, mn, &am, &an) : 0;
+  if (air == AIR_REFUSED) { free(fm); return NULL; }
   air = air > 0;
-  uint8_t *q = resplice(t, tn, (const uint8_t *)d + w[22], w[23], air ? am : (const uint8_t *)d + w[24], air ? (uint32_t)an : w[25], qn);
-  free(am);
+  uint8_t *q = resplice(t, tn, (const uint8_t *)d + w[22], w[23], air ? am : m, air ? (uint32_t)an : (uint32_t)mn, qn);
+  free(am); free(fm);
   if (!q || dsz < HDR27 || w[W_HEADER] != HDR27 || *qn < HDR13) return q;  // another layout: the plain request, as before
   uint32_t *qw = (uint32_t *)q;
   if (qw[W_HEADER] != HDR13) return q;
   if (w[W27_KIND] == 1 || w[W27_KIND] == 10) qw[W13_KIND] = w[W27_KIND];
   if (!(w[W_FLAGS] & FLAG_LOADER)) qw[W_FLAGS] &= ~FLAG_LOADER;
-  if (w[W27_LINKED] && (w[W_FLAGS] & FLAG_LOADER) && link_functions()) q = req7_link(q, qn, d, dsz);
+  if (w[W27_LINKED] && (w[W_FLAGS] & FLAG_LOADER) && link_functions() && !gFpLinked) q = req7_link(q, qn, d, dsz);
   return q;
 }
 // The downgraded module in 31001's type-7 reply: u32 length at the offset in reply word 10, then the module.
@@ -1545,6 +1551,7 @@ static const char *refused_type(unsigned plugin, unsigned type, char *why, size_
 
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
   int i = ++n;
+  fnptr_reset();  // fnptr.c: names only for this request's reply
   say("[standin] #%d BuildRequest service=%p plugin=%d type=%u size=%zu\n", i, s, (int)plugin, type, sz);
   char tag[32]; snprintf(tag, sizeof tag, "req%u", type); dump(tag, i, d, sz);
   dumplog(i, "#%d start type=%u plugin=%d size=%zu thread=%#llx\n", i, type, (int)plugin, sz, (unsigned long long)tid());
@@ -1641,6 +1648,8 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     }
     free(why);
     if (link_functions() && on >= HDR27 && ((uint32_t *)sent)[W_HEADER] == HDR27) ((uint32_t *)sent)[W27_LINKED] = 0;
+    if (gFpLinked && on >= HDR27 && ((uint32_t *)sent)[W_HEADER] == HDR27)  // fnptr.c linked both lists into the module
+      ((uint32_t *)sent)[W27_VISIBLE] = ((uint32_t *)sent)[W27_LINKED] = 0;
     say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
     d = sent; sz = on; dump("sent", i, d, sz);
   }
@@ -1654,6 +1663,8 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     return;
   }
   size_t ns; uint8_t *fixed = rp->st == 0 && type == 1 && reflection_fix() ? reflection27(i, rp->r, rp->rs, &ns) : NULL;
+  size_t fs; uint8_t *fnr = rp->st == 0 && type == 1 && air ? fnptr_reply(i, fixed ?: rp->r, fixed ? ns : rp->rs, &fs) : NULL;
+  if (fnr) { free(fixed); fixed = fnr; ns = fs; }  // fnptr.c: the visible functions' names for the client's handles
   size_t ls; uint8_t *lim = rp->st == 0 && type == 1 && air ? air_limit_reply(i, fixed ?: rp->r, fixed ? ns : rp->rs, &ls) : NULL;
   if (lim) { free(fixed); fixed = lim; ns = ls; }  // airpass.c: the kernel's threadgroup limit for the client
   if (fixed) { dump("reply27", i, fixed, ns); cb(rp->st, fixed, ns, rp->err); free(fixed); }

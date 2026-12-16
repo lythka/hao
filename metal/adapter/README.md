@@ -230,7 +230,7 @@ installs them.
      location (<0,1>)": 27's own compiler on the host GPU refuses the same specializations with the same text (280 of
      the census's 285); with every constant 1, 270 of the 285 make their pipeline on the host replay (census27).
      31001 alone cannot evaluate the two constructors of MPSNDArray's `NDArrayQuantizedMatmul{,_int8Affine}` ("cannot
-     have global constructors"); both call a visible function, which this device refuses anyway. Type 15 also gets its
+     have global constructors"); both call a linked function. Type 15 also gets its
      specialized name (`MTLFunctionDescriptor.specializedName`, QuartzCore's shaders) moved: 27 puts the name's
      (offset, size) pair at header 0xa8, 31001 reads it at 0x88 (`getReadParametersFromRequest`), which 27 leaves 0.
      Without it 31001 returns the function under its own name, 27's reply handler does not find the specialized
@@ -284,17 +284,43 @@ installs them.
      3802 knows no stitching reflection: its reply is an empty one (32 bytes), and Metal gives no return type and no
      arguments. Test case `stitch-reflect` (host: crash before, both calls return after). Not checked on the target:
      what CoreImage does with the empty reflection. Other forms of type 10 stay a failed compile.
-   - Linked functions (`MTLLinkedFunctions.privateFunctions`: a kernel calls a function its library only declares,
-     bound by name from another library; MPSNDArray's kernels): 27 lists them in header words 40/41 (56-byte records:
-     name, bitcode, a 32-byte hash). 31001's function loader links such a list when it comes in 13.x's place (words
-     32/33, 24-byte records), and 3802 then compiles the linked module: for the test case `linked` the module sent
-     to 3802 is byte for byte the one MetalOld sends for the same pipeline, and the reply differs in one byte. This
-     is OFF by default (`HAO_STANDIN_LINK=1`, or the switch file `/private/var/db/hao/metal27-link-functions`):
-     of the two kernels captured on the HD 4000, MPSNDArray's `custom_fn` kernel compiles, and
-     `ndArrayConvolution2D` (10 linked functions) links, downgrades and then ends the process inside the Intel backend
-     ("LLVM ERROR: Cannot select" on a 64-bit load from a buffer). Off, both get the failed compile they had
-     ("unresolved visible function reference"). Visible functions proper (function pointers, words 36/37, function
-     tables) are not passed: the HD 4000 driver has no function tables.
+   - Linked functions and function pointers ([src/fnptr.c](src/fnptr.c), before the AIR translation; the shim's half
+     is [src/fnptr.m](src/fnptr.m), Selectors below). A pipeline stage is one type-1 request whatever the device
+     answers for `supportsFunctionPointers` (host replay: the same bytes with the answer forced YES). Its header lists
+     the stage's `MTLLinkedFunctions`: words 36/37 `functions` (visible: what function handles and tables may name),
+     words 40/41 `privateFunctions` (bound by name), 56-byte records (name, bitcode, a 32-byte hash), each record a
+     module holding that one function. The stage names a linked function through a declaration
+     `NAME.MTL_VISIBLE_FN_REF` (section `air.externally_defined`; listed in `!air.visible_function_references` when
+     the stage needs it), and reads a `visible_function_table` with `air.get_function_pointer_`, `get_size_`,
+     `is_null_` and `get_null_visible_function_table`. The HD 4000 compilers have no indirect call, and every function
+     a stage can call through a pointer is known when it is compiled, so:
+     - every record's module is linked into the stage's (32023's `LLVMLinkModules2`), the linked functions made
+       internal; the stage keeps its own triple, data layout and per-module lists (AIR version, language version,
+       compiler, options, source: VFX's iOS-on-Mac library linked into a macOS 13 stage replaced its triple), and
+       `air.visible_function_references`/`air.visible` go (31001's loader does not finish on a reference whose
+       function is defined: host replay, a hang);
+     - each visible function gets the index 1 + its place in the request's list (0: the null function); a table is
+       a device buffer of u32, [0] its size, [1 + i] entry i's index; the table argument becomes a read-only `uint`
+       buffer argument at the same location (the opaque table type gets the body `{ i32 }`);
+     - a call of `NAME.MTL_VISIBLE_FN_REF` calls NAME directly; any other use is NAME's index; every indirect call
+       becomes a call of a dispatcher per function type (a switch over the visible functions of exactly that type,
+       the type's zero for any other index); NAME not linked is Metal's "unresolved visible function reference:
+       NAME" when the stage lists it, else the null function (RenderBox's stitched fragments call a `custom_blend` they
+       do not list and link only `custom_fn`); the address of a function linked only as private, and any other table
+       intrinsic, is refused (a failed compile naming it);
+     - the reply's driver section carries the visible names in index order after the kernel binary, before the
+       threadgroup-limit trailer: the names (NUL-terminated, padded to 4), "HAOFNIDX", u32 the trailer's size, u32
+       the count.
+     Checks ([tests/test_fnptr.py](tests/test_fnptr.py)): tests/air/fnptr.metal's kernels (a table of one type, two
+     tables of two types, taken addresses, a void function writing through its pointer, a private function, the
+     table's size and null test) lowered and run on this Mac's GPU with 27's own compiler, tables as buffers of
+     indices: 7 of 7 checks, 64 of 64 threads each; the same kernels with 27's own function pointers (linked functions,
+     handles, tables): the same results ([tests/fnptr_gpu.m](tests/fnptr_gpu.m)). The two requests of the capture set
+     that link functions (MPSNDArray's `ndArrayConvolution2D`, 10 private functions; a RenderBox fragment, 1) compile
+     through 31001 and 3802 (status 0, 15,496 and 36,968 B replies); with 31001's own loader (`HAO_STANDIN_LINK=1`,
+     the earlier route) the first ended the process in the Intel backend. `HAO_STANDIN_FNPTR=0` turns this off (A/B:
+     linked functions only through `HAO_STANDIN_LINK`, otherwise the failed compile "unresolved visible function
+     reference").
    - Language version: 31001's frontend knows `-std=` up to `metal3.0` (its option table; its headers test
      `__METAL_VERSION__` up to 300), so a request above 3.0 is clamped to 3.0. A source that only names a newer version
      compiles as 3.0 (`#if __METAL_VERSION__ >= 310` branches fall back); one that uses a construct of 3.1 or later
@@ -430,7 +456,7 @@ installs them.
    load-image callback holds its lock, so neither can add a method. **What:** a driver class whose superclass is
    outside the image gets the donor methods of each 27 base class above it, unless it already answers with code
    outside 27's Metal (the driver's own method, or another fix: libargbuf's `useHeap(s):` hooks, metalold-selectors).
-   On the host replay with the real driver: 155 methods on 13 classes (137 from the table, 18 capability answers), on
+   On the host replay with the real driver: 175 methods on 13 classes (155 before the function-pointer answers), on
    26B131 and 26C62. `HAO_METAL27_SELECTORS=0` turns it off.
    **Coverage:** for every instance method of every protocol the driver's 15 Metal-subclassing classes adopt, who
    answers it is measured on the host replay (tests/protocol_dump.m, `abi.py protocol_gaps`; 27's answer counts as an
@@ -456,8 +482,9 @@ installs them.
    | every encoder, parallel encoder | `insertSplit` | no-op |
    | command buffer | `commitWithDeadline:` | the driver's `commit` |
    | render encoder | the 13 object-stage and 13 mesh-stage setters (bytes, buffers, offsets, textures, samplers with and without LOD clamps, acceleration structure, visible function tables), `setObjectThreadgroupMemoryLength:atIndex:` | no-op: `supportsMeshShaders` is NO and no pipeline of the device has those stages; reported once when something is bound |
-   | render, compute encoder | `set{Vertex,Fragment,Tile}VisibleFunctionTable(s):…`, compute `setVisibleFunctionTable(s):…` | no-op: no pipeline of the device makes a function table |
-   | device, compute and render pipeline state | `functionHandleWithFunction:` (device, with and without `resourceIndex:`; compute; the render per-stage hooks), `functionHandleWithName:`, `functionHandleWithBinaryFunction:`, the function-descriptor reflection calls | nil: `supportsFunctionPointers` is NO |
+   | render, compute encoder | `set{Vertex,Fragment,Tile}VisibleFunctionTable(s):…`, compute `setVisibleFunctionTable(s):…` | no-op for anything but the shim's tables (Function pointers, below) |
+   | device, compute and render pipeline state | `functionHandleWithFunction:` (device, with and without `resourceIndex:`; compute; the render per-stage hooks), `functionHandleWithName:`, `functionHandleWithBinaryFunction:`, the function-descriptor reflection calls | nil, unless the pipeline's stage was lowered (Function pointers, below); binary functions: none |
+   | a driver's function handle (`_MTLFunctionHandle`) | `gpuResourceID` | 0: OCLP's 12.5 drivers' handles predate resource IDs and 27's base is an abstract stub (the process ended) |
    | compute and render pipeline state | `new…PipelineStateWithAdditionalBinaryFunctions:…error:`, `new…PipelineStateWithBinaryFunctions:error:` | nil and the error |
    | texture | `newTextureViewWithDescriptor:` | the driver's `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:` with the descriptor's values |
    | texture, buffer | `sparseTextureTier`, `sparseBufferTier` | none (0) |
@@ -477,6 +504,24 @@ installs them.
    | depth-stencil state | `gpuResourceID`, `resourceIndex`, `uniqueIdentifier` | 0 (metalold-selectors' answer), 0, the object's address |
    | heap | `detachBacking`, `replaceBackingWithRanges:readOnly:` (optional SPI that 27 stubs) | NO |
    | device, texture | metalold-selectors' 15 that nobody answers under 27 (`newBufferWithDescriptor:`, `newBufferWith…gpuAddress:`, `newTextureWithBytesNoCopy:…`, `newLibraryWithGraphs…`, `newLibraryWithCIFilters…`, `newIndirectArgumentEncoderWithArguments:`, `newMotionEstimationPipelineWithDescriptor:`, `newResourceGroupFromResources:count:`, `newTextureLayoutWithDescriptor:…`, `newCompressedTextureViewWithPixelFormat:…`; the two page-size sparse tile sizes are in the capability table below) | metalold-selectors' answers |
+
+   **Function pointers ([src/fnptr.m](src/fnptr.m)).** For a pipeline whose compiler output carries the stand-in's
+   names trailer (above), read per stage in `-storeCompilerOutput:` (compute) and the render pipeline's init with
+   its two variants: `functionHandleWithFunction:`, `functionHandleWithName:` and the render per-stage hooks give a
+   handle holding the function's index (nil for a function the stage does not link); `newVisibleFunctionTableWith
+   Descriptor:` (compute; the render pipeline's vertex and fragment forms) gives a shared buffer of the device of
+   `functionCount + 1` words, its class a subclass of the driver's own buffer class with `setFunction:atIndex:`,
+   `setFunctions:withRange:` and `gpuResourceID` (the buffer's GPU address), so the driver binds, tracks
+   (`useResource:`) and frees it as the buffer it is; the encoders' `set…VisibleFunctionTable(s):` bind such a table
+   as the buffer at that index. The device answers `supportsFunctionPointers` and `supportsFunctionPointersFromRender`
+   YES when its compiler is OCLP's 3802 (`llvmVersion` 3802: the stand-in lowers every stage of such a device),
+   otherwise the driver's own answer; `supportsBinaryFunctionPointers` stays the driver's (HD 4000: NO). A pipeline
+   without the trailer (OCLP's 12.5 drivers on 27's own compiler) keeps the driver's own handles and tables.
+   `HAO_METAL27_FNPTR=0` turns this off. Host replay: on the HD 4000, `fnptr` gives handles 1, 2, 3 (the request's
+   order) and table words 4, 2, 1, 3, 2, `fnptr-render` a fragment handle and table; on the SKL driver (27's own
+   compiler and the IGC plugin, 27's AIR as it is) both compute pipelines compile and the driver makes its own handles
+   and table, and render stages get none (`supportsFunctionPointersFromRender` NO, the driver's answer). Reflection
+   names a lowered table argument a 4-byte buffer (27's own stack: a visible function table).
 
    **Answers that follow the device's capabilities.** 27's `_MTLDevice` computes sizes and objects for features the
    device reports it lacks, and the 11.7.10 driver's own `sparseTileSizeWithTextureType:pixelFormat:sampleCount:`
@@ -625,7 +670,7 @@ then runs each case as its own process under `sandbox-exec`, with every file wri
 `results/<timestamp>/`, and a 120 s watchdog; after two timeouts it skips the rest. `DYLD_*` go through
 `/usr/bin/env`'s argv (SIP-protected binaries drop them from their own environment). Afterwards
 `rm -rf ~/metal27-adapter-test*` removes everything; nothing outside the results folder is written, which
-`writes-check.txt` shows for Metal's user cache dir. No root. 43 processes, a few minutes.
+`writes-check.txt` shows for Metal's user cache dir. No root. 46 processes, a few minutes.
 
 On the image, OCLP's HD 4000 driver carries two weak dylibs (`/usr/lib/libmetal-framebuffer.dylib` from
 [golden-gate-metal-framebuffer](../../../patches/golden-gate-metal-framebuffer/README.md), `libmetalold-selectors.dylib`
@@ -662,6 +707,8 @@ Cases (`KERNEL` argument of the test program):
 | `fc-coredisplay` | the system's CoreDisplay `default.metallib` (`lib/coredisplay.metallib` links to it): `ViewportToNDC` + `GPUPass` specialized with `HAO_FC_AVAILABLE`, `HAO_FC_OPTIONAL` (default 0) | pipeline only |
 | `fc-all` | every function of METALLIB with function constants (`lib/quartzcore.metallib`: QuartzCore's), each specialized with every constant 0 (or every byte `HAO_FC_FILL`) | specializations only |
 | `binary-archive` | `-newBinaryArchiveWithDescriptor:error:` with METALLIB as the archive's URL (`lib/renderbox-archive.metallib` links to RenderBox's own); with `HAO_ARCHIVE_KERNELS=LIB`, then `add1`'s compute pipeline with that archive in `binaryArchives`, and the pipeline added to a new archive that is serialized into `TMPDIR` | an archive or nil with an error, and the pipeline; add and serialize are reported only |
+| `fnptr` | `fnptr-27.metallib`: `fp_table` through a table of [twice, add_one, neg, twice] (entry `i % 4`) and `fp_addr` through taken addresses, each pipeline linking the three (`MTLLinkedFunctions.functions`) | 512 outputs exact; the handles' IDs and, for the shim's table, its words are printed |
+| `fnptr-render` | as `render-color` with `fp_fragment`, whose red channel goes through entry 0 of a fragment-stage table (twice) | as `render-color`; UNSUPPORTED when the device answers no function pointers from render stages |
 | `device-info` | `supportsFamily:` for every GPU family, the capability getters that gate paths the driver has no code for, a few limits | every answer printed (`[test] family`, `capability`, `value`); nothing raised |
 
 Render read-back: a blit `synchronizeResource:` of the managed target, then `getBytes:`. On the host's own GPU
@@ -680,6 +727,7 @@ render) and a reflection line (`adapter-reflect-*` PASS with the same argument r
 | CRASH signal=N / TIMEOUT | caught in the test process; backtrace in the log |
 | SETUP-ERROR | the wrong Metal was loaded for the run (e.g. `DYLD_*` lost) |
 | COMPILE-OK | host replay only (`HAO_COMPILE_ONLY=1`): the pipeline was created, nothing ran |
+| UNSUPPORTED | the device answers the feature NO and gives no object for it |
 
 Log prefixes in `<run>/log.txt`: `[shim]` (Metal image and UUID, ivar offsets, the three layouts, the flip),
 `[standin]` (every request and reply; raw dumps in `<run>/dump/`), `[q2log]`, `[test]` (for render also two
@@ -965,7 +1013,8 @@ before), and the stand-in's 95 requests are byte-identical to before except the 
 **OCLP's 12.5 SKL driver (2026-12-15).** tests/test_replay_12_5.py runs the SKL driver (12.5-25) as the replay's
 driver: its `impostor.dylib` replaced by an IOKit re-export, PCI ID 0x1916, and the two device-info fields it tests set
 (selector 11's 92-byte struct, offsets 0x14 and 0x38; tests/fake_devinfo.c). The shim lets it through (72 ivars, 31
-superclasses, 263.8's tables), 141 selectors attach to its 13 classes, 27's `-initWithAcceleratorPort:` hands over to
+superclasses, 263.8's tables), 162 selectors attach to its 14 classes (141 to 13 before the function-pointer answers and the
+function handle's `gpuResourceID`), 27's `-initWithAcceleratorPort:` hands over to
 the driver's `-initializeDevice:sharedRef:`, and the device initializes (13 resource pools, 4 fixed allocators):
 `Intel(R) Iris(TM) Graphics 550`, llvmVersion 3902, families Mac1, Mac2, Common1–3; function pointers, dynamic
 libraries, ray tracing and binary archives answered YES by the driver. Its compiler plugin is 12.5's IGC plugin
@@ -994,6 +1043,12 @@ METAL_ADAPTER_R3_RESULTS=LAPTOP_RESULTS/20261112-175530 METAL_ADAPTER_INSTALLED=
 METAL_ADAPTER_NATIVE=NATIVE_OUT \
     python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 ```
+
+Function pointers ([tests/test_fnptr.py](tests/test_fnptr.py), Xcode and a macOS 27 host): the stand-in's lowering on
+requests in 27's layout made from tests/air/fnptr.metal (no indirect call or table intrinsic left, dispatcher cases
+by function type and index, the table argument a `uint` buffer, the stage's own triple and lists, refusals, the null
+function for an unlisted reference, the reply trailer), and both GPU runs above; the host replay's `fnptr`,
+`fnptr-render` and `linked` cases are in test_helper_binds.py, the SKL driver's in test_replay_12_5.py.
 
 Without Apple binaries (Xcode needed for the compiled parts): the selector table ([tests/test_selectors.py](tests/test_selectors.py):
 the installed shim and a fake driver image, classes placed like the HD 4000 driver's under the host's own x86_64 27

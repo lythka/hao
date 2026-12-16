@@ -77,7 +77,7 @@ MANIFEST = ['bin/metal-adapter-test', 'bin/q2log.dylib', 'fw/Metal.framework/Ver
             'fw/MTLCompiler.framework/Versions/32024/MTLCompiler', 'lib/downgrade-template.req7',
             'lib/constants-11.metallib', 'lib/constants-27.metallib',
             'lib/kernels-11.metallib', 'lib/kernels-27.metallib', 'lib/render-11.metallib', 'lib/render-27.metallib',
-            'lib/stitch-27.metallib', 'lib/linked-27.metallib', 'lib/linkedfn-27.metallib', 'run.sh']
+            'lib/stitch-27.metallib', 'lib/linked-27.metallib', 'lib/linkedfn-27.metallib', 'lib/fnptr-27.metallib', 'run.sh']
 
 
 def sha(path):
@@ -253,7 +253,7 @@ def weak_stubs(w):
     return flags
 
 
-SHIM_SOURCES = ('shim.c', 'selectors.m')
+SHIM_SOURCES = ('shim.c', 'selectors.m', 'fnptr.m')
 
 
 def layout_donors(metalold, psp=None):
@@ -288,7 +288,7 @@ def template_inc(path):
                           'static const unsigned char kTemplate[] = {\n  ' + ',\n  '.join(rows) + '\n};\n')
 
 
-STANDIN_SOURCES = ('standin.c', 'replycache.c', 'replycache.h', 'options31001.inc', 'airpass.c', 'native.c')
+STANDIN_SOURCES = ('standin.c', 'replycache.c', 'replycache.h', 'options31001.inc', 'airpass.c', 'native.c', 'fnptr.c')
 
 
 def standin_source_sha():
@@ -357,7 +357,8 @@ def build_bundle(out, cache, metalold, template=None, tar=False, psp=None):
         run('xcrun', 'metallib', w / f'{src}-11.air', '-o', b / f'lib/{src}-11.metallib')
     run('xcrun', 'metal', '-c', SRC / 'stitch.metal', '-o', w / 'stitch-27.air')   # [[stitchable]]: no macOS 11 target
     run('xcrun', 'metallib', w / 'stitch-27.air', '-o', b / 'lib/stitch-27.metallib')
-    for src in ('linked', 'linkedfn'):   # a kernel and, in a library of its own, the function its pipeline links
+    for src in ('linked', 'linkedfn', 'fnptr'):   # a kernel and, in a library of its own, the function its pipeline
+        #                                            links; function pointers (visible functions, tables)
         run('xcrun', 'metal', '-c', SRC / f'{src}.metal', '-o', w / f'{src}-27.air')
         run('xcrun', 'metallib', w / f'{src}-27.air', '-o', b / f'lib/{src}-27.metallib')
     if template:

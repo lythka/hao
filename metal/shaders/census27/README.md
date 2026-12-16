@@ -54,7 +54,13 @@ stage, then, when Metal's link step names an input it lacks, the library's verte
 identifiers with it (one whose own compile fails is passed over: the fragment already compiled with the
 position-only stage). A fragment's colour attachments follow what Metal's validation names: every attachment, a
 format with fewer components or an integer one, and an output type one attachment cannot hold (each attachment in
-turn gets that type's format). Functions with no stage (MTLB type 3, linked by other
+turn gets that type's format). A stage Metal answers "unresolved visible function
+reference: NAME" is compiled again with NAME linked (`MTLLinkedFunctions.functions` of that stage), as an app links
+what its stage names: the library's own NAME, else the System library that defines NAME as a visible function (MTLB
+type 4; of several, the one whose path shares the most with the stage's library; `run` writes them to `visible.tsv`),
+specialized like the stage, at most 16 names; a `[census] LINK` line names each, and results.json keeps them
+(`linked`). A visible function table gets the functions the stage links (none when it names none: a table's entries
+are the app's). Functions with no stage (MTLB type 3, linked by other
 libraries) are not asked for: `newFunctionWithName:` asserts on them on every device, the host's M4 Max included.
 
 | Class | Meaning |
@@ -62,10 +68,10 @@ libraries) are not asked for: `newFunctionWithName:` asserts on them on every de
 | `ok` | the pipeline was made |
 | `ok-fragment-unlinked` | 3802 compiled the fragment (Metal compiles it first); no vertex stage of its library linked with it on the host |
 | `not-a-pipeline-stage` | no stage (MTLB type 3), or a visible/stitchable function: used through function stitching or linking, not as a pipeline |
-| `visible-function` | calls a visible function (function pointers): the stand-in refuses them, the device answers `supportsFunctionPointers` NO |
+| `visible-function` | names a function no library of the System defines as a visible function (an app's own, MPS's generated helpers, stitched functions): Metal's "unresolved visible function reference" with every function the census could link linked |
 | `crash-SITE` | the compile ended the process; SITE from the backtrace and the compiler's own message (q2log): `igil-unsupported-function` (IGIL has no definition for a call: detail names it), `igil-max-workgroup-size`, `llvm-fatal`, `intel-plugin`, `31001-read`, `metal-validation`, `other` |
 | `compile-*` | a failed compile with Metal's error (`compile-intrinsic` names the intrinsic: also the stand-in's answer for a call the runtime has no block for) |
-| `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-width` (a simdgroup_matrix kernel the Intel compiler built for fewer than 32 lanes; `matrix-elements` in baselines before it: a simdgroup_matrix used through `thread_elements()`), `ray-tracing`, `imageblock` (imageblock data in a fragment function), `argument-buffer-texture-write` (a kernel writes a texture it reads from an argument buffer), `generic-pointer` (the generic address space from device, constant or threadgroup memory), `endless-loop` (a loop that never exits with a branch inside it), `function-cast` (a call through a function cast to another parameter list), `device-pointer` (a pointer loaded from device memory in a vertex or fragment function) |
+| `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-width` (a simdgroup_matrix kernel the Intel compiler built for fewer than 32 lanes; `matrix-elements` in baselines before it: a simdgroup_matrix used through `thread_elements()`), `ray-tracing`, `imageblock` (imageblock data in a fragment function), `argument-buffer-texture-write` (a kernel writes a texture it reads from an argument buffer), `generic-pointer` (the generic address space from device, constant or threadgroup memory), `endless-loop` (a loop that never exits with a branch inside it), `function-cast` (a call through a function cast to another parameter list), `device-pointer` (a pointer loaded from device memory in a vertex or fragment function), `function-pointer` (a form the function pointer lowering refuses: an address taken of a private function, another table intrinsic) |
 | `specialize`, `timeout`, `killed` | as named |
 | `agx-driver-resource` | not applicable, not failing: a function of an Apple GPU driver's own resource (`AGXMetal*.bundle/Contents/Resources`) that does not compile. In the x86_64 cache only `AGXCompilerCore` and the `AGXMetal*` images name these files and no image links either; an `AGXMetal*` bundle is the Metal driver of an AGX accelerator, whose kexts have no x86_64 code and match only Apple silicon GPU nodes (`AppleARMIODevice`, `gpu,t8103` …) |
 | `census-no-partner`, `census-vertex-descriptor`, `host-rosetta` | not decided on the host: no linkable vertex stage before the fragment compiled, a stage-in type without a vertex format, Rosetta stopping the x86_64 compiler |
@@ -131,6 +137,24 @@ failure, and 2 whose failing class changed, both CoreRE's: `vsSdfFont` (`compile
 `vsRealityPbrOpenSubdiv` (`crash-metal-validation` to `compile-other`: 3802 answers "Vertex buffer stride is not a
 multiple of 4 bytes" for its per-patch layout). The 1,892 AGX functions move from `compile-other` to
 `agx-driver-resource`. `compare` 26B131 against 26C62: no new failure.
+
+**Function pointers (2026-12-16; not yet in the baselines).** The stand-in links a stage's linked functions and lowers
+its function pointers (metal/adapter src/fnptr.c), and the driver links what a stage names (above). The full census
+on 26B131 against baseline-26B131.json, the same inputs otherwise: `compare` lists 166 functions that no longer fail
+and none that newly fails; pipelines 24,645 → 24,811; libraries passing 167 → 169 (CoreImage's `ci_ubershader`,
+CoreUSDEdit's `DispEval`). By class: `compile-intrinsic` 351 → 218 (the 133 visible-function-table intrinsics: 0 left),
+`visible-function` 345 → 280, `crash-intel-plugin` 42 → 70, `crash-metal-validation` 28 → 32. Of the 65 that no longer
+end as `visible-function`, 33 make their pipeline, 28 (VFX custom-shader fragments of CinematicCommunication ×2,
+DynamicBackgroundPoster, WeatherUI and VFX ×2, and CoreRE) now reach the Intel plugin and end the process in
+`IGILair_ldst_handling` (a texture read from an argument buffer: the site VFX's own fragments already end at; the
+linked function they call, `vfx::api::applySystemTreatments`, returns its argument), and 4 reach Metal's validation of
+the vertex descriptors the census invents. The 280 left name functions no System library defines as visible
+functions: MPSNDArray 262 (`postfixPrimary_f` and its kin: MPSCore defines `postfixPrimary_f_to_f` and the like under
+other names), RenderBox 8 (`custom_fn`, a client's), ComputeGraph 5 (`event_source::on_terminate`), CoreRE 4 (stitched
+deformers, `cm3d_GeometryVertexData`), MPSImage 1 (`color_conversion`). The 22 affected libraries on 26C62 (System
+volume of the 27.3 IPSW) move the same way: pipelines 3,730 → 3,896, `visible-function` 345 → 280,
+`compile-intrinsic` 151 → 18, `crash-intel-plugin` 14 → 42, `crash-metal-validation` 4 → 8; 26B131's same 22: 3,725 →
+3,891 and the same class counts. 93 stages linked functions (51 from another library, 42 from their own).
 
 ## Baselines
 
