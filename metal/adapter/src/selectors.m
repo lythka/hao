@@ -458,7 +458,7 @@ static BOOL capable(id device, int which) {
   return ((BOOL (*)(id, SEL))objc_msgSend)(device, s);
 }
 // What answered before (the driver's or 27's), per class: the capable device keeps it.
-static struct { Class cls; SEL sel; IMP prev; } gPrev[96];
+static struct { Class cls; SEL sel; IMP prev; } gPrev[256];
 static int gNPrev;
 static IMP prev_imp(id self, SEL sel) {
   int n = __atomic_load_n(&gNPrev, __ATOMIC_ACQUIRE);
@@ -468,6 +468,7 @@ static IMP prev_imp(id self, SEL sel) {
   return NULL;
 }
 #define PREV(type, ...) ((type)prev_imp(self, _cmd))(self, _cmd, ##__VA_ARGS__)
+__attribute__((visibility("hidden"))) IMP hao_gated_prev(id self, SEL sel) { return prev_imp(self, sel); }   // fnptr.m
 typedef struct { unsigned long size, scratch, refit; } HaoASSizes;                // MTLAccelerationStructureSizes
 typedef struct { unsigned long size, align; } HaoSizeAndAlign;                    // MTLSizeAndAlign
 
@@ -570,6 +571,7 @@ __attribute__((objc_root_class)) @interface HaoMetal27GatedHeap @end
 // u32 N, u32 1; airpass.c air_limit_reply), read from the variant the driver stores (getCompilerOutputData/Size);
 // the descriptor's from the pipeline's descriptor. Kept per pipeline (an associated number), applied by the getter.
 static char kLimitKey;
+void hao_fnptr_store(id pipeline, id variant, int stage);   // fnptr.m: the visible functions' names in the output
 static unsigned long variant_limit(id variant) {
   SEL d = sel_registerName("getCompilerOutputData"), z = sel_registerName("getCompilerOutputSize");
   if (!answers(variant, d) || !answers(variant, z)) return 0;
@@ -583,6 +585,7 @@ __attribute__((objc_root_class)) @interface HaoMetal27GatedComputePipeline @end
 @implementation HaoMetal27GatedComputePipeline
 - (void)storeCompilerOutput:(id)variant {
   if (prev_imp(self, _cmd)) PREV(void (*)(id, SEL, id), variant);
+  hao_fnptr_store(self, variant, 0);
   unsigned long lim = variant_limit(variant), dl = 0;
   SEL ds = sel_registerName("descriptor"), ms = sel_registerName("maxTotalThreadsPerThreadgroup");
   id desc = answers(self, ds) ? ((id (*)(id, SEL))objc_msgSend)(self, ds) : nil;
@@ -647,6 +650,12 @@ static const struct { const char *base, *donor; } kGated[] = {
     {"_MTLDevice", "HaoMetal27GatedDevice"},
     {"MTLIOAccelHeap", "HaoMetal27GatedHeap"},
     {"_MTLComputePipelineState", "HaoMetal27GatedComputePipeline"},
+    // function pointers lowered by the compiler stand-in (fnptr.m)
+    {"_MTLDevice", "HaoMetal27FnDevice"},
+    {"_MTLComputePipelineState", "HaoMetal27FnComputePipeline"},
+    {"_MTLRenderPipelineState", "HaoMetal27FnRenderPipeline"},
+    {"MTLIOAccelComputeCommandEncoder", "HaoMetal27FnComputeEncoder"},
+    {"MTLIOAccelRenderCommandEncoder", "HaoMetal27FnRenderEncoder"},
 };
 
 static const void *gStub;            // 27's Metal: an answer whose code is here may be replaced

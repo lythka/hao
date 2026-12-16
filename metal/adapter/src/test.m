@@ -11,6 +11,11 @@
 //                                                    kernel with an early return, run and read back)
 //                                                  | linked (linked-27.metallib: a kernel that calls a function linked
 //                                                    from linkedfn-27.metallib, MTLLinkedFunctions.privateFunctions)
+//                                                  | fnptr (fnptr-27.metallib: function pointers, a kernel calling
+//                                                    through a visible function table and one through taken
+//                                                    addresses; MTLLinkedFunctions.functions, function handles)
+//                                                  | fnptr-render (fnptr-27.metallib: a fragment stage calling
+//                                                    through a table, as render-color otherwise)
 //                                                  | stitch-reflect (stitch-27.metallib: the return type and arguments
 //                                                    of a [[stitchable]] function, a reflection-only type-10 request)
 //                                                  | binary-archive (METALLIB = a binary archive file, RenderBox's
@@ -268,24 +273,30 @@ static id<MTLFunction> gpupass(id<MTLLibrary> lib) {
   return f;
 }
 
+static const char *obj(id o);
 static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
   const char *k = argv[1];
   int tex = !strcmp(k, "render-texture"), src = !strcmp(k, "render-source"), fc = !strcmp(k, "fc-render"),
-      cd = !strcmp(k, "fc-coredisplay");
-  if (!tex && !src && !fc && !cd && strcmp(k, "render-color")) return result("SETUP-ERROR", @"unknown render case");
+      cd = !strcmp(k, "fc-coredisplay"), fp = !strcmp(k, "fnptr-render");
+  if (!tex && !src && !fc && !cd && !fp && strcmp(k, "render-color")) return result("SETUP-ERROR", @"unknown render case");
   NSError *e = nil;
   id<MTLLibrary> lib = src ? [dev newLibraryWithSource:kRenderSource options:nil error:&e]
                            : [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
   fprintf(stderr, "[test] library %s error=%s\n", lib ? "OK" : "FAIL", e ? e.localizedDescription.UTF8String : "-");
   if (!lib) return result("NO-LIBRARY", e.localizedDescription);
-  NSString *vn = src ? @"src_vertex" : fc ? @"fc_vertex" : cd ? @"ViewportToNDC" : @"tri_vertex",
-           *fn = src ? @"src_fragment" : fc ? @"fc_fragment" : cd ? @"GPUPass" : tex ? @"tex_fragment" : @"solid_fragment";
+  NSString *vn = src ? @"src_vertex" : fc ? @"fc_vertex" : cd ? @"ViewportToNDC" : fp ? @"fp_vertex" : @"tri_vertex",
+           *fn = src ? @"src_fragment" : fc ? @"fc_fragment" : cd ? @"GPUPass" : tex ? @"tex_fragment" : fp ? @"fp_fragment" : @"solid_fragment";
   id<MTLFunction> vf = fc ? specialized(lib, vn) : [lib newFunctionWithName:vn],
                   ff = fc ? specialized(lib, fn) : cd ? gpupass(lib) : [lib newFunctionWithName:fn];
   if (!vf || !ff) return result("NO-LIBRARY", [NSString stringWithFormat:@"no function %@", vf ? fn : vn]);
   MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
   pd.vertexFunction = vf; pd.fragmentFunction = ff;
   pd.colorAttachments[0].pixelFormat = cd ? MTLPixelFormatBGRA8Unorm : MTLPixelFormatRGBA8Unorm;
+  if (fp) {  // the fragment stage links the visible functions its table may hold
+    MTLLinkedFunctions *lf = [MTLLinkedFunctions new];
+    lf.functions = @[[lib newFunctionWithName:@"twice"], [lib newFunctionWithName:@"add_one"]];
+    pd.fragmentLinkedFunctions = lf;
+  }
   e = nil;
   MTLRenderPipelineReflection *rr = nil;
   id<MTLRenderPipelineState> pso = want_reflection()
@@ -296,6 +307,16 @@ static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
   if (!pso) return result("NO-PIPELINE", e.localizedDescription);
   fprintf(stderr, "[test] pipeline OK class=%s\n", class_getName([(id)pso class]));
   NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ pipeline=%s", dev.name, how, class_getName([(id)pso class])];
+  id<MTLVisibleFunctionTable> ft = nil;
+  if (fp) {  // entry 0: twice, from the fragment stage's own handle
+    id<MTLFunctionHandle> h = [pso functionHandleWithFunction:[lib newFunctionWithName:@"twice"] stage:MTLRenderStageFragment];
+    MTLVisibleFunctionTableDescriptor *vd = [MTLVisibleFunctionTableDescriptor new]; vd.functionCount = 1;
+    ft = [pso newVisibleFunctionTableWithDescriptor:vd stage:MTLRenderStageFragment];
+    fprintf(stderr, "[test] fnptr fragment handle=%s index=%llu table=%s\n", obj(h), h ? h.gpuResourceID._impl : 0, obj(ft));
+    if (!h || !ft) return result("NO-PIPELINE", [props stringByAppendingString:@" no function handle or table"]);
+    [ft setFunction:h atIndex:0];
+    props = [props stringByAppendingFormat:@" handle=%llu", h.gpuResourceID._impl];
+  }
   if (compile_only() || cd) return result("COMPILE-OK", props);
 
   MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:RW height:RH mipmapped:NO];
@@ -331,6 +352,7 @@ static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
   const float color[4] = {1.0f, 0.2f, 0.6f, 1.0f};                           // (255, 51, 153, 255)
   if (tex) { [enc setFragmentTexture:st atIndex:0]; [enc setFragmentSamplerState:ss atIndex:0]; }
   else [enc setFragmentBytes:color length:sizeof color atIndex:0];
+  if (fp) { [enc setFragmentVisibleFunctionTable:ft atBufferIndex:1]; [enc useResource:ft usage:MTLResourceUsageRead stages:MTLRenderStageFragment]; }
   [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
   [enc endEncoding];
   id<MTLBlitCommandEncoder> bl = [cb blitCommandEncoder];
@@ -723,6 +745,78 @@ static int run_device_info(id<MTLDevice> dev, NSString *how) {
   }
 }
 
+// fnptr: fp_table with a table of [twice, add_one, neg, twice] and sel[i] = i % 4, and fp_addr (add_one for even i,
+// twice for odd), each pipeline linking add_one, twice and neg (MTLLinkedFunctions.functions). Prints the handles'
+// resource IDs (on the HD 4000 route: the functions' indices) and the table's words when it is a buffer; checks every
+// output against the function its thread chose.
+static int run_fnptr(id<MTLDevice> dev, NSString *how, char **argv) {
+  NSError *e = nil;
+  id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
+  if (!lib) return result("NO-LIBRARY", e.localizedDescription);
+  NSArray *names = @[@"add_one", @"twice", @"neg"];
+  NSMutableArray *fns = [NSMutableArray array];
+  for (NSString *n in names) { id f = [lib newFunctionWithName:n]; if (!f) return result("NO-LIBRARY", n); [fns addObject:f]; }
+  id<MTLComputePipelineState> ps[2];
+  const char *kn[2] = {"fp_table", "fp_addr"};
+  for (int k = 0; k < 2; k++) {
+    MTLComputePipelineDescriptor *pd = [MTLComputePipelineDescriptor new];
+    MTLLinkedFunctions *lf = [MTLLinkedFunctions new]; lf.functions = fns;
+    pd.computeFunction = [lib newFunctionWithName:@(kn[k])]; pd.linkedFunctions = lf;
+    e = nil;
+    ps[k] = [dev newComputePipelineStateWithDescriptor:pd options:0 reflection:nil error:&e];
+    fprintf(stderr, "[test] fnptr %s pipeline %s error=%s\n", kn[k], obj(ps[k]), e ? e.localizedDescription.UTF8String : "-");
+    if (!ps[k]) return result("NO-PIPELINE", [NSString stringWithFormat:@"%s: %@", kn[k], e.localizedDescription]);
+  }
+  NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ functionPointers=%d", dev.name, how, dev.supportsFunctionPointers];
+  id<MTLFunctionHandle> h[3];
+  for (int k = 0; k < 3; k++) {
+    h[k] = [ps[0] functionHandleWithFunction:fns[k]];
+    fprintf(stderr, "[test] fnptr handle %s %s id=%llu\n", [names[k] UTF8String], obj(h[k]), h[k] ? h[k].gpuResourceID._impl : 0);
+    if (!h[k]) return result("NO-PIPELINE", [props stringByAppendingFormat:@" no handle for %@", names[k]]);
+    props = [props stringByAppendingFormat:@" %@=%llu", names[k], h[k].gpuResourceID._impl];
+  }
+  MTLVisibleFunctionTableDescriptor *td = [MTLVisibleFunctionTableDescriptor new]; td.functionCount = 4;
+  id<MTLVisibleFunctionTable> t = [ps[0] newVisibleFunctionTableWithDescriptor:td];
+  if (!t) return result("NO-PIPELINE", [props stringByAppendingString:@" no table"]);
+  const int entry[4] = {1, 0, 2, 1};   // twice, add_one, neg, twice
+  for (int k = 0; k < 4; k++) [t setFunction:h[entry[k]] atIndex:k];
+  if ([(id)t respondsToSelector:NSSelectorFromString(@"hao_metal27_fn_table")]) {  // the shim's table: a buffer of indices
+    const uint32_t *w = [(id<MTLBuffer>)t contents];
+    fprintf(stderr, "[test] fnptr table %s words %u %u %u %u %u\n", obj(t), w[0], w[1], w[2], w[3], w[4]);
+    props = [props stringByAppendingFormat:@" table=%u,%u,%u,%u,%u", w[0], w[1], w[2], w[3], w[4]];
+  }
+  if (compile_only()) return result("COMPILE-OK", props);
+  id<MTLCommandQueue> q = [dev newCommandQueue];
+  if (!q) return result("GPU-ERROR", [props stringByAppendingString:@" no command queue"]);
+  const NSUInteger N = 256;
+  id<MTLBuffer> a[2], sel = [dev newBufferWithLength:N * 4 options:MTLResourceStorageModeShared];
+  for (NSUInteger i = 0; i < N; i++) ((uint32_t *)sel.contents)[i] = (uint32_t)(i % 4);
+  id<MTLCommandBuffer> cb = [q commandBuffer];
+  for (int k = 0; k < 2; k++) {
+    a[k] = [dev newBufferWithLength:N * 4 options:MTLResourceStorageModeShared];
+    for (NSUInteger i = 0; i < N; i++) ((float *)a[k].contents)[i] = (float)i;
+    id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+    [enc setComputePipelineState:ps[k]];
+    [enc setBuffer:a[k] offset:0 atIndex:0];
+    if (!k) { [enc setVisibleFunctionTable:t atBufferIndex:1]; [enc setBuffer:sel offset:0 atIndex:2]; [enc useResource:t usage:MTLResourceUsageRead]; }
+    [enc dispatchThreadgroups:MTLSizeMake(N / 64, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
+    [enc endEncoding];
+  }
+  [cb commit]; [cb waitUntilCompleted];
+  if (cb.status != MTLCommandBufferStatusCompleted || cb.error)
+    return result("GPU-ERROR", [NSString stringWithFormat:@"%@ cbstatus=%ld error=\"%@\"", props, (long)cb.status, cb.error.localizedDescription]);
+  NSUInteger bad = 0, first = NSUIntegerMax; float got0 = 0, want0 = 0;
+  for (int k = 0; k < 2; k++) for (NSUInteger i = 0; i < N; i++) {
+    float x = (float)i, got = ((const float *)a[k].contents)[i];
+    int f = k ? (i & 1 ? 1 : 0) : entry[i % 4];
+    float want = f == 0 ? x + 1.0f : f == 1 ? x * 2.0f : -x;
+    if (got != want) { if (first == NSUIntegerMax) { first = k * N + i; got0 = got; want0 = want; } bad++; }
+  }
+  NSString *check = [props stringByAppendingFormat:@" checked=%lu bad=%lu", (unsigned long)(2 * N), (unsigned long)bad];
+  if (bad) return result("FAIL", [check stringByAppendingFormat:@" first_bad=%lu got=%g want=%g", (unsigned long)first, got0, want0]);
+  return result("PASS", check);
+}
+
 static int run(char **argv) {
   // HAO_EXPECT=adapter|control: refuse to report a result from the wrong Metal (e.g. DYLD_* stripped on the way)
   const char *expect = getenv("HAO_EXPECT");
@@ -743,7 +837,8 @@ static int run(char **argv) {
           (unsigned long)dev.maxThreadsPerThreadgroup.height, (unsigned long)dev.maxThreadsPerThreadgroup.depth);
   if ([(id)dev respondsToSelector:sel_registerName("llvmVersion")])
     fprintf(stderr, "[test] device llvmVersion %ld\n", (long)((NSInteger (*)(id, SEL))objc_msgSend)((id)dev, sel_registerName("llvmVersion")));
-  if (!strncmp(argv[1], "render-", 7) || !strcmp(argv[1], "fc-render") || !strcmp(argv[1], "fc-coredisplay"))
+  if (!strncmp(argv[1], "render-", 7) || !strcmp(argv[1], "fc-render") || !strcmp(argv[1], "fc-coredisplay") ||
+      !strcmp(argv[1], "fnptr-render"))
     return run_render(dev, how, argv);
   if (!strcmp(argv[1], "fc-all")) return run_fc_all(dev, how, argv);
   if (!strcmp(argv[1], "stitch")) return run_stitch(dev, how, argv);
@@ -753,6 +848,7 @@ static int run(char **argv) {
   if (!strcmp(argv[1], "binary-archive")) return run_binary_archive(dev, how, argv);
   if (!strcmp(argv[1], "device-info")) return run_device_info(dev, how);
   if (!strcmp(argv[1], "dynamic-library")) return run_dynamic_library(dev, how);
+  if (!strcmp(argv[1], "fnptr")) return run_fnptr(dev, how, argv);
   int fc = !strcmp(argv[1], "fc-compute"), linked = !strcmp(argv[1], "linked");
 
   NSError *e = nil;

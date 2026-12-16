@@ -309,15 +309,32 @@ class HostReplayCoreDisplay(unittest.TestCase):
         self.assertRegex(log, r'3802 reply status=0 ')
 
     def test_linked_functions(self):
-        """A kernel whose pipeline links a function by name (MTLLinkedFunctions.privateFunctions, MPS): a failed
-        pipeline by default, a compiled one when the downgrade links the functions (HAO_STANDIN_LINK=1)."""
+        """A kernel whose pipeline links a function by name (MTLLinkedFunctions.privateFunctions, MPS): the stand-in
+        links it into the stage's module (src/fnptr.c) and 3802 compiles it; without that (HAO_STANDIN_FNPTR=0) a failed
+        pipeline, or 31001's own loader with HAO_STANDIN_LINK=1."""
         line, log, _ = self.replay_line('linked', 'linked-27.metallib')
+        self.assertIn('status=COMPILE-OK', line)
+        self.assertIn('fnptr: 1 linked function(s) (0 visible, 1 private)', log)
+        line, log, _ = self.replay_line('linked', 'linked-27.metallib', 'HAO_STANDIN_FNPTR=0')
         self.assertIn('status=NO-PIPELINE', line)
         self.assertIn('unresolved visible function reference: custom_fn', line)
         self.assertNotIn('3802 reply', log)
-        line, log, _ = self.replay_line('linked', 'linked-27.metallib', 'HAO_STANDIN_LINK=1')
+        line, log, _ = self.replay_line('linked', 'linked-27.metallib', 'HAO_STANDIN_FNPTR=0', 'HAO_STANDIN_LINK=1')
         self.assertIn('status=COMPILE-OK', line)
         self.assertIn('1 linked function(s)', log)
+
+    def test_function_pointers(self):
+        """Function pointers (src/fnptr.c, src/fnptr.m): a kernel calling through a visible function table and one
+        through taken addresses, and a fragment stage with a table; handles carry the request's indices, a table is a
+        buffer of the driver's class holding them, the device answers function pointers YES (compiler 3802)."""
+        line, log, _ = self.replay_line('fnptr', 'fnptr-27.metallib')
+        self.assertIn('status=COMPILE-OK', line)
+        self.assertIn('functionPointers=1 add_one=1 twice=2 neg=3 table=4,2,1,3,2', line)
+        self.assertRegex(log, r'fnptr: 3 linked function\(s\) \(3 visible, 0 private\), 1 table call\(s\)')
+        self.assertIn('3 visible function name(s) carried in the reply', log)
+        line, log, _ = self.replay_line('fnptr-render', 'fnptr-27.metallib')
+        self.assertIn('status=COMPILE-OK', line)
+        self.assertIn('pipeline=MTLIGRenderPipelineState handle=1', line)
 
     def test_stitching_through_31001(self):
         """Function stitching (type 14): 27's per-module hash records dropped for 31001 (translate14); a stitched
