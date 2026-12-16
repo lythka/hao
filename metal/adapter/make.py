@@ -481,6 +481,29 @@ def build_capture(out, capture=True):
     return record
 
 
+def change_dylib_in_place(p, old, new):
+    """Rename one linked dylib in P's load commands where install_name_tool cannot (an image cut from a dyld cache,
+    whose dyld info is out of the order it expects: the pack's IGIL filter): the name is rewritten in its own
+    command, padded with NULs; NEW must not be longer than OLD."""
+    data = bytearray(Path(p).read_bytes())
+    magic, _, _, _, ncmds, sizeofcmds = struct.unpack_from('<6I', data)
+    if magic != 0xFEEDFACF or len(new) > len(old):
+        raise SystemExit(f'{p}: cannot rename {old} in place')
+    off, found = 32, 0
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from('<2I', data, off)
+        if cmd in (0xC, 0x80000018, 0x8000001F, 0x80000023, 0x20):
+            name_off = struct.unpack_from('<I', data, off + 8)[0]
+            name = bytes(data[off + name_off:off + size]).split(b'\0')[0]
+            if name == old.encode():
+                data[off + name_off:off + size] = new.encode().ljust(size - name_off, b'\0')
+                found += 1
+        off += size
+    if found != 1:
+        raise SystemExit(f'{p}: {old} linked {found} times')
+    Path(p).write_bytes(data)
+
+
 def macho(p):
     if p.is_symlink() or not p.is_file():
         return False
@@ -570,7 +593,8 @@ def host_runtime(out, rt, laptop_paths=False, pack=None):
             if p.parent == out / 'dl' and dep.startswith(COMPILER_FWS) and (out / 'fw' / dep[len(COMPILER_FWS):]).exists():
                 changes.append((dep, '@loader_path/../fw/' + dep[len(COMPILER_FWS):]))
         for old, new in changes:
-            subprocess.run(['install_name_tool', '-change', old, new, p], check=True, capture_output=True)
+            if subprocess.run(['install_name_tool', '-change', old, new, p], capture_output=True).returncode:
+                change_dylib_in_place(p, old, new)
             log.append(f'{p.relative_to(out)}: {old} -> {new}')
         if changes or p.parent.name == 'bin':
             subprocess.run(['codesign', '-f', '-s', '-', p], check=True, capture_output=True)

@@ -234,6 +234,22 @@ class HostRuntime(unittest.TestCase):
         self.assertEqual(record[0], f'pack {tree.resolve()}')
         self.assertEqual(len(record), 1 + len(MAKE['PACK_COMPILE_FILES']))
 
+    def test_dylib_renamed_in_its_own_load_command(self):
+        cc = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-dynamiclib']
+        (self.tmp / 'a.c').write_text('int a(void) { return 1; }\n')
+        (self.tmp / 'b.c').write_text('int a(void); int b(void) { return a(); }\n')
+        old = '/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libA.dylib'
+        subprocess.run(cc + ['-install_name', old, str(self.tmp / 'a.c'), '-o', str(self.tmp / 'liba.dylib')], check=True)
+        subprocess.run(cc + [str(self.tmp / 'b.c'), str(self.tmp / 'liba.dylib'), '-o', str(self.tmp / 'libb.dylib')],
+                       check=True)
+        new = '@loader_path/../fw/GPUCompiler.framework/Versions/3802/Libraries/libA.dylib'
+        MAKE['change_dylib_in_place'](self.tmp / 'libb.dylib', old, new)
+        deps = subprocess.run(['otool', '-L', str(self.tmp / 'libb.dylib')], capture_output=True, text=True).stdout
+        self.assertIn(new + ' (', deps)
+        self.assertNotIn(old, deps)
+        with self.assertRaises(SystemExit):   # longer than the name it replaces
+            MAKE['change_dylib_in_place'](self.tmp / 'libb.dylib', new, new + 'x' * 64)
+
     def test_pack_missing_a_file_is_refused(self):
         tree = self.pack()
         (tree / MAKE['PACK_COMPILE_FILES'][1][0]).unlink()
