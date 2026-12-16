@@ -1,10 +1,11 @@
 // air_pass.c: argument-buffer legalization of AIR for the HD 4000 IGIL target, run in MTLCompilerService on the
 // module generateIGIL is about to compile (air_hook.c). Uses the LLVM C API of GPUCompiler 3802's libLLVM.
 //
-// Graphics functions (vertex/fragment) only; compute already compiles. The IGIL target lowers graphics with a 32-bit
-// pointer data layout and its constant-buffer load pass (IGILair_ldst_handling) has no pointer-typed load, so an
-// argument buffer in a vertex or fragment function crashes the compiler (intrinsic id 0), and member offsets would be
-// computed with 4-byte pointers while Metal lays argument buffers out with 8-byte ones. Two rewrites:
+// Graphics functions (vertex/fragment) and the functions they call; compute already compiles. The IGIL target lowers
+// graphics with a 32-bit pointer data layout and its constant-buffer load pass (IGILair_ldst_handling) has no
+// pointer-typed load, so an argument buffer in a vertex or fragment function crashes the compiler (intrinsic id 0),
+// and member offsets would be computed with 4-byte pointers while Metal lays argument buffers out with 8-byte ones.
+// Two rewrites:
 //   1. a GEP into constant memory (addrspace 2) whose source type contains pointers is replaced by an i8 GEP with the
 //      byte offset of AIR's 64-bit layout;
 //   2. a load of a pointer from constant memory becomes a volatile <2 x i32> load + bitcast i64 + inttoptr (volatile
@@ -46,7 +47,8 @@ enum { OP_GEP = 29, OP_LOAD = 27 };                                             
     X(void, LLVMGetNamedMetadataOperands, M, const char *, V *) X(V, LLVMMDNode, V *, unsigned) \
     X(unsigned, LLVMGetMDNodeNumOperands, V) X(void, LLVMGetMDNodeOperands, V, V *) X(V, LLVMIsAFunction, V) \
     X(void *, LLVMGetFirstUse, V) X(void *, LLVMGetNextUse, void *) X(V, LLVMGetUser, void *) X(void, LLVMSetOperand, V, unsigned, V) \
-    X(V, LLVMIsAConstantAggregateZero, V) X(V, LLVMIsACallInst, V) X(const char *, LLVMGetStructName, T)
+    X(V, LLVMIsAConstantAggregateZero, V) X(V, LLVMIsACallInst, V) X(const char *, LLVMGetStructName, T) \
+    X(V, LLVMGetCalledValue, V) X(V, LLVMIsAConstantExpr, V)
 #define DECL(R, N, ...) static R (*N)(__VA_ARGS__);
 API(DECL)
 #undef DECL
@@ -105,6 +107,29 @@ static int is_graphics(M m, V fn) {
         }
     }
     return 0;
+}
+
+// The graphics entry points and every function they call, directly or through a function cast: n functions into
+// *out (malloc'd). A callee is inlined only later, inside the IGIL pass manager (BiFInliner), so its argument-buffer
+// reads need the same rewrites (VFX's linked compute_pbr_lighting ended the process in IGILair_ldst_handling;
+// ../../tests/callee_ab.metal).
+static int graphics_functions(M m, V **out) {
+    int n = 0, cap = 16; V *v = malloc((size_t)cap * sizeof *v);
+    for (V fn = LLVMGetFirstFunction(m); fn; fn = LLVMGetNextFunction(fn))
+        if (LLVMGetFirstBasicBlock(fn) && is_graphics(m, fn)) { if (n == cap) v = realloc(v, (size_t)(cap *= 2) * sizeof *v); v[n++] = fn; }
+    for (int i = 0; i < n; i++)
+        for (BB bb = LLVMGetFirstBasicBlock(v[i]); bb; bb = LLVMGetNextBasicBlock(bb))
+            for (V in = LLVMGetFirstInstruction(bb); in; in = LLVMGetNextInstruction(in)) {
+                if (!LLVMIsACallInst(in)) continue;
+                V c = LLVMGetCalledValue(in);
+                if (c && LLVMIsAConstantExpr(c)) c = LLVMGetOperand(c, 0);
+                if (!c || !LLVMIsAFunction(c) || !LLVMGetFirstBasicBlock(c)) continue;
+                int seen = 0; for (int k = 0; k < n && !seen; k++) seen = v[k] == c;
+                if (seen) continue;
+                if (n == cap) v = realloc(v, (size_t)(cap *= 2) * sizeof *v);
+                v[n++] = c;
+            }
+    *out = v; return n;
 }
 
 // 1. GEP over constant memory with pointer-containing types -> i8 GEP with the 64-bit layout's offset
@@ -183,8 +208,9 @@ void air_transform(void *module) {
     dump(m, n, "before");
     B b = LLVMCreateBuilderInContext(ctx);
     int geps = 0, loads = 0;
-    for (V fn = LLVMGetFirstFunction(m); fn; fn = LLVMGetNextFunction(fn)) {
-        if (!LLVMGetFirstBasicBlock(fn) || !is_graphics(m, fn)) continue;
+    V *fns; int nf = graphics_functions(m, &fns);
+    for (int f = 0; f < nf; f++) {
+        V fn = fns[f];
         for (BB bb = LLVMGetFirstBasicBlock(fn); bb; bb = LLVMGetNextBasicBlock(bb))
             for (V in = LLVMGetFirstInstruction(bb), next; in; in = next) {
                 next = LLVMGetNextInstruction(in);
@@ -196,6 +222,7 @@ void air_transform(void *module) {
                 if (LLVMGetInstructionOpcode(in) == OP_LOAD) loads += fix_load(ctx, b, in);
             }
     }
+    free(fns);
     LLVMDisposeBuilder(b);
     if (geps || loads) syslog(LOG_NOTICE, "icbe_wrap: AIR argument buffers: %d member addresses, %d pointer loads", geps, loads);
     dump(m, n, "after");

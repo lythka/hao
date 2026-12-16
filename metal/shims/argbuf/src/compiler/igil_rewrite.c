@@ -146,24 +146,47 @@ static char *rewrite_resources(const char *in, const igil_config *cfg, igil_stat
     }
     if (temps < 0 || dcl_at < 0) { free(snum); free(L); return NULL; }
 
-    // taint: registers holding values loaded from memory (flow-insensitive fixed point), and abt: values that came
-    // from a constant buffer or a buffer surface (argument-buffer contents), followed through private-memory spills
-    char *taint = calloc((size_t)temps + 1, 1), *abt = calloc((size_t)temps + 1, 1);
-    int spill = 0;   // an argument-buffer value was stored to private memory
+    // root: the private array (ADDRESS_OF rN, mK) a register's address derives from, followed through address
+    // arithmetic: -1 none, K, -2 more than one. Every private access names the surface m0; the address says which
+    // array it is (calcSIFTDescriptor: the table of its own 80 textures, indexed by a value read from a device buffer).
+    int *root = malloc(((size_t)temps + 1) * sizeof *root), mmax = -1;
+    for (int r = 0; r <= temps; r++) root[r] = -1;
     insn x;
+    for (int changed = 1; changed;) {
+        changed = 0;
+        for (int i = temps_at + 1; i < nl; i++) {
+            if (!parse(L[i], &x) || x.na < 2 || is_store(&x) || is_load(&x)) continue;
+            int d = reg(x.a[0]), v = -1; if (d < 0 || d > temps) continue;
+            if (!strcmp(x.op, "ADDRESS_OF")) { if (x.a[1][0] == 'm' && isdigit((unsigned char)x.a[1][1])) v = atoi(x.a[1] + 1); }
+            else for (int k = 1; k < x.na; k++) { int s2 = reg(x.a[k]); if (s2 < 0 || s2 > temps || root[s2] == -1) continue;
+                v = v == -1 || v == root[s2] ? root[s2] : -2; }
+            if (v > mmax) mmax = v;
+            if (v != -1 && root[d] != v) { int m = root[d] == -1 ? v : -2; if (m != root[d]) { root[d] = m; changed = 1; } }
+        }
+    }
+    // taint: registers holding values loaded from memory (flow-insensitive fixed point), and abt: values that came
+    // from a constant buffer or a buffer surface (argument-buffer contents), followed through private-memory spills:
+    // per private array when the address names one, else for all of private memory
+    char *taint = calloc((size_t)temps + 1, 1), *abt = calloc((size_t)temps + 1, 1), *spillk = calloc((size_t)mmax + 2, 1);
+    int spill = 0, anyk = 0;   // an argument-buffer value was stored to private memory (array unknown / some array)
     for (int changed = 1; changed;) {
         changed = 0;
         for (int i = temps_at + 1; i < nl; i++) {
             if (!parse(L[i], &x) || x.na < 2) continue;
             if (is_store(&x)) {
-                if (!spill && x.a[0][0] == 'm') for (int k = 1; k < x.na; k++) { int s2 = reg(x.a[k]); if (s2 >= 0 && s2 <= temps && abt[s2]) { spill = 1; changed = 1; } }
+                int v = 0, ar = reg(x.a[1]), K = ar >= 0 && ar <= temps ? root[ar] : -1;
+                if (x.a[0][0] == 'm') for (int k = 1; k < x.na; k++) { int s2 = reg(x.a[k]); if (s2 >= 0 && s2 <= temps && abt[s2]) v = 1; }
+                if (v && K >= 0 && !spillk[K]) { spillk[K] = 1; anyk = 1; changed = 1; }
+                if (v && K < 0 && !spill) { spill = 1; changed = 1; }
                 continue;
             }
             int d = reg(x.a[0]); if (d < 0 || d > temps) continue;
             int t = is_load(&x), a = 0;
             if (t) {   // which memory: the surface operand (last operand of loads)
                 const char *sf = x.a[x.na - 1];
-                a = sf[0] == 'C' || (sf[0] == 'u' && (isdigit((unsigned char)sf[1]) || sf[1] == '[')) || (sf[0] == 'm' && spill);
+                int ar = reg(x.a[1]), K = sf[0] == 'm' && ar >= 0 && ar <= temps ? root[ar] : -2;
+                int sp = spill || (K >= 0 ? spillk[K] : anyk);
+                a = sf[0] == 'C' || (sf[0] == 'u' && (isdigit((unsigned char)sf[1]) || sf[1] == '[')) || (sf[0] == 'm' && sp);
                 if (startswith(x.op, "SAMPLE") || startswith(x.op, "LOAD") || startswith(x.op, "GATHER")) a = 0;
             }
             for (int k = 1; k < x.na; k++) {
@@ -193,7 +216,7 @@ static char *rewrite_resources(const char *in, const igil_config *cfg, igil_stat
         const ptrop *p = ptr_access(&x);
         if (p && x.na > p->surf && (ureg(x.a[p->surf]) >= 0 || creg(x.a[p->surf]) >= 0)) { int a = reg(x.a[p->addr]); if (a >= 0 && a <= temps && taint[a]) nbuf++; }
     }
-    if (!ntex && !nbuf && !nsamp) { free(own_ab); free(snum); free(taint); free(abt); free(L); return NULL; }
+    if (!ntex && !nbuf && !nsamp) { free(own_ab); free(snum); free(taint); free(abt); free(spillk); free(root); free(L); return NULL; }
 
     int tbase = tmax + 1, ubase = umax + 1, sbase = smax + 1;
     int T = temps + 1;   // scratch registers: T (texture index), T+1 (sampler index)
@@ -203,7 +226,7 @@ static char *rewrite_resources(const char *in, const igil_config *cfg, igil_stat
     // registers in the 150s) and the binding-table arithmetic the same in every pipeline.
     int dtex = ntex || nbuf;
     int ufix = cfg->buf_bti - ncb - ntexdcl - (dtex ? cfg->tex_count : 0);
-    if (nbuf && umax >= ufix) { free(own_ab); free(snum); free(taint); free(abt); free(L); return NULL; }   // would collide with the fixed range
+    if (nbuf && umax >= ufix) { free(own_ab); free(snum); free(taint); free(abt); free(spillk); free(root); free(L); return NULL; }   // would collide with the fixed range
     buf o = {0};
     for (int i = 0; i < nl; i++) {
         // SAMPLER_NUM: the samplers a texture is sampled with. In vertex and pixel programs the driver sets up only the
@@ -279,7 +302,7 @@ static char *rewrite_resources(const char *in, const igil_config *cfg, igil_stat
     // keep the input's trailing-newline shape
     if (o.n && in[strlen(in) - 1] != '\n') o.p[--o.n] = 0;
     st->tex_base = tbase; st->buf_base = ufix; st->samp_base = sbase; (void)ubase;
-    free(own_ab); free(snum); free(taint); free(abt); free(L);
+    free(own_ab); free(snum); free(taint); free(abt); free(spillk); free(root); free(L);
     return o.p;
 }
 

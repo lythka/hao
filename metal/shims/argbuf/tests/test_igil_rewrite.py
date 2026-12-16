@@ -216,6 +216,25 @@ class Rewrite(unittest.TestCase):
         self.assertIn('unresolved 0', info)
         self.assertEqual(len(re.findall(r'IF_ICMP\.eq r\d+\.x, \d+;\n\tLD_RAW r39, r38\.x, u\d+;', out)), self.cfg['BUF_COUNT'])
 
+    def test_own_texture_table_unchanged(self):
+        # own-texture-table: the IGIL of fixtures/own-texture-table.metal, a kernel's own texture array indexed by a
+        # value read from a device buffer. The IGIL target keeps the handles 0..3 in a private table (m0 at ADDRESS_OF
+        # r4) and reads `t[r]` with a handle loaded from it; device data is kept in another private array. Spills are
+        # followed per private array, so the table's handles are not argument-buffer data: before, every load from
+        # private memory was, and the read went to t[r + 4], the argument-buffer range (DeepVideoProcessingCore's
+        # calcSIFTDescriptor, 80 textures: 176 declared, "Compilation failed").
+        changed, out, info = self.fixture('own-texture-table.igil')
+        self.assertFalse(changed)
+        self.assertIn('LOAD r13, r11, t[r196.x], 2D;', out)
+        # an argument-buffer value stored into the same table is still followed (kab: the pointer spilled through m0)
+        src = (FIX / 'own-texture-table.igil').read_text()
+        spilled = src.replace('\tSTORE_RAW_PTR m0.xy, r22, r21;\n',
+                              '\tLD_RAW_PTR r21, r0, u0;\n\tSTORE_RAW_PTR m0.xy, r22, r21;\n', 1)
+        self.assertNotEqual(spilled, src)
+        changed, out, _ = self.rewrite(spilled)
+        self.assertTrue(changed)
+        self.assertNotIn('t[r196.x]', out)
+
     def test_plain_program_unchanged(self):
         plain = ('\tPROGRAM\n\tSHADER k\n\n\tVERSION_3_0\n\n\tDCL_UAVRAW u0, TRUE =\n\t{\n\t  KERNEL_ARGUMENT, 0,\n'
                  '\t  LOCATION_INDEX, 0, 0,\n\t  EMULATION_ARGUMENT, FALSE,\n\t  STRIDE, 16, 16\n\t};\n\n'

@@ -152,6 +152,14 @@ Graphics (vertex/fragment, lowered with a **32-bit pointer data layout**, `e-p:3
 - Member offsets are computed with 4-byte pointers (members at bytes 0, 8, 16 were read at 0, 4, 8). Byte-offset or
   shadow-struct edits made offline are folded back by instcombine under the 64-bit layout before the switch to 32
   bits, so the fix has to run at the start of the IGIL pass manager (the AIR hook).
+- A function the vertex or fragment function calls is still a function at the hook: the IGIL pass manager inlines it
+  later (`-BiFInliner`, a pass manager of its own), so its argument-buffer reads take the same fix. Without it (host
+  replay, 2026-12-16), reads 31001's argument promotion leaves in the callee ended the process in
+  `IGILair_ldst_handling` (VFX's linked `compute_pbr_lighting`: `deferred_rendering_frag`, `pbr_fragment`,
+  `particle_surface_frag`, macOS and iOSSupport; tests/callee_ab.metal `ab_fragment`, `ab_direct`), or, where 3802
+  merged the pointer loads into one vector load, compiled with 4-byte member offsets (`ab_merged`: members at 0, 8,
+  16 and a float4 at 32 read at 0, 4, 8 and 16). On this Mac's GPU the hook's output of all three gives 27's own
+  results byte for byte (tests/callee_ab_gpu.m, safe math).
 - After the fix, constant-buffer reads are `LD_RAW r, byteoffset, C0` (4 dwords: pointer low in `.x`, high in `.y`);
   a read through a constant pointer becomes `MOV rD, C-1[rI.x]` (a whole 16-byte register; rI = byte address >> 4,
   "C-1" = unknown buffer) or `LD_RAW rD, rA.x, C-1` (a dword load: scalars, float2, packed_float3, a float behind a
@@ -177,7 +185,9 @@ Fixtures in [tests/fixtures](tests/fixtures): `t1`, `t5`, `kab` (compute, every 
 `kp`/`k13-c*` (the TextureTypeEncode drop, captured without the wrapper), `k13-c7-kept` (own sampler + AB sampler,
 captured with the wrapper), `p19-*` (probe19's render functions: AB samplers in fragment and vertex programs, captured
 on the HD 4000 before the `SAMPLER_NUM` fix; `p19-owntex`, `p19-vowntex`, `p19-ownboth`, the function's own texture
-with an AB sampler, captured with the host harness), `forms/` (backend acceptance of single instruction forms).
+with an AB sampler, captured with the host harness), `own-texture-table` (a kernel's own texture array, handles in a private table;
+fixtures/own-texture-table.metal through the census27 host replay), `forms/` (backend acceptance of single
+instruction forms).
 
 ### Hardware/driver model
 
@@ -230,12 +240,15 @@ beside it as `iCBE-real.dylib`).
   `runOnFunction` vtable slot (found through libIGIL-Metal's local symbols) at `air_tte_run`. All LLVM symbols come
   from the GPUCompiler 3802 libLLVM handle.
 - `air_pass.c` (LLVM-C API): on graphics functions (the operands of the `air.vertex`/`air.fragment` named metadata)
-  every GEP into constant memory whose type contains pointers becomes an i8 GEP with the 64-bit layout's offset, and
-  every pointer load from constant memory becomes a volatile `<2 x i32>` load + bitcast + `inttoptr`.
+  and every function they call, every GEP into constant memory whose type contains pointers becomes an i8 GEP with
+  the 64-bit layout's offset, and every pointer load from constant memory becomes a volatile `<2 x i32>` load +
+  bitcast + `inttoptr`.
   `air_tte_run` records the uses of every call that takes a texture/sampler, runs the pass, and restores the uses it
   replaced with `zeroinitializer`.
 - `igil_rewrite.c`, compute and resources: taint analysis (loaded values; `abt` = argument-buffer contents, followed
-  through private-memory spills); texture range (`LD_UAV_TYPED u[r]` -> `LOAD t[r+tbase], 2D`; other `t[r]` offset);
+  through private-memory spills, per private array: an address from `ADDRESS_OF rN, mK` names array K, any other
+  address all of them. A kernel's own texture array is a private table of its texture handles, read with `t[r]`:
+  with one taint for all of private memory, device data spilled elsewhere made its handles argument-buffer data); texture range (`LD_UAV_TYPED u[r]` -> `LOAD t[r+tbase], 2D`; other `t[r]` offset);
   sampler range (`DCL_SAMPLER` after the function's own; `s0[r]` offset; in vertex and pixel programs the texture
   range's `SAMPLER_NUM` names every sampler of the program, the function's own and the range, and a texture of the
   function's own that is sampled with an argument-buffer sampler names the range besides its own entries); buffer
