@@ -493,7 +493,9 @@ def host_runtime(out, rt, laptop_paths=False):
     RT's OCLP compilers, HD 4000 driver, plugin chain and IGIL runtime, with every link to RT's own Metal (OCLP's
     wrapper + MetalOld) pointed back at /System/.../Metal, so that the process's Metal (the bundle's Metal27 through
     DYLD_FRAMEWORK_PATH) serves them as on the target. --laptop-paths also restores OCLP 31001 libLLVM's relative
-    libLLVM_helper load path (target run 1). RT/bin (replay, ip.dylib) is copied; RT/fw/Metal.framework is not."""
+    libLLVM_helper load path (target run 1). RT/bin/replay is copied and bin/ip.dylib is built from this checkout's
+    replay interposer (metal/shaders/src/interpose.c: it serves root/'s System files; RT's own copy predates that);
+    RT/fw/Metal.framework is not copied."""
     out, rt = Path(out).resolve(), Path(rt).resolve()
     if out.exists():
         raise SystemExit(f'{out} exists; give a new folder')
@@ -508,6 +510,12 @@ def host_runtime(out, rt, laptop_paths=False):
         if not (pf / fw).exists():
             (pf / fw).symlink_to(os.path.relpath(out / 'fw' / fw, pf))
     log = []
+    ip, shaders = out / 'bin/ip.dylib', REPO / 'metal/shaders/src'
+    if ip.exists():
+        ip.unlink()
+    subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-O1', '-dynamiclib',
+                    shaders / 'interpose.c', shaders / 'IOAccelerator.tbd', '-framework', 'IOKit', '-o', ip],
+                   check=True, capture_output=True)
     for p in sorted(x for x in out.rglob('*') if macho(x)):
         deps = subprocess.run(['otool', '-L', p], capture_output=True, text=True, check=True).stdout.splitlines()[1:]
         changes = []

@@ -827,7 +827,8 @@ The interposer also serves the System files the runtime's compilers open by abso
 `root/` (any `/System/...` path with a copy there, for `stat`, `open`, `fopen`, `access` and `dlopen`); `host-runtime`
 puts the GPUCompiler and MTLCompiler frameworks there, so 3802's frontend finds its precompiled headers and
 libGPUCompiler `libGPUCompilerImplLazy.dylib` (AvatarKit's SceneKit profiles: 1,098 of 1,098 pipelines on the census,
-965 undecided before).
+966 undecided before). `host-runtime` builds `bin/ip.dylib` from this checkout's `metal/shaders/src/interpose.c`; the
+replay runtime's own copy predates the `root/` lookups (with it the census leaves the 966 undecided).
 `REPLAY_RUNTIME` is a runtime made by `src/cache/shaders/lib/prepare.py` (r38 was used). `--laptop-paths` restores OCLP
 31001 libLLVM's relative helper path, as installed on the target. `host-control.sh` runs the same case under the
 runtime's MetalOld with the stand-in in capture mode (`HAO_STANDIN_ROUTE=3802`), so MetalOld's 3802 requests and
