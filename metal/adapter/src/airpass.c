@@ -14,6 +14,7 @@
 //   - `air.atomic.fence(flags, order, scope)` (void): the legacy runtime's `air_atomic_fence` takes a fourth operand
 //     (volatile) and returns i32; linked against the three-operand void declaration 3802 faulted (every flag, order
 //     and scope). The declaration becomes the runtime's, with a constant false appended (the result is unused).
+//   - bfloat: i16 storage, float arithmetic; air.max_work_group_size: dropped (air_text, in the module's text).
 // A module with nothing to translate is passed on byte for byte. The rewritten module is verified and written with
 // 32023's writer, in the input's bitcode wrapper.
 //
@@ -70,7 +71,10 @@ typedef void *LRef;
   X(LRef, LLVMBuildExtractElement, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildUIToFP, (LRef, LRef, LRef, const char *)) \
   X(LRef, LLVMConstReal, (LRef, double)) X(LRef, LLVMFloatTypeInContext, (LRef)) X(unsigned, LLVMGetVectorSize, (LRef)) \
   X(LRef, LLVMGetFirstBasicBlock, (LRef)) X(LRef, LLVMGetNextBasicBlock, (LRef)) X(LRef, LLVMGetFirstInstruction, (LRef)) \
-  X(LRef, LLVMGetNextInstruction, (LRef)) X(int, LLVMGetInstructionOpcode, (LRef)) X(int, LLVMGetNumOperands, (LRef))
+  X(LRef, LLVMGetNextInstruction, (LRef)) X(int, LLVMGetInstructionOpcode, (LRef)) X(int, LLVMGetNumOperands, (LRef)) \
+  X(char *, LLVMPrintModuleToString, (LRef)) X(int, LLVMParseIRInContext, (LRef, LRef, LRef *, char **)) \
+  X(LRef, LLVMGetElementType, (LRef)) X(unsigned, LLVMCountStructElementTypes, (LRef)) \
+  X(LRef, LLVMGetFirstGlobal, (LRef)) X(LRef, LLVMGetNextGlobal, (LRef)) X(LRef, LLVMBFloatTypeInContext, (LRef))
 #define AIRP_DECL(r, n, a) r(*n) a;
 static struct { AIRP_FUNCS(AIRP_DECL) } L;
 enum { LK_STRUCT = 10, LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
@@ -362,6 +366,475 @@ static int air_unsupported(LRef mod) {
   return 0;
 }
 
+// ---- bfloat and air.max_work_group_size: rewritten in the module's text ---------------------------------------------
+// bfloat (MSL 3.1; MLX's, Morpheus's and MPSGraph's kernels): 31001 passes the type through and 3802's reader ends the
+// process on it ("LLVM ERROR: Invalid value"). The HD 4000 has no bfloat, so every bfloat becomes i16, its storage
+// (loads, stores, phis, selects, shuffles, struct and array members, arguments keep the 16 bits), and arithmetic on it
+// is done in float, to which bfloat widens exactly:
+//   fpext bfloat x to float      -> bitcast(zext(x) << 16)
+//   fptrunc float y to bfloat    -> y's upper 16 bits rounded to nearest even; a NaN stays a quiet NaN
+//   fadd/fsub/fmul/fdiv, fcmp    -> the float operation on the widened operands, the result rounded: float's 24 bits
+//                                   give the correctly rounded bfloat result (24 >= 2 * 8 + 2)
+//   fneg                         -> the sign bit flipped
+//   a call of a function declared with bfloat (llvm.fmuladd.bf16, air.convert.*.bf16, ...) -> the function with f32
+//                                   for bf16 in its name, on the widened operands, the result rounded (integer to
+//                                   bfloat goes through float: integers beyond 2^24 may round twice)
+// Anything else on a bfloat value (frem, casts between bfloat and integers, atomics, a declaration without bf16 in its
+// name, a struct return) refuses the module: a failed compile that names it, as before.
+// air.max_work_group_size ([[max_total_threads_per_threadgroup(N)]]): the Intel plugin (IGIL) ends the process on any
+// kernel that has it ("Encountered unsupported air.max_work_group_size"). It is a promise that the kernel is dispatched
+// with at most N threads per threadgroup, so the kernel compiled without it is correct for every size up to N; the
+// entry is dropped from the kernel's metadata. The HD 4000 driver reports its own maximum for every compute pipeline
+// (MTLIGComputePipelineState: min(1024, SIMD width * 64), the descriptor's maximum not consulted), not N.
+// The module is printed with 32023's LLVM, rewritten line by line and parsed again in a new context (27's typed
+// pointers; struct names kept), then verified and written as the other translations are.
+typedef struct { char *p; size_t n, cap; } air_sb;
+static void sb_add(air_sb *b, const char *s, size_t n) {
+  if (b->n + n + 1 > b->cap) { b->cap = (b->n + n + 1) * 2; b->p = realloc(b->p, b->cap); }
+  memcpy(b->p + b->n, s, n); b->n += n; b->p[b->n] = 0;
+}
+static void sb_str(air_sb *b, const char *s) { sb_add(b, s, strlen(s)); }
+static void sb_fmt(air_sb *b, const char *f, ...) {
+  va_list a; va_start(a, f); char *s = NULL; int k = vasprintf(&s, f, a); va_end(a);
+  if (k > 0) sb_add(b, s, (size_t)k);
+  free(s);
+}
+static int air_idch(char c) { return isalnum((unsigned char)c) || c == '_' || c == '.' || c == '$' || c == '-'; }
+// the type keyword bfloat at S of LINE (not part of a name, a string or a metadata string)
+static int air_bftok(const char *line, const char *s) {
+  return !strncmp(s, "bfloat", 6) && !air_idch(s[6]) && s[6] != '"' &&
+         (s == line || !(air_idch(s[-1]) || s[-1] == '%' || s[-1] == '@' || s[-1] == '"' || s[-1] == '!'));
+}
+static int air_hasbf(const char *s, size_t n) {
+  for (const char *p = s; p + 6 <= s + n; p++) if (*p == 'b' && air_bftok(s, p)) return 1;
+  return 0;
+}
+// A scalar or vector type at *P: 1 bfloat, 2 float, 0 another; *LANES 0 for a scalar. Advances *P past a known one.
+static int air_ftype(const char **p, unsigned *lanes) {
+  const char *s = *p; *lanes = 0;
+  if (*s == '<') {
+    char *e; unsigned long n = strtoul(s + 1, &e, 10);
+    if (!n || n > 64 || strncmp(e, " x ", 3)) return 0;
+    *lanes = (unsigned)n; s = e + 3;
+  }
+  int k = !strncmp(s, "bfloat", 6) && !air_idch(s[6]) ? 1 : !strncmp(s, "float", 5) && !air_idch(s[5]) ? 2 : 0;
+  if (!k) return 0;
+  s += k == 1 ? 6 : 5;
+  if (*lanes) { if (*s != '>') return 0; s++; }
+  *p = s; return k;
+}
+static void air_ty(char *b, size_t n, unsigned lanes, const char *el) {
+  if (lanes) snprintf(b, n, "<%u x %s>", lanes, el); else snprintf(b, n, "%s", el);
+}
+static void air_splat(char *b, size_t n, unsigned lanes, const char *el, long v) {
+  if (!lanes) { snprintf(b, n, "%ld", v); return; }
+  size_t at = 0; at += snprintf(b + at, n - at, "<");
+  for (unsigned i = 0; i < lanes && at < n; i++) at += snprintf(b + at, n - at, "%s%s %ld", i ? ", " : "", el, v);
+  if (at < n) snprintf(b + at, n - at, ">");
+}
+// One operand from S (to a comma at depth 0 or E), trimmed, into OUT; returns where it stopped, or NULL when it does
+// not fit.
+static const char *air_operand(const char *s, const char *e, char *out, size_t cap) {
+  while (s < e && *s == ' ') s++;
+  const char *b = s; int depth = 0, q = 0;
+  for (; s < e; s++) {
+    if (*s == '"') q = !q;
+    else if (q) continue;
+    else if (*s == '<' || *s == '(' || *s == '[' || *s == '{') depth++;
+    else if (*s == '>' || *s == ')' || *s == ']' || *s == '}') depth--;
+    else if (*s == ',' && !depth) break;
+  }
+  const char *t = s; while (t > b && t[-1] == ' ') t--;
+  if ((size_t)(t - b) >= cap) return NULL;
+  memcpy(out, b, (size_t)(t - b)); out[t - b] = 0;
+  return s;
+}
+static const char *const kFmf[] = {"fast", "nnan", "ninf", "nsz", "arcp", "contract", "afn", "reassoc"};
+// Skips fast-math flags at *P, copying them (with their blanks) into FMF.
+static void air_fmf(const char **p, char *fmf, size_t cap) {
+  fmf[0] = 0;
+  for (int again = 1; again;) {
+    again = 0;
+    for (size_t k = 0; k < sizeof kFmf / sizeof *kFmf; k++) {
+      size_t l = strlen(kFmf[k]);
+      if (!strncmp(*p, kFmf[k], l) && (*p)[l] == ' ') { strlcat(fmf, kFmf[k], cap); strlcat(fmf, " ", cap); *p += l + 1; again = 1; }
+    }
+  }
+}
+// bfloat V (LANES) widened to float: three lines into O, the last one named DST (NULL: a new name, in RES), then TAIL.
+static void air_bf_ext(air_sb *o, int *t, unsigned lanes, const char *v, const char *dst, char *res, size_t cap, const char *tail) {
+  char i16[32], i32[32], f32[32], s16[4096];
+  air_ty(i16, sizeof i16, lanes, "i16"); air_ty(i32, sizeof i32, lanes, "i32"); air_ty(f32, sizeof f32, lanes, "float");
+  air_splat(s16, sizeof s16, lanes, "i32", 16);
+  int k = *t; *t += 3;
+  char last[64]; snprintf(last, sizeof last, "%%hao.bf%d", k + 2);
+  if (!dst) dst = last;
+  sb_fmt(o, "  %%hao.bf%d = zext %s %s to %s\n  %%hao.bf%d = shl %s %%hao.bf%d, %s\n  %s = bitcast %s %%hao.bf%d to %s%s\n",
+         k, i16, v, i32, k + 1, i32, k, s16, dst, i32, k + 1, f32, tail ? tail : "");
+  if (res) snprintf(res, cap, "%s", dst);
+}
+// float V (LANES) rounded to bfloat (nearest even; NaN quieted) into DST, then TAIL (the original line's metadata). With
+// gAirFtz (the module's air.compile.denorms_disable) a subnormal becomes a zero of its sign, as 27's own compiler does.
+static int gAirFtz;
+static void air_bf_trunc(air_sb *o, int *t, unsigned lanes, const char *v, const char *dst, const char *tail) {
+  char i1[32], i16[32], i32[32], f32[32], c16[4096], c1[4096], c7f[4096], cabs[4096], cinf[4096], cq[4096];
+  air_ty(i1, sizeof i1, lanes, "i1"); air_ty(i16, sizeof i16, lanes, "i16"); air_ty(i32, sizeof i32, lanes, "i32");
+  air_ty(f32, sizeof f32, lanes, "float");
+  air_splat(c16, sizeof c16, lanes, "i32", 16); air_splat(c1, sizeof c1, lanes, "i32", 1);
+  air_splat(c7f, sizeof c7f, lanes, "i32", 0x7fff); air_splat(cabs, sizeof cabs, lanes, "i32", 0x7fffffff);
+  air_splat(cinf, sizeof cinf, lanes, "i32", 0x7f800000); air_splat(cq, sizeof cq, lanes, "i16", 0x40);
+  int k = *t; *t += 11;
+  sb_fmt(o, "  %%hao.bf%d = bitcast %s %s to %s\n", k, f32, v, i32);
+  sb_fmt(o, "  %%hao.bf%d = lshr %s %%hao.bf%d, %s\n", k + 1, i32, k, c16);
+  sb_fmt(o, "  %%hao.bf%d = and %s %%hao.bf%d, %s\n", k + 2, i32, k + 1, c1);
+  sb_fmt(o, "  %%hao.bf%d = add %s %%hao.bf%d, %s\n", k + 3, i32, k + 2, c7f);
+  sb_fmt(o, "  %%hao.bf%d = add %s %%hao.bf%d, %%hao.bf%d\n", k + 4, i32, k, k + 3);
+  sb_fmt(o, "  %%hao.bf%d = lshr %s %%hao.bf%d, %s\n", k + 5, i32, k + 4, c16);
+  sb_fmt(o, "  %%hao.bf%d = trunc %s %%hao.bf%d to %s\n", k + 6, i32, k + 5, i16);
+  sb_fmt(o, "  %%hao.bf%d = and %s %%hao.bf%d, %s\n", k + 7, i32, k, cabs);
+  sb_fmt(o, "  %%hao.bf%d = icmp ugt %s %%hao.bf%d, %s\n", k + 8, i32, k + 7, cinf);
+  sb_fmt(o, "  %%hao.bf%d = trunc %s %%hao.bf%d to %s\n", k + 9, i32, k + 1, i16);
+  sb_fmt(o, "  %%hao.bf%d = or %s %%hao.bf%d, %s\n", k + 10, i16, k + 9, cq);
+  if (!gAirFtz) {
+    sb_fmt(o, "  %s = select %s %%hao.bf%d, %s %%hao.bf%d, %s %%hao.bf%d%s\n", dst, i1, k + 8, i16, k + 10, i16, k + 6, tail);
+    return;
+  }
+  char cexp[4096], csign[4096]; air_splat(cexp, sizeof cexp, lanes, "i32", 0x7f800000); air_splat(csign, sizeof csign, lanes, "i16", -32768);
+  int z = *t; *t += 5;
+  sb_fmt(o, "  %%hao.bf%d = select %s %%hao.bf%d, %s %%hao.bf%d, %s %%hao.bf%d\n", z, i1, k + 8, i16, k + 10, i16, k + 6);
+  sb_fmt(o, "  %%hao.bf%d = and %s %%hao.bf%d, %s\n", z + 1, i32, k, cexp);
+  sb_fmt(o, "  %%hao.bf%d = icmp eq %s %%hao.bf%d, %s\n", z + 2, i32, z + 1, lanes ? "zeroinitializer" : "0");
+  sb_fmt(o, "  %%hao.bf%d = and %s %%hao.bf%d, %s\n", z + 3, i16, k + 9, csign);
+  sb_fmt(o, "  %s = select %s %%hao.bf%d, %s %%hao.bf%d, %s %%hao.bf%d%s\n", dst, i1, z + 2, i16, z + 3, i16, z, tail);
+}
+struct air_bfdecl { char name[200], to[200]; };
+// air.convert.f.T.f.T: a conversion of a type to itself (what bfloat to float becomes)
+static int air_same_convert(const char *cv) {
+  if (strncmp(cv, "air.convert.f.", 14)) return 0;
+  const char *half = strstr(cv + 14, ".f.");
+  return half && strlen(half + 3) == (size_t)(half - cv - 14) && !strncmp(half + 3, cv + 14, (size_t)(half - cv - 14));
+}
+static int air_bfdecl_find(const struct air_bfdecl *d, int n, const char *name, size_t len) {
+  for (int k = 0; k < n; k++) if (strlen(d[k].name) == len && !strncmp(d[k].name, name, len)) return k;
+  return -1;
+}
+static const char *const kArgAttrs[] = {"noundef", "zeroext", "signext", "inreg", "nonnull", "noalias", "nocapture", "readonly",
+                                        "writeonly", "immarg"};
+// One instruction line LN (N bytes, no newline) into O. 0 done; -1 refused, the reason in WHY.
+static int air_bf_line(air_sb *o, const char *ln, size_t n, const struct air_bfdecl *d, int nd, int *t, char *why, size_t wn) {
+  const char *s = ln, *e = ln + n;
+  int bf = air_hasbf(ln, n);
+  while (s < e && *s == ' ') s++;
+  char res[128] = "";
+  if (*s == '%') {
+    const char *eq = strstr(s, " = ");
+    if (!eq || eq > e || (size_t)(eq - s) >= sizeof res) { sb_add(o, ln, n); sb_str(o, "\n"); return 0; }
+    memcpy(res, s, (size_t)(eq - s)); res[eq - s] = 0; s = eq + 3;
+  }
+  const char *op = s; while (s < e && isalpha((unsigned char)*s)) s++;
+  size_t ol = (size_t)(s - op);
+  char opc[24]; snprintf(opc, sizeof opc, "%.*s", (int)(ol < 23 ? ol : 23), op);
+  const char *callat = NULL;
+  if (!strcmp(opc, "call")) callat = op;
+  else if ((!strcmp(opc, "tail") || !strcmp(opc, "notail") || !strcmp(opc, "musttail")) && !strncmp(s, " call ", 6)) { callat = s + 1; s += 5; }
+  if (s < e && *s == ' ') s++;
+  char fmf[96]; air_fmf(&s, fmf, sizeof fmf);
+#define AIR_COPY() do { sb_add(o, ln, n); sb_str(o, "\n"); return 0; } while (0)
+#define AIR_REFUSE(...) do { snprintf(why, wn, __VA_ARGS__); return -1; } while (0)
+  if (callat) {
+    const char *at = memchr(s, '@', (size_t)(e - s));
+    if (!at) AIR_COPY();
+    const char *nm = at + 1, *ne = nm; while (ne < e && air_idch(*ne)) ne++;
+    int k = air_bfdecl_find(d, nd, nm, (size_t)(ne - nm));
+    char ret[256]; size_t rl = (size_t)(at - s); while (rl && s[rl - 1] == ' ') rl--;
+    if (rl >= sizeof ret) AIR_REFUSE("a call it cannot read");
+    memcpy(ret, s, rl); ret[rl] = 0;
+    if (k < 0) {  // another callee: fast-math flags go with a bfloat result (an i16 takes none)
+      if (!fmf[0] || !air_hasbf(ret, rl)) AIR_COPY();
+      sb_add(o, ln, (size_t)(s - ln - strlen(fmf))); sb_add(o, s, (size_t)(e - s)); sb_str(o, "\n");
+      return 0;
+    }
+    // the argument list: from NE's '(' to its matching ')'; then attributes and metadata (REST)
+    const char *close = NULL; int depth = 0;
+    for (const char *z = ne; z < e; z++) { if (*z == '(') depth++; else if (*z == ')' && !--depth) { close = z; break; } }
+    if (ne >= e || *ne != '(' || !close) AIR_REFUSE("a call of %s it cannot read", d[k].name);
+    const char *rest = close + 1;
+    char rattr[96] = ""; const char *rp = ret;  // return attributes (noundef ...), then the type
+    for (int again = 1; again;) {
+      again = 0;
+      for (size_t z = 0; z < sizeof kArgAttrs / sizeof *kArgAttrs; z++) {
+        size_t l = strlen(kArgAttrs[z]);
+        if (!strncmp(rp, kArgAttrs[z], l) && rp[l] == ' ') { strlcat(rattr, kArgAttrs[z], sizeof rattr); strlcat(rattr, " ", sizeof rattr); rp += l + 1; again = 1; }
+      }
+    }
+    unsigned rlanes; int rk = air_ftype(&rp, &rlanes);
+    if (air_hasbf(ret, rl) && (rk != 1 || *rp)) AIR_REFUSE("%s returns %s", d[k].name, ret);
+    // air.convert.f.T.f.T after the mapping (bfloat to float, float to bfloat): the widened value itself
+    {
+      if (air_same_convert(d[k].to)) {
+        char arg[8192]; if (!air_operand(ne + 1, close, arg, sizeof arg)) AIR_REFUSE("an operand too long");
+        const char *tp = arg; unsigned lanes; int tk = air_ftype(&tp, &lanes);
+        const char *v = tp; while (*v == ' ') v++;
+        if (!res[0]) AIR_COPY();
+        if (tk == 1 && rk == 2) { air_bf_ext(o, t, lanes, v, res, NULL, 0, NULL); return 0; }  // bfloat -> float
+        if (tk == 2 && rk == 1) { air_bf_trunc(o, t, lanes, v, res, ""); return 0; }           // float -> bfloat
+      }
+    }
+    // the arguments, each widened when bfloat
+    air_sb args = {0}; sb_str(&args, "");
+    for (const char *a = ne + 1; a < close;) {
+      char arg[8192]; const char *next = air_operand(a, close, arg, sizeof arg);
+      if (!next) { free(args.p); AIR_REFUSE("an operand too long"); }
+      const char *tp = arg; unsigned lanes; int tk = air_ftype(&tp, &lanes);
+      if (args.n) sb_str(&args, ", ");
+      if (tk == 1) {
+        const char *v = tp; char attrs[128] = "";
+        for (int again = 1; again;) {
+          again = 0; while (*v == ' ') v++;
+          for (size_t z = 0; z < sizeof kArgAttrs / sizeof *kArgAttrs; z++) {
+            size_t l = strlen(kArgAttrs[z]);
+            if (!strncmp(v, kArgAttrs[z], l) && v[l] == ' ') { strlcat(attrs, kArgAttrs[z], sizeof attrs); strlcat(attrs, " ", sizeof attrs); v += l; again = 1; }
+          }
+        }
+        char w[64], f32[32]; air_bf_ext(o, t, lanes, v, NULL, w, sizeof w, NULL); air_ty(f32, sizeof f32, lanes, "float");
+        sb_fmt(&args, "%s %s%s", f32, attrs, w);
+      } else if (air_hasbf(arg, strlen(arg))) { free(args.p); AIR_REFUSE("an argument of %s (%.80s)", d[k].name, arg); }
+      else sb_str(&args, arg);
+      a = next + 1;
+    }
+    // the words between the result and "call": "", "tail ", "notail ", "musttail "
+    const char *ps = ln; while (*ps == ' ') ps++;
+    if (*ps == '%') ps = strstr(ps, " = ") + 3;
+    char lead[16]; snprintf(lead, sizeof lead, "%.*s", (int)(callat - ps < 15 ? callat - ps : 15), ps);
+    if (rk == 1) {
+      char f32[32], w[32]; air_ty(f32, sizeof f32, rlanes, "float");
+      int k2 = (*t)++; snprintf(w, sizeof w, "%%hao.bf%d", k2);
+      sb_fmt(o, "  %s = %scall %s%s%s @%s(%s)%.*s\n", w, lead, fmf, rattr, f32, d[k].to, args.p, (int)(e - rest), rest);
+      air_bf_trunc(o, t, rlanes, w, res, "");
+    } else if (res[0]) sb_fmt(o, "  %s = %scall %s%s @%s(%s)%.*s\n", res, lead, fmf, ret, d[k].to, args.p, (int)(e - rest), rest);
+    else sb_fmt(o, "  %scall %s%s @%s(%s)%.*s\n", lead, fmf, ret, d[k].to, args.p, (int)(e - rest), rest);
+    free(args.p);
+    return 0;
+  }
+  if (!bf) AIR_COPY();
+  int bin = !strcmp(opc, "fadd") || !strcmp(opc, "fsub") || !strcmp(opc, "fmul") || !strcmp(opc, "fdiv");
+  if (!strcmp(opc, "phi") || !strcmp(opc, "select")) {  // keep the bits; an i16 takes no fast-math flags
+    if (!fmf[0]) AIR_COPY();
+    sb_add(o, ln, (size_t)(s - ln - strlen(fmf))); sb_add(o, s, (size_t)(e - s)); sb_str(o, "\n");
+    return 0;
+  }
+  if (!strcmp(opc, "fpext") || !strcmp(opc, "fptrunc")) {
+    unsigned lanes, l2; const char *p = s; int k1 = air_ftype(&p, &lanes);
+    char v[8192]; const char *to = strstr(p, " to ");
+    if (!to || to > e || to - p >= (long)sizeof v) AIR_REFUSE("%s it cannot read", opc);
+    snprintf(v, sizeof v, "%.*s", (int)(to - p), p);
+    const char *q = to + 4; int k2 = air_ftype(&q, &l2);
+    if (!strcmp(opc, "fpext") && k1 == 1 && k2 == 2 && lanes == l2) {
+      char tail[1024]; if (e - q >= (long)sizeof tail) AIR_REFUSE("%s with too much metadata", opc);
+      snprintf(tail, sizeof tail, "%.*s", (int)(e - q), q);
+      air_bf_ext(o, t, lanes, v, res, NULL, 0, tail);
+      return 0;
+    }
+    if (!strcmp(opc, "fptrunc") && k1 == 2 && k2 == 1 && lanes == l2) {
+      char tail[1024]; if (e - q >= (long)sizeof tail) AIR_REFUSE("%s with too much metadata", opc);
+      snprintf(tail, sizeof tail, "%.*s", (int)(e - q), q);
+      air_bf_trunc(o, t, lanes, v, res, tail);
+      return 0;
+    }
+    if (k1 != 1 && k2 != 1) AIR_COPY();
+    AIR_REFUSE("%s between bfloat and another type than float", opc);
+  }
+  if (bin || !strcmp(opc, "fcmp") || !strcmp(opc, "fneg")) {
+    char pred[16] = "";
+    if (!strcmp(opc, "fcmp")) {
+      const char *p0 = s; while (s < e && isalpha((unsigned char)*s)) s++;
+      snprintf(pred, sizeof pred, "%.*s ", (int)(s - p0 < 12 ? s - p0 : 12), p0);
+      if (s < e && *s == ' ') s++;
+    }
+    unsigned lanes; const char *p = s; int k1 = air_ftype(&p, &lanes);
+    if (k1 != 1) AIR_COPY();
+    char x[8192], y[8192] = ""; const char *q = air_operand(p, e, x, sizeof x);
+    if (q && strcmp(opc, "fneg")) { if (q >= e) AIR_REFUSE("%s it cannot read", opc); q = air_operand(q + 1, e, y, sizeof y); }
+    if (!q) AIR_REFUSE("an operand too long");
+    char tail[1024]; if (e - q >= (long)sizeof tail) AIR_REFUSE("%s with too much metadata", opc);
+    snprintf(tail, sizeof tail, "%.*s", (int)(e - q), q);
+    char i16[32]; air_ty(i16, sizeof i16, lanes, "i16");
+    if (!strcmp(opc, "fneg")) {
+      char sign[4096]; air_splat(sign, sizeof sign, lanes, "i16", -32768);
+      sb_fmt(o, "  %s = xor %s %s, %s%s\n", res, i16, x, sign, tail);
+      return 0;
+    }
+    char wx[32], wy[32], f32[32]; air_bf_ext(o, t, lanes, x, NULL, wx, sizeof wx, NULL); air_bf_ext(o, t, lanes, y, NULL, wy, sizeof wy, NULL);
+    air_ty(f32, sizeof f32, lanes, "float");
+    if (!strcmp(opc, "fcmp")) { sb_fmt(o, "  %s = fcmp %s%s%s %s, %s%s\n", res, fmf, pred, f32, wx, wy, tail); return 0; }
+    char w[32]; int k2 = (*t)++; snprintf(w, sizeof w, "%%hao.bf%d", k2);
+    sb_fmt(o, "  %s = %s %s%s %s, %s\n", w, opc, fmf, f32, wx, wy);
+    air_bf_trunc(o, t, lanes, w, res, tail);
+    return 0;
+  }
+  static const char *const storage[] = {"load", "store", "getelementptr", "alloca", "bitcast", "extractelement",
+                                        "insertelement", "shufflevector", "extractvalue", "insertvalue", "ret", "freeze",
+                                        "icmp", "inttoptr", "ptrtoint", "addrspacecast"};  // the last four: pointers to bfloat
+  for (size_t z = 0; z < sizeof storage / sizeof *storage; z++) if (!strcmp(opc, storage[z])) AIR_COPY();
+  AIR_REFUSE("%s on a bfloat value", opc);
+#undef AIR_COPY
+#undef AIR_REFUSE
+}
+// Whether type T holds a bfloat (a vector, array, pointer or struct of it; depth-limited for recursive structs).
+static int air_type_bf(LRef t, LRef bft, int depth) {
+  if (!t || depth > 6) return 0;
+  if (t == bft) return 1;
+  switch (L.LLVMGetTypeKind(t)) {
+  case 11: case LK_POINTER: case LK_VECTOR: return air_type_bf(L.LLVMGetElementType(t), bft, depth + 1);
+  case LK_STRUCT: {
+    unsigned n = L.LLVMCountStructElementTypes(t);
+    for (unsigned k = 0; k < n; k++) if (air_type_bf(L.LLVMStructGetTypeAtIndex(t, k), bft, depth + 1)) return 1;
+    return 0;
+  }
+  case 9: {
+    if (air_type_bf(L.LLVMGetReturnType(t), bft, depth + 1)) return 1;
+    unsigned n = L.LLVMCountParamTypes(t);
+    if (n > 64) return 0;
+    LRef pt[64]; L.LLVMGetParamTypes(t, pt);
+    for (unsigned k = 0; k < n; k++) if (air_type_bf(pt[k], bft, depth + 1)) return 1;
+    return 0;
+  }
+  default: return 0;
+  }
+}
+static int air_module_bf(LRef ctx, LRef mod) {
+  LRef bft = L.LLVMBFloatTypeInContext(ctx);
+  for (LRef g = L.LLVMGetFirstGlobal(mod); g; g = L.LLVMGetNextGlobal(g)) if (air_type_bf(L.LLVMGlobalGetValueType(g), bft, 0)) return 1;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f)) {
+    if (air_type_bf(L.LLVMGlobalGetValueType(f), bft, 0)) return 1;
+    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb))
+      for (LRef in = L.LLVMGetFirstInstruction(bb); in; in = L.LLVMGetNextInstruction(in)) {
+        if (air_type_bf(L.LLVMTypeOf(in), bft, 0)) return 1;
+        int n = L.LLVMGetNumOperands(in);
+        for (int k = 0; k < n; k++) if (air_type_bf(L.LLVMTypeOf(L.LLVMGetOperand(in, (unsigned)k)), bft, 0)) return 1;
+      }
+  }
+  return 0;
+}
+#define AIR_MWG "air.max_work_group_size"
+// The text rewrite of *MOD (in *CTX): 1 rewritten (*MOD and *CTX are the new ones, the old disposed), 0 nothing to do,
+// -1 refused (the reason in gAirRefusal), -2 not translated (the text did not parse again).
+static int air_text(int i, const uint8_t *m, size_t n, LRef *ctx, LRef *mod, int *nbf, int *nmwg) {
+  int bf = air_module_bf(*ctx, *mod), mwg = memmem(m, n, AIR_MWG, strlen(AIR_MWG)) != NULL;
+  if (!bf && !mwg) return 0;
+  char *text = L.LLVMPrintModuleToString(*mod);
+  if (!text) return -2;
+  char why[300] = "";
+  struct air_bfdecl *d = NULL; int nd = 0, cap = 0;
+  long *ids = NULL; int nid = 0;
+  air_sb conv = {0}, out = {0};
+  int r = 1;
+  gAirFtz = strstr(text, "!\"air.compile.denorms_disable\"") != NULL;
+  if (strstr(text, "%hao.bf")) { snprintf(why, sizeof why, "the module already has %%hao.bf names"); r = -1; goto done; }
+  // bfloat constants (0xRhhhh) as i16 numbers
+  for (const char *p = text; *p;) {
+    const char *x = strstr(p, "0xR");
+    if (!x) { sb_str(&conv, p); break; }
+    sb_add(&conv, p, (size_t)(x - p));
+    if ((x == text || !air_idch(x[-1])) && isxdigit((unsigned char)x[3]) && isxdigit((unsigned char)x[4]) &&
+        isxdigit((unsigned char)x[5]) && isxdigit((unsigned char)x[6]) && !air_idch(x[7])) {
+      char h[5] = {x[3], x[4], x[5], x[6], 0};
+      sb_fmt(&conv, "%d", (int)(int16_t)strtol(h, NULL, 16));
+      p = x + 7;
+    } else { sb_add(&conv, x, 3); p = x + 3; }
+  }
+  // first pass: declarations with bfloat (each mapped to its float version), the max_work_group_size entries
+  for (const char *ln = conv.p; ln && *ln;) {
+    const char *nl = strchr(ln, '\n'), *le = nl ? nl : ln + strlen(ln);
+    if (!strncmp(ln, "declare ", 8) && air_hasbf(ln, (size_t)(le - ln))) {
+      const char *at = memchr(ln, '@', (size_t)(le - ln));
+      const char *ne = at ? at + 1 : le; while (ne < le && air_idch(*ne)) ne++;
+      if (!at || ne >= le || *ne != '(' || ne - at - 1 >= 199) { snprintf(why, sizeof why, "a declaration it cannot read"); r = -1; goto done; }
+      if (nd == cap) d = realloc(d, (size_t)(cap = cap ? cap * 2 : 16) * sizeof *d);
+      snprintf(d[nd].name, sizeof d[nd].name, "%.*s", (int)(ne - at - 1), at + 1);
+      char *o = d[nd].to; o[0] = 0;
+      for (const char *q = d[nd].name; *q;) {
+        if (!strncmp(q, "bf16", 4)) { strlcat(o, "f32", sizeof d[nd].to); q += 4; }
+        else { size_t l = strlen(o); if (l + 1 < sizeof d[nd].to) { o[l] = *q; o[l + 1] = 0; } q++; }
+      }
+      if (!strcmp(d[nd].name, d[nd].to)) { snprintf(why, sizeof why, "no float version of %s", d[nd].name); r = -1; goto done; }
+      nd++;
+    }
+    if (*ln == '!' && strstr(ln, "!{!\"" AIR_MWG "\"") && strstr(ln, "!{!\"" AIR_MWG "\"") < le) {
+      if (nid % 16 == 0) ids = realloc(ids, (size_t)(nid + 16) * sizeof *ids);
+      ids[nid++] = strtol(ln + 1, NULL, 10);
+    }
+    ln = nl ? nl + 1 : NULL;
+  }
+  // second pass: the lines
+  int t = 0;
+  for (const char *ln = conv.p; ln && *ln;) {
+    const char *nl = strchr(ln, '\n'), *le = nl ? nl : ln + strlen(ln);
+    size_t ll = (size_t)(le - ln);
+    if (!strncmp(ln, "declare ", 8) && air_hasbf(ln, ll)) {  // the declaration's float version instead, once
+      const char *at = memchr(ln, '@', ll), *ne = at + 1; while (ne < le && air_idch(*ne)) ne++;
+      int k = air_bfdecl_find(d, nd, at + 1, (size_t)(ne - at - 1));
+      char probe[260]; snprintf(probe, sizeof probe, "@%s(", d[k].to);
+      int have = 0;
+      for (const char *z = strstr(conv.p, probe); z && !have; z = strstr(z + 1, probe)) {
+        const char *bol = z; while (bol > conv.p && bol[-1] != '\n') bol--;
+        have = !strncmp(bol, "declare ", 8) || !strncmp(bol, "define ", 7);
+      }
+      for (int j = 0; j < k && !have; j++) have = !strcmp(d[j].to, d[k].to);
+      have |= air_same_convert(d[k].to);  // no call is made
+      if (!have) {
+        for (const char *z = ln; z < le;) {
+          if (z == at) { sb_fmt(&out, "@%s", d[k].to); z = ne; }
+          else if (*z == 'b' && air_bftok(ln, z)) { sb_str(&out, "float"); z += 6; }
+          else sb_add(&out, z++, 1);
+        }
+        sb_str(&out, "\n");
+      }
+    } else if (ln[0] == ' ' && ln[1] == ' ') {
+      if (air_bf_line(&out, ln, ll, d, nd, &t, why, sizeof why)) { r = -1; goto done; }
+    } else if (*ln == '!' && nid) {  // a kernel's entry without its max_work_group_size node
+      for (const char *z = ln; z < le;) {
+        int drop = 0;
+        if (z[0] == ',' && z[1] == ' ' && z[2] == '!' && isdigit((unsigned char)z[3])) {
+          char *e2; long id = strtol(z + 3, &e2, 10);
+          for (int j = 0; j < nid && !drop; j++) drop = ids[j] == id && !isdigit((unsigned char)*e2);
+          if (drop && z != ln && strncmp(ln, "!air.", 5)) { z = e2; continue; }
+        }
+        sb_add(&out, z++, 1);
+      }
+      sb_str(&out, "\n");
+    } else { sb_add(&out, ln, ll); sb_str(&out, "\n"); }
+    ln = nl ? nl + 1 : NULL;
+  }
+  // every remaining bfloat is storage: i16
+  if (bf) {
+    air_sb fin = {0};
+    for (const char *z = out.p; *z;) {
+      if (*z == 'b' && air_bftok(out.p, z)) { sb_str(&fin, "i16"); z += 6; } else sb_add(&fin, z++, 1);
+    }
+    free(out.p); out = fin;
+  }
+  LRef nctx = L.LLVMContextCreate(), nmod = NULL; char *msg = NULL;
+  L.LLVMContextSetDiagnosticHandler(nctx, air_diag, NULL);
+  LRef buf = L.LLVMCreateMemoryBufferWithMemoryRangeCopy(out.p, out.n, "air");
+  if (!buf || L.LLVMParseIRInContext(nctx, buf, &nmod, &msg)) {
+    say("[standin] #%d air: the rewritten text does not parse (%.200s); not translated\n", i, msg ? msg : "");
+    if (msg) L.LLVMDisposeMessage(msg);
+    L.LLVMContextDispose(nctx);
+    r = -2; goto done;
+  }
+  L.LLVMDisposeModule(*mod); L.LLVMContextDispose(*ctx);
+  *mod = nmod; *ctx = nctx;
+  *nbf = bf; *nmwg = nid;
+done:
+  if (r == -1) {
+    free(gAirRefusal);
+    if (asprintf(&gAirRefusal, "the HD 4000 compilers have no bfloat: %s", why) < 0) gAirRefusal = NULL;
+  }
+  L.LLVMDisposeMessage(text); free(conv.p); free(out.p); free(d); free(ids);
+  return r;
+}
+
 // Pre-downgrade translation of module M (N bytes, as 27's request carries it). 1: *OUT (malloc'd, *ON bytes) is the
 // translated module; 0: nothing to translate; -1: not translated (unreadable, or the result did not verify);
 // AIR_REFUSED: a module the legacy compilers cannot take (air_unsupported), not to be sent.
@@ -370,6 +843,13 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
   LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
   if (!mod) { say("[standin] #%d air: module not readable by 32023's LLVM; not translated\n", i); L.LLVMContextDispose(ctx); return -1; }
   if (air_unsupported(mod)) {
+    say("[standin] #%d air: %s: not sent to 31001\n", i, gAirRefusal ? gAirRefusal : "refused");
+    L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
+    return AIR_REFUSED;
+  }
+  int nbf = 0, nmwg = 0, tx = air_text(i, m, n, &ctx, &mod, &nbf, &nmwg);
+  if (tx < 0) {
+    if (tx == -2) { free(gAirRefusal); gAirRefusal = strdup("the bfloat or max_work_group_size translation did not parse"); }
     say("[standin] #%d air: %s: not sent to 31001\n", i, gAirRefusal ? gAirRefusal : "refused");
     L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
     return AIR_REFUSED;
@@ -398,7 +878,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
         break;
       }
   }
-  if (reads || fences || logs || grads) {
+  if (reads || fences || logs || grads || tx > 0) {
     char *msg = NULL;
     if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
       say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
@@ -417,7 +897,8 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       if (bo >= 20) { uint32_t s32 = (uint32_t)wn; memcpy(*out + 12, &s32, 4); }
       L.LLVMDisposeMemoryBuffer(wb);
       say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s), %d compare-with-gradient "
-          "declaration(s), %d os_log function(s) and call(s) translated (%zu -> %zu B)\n", i, reads, fences, grads, logs,
+          "declaration(s), %d os_log function(s) and call(s), %s bfloat, %d max_work_group_size entr%s translated "
+          "(%zu -> %zu B)\n", i, reads, fences, grads, logs, nbf ? "the module's" : "no", nmwg, nmwg == 1 ? "y" : "ies",
           n, *on);
       r = 1;
     }
