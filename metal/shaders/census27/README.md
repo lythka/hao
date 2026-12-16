@@ -16,19 +16,29 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
 
 - `SYSTEM`: a Golden Gate System root (read only), or a folder holding its `*.metallib` files at their System paths
   and `System/Library/CoreServices/SystemVersion.plist`.
-- `HOSTRT`: [metal/adapter](../../adapter/README.md) `make.py host-runtime` (with this checkout's replay interposer),
-  with the Intel shader runtime the pack installs (`runtime.igil64.split` with the 1,237 helpers and the repaired
-  `iCBE.dylib`: [metallib](../metallib/README.md)
-  `runtime-build`, the pack's input `quad`; the stand-in reads the runtime's block names through the replay's `/System`
-  redirection, as on the target),
-  and `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image). As the pack installs it,
-  `dl/iCBE.dylib` should be the argument-buffer iCBE wrapper ([argbuf](../../shims/argbuf/README.md), the pack's input
-  `argbuf`) with the repaired iCBE beside it as `dl/iCBE-real.dylib`: its AIR hook rewrites the pointers vertex and
-  fragment functions load from constant memory (argument buffers), on which 3802 ends the process without it (20
-  functions of the 2026-12-15 baselines, VFX, VectorKit, CoreRE, Vista, CommunicationsUI; 26B131 and 26C62 alike,
-  2026-12-16). The baselines here were recorded without the wrapper. The compilers' own
-  files at `/System` paths (3802's precompiled headers, `libGPUCompilerImplLazy.dylib`) come from the runtime's `root/`
-  through the replay interposer.
+- `HOSTRT`: the compile path as the pack installs it. [metal/adapter](../../adapter/README.md) `make.py host-runtime`
+  from the r38 replay runtime (store `shader-replay-runtime-r38-58517acfb9fa/runtime`) with `--pack` and a
+  `gpu-hd4000-metal27` tree [metal/pack](../../pack/README.md) built for the same checkout:
+
+  ```sh
+  python3.14 -I metal/pack/pack.py build metal/pack/gpu-hd4000-metal27.json PK --build BUILD ...   # see metal/pack
+  python3.14 -I metal/adapter/make.py host-runtime HOSTRT --from R38/runtime --pack PK
+  ```
+
+  It keeps r38's OCLP compilers, HD 4000 driver and Intel plugin, builds `bin/ip.dylib` from this checkout's replay
+  interposer, and takes from the pack's tree (`HOSTRT/pack.txt` names each file's sha256):
+  `root/.../AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split` (the pack's input `quad`:
+  OCLP's 4,357 blocks and the 1,251 helpers; the stand-in reads its block names through the replay's `/System`
+  redirection, as on the target); `dl/iCBE.dylib`, the argument-buffer iCBE wrapper
+  ([argbuf](../../shims/argbuf/README.md), input `argbuf`), which re-exports the repaired iCBE beside it as
+  `dl/iCBE-real.dylib` (DYLD_LIBRARY_PATH finds it by leaf name): its AIR hook rewrites the pointers vertex and
+  fragment functions load from constant memory (argument buffers), on which 3802 ends the process without it;
+  `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image); and `dl/libIGIL-Metal.dylib`,
+  the IGIL filter (input `igil`), its 3802 libLLVM link pointed at `fw/`'s copy (the same image, UUID `D5CE0007…`).
+  The pack's tree is the same for both builds on these files. The compilers' own files at `/System` paths (3802's
+  precompiled headers, `libGPUCompilerImplLazy.dylib`) come from the runtime's `root/` through the replay
+  interposer. Baselines before 2026-12-16's rebase were recorded with the repaired iCBE alone as `dl/iCBE.dylib`,
+  r38's own IGIL and the runtime with 1,237 helpers.
 - `--overlay`: a [metallib](../metallib/README.md) output; its copy of a library is used, so the census sees the pack's
   repaired libraries. `--split`: a library with more functions is cut into parts run as separate lines (GESS's
   `mlx.metallib` has 12,812 kernels).
@@ -86,75 +96,88 @@ The detail of a crash or compile failure names an intrinsic family where the com
 
 ## Results
 
-Measured 2026-12-16. Each build through its own bundle (`make.py bundle` from that build's x86_64 cache: the Metal27
-cut is the pinned one, `dbb5e8e8…` and `fb78b3fa…`; stand-in source stamp `40410ab5…`, the same in the installed
-stand-ins), `make.py host-runtime` from the r38 replay runtime with the pack's runtime (`30d829c9…`: OCLP's 4,357
-blocks and the 1,237 helpers), repaired `iCBE.dylib` and `libhaoMetalCompilerCompat.dylib`, `-j 14` (26C62 `-j 12`),
-the 900 s limit, and `--overlay` of the profile's 28 repaired libraries and the hello library, made by `metallib`
-from that build's System. 27.2.1 is the Golden Gate System; 27.3 is the System volume of
-`UniversalMac_27.3_26C62_Restore.ipsw` (`141-78788-086`), which does not hold the App cryptex's 3 Safari libraries.
+Measured 2026-12-16 at the merged stack (`metal/metal27-rebase`). Each build through its own bundle (`make.py
+bundle` from that build's x86_64 cache: the Metal27 cut is the pinned one, `dbb5e8e8…` and `fb78b3fa…`; stand-in
+source stamp `474fc097…`, the same in the installed stand-ins), the host runtime above made with `--pack` from the
+26B131 `gpu-hd4000-metal27` tree (runtime `589bbbfc…`: OCLP's 4,357 blocks and the 1,251 helpers; `iCBE.dylib`
+argbuf's wrapper `8482abb1…` over `iCBE-real.dylib` `25ea0603…`; compat `9ed9b335…`; IGIL filter `e6edde5f…`, the
+same files in the 26C62 tree), `-j 14`, the 900 s limit, and `--overlay` of the profile's 28 repaired libraries and
+the hello library, made by `metallib` from that build's System. 27.2.1 is the Golden Gate System; 27.3 is the System
+volume of `UniversalMac_27.3_26C62_Restore.ipsw` (`141-78788-086`), which does not hold the App cryptex's 3 Safari
+libraries. 15 min (26B131) and 14 min (26C62) of wall time.
 
 | | 27.2.1 (26B131) | 27.3 (26C62) |
 |---|---:|---:|
 | libraries (regular `*.metallib` files) | 405 | 405 |
 | functions | 44,056 | 44,104 |
-| pipeline made (`ok`) | 24,796 | 24,820 |
-| fragment compiled, link unchecked (`ok-fragment-unlinked`) | 335 | 335 |
+| pipeline made (`ok`) | 24,990 | 25,014 |
+| fragment compiled, link unchecked (`ok-fragment-unlinked`) | 336 | 336 |
 | not a pipeline stage | 13,870 | 13,894 |
 | not applicable: AGX driver resources (`agx-driver-resource`) | 1,892 | 1,892 |
-| undecided on the host (`host-rosetta`: MLCompute `pad_channels_mps_image`, Rosetta) | 1 | 1 |
-| failing | 3,162 | 3,162 |
-| compiles that ended the compiler process (`crash-*`) | 43 | 43 |
-| libraries: passes / passes where checked / fails | 173 / 7 / 59 | 171 / 7 / 59 |
+| undecided on the host | 0 | 0 |
+| failing | 2,968 | 2,968 |
+| compiles that ended the compiler process (`crash-*`) | 7 | 7 |
+| libraries: passes / passes where checked / fails | 178 / 6 / 55 | 176 / 6 / 55 |
 | libraries: binary archives / stitchable-only / AGX driver resources | 14 / 9 / 143 | 16 / 9 / 143 |
 
-Failing functions by class (the same counts on both builds):
+Failing functions by class (the same functions on both builds):
 
 | Class | Functions | Where |
 |---|---:|---|
-| `refused-matrix-elements` | 1,771 | GESS 1,734 (MLX), CorePhotogrammetry 27, Morpheus 9, MPSNeuralNetwork 1 |
+| `refused-matrix-width` | 1,772 | GESS 1,734 (MLX), CorePhotogrammetry 27, Morpheus 9, MPSNeuralNetwork 2; built for 8 lanes 1,706, 16 lanes 66 |
 | `refused-ray-tracing` | 546 | GPUToolsReplay 507, VFX 18, Metal 8, CoreUSDEdit 6, Eryx 3, GPUToolsCapture 2, 2 others |
-| `compile-intrinsic` | 351 | CoreImage 90, QuartzCore 46, CMImaging 46, GPUToolsReplay 40, Portrait 22, ...; by family `imageblock_data` 144, visible function tables 133, `map_screen_to_physical_coordinates` 14, implicit imageblocks 21 |
-| `visible-function` | 341 | MPSNDArray 262, CinematicCommunication 34, CoreRE 15, ComputeGraph 10, RenderBox 8, ... |
+| `visible-function` | 280 | MPSNDArray 262, RenderBox 8, ComputeGraph 5, CoreRE 4, MPSImage 1 |
+| `compile-intrinsic` | 214 | QuartzCore 46, CMImaging 46, Portrait 22, DeepVideoProcessingCore 18, MetalTools 13, CoreRE 11, ...; by family `imageblock_data` 144, implicit imageblocks 21, `map_screen_to_physical_coordinates` 14, `store_device_coherent` 6, `get_descriptor_size_tensor` 6, compute-command encoding 9 |
 | `refused-imageblock` | 49 | Vista 17, CoreComposite 13, CoreRE 12, VectorKit 5, CoreRE3DGSFoundation 2 |
-| `crash-intel-plugin` | 43 | below |
-| `compile-other` | 33 | 3802 fails without a message: CoreComposite 18 (a texture from an argument buffer written in a function the kernel calls), CoreRE 7, Vista 5, QuartzCore 2, DeepVideoProcessingCore 1 |
+| `refused-function-cast` | 37 | CinematicCommunication 34 (17 in each copy), DynamicBackgroundPoster 1, WeatherUI 1: a call of the linked `vfx::api::applySystemTreatments` through a cast; CoreRE `fsBlurTransparent` 1 |
+| `compile-other` | 28 | 3802 fails without a message: CoreComposite 18 (a texture from an argument buffer written in a function the kernel calls), CoreRE 6, QuartzCore 2, MLCompute 1, DeepVideoProcessingCore 1 |
 | `refused-argument-buffer-texture-write` | 24 | CoreComposite 15, Vista 5, MXI 4 |
+| `crash-intel-plugin` | 7 | below |
+| `refused-device-pointer` | 7 | MetalTools ICB validation vertex functions (`MTLGPUDebugICBSupport` 4, `MTLLegacySVICBSupport` 3) |
 | `specialize` | 2 | MPSNDArray (31001 cannot evaluate their global constructors) |
 | `refused-multisample-array` | 1 | AppleMetalOpenGLRenderer `dsTextureToBuffer` |
 | `refused-endless-loop` | 1 | MPSNeuralNetwork `cnnConv_Update_Depthwise_Apple` (with every constant 1 to 16 too) |
 
-The 43 compiles that end the compiler process, all in the Intel plugin (the same on both builds): MetalTools'
-`MTLGPUDebugICBSupport` 8, VFX 8, CoreRE 7, VectorKit 6, CoreOCModules 5, PortraitFilters 2, SceneKit 2,
-MagnifierSupport 2, CoreRE3DGSFoundation 1, Vista 1, CommunicationsUI 1. The profile's 29 libraries, repaired: 14
-pass, 15 fail; 6,829 pipelines (6,834 on 27.3), 219 failing functions. 42 of the 43 functions retried after an
-endless-loop refusal make their pipeline (`loop_retry` in the baselines). CoreUSDEdit's `generate_camera_rays`
-compiles in 554 s of CPU under Rosetta (3802's reply is 1.27 MB).
+The 7 compiles that end the compiler process (the same on both builds): VFX's `deferred_rendering_frag`,
+`particle_surface_frag` and `pbr_fragment` in both copies (macOS and iOSSupport, repaired), in
+`IGILair_ldst_handling` → `IGILIntrinsicInfo::getDeclaration` (a load the pass has no intrinsic for: name NULL), and
+CoreRE `vsSdfFont` in `SelectionDAG::LegalizeOp`. The profile's 29 libraries, repaired: 14 pass, 15 fail; 6,862
+pipelines (6,867 on 27.3), 185 failing functions. 42 of the 43 functions retried after an endless-loop refusal make
+their pipeline (`loop_retry`). CoreUSDEdit's `generate_camera_rays` compiles under the limit.
 
-Against the baselines these replace, `compare` lists on each build 160 functions that no longer fail, no new
-failure, and 2 whose failing class changed, both CoreRE's: `vsSdfFont` (`compile-other`, no vertex descriptor, to
-`crash-intel-plugin`: the Intel backend's type legalization ends the process once the descriptor is there) and
-`vsRealityPbrOpenSubdiv` (`crash-metal-validation` to `compile-other`: 3802 answers "Vertex buffer stride is not a
-multiple of 4 bytes" for its per-patch layout). The 1,892 AGX functions move from `compile-other` to
-`agx-driver-resource`. `compare` 26B131 against 26C62: no new failure.
+Against the baselines these replace (recorded at the census lane: no function pointers, the repaired iCBE alone, the
+runtime with 1,237 helpers), `compare` lists on each build 196 functions that no longer fail, 1 new failure and 1,823
+whose failing class changed. Per function (the same on both builds):
 
-**Function pointers (2026-12-16; not yet in the baselines).** The stand-in links a stage's linked functions and lowers
-its function pointers (metal/adapter src/fnptr.c), and the driver links what a stage names (above). The full census
-on 26B131 against baseline-26B131.json, the same inputs otherwise: `compare` lists 166 functions that no longer fail
-and none that newly fails; pipelines 24,645 → 24,811; libraries passing 167 → 169 (CoreImage's `ci_ubershader`,
-CoreUSDEdit's `DispEval`). By class: `compile-intrinsic` 351 → 218 (the 133 visible-function-table intrinsics: 0 left),
-`visible-function` 345 → 280, `crash-intel-plugin` 42 → 70, `crash-metal-validation` 28 → 32. Of the 65 that no longer
-end as `visible-function`, 33 make their pipeline, 28 (VFX custom-shader fragments of CinematicCommunication ×2,
-DynamicBackgroundPoster, WeatherUI and VFX ×2, and CoreRE) now reach the Intel plugin and end the process in
-`IGILair_ldst_handling` (a texture read from an argument buffer: the site VFX's own fragments already end at; the
-linked function they call, `vfx::api::applySystemTreatments`, returns its argument), and 4 reach Metal's validation of
-the vertex descriptors the census invents. The 280 left name functions no System library defines as visible
-functions: MPSNDArray 262 (`postfixPrimary_f` and its kin: MPSCore defines `postfixPrimary_f_to_f` and the like under
-other names), RenderBox 8 (`custom_fn`, a client's), ComputeGraph 5 (`event_source::on_terminate`), CoreRE 4 (stitched
-deformers, `cm3d_GeometryVertexData`), MPSImage 1 (`color_conversion`). The 22 affected libraries on 26C62 (System
-volume of the 27.3 IPSW) move the same way: pipelines 3,730 → 3,896, `visible-function` 345 → 280,
-`compile-intrinsic` 151 → 18, `crash-intel-plugin` 14 → 42, `crash-metal-validation` 4 → 8; 26B131's same 22: 3,725 →
-3,891 and the same class counts. 93 stages linked functions (51 from another library, 42 from their own).
+- `refused-matrix-elements` → `refused-matrix-width` 1,771, `compile-intrinsic` → `refused-matrix-width` 1
+  (MPSNeuralNetwork `MatrixFullyConnected_FP16_G13P`: its mixed-precision multiply-accumulate has a block now);
+- `compile-intrinsic` → `ok` 133 (visible function tables: CoreImage `ci_ubershader` 90, GPUToolsReplay 40, CoreRE,
+  CoreUSDEdit `DispEval`, `harpe`);
+- `crash-intel-plugin` → `ok` 36: the 20 the iCBE wrapper removes (VFX 8, VectorKit 6, CoreRE 4, Vista 1,
+  CommunicationsUI 1) and 16 the stand-in now translates (CoreOCModules 5, MetalTools ICB 4, PortraitFilters 2,
+  MagnifierSupport 2, SceneKit 2, CoreRE3DGSFoundation 1); → `ok-fragment-unlinked` 1 (CoreRE `fsRectLightSpill`);
+  → `refused-device-pointer` 4 (MetalTools ICB None/Buffers); → `refused-function-cast` 1 (CoreRE `fsBlurTransparent`);
+- `compile-intrinsic` → `refused-device-pointer` 3 (MetalTools `MTLLegacySVICBSupport`);
+- `visible-function` → `ok` 19 (CoreRE 11, ComputeGraph 5, DynamicBackgroundPoster 3); → `refused-function-cast` 36
+  (CinematicCommunication 34, DynamicBackgroundPoster 1, WeatherUI 1); → `crash-intel-plugin` 6 (VFX's three, above);
+- `compile-other` → `ok` 7 (the iCBE wrapper: Vista 5, CoreRE `fsLinearizedDepthAsColorWithDither`,
+  DeepVideoProcessingCore `isExtermumOctave`);
+- `host-rosetta` → `compile-other` 1 (MLCompute `pad_channels_mps_image`, with the wrapper);
+- `ok` → `compile-other` 1, the new failure: DeepVideoProcessingCore `calcSIFTDescriptor` ("Compilation failed"
+  with the iCBE wrapper; it compiled with the repaired iCBE alone).
+
+`compare` 26B131 against 26C62: no new failure, no changed class (26C62 adds 2 binary archives, lacks the 2 MusicUI
+libraries).
+
+The function-pointer lane's 28 process ends (VFX custom-shader fragments that link `vfx::api::applySystemTreatments`,
+and VFX's and CoreRE's own) on the merged stack: 20 are `refused-function-cast`, 6 still end the process (VFX's
+three ×2), 2 make their pipeline (DynamicBackgroundPoster `Ocean_shader_32`, CoreRE `fsCustomCALayer`). With the
+16 CinematicCommunication fragments that made their pipeline in that lane, 36 stages now stop at the stand-in's
+function-cast refusal: after linking, the record's `system_treatment_parameters` is another struct type than the
+stage's (the linker keeps both), so the direct call goes through a cast whose parameter lists differ only in the
+pointee of a pointer. A stand-in that accepts such a cast (pointer parameters of the same address space; an
+experiment, not in this tree) makes all 36 compile on 26B131 (35 `ok`, 1 `ok-fragment-unlinked`), with no process
+end: the iCBE wrapper covers the argument-buffer loads that ended them in the function-pointer lane.
 
 ## Baselines
 
