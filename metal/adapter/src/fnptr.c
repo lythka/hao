@@ -187,6 +187,47 @@ static int fnptr_tables(LRef ctx, LRef mod, int *lowered) {
   return 0;
 }
 
+// A direct call through a cast of a function whose parameter list differs from the call's only in pointer types of
+// the same address space (and whose return type is the call's): after linking, a record's struct types that differ
+// from the stage's in what their pointers point to (a library and its client built against different versions of
+// the same header: VFX's system_treatment_parameters) stay two types, and the linker calls the definition through a
+// cast. Each such call becomes a direct call with those pointer arguments cast to the parameters' types: the same
+// addresses, read by the callee with its own types, as the cast call does on Apple's compilers. 3802's IGIL ends the
+// process on a call through a function cast (airpass.c refuses those that remain). Returns the number rewritten.
+static int fnptr_direct_calls(LRef ctx, LRef mod) {
+  LRef *calls; int nc = fnptr_all_calls(mod, &calls), done = 0;
+  LRef b = L.LLVMCreateBuilderInContext(ctx);
+  for (int c = 0; c < nc; c++) {
+    LRef cv = L.LLVMGetCalledValue(calls[c]);
+    if (!FP.LLVMIsAConstantExpr(cv) || FP.LLVMGetConstOpcode(cv) != FP_BITCAST || !FP.LLVMIsAFunction(L.LLVMGetOperand(cv, 0)))
+      continue;
+    LRef fn = L.LLVMGetOperand(cv, 0), ct = FP.LLVMGetCalledFunctionType(calls[c]), dt = L.LLVMGlobalGetValueType(fn);
+    unsigned n = L.LLVMCountParamTypes(ct);
+    if (n != L.LLVMCountParamTypes(dt) || n > 64 || L.LLVMIsFunctionVarArg(ct) || L.LLVMIsFunctionVarArg(dt) ||
+        L.LLVMGetReturnType(ct) != L.LLVMGetReturnType(dt) || L.LLVMGetNumArgOperands(calls[c]) != n) continue;
+    LRef a[64], d[64], args[64]; L.LLVMGetParamTypes(ct, a); L.LLVMGetParamTypes(dt, d);
+    int ok = 1;
+    for (unsigned k = 0; k < n && ok; k++)
+      ok = a[k] == d[k] || (L.LLVMGetTypeKind(a[k]) == LK_POINTER && L.LLVMGetTypeKind(d[k]) == LK_POINTER &&
+                            L.LLVMGetPointerAddressSpace(a[k]) == L.LLVMGetPointerAddressSpace(d[k]));
+    if (!ok) continue;
+    L.LLVMPositionBuilderBefore(b, calls[c]);
+    for (unsigned k = 0; k < n; k++) {
+      args[k] = L.LLVMGetOperand(calls[c], k);
+      if (a[k] != d[k]) args[k] = L.LLVMBuildBitCast(b, args[k], d[k], "");
+    }
+    LRef call = L.LLVMBuildCall2(b, dt, fn, args, n, "");
+    L.LLVMSetTailCall(call, L.LLVMIsTailCall(calls[c]));
+    L.LLVMSetInstructionCallConv(call, L.LLVMGetInstructionCallConv(calls[c]));
+    for (unsigned k = 0; k <= n; k++) air_copy_attrs(calls[c], call, k, k, 1);
+    air_copy_attrs(calls[c], call, FN_INDEX, FN_INDEX, 1);
+    if (L.LLVMGetTypeKind(L.LLVMTypeOf(calls[c])) != 0) L.LLVMReplaceAllUsesWith(calls[c], call);
+    L.LLVMInstructionEraseFromParent(calls[c]);
+    done++;
+  }
+  L.LLVMDisposeBuilder(b); free(calls);
+  return done;
+}
 // Named lists that describe the module itself (AIR version, language version, compiler, options, source): linking appends
 // each linked module's entries after the stage's own; only the stage's own count (gFpOwn, before linking) is kept
 static const char *const kFpOwn[] = {"air.version", "air.language_version", "llvm.ident", "air.compile_options",
@@ -306,7 +347,21 @@ static int fnptr_lower(int i, const uint8_t *d, size_t dsz, const uint8_t *m, si
     uint32_t rec[4]; memcpy(rec, d + at + (size_t)k * FP_REC, sizeof rec);
     LRef lm = air_parse(ctx, d + rec[2], rec[3]);
     if (!lm) { r = fnptr_refuse("linked function %s is not readable", name); break; }
+    // A stage that only calls NAME (through NAME.MTL_VISIBLE_FN_REF, declared with the stage's own struct types): the
+    // record's definition is linked under the reference's name, so the linker pairs the two and maps the record's
+    // struct types onto the stage's where they have the same body (an opaque one of the stage takes the record's
+    // body). Linked under its own name, the record's types stay apart from the stage's (another type of the same
+    // name in the stage blocks the match by name) and the call goes through a function cast.
+    char ref[600]; snprintf(ref, sizeof ref, "%s.MTL_VISIBLE_FN_REF", name);
+    LRef rf = have ? NULL : L.LLVMGetNamedFunction(mod, ref), lf = L.LLVMGetNamedFunction(lm, name), *rc;
+    int byref = rf && lf && L.LLVMIsDeclaration(rf) && !L.LLVMIsDeclaration(lf) && air_calls(rf, &rc) >= 0;
+    if (byref) { free(rc); L.LLVMSetValueName2(lf, ref, strlen(ref)); }
     if (FP.LLVMLinkModules2(mod, lm)) { r = fnptr_refuse("linked function %s could not be linked", name); break; }
+    if (byref && (rf = L.LLVMGetNamedFunction(mod, ref)) && !L.LLVMIsDeclaration(rf)) {
+      L.LLVMSetValueName2(rf, name, strlen(name));
+      refs++;
+      say("[standin] #%d fnptr: %s linked under its reference's name\n", i, name);
+    }
     lnames[nl++] = strdup(name); linked++;
   }
   FP.LLVMSetTarget(mod, triple); FP.LLVMSetDataLayout(mod, layout); free(triple); free(layout);
@@ -347,6 +402,8 @@ static int fnptr_lower(int i, const uint8_t *d, size_t dsz, const uint8_t *m, si
     L.LLVMDeleteFunction(f);
     refs++;
   }
+  int direct = r ? 0 : fnptr_direct_calls(ctx, mod);
+  if (direct) say("[standin] #%d fnptr: %d call(s) through a cast of a linked function made direct (pointer arguments cast)\n", i, direct);
   if (!r) r = fnptr_tables(ctx, mod, &tables);
   // indirect calls -> dispatchers, one per function type
   if (!r) {

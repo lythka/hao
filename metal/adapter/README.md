@@ -302,6 +302,15 @@ installs them.
      - each visible function gets the index 1 + its place in the request's list (0: the null function); a table is
        a device buffer of u32, [0] its size, [1 + i] entry i's index; the table argument becomes a read-only `uint`
        buffer argument at the same location (the opaque table type gets the body `{ i32 }`);
+     - a stage that only calls NAME gets the record's definition linked under the reference's name, so the linker
+       pairs them and maps the record's struct types onto the stage's where their bodies match (an opaque one of the
+       stage takes the record's body); where they do not (a library and its client built against two versions of a
+       header: VFX's `system_treatment_parameters`, whose pointers point to structs with other fields in
+       CinematicCommunication's, WeatherUI's and DynamicBackgroundPoster's custom shaders), the call through the
+       linker's function cast becomes a direct call with those pointer arguments cast (parameter lists that differ only
+       in pointer types of the same address space, the same return type): the same addresses, read by the callee
+       with its own types, as Apple's compilers do. IGIL ends the process on a call through a function cast;
+       airpass.c refuses any other;
      - a call of `NAME.MTL_VISIBLE_FN_REF` calls NAME directly; any other use is NAME's index; every indirect call
        becomes a call of a dispatcher per function type (a switch over the visible functions of exactly that type,
        the type's zero for any other index); NAME not linked is Metal's "unresolved visible function reference:
@@ -313,8 +322,9 @@ installs them.
        the count.
      Checks ([tests/test_fnptr.py](tests/test_fnptr.py)): tests/air/fnptr.metal's kernels (a table of one type, two
      tables of two types, taken addresses, a void function writing through its pointer, a private function, the
-     table's size and null test) lowered and run on this Mac's GPU with 27's own compiler, tables as buffers of
-     indices: 7 of 7 checks, 64 of 64 threads each; the same kernels with 27's own function pointers (linked functions,
+     table's size and null test, a private function whose parameter points to another version of a struct than the
+     kernel's) lowered and run on this Mac's GPU with 27's own compiler, tables as buffers of indices: 8 of 8 checks,
+     64 of 64 threads each; the same kernels with 27's own function pointers (linked functions,
      handles, tables): the same results ([tests/fnptr_gpu.m](tests/fnptr_gpu.m)). The two requests of the capture set
      that link functions (MPSNDArray's `ndArrayConvolution2D`, 10 private functions; a RenderBox fragment, 1) compile
      through 31001 and 3802 (status 0, 15,496 and 36,968 B replies); with 31001's own loader (`HAO_STANDIN_LINK=1`,

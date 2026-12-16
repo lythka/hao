@@ -27,9 +27,9 @@ import unittest
 HERE = Path(__file__).resolve().parent
 SRC = HERE / 'air' / 'fnptr.metal'
 VISIBLE = ['twice', 'add_one', 'neg', 'iadd', 'store3']   # the requests' visible list: indices 1..5
-FUNCS = {'twice': 'TWICE', 'add_one': 'ADD_ONE', 'neg': 'NEG', 'iadd': 'IADD', 'store3': 'STORE3', 'priv_fn': 'PRIV_FN'}
+FUNCS = {'twice': 'TWICE', 'add_one': 'ADD_ONE', 'neg': 'NEG', 'iadd': 'IADD', 'store3': 'STORE3', 'priv_fn': 'PRIV_FN', 'stp_fn': 'STP_FN'}
 KERNELS = {'k_table': 'TABLE', 'k_isnull': 'ISNULL', 'k_addr': 'ADDR', 'k_void': 'VOID', 'k_direct': 'DIRECT',
-           'k_mixed': 'MIXED', 'f_table': 'FRAGMENT'}
+           'k_mixed': 'MIXED', 'k_stp': 'STP', 'f_table': 'FRAGMENT'}
 HDR27, REC = 0x128, 56
 
 
@@ -91,7 +91,7 @@ class Lowering(unittest.TestCase):
                                         check=True).stdout.strip()).parent
         cls.lowered = {}
         for k in KERNELS:
-            req = request(k, cls.air[k], [(n, cls.air[n]) for n in VISIBLE], [('priv_fn', cls.air['priv_fn'])])
+            req = request(k, cls.air[k], [(n, cls.air[n]) for n in VISIBLE], [('priv_fn', cls.air['priv_fn']), ('stp_fn', cls.air['stp_fn'])])
             (cls.tmp / f'{k}.req1').write_bytes(req)
             r = cls.lower(cls.tmp / f'{k}.req1', cls.tmp / f'{k}.low.air')
             assert r.returncode == 0, (k, r.returncode, r.stdout, r.stderr)
@@ -151,6 +151,13 @@ class Lowering(unittest.TestCase):
         self.assertNotIn('declare float @priv_fn', t)
         names = (self.tmp / 'k_direct.low.air.names').read_bytes().split(b'\0')[:-1]
         self.assertEqual([n.decode() for n in names], VISIBLE)
+
+    def test_a_call_across_struct_versions_is_direct(self):
+        # the record's struct types stay apart from the kernel's (Ext has another body); the call is direct, with its
+        # pointer argument cast, not a call through a cast of the function
+        t = self.text('k_stp')
+        self.assertRegex(t, r'call float @stp_fn\(%struct\.Stp\.\d+\* ')
+        self.assertNotRegex(t, r'bitcast \(float \(%struct\.Stp[^)]*\)\* @stp_fn')
 
     def test_refusals(self):
         # a reference to a function the pipeline does not link
@@ -251,7 +258,7 @@ class Lowering(unittest.TestCase):
         subprocess.run(['xcrun', 'metallib', *(str(self.lowered[k]) for k in kernels), '-o', str(low)], check=True)
         r = subprocess.run([str(gpu), 'lowered', str(low)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(r.stdout.count(' PASS '), 7, r.stdout)
+        self.assertEqual(r.stdout.count(' PASS '), 8, r.stdout)
         klib, flib = self.tmp / 'kernels.metallib', self.tmp / 'functions.metallib'
         for k in kernels:
             (self.tmp / f'{k}.k.air').write_bytes(self.air[k])
@@ -259,7 +266,7 @@ class Lowering(unittest.TestCase):
         subprocess.run(['xcrun', 'metallib', *(str(self.tmp / f'{n}.air') for n in FUNCS), '-o', str(flib)], check=True)
         r = subprocess.run([str(gpu), 'native', str(klib), str(flib)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(r.stdout.count(' PASS '), 7, r.stdout)
+        self.assertEqual(r.stdout.count(' PASS '), 8, r.stdout)
 
 
 if __name__ == '__main__':

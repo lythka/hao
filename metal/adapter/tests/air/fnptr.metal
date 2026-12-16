@@ -9,6 +9,16 @@ using namespace metal;
 [[visible]] int iadd(int x);
 [[visible]] void store3(device float *p, float x);
 [[visible]] float priv_fn(float x);
+// a private function whose parameter's struct points to a struct the function's own build defines with more fields
+// (a library and its client built against two versions of a header): after linking, the record's struct types stay
+// apart from the kernel's and the linker calls it through a function cast; the stand-in makes the call direct
+#ifdef FN_STP_FN
+struct Ext { float a; float b; float4 more; };
+#else
+struct Ext { float a; float b; };
+#endif
+struct Stp { float s; thread const Ext *ext; float t; };
+[[visible]] float stp_fn(thread const Stp &p);
 #ifdef FN_ADD_ONE
 [[visible]] float add_one(float x) { return x + 1.0f; }
 #endif
@@ -26,6 +36,9 @@ using namespace metal;
 #endif
 #ifdef FN_PRIV_FN
 [[visible]] float priv_fn(float x) { return x * 5.0f + 1.0f; }
+#endif
+#ifdef FN_STP_FN
+[[visible]] float stp_fn(thread const Stp &p) { return p.s * p.ext->a + p.ext->b + p.t; }
 #endif
 // entry sel[i] of the table, -1 past its size
 #ifdef K_TABLE
@@ -59,6 +72,14 @@ kernel void k_void(device float *a [[buffer(0)]], visible_function_table<void(de
 // a private linked function, called by name
 #ifdef K_DIRECT
 kernel void k_direct(device float *a [[buffer(0)]], uint i [[thread_position_in_grid]]) { a[i] = priv_fn(a[i]); }
+#endif
+// the private function with the other struct types, called by name: 4 i + 2
+#ifdef K_STP
+kernel void k_stp(device float *a [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+  Ext x = {3.0f, float(i)};
+  Stp p = {a[i], &x, 2.0f};
+  a[i] = stp_fn(p);
+}
 #endif
 // two tables of two function types in one kernel
 #ifdef K_MIXED
