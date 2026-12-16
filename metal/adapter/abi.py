@@ -2,14 +2,18 @@
 """abi.py: what OCLP's MTL drivers take from Metal by layout: the private descriptor structs the HD 4000 driver reads
 by offset (MetalOld's layout against 27's), and the ivars and superclasses any driver binds (ivars.inc, drift).
 
-  abi.py layouts METALOLD METAL27 [--out OUT/work/layouts.inc]  compare, and write the shim's translation table
-  abi.py show METALOLD METAL27 STRUCT                         both layouts of one struct, field by field
+  abi.py layouts METAL27 NAME=DONOR... [--out OUT/work/layouts.inc]
+                                                              compare 27's structs with each donor Metal (NAME: the
+                                                              donor's name in inputs.json driver_abi, 306.3.5 or 263.8)
+                                                              and write the shim's translation tables
+  abi.py show DONOR METAL27 STRUCT [--donor NAME]             both layouts of one struct, field by field
   abi.py drift DONOR METAL27 IMPORTER...                       what IMPORTER (a driver's Mach-O files) binds from Metal,
                                                               the Metal it was built for (DONOR) against 27's: deltas
   abi.py callers IMPORTER SELECTOR...                          the functions of IMPORTER that send SELECTOR (selrefs)
 
-The driver (11.7.10, built against MetalOld's Metal 306) asks a descriptor for its private struct
-(`-_descriptorPrivate` / `-descriptorPrivate`) and reads fields at MetalOld's offsets. Each class's `_private` ivar
+A driver asks a descriptor for its private struct (`-_descriptorPrivate` / `-descriptorPrivate`) and reads fields at
+the offsets of the Metal it was built for (its donor): the 11.7.10 HD 4000 driver MetalOld's Metal 306, OCLP's 12.5
+Intel and AMD drivers Metal 263.8. One table set per donor; the shim picks the set by the calling driver's image. Each class's `_private` ivar
 carries the whole struct in its ObjC type encoding, field names included, so both layouts are computed from the
 binaries' own metadata (`otool -ov`); nothing is guessed. A struct whose MetalOld fields all keep their place in 27
 (only appended fields) needs nothing. For the others the table maps every MetalOld field to the same-named field in
@@ -44,6 +48,11 @@ SELECTORS = ('_descriptorPrivate', 'descriptorPrivate')
 DRIVER_READS = {'MTLRenderPipelineDescriptorPrivate', 'MTLRenderPipelineAttachmentDescriptorPrivate',
                 'MTLTextureDescriptorPrivate', 'MTLSamplerDescriptorPrivate', 'MTLHeapDescriptorPrivate',
                 'MTLRenderPassDescriptorPrivate', 'MTLRenderPassAttachmentDescriptorPrivate'}
+# per donor, the union over the drivers built against it (tests/test_abi.py pins each driver's call sites): Metal 263.8's
+# drivers also read the compute pipeline's (SKL, Bronze, X5000, X6000: the compute function key, X5000/X6000 compute
+# pipeline state init) and, AMD, the motion estimator capabilities'
+READS = {'306.3.5': DRIVER_READS,
+         '263.8': DRIVER_READS | {'MTLComputePipelineDescriptorPrivate', 'MTLMotionEstimatorCapabilitiesPrivate'}}
 CONVERT = {'blendingEnabled': 2, 'alphaToCoverageEnabled': 1, 'alphaToOneEnabled': 1}   # 1: nonzero, 2: == 1
 
 
@@ -176,10 +185,11 @@ _OBJC = {}
 
 
 def objc_classes(macho):
-    """{class: {'super', 'start', 'size', 'ivars': {name: (offset, type, size)}, 'selectors': set}} for the classes
-    MACHO defines (its __objc_classlist, as otool -ov prints it; instance side only). 'super' is the superclass's
-    name (bound or not), 'start'/'size' the class's instanceStart/instanceSize, an ivar's offset the value of its
-    offset variable in the file. Cached per path."""
+    """{class: {'super', 'start', 'size', 'ivars': {name: (offset, type, size)}, 'selectors': set, 'imps': {selector:
+    address}}} for the classes MACHO defines (its __objc_classlist, as otool -ov prints it; instance side only).
+    'super' is the superclass's name (bound or not), 'start'/'size' the class's instanceStart/instanceSize, an ivar's
+    offset the value of its offset variable in the file, 'imps' the method addresses of a relative method list (a
+    shared-cache image's). Cached per path."""
     if macho in _OBJC:
         return _OBJC[macho]
     out = subprocess.run(['otool', '-ov', macho], capture_output=True, text=True, errors='replace', check=True).stdout
@@ -208,10 +218,10 @@ def objc_classes(macho):
         if re.match(r'^ {8}name ', l) and cur is None:
             name = s.split()[-1]
             if name in res:                       # listed twice (a non-lazy class): the first record is the class
-                cur = {'ivars': {}, 'selectors': set()}
+                cur = {'ivars': {}, 'selectors': set(), 'imps': {}}
             else:
                 cur = res[name] = {'super': sup, 'start': pend.get('instanceStart'), 'size': pend.get('instanceSize'),
-                                   'ivars': {}, 'selectors': set()}
+                                   'ivars': {}, 'selectors': set(), 'imps': {}}
             pend = {}
             continue
         if cur is None:
@@ -227,6 +237,13 @@ def objc_classes(macho):
             sel = m.group(1) if m else (s.split()[-1] if s.startswith('name ') and not s.endswith(')') else None)
             if sel:
                 cur['selectors'].add(sel)
+            if s.startswith('name '):
+                pend = {'sel': sel}
+            else:
+                a = re.match(r'imp\s+0x[0-9a-f]+ \((0x[0-9a-f]+)\)$', s)
+                if a and pend.get('sel'):
+                    cur['imps'].setdefault(pend['sel'], int(a.group(1), 16))
+                pend = {}
         elif sect == 'i' and s.startswith('offset '):
             v = s.split()[-1]
             pend = {'offset': int(v) if v.isdigit() else None}
@@ -281,29 +298,29 @@ def fieldmap(oenc, nenc):
     return sname, osize, nsize, fields, moved
 
 
-def compare(old, new):
+def compare(old, new, reads=DRIVER_READS):
     """[(class, selector, struct, old_size, new_size, new_encoding, [(name, oo, os, ob, obits, no, ns, nb, nbits)])]
-    for every class whose MetalOld fields do not all keep their place in 27. Refuses (ValueError) unless every struct
-    of DRIVER_READS is found in both binaries under the same class (an image whose ObjC metadata otool cannot read
-    gives no classes: that must not pass as "nothing moved"), and if a struct the driver reaches through a pointer
-    moved (the shim translates only structs held by value)."""
+    for every class whose donor (OLD) fields do not all keep their place in 27, among the structs READS names.
+    Refuses (ValueError) unless every struct of READS is found in both binaries under the same class (an image whose
+    ObjC metadata otool cannot read gives no classes: that must not pass as "nothing moved"), and if a struct the
+    driver reaches through a pointer moved (the shim translates only structs held by value)."""
     co, cn = classes(old), classes(new)
-    for which, cs in (('MetalOld', co), ('27', cn)):
-        missing = DRIVER_READS - {struct_name(v['private']) for v in cs.values()}
+    for which, cs in (('the donor', co), ('27', cn)):
+        missing = reads - {struct_name(v['private']) for v in cs.values()}
         if missing:
             raise ValueError(f'{which} ({old if cs is co else new}): no descriptor class carries '
                              f'{", ".join(sorted(missing))}; its Objective-C metadata was not read')
     tables = []
     for c in sorted(co):
-        if c not in cn and struct_name(co[c]['private']) in DRIVER_READS:
-            raise ValueError(f'{c}: in MetalOld, not in 27')
+        if c not in cn and struct_name(co[c]['private']) in reads:
+            raise ValueError(f'{c}: in the donor, not in 27')
         if c not in cn or co[c]['private'] == cn[c]['private']:
             continue
         sname, osize, nsize, fields, moved = fieldmap(co[c]['private'], cn[c]['private'])
         if not moved:
             continue
-        if sname not in DRIVER_READS:
-            print(f'{c} {sname}: layout differs, not read by the driver; left alone', file=sys.stderr)
+        if sname not in reads:
+            print(f'{c} {sname}: layout differs, not read by the drivers; left alone', file=sys.stderr)
             continue
         if co[c]['pointer'] or cn[c]['pointer']:
             raise ValueError(f'{c} {sname}: the driver reads it through a pointer and its fields moved')
@@ -411,6 +428,38 @@ def drift(donor, metal27, files, provided=()):
         for s in sorted(imp['symbols'] - have):
             errors.append(('symbol', s, 'not exported by 27'))
     return errors, deltas
+
+
+def self_reads(macho, addr, limit=60):
+    """The displacements of the memory operands based on a general register (not rip, rsp or rbp) in the first LIMIT
+    instructions of the function at ADDR, up to its first ret: where a getter reads its object's ivars."""
+    out = subprocess.run(['xcrun', 'llvm-objdump', '-d', '--no-show-raw-insn', f'--start-address={addr}',
+                          f'--stop-address={addr + 16 * limit}', macho], capture_output=True, text=True, check=True).stdout
+    insns = [x.group(1) for x in map(re.compile(r'\s*[0-9a-f]+:\s+(.*)').match, out.splitlines()) if x]
+    res = []
+    for t in insns[:limit]:
+        res += [int(d, 16) for d in re.findall(r'\b(0x[0-9a-f]+)\(%r(?:ax|bx|cx|dx|si|di|8|9|10|11|12|13|14|15)\b', t)]
+        if t.startswith('ret'):
+            break
+    return res
+
+
+def moved_ivar_readers(cut_a, cut_b, cls='_MTLDevice'):
+    """{selector: (ivar, offset in A, offset in B)} for CLS's methods that read an ivar whose offset differs between the
+    two Metal cuts (the first such read in each); a method that reads different ivars in A and B is (ivar_a, ivar_b)."""
+    ca, cb = objc_classes(cut_a)[cls], objc_classes(cut_b)[cls]
+    moved = {n for n, v in ca['ivars'].items() if n in cb['ivars'] and cb['ivars'][n][0] != v[0]}
+    res = {}
+    for sel in sorted(set(ca['imps']) & set(cb['imps'])):
+        got = []
+        for c, cut in ((ca, cut_a), (cb, cut_b)):
+            byoff = {c['ivars'][n][0]: n for n in moved}
+            hit = [byoff[o] for o in self_reads(cut, c['imps'][sel]) if o in byoff]
+            got.append(hit[0] if hit else None)
+        if got[0] or got[1]:
+            res[sel] = (got[0] if got[0] == got[1] else (got[0], got[1]),
+                        ca['ivars'][got[0]][0] if got[0] else None, cb['ivars'][got[1]][0] if got[1] else None)
+    return res
 
 
 class MachO:
@@ -533,10 +582,11 @@ def protocol_gaps(rows, metal27):
 
 
 def write_ivars(importers, path):
-    """src/ivars.inc from IMPORTERS [(match, label, files)]: every ivar and Metal superclass they bind, with the mask
-    of the importers that bind it (bit = position in IMPORTERS). Names only."""
+    """src/ivars.inc from IMPORTERS [(match, label, files, donor)]: every ivar and Metal superclass they bind, with the
+    mask of the importers that bind it (bit = position in IMPORTERS), and each importer's donor (the Metal it was built
+    for, by its inputs.json name: the shim picks its descriptor tables by it). Names only."""
     ivars, supers = {}, {}
-    for bit, (_, _, files) in enumerate(importers):
+    for bit, (_, _, files, _) in enumerate(importers):
         imp = importer(files)
         for k in imp['ivars']:
             ivars[k] = ivars.get(k, 0) | 1 << bit
@@ -544,11 +594,12 @@ def write_ivars(importers, path):
             supers[c] = supers.get(c, 0) | 1 << bit
     lines = ['// generated by make.py ivars (abi.py) from what OCLP\'s MTL drivers bind from Metal (inputs.json driver_abi);',
              '// do not edit. Interface facts only: class, ivar and symbol names.',
-             '// IMPORTER(bit, match, label): a driver or compiler, by a fragment of its image\'s path',
+             '// IMPORTER(bit, match, label, donor): a driver or compiler, by a fragment of its image\'s path, and the',
+             '//   Metal it was built for (inputs.json driver_abi donors)',
              '// IVAR(i, class, ivar, symbol, importers): the ivar offset symbol; importers = mask of IMPORTER bits',
              '// SUPER(class, importers): a Metal class the importers\' classes subclass']
-    for bit, (match, label, _) in enumerate(importers):
-        lines.append(f'IMPORTER({bit}, {c_string(match)}, {c_string(label)})')
+    for bit, (match, label, _, donor) in enumerate(importers):
+        lines.append(f'IMPORTER({bit}, {c_string(match)}, {c_string(label)}, {c_string(donor)})')
     for i, ((c, v), mask) in enumerate(sorted(ivars.items())):
         lines.append(f'IVAR({i}, {c}, {v}, "_OBJC_IVAR_$_{c}.{v}", {mask:#x})')
     for c, mask in sorted(supers.items()):
@@ -562,44 +613,69 @@ def c_string(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
-def write_inc(tables, path):
-    lines = ['// generated by src/metal/adapter/abi.py from OCLP MetalOld (13.2.1-25) and 27.2.1 Metal (26B131); do not edit',
-             '// LAYOUT_BEGIN(class, selector, struct, MetalOld size, 27 size, 27 encoding of _private, MetalOld encoding)',
-             '// FIELD(name, MetalOld offset, size, bit, bits, 27 offset, size, bit, bits, convert): size 0 = bitfield;',
-             '//   27 offset -1 = absent (left zero); convert 1 = MetalOld bit is (27 value != 0), 2 = (27 value == 1)',
+def write_inc(donors, path):
+    """layouts.inc from DONORS [(name, tables)]: a DONOR row per donor (also one whose structs all kept their place: its
+    drivers need nothing), then each table (compare) under its donor's name, numbered in order."""
+    lines = ['// generated by src/metal/adapter/abi.py from OCLP\'s donor Metals and a pinned 27 Metal; do not edit',
+             '// DONOR(name): a donor Metal (inputs.json driver_abi) these tables were made for; a driver built against',
+             '//   a donor without a row is refused at its first device',
+             '// LAYOUT_BEGIN(k, class, selector, struct, donor size, 27 size, 27 encoding of _private, donor encoding, donor)',
+             '// FIELD(name, donor offset, size, bit, bits, 27 offset, size, bit, bits, convert): size 0 = bitfield;',
+             '//   27 offset -1 = absent (left zero); convert 1 = donor bit is (27 value != 0), 2 = (27 value == 1)',
              '']
-    for c, sel, sname, osize, nsize, nenc, fields, oenc in tables:
-        lines.append(f'LAYOUT_BEGIN({c}, {sel}, {sname}, {osize}, {nsize}, {c_string(nenc)},\n  {c_string(oenc)})')
-        for p, o, s, b, w, no, ns, nb, nw in fields:
-            cv = CONVERT.get(p.rsplit('.', 1)[-1], 0) if nw and nw != w else 0
-            lines.append(f'  FIELD({c_string(p)}, {o}, {s}, {b}, {w}, {-1 if no is None else no}, {ns}, {nb}, {nw}, {cv})')
-        lines.append(f'LAYOUT_END({c})')
-        lines.append('')
+    lines += [f'DONOR({c_string(name)})' for name, _ in donors] + ['']
+    k = 0
+    for name, tables in donors:
+        for c, sel, sname, osize, nsize, nenc, fields, oenc in tables:
+            lines.append(f'LAYOUT_BEGIN({k}, {c}, {sel}, {sname}, {osize}, {nsize}, {c_string(nenc)},\n'
+                         f'  {c_string(oenc)}, {c_string(name)})')
+            for p, o, s, b, w, no, ns, nb, nw in fields:
+                cv = CONVERT.get(p.rsplit('.', 1)[-1], 0) if nw and nw != w else 0
+                lines.append(f'  FIELD({c_string(p)}, {o}, {s}, {b}, {w}, {-1 if no is None else no}, {ns}, {nb}, {nw}, {cv})')
+            lines.append(f'LAYOUT_END({k})')
+            lines.append('')
+            k += 1
     with open(path, 'w') as f:
         f.write('\n'.join(lines))
+
+
+def donor_arg(s):
+    """NAME=PATH (a donor Metal, by its inputs.json name)"""
+    name, sep, path = s.partition('=')
+    if not sep or name not in READS:
+        raise argparse.ArgumentTypeError(f'{s}: want NAME=PATH, NAME one of {", ".join(READS)}')
+    return name, path
+
+
+def layouts(metal27, donors):
+    """[(name, tables)] for DONORS [(name, path)] against METAL27."""
+    return [(name, compare(path, metal27, READS[name])) for name, path in donors]
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     a = sub.add_parser('layouts')
-    a.add_argument('metalold')
     a.add_argument('metal27')
+    a.add_argument('donors', nargs='+', type=donor_arg, metavar='NAME=DONOR')
     a.add_argument('--out')
     s = sub.add_parser('show')
     s.add_argument('metalold')
     s.add_argument('metal27')
     s.add_argument('struct')
+    s.add_argument('--donor', default='306.3.5', choices=sorted(READS))
     args = ap.parse_args(argv)
-    tables = compare(args.metalold, args.metal27)
     if args.cmd == 'layouts':
-        for c, sel, sname, osize, nsize, _, fields, _ in tables:
-            moved = sum(1 for f in fields if f[5] is None or f[1:5] != f[5:9])
-            print(f'{c} -{sel} {sname}: MetalOld {osize} B, 27 {nsize} B, {len(fields)} fields, {moved} moved or absent')
+        sets = layouts(args.metal27, args.donors)
+        for name, tables in sets:
+            print(f'donor {name}: {len(tables)} tables')
+            for c, sel, sname, osize, nsize, _, fields, _ in tables:
+                moved = sum(1 for f in fields if f[5] is None or f[1:5] != f[5:9])
+                print(f'  {c} -{sel} {sname}: donor {osize} B, 27 {nsize} B, {len(fields)} fields, {moved} moved or absent')
         if args.out:
-            write_inc(tables, args.out)
+            write_inc(sets, args.out)
     else:
-        for c, sel, sname, osize, nsize, _, fields, _ in tables:
+        for c, sel, sname, osize, nsize, _, fields, _ in compare(args.metalold, args.metal27, READS[args.donor]):
             if sname != args.struct and c != args.struct:
                 continue
             print(f'{c} {sname}')

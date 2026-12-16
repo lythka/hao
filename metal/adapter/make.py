@@ -36,7 +36,9 @@ Inputs (all read-only, each checked against inputs.json before use; nothing Appl
   --template FILE   optional: the captured MetalOld type-7 request r2 shipped; without it the bundle gets the
                     template built from the framing in inputs.json (same requests on the wire, see README)
   --psp DIR         optional for bundle and installed: OCLP's PatcherSupportPkg 2.0.5 (mounted); with it the build
-                    also runs driver-abi on its cut and keeps the record in OUT/work/driver-abi.json
+                    also runs driver-abi on its cut and keeps the record in OUT/work/driver-abi.json, and the shim
+                    gets the descriptor tables of every donor Metal (263.8: OCLP's 12.5 drivers); without it, only
+                    MetalOld's (the HD 4000 driver's), and the shim refuses the 12.5 drivers at their first device
 Toolchain: Xcode with the macOS 27 SDK (clang, metal, metallib; check.py's otool, dyld_info, llvm-objdump). Every x86_64
 binary built here is signed ad hoc. Nothing is run. The Metal27 cut alone needs no developer tools: on-mac makes it
 on the user's Mac (Python and codesign).
@@ -252,12 +254,23 @@ def weak_stubs(w):
 SHIM_SOURCES = ('shim.c', 'selectors.m')
 
 
-def build_shim(metalold, w, dest, installed=False):
-    """The shim (re-exported by Metal27; does not link Metal), with the descriptor layout table generated from
-    MetalOld and the Metal cut (abi.py). It accepts the Metal cut of every pinned build (metal27_uuids). INSTALLED: the
-    build every process on the system loads (shim.c), with WEAK_LOADS."""
+def layout_donors(metalold, psp=None):
+    """[(donor name, Metal)] the descriptor tables are made from: MetalOld (306.3.5, the HD 4000 driver's) always; with
+    PSP (checked: check_psp) every donor of inputs.json driver_abi, among them Metal 263.8 for OCLP's 12.5 drivers. A
+    shim built without a donor's tables refuses that donor's drivers at their first device."""
+    res = [('306.3.5', Path(metalold))]
+    if psp:
+        res += [(n, Path(psp) / v['path']) for n, v in INPUTS['driver_abi']['donors'].items() if n != '306.3.5']
+    return res
+
+
+def build_shim(metalold, w, dest, installed=False, psp=None):
+    """The shim (re-exported by Metal27; does not link Metal), with the descriptor layout tables generated from each
+    donor Metal (layout_donors) and the Metal cut (abi.py). It accepts the Metal cut of every pinned build
+    (metal27_uuids). INSTALLED: the build every process on the system loads (shim.c), with WEAK_LOADS."""
     if not (w / 'layouts.inc').exists():
-        run(sys.executable, '-I', HERE / 'abi.py', 'layouts', metalold, w / 'Metal27.cut', '--out', w / 'layouts.inc')
+        run(sys.executable, '-I', HERE / 'abi.py', 'layouts', w / 'Metal27.cut',
+            *(f'{n}={p}' for n, p in layout_donors(metalold, psp)), '--out', w / 'layouts.inc')
     run(*CC, '-dynamiclib', '-install_name', SHIM_INSTALLED if installed else SHIM_BUNDLE, '-compatibility_version', '1.0',
         '-current_version', '1.0', f'-DMETAL27_UUIDS="{",".join(metal27_uuids())}"',
         *(['-DHAO_METAL27_INSTALLED'] if installed else []),
@@ -321,7 +334,7 @@ def build_bundle(out, cache, metalold, template=None, tar=False, psp=None):
     if psp:
         driver_abi(psp, w / 'Metal27.cut', w / 'driver-abi.json')
     # 2. shim
-    build_shim(metalold, w, md / 'libHaoMetalShim.dylib')
+    build_shim(metalold, w, md / 'libHaoMetalShim.dylib', psp=psp)
     # 3. MTLCompiler stand-in, at the two paths 27's Metal dlopens
     build_standins(lambda v: b / f'fw/MTLCompiler.framework/Versions/{v}/MTLCompiler')
     # 4. test program (links the system Metal path; DYLD_FRAMEWORK_PATH decides which Metal) and the os_log echo
@@ -417,7 +430,7 @@ def build_installed(out, cache, metalold, psp=None):
     uuid = cut_metal(cd, cache, w, metal, SHIM_INSTALLED, build=build)
     if psp:
         driver_abi(psp, w / 'Metal27.cut', w / 'driver-abi.json')
-    build_shim(metalold, w, shim, installed=True)
+    build_shim(metalold, w, shim, installed=True, psp=psp)
     build_standins(lambda v: root / INSTALLED[0 if v == 32023 else 1], w, installed=True)
     for p in INSTALLED[:3]:
         run('codesign', '-f', '-s', '-', root / p)
@@ -430,6 +443,7 @@ def build_installed(out, cache, metalold, psp=None):
         'inputs': {'build': build, 'x86_64_cache_uuid': BUILDS[build]['x86_64_cache']['uuid'],
                    'metal27_cut_sha256': BUILDS[build]['metal27']['cut_sha256'],
                    'metalold_sha256': INPUTS['metalold']['sha256'],
+                   'layout_donors': [n for n, _ in layout_donors(metalold, psp)],
                    'cache_dylib': {k: INPUTS['cache_dylib'][k] for k in ('revision', 'commit')}},
         'toolchain': {'sdk': sdk, 'clang': clang},
         'metal27_uuid': uuid,
@@ -513,10 +527,11 @@ def host_runtime(out, rt, laptop_paths=False):
 
 # ---- the drivers' Metal ABI (inputs.json driver_abi: OCLP's MTL drivers in PatcherSupportPkg 2.0.5) -----------------
 def psp_importers(psp):
-    """[(match, label, [files], donor file)] of inputs.json driver_abi, under the PatcherSupportPkg folder PSP."""
+    """[(match, label, [files], donor file, donor name)] of inputs.json driver_abi, under the PatcherSupportPkg folder
+    PSP."""
     d, psp = INPUTS['driver_abi'], Path(psp)
     return [(x['match'], f'{x["name"]} {x["payload"]}', [psp / x['payload'] / f for f in x['files']],
-             psp / d['donors'][x['donor']]['path']) for x in d['importers']]
+             psp / d['donors'][x['donor']]['path'], x['donor']) for x in d['importers']]
 
 
 def check_psp(psp):
@@ -543,7 +558,8 @@ def abi_module():
 def write_ivars(psp, out=SRC / 'ivars.inc'):
     """src/ivars.inc from the Metal binds of every pinned importer (names only: interface facts, committed)."""
     check_psp(psp)
-    n = abi_module()['write_ivars']([(m, label, [str(f) for f in files]) for m, label, files, _ in psp_importers(psp)], out)
+    n = abi_module()['write_ivars']([(m, label, [str(f) for f in files], name)
+                                     for m, label, files, _, name in psp_importers(psp)], out)
     print(f'{out}: {n[0]} ivars, {n[1]} superclasses, {len(INPUTS["driver_abi"]["importers"])} importers', file=sys.stderr)
     return n
 
@@ -556,7 +572,7 @@ def driver_abi(psp, cut, out=None):
     check_psp(psp)
     abi = abi_module()
     record, errors = {'metal27_cut_sha256': sha(cut), 'drivers': {}}, 0
-    for _, label, files, donor in psp_importers(psp):
+    for _, label, files, donor, _ in psp_importers(psp):
         e, d = abi['drift'](str(donor), str(cut), [str(f) for f in files], SHIM_PROVIDES)
         record['drivers'][label] = {'errors': [list(x) for x in e], 'deltas': [list(x) for x in d]}
         errors += len(e)

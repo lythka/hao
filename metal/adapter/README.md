@@ -23,7 +23,7 @@ installs them.
 | Piece | Source | What |
 |---|---|---|
 | Metal27 | (input) | 27's own x86_64 Metal, cut from a pinned build's Rosetta dyld cache (26B131 or 26C62) with [src/host-tools/cache-dylib](../../host-tools/cache-dylib/README.md), under Apple's install name, plus `LC_REEXPORT_DYLIB` of the shim ([src/add_reexport.py](src/add_reexport.py)) |
-| `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/selectors.m](src/selectors.m), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 72 ivar offsets and 31 superclasses the pinned OCLP drivers and compilers bind from Metal (Driver ABI, below); a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the driver's view of three private descriptor structs in MetalOld's layout (render); the selectors 27's Metal sends to the driver's objects that the driver does not answer (Selectors, below) |
+| `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/selectors.m](src/selectors.m), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 72 ivar offsets and 31 superclasses the pinned OCLP drivers and compilers bind from Metal (Driver ABI, below); a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the private descriptor structs a driver reads, in the layout of the Metal it was built for (MetalOld 306 for the HD 4000 driver, Metal 263.8 for OCLP's 12.5 drivers), picked by the calling driver's image; the selectors 27's Metal sends to the driver's objects that the driver does not answer (Selectors, below) |
 | compiler stand-in | [src/standin.c](src/standin.c), [src/airpass.c](src/airpass.c) | `MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler`, the in-process compiler 27's Metal `dlopen`s; routes every request to OCLP's 31001 and 3802, translating 27's AIR forms the legacy compilers cannot take |
 | test program | [src/test.m](src/test.m), [src/kernels.metal](src/kernels.metal), [src/render.metal](src/render.metal) | one compute kernel checked against a CPU reference, or one offscreen draw read back pixel by pixel |
 | `q2log.dylib` | [src/q2log.c](src/q2log.c) | passive: echoes LLVM/MTLCompiler `os_log` faults to stderr, private strings included |
@@ -224,44 +224,61 @@ installs them.
      real 31001). This did not change WindowServer's first-boot abort, which was the specialized name (above).
    - One request at a time (a recursive lock): 27's Metal compiles from several threads, and OCLP's services were
      written for `MTLCompilerService`, which serializes.
-3. **Descriptor structs (render).** The driver asks a descriptor for its private struct (`-_descriptorPrivate`,
-   `-descriptorPrivate`) and reads fields at MetalOld's offsets. Between Metal 306 and 383 three of the structs it
-   reads changed: `MTLRenderPipelineDescriptorPrivate` (16 bytes inserted before `textureWriteRoundingMode`, the
-   flag bitfield repacked: 0x100 is now the vertex function, not the vertex descriptor), its colour attachments'
-   `MTLRenderPipelineAttachmentDescriptorPrivate` (one 64-bit bitfield, every field moved: pixel format from bit 36
-   to 42), and `MTLTextureDescriptorPrivate` (`resolvedUsage`, `cpuCacheMode`, `storageMode` 24 bytes later). The
-   sampler, render pass and render pass attachment structs only gained fields at the end and need nothing. The
-   shim replaces those three methods: a caller inside a `…GraphicsMTLDriver.bundle/` image gets a MetalOld-layout
-   copy, rebuilt from 27's struct on each call and kept alive with the descriptor; every other caller gets 27's own
-   struct. Without it the first render pipeline aborts in
+3. **Descriptor structs.** A driver asks a descriptor for its private struct (`-_descriptorPrivate`,
+   `-descriptorPrivate`) and reads fields at the offsets of the Metal it was built for, its donor: MetalOld 306 for the
+   11.7.10 HD 4000 driver, Metal 263.8 for OCLP's 12.5 Intel and AMD drivers (`inputs.json` `driver_abi`). Between
+   306 and 27 three of the structs the HD 4000 driver reads changed: `MTLRenderPipelineDescriptorPrivate` (16 bytes
+   inserted before `textureWriteRoundingMode`, the flag bitfield repacked: 0x100 is now the vertex function, not the
+   vertex descriptor), its colour attachments' `MTLRenderPipelineAttachmentDescriptorPrivate` (one 64-bit bitfield,
+   every field moved: pixel format from bit 36 to 42), and `MTLTextureDescriptorPrivate` (`resolvedUsage`,
+   `cpuCacheMode`, `storageMode` 24 bytes later). Between 263.8 and 27 five differ: the same three (render pipeline
+   400 → 736 B, texture 176 → 216 B), `MTLComputePipelineDescriptorPrivate` (168 → 264 B, 20 of 26 fields moved;
+   `functionPointerGroups` is gone and stays zero) and `MTLRenderPassDescriptorPrivate` (`ditherEnabled` and
+   `openGLModeEnabled` one byte later). The sampler, heap, render pass attachment and motion estimator structs keep
+   their fields' places. Without the translation the first HD 4000 render pipeline aborts in
    `-[MTLIGAccelDevice vertexFunctionKeyWithRenderPipelineDescriptor:…]` (`-[_MTLFunctionInternal attributes]:
-   unrecognized selector`: the driver took 27's vertex function for MetalOld's vertex descriptor).
-   - The copy is made once per descriptor (an atomic association, made under a lock) and translated again only when
-     27's struct changed since the last translation, so threads reading one descriptor never see it half written
-     (test: 8 threads, 200 new descriptors, 80,000 reads, one copy each, none torn).
-   - The 11.7.10 driver sends `-_descriptorPrivate`/`-descriptorPrivate` at 26 call sites (`abi.py callers`): render
-     pipeline state, sampler, texture inits and `fillTextureData`, the vertex function key, heap, render pass. None is
-     a compute pipeline: `-computeFunctionKeyWithComputePipelineDescriptor:options:keySize:` only allocates and zeroes
-     its key, and `MTLIGComputePipelineState` uses the descriptor's public getters, so
-     `MTLComputePipelineDescriptorPrivate` (moved in 27) is not translated for it. OCLP's 12.5 SKL, Bronze, X5000 and
-     X6000 drivers do read it there; they are built against Metal 263.8, whose compute pipeline, render pipeline, its
-     colour attachments, texture and render pass structs all differ from 27's: tables against that donor are not
-     built yet.
+   unrecognized selector`: the driver took 27's vertex function for MetalOld's vertex descriptor), and OCLP's X5000
+   compute pipeline init would read 27's `pluginData` (offset 136) as the linked functions (27 moved them to 160).
+   - `layouts.inc` holds one table set per donor (`DONOR` rows, one table per struct that moved). Each class with a
+     table gets one trampoline; a caller inside an importer's image (`ivars.inc` `IMPORTER`: a path fragment and the
+     donor) gets a copy in that importer's donor layout, kept alive with the descriptor; a caller in no importer, or
+     whose donor kept the struct's layout, gets 27's own struct. So one shim serves the HD 4000 driver and the 12.5
+     drivers side by side (test: from two images in one process, one named like the HD 4000 driver's bundle, one like
+     the SKL driver's, the same descriptors come back in 306's and in 263.8's layout, and the HD 4000 caller gets 27's
+     own compute pipeline struct).
+   - The copy is made once per descriptor and donor (an atomic association, made under a lock) and translated again
+     only when 27's struct changed since the last translation, so threads reading one descriptor never see it half
+     written (test: 8 threads, 200 new descriptors, 80,000 reads, one copy each, none torn).
+   - What each driver reads (`abi.py callers`, pinned in the tests): the 11.7.10 driver sends the two selectors at 26
+     call sites (render pipeline state, sampler, texture inits and `fillTextureData`, the vertex function key, heap,
+     render pass); none is a compute pipeline: `-computeFunctionKeyWithComputePipelineDescriptor:options:keySize:` only
+     allocates and zeroes its key, and `MTLIGComputePipelineState` uses the descriptor's public getters. The 12.5
+     drivers (HD 5000 25, BDW 26, SKL 29, Bronze 21, X5000 18, X6000 19 call sites) also read the compute pipeline's
+     (SKL, Bronze, X5000, X6000: the compute function key; X5000 and X6000 the compute pipeline state's init) and,
+     AMD, the motion estimator capabilities'. `abi.py` `READS` is the union per donor.
    - [abi.py](abi.py) computes both layouts from each binary's ObjC metadata: a class's `_private` ivar carries the
-     whole struct, field names included, in its type encoding. `make.py` runs it on the hash-checked MetalOld and
-     Metal cut before compiling the shim and writes `OUT/work/layouts.inc`, one entry per moved field (bytes, or bits
-     of a bitfield). The table carries Apple's private type encodings, so it is generated on the building machine
-     and never committed (`.gitignore`). Bitfield runs are 32-bit units (27's getters read
-     `logicOp` at bit 32, not 29); two flags grew from 1 to 2 bits and keep 27's getters' meaning
-     (`blendingEnabled`: `== 1`; `alphaToCoverageEnabled`, `alphaToOneEnabled`: nonzero).
-   - The shim checks 27's encoding of each `_private` against the table at load and leaves a class alone if it
-     differs. `HAO_METAL27_LAYOUTS=0` turns the translation off (A/B).
-   - The driver only reads these structs: every method or function of it typed with one takes it const (ObjC `r^{…}`,
-     C++ `PK`/`RK`), and no store goes through the returned pointer at its call sites. A write into the copy would be
-     reported once (`[shim] layouts: the driver wrote into its copy of …`; installed build: a fault in the unified log)
-     and is not carried back to 27's struct.
-   - `abi.py layouts` refuses a binary in which no class carries one of the structs the driver reads (an image whose
-     Objective-C metadata it cannot read must not pass as "nothing moved").
+     whole struct, field names included, in its type encoding. `make.py` runs it on the hash-checked donors and the
+     Metal cut before compiling the shim and writes `OUT/work/layouts.inc`: MetalOld's tables always, 263.8's when
+     the build has `--psp` (a shim without them refuses the 12.5 drivers at their first device, "is built against a
+     Metal whose descriptor tables this shim lacks"). The table carries Apple's private type encodings, so it is
+     generated on the building machine and never committed (`.gitignore`). Bitfield runs are 32-bit units (27's
+     getters read `logicOp` at bit 32, not 29); two flags grew from 1 to 2 bits and keep 27's getters' meaning
+     (`blendingEnabled`: `== 1`; `alphaToCoverageEnabled`, `alphaToOneEnabled`: nonzero). The compute pipeline's
+     offsets in 263.8 and 27 are checked against both binaries' getters.
+   - The shim checks 27's encoding of each `_private` against the table at load; a class whose encoding differs is
+     left untranslated and the drivers of that table's donor are refused at their first device. `HAO_METAL27_LAYOUTS=0`
+     turns the translation off (A/B).
+   - The drivers only read these structs: every method or function of the HD 4000 driver typed with one takes it
+     const (ObjC `r^{…}`, C++ `PK`/`RK`), and no store goes through the returned pointer at its call sites. A write
+     into the copy would be reported once (`[shim] layouts: the driver wrote into its copy of …`; installed build: a
+     fault in the unified log) and is not carried back to 27's struct.
+   - `abi.py layouts` refuses a binary in which no class carries one of the structs a donor's drivers read (an image
+     whose Objective-C metadata it cannot read must not pass as "nothing moved").
+   - OCLP's 12.5 drivers load an `impostor.dylib` from their bundle (OCLP pointed their IOKit load command at it). It
+     swizzles the same five descriptor getters, `-[_MTLDevice supportsFamily:]` and texture validation for the OS it
+     targets, and checks process names. Under the shim it would translate the shim's 263.8 copy a second time. The
+     drivers bind only IOKit functions from it (`IOConnectCall*`, AMD also `IORegistryEntry*`), so with metal27 it must
+     be a dylib that only re-exports IOKit under the same install name (tests/test_replay_12_5.py builds one).
 4. **Why Apple's install name.** On macOS 27 every x86_64 process already loads `/System/.../Metal` (Foundation →
    … → ImageIO → Metal). A second Metal under another name would duplicate every Metal class. The bundle's copy
    replaces it inside the test process only, so OCLP's driver and 31001 MTLCompiler (which link `/System/.../Metal`)
@@ -279,8 +296,8 @@ installs them.
    load-image callback holds its lock, so neither can add a method. **What:** a driver class whose superclass is
    outside the image gets the donor methods of each 27 base class above it, unless it already answers with code
    outside 27's Metal (the driver's own method, or another fix: libargbuf's `useHeap(s):` hooks, metalold-selectors).
-   On the host replay with the real driver: 139 methods on 13 classes, on 26B131 and 26C62. `HAO_METAL27_SELECTORS=0`
-   turns it off.
+   On the host replay with the real driver: 155 methods on 13 classes (137 from the table, 18 capability answers), on
+   26B131 and 26C62. `HAO_METAL27_SELECTORS=0` turns it off.
    **Coverage:** for every instance method of every protocol the driver's 15 Metal-subclassing classes adopt, who
    answers it is measured on the host replay (tests/protocol_dump.m, `abi.py protocol_gaps`; 27's answer counts as an
    abstract stub when it reaches `doesNotRecognizeSelector:` or `MTLReportFailure` before any conditional branch).
@@ -325,7 +342,27 @@ installs them.
    | render pipeline state | `newRenderPipelineDescriptorForSpecialization` | nil: no unspecialized pipelines |
    | depth-stencil state | `gpuResourceID`, `resourceIndex`, `uniqueIdentifier` | 0 (metalold-selectors' answer), 0, the object's address |
    | heap | `detachBacking`, `replaceBackingWithRanges:readOnly:` (optional SPI that 27 stubs) | NO |
-   | device, texture | metalold-selectors' 15 that nobody answers under 27 (`newBufferWithDescriptor:`, `newBufferWith…gpuAddress:`, `newTextureWithBytesNoCopy:…`, `newLibraryWithGraphs…`, `newLibraryWithCIFilters…`, `newIndirectArgumentEncoderWithArguments:`, `newMotionEstimationPipelineWithDescriptor:`, `newResourceGroupFromResources:count:`, `newTextureLayoutWithDescriptor:…`, the two sparse tile sizes, `newCompressedTextureViewWithPixelFormat:…`) | metalold-selectors' answers |
+   | device, texture | metalold-selectors' 15 that nobody answers under 27 (`newBufferWithDescriptor:`, `newBufferWith…gpuAddress:`, `newTextureWithBytesNoCopy:…`, `newLibraryWithGraphs…`, `newLibraryWithCIFilters…`, `newIndirectArgumentEncoderWithArguments:`, `newMotionEstimationPipelineWithDescriptor:`, `newResourceGroupFromResources:count:`, `newTextureLayoutWithDescriptor:…`, `newCompressedTextureViewWithPixelFormat:…`; the two page-size sparse tile sizes are in the capability table below) | metalold-selectors' answers |
+
+   **Answers that follow the device's capabilities.** 27's `_MTLDevice` computes sizes and objects for features the
+   device reports it lacks, and the 11.7.10 driver's own `sparseTileSizeWithTextureType:pixelFormat:sampleCount:`
+   asserts ("not yet implemented") and ends the process. For the selectors below the shim puts an answer on every
+   device and heap class of a driver image, in place of whatever answered before (27's base or the driver's own): a
+   device whose capability answer is YES keeps that answer; one whose answer is NO gets what 27 itself answers for a
+   feature it lacks (`tensorSizeAndAlignWithDescriptor:` gives 0/0 on this device): sizes 0, no object, NO, and
+   `NSCocoaErrorDomain`/`NSFeatureUnsupportedError` where the call takes an error.
+
+   | Capability (the device's own answer) | Selectors | Host replay, HD 4000: before → after |
+   |---|---|---|
+   | `supportsRaytracing` | `accelerationStructureSizesWithDescriptor:`, `heapAccelerationStructureSizeAndAlignWithSize:`, `…WithDescriptor:`, `newAccelerationStructureWithSize:`, `…WithDescriptor:` (device); the heap's four `newAccelerationStructure…` | 1536/6400/512 for one triangle → 0/0/0; 4096/4 and 1536/4 → 0/0; nil |
+   | `supportsSparseTextures` | `sparseTileSizeWithTextureType:pixelFormat:sampleCount:` (and the `sparsePageSize:` and `tileSizeWithSparsePageSize:` forms), `sparseTileSizeInBytes`, `sparseTileSizeInBytesForSparsePageSize:` | driver assert (abort) → 0×0×0; 16384, 16/64/256 KB → 0 |
+   | `counterSets` not empty | `supportsCounterSampling:`, `newCounterSampleBufferWithDescriptor:error:` | YES at draw, dispatch and blit boundaries → NO; nil without an error → nil with the error |
+   | `supportsDynamicLibraries` | `newDynamicLibrary:error:`, `newDynamicLibraryWithURL:error:` | the archive loader's error → nil with the unsupported error |
+
+   Checked and already consistent on this device (`device-info`'s query lines): rasterization rate maps (NO, nil),
+   vertex amplification (NO), tensors (0/0, nil and an error), the Metal 4 queue, allocator, argument table, compiler
+   and counter heap (nil; entry size 0), log states (nil and an error), residency sets and indirect command buffers
+   (the table above). 26B131 and 26C62 give the same 99 family, capability, value and query lines.
 
    `supportsDynamicAttributeStride` (and `supportsFamily:MTLGPUFamilyMac2`) is NO for the HD 4000 under 27: 27 computes
    the families from the driver's `featureProfile` (10000, set in `-[MTLIGAccelDevice initWithAcceleratorPort:]`),
@@ -343,11 +380,11 @@ Tables copied out of Apple binaries (`layouts.inc`) are generated on the buildin
 |---|---|---|
 | 26B131 x86_64 dyld cache | `System/Library/dyld` of the 26B131 IPSW's Rosetta cryptex (input row `ipsw_27_0`), mounted read-only; `--cache DIR` | cache UUID, sha256 of the 7 cache files and `.map`; the unsigned Metal cut `dbb5e8e8…` (UUID `0A0F6749…`) |
 | 26C62 x86_64 dyld cache | `System/Library/dyld` of the Rosetta cryptex `141-78745-087.dmg` in `UniversalMac_27.3_26C62_Restore.ipsw`, mounted read-only; `--cache DIR` | the same, under `builds.26C62`; Metal cut `fb78b3fa…` (UUID `0C728E18…`) |
-| OCLP's PatcherSupportPkg 2.0.5 | `Universal-Binaries.dmg`, mounted read-only; `--psp DIR` (optional for `bundle` and `installed`; needed by `ivars` and `driver-abi`) | `driver_abi`: sha256 of every importer file (8 MTL drivers, the 31001 and 3802 compilers) and of the two donor Metals (MetalOld 306.3.5, Metal 263.8) |
+| OCLP's PatcherSupportPkg 2.0.5 | `Universal-Binaries.dmg`, mounted read-only; `--psp DIR` (optional for `bundle` and `installed`, where it adds Metal 263.8's descriptor tables for the 12.5 drivers; needed by `ivars` and `driver-abi`) | `driver_abi`: sha256 of every importer file (8 MTL drivers, the 31001 and 3802 compilers) and of the two donor Metals (MetalOld 306.3.5, Metal 263.8) |
 | `release/host-tools/cache-dylib` of this repository | this checkout's, or `CACHE_DYLIB=DIR` | r9, sha256 of `cache_dylib.py`, `check.py`, `dsc.py` (r6, which made the pinned row, cuts the same Metal) |
 | type-7 template | built from the framing in `inputs.json`; or `--template FILE`, the MetalOld capture r2 shipped (sha256 `ce4640d4…`) | see below |
 | OCLP's compilers, HD 4000 driver, plugin chain | on the target, at their installed paths, only read | `run.sh` records their sha256 in `system.txt` |
-| OCLP's `MetalOld.dylib` | OCLP hardware artifact, `payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib`; `--metalold FILE` | sha256 `90a1ff7a…`; with the Metal cut, `abi.py` generates `OUT/work/layouts.inc` from it (never committed) |
+| OCLP's `MetalOld.dylib` | OCLP hardware artifact, `payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib`; `--metalold FILE` | sha256 `90a1ff7a…`; with the Metal cut, `abi.py` generates `OUT/work/layouts.inc` from it, and from PatcherSupportPkg's Metal 263.8 with `--psp` (never committed) |
 | a src/cache/shaders replay runtime | host replay only (`make.py host-runtime --from RT`) | the runtime's own `sources.json` |
 
 **The template.** r2 shipped MetalOld's captured type-7 request for `add1` (3,504 bytes). The stand-in only uses its
@@ -391,8 +428,14 @@ changed type in any importer.
 | AMDRadeonX6000MTLDriver (12.5-25) | Navi | 263.8 | 26 | 26 | 20 |
 | MTLCompiler 31001, 3802 (13.6-25) | compilers | 306.3.5 | 31, 0 | 0 | 13, 0 |
 
-The private descriptor tables (`layouts.inc`) are MetalOld 306's, for the HD 4000 driver; the 12.5 drivers would need
-tables against Metal 263.8 (see Descriptor structs).
+Each `IMPORTER` row also names the importer's donor; the shim picks the descriptor tables by it (Descriptor structs).
+
+**`_MTLDevice` on 26C62.** 27.3 dropped `_recompiledBinaryArchiveMap` and `_binaryArchiveUsage` from `_MTLDevice`
+(712 → 696 B), so every ivar after them sits 16 bytes earlier (`_featureQueries` 680 → 664, `_supportedGPUFamilies`
+648 → 632, `_isFirstParty` 608 → 592). 268 of `_MTLDevice`'s methods read one of the moved ivars (`abi.py
+moved_ivar_readers`; 242 feature getters through `_featureQueries`), each the same ivar at its own build's offset; no
+importer binds a `_MTLDevice` ivar, and the two methods whose ivars 26C62 dropped are the shim's on both builds. The
+test pins both builds' offsets and these counts.
 
 ## Building the test bundle
 
@@ -741,6 +784,25 @@ answers are identical between the builds; on 26B131 every request is byte-identi
 changes, and the replies differ only in 3802's per-process bytes. Compute cases end with a signal in teardown on the
 fake device (exit 111), before and after.
 
+**Compute teardown on the host (2026-12-15).** The signal is the fake device's, not a Metal ABI fault: under the
+runtime's own MetalOld (`host-control.sh`, the Metal the driver was built for) the same case faults at the same
+instruction with the same register values. `-[MTLIGComputePipelineState dealloc]` → `freeKernelPrivateDataAndHeaps`
+walks a `std::map` in the pipeline's decoded kernel binary whose node pointer is garbage: `storeCompilerOutput:` runs,
+but decoding the kernel binary allocates its heap through `IOAccelResourceCreate`, which the replay interposer answers
+with NULL, and the failed decode leaves the binary half filled (threadExecutionWidth 0; 32 on the laptop, where r2
+tore down cleanly).
+
+**OCLP's 12.5 SKL driver (2026-12-15).** tests/test_replay_12_5.py runs `device-info` with the SKL driver (12.5-25)
+as the replay's driver: its `impostor.dylib` replaced by an IOKit re-export, PCI ID 0x1916, and the two device-info
+fields it tests set (selector 11's 92-byte struct, offsets 0x14 and 0x38; tests/fake_devinfo.c). The shim lets it
+through (72 ivars, 31 superclasses, 263.8's tables), 141 selectors attach to its 13 classes, and 27's
+`-initWithAcceleratorPort:` hands over to the driver's `-initializeDevice:sharedRef:`. It ends there on this host:
+the driver creates 13 resource pools and `-initializeFixedAllocators` writes into the CPU mapping of its first state
+heap, which the interposer never makes (address 0). A compile is out of reach for a second reason: the SKL device
+answers `llvmVersion` 3902 and compiles through 12.5's `AppleIntelGraphicsShared.bundle` IGC plugin
+(`libMTLIGCCompilerPlugin.dylib`, `libigc.dylib`), which OCLP pairs with the OS's own MTLCompiler (its Skylake patch
+set installs no compiler), not 31001/3802; the stand-in routes every plugin-bound request to 3802.
+
 ## Verify
 
 ```sh
@@ -777,7 +839,12 @@ With the variables: `METAL_ADAPTER_METALOLD` and `METAL_ADAPTER_METAL27` (each c
 positions against what both binaries' getters read and the driver's read offsets landing on the right fields; with
 both cuts, their tables are equal and the flip's pattern matches once in each, at the recorded offset.
 `METAL_ADAPTER_PSP`: `ivars.inc` is what `make.py ivars` makes, the HD 4000 driver's private-struct readers are the 26
-call sites above and take every struct const; with a cut, `driver-abi` has no error.
+call sites above and take every struct const, each 12.5 driver's call sites are counted and mapped to structs of
+`READS['263.8']`; with a cut, `driver-abi` has no error, and `layouts.inc` also carries 263.8's five tables (their
+compute pipeline offsets checked against both binaries' getters, the 12.5 drivers' reads landing on the right
+fields). With both cuts: `_MTLDevice`'s moved-ivar readers (above). [tests/test_replay_12_5.py](tests/test_replay_12_5.py):
+with `METAL_ADAPTER_PSP` the 12.5 drivers' impostor binds and swizzles; with `METAL_ADAPTER_HOSTRT` and a `--psp`
+`METAL_ADAPTER_BUNDLE` too, the SKL replay above.
 `tests/test_installed.py`: the installed stand-in built natively (silent, its template equal to `make.py`'s); the
 installed shim, built with an empty layout table, loaded under Rosetta into a process whose Metal is the host's own:
 quiet refusal, the process goes on (the test build still exits 70). `METAL_ADAPTER_INSTALLED=OUT` (a `make.py
@@ -786,8 +853,11 @@ switch and nothing on stderr by default, the switch with `HAO_METAL27_INTERNAL=1
 `METAL_ADAPTER_BUNDLE` too, OUT's Metal is the bundle's.
 `METAL_ADAPTER_BUNDLE` runs a Rosetta probe that makes texture, render pipeline and colour
 attachment descriptors through 27's public API and reads their private structs through the shim, from a dylib in a
-folder named like a driver bundle, checking every value at MetalOld's offset (and that ordinary callers still get
-27's struct), the copy reused and translated again after a change, eight threads at once, and a write reported. `METAL_ADAPTER_R2_RESULTS` makes the stand-in rebuild target run 2's own type-7 and spliced type-1
+folder named like the HD 4000 driver's bundle, checking every value at MetalOld's offset (and that ordinary callers
+still get 27's struct), the copy reused and translated again after a change, eight threads at once, and a write
+reported; with a `--psp` bundle, the same from a folder named like the SKL driver's bundle at 263.8's offsets
+(compute pipeline, texture, render pipeline, render pass), and a shim rebuilt with MetalOld's tables alone refusing
+the SKL driver (exit 70) while letting the HD 4000 driver through. `METAL_ADAPTER_R2_RESULTS` makes the stand-in rebuild target run 2's own type-7 and spliced type-1
 requests from its type-1 requests and 31001 replies, byte for byte, with the built template (and the captured one,
 with `METAL_ADAPTER_TEMPLATE`). `METAL_ADAPTER_R3_RESULTS` runs the reflection cut on target run 3's own 3802
 render replies: each vertex reply loses only its table, each fragment reply is left alone.

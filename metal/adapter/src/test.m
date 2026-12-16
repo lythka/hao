@@ -565,6 +565,101 @@ static int run_binary_archive(id<MTLDevice> dev, NSString *how, char **argv) {
   return result(ok ? "PASS" : "FAIL", props);
 }
 
+// device-info, second part: the size, alignment and object queries whose answer depends on a capability the device
+// reports (ray tracing, sparse textures, rasterization rate maps, counters, dynamic libraries, tensors, Metal 4,
+// log states), one "[test] query NAME ANSWER" line each; an exception is printed as the answer. (No IO command queue:
+// the host replay's device makes no command queue.)
+#define Q(label, fmt, ...) do { @try { fprintf(stderr, "[test] query %s " fmt "\n", label, __VA_ARGS__); } \
+  @catch (NSException *x) { fprintf(stderr, "[test] query %s raised %s\n", label, x.name.UTF8String); } } while (0)
+#define RESPONDS(sel) [(id)dev respondsToSelector:sel_registerName(sel)]
+static const char *obj(id o) { return o ? object_getClassName(o) : "nil"; }
+static const char *err(NSError *e) {
+  static char b[256];
+  if (!e) return "-";
+  snprintf(b, sizeof b, "%s/%ld", e.domain.UTF8String, (long)e.code);
+  return b;
+}
+static void device_queries(id<MTLDevice> dev) {
+  MTLPrimitiveAccelerationStructureDescriptor *as = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+  MTLAccelerationStructureTriangleGeometryDescriptor *tri = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+  tri.triangleCount = 1;
+  as.geometryDescriptors = @[tri];
+  if (RESPONDS("accelerationStructureSizesWithDescriptor:")) {
+    MTLAccelerationStructureSizes z = {0};
+    @try { z = [dev accelerationStructureSizesWithDescriptor:as]; } @catch (NSException *x) { fprintf(stderr, "[test] query accelerationStructureSizes raised %s\n", x.name.UTF8String); }
+    fprintf(stderr, "[test] query accelerationStructureSizes %lu %lu %lu\n", (unsigned long)z.accelerationStructureSize,
+            (unsigned long)z.buildScratchBufferSize, (unsigned long)z.refitScratchBufferSize);
+  }
+  if (RESPONDS("heapAccelerationStructureSizeAndAlignWithSize:")) {
+    MTLSizeAndAlign a = {0}, b = {0};
+    @try { a = [dev heapAccelerationStructureSizeAndAlignWithSize:4096]; b = [dev heapAccelerationStructureSizeAndAlignWithDescriptor:as]; }
+    @catch (NSException *x) { fprintf(stderr, "[test] query heapAccelerationStructureSizeAndAlign raised %s\n", x.name.UTF8String); }
+    fprintf(stderr, "[test] query heapAccelerationStructureSizeAndAlignWithSize %lu %lu\n", (unsigned long)a.size, (unsigned long)a.align);
+    fprintf(stderr, "[test] query heapAccelerationStructureSizeAndAlignWithDescriptor %lu %lu\n", (unsigned long)b.size, (unsigned long)b.align);
+  }
+  Q("newAccelerationStructureWithSize", "%s", obj([dev newAccelerationStructureWithSize:4096]));
+  Q("newAccelerationStructureWithDescriptor", "%s", obj([dev newAccelerationStructureWithDescriptor:as]));
+  Q("sparseTileSizeInBytesForSparsePageSize16", "%lu", (unsigned long)[dev sparseTileSizeInBytesForSparsePageSize:MTLSparsePageSize16]);
+  Q("sparseTileSizeInBytesForSparsePageSize64", "%lu", (unsigned long)[dev sparseTileSizeInBytesForSparsePageSize:MTLSparsePageSize64]);
+  Q("sparseTileSizeInBytesForSparsePageSize256", "%lu", (unsigned long)[dev sparseTileSizeInBytesForSparsePageSize:MTLSparsePageSize256]);
+  Q("supportsRasterizationRateMapWithLayerCount1", "%d", [dev supportsRasterizationRateMapWithLayerCount:1]);
+  MTLRasterizationRateMapDescriptor *rr = [MTLRasterizationRateMapDescriptor rasterizationRateMapDescriptorWithScreenSize:MTLSizeMake(64, 64, 0)];
+  const float q[2] = {1.0f, 0.5f};
+  MTLRasterizationRateLayerDescriptor *layer = [[MTLRasterizationRateLayerDescriptor alloc] initWithSampleCount:MTLSizeMake(2, 2, 0) horizontal:q vertical:q];
+  [rr setLayer:layer atIndex:0];
+  Q("newRasterizationRateMapWithDescriptor", "%s", obj([dev newRasterizationRateMapWithDescriptor:rr]));
+  for (int i = 0; i < 5; i++) {
+    char n[64]; snprintf(n, sizeof n, "supportsCounterSampling%d", i);
+    Q(n, "%d", [dev supportsCounterSampling:(MTLCounterSamplingPoint)i]);
+  }
+  Q("supportsVertexAmplificationCount2", "%d", [dev supportsVertexAmplificationCount:2]);
+  for (NSUInteger c = 1; c <= 8; c *= 2) {
+    char n[64]; snprintf(n, sizeof n, "supportsTextureSampleCount%lu", (unsigned long)c);
+    Q(n, "%d", [dev supportsTextureSampleCount:c]);
+  }
+  NSError *e = nil;
+  Q("newDynamicLibraryWithURL", "%s %s", obj([dev newDynamicLibraryWithURL:[NSURL fileURLWithPath:@"/nonexistent.metallib"] error:&e]), err(e));
+  MTLTensorDescriptor *td = [MTLTensorDescriptor new];
+  td.dimensions = [[MTLTensorExtents alloc] initWithRank:1 values:(const NSInteger[]){16}];
+  td.dataType = MTLTensorDataTypeFloat32;
+  MTLSizeAndAlign ts = {0};
+  @try { ts = [dev tensorSizeAndAlignWithDescriptor:td]; } @catch (NSException *x) { fprintf(stderr, "[test] query tensorSizeAndAlign raised %s\n", x.name.UTF8String); }
+  fprintf(stderr, "[test] query tensorSizeAndAlignWithDescriptor %lu %lu\n", (unsigned long)ts.size, (unsigned long)ts.align);
+  e = nil;
+  Q("newTensorWithDescriptor", "%s %s", obj([dev newTensorWithDescriptor:td error:&e]), err(e));
+  Q("newMTL4CommandQueue", "%s", obj([dev newMTL4CommandQueue]));
+  Q("newCommandAllocator", "%s", obj([dev newCommandAllocator]));
+  Q("newArgumentTableWithDescriptor", "%s", obj([dev newArgumentTableWithDescriptor:[MTL4ArgumentTableDescriptor new] error:&e]));
+  e = nil;
+  Q("newCompilerWithDescriptor", "%s %s", obj([dev newCompilerWithDescriptor:[MTL4CompilerDescriptor new] error:&e]), err(e));
+  Q("sizeOfCounterHeapEntryTimestamp", "%lu", (unsigned long)[dev sizeOfCounterHeapEntry:MTL4CounterHeapTypeTimestamp]);
+  e = nil;
+  MTL4CounterHeapDescriptor *ch = [MTL4CounterHeapDescriptor new];
+  ch.type = MTL4CounterHeapTypeTimestamp;
+  ch.count = 4;
+  Q("newCounterHeapWithDescriptor", "%s %s", obj([dev newCounterHeapWithDescriptor:ch error:&e]), err(e));
+  e = nil;
+  MTLCounterSampleBufferDescriptor *cs = [MTLCounterSampleBufferDescriptor new];
+  cs.sampleCount = 4;
+  Q("newCounterSampleBufferWithDescriptor", "%s %s", obj([dev newCounterSampleBufferWithDescriptor:cs error:&e]), err(e));
+  e = nil;
+  Q("newLogStateWithDescriptor", "%s %s", obj([dev newLogStateWithDescriptor:[MTLLogStateDescriptor new] error:&e]), err(e));
+  e = nil;
+  Q("newResidencySetWithDescriptor", "%s %s", obj([dev newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&e]), err(e));
+  MTLIndirectCommandBufferDescriptor *icb = [MTLIndirectCommandBufferDescriptor new];
+  icb.commandTypes = MTLIndirectCommandTypeConcurrentDispatch;
+  Q("newIndirectCommandBufferWithDescriptor", "%s", obj([dev newIndirectCommandBufferWithDescriptor:icb maxCommandCount:4 options:0]));
+  Q("maxThreadgroupMemoryLength", "%lu", (unsigned long)dev.maxThreadgroupMemoryLength);
+  Q("maximumConcurrentCompilationTaskCount", "%lu", (unsigned long)dev.maximumConcurrentCompilationTaskCount);
+  Q("queryTimestampFrequency", "%llu", (unsigned long long)[dev queryTimestampFrequency]);
+  Q("maxBufferLength", "%lu", (unsigned long)dev.maxBufferLength);
+  // last: the 11.7.10 driver's own method asserts ("not yet implemented") and ends the process
+  MTLSize t = {0};
+  @try { t = [dev sparseTileSizeWithTextureType:MTLTextureType2D pixelFormat:MTLPixelFormatRGBA8Unorm sampleCount:1]; }
+  @catch (NSException *x) { fprintf(stderr, "[test] query sparseTileSize raised %s\n", x.name.UTF8String); }
+  fprintf(stderr, "[test] query sparseTileSizeWithTextureType %lu %lu %lu\n", (unsigned long)t.width, (unsigned long)t.height, (unsigned long)t.depth);
+}
+
 // device-info: what 27's Metal (or MetalOld) answers for this device: each GPU family, and the capabilities that gate
 // the paths the driver has no code for. One line each; PASS when the device answers them all without raising.
 static int run_device_info(id<MTLDevice> dev, NSString *how) {
@@ -581,7 +676,7 @@ static int run_device_info(id<MTLDevice> dev, NSString *how) {
       "supportsGFXIndirectCommandBuffers", "supportsCMPIndirectCommandBuffers", "supportsMeshShaders",
       "supportsStackOverflowErrorCode", "supportsPlacementHeaps", "supportsSparseHeaps", "supportsLateEvalEvent",
       "supportsFunctionStitching", "supportsPipelineLibraries", "areProgrammableSamplePositionsSupported",
-      "areRasterOrderGroupsSupported", "hasUnifiedMemory", "isLowPower", "isHeadless", "isRemovable"};
+      "areRasterOrderGroupsSupported", "hasUnifiedMemory", "isLowPower", "isHeadless", "isRemovable", "supportsSparseTextures"};
   static const char *nums[] = {"argumentBuffersSupport", "readWriteTextureSupport", "featureProfile", "maxArgumentBufferSamplerCount",
       "maxBufferLength", "recommendedMaxWorkingSetSize", "sparseTileSizeInBytes", "counterSets"};
   @try {
@@ -601,6 +696,7 @@ static int run_device_info(id<MTLDevice> dev, NSString *how) {
       if (![(id)dev respondsToSelector:sel]) { fprintf(stderr, "[test] value %s unanswered\n", nums[i]); continue; }
       fprintf(stderr, "[test] value %s %#lx\n", nums[i], ((unsigned long (*)(id, SEL))objc_msgSend)((id)dev, sel));
     }
+    device_queries(dev);
     return result("PASS", [NSString stringWithFormat:@"device=\"%@\" via=%@ families=%@", dev.name, how, yes]);
   } @catch (NSException *x) {
     return result("FAIL", [NSString stringWithFormat:@"raised %@: %@", x.name, x.reason]);

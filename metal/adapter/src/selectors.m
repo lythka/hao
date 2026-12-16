@@ -163,15 +163,6 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelDevice @end
     return nil;
   return [FWD(self) newBufferWithLength:[FWD(descriptor) length] options:[FWD(descriptor) resourceOptions]];
 }
-- (HaoSize)sparseTileSizeWithTextureType:(unsigned long)type pixelFormat:(unsigned long)format sampleCount:(unsigned long)samples sparsePageSize:(long)pageSize {
-  (void)pageSize;   // one page size on this stack; the device reports no sparse tiles anyway
-  if (answers(self, @selector(sparseTileSizeWithTextureType:pixelFormat:sampleCount:)))
-    return [FWD(self) sparseTileSizeWithTextureType:type pixelFormat:format sampleCount:samples];
-  return (HaoSize){0, 0, 0};
-}
-- (HaoSize)tileSizeWithSparsePageSize:(long)pageSize textureType:(unsigned long)type pixelFormat:(unsigned long)format sampleCount:(unsigned long)samples {
-  return [(HaoMetal27SelDevice *)self sparseTileSizeWithTextureType:type pixelFormat:format sampleCount:samples sparsePageSize:pageSize];
-}
 @end
 
 // ---- command queue (_MTLCommandQueue): the device never hands out a residency set, so there is nothing to add -------
@@ -445,6 +436,153 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelHeap @end
 - (BOOL)replaceBackingWithRanges:(id)ranges readOnly:(BOOL)readOnly { (void)ranges; (void)readOnly; return NO; }
 @end
 
+// ---- answers that follow the device's own capability answers ----------------------------------------------------------
+// 27's _MTLDevice computes sizes for features the device reports it does not have (host replay of the HD 4000 device,
+// which answers supportsRaytracing NO: accelerationStructureSizesWithDescriptor: 1536/6400/512 for one triangle,
+// heapAccelerationStructureSizeAndAlignWithSize: 4096/4; sparse tile sizes of 16, 64 and 256 KB with no sparse
+// textures; supportsCounterSampling: YES at draw, dispatch and blit boundaries with no counter set), and the 11.7.10
+// driver's own sparseTileSizeWithTextureType:pixelFormat:sampleCount: asserts ("not yet implemented") and ends the
+// process. For these selectors the answer follows the capability, whoever answered before (27's base or the driver):
+// a device with the capability keeps that answer; one without gets what 27 itself answers for a feature it lacks
+// (tensorSizeAndAlignWithDescriptor: 0/0 on this device): sizes 0, no object, NO, and an error where the call takes
+// one. Added to every device and heap class of a driver image, in place of whatever it inherited or defined.
+enum { C_RAYTRACING, C_SPARSE, C_COUNTERS, C_DYLIBS };
+static BOOL capable(id device, int which) {
+  static const char *const sel[] = {"supportsRaytracing", "supportsSparseTextures", "counterSets", "supportsDynamicLibraries"};
+  SEL s = sel_registerName(sel[which]);
+  if (!device || !answers(device, s)) return NO;
+  if (which == C_COUNTERS) {
+    id sets = ((id (*)(id, SEL))objc_msgSend)(device, s);
+    return sets && ((unsigned long (*)(id, SEL))objc_msgSend)(sets, sel_registerName("count")) > 0;
+  }
+  return ((BOOL (*)(id, SEL))objc_msgSend)(device, s);
+}
+// What answered before (the driver's or 27's), per class: the capable device keeps it.
+static struct { Class cls; SEL sel; IMP prev; } gPrev[96];
+static int gNPrev;
+static IMP prev_imp(id self, SEL sel) {
+  int n = __atomic_load_n(&gNPrev, __ATOMIC_ACQUIRE);
+  for (Class c = object_getClass(self); c; c = class_getSuperclass(c))
+    for (int i = 0; i < n; i++)
+      if (gPrev[i].cls == c && gPrev[i].sel == sel) return gPrev[i].prev;
+  return NULL;
+}
+#define PREV(type, ...) ((type)prev_imp(self, _cmd))(self, _cmd, ##__VA_ARGS__)
+typedef struct { unsigned long size, scratch, refit; } HaoASSizes;                // MTLAccelerationStructureSizes
+typedef struct { unsigned long size, align; } HaoSizeAndAlign;                    // MTLSizeAndAlign
+
+__attribute__((objc_root_class)) @interface HaoMetal27GatedDevice @end
+@implementation HaoMetal27GatedDevice
+- (HaoASSizes)accelerationStructureSizesWithDescriptor:(id)descriptor {
+  if (capable(self, C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(HaoASSizes (*)(id, SEL, id), descriptor);
+  return (HaoASSizes){0, 0, 0};
+}
+- (HaoSizeAndAlign)heapAccelerationStructureSizeAndAlignWithSize:(unsigned long)size {
+  if (capable(self, C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(HaoSizeAndAlign (*)(id, SEL, unsigned long), size);
+  return (HaoSizeAndAlign){0, 0};
+}
+- (HaoSizeAndAlign)heapAccelerationStructureSizeAndAlignWithDescriptor:(id)descriptor {
+  if (capable(self, C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(HaoSizeAndAlign (*)(id, SEL, id), descriptor);
+  return (HaoSizeAndAlign){0, 0};
+}
+- (id)newAccelerationStructureWithSize:(unsigned long)size {
+  if (capable(self, C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, unsigned long), size);
+  return nil;
+}
+- (id)newAccelerationStructureWithDescriptor:(id)descriptor {
+  if (capable(self, C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, id), descriptor);
+  return nil;
+}
+- (HaoSize)sparseTileSizeWithTextureType:(unsigned long)type pixelFormat:(unsigned long)format sampleCount:(unsigned long)samples {
+  if (capable(self, C_SPARSE) && prev_imp(self, _cmd)) return PREV(HaoSize (*)(id, SEL, unsigned long, unsigned long, unsigned long), type, format, samples);
+  return (HaoSize){0, 0, 0};
+}
+// the page-size forms: nobody answers them under 27 (metalold-selectors' rule): a capable device's tile for its one
+// page size, the three-argument answer
+- (HaoSize)sparseTileSizeWithTextureType:(unsigned long)type pixelFormat:(unsigned long)format sampleCount:(unsigned long)samples sparsePageSize:(long)pageSize {
+  if (!capable(self, C_SPARSE)) return (HaoSize){0, 0, 0};
+  if (prev_imp(self, _cmd))
+    return PREV(HaoSize (*)(id, SEL, unsigned long, unsigned long, unsigned long, long), type, format, samples, pageSize);
+  return [FWD(self) sparseTileSizeWithTextureType:type pixelFormat:format sampleCount:samples];
+}
+- (HaoSize)tileSizeWithSparsePageSize:(long)pageSize textureType:(unsigned long)type pixelFormat:(unsigned long)format sampleCount:(unsigned long)samples {
+  if (!capable(self, C_SPARSE)) return (HaoSize){0, 0, 0};
+  if (prev_imp(self, _cmd))
+    return PREV(HaoSize (*)(id, SEL, long, unsigned long, unsigned long, unsigned long), pageSize, type, format, samples);
+  return [FWD(self) sparseTileSizeWithTextureType:type pixelFormat:format sampleCount:samples];
+}
+- (unsigned long)sparseTileSizeInBytes {
+  if (capable(self, C_SPARSE) && prev_imp(self, _cmd)) return PREV(unsigned long (*)(id, SEL));
+  return 0;
+}
+- (unsigned long)sparseTileSizeInBytesForSparsePageSize:(long)pageSize {
+  if (capable(self, C_SPARSE) && prev_imp(self, _cmd)) return PREV(unsigned long (*)(id, SEL, long), pageSize);
+  return 0;
+}
+- (BOOL)supportsCounterSampling:(unsigned long)point {
+  if (capable(self, C_COUNTERS) && prev_imp(self, _cmd)) return PREV(BOOL (*)(id, SEL, unsigned long), point);
+  return NO;
+}
+- (id)newCounterSampleBufferWithDescriptor:(id)descriptor error:(id *)error {
+  if (capable(self, C_COUNTERS) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, id, id *), descriptor, error);
+  return unsupported(error, _cmd);
+}
+- (id)newDynamicLibrary:(id)library error:(id *)error {
+  if (capable(self, C_DYLIBS) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, id, id *), library, error);
+  return unsupported(error, _cmd);
+}
+- (id)newDynamicLibraryWithURL:(id)url error:(id *)error {
+  if (capable(self, C_DYLIBS) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, id, id *), url, error);
+  return unsupported(error, _cmd);
+}
+@end
+
+// heaps: an acceleration structure only on a device that has them (the heap's device answers)
+static id heap_device(id heap) {
+  SEL d = sel_registerName("device");
+  return answers(heap, d) ? ((id (*)(id, SEL))objc_msgSend)(heap, d) : nil;
+}
+__attribute__((objc_root_class)) @interface HaoMetal27GatedHeap @end
+@implementation HaoMetal27GatedHeap
+- (id)newAccelerationStructureWithSize:(unsigned long)size {
+  if (capable(heap_device(self), C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, unsigned long), size);
+  return nil;
+}
+- (id)newAccelerationStructureWithDescriptor:(id)descriptor {
+  if (capable(heap_device(self), C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, id), descriptor);
+  return nil;
+}
+- (id)newAccelerationStructureWithSize:(unsigned long)size offset:(unsigned long)offset {
+  if (capable(heap_device(self), C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, unsigned long, unsigned long), size, offset);
+  return nil;
+}
+- (id)newAccelerationStructureWithDescriptor:(id)descriptor offset:(unsigned long)offset {
+  if (capable(heap_device(self), C_RAYTRACING) && prev_imp(self, _cmd)) return PREV(id (*)(id, SEL, id, unsigned long), descriptor, offset);
+  return nil;
+}
+@end
+
+// Puts GATED's methods on CLS, keeping what CLS answered before (its own method or an inherited one) for the capable.
+static unsigned attach_gated(Class cls, Class gated) {
+  unsigned n = 0, added = 0;
+  Method *ms = class_copyMethodList(gated, &n);
+  for (unsigned i = 0; i < n; i++) {
+    SEL sel = method_getName(ms[i]);
+    Method have = class_getInstanceMethod(cls, sel);
+    IMP mine = method_getImplementation(ms[i]);
+    if (have && method_getImplementation(have) == mine) continue;               // already gated (a second attach)
+    if (gNPrev == (int)(sizeof gPrev / sizeof *gPrev)) break;
+    gPrev[gNPrev].cls = cls;
+    gPrev[gNPrev].sel = sel;
+    gPrev[gNPrev].prev = have ? method_getImplementation(have) : NULL;
+    __atomic_store_n(&gNPrev, gNPrev + 1, __ATOMIC_RELEASE);
+    class_replaceMethod(cls, sel, mine, method_getTypeEncoding(ms[i]));
+    added++;
+  }
+  free(ms);
+  return added;
+}
+
 // ---- attach ----------------------------------------------------------------------------------------------------------
 // 27 base class (in the driver class's superclass chain) -> donor
 static const struct { const char *base, *donor; } kTable[] = {
@@ -462,6 +600,12 @@ static const struct { const char *base, *donor; } kTable[] = {
     {"_MTLRenderPipelineState", "HaoMetal27SelRenderPipeline"},
     {"_MTLDepthStencilState", "HaoMetal27SelDepthStencil"},
     {"MTLIOAccelHeap", "HaoMetal27SelHeap"},
+};
+
+// 27 base class -> the answers that follow the device's capabilities (attach_gated)
+static const struct { const char *base, *donor; } kGated[] = {
+    {"_MTLDevice", "HaoMetal27GatedDevice"},
+    {"MTLIOAccelHeap", "HaoMetal27GatedHeap"},
 };
 
 static const void *gStub;            // 27's Metal: an answer whose code is here may be replaced
@@ -496,12 +640,18 @@ __attribute__((visibility("default"))) unsigned hao_selectors_attach_image(const
     const char *simg = class_getImageName(sup);
     if (simg && !strcmp(simg, path)) continue;                                  // a subclass inherits from its parent
     unsigned added = 0;
-    for (Class a = sup; a; a = class_getSuperclass(a))
+    for (Class a = sup; a; a = class_getSuperclass(a)) {
       for (size_t k = 0; k < sizeof kTable / sizeof *kTable; k++)
         if (!strcmp(class_getName(a), kTable[k].base)) {
           Class donor = objc_getClass(kTable[k].donor);
           if (donor) added += attach_donor(cls, donor, stub);
         }
+      for (size_t k = 0; k < sizeof kGated / sizeof *kGated; k++)
+        if (!strcmp(class_getName(a), kGated[k].base)) {
+          Class gated = objc_getClass(kGated[k].donor);
+          if (gated) added += attach_gated(cls, gated);
+        }
+    }
     if (added) {
       classes++;
       if (gSay) gSay("[shim] selectors: %s: %u added\n", names[i], added);

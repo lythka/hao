@@ -49,15 +49,20 @@ def cuts():
 
 
 def inc(build=None):
-    """layouts.inc generated from the env-provided MetalOld and a Metal cut (checked against inputs.json)"""
+    """layouts.inc generated as make.py does (layout_donors) from the env-provided MetalOld, with
+    METAL_ADAPTER_PSP every donor, and a Metal cut (each checked against inputs.json)"""
     build = build or sorted(cuts())[0]
     if build not in _INC:
         old, new = os.environ['METAL_ADAPTER_METALOLD'], cuts()[build]
         if MAKE['sha'](old) != MAKE['INPUTS']['metalold']['sha256']:
             raise AssertionError(f'{old} is not the MetalOld in inputs.json')
+        psp = os.environ.get('METAL_ADAPTER_PSP')
+        if psp:
+            MAKE['check_psp'](psp)
         with tempfile.TemporaryDirectory() as t:
             out = Path(t, 'layouts.inc')
-            subprocess.run(['python3.14', '-I', str(TOOL / 'abi.py'), 'layouts', old, new, '--out', str(out)],
+            subprocess.run(['python3.14', '-I', str(TOOL / 'abi.py'), 'layouts', new,
+                            *(f'{n}={p}' for n, p in MAKE['layout_donors'](old, psp)), '--out', str(out)],
                            check=True, capture_output=True)
             _INC[build] = out.read_text()
     return _INC[build]
@@ -67,17 +72,27 @@ def c_unquote(s):
     return s[1:-1].replace('\\"', '"').replace('\\\\', '\\')
 
 
-def table(text=None):
-    """{struct: {'class', 'sel', 'osize', 'nsize', 'nenc', 'oenc', 'fields': {name: (oo, os, ob, ow, no, ns, nb, nw, cv)}}}"""
-    out = {}
-    for m in re.finditer(r'LAYOUT_BEGIN\((\w+), (\w+), (\w+), (\d+), (\d+), ("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*")\)(.*?)LAYOUT_END',
-                         text if text is not None else inc(), re.S):
+def tables(text=None):
+    """{donor: {struct: {'k', 'class', 'sel', 'osize', 'nsize', 'nenc', 'oenc', 'fields': {name: (oo, os, ob, ow, no, ns, nb,
+    nw, cv)}}}}, every DONOR row a key (an empty dict: nothing of it moved)"""
+    text = text if text is not None else inc()
+    out = {c_unquote(d): {} for d in re.findall(r'^DONOR\(("(?:[^"\\]|\\.)*")\)$', text, re.M)}
+    q = r'("(?:[^"\\]|\\.)*")'
+    for m in re.finditer(r'LAYOUT_BEGIN\((\d+), (\w+), (\w+), (\w+), (\d+), (\d+), ' + q + r',\s*' + q + r', ' + q +
+                         r'\)(.*?)LAYOUT_END\((\d+)\)', text, re.S):
         fields = {}
-        for f in re.finditer(r'FIELD\(("(?:[^"\\]|\\.)*"), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+)\)', m.group(8)):
+        for f in re.finditer(r'FIELD\(("(?:[^"\\]|\\.)*"), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+)\)', m.group(10)):
             fields[c_unquote(f.group(1))] = tuple(int(f.group(k)) for k in range(2, 11))
-        out[m.group(3)] = {'class': m.group(1), 'sel': m.group(2), 'osize': int(m.group(4)), 'nsize': int(m.group(5)),
-                           'nenc': c_unquote(m.group(6)), 'oenc': c_unquote(m.group(7)), 'fields': fields}
+        assert m.group(1) == m.group(11)
+        out[c_unquote(m.group(9))][m.group(4)] = {
+            'k': int(m.group(1)), 'class': m.group(2), 'sel': m.group(3), 'osize': int(m.group(5)), 'nsize': int(m.group(6)),
+            'nenc': c_unquote(m.group(7)), 'oenc': c_unquote(m.group(8)), 'fields': fields}
     return out
+
+
+def table(text=None, donor='306.3.5'):
+    """one donor's tables: {struct: ...} as tables() gives them"""
+    return tables(text)[donor]
 
 
 # What each binary's getter reads, from its disassembly (MetalOld: OCLP 13.2.1-25, 27: 26B131 Metal 383.1), as
@@ -102,6 +117,20 @@ GETTERS_27 = {
 DRIVER_READS = {'MTLRenderPipelineDescriptorPrivate': {'rasterizationEnabled': (0xd0, 2, 1),
                                                        'vertexDescriptor': (0x100, None, None),
                                                        'tessellationPartitionMode': (0x58, None, None)}}
+
+
+# Metal 263.8 (OCLP's 12.5 drivers' donor) and 27 (26B131 and 26C62), the compute pipeline's getters, from their
+# disassembly: 263.8 reads self + _private + N (the dylib's symbols), 27 reads self + 16 + N (_private at 16): the
+# struct offset N of each field
+GETTERS_263_COMPUTE = {'buffers': 40, 'supportIndirectCommandBuffers': 72, 'textureWriteRoundingMode': 80,
+                       'linkedFunctions': 136, 'maxStackCallDepth': 144, 'supportAddingBinaryFunctions': 152}
+GETTERS_27_COMPUTE = {'buffers': 48, 'supportIndirectCommandBuffers': 80, 'textureWriteRoundingMode': 104,
+                      'linkedFunctions': 160, 'maxStackCallDepth': 168, 'supportAddingBinaryFunctions': 176}
+# where 12.5 drivers read the compute pipeline's struct (SKL computeFunctionKeyWithComputePipelineDescriptor: 0x20, the
+# driver compiler options; X5000 GFX9_MtlComputePipelineState init: 0x8 the compute function, 0x88 the linked
+# functions, which 27 moved to 160: 27's 136 is pluginData)
+DRIVER_READS_263 = {'MTLComputePipelineDescriptorPrivate': {'driverCompilerOptions': 0x20, 'computeFunction': 0x8,
+                                                            'linkedFunctions': 0x88}}
 
 
 HAVE_INPUTS = bool(os.environ.get('METAL_ADAPTER_METALOLD') and os.environ.get('METAL_ADAPTER_METAL27'))
@@ -174,13 +203,25 @@ class Synthetic(unittest.TestCase):
 
     def test_write_inc_round_trip(self):
         sname, osize, nsize, fields, _ = ABI['fieldmap'](self.OLD, self.NEW)
+        t2 = ('{S="obj"@"NSObject""count"Q"flag"c""(?="a"Q"b"Q)""(?="hash"[2I]""{?="on"b1"mode"b3"wide"b30"tail"b2})'
+              '"ptr"^v"fn"^?"name"@"<Proto>""last"Q}')
+        sname2, osize2, nsize2, fields2, _ = ABI['fieldmap'](t2, self.NEW)
         with tempfile.TemporaryDirectory() as t:
             out = Path(t, 'l.inc')
-            ABI['write_inc']([('SInternal', '_descriptorPrivate', sname, osize, nsize, self.NEW, fields, self.OLD)], out)
-            got = table(out.read_text())
-        self.assertEqual(got['S']['oenc'], self.OLD)
-        self.assertEqual(got['S']['nenc'], self.NEW)
-        self.assertEqual(got['S']['fields']['mode'][:8], (32, 0, 1, 3, 40, 0, 2, 3))
+            ABI['write_inc']([('306.3.5', [('SInternal', '_descriptorPrivate', sname, osize, nsize, self.NEW, fields, self.OLD)]),
+                              ('263.8', [('SInternal', '_descriptorPrivate', sname2, osize2, nsize2, self.NEW, fields2, t2)]),
+                              ('9.9', [])], out)
+            text = out.read_text()
+            got = tables(text)
+        self.assertEqual(sorted(got), ['263.8', '306.3.5', '9.9'])
+        self.assertEqual(got['9.9'], {})                         # a donor whose structs all kept their place
+        self.assertEqual(got['306.3.5']['S']['oenc'], self.OLD)
+        self.assertEqual(got['306.3.5']['S']['nenc'], self.NEW)
+        self.assertEqual(got['306.3.5']['S']['fields']['mode'][:8], (32, 0, 1, 3, 40, 0, 2, 3))
+        self.assertEqual(got['263.8']['S']['oenc'], t2)
+        self.assertEqual(got['263.8']['S']['fields']['last'][:2], (64, 8))
+        self.assertEqual((got['306.3.5']['S']['k'], got['263.8']['S']['k']), (0, 1))   # unique per table, in order
+        self.assertEqual(text.count('LAYOUT_END'), 2)
 
 
 @unittest.skipUnless(shutil.which('xcrun') and shutil.which('otool'), 'needs Xcode')
@@ -270,6 +311,120 @@ class Table(unittest.TestCase):
         self.assertEqual(f['alphaToCoverageEnabled'][8], 1)  # 27's isAlphaToCoverageEnabled: nonzero
 
 
+HAVE_263 = HAVE_INPUTS and bool(os.environ.get('METAL_ADAPTER_PSP'))
+
+
+@unittest.skipUnless(HAVE_263, 'set METAL_ADAPTER_METALOLD, METAL_ADAPTER_METAL27 and METAL_ADAPTER_PSP')
+class Table263(unittest.TestCase):
+    """The tables for OCLP's 12.5 drivers (donor Metal 263.8), next to MetalOld's in the same layouts.inc."""
+    def test_donors(self):
+        self.assertEqual(sorted(tables()), ['263.8', '306.3.5'])
+
+    def test_five_structs(self):
+        self.assertEqual(sorted(table(donor='263.8')), [
+            'MTLComputePipelineDescriptorPrivate', 'MTLRenderPassDescriptorPrivate',
+            'MTLRenderPipelineAttachmentDescriptorPrivate', 'MTLRenderPipelineDescriptorPrivate',
+            'MTLTextureDescriptorPrivate'])
+        # MetalOld's set is unchanged: the HD 4000 driver reads no compute pipeline struct
+        self.assertEqual(sorted(table()), ['MTLRenderPipelineAttachmentDescriptorPrivate',
+                                           'MTLRenderPipelineDescriptorPrivate', 'MTLTextureDescriptorPrivate'])
+
+    def test_every_build_gets_the_same_tables(self):
+        sets = {b: tables(inc(b)) for b in cuts()}
+        first = next(iter(sets.values()))
+        for b, t in sets.items():
+            self.assertEqual(t, first, b)
+
+    def test_compute_pipeline_getters(self):
+        f = table(donor='263.8')['MTLComputePipelineDescriptorPrivate']['fields']
+        for name, off in GETTERS_263_COMPUTE.items():
+            with self.subTest(field=name):
+                self.assertEqual(f[name][0], off)
+                self.assertEqual(f[name][4], GETTERS_27_COMPUTE[name])
+        self.assertEqual(f['functionPointerGroups'][4], -1)          # gone in 27: left zero
+        self.assertEqual(table(donor='263.8')['MTLComputePipelineDescriptorPrivate']['osize'], 168)
+
+    def test_driver_reads_land_on_the_right_fields(self):
+        t = table(donor='263.8')
+        for sname, fields in DRIVER_READS_263.items():
+            for name, off in fields.items():
+                self.assertEqual(t[sname]['fields'][name][0], off, name)
+
+    def test_texture_and_render_pass(self):
+        t = table(donor='263.8')
+        tex = t['MTLTextureDescriptorPrivate']['fields']
+        self.assertEqual({k: (tex[k][0], tex[k][4]) for k in ('resolvedUsage', 'cpuCacheMode', 'storageMode')},
+                         {'resolvedUsage': (152, 192), 'cpuCacheMode': (160, 200), 'storageMode': (168, 208)})
+        rp = t['MTLRenderPassDescriptorPrivate']['fields']
+        self.assertEqual((rp['ditherEnabled'][0], rp['ditherEnabled'][4]), (41, 42))
+
+    def test_reads_are_found(self):
+        names = {ABI['struct_name'](v['private']) for v in ABI['classes'](next(iter(cuts().values()))).values()}
+        self.assertLessEqual(ABI['READS']['263.8'], names)
+
+
+# 27.3 (26C62) dropped _recompiledBinaryArchiveMap and _binaryArchiveUsage from _MTLDevice: every ivar after them sits
+# 16 bytes earlier. The offsets of each build (objc metadata of the pinned cuts) and how many of _MTLDevice's methods
+# read each moved ivar (the same ivar in both builds, each at its own build's offset).
+MTLDEVICE = {'26B131': {'size': 712, '_isFirstParty': 608, '_architecture': 616, '_initConnectionOnceToken': 624,
+                        '_supportedGPUFamilies': 648, '_featureQueries': 680, '_commandBufferErrorOptions': 704},
+             '26C62': {'size': 696, '_isFirstParty': 592, '_architecture': 600, '_initConnectionOnceToken': 608,
+                       '_supportedGPUFamilies': 632, '_featureQueries': 664, '_commandBufferErrorOptions': 688}}
+MOVED_READERS = {'_featureQueries': 242, '_internalLogBufferResidencySet': 4, '_requiresLegacyCompilerProcessesCount': 4,
+                 '_initConnectionOnceToken': 3, '_supportedGPUFamilies': 3, '_commandBufferErrorOptions': 2,
+                 '_workaroundNewLibraryWithSourceImplicitInvariantPosition': 2, '_isFirstParty': 2,
+                 '_shouldMaximizeConcurrentCompilation': 2, '_architecture': 1, '_defaultLogState': 1,
+                 '_initDefaultLogState': 1, '_workaroundNewLibraryWithSourceReplaceFastMathWithRelaxedMath': 1}
+GETTERS_MOVED = {'supportsFamily:': '_supportedGPUFamilies', 'supportsFunctionPointers': '_featureQueries',
+                 'supportsDynamicAttributeStride': '_featureQueries', 'supportsMeshShaders': '_featureQueries',
+                 'supportsDynamicLibraries': '_featureQueries', 'commandBufferErrorOptions': '_commandBufferErrorOptions',
+                 'lookupRecompiledBinaryArchive:': '_isFirstParty', 'recordBinaryArchiveUsage:': '_isFirstParty'}
+
+
+@unittest.skipUnless(HAVE_INPUTS and len(os.environ.get('METAL_ADAPTER_METAL27', '').split(':')) > 1,
+                     'set METAL_ADAPTER_METAL27 to both pinned cuts (26B131:26C62)')
+class DeviceGetters(unittest.TestCase):
+    """_MTLDevice's feature getters on 26B131 and 26C62: every method that reads an ivar 27.3 moved reads the same ivar
+    at its own build's offset, and nothing outside 27's Metal reads those ivars by offset."""
+    @classmethod
+    def setUpClass(cls):
+        c = cuts()
+        if set(c) != {'26B131', '26C62'}:
+            raise unittest.SkipTest('needs the 26B131 and 26C62 cuts')
+        cls.cuts = c
+        cls.readers = ABI['moved_ivar_readers'](c['26B131'], c['26C62'])
+
+    def test_offsets(self):
+        for build, want in MTLDEVICE.items():
+            d = ABI['objc_classes'](self.cuts[build])['_MTLDevice']
+            with self.subTest(build=build):
+                self.assertEqual(d['size'], want['size'])
+                self.assertEqual({k: d['ivars'][k][0] for k in want if k != 'size'}, {k: v for k, v in want.items() if k != 'size'})
+                self.assertEqual('_binaryArchiveUsage' in d['ivars'], build == '26B131')
+                self.assertEqual('_recompiledBinaryArchiveMap' in d['ivars'], build == '26B131')
+
+    def test_every_moved_reader_reads_the_same_ivar_at_its_builds_offset(self):
+        self.assertEqual({k: v for k, v in self.readers.items() if not isinstance(v[0], str)}, {})
+        counts = {}
+        for sel, (ivar, a, b) in self.readers.items():
+            counts[ivar] = counts.get(ivar, 0) + 1
+            if ivar in MTLDEVICE['26B131']:
+                self.assertEqual((a, b), (MTLDEVICE['26B131'][ivar], MTLDEVICE['26C62'][ivar]), sel)
+        self.assertEqual(counts, MOVED_READERS)
+
+    def test_pinned_getters(self):
+        for sel, ivar in GETTERS_MOVED.items():
+            self.assertEqual(self.readers[sel], (ivar, MTLDEVICE['26B131'][ivar], MTLDEVICE['26C62'][ivar]), sel)
+
+    def test_nothing_else_reads_them_by_offset(self):
+        # no importer binds a _MTLDevice ivar (the drivers subclass MTLIOAccelDevice; the runtime slides their ivars);
+        # the two 27 methods whose ivars 26C62 dropped are the shim's on both builds (selectors.m)
+        self.assertNotRegex((TOOL / 'src/ivars.inc').read_text(), r'IVAR\(\d+, _MTLDevice,')
+        sel = (TOOL / 'src/selectors.m').read_text()
+        for m in ('lookupRecompiledBinaryArchive:', 'recordBinaryArchiveUsage:'):
+            self.assertIn(m.rstrip(':'), sel)
+
+
 def bits(hexs, off, bit, w):
     b = bytes.fromhex(hexs)
     v = int.from_bytes(b[off:off + 8].ljust(8, b'\0'), 'little')
@@ -287,16 +442,23 @@ class Probe(unittest.TestCase):
     def setUpClass(cls):
         b = Path(os.environ['METAL_ADAPTER_BUNDLE']).resolve()
         cls.tmp = tempfile.mkdtemp()
-        d = Path(cls.tmp, 'HaoProbeGraphicsMTLDriver.bundle')
+        # each probe dylib sits in a folder named like an importer's bundle (ivars.inc IMPORTER): the HD 4000 driver
+        # (donor MetalOld 306) and, when the bundle's shim has Metal 263.8's tables, OCLP's 12.5 SKL driver
+        d = Path(cls.tmp, 'AppleIntelHD4000GraphicsMTLDriver.bundle')
+        d2 = Path(cls.tmp, 'AppleIntelSKLGraphicsMTLDriver.bundle')
         d.mkdir()
+        d2.mkdir()
         cc = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=27.0', '-O1', '-fobjc-arc', '-Wno-deprecated-declarations']
         src = str(HERE / 'abi_probe.m')
-        subprocess.run(cc + ['-DPROBE_DYLIB', '-dynamiclib', src, '-o', str(d / 'probe.dylib')], check=True)
+        for x in (d, d2):
+            subprocess.run(cc + ['-DPROBE_DYLIB', '-dynamiclib', src, '-o', str(x / 'probe.dylib')], check=True)
         subprocess.run(cc + [src, '-framework', 'Foundation', '-framework', 'Metal', '-o', str(Path(cls.tmp, 'abi_probe'))],
                        check=True)
-        for f in (d / 'probe.dylib', Path(cls.tmp, 'abi_probe')):
+        for f in (d / 'probe.dylib', d2 / 'probe.dylib', Path(cls.tmp, 'abi_probe')):
             subprocess.run(['codesign', '-f', '-s', '-', str(f)], check=True, capture_output=True)
-        r = subprocess.run(['/usr/bin/env', f'DYLD_FRAMEWORK_PATH={b}/fw', str(Path(cls.tmp, 'abi_probe')), str(d / 'probe.dylib')],
+        cls.has263 = '"263.8")' in (b / 'src' / 'layouts.inc').read_text()
+        r = subprocess.run(['/usr/bin/env', f'DYLD_FRAMEWORK_PATH={b}/fw', str(Path(cls.tmp, 'abi_probe')), str(d / 'probe.dylib'),
+                            *([str(d2 / 'probe.dylib')] if cls.has263 else [])],
                            capture_output=True, text=True, timeout=120)
         cls.log = r.stderr
         cls.out = json.loads(r.stdout) if r.returncode == 0 else None
@@ -359,6 +521,132 @@ class Probe(unittest.TestCase):
         self.assertEqual(self.out['write']['direct'], 2)                    # not carried into 27's struct
 
 
+@unittest.skipUnless(os.environ.get('METAL_ADAPTER_BUNDLE'), 'set METAL_ADAPTER_BUNDLE to a bundle built with --psp')
+class Probe263(unittest.TestCase):
+    """The same descriptors read from a folder named like OCLP's 12.5 SKL driver: Metal 263.8's offsets, while the HD
+    4000 probe in the same process keeps MetalOld's (Probe)."""
+    @classmethod
+    def setUpClass(cls):
+        cls.p = Probe
+        if not hasattr(Probe, 'out'):
+            Probe.setUpClass()
+
+    def setUp(self):
+        if not self.p.has263:
+            self.skipTest('the bundle\'s shim has no Metal 263.8 tables (built without --psp)')
+        self.assertIsNotNone(self.p.out, self.p.log)
+        self.o = self.p.out['263']
+
+    def test_tables_installed_per_donor(self):
+        for c in ('MTLComputePipelineDescriptorInternal _descriptorPrivate', 'MTLRenderPassDescriptorInternal _descriptorPrivate'):
+            self.assertIn(f'[shim] layouts: -[{c}] -> ', self.p.log)
+        self.assertIn('in 263.8 layout', self.p.log)
+        self.assertIn('in 306.3.5 layout', self.p.log)
+
+    def test_compute_pipeline(self):
+        o, d = self.o['compute'], self.o['computeDirect']
+        self.assertTrue(self.o['computeIsCopy'])
+        self.assertTrue(self.o['computeHD4000IsDirect'])                    # MetalOld's set has no compute table
+        self.assertEqual(u64(o, 0), u64(d, 0))                              # label, unmoved
+        self.assertEqual(int.from_bytes(bytes.fromhex(o)[18:20], 'little'), 256)   # maxTotalThreadsPerThreadgroup
+        self.assertEqual(bytes.fromhex(o)[16], 1)                           # threadGroupSizeIsMultipleOf...
+        self.assertEqual(bytes.fromhex(o)[72], 1)                           # supportIndirectCommandBuffers: 27's 80
+        self.assertEqual(bytes.fromhex(d)[80], 1)
+        self.assertEqual(u64(o, 136), int(self.o['linkedFunctions'], 16))   # linkedFunctions: 27's 160 (27's 136: pluginData)
+        self.assertEqual(u64(d, 160), u64(o, 136))
+        self.assertEqual(u64(o, 144), 7)                                    # maxCallStackDepth: 27's 168
+        self.assertEqual(u64(d, 168), 7)
+        self.assertEqual(bytes.fromhex(o)[152], 1)                          # supportAddingBinaryFunctions: 27's 176
+        self.assertEqual(u64(o, 128), 0)                                    # functionPointerGroups: not in 27, zero
+
+    def test_texture(self):
+        o, d = self.o['texture'], self.o['textureDirect']
+        self.assertEqual((u64(o, 8), u64(o, 16), u64(o, 24)), (70, 64, 32))
+        for name, oo, no in (('resolvedUsage', 152, 192), ('cpuCacheMode', 160, 200), ('storageMode', 168, 208)):
+            self.assertEqual(u64(o, oo), u64(d, no), name)
+        self.assertEqual(u64(o, 160), 1)                                    # WriteCombined
+        # the HD 4000 probe's copy has them 16 bytes further (MetalOld 306: 168, 176, 184)
+        self.assertEqual(u64(self.p.out['texture']['driver'], 176), 1)
+
+    def test_render_pipeline(self):
+        o, d = self.o['pipeline'], self.o['pipelineDirect']
+        self.assertTrue(self.o['pipelineCopies'])                           # one copy per donor
+        self.assertEqual(bits(o, 208, 2, 1), 0)                             # rasterizationEnabled = NO
+        self.assertEqual(bits(o, 208, 0, 1), 1)                             # alphaToCoverageEnabled
+        self.assertEqual(u64(o, 168), u64(d, 184))                          # rasterSampleCount (2 after the probe's change)
+        self.assertEqual(u64(o, 256), u64(d, 272))                          # vertexDescriptor
+        self.assertEqual(u64(o, 72), 252)
+        a = self.o['attachment']
+        self.assertEqual(bits(a, 0, 36, 28), 80)
+        self.assertEqual(bits(a, 0, 27, 4), 0x9)
+
+    def test_render_pass(self):
+        o, d = self.o['pass'], self.o['passDirect']
+        self.assertEqual((u64(o, 16), u64(o, 24)), (640, 480))
+        self.assertEqual(u64(o, 0), u64(d, 0))                              # attachments
+        if self.o['dither']:
+            self.assertEqual((bytes.fromhex(o)[41], bytes.fromhex(d)[42]), (1, 1))   # ditherEnabled: 27's 42
+
+
+@unittest.skipUnless(os.environ.get('METAL_ADAPTER_BUNDLE'), 'set METAL_ADAPTER_BUNDLE to a bundle built with --psp')
+class DonorRefusal(unittest.TestCase):
+    """A 12.5 driver's first device: let through by a shim with Metal 263.8's tables, refused (exit 70, test build) by
+    the same shim built with MetalOld's alone; the HD 4000 driver passes both."""
+    SKL = '/S/L/E/AppleIntelSKLGraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelSKLGraphicsMTLDriver'
+    HD4000 = '/S/L/E/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Path(os.environ['METAL_ADAPTER_BUNDLE']).resolve()
+        cls.tmp = Path(tempfile.mkdtemp())
+        cc = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=27.0', '-O1', '-Wno-deprecated-declarations']
+        subprocess.run(cc + ['-fobjc-arc', str(HERE / 'abi_probe.m'), '-framework', 'Foundation', '-framework', 'Metal',
+                             '-o', str(cls.tmp / 'abi_probe')], check=True)
+        # the bundle's framework folder with a shim whose layouts.inc keeps only MetalOld's donor
+        shutil.copytree(cls.b / 'fw', cls.tmp / 'fw', symlinks=True)
+        text = (cls.b / 'src' / 'layouts.inc').read_text()
+        cls.has263 = '"263.8")' in text
+        keep = [t for t in re.split(r'(?=^LAYOUT_BEGIN\()', text, flags=re.M)
+                if not (t.startswith('LAYOUT_BEGIN(') and t.split('\n  FIELD(')[0].endswith('"263.8")'))]
+        only306 = ''.join(keep).replace('DONOR("263.8")\n', '')
+        (cls.tmp / 'inc').mkdir()
+        (cls.tmp / 'inc' / 'layouts.inc').write_text(only306)
+        shim = cls.tmp / 'fw/Metal.framework/Versions/A/libHaoMetalShim.dylib'
+        subprocess.run(cc + ['-dynamiclib', '-install_name', '@loader_path/libHaoMetalShim.dylib',
+                             f'-DMETAL27_UUIDS="{",".join(MAKE["metal27_uuids"]())}"', f'-I{cls.tmp / "inc"}',
+                             f'-I{TOOL / "src"}', *(str(TOOL / 'src' / n) for n in MAKE['SHIM_SOURCES']), '-o', str(shim),
+                             '-lobjc', '-framework', 'CoreFoundation'], check=True)
+        for f in (shim, cls.tmp / 'abi_probe'):
+            subprocess.run(['codesign', '-f', '-s', '-', str(f)], check=True, capture_output=True)
+        cls.only306 = only306
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def verdict(self, fw, path):
+        r = subprocess.run(['/usr/bin/env', f'DYLD_FRAMEWORK_PATH={fw}', f'HAO_PROBE_ABI_OK={path}', str(self.tmp / 'abi_probe')],
+                           capture_output=True, text=True, timeout=120)
+        return r.returncode, r.stdout, r.stderr
+
+    def test_with_263_tables(self):
+        if not self.has263:
+            self.skipTest('the bundle was built without --psp')
+        for path in (self.SKL, self.HD4000):
+            rc, out, err = self.verdict(self.b / 'fw', path)
+            self.assertEqual((rc, out), (0, '{"ok": 1}'), err)
+
+    def test_without_263_tables(self):
+        self.assertFalse('"263.8"' in self.only306)
+        self.assertTrue('DONOR("306.3.5")' in self.only306)
+        self.assertEqual(len(tables(self.only306)['306.3.5']), 3)
+        rc, out, err = self.verdict(self.tmp / 'fw', self.HD4000)
+        self.assertEqual((rc, out), (0, '{"ok": 1}'), err)
+        rc, out, err = self.verdict(self.tmp / 'fw', self.SKL)
+        self.assertEqual(rc, 70, err)
+        self.assertIn('[shim] REFUSE: AppleIntelSKLGraphicsMTLDriver 12.5-25 is built against a Metal whose descriptor '
+                      'tables this shim lacks', err)
+
 PSP = os.environ.get('METAL_ADAPTER_PSP')
 HD4000 = 'System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver'
 # The 11.7.10 HD 4000 driver's functions that send -_descriptorPrivate / -descriptorPrivate (selrefs resolved in its
@@ -388,6 +676,39 @@ PRIVATE_READERS = {
         '-[MTLIGAccelDevice newHeapWithDescriptor:]'},
 }
 
+# OCLP's 12.5 drivers (donor Metal 263.8): how many call sites send each selector (abi.py callers), and which struct each
+# calling function reads (by what the function is: its name says which descriptor it was handed)
+READERS_263 = {
+    '12.5/System/Library/Extensions/AppleIntelHD5000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD5000GraphicsMTLDriver':
+        {'_descriptorPrivate': 18, 'descriptorPrivate': 7},
+    '12.5-25/System/Library/Extensions/AppleIntelBDWGraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelBDWGraphicsMTLDriver':
+        {'_descriptorPrivate': 19, 'descriptorPrivate': 7},
+    '12.5-25/System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelSKLGraphicsMTLDriver':
+        {'_descriptorPrivate': 22, 'descriptorPrivate': 7},
+    '12.5-25/System/Library/Extensions/AMDMTLBronzeDriver.bundle/Contents/MacOS/AMDMTLBronzeDriver':
+        {'_descriptorPrivate': 9, 'descriptorPrivate': 12},
+    '12.5-25/System/Library/Extensions/AMDRadeonX5000MTLDriver.bundle/Contents/MacOS/AMDRadeonX5000MTLDriver':
+        {'_descriptorPrivate': 7, 'descriptorPrivate': 11},
+    '12.5-25/System/Library/Extensions/AMDRadeonX6000MTLDriver.bundle/Contents/MacOS/AMDRadeonX6000MTLDriver':
+        {'_descriptorPrivate': 7, 'descriptorPrivate': 12},
+}
+
+
+def struct_read_by(fn):
+    """the private struct a driver function reads, by the function's name"""
+    rules = (('MotionEstimat', 'MTLMotionEstimatorCapabilitiesPrivate'), ('omputePipeline', 'MTLComputePipelineDescriptorPrivate'),
+             ('computeFunctionKey', 'MTLComputePipelineDescriptorPrivate'), ('Sampler', 'MTLSamplerDescriptorPrivate'),
+             ('Texture', 'MTLTextureDescriptorPrivate'), ('TexSize', 'MTLTextureDescriptorPrivate'),
+             ('Heap', 'MTLHeapDescriptorPrivate'), ('RenderPass', 'MTLRenderPassDescriptorPrivate'),
+             ('StoreAction', 'MTLRenderPassDescriptorPrivate'), ('RenderCmdEncoder initWithCommandBuffer', 'MTLRenderPassDescriptorPrivate'),
+             ('RenderPipeline', 'MTLRenderPipelineDescriptorPrivate'), ('FunctionKeyWithRenderPipeline', 'MTLRenderPipelineDescriptorPrivate'),
+             ('generate3DState', 'MTLRenderPipelineDescriptorPrivate'), ('generateBlendState', 'MTLRenderPipelineAttachmentDescriptorPrivate'),
+             ('patchPSConstants', 'MTLRenderPipelineDescriptorPrivate'))
+    for k, v in rules:
+        if k in fn:
+            return v
+    return None
+
 
 @unittest.skipUnless(PSP, 'set METAL_ADAPTER_PSP to OCLP\'s PatcherSupportPkg 2.0.5 (mounted)')
 class DriverABI(unittest.TestCase):
@@ -414,6 +735,23 @@ class DriverABI(unittest.TestCase):
         cxx = re.findall(r'(\w)(\d+)MTL\w*DescriptorPrivate', syms)
         self.assertTrue(cxx)
         self.assertTrue(all(k == 'K' for k, _ in cxx), cxx)
+
+    def test_12_5_drivers_private_struct_readers(self):
+        # what the 263.8 tables must cover: every call site's struct is in READS['263.8']; four of them read the compute
+        # pipeline's (MetalOld's set has none)
+        compute = set()
+        for f, counts in READERS_263.items():
+            got = ABI['callers'](str(Path(PSP, f)), set(counts))
+            with self.subTest(driver=f.rsplit('/', 1)[-1]):
+                self.assertEqual({k: len(v) for k, v in got.items()}, counts)
+                structs = {fn: struct_read_by(fn) for v in got.values() for fn in v}
+                self.assertEqual([fn for fn, st in structs.items() if st is None], [])
+                self.assertLessEqual(set(structs.values()), ABI['READS']['263.8'])
+                if 'MTLComputePipelineDescriptorPrivate' in structs.values():
+                    compute.add(f.rsplit('/', 1)[-1])
+        self.assertEqual(compute, {'AppleIntelSKLGraphicsMTLDriver', 'AMDMTLBronzeDriver', 'AMDRadeonX5000MTLDriver',
+                                   'AMDRadeonX6000MTLDriver'})
+        self.assertNotIn('MTLComputePipelineDescriptorPrivate', ABI['READS']['306.3.5'])
 
     @unittest.skipUnless(os.environ.get('METAL_ADAPTER_METAL27'), 'set METAL_ADAPTER_METAL27 too')
     def test_no_driver_abi_error(self):

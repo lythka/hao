@@ -42,6 +42,16 @@ static void rec(const char *fmt, ...) {
   return (MTLSize){11, 22, 33};
 }
 - (id)newBufferWithLength:(NSUInteger)l options:(NSUInteger)o { rec("newBufferWithLength:options: %lu %lu", (unsigned long)l, (unsigned long)o); return nil; }
+// capabilities: none unless FAKE_CAPABLE=1 (then ray tracing and sparse textures, and the driver's own size answers)
+static BOOL capable(void) { const char *e = getenv("FAKE_CAPABLE"); return e && !strcmp(e, "1"); }
+- (BOOL)supportsRaytracing { return capable(); }
+- (BOOL)supportsSparseTextures { return capable(); }
+- (BOOL)supportsDynamicLibraries { return NO; }
+- (NSArray *)counterSets { return nil; }
+- (MTLAccelerationStructureSizes)accelerationStructureSizesWithDescriptor:(id)d { rec("accelerationStructureSizesWithDescriptor:"); return (MTLAccelerationStructureSizes){1, 2, 3}; }
+- (MTLSizeAndAlign)heapAccelerationStructureSizeAndAlignWithSize:(NSUInteger)size { rec("heapAccelerationStructureSizeAndAlignWithSize: %lu", (unsigned long)size); return (MTLSizeAndAlign){size, 256}; }
+- (NSUInteger)sparseTileSizeInBytes { rec("sparseTileSizeInBytes"); return 65536; }
+- (BOOL)supportsCounterSampling:(MTLCounterSamplingPoint)p { rec("supportsCounterSampling: %lu", (unsigned long)p); return YES; }
 @end
 
 @interface FakeIGAccelCommandQueue : MTLIOAccelCommandQueue @end

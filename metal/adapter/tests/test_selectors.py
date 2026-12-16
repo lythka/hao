@@ -66,6 +66,7 @@ class Selectors(unittest.TestCase):
         INST['sign'](cls.shim, cls.driver, cls.probe)
         cls.on = cls.run_probe()
         cls.off = cls.run_probe(HAO_METAL27_SELECTORS='0')
+        cls.capable = cls.run_probe(FAKE_CAPABLE='1')
 
     @classmethod
     def run_probe(cls, **env):
@@ -117,7 +118,24 @@ class Selectors(unittest.TestCase):
         self.assertEqual(d['nil factory count'], 8)
         self.assertIn('newTextureWithDescriptor:iosurface:plane: 0x1234 1', d['iosurface slice 0'])
         self.assertEqual(d['buffer descriptor'].split('\n')[1:], ['newBufferWithLength:options: 4096 32', ''])
-        self.assertEqual(d['tile sizes'], [[11, 22, 33], [11, 22, 33]])
+        # the fake device reports no sparse textures: no tile, whatever the driver's own method would say (the 11.7.10
+        # driver's asserts); with FAKE_CAPABLE=1 the driver's answer is kept
+        self.assertEqual(d['tile sizes'], [[0, 0, 0], [0, 0, 0]])
+        self.assertNotIn('sparseTileSize', d['tile size'])
+
+    def test_answers_follow_the_capabilities(self):
+        g = self.on['device']['gated answers']
+        self.assertEqual(g, {'tile': [0, 0, 0], 'as': [0, 0, 0], 'heap as': [0, 0], 'sparse bytes': [0, 0], 'counters': False,
+                             'as object': 'nil', 'dylib': 'nil', 'dylib error': NSERR})
+        self.assertEqual(self.on['device']['gated'], 'ok\n')            # the driver's own size methods not called
+        c = self.capable['device']
+        self.assertEqual(c['gated answers']['tile'], [11, 22, 33])
+        self.assertEqual(c['gated answers']['as'], [1, 2, 3])
+        self.assertEqual(c['gated answers']['heap as'], [4096, 256])
+        self.assertEqual(c['gated answers']['sparse bytes'][0], 65536)
+        self.assertFalse(c['gated answers']['counters'])                   # still no counter set: NO
+        self.assertIn('accelerationStructureSizesWithDescriptor:', c['gated'])
+        self.assertEqual(c['tile sizes'], [[11, 22, 33], [11, 22, 33]])
 
     def test_features_the_device_does_not_have(self):
         """Indirect command buffers, counters, mesh and object state, function tables and handles, splits and the

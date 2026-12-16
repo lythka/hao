@@ -76,8 +76,9 @@ class Inputs(unittest.TestCase):
 
     def test_ivars_inc_names_every_importer(self):
         text = (TOOL / 'src/ivars.inc').read_text()
-        importers = re.findall(r'^IMPORTER\((\d+), "([^"]+)", "([^"]+)"\)$', text, re.M)
-        self.assertEqual([m for _, m, _ in importers], [x['match'] for x in MAKE['INPUTS']['driver_abi']['importers']])
+        importers = re.findall(r'^IMPORTER\((\d+), "([^"]+)", "([^"]+)", "([^"]+)"\)$', text, re.M)
+        self.assertEqual([m for _, m, _, _ in importers], [x['match'] for x in MAKE['INPUTS']['driver_abi']['importers']])
+        self.assertEqual([d for *_, d in importers], [x['donor'] for x in MAKE['INPUTS']['driver_abi']['importers']])
         masks = [int(m, 16) for m in re.findall(r'^(?:IVAR\(.*|SUPER\(.*), (0x[0-9a-f]+)\)$', text, re.M)]
         self.assertTrue(masks)
         self.assertTrue(all(0 < m < 1 << len(importers) for m in masks))

@@ -231,6 +231,29 @@ int main(int argc, char **argv) {
       ts2 = ((MTLSize (*)(id, SEL, NSInteger, NSUInteger, NSUInteger, NSUInteger))objc_msgSend_stret)(d,
           sel_registerName("tileSizeWithSparsePageSize:textureType:pixelFormat:sampleCount:"), 101, 2, 70, 1); }), takeLog()];
     dv[@"tile sizes"] = @[@[@(ts.width), @(ts.height), @(ts.depth)], @[@(ts2.width), @(ts2.height), @(ts2.depth)]];
+    // the answers that follow the device's capabilities (the fake answers them from FAKE_CAPABLE)
+    __block MTLSize ts3 = {0, 0, 0};
+    __block MTLAccelerationStructureSizes as = {9, 9, 9};
+    __block MTLSizeAndAlign has = {9, 9};
+    __block NSUInteger stb = 9, stp = 9;
+    __block BOOL counters = YES;
+    __block id dylib = @"x", asobj = @"x";
+    __block NSError *dylibErr = nil;
+    dv[@"gated"] = [NSString stringWithFormat:@"%@\n%@", attempt(^{
+      ts3 = ((MTLSize (*)(id, SEL, NSUInteger, NSUInteger, NSUInteger))objc_msgSend_stret)(d,
+          sel_registerName("sparseTileSizeWithTextureType:pixelFormat:sampleCount:"), 2, 70, 1);
+      as = ((MTLAccelerationStructureSizes (*)(id, SEL, id))objc_msgSend_stret)(d, sel_registerName("accelerationStructureSizesWithDescriptor:"), nil);
+      has = SEND(MTLSizeAndAlign, d, "heapAccelerationStructureSizeAndAlignWithSize:", (NSUInteger)4096);
+      stb = SEND(NSUInteger, d, "sparseTileSizeInBytes");
+      stp = SEND(NSUInteger, d, "sparseTileSizeInBytesForSparsePageSize:", (NSInteger)101);
+      counters = SEND(BOOL, d, "supportsCounterSampling:", (NSUInteger)1);
+      asobj = SEND(id, d, "newAccelerationStructureWithSize:", (NSUInteger)4096);
+      dylib = SEND(id, d, "newDynamicLibraryWithURL:error:", [NSURL fileURLWithPath:@"/nonexistent.metallib"], &dylibErr); }), takeLog()];
+    dv[@"gated answers"] = @{@"tile": @[@(ts3.width), @(ts3.height), @(ts3.depth)],
+                             @"as": @[@(as.accelerationStructureSize), @(as.buildScratchBufferSize), @(as.refitScratchBufferSize)],
+                             @"heap as": @[@(has.size), @(has.align)], @"sparse bytes": @[@(stb), @(stp)],
+                             @"counters": @(counters), @"as object": asobj ? @"object" : @"nil",
+                             @"dylib": dylib ? @"object" : @"nil", @"dylib error": errInfo(dylibErr)};
     // the architecture of zeros (27's slice-ID assert), one object per process; no recompiled-archive lookup or record
     __block id arch = nil, arch2 = nil, found = @"x";
     __block int cpu = -1, sub = -1, combined = -1; __block unsigned long long driver = 1;
