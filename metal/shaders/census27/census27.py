@@ -277,6 +277,13 @@ SITES = [  # where a crash ended the compile: a backtrace frame or a message, an
 ]
 
 
+STANDIN_REFUSALS = [  # the stand-in's message, and the class it gives
+    ('the downgraded module is not readable', 'refused-unreadable-module'),   # 31001 passed a type through (bfloat)
+    ('(a multisample array texture)', 'refused-multisample-array'),
+    ('element by element (thread_elements)', 'refused-matrix-elements'),
+]
+
+
 def classify(record):
     """(class, detail) for one function record."""
     status, err, notes = record['status'], record.get('err') or '', '\n'.join(record.get('notes', []))
@@ -316,6 +323,10 @@ def classify(record):
         return f'crash-{site}', (detail + hint)[:300]
     if stage == 'specialize':
         return 'specialize', err[:200]
+    # the stand-in's own refusals (metal/adapter src/airpass.c): a failed compile with the reason, not sent to 3802
+    for key, cls in STANDIN_REFUSALS:
+        if key in text:
+            return cls, ','.join(named) or err.split('function: ', 1)[-1][:160]
     if named:
         return 'compile-intrinsic', ','.join(named)
     m = LLVM_ERROR.search(text)
