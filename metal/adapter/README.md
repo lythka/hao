@@ -92,6 +92,17 @@ installs them.
        ("Cannot select: store<ST1>", the process ends). Each becomes an i8 global with no initial value, as 27's
        compiler emits an unshrunk threadgroup bool (with a constant initializer 3802's own optimizer shrinks it
        again); stores write the zero-extended value, loads truncate.
+     - a value written at a lane known only at run time into a vector of 8- or 16-bit integers (`v[i] = x` on a
+       `ushort4`, `uchar3`, `bool4`; CorePhotogrammetry's radix sort counts digits in a `ushort4`): the Intel backend
+       lowers the dynamic `insertelement` to a whole-vector select it cannot select ("Cannot select: v4i16 =
+       IGILISD::SELECT", the process ends); 32-bit and half vectors compile. Each such insert becomes one compare
+       and one scalar select per lane, the lanes put back at constant indices (an index outside the vector leaves
+       it unchanged, where LLVM gives poison).
+     - the generic address space (8; MSL 4's `this` in a member function declared without an address space, which
+       27's compiler reaches with an `addrspacecast`): the legacy compilers have no such space ("Cannot select:
+       load<(addrspace=8)>"). When every pointer into it comes from a private pointer, it is the private space:
+       the module's text drops `addrspace(8)` and the casts become bitcasts. A pointer from device, constant or
+       threadgroup memory in it is refused.
      - `bfloat` (MLX's, Morpheus's and MPSNDArray's kernels): 31001 passes the type through and 3802's reader ends
        the process on it ("Invalid value"). Every bfloat becomes i16, its storage, and arithmetic on it is done in
        float: a load widens exactly (`zext << 16`), a store rounds to nearest even (NaN kept quiet; a subnormal
@@ -107,18 +118,46 @@ installs them.
      - `air.max_work_group_size` (`[[max_total_threads_per_threadgroup(N)]]`, MLX and Morpheus): the Intel plugin
        ends the process on any kernel that has it ("Encountered unsupported air.max_work_group_size", IGIL's kernel
        metadata reader). It promises dispatches of at most N threads per threadgroup, so the kernel compiled without
-       it is correct for every such dispatch; the entry is dropped. The pipeline's `maxTotalThreadsPerThreadgroup`
-       is the HD 4000 driver's own, min(1024, SIMD width × 64), not N: the driver consults neither N nor the
-       descriptor's maximum.
+       it is correct for every such dispatch; the entry is dropped. N goes to the client in the reply: a 16-byte
+       trailer after the kernel binary of the reply's driver section ("HAOMTPTG", u32 N, u32 1), past what the
+       driver's decoder reads by the binary's own offsets. The HD 4000 driver answers `maxTotalThreadsPerThreadgroup`
+       from the SIMD width alone (`-[MTLIGComputePipelineState storeCompilerOutput:]`: min(1024, SIMD width × 64))
+       and consults neither N nor the descriptor's maximum; the shim's answer (selectors.m, below) is the least of
+       the three.
+     - refused before the downgrade, as a failed compile that names the function and the reason, what the HD 4000
+       compilers cannot take at all (each ended the process):
+       - ray tracing: a declared `air.intersect*`, `air.*acceleration_structure*`, `air.*intersection_function*` or
+         `air.*intersection_query*` function. 31001's downgrade pass ends the process on GPUToolsReplay's
+         intersectors, Eryx's and VFX's ray-traced passes; the runtime has none of them and the device answers
+         `supportsRaytracing` NO. A specialization request (type 15) is checked for multisample arrays: 31001
+         asserts on a `texture2d_ms_array` while it specializes (AppleMetalOpenGLRenderer's `dsTextureToBuffer`).
+       - imageblock data in a fragment function (`[[imageblock_data]]` argument or result: tile memory, which no GPU
+         of the device's family, Mac1, has): the Intel backend ends the process lowering most of them
+         (`SelectionDAGISel::LowerArguments`, iCBE `DeclareOutput`, "Cannot select: f16 = fp_extend", "non-trivial
+         scalar-to-vector conversion"); of the 49 such fragments of 26B131's libraries (census, every constant 0)
+         36 ended the process, 10 failed and 3 compiled (CoreRE's `fsBreakthroughMeshStoreBreakers`), reading tile
+         memory nothing on this GPU writes. One guarded by a function constant that is false is gone after
+         specialization (VectorKit's).
+       - a kernel's write to a texture it reads from device or constant memory (a texture held in an argument
+         buffer, followed through GEPs, casts, phis and selects to an `air.write_*` or texture atomic): 3802 ends the
+         process (`SelectionDAGBuilder::LowerCallTo`, MXI's tile packers) or fails ("Compilation failed", MetalOld's
+         own route alike). Kernels sample textures and use buffers and samplers from argument buffers, and write
+         textures they keep in their own memory (CCPortrait's).
      Census of the 13 libraries that have either (GESS and CorePhotogrammetry MLX, Morpheus, MPSNDArray,
      CoreRE3DGSFoundation, CoreOCModules; 26B131 host replay): pipelines 9,718 → 12,297; bfloat refusals 2,269 → 0,
      max_work_group_size process ends 900 → 0; no function newly fails. 1,770 of what still fails there use
      `simdgroup_matrix::thread_elements()` (MLX's GEMM and attention, written for 32-lane SIMD groups).
      A module with nothing to translate is passed on byte for byte. After the downgrade, every `air.*` function the
-     module calls must be a block of the Intel runtime (`runtime.igil64.split`, `air.a.b` is `air_a_b`): 3802 ends
-     the process on a name it cannot link ("LLVM ERROR: undefined reference"). A missing one, a module 32023's
-     reader cannot read and a simdgroup_matrix value used other than through the runtime's simdgroup_matrix blocks
-     (`thread_elements()`) give a failed compile that names it.
+     module calls must be a block of the Intel runtime (`runtime.igil64.split`, `air.a.b` is `air_a_b`), and every
+     `mtl.*` one (MetalTools' `mtl.force_not_checked.load.*`) one by its own name: 3802 ends the process on a name it
+     cannot link ("LLVM ERROR: undefined reference"). A missing one, a module 32023's reader cannot read, a
+     simdgroup_matrix value used other than through the runtime's simdgroup_matrix blocks, phis and selects
+     (`thread_elements()`), and a loop that never exits with a branch inside it whose condition depends on more than
+     constants or that holds a barrier (a block from which no return is reachable ending in a branch to two places:
+     IGIL's uniformity analysis ends the process on it; with every function constant 0, MTLBVHBuilder's and
+     MPSRayIntersector's binning loops step by 0; such a loop whose branches follow constants alone and that holds no
+     barrier compiles, as MPSNeuralNetwork's LSTM kernels, and so does one without a branch) give a failed compile
+     that names it.
      `HAO_STANDIN_AIR=0` turns both off; `HAO_STANDIN_RUNTIME` names another runtime file (tests). The runtime
      blocks 27's AIR calls are added by [metallib's air_runtime.py](../shaders/metallib/README.md).
      Host replay (r38 runtime with the extended split, metal-compiler-compat bound), 118 probe functions of 27's
@@ -400,6 +439,16 @@ installs them.
    vertex amplification (NO), tensors (0/0, nil and an error), the Metal 4 queue, allocator, argument table, compiler
    and counter heap (nil; entry size 0), log states (nil and an error), residency sets and indirect command buffers
    (the table above). 26B131 and 26C62 give the same 99 family, capability, value and query lines.
+
+   **A compute pipeline's `maxTotalThreadsPerThreadgroup`.** The driver's own answer is min(1024, SIMD width × 64),
+   whatever the kernel's `[[max_total_threads_per_threadgroup(N)]]` and the descriptor's
+   `maxTotalThreadsPerThreadgroup`; an app that sizes its threadgroups from the pipeline would exceed N. The shim
+   puts two methods on every compute pipeline class of a driver image (in place of the driver's, which they call):
+   `storeCompilerOutput:` reads N from the compiler output's trailer (the stand-in's, above; through the variant's
+   `getCompilerOutputData`/`getCompilerOutputSize`) and the descriptor's maximum (`descriptor`), and keeps the
+   smaller of those set; `maxTotalThreadsPerThreadgroup` answers the least of it and the driver's. Host replay
+   (`HAO_TEST_MAX_THREADS` sets the descriptor's): a kernel limited to 256 answers 256 (1024 before), one without
+   a limit 1024; with a descriptor maximum of 128 both answer 128, of 512 they answer 256 and 512.
 
    `supportsDynamicAttributeStride` (and `supportsFamily:MTLGPUFamilyMac2`) is NO for the HD 4000 under 27: 27 computes
    the families from the driver's `featureProfile` (10000, set in `-[MTLIGAccelDevice initWithAcceleratorPort:]`),

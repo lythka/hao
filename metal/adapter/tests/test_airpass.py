@@ -67,6 +67,12 @@ class AirPass(unittest.TestCase):
                            check=True)
         subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'tg_bool.ll'), '-o', str(cls.tmp / 'tg_bool-27.air')],
                        check=True)
+        subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'mtl_load.ll'), '-o', str(cls.tmp / 'mtl_load-27.air')],
+                       check=True)
+        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_sample', 'generic', 'generic_device',
+                    'endless', 'endless_plain', 'max_threads'):
+            subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
+                           check=True)
         for tag, flags in (('27', []), ('safe', ['-fmetal-math-mode=safe'])):
             subprocess.run(['xcrun', 'metal', *flags, '-c', str(HERE / 'air' / 'bfloat.metal'), '-o',
                             str(cls.tmp / f'bfloat-{tag}.air')], check=True)
@@ -147,7 +153,7 @@ class AirPass(unittest.TestCase):
             self.assertTrue(keyword.search(self.text(src)))
             r = self.run_driver('rewrite', src, out)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("the module's bfloat, 1 max_work_group_size entry translated", r.stderr)
+            self.assertIn("the module's bfloat, 1 max_work_group_size entry,", r.stderr)
             text = self.text(out)
             code = [l for l in text.splitlines() if l.startswith(('  ', 'define', 'declare', '@', '%'))]
             self.assertFalse([l for l in code if keyword.search(l)], tag)
@@ -239,6 +245,58 @@ class AirPass(unittest.TestCase):
         r = self.run_driver('rewrite', self.tmp / 'ms_array-27.air', self.tmp / 'ms.air')
         self.assertEqual(r.returncode, 5, r.stderr)
         self.assertIn('multisample array texture', r.stdout)
+        # and before a specialization, which 31001 asserts on while it reads the module
+        r = self.run_driver('specialize', self.tmp / 'ms_array-27.air')
+        self.assertEqual(r.returncode, 6, r.stderr)
+        self.assertIn('multisample array texture', r.stdout)
+        self.assertEqual(self.run_driver('specialize', self.tmp / 'reads-27.air').returncode, 0)
+
+    def test_dynamic_inserts_into_narrow_vectors_become_selects(self):
+        src, out = self.tmp / 'inserts-27.air', self.tmp / 'inserts-27x.air'
+        r = self.run_driver('rewrite', src, out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('4 dynamic narrow insert(s)', r.stderr)  # ushort4, uchar3, bool4, the scan's ushort4; not uint4
+        dynamic = re.compile(r'insertelement <(\d+) x (i\d+)> \S+, i\d+ \S+, i\d+ %')  # the lane not a constant
+        left = [m.groups() for m in dynamic.finditer(self.text(out))]
+        self.assertEqual(left, [('4', 'i32')], left)
+
+    def test_device_features_the_hd4000_lacks_are_refused_before_the_downgrade(self):
+        for src, why in (('raytracing', '(ray tracing)'), ('imageblock', 'ib_fragment (imageblock data: tile memory)'),
+                         ('argbuf_texture', 'ab_write (a write to a texture read from memory (an argument buffer))'),
+                         ('generic_device', 'the generic address space (a pointer from device')):
+            r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', self.tmp / f'{src}-x.air')
+            self.assertEqual(r.returncode, 5, src + r.stdout + r.stderr)
+            self.assertIn(why, r.stdout)
+        self.assertEqual(self.run_driver('rewrite', self.tmp / 'argbuf_sample-27.air', self.tmp / 'abs.air').returncode, 3)
+
+    def test_generic_address_space_from_private_becomes_private(self):
+        src, out = self.tmp / 'generic-27.air', self.tmp / 'generic-27x.air'
+        self.assertIn('addrspace(8)', self.text(src))
+        r = self.run_driver('rewrite', src, out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("the module's generic address space translated", r.stderr)
+        text = self.text(out)
+        self.assertNotIn('addrspace(8)', text)
+        self.assertNotIn('addrspacecast', text)
+
+    def test_kernel_limit_is_dropped_and_kept_for_the_reply(self):
+        r = self.run_driver('rewrite', self.tmp / 'max_threads-27.air', self.tmp / 'mt.air')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('1 max_work_group_size entry', r.stderr)
+        self.assertNotIn('air.max_work_group_size', self.text(self.tmp / 'mt.air'))
+
+    def test_guard_refuses_endless_loops_with_a_branch_and_mtl_loads(self):
+        rt = self.tmp / 'endless.split'  # every block the modules call, so only the loops are checked
+        names = {n.replace('.', '_') for src in ('endless', 'endless_plain')
+                 for n, (d, p, k) in self.decls(self.tmp / f'{src}-27.air').items() if n.startswith('air.') and d}
+        rt.write_bytes(split(sorted(names | {'air_wg_barrier'})))
+        r = self.run_driver('check', self.tmp / 'endless-27.air', rt)
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertIn('endless_branch has a loop that never exits with a branch inside it', r.stdout)
+        self.assertEqual(self.run_driver('check', self.tmp / 'endless_plain-27.air', rt).returncode, 0)
+        r = self.run_driver('check', self.tmp / 'mtl_load-27.air', rt)
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertIn('no implementation of mtl.force_not_checked.load.i64.p1', r.stdout)
 
     def test_nothing_to_translate_is_left_alone(self):
         once = self.tmp / 'once.air'
@@ -275,7 +333,8 @@ class HostReplay(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
-            for src in ('reads', 'fence', 'logging', 'grads', 'matrix', 'bfloat', 'float_cas', 'tg_bool'):
+            for src in ('reads', 'fence', 'logging', 'grads', 'matrix', 'bfloat', 'float_cas', 'tg_bool', 'inserts', 'generic',
+                        'argbuf_sample', 'endless_plain', 'max_threads'):
                 air, lib = d / f'{src}.air', d / f'{src}.metallib'
                 if src == 'tg_bool':  # IR (the global optimizer's i1 form)
                     subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'tg_bool.ll'), '-o', str(air)], check=True)
@@ -291,3 +350,40 @@ class HostReplay(unittest.TestCase):
                     if 'status=COMPILE-OK' not in r.stdout:
                         bad.append(r.stdout.strip())
             self.assertEqual(bad, [])
+
+    def replay(self, d, src, kernel, *env):
+        """host-replay.sh's line and log for KERNEL of tests/air/SRC.metal."""
+        hostrt, bundle = os.environ['METAL_ADAPTER_HOSTRT'], Path(os.environ['METAL_ADAPTER_BUNDLE'])
+        air, lib = d / f'{src}.air', d / f'{src}.metallib'
+        if not lib.exists():
+            subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(air)], check=True)
+            subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
+        name = '-'.join([kernel, *(e.split('=')[-1] for e in env)])
+        r = subprocess.run([str(HERE.parent / 'host-replay.sh'), hostrt, str(bundle), str(d / 'runs'), name, kernel,
+                            os.path.relpath(lib, bundle / 'lib'), f'HAO_METAL_COMPAT={os.environ["METAL_ADAPTER_COMPAT"]}',
+                            *env], capture_output=True, text=True)
+        return r.stdout, (d / 'runs' / name / 'log.txt').read_text(errors='replace')
+
+    def test_refusals_are_failed_compiles_not_process_ends(self):
+        with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
+            d = Path(d)
+            for src, kernel, why in (('raytracing', 'rt_intersect', '(ray tracing)'),
+                                     ('argbuf_texture', 'ab_write', 'a write to a texture read from memory'),
+                                     ('generic_device', 'generic_device', 'the generic address space'),
+                                     ('endless', 'endless_branch', 'a loop that never exits with a branch inside it')):
+                line, log = self.replay(d, src, kernel)
+                self.assertIn('status=NO-PIPELINE', line, log[-2000:])
+                self.assertIn('exit=1 ', line)
+                self.assertIn(why, line)
+
+    def test_pipeline_maximum_is_the_least_of_driver_kernel_and_descriptor(self):
+        with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
+            d = Path(d)
+            for kernel, env, want in (('limited256', (), 256), ('unlimited', (), 1024),
+                                      ('limited256', ('HAO_TEST_MAX_THREADS=128',), 128),
+                                      ('unlimited', ('HAO_TEST_MAX_THREADS=128',), 128),
+                                      ('limited256', ('HAO_TEST_MAX_THREADS=512',), 256),
+                                      ('unlimited', ('HAO_TEST_MAX_THREADS=512',), 512)):
+                line, log = self.replay(d, 'max_threads', kernel, *env)
+                self.assertIn('status=COMPILE-OK', line, log[-2000:])
+                self.assertIn(f'maxTotalThreadsPerThreadgroup={want}', line, (kernel, env))
