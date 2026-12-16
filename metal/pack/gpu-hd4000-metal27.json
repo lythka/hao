@@ -201,8 +201,8 @@
    "verify": "build-record"
   },
   {
-   "to": "usr/lib/libHaoMetalShim.dylib",
-   "from": "metal27:root/usr/lib/libHaoMetalShim.dylib",
+   "to": "System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetal.dylib",
+   "from": "metal27:root/System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetal.dylib",
    "verify": "build-record"
   },
   {

@@ -329,7 +329,8 @@ def hostrt(out, viewdir, metal27):
     m = out / 'fw/Metal.framework/Versions/A'
     m.mkdir(parents=True)
     shutil.copyfile(metal27 / 'root/System/Library/Frameworks/Metal.framework/Versions/A/Metal', m / 'Metal')
-    shutil.copyfile(metal27 / 'root/usr/lib/libHaoMetalShim.dylib', out / 'dl' / 'libHaoMetalShim.dylib')
+    shim = make()['SHIM_INSTALLED']   # found in dl/ by its leaf name (DYLD_LIBRARY_PATH)
+    shutil.copyfile(metal27 / 'root' / shim.lstrip('/'), out / 'dl' / Path(shim).name)
     prep = runpy.run_path(str(REPO / 'metal' / 'shaders' / 'lib' / 'prepare.py'))
     log = io.StringIO()
     bins = prep['relink'](str(out), log)

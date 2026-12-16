@@ -152,6 +152,84 @@ class InstalledShimForeignMetal(unittest.TestCase):
         self.assertIn('[shim] REFUSE', r.stderr)
 
 
+SERVICE_PROFILE = Path('/System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb')
+
+
+def disk_dylibs(pattern, limit=4):
+    """Up to LIMIT Mach-O files on disk matching the glob PATTERN (from /), sorted: on macOS 27 an image of the dyld
+    shared cache has no file, so these are files dyld opens and maps."""
+    magics = (b'\xca\xfe\xba\xbe', b'\xcf\xfa\xed\xfe')
+    found = []
+    for f in sorted(Path('/').glob(pattern)):
+        if f.is_file() and not f.is_symlink():
+            with f.open('rb') as h:
+                if h.read(4) in magics:
+                    found.append(str(f))
+    return found[:limit]
+
+
+@unittest.skipUnless(have_clang() and SERVICE_PROFILE.exists(), "needs Xcode and macOS 27's MTLCompilerService profile")
+class ShimInTheCompilerService(unittest.TestCase):
+    """Every Metal client loads the installed shim, 27's own MTLCompilerService too (both legacy compilers link Metal,
+    which re-exports it). Its folder is Metal27's own, Metal.framework/Versions/A: the service's profile reads all of
+    /System and maps /System/Library, and has no rule for /usr/lib. Measured inside the real profile, entered as the
+    service enters it (tests/sandbox_probe.c): a dylib on disk at the same place in another framework
+    (Versions/A/<name>) loads; a dylib on disk in /usr/lib is blocked."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.probe = cls.tmp / 'sandbox_probe'
+        subprocess.run(['xcrun', 'clang', '-O1', '-Wall', '-Wno-unused-function', '-DHAO_RC_SYSTEM',
+                        str(HERE / 'sandbox_probe.c'), str(TOOL / 'src' / 'replycache.c'), '-o', str(cls.probe)],
+                       check=True)
+        sign(cls.probe)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def loads(self, paths):
+        r = subprocess.run([str(self.probe), f'shim-path-test-{os.getpid()}', *paths], capture_output=True, text=True,
+                           timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return dict(l[len('load '):].split(': ', 1) for l in r.stdout.splitlines() if l.startswith('load '))
+
+    def test_the_shim_lives_beside_metal27(self):
+        self.assertEqual(str(Path(MAKE['SHIM_INSTALLED']).parent), MAKE['METAL'])
+        self.assertEqual(MAKE['INSTALLED'][2], MAKE['SHIM_INSTALLED'].lstrip('/'))
+
+    def test_the_profile_reads_system_and_maps_system_library_only(self):
+        text = SERVICE_PROFILE.read_text()
+        self.assertIn('(allow file-read*\n    (subpath "/Library/Preferences/Logging")\n    (subpath "/System")', text)
+        self.assertIn('(allow file-map-executable\n    (subpath "/System/Library")', text)
+        self.assertNotIn('"/usr/lib', text)
+        self.assertNotIn('(deny file-read', text)
+        self.assertNotIn('(deny file-map', text)
+
+    def test_a_dylib_beside_a_frameworks_binary_loads(self):
+        names = disk_dylibs('System/Library/Frameworks/CreateML.framework/Versions/A/CreateML') or \
+            disk_dylibs('System/Library/Frameworks/*.framework/Versions/A/*.dylib')
+        if not names:
+            self.skipTest('no dylib on disk directly in a framework folder')
+        got = self.loads(names[:1])
+        self.assertEqual(got[names[0]], 'open ok, cache no, dlopen loaded')
+
+    def test_metal27s_folder_is_readable(self):
+        f = '/System/Library/Frameworks/Metal.framework/Versions/A/_CodeSignature/CodeResources'
+        if not Path(f).is_file():
+            self.skipTest(f + ' absent')
+        self.assertTrue(self.loads([f])[f].startswith('open ok, cache no, dlopen '))
+
+    def test_a_dylib_in_usr_lib_is_blocked(self):
+        names = disk_dylibs('usr/lib/*.dylib', 2)
+        self.assertTrue(names)
+        got = self.loads(names)
+        for n in names:
+            self.assertTrue(got[n].startswith('open Operation not permitted, cache no, dlopen '), got[n])
+            self.assertIn(f"'{n}' (file system sandbox blocked open())", got[n])
+
+
 @unittest.skipUnless(os.environ.get('METAL_ADAPTER_INSTALLED'), 'set METAL_ADAPTER_INSTALLED to a make.py installed OUT')
 class InstalledPayload(unittest.TestCase):
     @classmethod
@@ -163,7 +241,8 @@ class InstalledPayload(unittest.TestCase):
         fw = cls.tmp / 'fw/Metal.framework/Versions/A'
         fw.mkdir(parents=True)
         shutil.copyfile(cls.root / 'System/Library/Frameworks/Metal.framework/Versions/A/Metal', fw / 'Metal')
-        shutil.copyfile(cls.root / 'usr/lib/libHaoMetalShim.dylib', fw / 'libHaoMetalShim.dylib')
+        shim = MAKE['SHIM_INSTALLED']
+        shutil.copyfile(cls.root / shim.lstrip('/'), fw / Path(shim).name)
         (cls.tmp / 'probe.c').write_text(PROBE)
         subprocess.run(CC + [str(cls.tmp / 'probe.c'), '-o', str(cls.tmp / 'probe')], check=True)
         sign(cls.tmp / 'probe')
@@ -192,7 +271,7 @@ class InstalledPayload(unittest.TestCase):
     def test_shim_by_absolute_path(self):
         # the shared-cache fold takes Metal and the shim in: install names and dependencies are absolute paths
         metal = self.root / 'System/Library/Frameworks/Metal.framework/Versions/A/Metal'
-        shim = self.root / 'usr/lib/libHaoMetalShim.dylib'
+        shim = self.root / MAKE['SHIM_INSTALLED'].lstrip('/')
         lm = subprocess.run(['xcrun', 'otool', '-l', str(metal)], capture_output=True, text=True, check=True).stdout
         self.assertIn(MAKE['SHIM_INSTALLED'], lm.split('LC_REEXPORT_DYLIB', 1)[1].split('Load command', 1)[0])
         ls = subprocess.run(['xcrun', 'otool', '-D', str(shim)], capture_output=True, text=True, check=True).stdout

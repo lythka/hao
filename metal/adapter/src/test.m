@@ -706,7 +706,8 @@ static int run_device_info(id<MTLDevice> dev, NSString *how) {
 static int run(char **argv) {
   // HAO_EXPECT=adapter|control: refuse to report a result from the wrong Metal (e.g. DYLD_* stripped on the way)
   const char *expect = getenv("HAO_EXPECT");
-  int shim = image_loaded("/libHaoMetalShim.dylib"), old = image_loaded("MetalOld");
+  // the shim: the bundle's libHaoMetalShim.dylib or the installed libHaoMetal.dylib
+  int shim = image_loaded("/libHaoMetal"), old = image_loaded("MetalOld");
   fprintf(stderr, "[test] setup: shim %s, MetalOld %s, expect %s\n", shim ? "loaded" : "absent", old ? "loaded" : "absent", expect ?: "-");
   if (expect && !strcmp(expect, "adapter") && (!shim || old))
     return result("SETUP-ERROR", @"adapter run without the bundle's Metal27 + shim (or with MetalOld)");
