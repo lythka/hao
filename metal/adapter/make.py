@@ -5,8 +5,10 @@
       OUT/metal27-adapter-test/   the bundle (copy it to the target as the tarball, never as a folder: symlinks)
       OUT/metal27-adapter-test.tgz (+ .sha256) with --tar
       OUT/work/                   intermediates (the unsigned Metal cut, cache-dylib's report and check, AIR)
-  make.py host-runtime OUT --from RT [--laptop-paths]
-      a host replay runtime for the adapter, derived from a src/cache/shaders replay runtime RT (see README)
+  make.py host-runtime OUT --from RT [--laptop-paths] [--pack PACK]
+      a host replay runtime for the adapter, derived from a src/cache/shaders replay runtime RT (see README); with
+      --pack, the compile path's files (Intel runtime, iCBE wrapper over the repaired iCBE, compat, IGIL filter) are
+      those of a gpu-hd4000-metal27 pack tree (metal/pack), as the pack installs them
   make.py installed OUT --cache DIR --metalold FILE
       OUT/root/System/...         the files an installed trial puts on the System volume (patches/golden-gate-metal27):
                                   Metal27 (the bundle's cut, re-exporting the shim by its absolute path), the installed shim, the installed
@@ -479,6 +481,29 @@ def build_capture(out, capture=True):
     return record
 
 
+def change_dylib_in_place(p, old, new):
+    """Rename one linked dylib in P's load commands where install_name_tool cannot (an image cut from a dyld cache,
+    whose dyld info is out of the order it expects: the pack's IGIL filter): the name is rewritten in its own
+    command, padded with NULs; NEW must not be longer than OLD."""
+    data = bytearray(Path(p).read_bytes())
+    magic, _, _, _, ncmds, sizeofcmds = struct.unpack_from('<6I', data)
+    if magic != 0xFEEDFACF or len(new) > len(old):
+        raise SystemExit(f'{p}: cannot rename {old} in place')
+    off, found = 32, 0
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from('<2I', data, off)
+        if cmd in (0xC, 0x80000018, 0x8000001F, 0x80000023, 0x20):
+            name_off = struct.unpack_from('<I', data, off + 8)[0]
+            name = bytes(data[off + name_off:off + size]).split(b'\0')[0]
+            if name == old.encode():
+                data[off + name_off:off + size] = new.encode().ljust(size - name_off, b'\0')
+                found += 1
+        off += size
+    if found != 1:
+        raise SystemExit(f'{p}: {old} linked {found} times')
+    Path(p).write_bytes(data)
+
+
 def macho(p):
     if p.is_symlink() or not p.is_file():
         return False
@@ -487,21 +512,60 @@ def macho(p):
 
 
 HELPER_31001 = 'System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib'
+# what a gpu-hd4000-metal27 pack installs on the compile path, at its System path in the pack's tree, and where the host
+# runtime keeps it: root/ (opened by System path through the replay interposer) or dl/ (DYLD_LIBRARY_PATH, by leaf name)
+PACK_COMPILE_FILES = (
+    ('System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split',
+     'root/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'),
+    ('System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib', 'dl/iCBE.dylib'),
+    ('System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib',
+     'dl/iCBE-real.dylib'),
+    ('System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib',
+     'dl/libhaoMetalCompilerCompat.dylib'),
+    ('System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib',
+     'dl/libIGIL-Metal.dylib'),
+)
+COMPILER_FWS = '/System/Library/PrivateFrameworks/'
 
 
-def host_runtime(out, rt, laptop_paths=False):
+def pack_tree(pack):
+    """A pack.py build output (the folder holding gpu-hd4000-metal27/) or the pack's tree itself."""
+    pack = Path(pack).resolve()
+    tree = pack / 'gpu-hd4000-metal27' if (pack / 'gpu-hd4000-metal27').is_dir() else pack
+    missing = [src for src, _ in PACK_COMPILE_FILES if not (tree / src).is_file()]
+    if missing:
+        raise SystemExit(f'{tree}: not a gpu-hd4000-metal27 tree, missing {", ".join(missing)}')
+    return tree
+
+
+def host_runtime(out, rt, laptop_paths=False, pack=None):
     """A host replay runtime for the adapter from a src/cache/shaders replay runtime RT (src/cache/shaders/lib/prepare.py):
     RT's OCLP compilers, HD 4000 driver, plugin chain and IGIL runtime, with every link to RT's own Metal (OCLP's
     wrapper + MetalOld) pointed back at /System/.../Metal, so that the process's Metal (the bundle's Metal27 through
     DYLD_FRAMEWORK_PATH) serves them as on the target. --laptop-paths also restores OCLP 31001 libLLVM's relative
     libLLVM_helper load path (target run 1). RT/bin/replay is copied and bin/ip.dylib is built from this checkout's
     replay interposer (metal/shaders/src/interpose.c: it serves root/'s System files; RT's own copy predates that);
-    RT/fw/Metal.framework is not copied."""
+    RT/fw/Metal.framework is not copied.
+
+    --pack PACK (a gpu-hd4000-metal27 tree from metal/pack): the compile path's files are the pack's, as installed:
+    the Intel runtime (runtime.igil64.split, under root/), argbuf's iCBE wrapper as dl/iCBE.dylib over the repaired
+    iCBE as dl/iCBE-real.dylib (the wrapper re-exports it by System path; DYLD_LIBRARY_PATH finds it by leaf name),
+    libhaoMetalCompilerCompat.dylib and the IGIL filter (libIGIL-Metal.dylib, its 3802 libLLVM link pointed at fw/'s
+    copy as RT's own is). OUT/pack.txt names each file's sha256 and the pack it came from."""
     out, rt = Path(out).resolve(), Path(rt).resolve()
     if out.exists():
         raise SystemExit(f'{out} exists; give a new folder')
+    tree = pack_tree(pack) if pack else None
     for top in ('fw/GPUCompiler.framework', 'fw/MTLCompiler.framework', 'dl', 'bundles', 'root', 'bin'):
         shutil.copytree(rt / top, out / top, symlinks=True)
+    if tree:
+        record = [f'pack {tree}']
+        for src, dest in PACK_COMPILE_FILES:
+            (out / dest).unlink(missing_ok=True)
+            (out / dest).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(tree / src, out / dest)
+            record.append(f'{sha(out / dest)}  {dest}  <- {src}')
+        (out / 'pack.txt').write_text('\n'.join(record) + '\n')
     # the compilers also open their own files by System path (3802's frontend its precompiled headers, libGPUCompiler
     # libGPUCompilerImplLazy.dylib): root/ holds every System file of the runtime, and the replay interposer maps a
     # /System path to root/'s copy when there is one
@@ -524,8 +588,13 @@ def host_runtime(out, rt, laptop_paths=False):
                 changes.append((dep, f'{METAL}/Metal'))
             if laptop_paths and dep == '@loader_path/libLLVM_helper.dylib' and '31001' in str(p):
                 changes.append((dep, HELPER_31001))
+            # a dl/ library linking a compiler framework's file by System path (the pack's IGIL filter: 3802's
+            # libLLVM) gets fw/'s copy, as RT's own dl/ files do
+            if p.parent == out / 'dl' and dep.startswith(COMPILER_FWS) and (out / 'fw' / dep[len(COMPILER_FWS):]).exists():
+                changes.append((dep, '@loader_path/../fw/' + dep[len(COMPILER_FWS):]))
         for old, new in changes:
-            subprocess.run(['install_name_tool', '-change', old, new, p], check=True, capture_output=True)
+            if subprocess.run(['install_name_tool', '-change', old, new, p], capture_output=True).returncode:
+                change_dylib_in_place(p, old, new)
             log.append(f'{p.relative_to(out)}: {old} -> {new}')
         if changes or p.parent.name == 'bin':
             subprocess.run(['codesign', '-f', '-s', '-', p], check=True, capture_output=True)
@@ -609,6 +678,7 @@ def main(argv=None):
     h.add_argument('out')
     h.add_argument('--from', dest='rt', required=True)
     h.add_argument('--laptop-paths', action='store_true')
+    h.add_argument('--pack')
     n = sub.add_parser('installed')
     n.add_argument('out')
     n.add_argument('--cache', required=True)
@@ -645,7 +715,7 @@ def main(argv=None):
     elif a.cmd in ('capture', 'standins'):
         print(json.dumps(build_capture(a.out, a.cmd == 'capture'), indent=1))
     elif a.cmd == 'host-runtime':
-        host_runtime(a.out, a.rt, a.laptop_paths)
+        host_runtime(a.out, a.rt, a.laptop_paths, a.pack)
     else:
         cd, build = check_inputs(a.cache, a.template, a.metalold)
         print('inputs OK; build', build, '; cache-dylib', cd)

@@ -212,6 +212,51 @@ class HostRuntime(unittest.TestCase):
             self.assertEqual((pf / fw).resolve(), (self.out / 'fw' / fw).resolve())
         self.assertEqual((pf / 'GPUCompiler.framework' / self.pch).read_text(), 'pch')
 
+    def pack(self):
+        tree = self.tmp / 'pk/gpu-hd4000-metal27'
+        for src, _ in MAKE['PACK_COMPILE_FILES']:
+            (tree / src).parent.mkdir(parents=True, exist_ok=True)
+            (tree / src).write_text(Path(src).name)
+        return tree
+
+    def test_pack_puts_the_compile_path_files_where_the_runtime_reads_them(self):
+        tree = self.pack()
+        rt = self.tmp / 'rt'
+        (rt / 'dl/iCBE.dylib').write_text('runtime own iCBE')
+        out = MAKE['host_runtime'](self.tmp / 'hostrt-pack', rt, pack=tree.parent)
+        dl, res = out / 'dl', out / 'root/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources'
+        self.assertEqual((dl / 'iCBE.dylib').read_text(), 'iCBE.dylib')            # argbuf's wrapper, from the pack
+        self.assertEqual((dl / 'iCBE-real.dylib').read_text(), 'iCBE-real.dylib')  # the repaired iCBE beside it
+        self.assertEqual((dl / 'libhaoMetalCompilerCompat.dylib').read_text(), 'libhaoMetalCompilerCompat.dylib')
+        self.assertEqual((dl / 'libIGIL-Metal.dylib').read_text(), 'libIGIL-Metal.dylib')
+        self.assertEqual((res / 'runtime.igil64.split').read_text(), 'runtime.igil64.split')
+        record = (out / 'pack.txt').read_text().splitlines()
+        self.assertEqual(record[0], f'pack {tree.resolve()}')
+        self.assertEqual(len(record), 1 + len(MAKE['PACK_COMPILE_FILES']))
+
+    def test_dylib_renamed_in_its_own_load_command(self):
+        cc = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-dynamiclib']
+        (self.tmp / 'a.c').write_text('int a(void) { return 1; }\n')
+        (self.tmp / 'b.c').write_text('int a(void); int b(void) { return a(); }\n')
+        old = '/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libA.dylib'
+        subprocess.run(cc + ['-install_name', old, str(self.tmp / 'a.c'), '-o', str(self.tmp / 'liba.dylib')], check=True)
+        subprocess.run(cc + [str(self.tmp / 'b.c'), str(self.tmp / 'liba.dylib'), '-o', str(self.tmp / 'libb.dylib')],
+                       check=True)
+        new = '@loader_path/../fw/GPUCompiler.framework/Versions/3802/Libraries/libA.dylib'
+        MAKE['change_dylib_in_place'](self.tmp / 'libb.dylib', old, new)
+        deps = subprocess.run(['otool', '-L', str(self.tmp / 'libb.dylib')], capture_output=True, text=True).stdout
+        self.assertIn(new + ' (', deps)
+        self.assertNotIn(old, deps)
+        with self.assertRaises(SystemExit):   # longer than the name it replaces
+            MAKE['change_dylib_in_place'](self.tmp / 'libb.dylib', new, new + 'x' * 64)
+
+    def test_pack_missing_a_file_is_refused(self):
+        tree = self.pack()
+        (tree / MAKE['PACK_COMPILE_FILES'][1][0]).unlink()
+        with self.assertRaises(SystemExit):
+            MAKE['host_runtime'](self.tmp / 'hostrt-bad', self.tmp / 'rt', pack=tree)
+        self.assertFalse((self.tmp / 'hostrt-bad').exists())
+
     @unittest.skipUnless(have('clang') and can_run_x86_64(), 'needs Xcode and x86_64 (an Intel Mac or Rosetta)')
     def test_interposer_serves_system_paths_from_root(self):
         cc = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-O1']

@@ -904,7 +904,7 @@ The adapter needs a runtime whose OCLP files link `/System/.../Metal` (so Metal2
 own MetalOld:
 
 ```sh
-python3.14 -I src/metal/adapter/make.py host-runtime HOSTRT --from REPLAY_RUNTIME [--laptop-paths]
+python3.14 -I src/metal/adapter/make.py host-runtime HOSTRT --from REPLAY_RUNTIME [--laptop-paths] [--pack PACK]
 src/metal/adapter/host-replay.sh HOSTRT OUT/metal27-adapter-test RUNS NAME render-texture render-27.metallib
 src/metal/adapter/host-control.sh REPLAY_RUNTIME OUT/metal27-adapter-test OUT/work/host/metal-adapter-test-r38 \
     RUNS NAME render-texture render-27.metallib
@@ -916,6 +916,7 @@ puts the GPUCompiler and MTLCompiler frameworks there, so 3802's frontend finds 
 libGPUCompiler `libGPUCompilerImplLazy.dylib` (AvatarKit's SceneKit profiles: 1,098 of 1,098 pipelines on the census,
 966 undecided before). `host-runtime` builds `bin/ip.dylib` from this checkout's `metal/shaders/src/interpose.c`; the
 replay runtime's own copy predates the `root/` lookups (with it the census leaves the 966 undecided).
+`--pack PACK` (a [metal/pack](../pack/README.md) `gpu-hd4000-metal27` tree) takes the compile path's files as the pack installs them: its Intel runtime (`root/`), argbuf's iCBE wrapper as `dl/iCBE.dylib` over the repaired iCBE as `dl/iCBE-real.dylib`, `libhaoMetalCompilerCompat.dylib` and the IGIL filter (`dl/`; its 3802 libLLVM link renamed to `fw/`'s copy in its own load command, since install_name_tool refuses an image cut from a dyld cache); `HOSTRT/pack.txt` records them. The census ([census27](../shaders/census27/README.md)) runs on such a runtime.
 `REPLAY_RUNTIME` is a runtime made by `src/cache/shaders/lib/prepare.py` (r38 was used). `--laptop-paths` restores OCLP
 31001 libLLVM's relative helper path, as installed on the target. `host-control.sh` runs the same case under the
 runtime's MetalOld with the stand-in in capture mode (`HAO_STANDIN_ROUTE=3802`), so MetalOld's 3802 requests and
