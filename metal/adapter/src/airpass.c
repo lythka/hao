@@ -93,7 +93,9 @@ typedef void *LRef;
   X(unsigned, LLVMGetMDNodeNumOperands, (LRef)) X(void, LLVMGetMDNodeOperands, (LRef, LRef *)) \
   X(const char *, LLVMGetMDString, (LRef, unsigned *)) X(LRef, LLVMIsAMDNode, (LRef)) \
   X(const char *, LLVMGetStructName, (LRef)) X(LRef, LLVMGetBasicBlockTerminator, (LRef)) \
-  X(unsigned, LLVMGetNumSuccessors, (LRef)) X(LRef, LLVMGetSuccessor, (LRef, unsigned))
+  X(unsigned, LLVMGetNumSuccessors, (LRef)) X(LRef, LLVMGetSuccessor, (LRef, unsigned)) \
+  X(unsigned, LLVMGetNumIndices, (LRef)) X(const unsigned *, LLVMGetIndices, (LRef)) \
+  X(LRef, LLVMGetParam, (LRef, unsigned)) X(unsigned, LLVMCountParams, (LRef)) X(LRef, LLVMIsAFunction, (LRef))
 #define AIRP_DECL(r, n, a) r(*n) a;
 static struct { AIRP_FUNCS(AIRP_DECL) } L;
 enum { LK_INTEGER = 8, LK_STRUCT = 10, LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
@@ -575,43 +577,82 @@ static const char *air_stage_with(LRef mod, const char *list, const char *s, int
   free(fs);
   return found && *found ? found : found ? "a function" : NULL;
 }
-// A texture handle (a pointer to a %struct._texture_* or %struct._depth_*) that the function loads from device or
-// constant memory (a texture held in an argument buffer), followed through GEPs, casts, phis and selects, and then
-// written (air.write_*, texture atomics): the name of the function that does, or NULL.
-enum { OP_LOAD = 27, OP_GEP = 29, OP_BITCAST = 41, OP_PHI_ = 44, OP_CALL_ = 45, OP_SELECT_ = 46, OP_ASCAST = 60 };
+// A texture handle (a pointer to a %struct._texture_* or %struct._depth_*) that a function loads from device or
+// constant memory (a texture held in an argument buffer), followed through GEPs, casts, phis and selects, into and out
+// of aggregates (a metal::texture2d is a struct holding the handle: insertvalue/extractvalue at the same indices),
+// into the parameters of the functions it is passed to and back out of their returns, and then written
+// (air.write_*, texture atomics): the name of the function that loads it, or NULL. CoreComposite's copy and blur
+// kernels pass the loaded texture to an internal function that writes it.
+enum { OP_RET_ = 1, OP_LOAD = 27, OP_GEP = 29, OP_BITCAST = 41, OP_PHI_ = 44, OP_CALL_ = 45, OP_SELECT_ = 46,
+       OP_EXTRACTVALUE = 53, OP_INSERTVALUE = 54, OP_ASCAST = 60 };
 static int air_texture_handle(LRef t) {
   if (L.LLVMGetTypeKind(t) != LK_POINTER) return 0;
   LRef e = L.LLVMGetElementType(t);
   const char *n = e && L.LLVMGetTypeKind(e) == LK_STRUCT ? L.LLVMGetStructName(e) : NULL;
   return n && (air_prefix(n, "struct._texture_") || air_prefix(n, "struct._depth_"));
 }
+enum { AIR_TW_MAX = 1024, AIR_TW_PATH = 8 };
+typedef struct { LRef v; unsigned n, at[AIR_TW_PATH]; } air_tw;  // the handle is V's element at AT[0..N) (N 0: V)
+static void air_tw_add(air_tw *w, int *nw, LRef v, const unsigned *at, unsigned n) {
+  if (n > AIR_TW_PATH) return;
+  for (int k = 0; k < *nw; k++) if (w[k].v == v && w[k].n == n && !memcmp(w[k].at, at, n * sizeof *at)) return;
+  if (*nw == AIR_TW_MAX) return;
+  w[*nw].v = v; w[*nw].n = n; memcpy(w[*nw].at, at, n * sizeof *at); (*nw)++;
+}
 static const char *air_written_loaded_texture(LRef mod) {
-  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
-    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb))
-      for (LRef in = L.LLVMGetFirstInstruction(bb); in; in = L.LLVMGetNextInstruction(in)) {
+  air_tw *work = malloc(AIR_TW_MAX * sizeof *work);
+  const char *found = NULL;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f && !found; f = L.LLVMGetNextFunction(f))
+    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb && !found; bb = L.LLVMGetNextBasicBlock(bb))
+      for (LRef in = L.LLVMGetFirstInstruction(bb); in && !found; in = L.LLVMGetNextInstruction(in)) {
         if (L.LLVMGetInstructionOpcode(in) != OP_LOAD || !air_texture_handle(L.LLVMTypeOf(in)) ||
             !L.LLVMGetPointerAddressSpace(L.LLVMTypeOf(L.LLVMGetOperand(in, 0))))
           continue;  // a handle the function keeps in its own (private) memory is the argument it came from
-        LRef work[256]; int nw = 0, bad = 0;
-        work[nw++] = in;
-        for (int w = 0; w < nw && !bad; w++)
-          for (LRef u = L.LLVMGetFirstUse(work[w]); u && !bad; u = L.LLVMGetNextUse(u)) {
+        int nw = 0, bad = 0;
+        air_tw_add(work, &nw, in, NULL, 0);
+        for (int w = 0; w < nw && !bad; w++) {
+          air_tw cur = work[w];
+          for (LRef u = L.LLVMGetFirstUse(cur.v); u && !bad; u = L.LLVMGetNextUse(u)) {
             LRef user = L.LLVMGetUser(u);
             int op = L.LLVMGetInstructionOpcode(user);
             if (op == OP_CALL_) {
               LRef callee = L.LLVMGetCalledValue(user);
               const char *cn = callee ? air_name(callee) : "";
-              bad = air_prefix(cn, "air.write_") || (air_prefix(cn, "air.atomic") && strstr(cn, "texture"));
+              if (!cur.n) bad = air_prefix(cn, "air.write_") || (air_prefix(cn, "air.atomic") && strstr(cn, "texture"));
+              if (bad || !callee || !L.LLVMIsAFunction(callee) || L.LLVMIsDeclaration(callee)) continue;
+              unsigned na = L.LLVMGetNumArgOperands(user);  // into the callee's parameters
+              for (unsigned a = 0; a < na && a < L.LLVMCountParams(callee); a++)
+                if (L.LLVMGetOperand(user, a) == cur.v) air_tw_add(work, &nw, L.LLVMGetParam(callee, a), cur.at, cur.n);
+            } else if (op == OP_RET_) {  // out of the function: its calls' results
+              LRef fn = L.LLVMGetBasicBlockParent(L.LLVMGetInstructionParent(user));
+              for (LRef cu = L.LLVMGetFirstUse(fn); cu; cu = L.LLVMGetNextUse(cu)) {
+                LRef call = L.LLVMGetUser(cu);
+                if (L.LLVMIsACallInst(call) && L.LLVMGetCalledValue(call) == fn) air_tw_add(work, &nw, call, cur.at, cur.n);
+              }
+            } else if (op == OP_INSERTVALUE) {
+              unsigned ni = L.LLVMGetNumIndices(user), at[AIR_TW_PATH * 2];
+              const unsigned *ix = L.LLVMGetIndices(user);
+              if (L.LLVMGetOperand(user, 1) == cur.v && ni + cur.n <= AIR_TW_PATH) {  // the handle put into an aggregate
+                memcpy(at, ix, ni * sizeof *at); memcpy(at + ni, cur.at, cur.n * sizeof *at);
+                air_tw_add(work, &nw, user, at, ni + cur.n);
+              } else if (L.LLVMGetOperand(user, 0) == cur.v && cur.n &&  // the aggregate holding it, another element set
+                         (ni > cur.n || memcmp(ix, cur.at, ni * sizeof *ix)))
+                air_tw_add(work, &nw, user, cur.at, cur.n);
+            } else if (op == OP_EXTRACTVALUE) {
+              unsigned ni = L.LLVMGetNumIndices(user);
+              const unsigned *ix = L.LLVMGetIndices(user);
+              if (ni <= cur.n && !memcmp(ix, cur.at, ni * sizeof *ix)) air_tw_add(work, &nw, user, cur.at + ni, cur.n - ni);
             } else if (op == OP_GEP || op == OP_BITCAST || op == OP_ASCAST || op == OP_PHI_ || op == OP_SELECT_) {
-              if (op == OP_SELECT_ && L.LLVMGetOperand(user, 0) == work[w]) continue;
-              int seen = 0;
-              for (int k = 0; k < nw && !seen; k++) seen = work[k] == user;
-              if (!seen && nw < 256) work[nw++] = user;
+              if (op == OP_SELECT_ && L.LLVMGetOperand(user, 0) == cur.v) continue;
+              if (cur.n && op != OP_PHI_ && op != OP_SELECT_) continue;
+              air_tw_add(work, &nw, user, cur.at, cur.n);
             }
           }
-        if (bad) return air_name(f);
+        }
+        if (bad) found = air_name(f);
       }
-  return NULL;
+  free(work);
+  return found;
 }
 static int air_generic_space(LRef mod);
 // The declarations: multisample arrays, and (RT) ray tracing. A specialization request (air_specialize_refused) is

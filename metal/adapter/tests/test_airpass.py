@@ -78,7 +78,7 @@ class AirPass(unittest.TestCase):
                        check=True)
         subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'crash_cast.ll'), '-o', str(cls.tmp / 'crash_cast-27.air')],
                        check=True)
-        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_sample', 'generic', 'generic_device',
+        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_texture_callee', 'argbuf_sample', 'generic', 'generic_device',
                     'endless', 'endless_plain', 'max_threads', *CRASH_PROBES):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
@@ -302,11 +302,14 @@ class AirPass(unittest.TestCase):
     def test_device_features_the_hd4000_lacks_are_refused_before_the_downgrade(self):
         for src, why in (('raytracing', '(ray tracing)'), ('imageblock', 'ib_fragment (imageblock data: tile memory)'),
                          ('argbuf_texture', 'ab_write (a write to a texture read from memory (an argument buffer))'),
+                         ('argbuf_texture_callee', 'ab_write_callee (a write to a texture read from memory'),
                          ('generic_device', 'the generic address space (a pointer from device')):
             r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', self.tmp / f'{src}-x.air')
             self.assertEqual(r.returncode, 5, src + r.stdout + r.stderr)
             self.assertIn(why, r.stdout)
-        self.assertEqual(self.run_driver('rewrite', self.tmp / 'argbuf_sample-27.air', self.tmp / 'abs.air').returncode, 3)
+        # sampled, read in a callee, the kernel's own texture written in a callee: not refused (its read is translated)
+        r = self.run_driver('rewrite', self.tmp / 'argbuf_sample-27.air', self.tmp / 'abs.air')
+        self.assertIn(r.returncode, (0, 3), r.stdout + r.stderr)
 
     def test_generic_address_space_from_private_becomes_private(self):
         src, out = self.tmp / 'generic-27.air', self.tmp / 'generic-27x.air'

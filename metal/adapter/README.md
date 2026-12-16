@@ -164,9 +164,13 @@ installs them.
          memory nothing on this GPU writes. One guarded by a function constant that is false is gone after
          specialization (VectorKit's).
        - a kernel's write to a texture it reads from device or constant memory (a texture held in an argument
-         buffer, followed through GEPs, casts, phis and selects to an `air.write_*` or texture atomic): 3802 ends the
-         process (`SelectionDAGBuilder::LowerCallTo`, MXI's tile packers) or fails ("Compilation failed", MetalOld's
-         own route alike). Kernels sample textures and use buffers and samplers from argument buffers, and write
+         buffer, followed through GEPs, casts, phis and selects, into and out of aggregates such as
+         `metal::texture2d`, into the parameters of the functions it is passed to and out of their returns, to an
+         `air.write_*` or texture atomic): 3802 ends the process (`SelectionDAGBuilder::LowerCallTo`, MXI's tile
+         packers) or fails ("Compilation failed", MetalOld's own route alike; CoreComposite's 18 copy and blur kernels
+         that write it in a callee failed silently before the check followed calls). No lowering: the argument-buffer
+         support binds such textures for reads only (metal/shims/argbuf: a typed UAV write through an argument-buffer
+         handle is its open problem 4), so the write would need a writable binding the driver side does not make. Kernels sample textures and use buffers and samplers from argument buffers, and write
          textures they keep in their own memory (CCPortrait's).
        - a call through a function cast to another parameter list (CoreRE's fsBlurTransparent: IGIL ends the
          process; which argument goes to which parameter is not defined), and in a vertex or fragment function a
