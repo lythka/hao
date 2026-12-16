@@ -438,7 +438,16 @@ installs them.
      stand-in's version, at `Versions/3202x/Libraries/MTLCompilerOS.dylib` ([native.py](native.py) cuts it from the
      build's own cache under that install name: the stand-in holds Apple's path). That service then takes the
      service's requests, plugin-bound and plugin-less, as 27's Metal sent them (27's AIR, no downgrade, no reply
-     cache), one at a time. A plugin file that cannot be read, or 27's compiler missing, keeps the 3802 route.
+     cache), not serialized by the stand-in. A plugin file that cannot be read keeps the 3802 route; a plugin for
+     27's compiler when that compiler cannot be loaded fails `SetPluginPath` and every request of the service (no
+     other compiler gets them). The service table is a list (no capacity) under a lock held only to find, add or
+     retire an entry: 27's compiler and 27's reply handler run with nothing held, so a handler may compile again or
+     make a service on another thread; each call holds a reference to its service, and `MTLCodeGenServiceDestroy`
+     during a build (or before a reply that comes after `BuildRequest` returned) destroys the native service after
+     it; a request's handler gets the first reply only. Measured with 27's own compiler (26C62 and 26B131, 32023 and
+     32024, a type-13 request; the reply handler waits for another thread's `MTLCodeGenServiceCreate`): before, the
+     handler waited out its 5 s and the compile took 5.56–5.58 s; now the other thread's call returns at once and the
+     compile takes 0.55–0.56 s.
      Plugin-less requests a service sends before it names its plugin (a library from source) still go to 31001 when
      OCLP's 3802 is installed; without it, `MTLCodeGenServiceCreate` makes a native service at once and every
      request is native. `HAO_STANDIN_NATIVE=0` turns the route off; `HAO_MTLCOMPILER_NATIVE` moves the compiler.
@@ -1147,8 +1156,13 @@ with `METAL_ADAPTER_PSP` the 12.5 drivers' impostor binds and swizzles; with `ME
 27's own compiler the 3802 route); with `METAL_ADAPTER_NATIVE` (`native.py build` for the bundle's build) also `add1`
 and `render-color` through 27's own compiler, and `source` with OCLP's 3802 absent. `tests/test_standin.py` Native:
 the native route against fake compilers (a fat plugin linking GPUCompiler 3802 keeps the 3802 route; another plugin
-goes native with its request unchanged; an unreadable plugin, a missing native compiler and `HAO_STANDIN_NATIVE=0`
-keep the 3802 route; without 3802 every request is native).
+goes native with its request unchanged; an unreadable plugin and `HAO_STANDIN_NATIVE=0` keep the 3802 route, a
+missing native compiler fails the request with nothing sent to 3802; without 3802 every request is native).
+`tests/test_native.py`: the native route's service lifecycle against a fake 27 compiler (tests/native_fake.c,
+tests/native_harness.c): a reply handler that makes a service on another thread or compiles again on its own, 8
+devices compiling at once (builds overlap), Destroy during a build and before a late reply (the native service goes
+after it), one reply per request when the compiler replies twice, 200 services, and a missing native compiler
+(SetPluginPath -1, the request fails, 3802 gets nothing); each of these failed or hung before.
 `tests/test_installed.py`: the installed stand-in built natively (silent, its template equal to `make.py`'s); the
 installed shim, built with an empty layout table, loaded under Rosetta into a process whose Metal is the host's own:
 quiet refusal, the process goes on (the test build still exits 70). `METAL_ADAPTER_INSTALLED=OUT` (a `make.py
