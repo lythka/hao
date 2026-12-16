@@ -26,8 +26,8 @@
 // block names first; a missing one makes the request a failed compile that names it. A module 32023's reader cannot
 // read is a failed compile too (3802's older reader ends the process on it: `bfloat`, which 31001 passes through).
 // Host replay: every air.* declaration of the probe set's passing modules (114 names) is a runtime block. No runtime
-// file: nothing is checked. A module that uses a simdgroup_matrix value other than through the runtime's
-// simdgroup_matrix blocks is refused too (air_matrix_misuse).
+// file: nothing is checked. A kernel that calls a simdgroup_matrix block must come back from 3802 built for 32
+// lanes (air_matrix_refused).
 //
 // Switches: HAO_STANDIN_AIR=0 turns both steps off (A/B); HAO_STANDIN_RUNTIME names another runtime file (tests).
 #include <ctype.h>
@@ -1254,26 +1254,70 @@ static int air_runtime(void) {
   say("[standin] air: %u runtime blocks from %s\n", count, p);
   return 0;
 }
-// simdgroup_matrix values (<64 x T>, the whole 8x8 matrix) are held whole by every lane (the runtime's
-// simdgroup_matrix blocks). A module may pass them only between those functions, phis and selects: anything else
-// (thread_elements(): an element by index, which on Apple GPUs is the lane's own share) would compute another thing.
-// Returns the first function that does, or NULL.
 enum { OP_RET = 1, OP_PHI = 44, OP_CALL = 45, OP_SELECT = 46 };  // LLVMOpcode
-static int air_is_matrix(LRef v) { LRef t = L.LLVMTypeOf(v); return L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetVectorSize(t) == 64; }
-static const char *air_matrix_misuse(LRef mod) {
+
+// ---- simdgroup_matrix: the SIMD-group must be 32 lanes ------------------------------------------------------------
+// 27's AIR types an 8x8 simdgroup_matrix <64 x T>, but a lane's value holds only that lane's two elements (vector
+// elements 0 and 1: thread_elements() is an extract or insert at index 0 or 1, and arithmetic on the vector acts on
+// them), laid out over the 32 lanes of an Apple SIMD-group. The runtime's simdgroup_matrix blocks keep that layout
+// (metal/shaders/metallib lib/air_runtime.py), so load, store, multiply_accumulate and thread_elements() agree, and
+// the module is passed as it is. The layout needs 32 lanes, and the Intel compiler picks the SIMD width per kernel:
+// at most 16 for any cross-lane operation (simd_shuffle, simd_broadcast, so every multiply_accumulate), and by
+// register use (host replay: 8 live floats compile at 32, 16 at 16, 24 and more at 8). A kernel that calls a
+// simdgroup_matrix block is therefore a failed compile unless 3802 built it for 32 lanes:
+// LargestCompiledSIMDSize of the kernel binary's execution-environment patch token (Intel's "CTNI" program binary in
+// the reply's driver section). A reply that does not read so is refused too.
+static int gAirMatrix;  // the downgraded module calls a simdgroup_matrix block (air_unresolved)
+static int air_uses_matrix(LRef mod) {
   for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
-    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb))
-      for (LRef in = L.LLVMGetFirstInstruction(bb); in; in = L.LLVMGetNextInstruction(in)) {
-        int op = L.LLVMGetInstructionOpcode(in), n = L.LLVMGetNumOperands(in), m = air_is_matrix(in);
-        for (int k = 0; k < n && !m; k++) m = air_is_matrix(L.LLVMGetOperand(in, (unsigned)k));
-        if (!m || op == OP_PHI || op == OP_SELECT) continue;
-        if (op == OP_CALL) {
-          LRef callee = L.LLVMGetCalledValue(in);
-          if (callee && air_prefix(air_name(callee), "air.simdgroup_matrix_8x8_")) continue;
-        }
-        return air_name(f);
-      }
-  return NULL;
+    if (L.LLVMIsDeclaration(f) && L.LLVMGetFirstUse(f) && air_prefix(air_name(f), "air.simdgroup_matrix_")) return 1;
+  return 0;
+}
+// The SIMD width of the one kernel in a 3802 reply R (RS bytes): 8, 16 or 32; 0 when it does not read as one kernel
+// binary with an execution environment.
+#define AIR_TOKEN_EXECUTION_ENVIRONMENT 23
+static unsigned air_matrix_width(const uint8_t *r, size_t rs) {
+  if (rs < 8) return 0;
+  uint64_t count; memcpy(&count, r, 8);
+  if (count == 0 || count > 64) return 0;
+  const uint8_t *d = NULL; size_t dn = 0, off = 8;
+  for (uint64_t k = 0; k < count; k++) {
+    uint64_t type, size;
+    if (off + 16 > rs) return 0;
+    memcpy(&type, r + off, 8); memcpy(&size, r + off + 8, 8);
+    if (size > rs - off - 16) return 0;
+    if (type == 0 && size) { if (d) return 0; d = r + off + 16; dn = size; }
+    off = (off + 16 + size + 7) & ~(size_t)7;
+  }
+  if (!d) return 0;
+  const uint8_t *c = NULL;  // the program header: "CTNI", version, device, pointer size, kernels, stepping, patch list
+  for (size_t z = 0; z + 4 <= dn && z < 64 && !c; z += 4) if (!memcmp(d + z, "CTNI", 4)) c = d + z;
+  if (!c || (size_t)(c - d) + 28 > dn) return 0;
+  uint32_t h[7]; memcpy(h, c, 28);
+  size_t at = (size_t)(c - d) + 28 + h[6];
+  if (h[4] != 1 || at + 40 > dn) return 0;  // one kernel; its header: checksum, hash, 7 sizes
+  uint32_t kh[7]; memcpy(kh, d + at + 12, 28);  // 0, name, patch list, kernel heap, general, dynamic, surface state
+  uint64_t pl = (uint64_t)at + 40 + kh[1] + kh[3] + kh[4] + kh[5] + kh[6], pe = pl + kh[2];
+  if (pe > dn) return 0;
+  unsigned simd = 0;
+  for (uint64_t q = pl; q + 8 <= pe;) {
+    uint32_t tok, sz; memcpy(&tok, d + q, 4); memcpy(&sz, d + q + 4, 4);
+    if (sz < 8 || q + sz > pe) return 0;
+    if (tok == AIR_TOKEN_EXECUTION_ENVIRONMENT && sz >= 24) { if (simd) return 0; memcpy(&simd, d + q + 20, 4); }
+    q += sz;
+  }
+  return simd == 8 || simd == 16 || simd == 32 ? simd : 0;
+}
+// 1 and *WHY (malloc'd) when request I's module calls a simdgroup_matrix block and its kernel is not 32 lanes wide.
+static int air_matrix_refused(int i, const uint8_t *r, size_t rs, char **why) {
+  if (!gAirMatrix) return 0;
+  unsigned w = air_matrix_width(r, rs);
+  if (w == 32) { say("[standin] #%d air: simdgroup_matrix kernel compiled for 32 lanes\n", i); return 0; }
+  if (asprintf(why, w ? "the HD 4000 compiler built this simdgroup_matrix kernel for %u lanes; simdgroup_matrix needs a "
+                        "32-lane SIMD-group" : "the width of this simdgroup_matrix kernel could not be read from the "
+                        "HD 4000 compiler's reply; simdgroup_matrix needs a 32-lane SIMD-group", w) < 0) *why = NULL;
+  say("[standin] #%d air: simdgroup_matrix kernel compiled for %u lanes (0: unknown): a failed compile\n", i, w);
+  return 1;
 }
 
 // A loop that cannot exit with a branch inside it (a block from which no return is reachable ending in a branch to
@@ -1355,6 +1399,7 @@ static const char *air_endless_branch(LRef mod) {
 // After the downgrade: the first `air.*` function module M declares and calls that the runtime has no block for, in
 // WHY (malloc'd); 1 then, else 0.
 static int air_unresolved(int i, const uint8_t *m, size_t n, char **why) {
+  gAirMatrix = 0;
   if (!air_on() || air_runtime() || air_llvm()) return 0;
   LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
   if (!mod) {  // 32023 reads every bitcode 3802 reads; what it cannot read (31001 passes bfloat through) ends 3802
@@ -1385,12 +1430,7 @@ static int air_unresolved(int i, const uint8_t *m, size_t n, char **why) {
     if (asprintf(why, "%s has a loop that never exits with a branch inside it", ef) < 0) *why = NULL;
     say("[standin] #%d air: %s has a loop that never exits with a branch inside it: not sent to 3802\n", i, ef);
   }
-  const char *mf = bad ? NULL : air_matrix_misuse(mod);
-  if (mf) {
-    bad = 1;
-    if (asprintf(why, "%s uses a simdgroup_matrix value element by element (thread_elements)", mf) < 0) *why = NULL;
-    say("[standin] #%d air: %s uses a simdgroup_matrix value element by element: not sent to 3802\n", i, mf);
-  }
+  gAirMatrix = !bad && air_uses_matrix(mod);  // its kernel must be 32 lanes wide (air_matrix_refused)
   L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
   return bad;
 }

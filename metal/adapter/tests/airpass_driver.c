@@ -4,6 +4,8 @@
 //   airpass_driver decls FILE       one line per function: name, declaration flag, parameter count, return type kind
 //   airpass_driver check FILE RT    exit 4 and the reason when the guard refuses FILE against runtime RT, else 0
 //   airpass_driver specialize FILE  exit 6 and the reason when a specialization request of FILE is refused, else 0
+//   airpass_driver width REPLY      the SIMD width read from a 3802 reply (0: unread); exit 7 and the reason when a
+//                                   simdgroup_matrix kernel with that reply is refused, else 0
 #include <dlfcn.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -43,6 +45,13 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "specialize")) {
     char *why = NULL;
     if (air_specialize_refused(0, m, n, &why)) { printf("%s\n", why ? why : ""); return 6; }
+    return 0;
+  }
+  if (!strcmp(argv[1], "width")) {
+    char *why = NULL;
+    printf("%u\n", air_matrix_width(m, n));
+    gAirMatrix = 1;
+    if (air_matrix_refused(0, m, n, &why)) { printf("%s\n", why ? why : ""); return 7; }
     return 0;
   }
   if (!strcmp(argv[1], "check") && argc == 4) {

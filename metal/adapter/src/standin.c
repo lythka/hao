@@ -1635,6 +1635,14 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     d = sent; sz = on; dump("sent", i, d, sz);
   }
   rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802");
+  char *mw = NULL;  // airpass.c: a simdgroup_matrix kernel 3802 built narrower than 32 lanes is a failed compile
+  if (rp->st == 0 && type == 1 && air && air_matrix_refused(i, rp->r, rp->rs, &mw)) {
+    note("#%d type %u: %s", i, type, mw ? mw : "simdgroup_matrix needs a 32-lane SIMD-group");
+    cb(2, NULL, 0, mw ? mw : "simdgroup_matrix needs a 32-lane SIMD-group");
+    free(mw); reply_free(rp);
+    dumplog(i, "#%d delivered to 27 (type %u, simdgroup_matrix width)\n", i, type);
+    return;
+  }
   size_t ns; uint8_t *fixed = rp->st == 0 && type == 1 && reflection_fix() ? reflection27(i, rp->r, rp->rs, &ns) : NULL;
   size_t ls; uint8_t *lim = rp->st == 0 && type == 1 && air ? air_limit_reply(i, fixed ?: rp->r, fixed ? ns : rp->rs, &ls) : NULL;
   if (lim) { free(fixed); fixed = lim; ns = ls; }  // airpass.c: the kernel's threadgroup limit for the client

@@ -282,6 +282,7 @@ STANDIN_REFUSALS = [  # the stand-in's message, and the class it gives
     ('the downgraded module is not readable', 'refused-unreadable-module'),   # 31001 passed a type through (bfloat)
     ('(a multisample array texture)', 'refused-multisample-array'),
     ('element by element (thread_elements)', 'refused-matrix-elements'),
+    ('simdgroup_matrix needs a 32-lane SIMD-group', 'refused-matrix-width'),   # built for 8 or 16 lanes
     ('(ray tracing)', 'refused-ray-tracing'),
     ('(imageblock data: tile memory)', 'refused-imageblock'),
     ('a write to a texture read from memory', 'refused-argument-buffer-texture-write'),

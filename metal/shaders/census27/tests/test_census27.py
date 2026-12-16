@@ -81,6 +81,9 @@ LOG = '''[census] device Intel HD Graphics 4000
 [census] BEGIN 0 11 checked_kernel
 [census] FN 0 11 type=3 constants=0
 [census] END 0 11 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: the HD 4000 compiler has no implementation of mtl.force_not_checked.load.i64.p1
+[census] BEGIN 0 12 mma_kernel
+[census] FN 0 12 type=3 constants=0
+[census] END 0 12 status=FAIL stage=compute err=CompilerError/2 the HD 4000 compiler built this simdgroup_matrix kernel for 16 lanes; simdgroup_matrix needs a 32-lane SIMD-group
 [census] BEGIN 0 5 hangs
 [census] FN 0 5 type=3 constants=0
 rosetta error: unexpectedly need to EmulateForward on a synchronous exception
@@ -116,7 +119,7 @@ class Parse(unittest.TestCase):
                                'hangs': 'host-rosetta', 'bf16_kernel': 'refused-unreadable-module',
                                'interp_fragment': 'compile-intrinsic', 'ms_array_kernel': 'refused-multisample-array',
                                'rt_kernel': 'refused-ray-tracing', 'endless_kernel': 'refused-endless-loop',
-                               'checked_kernel': 'compile-intrinsic'})
+                               'checked_kernel': 'compile-intrinsic', 'mma_kernel': 'refused-matrix-width'})
         checked = next(r for (_, n), r in records.items() if n == 'checked_kernel')
         self.assertEqual(census27.classify(checked)[1], 'mtl.force_not_checked_load')
         interp = next(r for (_, n), r in records.items() if n == 'interp_fragment')
@@ -136,7 +139,7 @@ class Parse(unittest.TestCase):
         self.assertEqual(d['/System/A.metallib']['verdict'], 'fails')
         self.assertEqual(sorted(census27.failing_of(d['/System/A.metallib'])),
                          ['bf16_kernel', 'blend_fragment', 'checked_kernel', 'endless_kernel', 'hangs', 'interp_fragment',
-                          'ms_array_kernel', 'rt_kernel', 'tile_kernel'])
+                          'mma_kernel', 'ms_array_kernel', 'rt_kernel', 'tile_kernel'])
         self.assertEqual(d['/System/archive.metallib']['verdict'], 'binary-archive')
         self.assertEqual(d['/System/index.metallib']['verdict'], 'llvm-module-index')
         self.assertEqual(b['by_language']['4.1'], {'ok': 1})
