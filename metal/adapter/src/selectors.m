@@ -562,6 +562,46 @@ __attribute__((objc_root_class)) @interface HaoMetal27GatedHeap @end
 }
 @end
 
+// A compute pipeline's maxTotalThreadsPerThreadgroup: the HD 4000 driver answers min(1024, SIMD width x 64) from its
+// binary (-[MTLIGComputePipelineState storeCompilerOutput:]) and consults neither the kernel's own limit
+// ([[max_total_threads_per_threadgroup(N)]], which the compiler stand-in drops from the module because IGIL refuses it)
+// nor the descriptor's maxTotalThreadsPerThreadgroup. The answer here is the minimum of the three, as 27's Metal gives
+// on its own GPUs: N comes in the compiler's output, a trailer the stand-in puts after the kernel binary ("HAOMTPTG",
+// u32 N, u32 1; airpass.c air_limit_reply), read from the variant the driver stores (getCompilerOutputData/Size);
+// the descriptor's from the pipeline's descriptor. Kept per pipeline (an associated number), applied by the getter.
+static char kLimitKey;
+static unsigned long variant_limit(id variant) {
+  SEL d = sel_registerName("getCompilerOutputData"), z = sel_registerName("getCompilerOutputSize");
+  if (!answers(variant, d) || !answers(variant, z)) return 0;
+  const uint8_t *p = ((const uint8_t *(*)(id, SEL))objc_msgSend)(variant, d);
+  unsigned long n = ((unsigned long (*)(id, SEL))objc_msgSend)(variant, z);
+  if (!p || n < 16 || memcmp(p + n - 16, "HAOMTPTG", 8)) return 0;
+  uint32_t t[2]; memcpy(t, p + n - 8, 8);
+  return t[1] == 1 ? t[0] : 0;
+}
+__attribute__((objc_root_class)) @interface HaoMetal27GatedComputePipeline @end
+@implementation HaoMetal27GatedComputePipeline
+- (void)storeCompilerOutput:(id)variant {
+  if (prev_imp(self, _cmd)) PREV(void (*)(id, SEL, id), variant);
+  unsigned long lim = variant_limit(variant), dl = 0;
+  SEL ds = sel_registerName("descriptor"), ms = sel_registerName("maxTotalThreadsPerThreadgroup");
+  id desc = answers(self, ds) ? ((id (*)(id, SEL))objc_msgSend)(self, ds) : nil;
+  if (desc && answers(desc, ms)) dl = ((unsigned long (*)(id, SEL))objc_msgSend)(desc, ms);
+  if (dl && (!lim || dl < lim)) lim = dl;
+  if (!lim) return;
+  CFNumberRef v = CFNumberCreate(NULL, kCFNumberLongType, &lim);
+  objc_setAssociatedObject(self, &kLimitKey, (id)v, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  CFRelease(v);
+}
+- (unsigned long)maxTotalThreadsPerThreadgroup {
+  unsigned long n = prev_imp(self, _cmd) ? PREV(unsigned long (*)(id, SEL)) : 0;
+  CFNumberRef v = (CFNumberRef)objc_getAssociatedObject(self, &kLimitKey);
+  long lim = 0;
+  if (v && CFNumberGetValue(v, kCFNumberLongType, &lim) && lim > 0 && (!n || (unsigned long)lim < n)) return (unsigned long)lim;
+  return n;
+}
+@end
+
 // Puts GATED's methods on CLS, keeping what CLS answered before (its own method or an inherited one) for the capable.
 static unsigned attach_gated(Class cls, Class gated) {
   unsigned n = 0, added = 0;
@@ -606,6 +646,7 @@ static const struct { const char *base, *donor; } kTable[] = {
 static const struct { const char *base, *donor; } kGated[] = {
     {"_MTLDevice", "HaoMetal27GatedDevice"},
     {"MTLIOAccelHeap", "HaoMetal27GatedHeap"},
+    {"_MTLComputePipelineState", "HaoMetal27GatedComputePipeline"},
 };
 
 static const void *gStub;            // 27's Metal: an answer whose code is here may be replaced

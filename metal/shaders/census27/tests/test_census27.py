@@ -72,6 +72,15 @@ LOG = '''[census] device Intel HD Graphics 4000
 [census] BEGIN 0 8 ms_array_kernel
 [census] FN 0 8 type=3 constants=0
 [census] END 0 8 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: the HD 4000 compilers cannot take air.read_texture_2d_ms_array.v4f32 (a multisample array texture)
+[census] BEGIN 0 9 rt_kernel
+[census] FN 0 9 type=3 constants=0
+[census] END 0 9 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: the HD 4000 compilers cannot take air.intersect.instancing (ray tracing)
+[census] BEGIN 0 10 endless_kernel
+[census] FN 0 10 type=3 constants=27
+[census] END 0 10 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: endless_kernel has a loop that never exits with a branch inside it
+[census] BEGIN 0 11 checked_kernel
+[census] FN 0 11 type=3 constants=0
+[census] END 0 11 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: the HD 4000 compiler has no implementation of mtl.force_not_checked.load.i64.p1
 [census] BEGIN 0 5 hangs
 [census] FN 0 5 type=3 constants=0
 rosetta error: unexpectedly need to EmulateForward on a synchronous exception
@@ -105,7 +114,11 @@ class Parse(unittest.TestCase):
         self.assertEqual(got, {'good_kernel': 'ok', 'blend_fragment': 'visible-function', 'lonely_fragment': 'ok-fragment-unlinked',
                                'tile_kernel': 'crash-igil-unsupported-function', 'linked_only': 'not-a-pipeline-stage',
                                'hangs': 'host-rosetta', 'bf16_kernel': 'refused-unreadable-module',
-                               'interp_fragment': 'compile-intrinsic', 'ms_array_kernel': 'refused-multisample-array'})
+                               'interp_fragment': 'compile-intrinsic', 'ms_array_kernel': 'refused-multisample-array',
+                               'rt_kernel': 'refused-ray-tracing', 'endless_kernel': 'refused-endless-loop',
+                               'checked_kernel': 'compile-intrinsic'})
+        checked = next(r for (_, n), r in records.items() if n == 'checked_kernel')
+        self.assertEqual(census27.classify(checked)[1], 'mtl.force_not_checked_load')
         interp = next(r for (_, n), r in records.items() if n == 'interp_fragment')
         self.assertEqual(census27.classify(interp)[1], 'air.interpolate_center_perspective')
         for name in ('air.load.implicit_imageblock.v4f32', 'air_load_implicit_imageblock_v4f32'):
@@ -121,8 +134,9 @@ class Parse(unittest.TestCase):
         b = json.loads(base.read_text())
         d = b['libraries_detail']
         self.assertEqual(d['/System/A.metallib']['verdict'], 'fails')
-        self.assertEqual(sorted(census27.failing_of(d['/System/A.metallib'])), ['bf16_kernel', 'blend_fragment', 'hangs',
-                                                                             'interp_fragment', 'ms_array_kernel', 'tile_kernel'])
+        self.assertEqual(sorted(census27.failing_of(d['/System/A.metallib'])),
+                         ['bf16_kernel', 'blend_fragment', 'checked_kernel', 'endless_kernel', 'hangs', 'interp_fragment',
+                          'ms_array_kernel', 'rt_kernel', 'tile_kernel'])
         self.assertEqual(d['/System/archive.metallib']['verdict'], 'binary-archive')
         self.assertEqual(d['/System/index.metallib']['verdict'], 'llvm-module-index')
         self.assertEqual(b['by_language']['4.1'], {'ok': 1})

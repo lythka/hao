@@ -1575,6 +1575,14 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     char std_from[24] = "";  // type 3 and 13: the language version the source asked for, when lowered to 3.0
     if (type == 13 || type == 3) {
       size_t nsz; int ch; d = translate13(i, d, sz, &nsz, &ch, std_from); sz = nsz; if (ch) dump("sent", i, d, sz); }
+    char *nogo = NULL;  // type 15 of a module 31001 cannot read (airpass.c): a failed compile
+    if (type == 15 && air_module(d, sz) && air_specialize_refused(i, (const uint8_t *)d + ((const uint32_t *)d)[24],
+                                                                  ((const uint32_t *)d)[25], &nogo)) {
+      char msg[600]; snprintf(msg, sizeof msg, "the legacy compiler cannot read this function: %s", nogo ? nogo : "");
+      free(nogo); cb(2, NULL, 0, msg);
+      dumplog(i, "#%d delivered to 27 (type 15, refused)\n", i);
+      return;
+    }
     const char *spec = NULL;  // type 15: the specialized name, moved to 31001's slot (translate15)
     if (type == 15) { uint8_t *t = translate15(i, d, sz); if (t) { d = t; dump("sent", i, d, sz); spec = spec_name(d, sz, SPEC13); } }
     say("[standin] #%d type %u to 31001\n", i, type);
@@ -1628,6 +1636,8 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
   }
   rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802");
   size_t ns; uint8_t *fixed = rp->st == 0 && type == 1 && reflection_fix() ? reflection27(i, rp->r, rp->rs, &ns) : NULL;
+  size_t ls; uint8_t *lim = rp->st == 0 && type == 1 && air ? air_limit_reply(i, fixed ?: rp->r, fixed ? ns : rp->rs, &ls) : NULL;
+  if (lim) { free(fixed); fixed = lim; ns = ls; }  // airpass.c: the kernel's threadgroup limit for the client
   if (fixed) { dump("reply27", i, fixed, ns); cb(rp->st, fixed, ns, rp->err); free(fixed); }
   else cb(rp->st, rp->r, rp->rs, rp->err);
   reply_free(rp);  // like the compilers' own buffers, valid only during the reply: 27 copies what it keeps

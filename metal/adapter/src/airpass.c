@@ -87,10 +87,16 @@ typedef void *LRef;
   X(LRef, LLVMIsAStoreInst, (LRef)) X(LRef, LLVMIsALoadInst, (LRef)) X(void, LLVMDeleteGlobal, (LRef)) \
   X(LRef, LLVMInt8TypeInContext, (LRef)) X(int, LLVMGetUnnamedAddress, (LRef)) \
   X(void, LLVMSetUnnamedAddress, (LRef, int)) X(int, LLVMGetVolatile, (LRef)) X(void, LLVMSetVolatile, (LRef, int)) \
-  X(int, LLVMGetOrdering, (LRef))
+  X(int, LLVMGetOrdering, (LRef)) X(unsigned, LLVMGetIntTypeWidth, (LRef)) \
+  X(LRef, LLVMBuildInsertElement, (LRef, LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildICmp, (LRef, int, LRef, LRef, const char *)) \
+  X(unsigned, LLVMGetNamedMetadataNumOperands, (LRef, const char *)) X(void, LLVMGetNamedMetadataOperands, (LRef, const char *, LRef *)) \
+  X(unsigned, LLVMGetMDNodeNumOperands, (LRef)) X(void, LLVMGetMDNodeOperands, (LRef, LRef *)) \
+  X(const char *, LLVMGetMDString, (LRef, unsigned *)) X(LRef, LLVMIsAMDNode, (LRef)) \
+  X(const char *, LLVMGetStructName, (LRef)) X(LRef, LLVMGetBasicBlockTerminator, (LRef)) \
+  X(unsigned, LLVMGetNumSuccessors, (LRef)) X(LRef, LLVMGetSuccessor, (LRef, unsigned))
 #define AIRP_DECL(r, n, a) r(*n) a;
 static struct { AIRP_FUNCS(AIRP_DECL) } L;
-enum { LK_STRUCT = 10, LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
+enum { LK_INTEGER = 8, LK_STRUCT = 10, LK_POINTER = 12, LK_VECTOR = 13, VERIFY_RETURN = 2, FN_INDEX = ~0u };
 
 static int air_on(void) { const char *v = getenv("HAO_STANDIN_AIR"); return !v || strcmp(v, "0"); }
 // 32023's libLLVM, once (under the compile lock). 0: ready. Only the C API is used; the stand-in creates its own
@@ -342,6 +348,45 @@ static int air_tg_bools(LRef mod) {
   return done;
 }
 
+// insertelement at a lane not known at compile time into a vector of 8- or 16-bit integers (`v[i] = x` on a
+// ushort4, uchar4, bool4; CorePhotogrammetry's radix sort counts in a ushort4): the Intel backend lowers it to a whole-
+// vector select it cannot select ("Cannot select: v4i16 = IGILISD::SELECT", the process ends). 32-bit and half
+// vectors compile. Each such insert becomes one compare and one scalar select per lane, the lanes put back at
+// constant indices: the same vector for an index inside it (an index outside gives the vector unchanged where LLVM
+// gives poison). Returns the number translated.
+enum { OP_INSERTELEMENT = 51, ICMP_EQ = 32 };
+static int air_dyn_inserts(LRef mod) {
+  LRef ctx = L.LLVMGetModuleContext(mod), b = NULL;
+  int done = 0;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
+    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb))
+      for (LRef in = L.LLVMGetFirstInstruction(bb), next; in; in = next) {
+        next = L.LLVMGetNextInstruction(in);
+        if (L.LLVMGetInstructionOpcode(in) != OP_INSERTELEMENT) continue;
+        LRef vec = L.LLVMGetOperand(in, 0), val = L.LLVMGetOperand(in, 1), idx = L.LLVMGetOperand(in, 2);
+        LRef vt = L.LLVMTypeOf(in), et = L.LLVMGetElementType(vt);
+        if (L.LLVMIsConstant(idx) || L.LLVMGetTypeKind(vt) != LK_VECTOR || L.LLVMGetTypeKind(et) != LK_INTEGER ||
+            L.LLVMGetIntTypeWidth(et) >= 32)
+          continue;
+        unsigned n = L.LLVMGetVectorSize(vt);
+        if (!n || n > 64) continue;
+        if (!b) b = L.LLVMCreateBuilderInContext(ctx);
+        L.LLVMPositionBuilderBefore(b, in);
+        LRef it = L.LLVMTypeOf(idx), cur = vec;
+        for (unsigned j = 0; j < n; j++) {
+          LRef k = L.LLVMConstInt(it, j, 0), i32k = L.LLVMConstInt(L.LLVMInt32TypeInContext(ctx), j, 0);
+          LRef lane = L.LLVMBuildExtractElement(b, vec, i32k, "");
+          LRef x = L.LLVMBuildSelect(b, L.LLVMBuildICmp(b, ICMP_EQ, idx, k, ""), val, lane, "");
+          cur = L.LLVMBuildInsertElement(b, cur, x, i32k, "");
+        }
+        L.LLVMReplaceAllUsesWith(in, cur);
+        L.LLVMInstructionEraseFromParent(in);
+        done++;
+      }
+  if (b) L.LLVMDisposeBuilder(b);
+  return done;
+}
+
 // sample_compare with gradients (27's form, by its arity): the HD 4000 sampler has no compare-with-gradient message,
 // and the runtime's grad blocks end 3802 ("Cannot select"). Each call becomes 27's level form of the same shape, at
 // the LOD the gradients give for isotropic filtering: lod = max(log2(rho), min_lod_clamp), rho = max(|dPdx * size|,
@@ -465,21 +510,132 @@ static int air_drop_logging(LRef mod) {
   return removed;
 }
 
-// Texture types 31001 and 3802 cannot take at all: multisample arrays. 31001's AIR reader asserts on a 2d_ms_array
-// read ("isRegular||isMultisample||isArray", the process ends) and 3802 cannot select a depth_2d_ms_array read, in
-// 27's form and in the macOS 15 target's alike. A module that declares a function of such a texture is refused
-// before the downgrade (air_refusal names it).
+// What the HD 4000 compilers cannot take at all, found in 27's module before the downgrade; such a module is refused
+// (a failed compile that names it, air_refusal) instead of being sent:
+//   - multisample array textures: 31001's AIR reader asserts on a 2d_ms_array read ("isRegular||isMultisample||
+//     isArray", the process ends) and 3802 cannot select a depth_2d_ms_array read, in 27's form and in the macOS 15
+//     target's alike (a declared air.* function of such a texture).
+//   - ray tracing (acceleration structures, intersection function tables and queries: air.intersect*, air.*
+//     acceleration_structure*): 31001's downgrade pass ends the process on many of them, and the runtime has no
+//     block for any; the device answers supportsRaytracing NO.
+//   - a kernel's write to a texture it reads from memory (a texture held in an argument buffer): 3802 ends the
+//     process (SelectionDAGBuilder::LowerCallTo) or fails ("Compilation failed", MetalOld's own route alike). Kernels
+//     sample textures and use buffers and samplers from argument buffers.
+//   - imageblock data in a fragment function (tile memory, which no GPU of the device's family (Mac1) has: an
+//     air.imageblock_data argument or result, a struct passed by value): the Intel backend ends the process lowering
+//     most of them (SelectionDAGISel::LowerArguments, iCBE DeclareOutput, "Cannot select") or fails; the few it
+//     compiles read memory nothing writes. A guarded one whose function constant is false is gone after
+//     specialization.
+//   - a pointer from device, constant or threadgroup memory in the generic address space (air_generic_space).
 #define AIR_REFUSED (-2)
 static char *gAirRefusal;
 static char *air_refusal(void) { char *r = gAirRefusal; gAirRefusal = NULL; return r; }
-static int air_unsupported(LRef mod) {
+static int air_refuse(const char *what, const char *name) {
+  free(gAirRefusal);
+  if (asprintf(&gAirRefusal, "the HD 4000 compilers cannot take %s (%s)", name, what) < 0) gAirRefusal = NULL;
+  return 1;
+}
+// Whether metadata node N (a value) has the string S among its operands.
+static int air_md_has(LRef n, const char *s) {
+  if (!n || !L.LLVMIsAMDNode(n)) return 0;
+  unsigned k = L.LLVMGetMDNodeNumOperands(n), len;
+  if (!k || k > 4096) return 0;
+  LRef *ops = malloc(k * sizeof *ops);
+  L.LLVMGetMDNodeOperands(n, ops);
+  int hit = 0;
+  for (unsigned i = 0; i < k && !hit; i++) {
+    const char *t = ops[i] ? L.LLVMGetMDString(ops[i], &len) : NULL;
+    if (t) hit = len == strlen(s) && !memcmp(t, s, len);
+  }
+  free(ops);
+  return hit;
+}
+// The first function of named metadata LIST (!air.vertex, !air.fragment: function, outputs, arguments) with string S
+// in one of its arguments (with OUTPUTS, or outputs); its name, or NULL.
+static const char *air_stage_with(LRef mod, const char *list, const char *s, int outputs) {
+  unsigned n = L.LLVMGetNamedMetadataNumOperands(mod, list);
+  if (!n || n > 65536) return NULL;
+  LRef *fs = malloc(n * sizeof *fs);
+  L.LLVMGetNamedMetadataOperands(mod, list, fs);
+  const char *found = NULL;
+  for (unsigned i = 0; i < n && !found; i++) {
+    unsigned k = L.LLVMIsAMDNode(fs[i]) ? L.LLVMGetMDNodeNumOperands(fs[i]) : 0;
+    if (k < 3 || k > 64) continue;
+    LRef ops[64]; L.LLVMGetMDNodeOperands(fs[i], ops);
+    for (unsigned j = outputs ? 1 : 2; j < 3 && !found; j++) {
+      unsigned m = L.LLVMIsAMDNode(ops[j]) ? L.LLVMGetMDNodeNumOperands(ops[j]) : 0;
+      if (!m || m > 4096) continue;
+      LRef *args = malloc(m * sizeof *args);
+      L.LLVMGetMDNodeOperands(ops[j], args);
+      for (unsigned a = 0; a < m && !found; a++)
+        if (air_md_has(args[a], s)) found = ops[0] ? air_name(ops[0]) : "";
+      free(args);
+    }
+  }
+  free(fs);
+  return found && *found ? found : found ? "a function" : NULL;
+}
+// A texture handle (a pointer to a %struct._texture_* or %struct._depth_*) that the function loads from device or
+// constant memory (a texture held in an argument buffer), followed through GEPs, casts, phis and selects, and then
+// written (air.write_*, texture atomics): the name of the function that does, or NULL.
+enum { OP_LOAD = 27, OP_GEP = 29, OP_BITCAST = 41, OP_PHI_ = 44, OP_CALL_ = 45, OP_SELECT_ = 46, OP_ASCAST = 60 };
+static int air_texture_handle(LRef t) {
+  if (L.LLVMGetTypeKind(t) != LK_POINTER) return 0;
+  LRef e = L.LLVMGetElementType(t);
+  const char *n = e && L.LLVMGetTypeKind(e) == LK_STRUCT ? L.LLVMGetStructName(e) : NULL;
+  return n && (air_prefix(n, "struct._texture_") || air_prefix(n, "struct._depth_"));
+}
+static const char *air_written_loaded_texture(LRef mod) {
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
+    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb))
+      for (LRef in = L.LLVMGetFirstInstruction(bb); in; in = L.LLVMGetNextInstruction(in)) {
+        if (L.LLVMGetInstructionOpcode(in) != OP_LOAD || !air_texture_handle(L.LLVMTypeOf(in)) ||
+            !L.LLVMGetPointerAddressSpace(L.LLVMTypeOf(L.LLVMGetOperand(in, 0))))
+          continue;  // a handle the function keeps in its own (private) memory is the argument it came from
+        LRef work[256]; int nw = 0, bad = 0;
+        work[nw++] = in;
+        for (int w = 0; w < nw && !bad; w++)
+          for (LRef u = L.LLVMGetFirstUse(work[w]); u && !bad; u = L.LLVMGetNextUse(u)) {
+            LRef user = L.LLVMGetUser(u);
+            int op = L.LLVMGetInstructionOpcode(user);
+            if (op == OP_CALL_) {
+              LRef callee = L.LLVMGetCalledValue(user);
+              const char *cn = callee ? air_name(callee) : "";
+              bad = air_prefix(cn, "air.write_") || (air_prefix(cn, "air.atomic") && strstr(cn, "texture"));
+            } else if (op == OP_GEP || op == OP_BITCAST || op == OP_ASCAST || op == OP_PHI_ || op == OP_SELECT_) {
+              if (op == OP_SELECT_ && L.LLVMGetOperand(user, 0) == work[w]) continue;
+              int seen = 0;
+              for (int k = 0; k < nw && !seen; k++) seen = work[k] == user;
+              if (!seen && nw < 256) work[nw++] = user;
+            }
+          }
+        if (bad) return air_name(f);
+      }
+  return NULL;
+}
+static int air_generic_space(LRef mod);
+// The declarations: multisample arrays, and (RT) ray tracing. A specialization request (air_specialize_refused) is
+// checked for multisample arrays alone: its module still has the functions its constants take out (VFX's ray-traced
+// passes, which specialize to no ray tracing with every constant 0).
+static int air_unsupported_decls(LRef mod, int rt) {
   for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f)) {
     const char *nm = air_name(f);
-    if (!L.LLVMIsDeclaration(f) || !air_prefix(nm, "air.") || !strstr(nm, "_ms_array")) continue;
-    free(gAirRefusal);
-    if (asprintf(&gAirRefusal, "the HD 4000 compilers cannot take %s (a multisample array texture)", nm) < 0) gAirRefusal = NULL;
-    return 1;
+    if (!L.LLVMIsDeclaration(f) || !air_prefix(nm, "air.")) continue;
+    if (strstr(nm, "_ms_array")) return air_refuse("a multisample array texture", nm);
+    if (rt && (air_prefix(nm, "air.intersect") || strstr(nm, "acceleration_structure") ||
+               strstr(nm, "intersection_function") || strstr(nm, "intersection_query")))
+      return air_refuse("ray tracing", nm);
   }
+  return 0;
+}
+static int air_unsupported(LRef mod, const uint8_t *m, size_t n) {
+  if (air_unsupported_decls(mod, 1)) return 1;
+  const char *fn;
+  if (L.LLVMGetNamedMetadataNumOperands(mod, "air.kernel") && (fn = air_written_loaded_texture(mod)))
+    return air_refuse("a write to a texture read from memory (an argument buffer)", fn);
+  if (air_generic_space(mod) < 0) return air_refuse("a pointer from device, constant or threadgroup memory", "the generic address space");
+  if (memmem(m, n, "air.imageblock_data", 19) && (fn = air_stage_with(mod, "air.fragment", "air.imageblock_data", 1)))
+    return air_refuse("imageblock data: tile memory", fn);
   return 0;
 }
 
@@ -834,11 +990,31 @@ static int air_module_bf(LRef ctx, LRef mod) {
   return 0;
 }
 #define AIR_MWG "air.max_work_group_size"
+static unsigned gAirMaxThreads;  // the request's kernel limit (max_total_threads_per_threadgroup), 0: none
 // The text rewrite of *MOD (in *CTX): 1 rewritten (*MOD and *CTX are the new ones, the old disposed), 0 nothing to do,
 // -1 refused (the reason in gAirRefusal), -2 not translated (the text did not parse again).
+// The generic address space (8: MSL 4's `this` of a member function declared without an address space, and other
+// unqualified pointers 27's compiler makes from a qualified one with addrspacecast). The legacy compilers have no
+// such space: a load or store through it cannot be selected ("Cannot select: load<(addrspace=8)>") and IGIL's
+// uniformity analysis ends the process on a call that passes one. When every pointer into it comes from a private
+// (thread) pointer, it is the private space: the module's text gets the private space for it, and the casts become
+// bitcasts. 1: so; -1: a pointer from another space goes into it (refused, air_unsupported); 0: none.
+static int gAirGeneric;
+static int air_generic_space(LRef mod) {
+  int any = 0;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
+    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb))
+      for (LRef in = L.LLVMGetFirstInstruction(bb); in; in = L.LLVMGetNextInstruction(in)) {
+        if (L.LLVMGetInstructionOpcode(in) != OP_ASCAST) continue;
+        LRef to = L.LLVMTypeOf(in), from = L.LLVMTypeOf(L.LLVMGetOperand(in, 0));
+        unsigned ta = L.LLVMGetPointerAddressSpace(to), fa = L.LLVMGetPointerAddressSpace(from);
+        if (ta == 8 || fa == 8) { if ((ta == 8 ? fa : ta) != 0) return -1; any = 1; }
+      }
+  return any;
+}
 static int air_text(int i, const uint8_t *m, size_t n, LRef *ctx, LRef *mod, int *nbf, int *nmwg) {
-  int bf = air_module_bf(*ctx, *mod), mwg = memmem(m, n, AIR_MWG, strlen(AIR_MWG)) != NULL;
-  if (!bf && !mwg) return 0;
+  int bf = air_module_bf(*ctx, *mod), mwg = memmem(m, n, AIR_MWG, strlen(AIR_MWG)) != NULL, gen = air_generic_space(*mod) > 0;
+  if (!bf && !mwg && !gen) return 0;
   char *text = L.LLVMPrintModuleToString(*mod);
   if (!text) return -2;
   char why[300] = "";
@@ -880,6 +1056,9 @@ static int air_text(int i, const uint8_t *m, size_t n, LRef *ctx, LRef *mod, int
     if (*ln == '!' && strstr(ln, "!{!\"" AIR_MWG "\"") && strstr(ln, "!{!\"" AIR_MWG "\"") < le) {
       if (nid % 16 == 0) ids = realloc(ids, (size_t)(nid + 16) * sizeof *ids);
       ids[nid++] = strtol(ln + 1, NULL, 10);
+      const char *v = strstr(ln, "\", i32 ");  // the limit, for the pipeline's answer (air_limit_reply)
+      long lim = v && v < le ? strtol(v + 7, NULL, 10) : 0;
+      if (lim > 0 && lim <= 65536 && (!gAirMaxThreads || (unsigned)lim < gAirMaxThreads)) gAirMaxThreads = (unsigned)lim;
     }
     ln = nl ? nl + 1 : NULL;
   }
@@ -931,6 +1110,27 @@ static int air_text(int i, const uint8_t *m, size_t n, LRef *ctx, LRef *mod, int
     }
     free(out.p); out = fin;
   }
+  if (gen) {  // the generic space is the private one: " addrspace(8)" goes, a cast between the two is a bitcast
+    air_sb fin = {0};
+    for (const char *ln = out.p; ln && *ln;) {
+      const char *nl = strchr(ln, '\n'), *le = nl ? nl : ln + strlen(ln);
+      air_sb line = {0};
+      // a line that names the generic space: its addrspacecasts (to or from it) become bitcasts
+      int had = memmem(ln, (size_t)(le - ln), " addrspace(8)", 13) != NULL;
+      for (const char *z = ln; had && z < le;) {
+        if (!strncmp(z, " addrspace(8)", 13)) { z += 13; continue; }
+        if (had && !strncmp(z, "addrspacecast ", 14)) { sb_str(&line, "bitcast "); z += 14; continue; }
+        sb_add(&line, z++, 1);
+      }
+      if (!had) { sb_add(&fin, ln, (size_t)(le - ln)); free(line.p); sb_str(&fin, "\n"); ln = nl ? nl + 1 : NULL; continue; }
+      if (line.p) sb_add(&fin, line.p, line.n);
+      sb_str(&fin, "\n");
+      free(line.p);
+      ln = nl ? nl + 1 : NULL;
+    }
+    free(out.p); out = fin;
+    gAirGeneric = 1;
+  }
   LRef nctx = L.LLVMContextCreate(), nmod = NULL; char *msg = NULL;
   L.LLVMContextSetDiagnosticHandler(nctx, air_diag, NULL);
   LRef buf = L.LLVMCreateMemoryBufferWithMemoryRangeCopy(out.p, out.n, "air");
@@ -956,10 +1156,11 @@ done:
 // translated module; 0: nothing to translate; -1: not translated (unreadable, or the result did not verify);
 // AIR_REFUSED: a module the legacy compilers cannot take (air_unsupported), not to be sent.
 static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t *on) {
+  gAirMaxThreads = 0; gAirGeneric = 0;
   if (!air_on() || air_llvm()) return -1;
   LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
   if (!mod) { say("[standin] #%d air: module not readable by 32023's LLVM; not translated\n", i); L.LLVMContextDispose(ctx); return -1; }
-  if (air_unsupported(mod)) {
+  if (air_unsupported(mod, m, n)) {
     say("[standin] #%d air: %s: not sent to 31001\n", i, gAirRefusal ? gAirRefusal : "refused");
     L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
     return AIR_REFUSED;
@@ -984,7 +1185,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       if (!air_redeclare(mod, fs[k], NULL, 0, &v, 1, L.LLVMInt32TypeInContext(ctx), 0)) fences++;
     }
   }
-  int logs = air_drop_logging(mod), bools = air_tg_bools(mod);
+  int logs = air_drop_logging(mod), bools = air_tg_bools(mod), inserts = air_dyn_inserts(mod);
   if (reads) {  // the read sampler getter, once unused
     for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
       if (!strcmp(air_name(f), "air.get_read_sampler")) {
@@ -996,7 +1197,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
         break;
       }
   }
-  if (reads || fences || logs || grads || cas || bools || tx > 0) {
+  if (reads || fences || logs || grads || cas || bools || inserts || tx > 0) {
     char *msg = NULL;
     if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
       say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
@@ -1016,8 +1217,9 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       L.LLVMDisposeMemoryBuffer(wb);
       say("[standin] #%d air: %d sampler-form read declaration(s), %d fence declaration(s), %d compare-with-gradient "
           "declaration(s), %d os_log function(s) and call(s), %d float compare-and-exchange declaration(s), %d threadgroup "
-          "bool(s), %s bfloat, %d max_work_group_size entr%s translated (%zu -> %zu B)\n", i, reads, fences, grads, logs,
-          cas, bools, nbf ? "the module's" : "no", nmwg, nmwg == 1 ? "y" : "ies", n, *on);
+          "bool(s), %d dynamic narrow insert(s), %s bfloat, %d max_work_group_size entr%s, %s generic address space translated "
+          "(%zu -> %zu B)\n", i, reads, fences, grads, logs, cas, bools, inserts, nbf ? "the module's" : "no", nmwg,
+          nmwg == 1 ? "y" : "ies", gAirGeneric ? "the module's" : "no", n, *on);
       r = 1;
     }
     if (msg) L.LLVMDisposeMessage(msg);
@@ -1056,7 +1258,7 @@ static int air_runtime(void) {
 // simdgroup_matrix blocks). A module may pass them only between those functions, phis and selects: anything else
 // (thread_elements(): an element by index, which on Apple GPUs is the lane's own share) would compute another thing.
 // Returns the first function that does, or NULL.
-enum { OP_RET = 1, OP_CALL = 34, OP_PHI = 44, OP_SELECT = 45 };
+enum { OP_RET = 1, OP_PHI = 44, OP_CALL = 45, OP_SELECT = 46 };  // LLVMOpcode
 static int air_is_matrix(LRef v) { LRef t = L.LLVMTypeOf(v); return L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetVectorSize(t) == 64; }
 static const char *air_matrix_misuse(LRef mod) {
   for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
@@ -1074,6 +1276,82 @@ static const char *air_matrix_misuse(LRef mod) {
   return NULL;
 }
 
+// A loop that cannot exit with a branch inside it (a block from which no return is reachable ending in a branch to
+// two places; with every function constant 0, MTLBVHBuilder's and MPSRayIntersector's binning loops step by 0), when
+// the branch's condition depends on more than constants (a thread position, a load) or the loop holds a barrier: the
+// Intel plugin's uniformity analysis ends the process on it (IGILUniformAnalysis::calculate_dep). Such a loop whose
+// branches follow constants alone and that holds no barrier compiles (MPSNeuralNetwork's LSTM kernels with every
+// constant 0), as does one without a branch. Such a kernel never finishes on any GPU. Returns the function, or NULL.
+static int air_bbcmp(const void *a, const void *b) {
+  uintptr_t x = (uintptr_t)*(LRef const *)a, y = (uintptr_t)*(LRef const *)b; return x < y ? -1 : x > y;
+}
+// Whether V follows constants alone: constants, and instructions (phis included, a phi already on the walk counted as
+// such) whose operands do; an argument, a load or a call does not. DEPTH bounds the walk.
+static int air_const_derived_r(LRef v, int depth, LRef *phis, int np) {
+  if (L.LLVMIsConstant(v)) return 1;
+  if (depth <= 0 || !L.LLVMGetInstructionParent(v)) return 0;  // an argument, or too deep
+  int op = L.LLVMGetInstructionOpcode(v), n = L.LLVMGetNumOperands(v);
+  if (op == OP_LOAD || op == OP_CALL) return 0;
+  if (op == OP_PHI) {
+    for (int k = 0; k < np; k++) if (phis[k] == v) return 1;
+    if (np == 32) return 0;
+    phis[np++] = v;
+  }
+  for (int k = 0; k < n; k++)
+    if (!air_const_derived_r(L.LLVMGetOperand(v, (unsigned)k), depth - 1, phis, np)) return 0;
+  return 1;
+}
+static int air_const_derived(LRef v) { LRef phis[32]; return air_const_derived_r(v, 32, phis, 0); }
+static const char *air_endless_branch(LRef mod) {
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f)) {
+    if (L.LLVMIsDeclaration(f)) continue;
+    int n = 0;
+    for (LRef bb = L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb)) n++;
+    if (n < 2 || n > 65536) continue;
+    LRef *bs = malloc((size_t)n * sizeof *bs), *sorted = malloc((size_t)n * sizeof *sorted);
+    int *idx = malloc((size_t)n * sizeof *idx), k = 0;
+    char *reach = calloc((size_t)n, 1);
+    for (LRef bb = L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb)) sorted[k] = bs[k] = bb, k++;
+    qsort(sorted, (size_t)n, sizeof *sorted, air_bbcmp);
+    for (int i = 0; i < n; i++) { LRef *at = bsearch(&bs[i], sorted, (size_t)n, sizeof *sorted, air_bbcmp); idx[at - sorted] = i; }
+    for (int i = 0; i < n; i++) {  // a block that returns
+      LRef t = L.LLVMGetBasicBlockTerminator(bs[i]);
+      reach[i] = t && L.LLVMGetInstructionOpcode(t) == OP_RET;
+    }
+    for (int changed = 1; changed;) {  // blocks with a successor that reaches a return
+      changed = 0;
+      for (int i = 0; i < n; i++) {
+        if (reach[i]) continue;
+        LRef t = L.LLVMGetBasicBlockTerminator(bs[i]);
+        unsigned ns = t ? L.LLVMGetNumSuccessors(t) : 0;
+        for (unsigned j = 0; j < ns && !reach[i]; j++) {
+          LRef sb = L.LLVMGetSuccessor(t, j), *at = bsearch(&sb, sorted, (size_t)n, sizeof *sorted, air_bbcmp);
+          if (at && reach[idx[at - sorted]]) reach[i] = changed = 1;
+        }
+      }
+    }
+    int branch = 0, varying = 0, barrier = 0;
+    for (int i = 0; i < n; i++) {
+      if (reach[i]) continue;
+      LRef t = L.LLVMGetBasicBlockTerminator(bs[i]);
+      if (t && L.LLVMGetNumSuccessors(t) >= 2 && L.LLVMGetSuccessor(t, 0) != L.LLVMGetSuccessor(t, 1)) {
+        branch = 1;
+        if (L.LLVMGetNumOperands(t) == 3 && !air_const_derived(L.LLVMGetOperand(t, 0))) varying = 1;
+      }
+      for (LRef in = L.LLVMGetFirstInstruction(bs[i]); in && !barrier; in = L.LLVMGetNextInstruction(in))
+        if (L.LLVMGetInstructionOpcode(in) == OP_CALL) {
+          LRef c = L.LLVMGetCalledValue(in);
+          const char *cn = c ? air_name(c) : "";
+          barrier = air_prefix(cn, "air.wg.barrier") || air_prefix(cn, "air.simdgroup.barrier") || strstr(cn, "barrier") != NULL;
+        }
+    }
+    int bad = branch && (varying || barrier);
+    free(bs); free(sorted); free(idx); free(reach);
+    if (bad) return air_name(f);
+  }
+  return NULL;
+}
+
 // After the downgrade: the first `air.*` function module M declares and calls that the runtime has no block for, in
 // WHY (malloc'd); 1 then, else 0.
 static int air_unresolved(int i, const uint8_t *m, size_t n, char **why) {
@@ -1088,15 +1366,24 @@ static int air_unresolved(int i, const uint8_t *m, size_t n, char **why) {
   int bad = 0;
   for (LRef f = L.LLVMGetFirstFunction(mod); f && !bad; f = L.LLVMGetNextFunction(f)) {
     const char *nm = air_name(f);
-    if (!air_prefix(nm, "air.") || !L.LLVMIsDeclaration(f) || !L.LLVMGetFirstUse(f)) continue;
+    // air.* is linked from the runtime by its block name; mtl.* (MetalTools' mtl.force_not_checked.load.*) by its own
+    // name, which no runtime block has
+    if (!(air_prefix(nm, "air.") || air_prefix(nm, "mtl.")) || !L.LLVMIsDeclaration(f) || !L.LLVMGetFirstUse(f)) continue;
     char u[256]; size_t k = 0;
-    for (; nm[k] && k < sizeof u - 1; k++) u[k] = nm[k] == '.' ? '_' : nm[k];
+    int air = air_prefix(nm, "air.");
+    for (; nm[k] && k < sizeof u - 1; k++) u[k] = air && nm[k] == '.' ? '_' : nm[k];
     u[k] = 0;
     const char *key = u;
     if (bsearch(&key, gRtNames, gRtCount, sizeof *gRtNames, air_cmp)) continue;
     bad = 1;
     if (asprintf(why, "the HD 4000 compiler has no implementation of %s", nm) < 0) *why = NULL;
     say("[standin] #%d air: %s has no runtime block %s: not sent to 3802\n", i, nm, u);
+  }
+  const char *ef = bad ? NULL : air_endless_branch(mod);
+  if (ef) {
+    bad = 1;
+    if (asprintf(why, "%s has a loop that never exits with a branch inside it", ef) < 0) *why = NULL;
+    say("[standin] #%d air: %s has a loop that never exits with a branch inside it: not sent to 3802\n", i, ef);
   }
   const char *mf = bad ? NULL : air_matrix_misuse(mod);
   if (mf) {
@@ -1106,4 +1393,57 @@ static int air_unresolved(int i, const uint8_t *m, size_t n, char **why) {
   }
   L.LLVMDisposeModule(mod); L.LLVMContextDispose(ctx);
   return bad;
+}
+
+// The kernel's own threadgroup limit, for the pipeline's answer. [[max_total_threads_per_threadgroup(N)]] is dropped
+// from the module (IGIL refuses it), and the HD 4000 driver answers maxTotalThreadsPerThreadgroup from the SIMD width
+// alone (-[MTLIGComputePipelineState storeCompilerOutput:]: min(1024, SIMD width x 64)). The reply carries N to the
+// client: the driver binary (section type 0 of a compute reply, which the client's driver maps through
+// MTLIGFunctionVariant) gets a 16-byte trailer, "HAOMTPTG", u32 N, u32 1, past the kernel binary its decoder reads by
+// the header's offsets. The shim (selectors.m) reads it there and answers min(driver, N, descriptor's maximum).
+// Returns the new reply (malloc'd, *os bytes) or NULL when there is no limit or not this layout.
+#define AIR_LIMIT_MAGIC "HAOMTPTG"
+static uint8_t *air_limit_reply(int i, const uint8_t *r, size_t rs, size_t *os) {
+  unsigned lim = gAirMaxThreads;
+  if (!lim || rs < 8) return NULL;
+  uint64_t count; memcpy(&count, r, 8);
+  size_t off = 8, sec = 0, found = 0;
+  if (count == 0 || count > 64) return NULL;
+  for (uint64_t k = 0; k < count; k++) {
+    uint64_t type, size;
+    if (off + 16 > rs) return NULL;
+    memcpy(&type, r + off, 8); memcpy(&size, r + off + 8, 8);
+    if (size > rs - off - 16) return NULL;
+    if (type == 0 && size) { sec = off; found++; }
+    off = (off + 16 + size + 7) & ~(size_t)7;
+  }
+  if (off != ((rs + 7) & ~(size_t)7) || found != 1) return NULL;
+  uint64_t size; memcpy(&size, r + sec + 8, 8);
+  size_t old_end = (sec + 16 + size + 7) & ~(size_t)7, nsize = size + 16, new_end = (sec + 16 + nsize + 7) & ~(size_t)7;
+  if (old_end > rs) old_end = rs;
+  *os = new_end + (rs - old_end);
+  uint8_t *o = calloc(1, *os);
+  memcpy(o, r, sec + 16 + size);
+  uint32_t t[2] = {lim, 1};
+  memcpy(o + sec + 16 + size, AIR_LIMIT_MAGIC, 8); memcpy(o + sec + 16 + size + 8, t, 8);
+  memcpy(o + sec + 8, &nsize, 8);
+  memcpy(o + new_end, r + old_end, rs - old_end);
+  say("[standin] #%d air: the kernel's limit of %u threads per threadgroup carried in the reply (%zu -> %zu B)\n", i, lim, rs, *os);
+  return o;
+}
+
+// A specialization request (type 15, to 31001) whose module declares a multisample array texture: 31001's reader
+// asserts on it while it specializes (AppleMetalOpenGLRenderer's dsTextureToBuffer,
+// "isRegular||isMultisample||isArray": the process ends). 1 and *WHY (malloc'd) then; 0 otherwise.
+static int air_specialize_refused(int i, const uint8_t *m, size_t n, char **why) {
+  if (!air_on() || air_llvm()) return 0;
+  LRef ctx = L.LLVMContextCreate(), mod = air_parse(ctx, m, n);
+  int r = mod && air_unsupported_decls(mod, 0);
+  if (r) {
+    *why = air_refusal();
+    say("[standin] #%d air: %s: specialization not sent to 31001\n", i, *why ? *why : "refused");
+  }
+  if (mod) L.LLVMDisposeModule(mod);
+  L.LLVMContextDispose(ctx);
+  return r;
 }

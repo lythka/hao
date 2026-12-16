@@ -349,6 +349,20 @@ int main(int argc, char **argv) {
       detach = SEND(BOOL, hp, "detachBacking"); replaced = SEND(BOOL, hp, "replaceBackingWithRanges:readOnly:", nil, (BOOL)NO); });
     R[@"gaps"] = @{@"sparseSurfaceDefaultValue": @(sdv), @"persistent": @(persist), @"specialization": spec ? @"object" : @"nil",
                    @"depthStencil": @[@(rid), @(ridx), @(uid == (uint64_t)(uintptr_t)ds)], @"heap": @[@(detach), @(replaced)]};
+    // a compute pipeline's maximum: the least of the driver's (1024), the kernel's (the compiler output's trailer) and
+    // the descriptor's
+    NSMutableDictionary *limits = [NSMutableDictionary new];
+    for (NSArray *c in @[@[@256, @0], @[@0, @0], @[@256, @128], @[@2048, @0], @[@0, @512]]) {
+      id lp = OBJ(FakeIGComputePipelineState), desc = OBJ(FakeIGPipelineDescriptor), var = OBJ(FakeIGFunctionVariant);
+      SEND(void, desc, "setMaxTotalThreadsPerThreadgroup:", [c[1] unsignedLongValue]);
+      SEND(void, lp, "setDescriptor:", desc);
+      NSMutableData *out = [NSMutableData dataWithLength:64];
+      if ([c[0] unsignedIntValue]) { uint32_t t[2] = {[c[0] unsignedIntValue], 1}; [out appendBytes:"HAOMTPTG" length:8]; [out appendBytes:t length:8]; }
+      SEND(void, var, "setOutput:", out);
+      SEND(void, lp, "storeCompilerOutput:", var);
+      limits[[NSString stringWithFormat:@"%@/%@", c[0], c[1]]] = @(SEND(NSUInteger, lp, "maxTotalThreadsPerThreadgroup"));
+    }
+    R[@"limits"] = limits;
     R[@"device"] = dv;
     R[@"calls"] = calls;
     printf("%s\n", [[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:R options:NSJSONWritingSortedKeys error:nil]

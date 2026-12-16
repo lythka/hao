@@ -27,6 +27,7 @@
 //      (manual = load the IOAccelerator's MetalPluginName bundle and -initWithAcceleratorPort: on the service).
 //      Host replay only: HAO_ACCEL_PORT (fake port), HAO_DEVICE_CLASS, HAO_DRIVER_BUNDLE.
 //      HAO_COMPILE_ONLY=1 stops after the pipeline. HAO_TIMEOUT seconds (default 120).
+//      HAO_TEST_MAX_THREADS=N: a compute kernel's pipeline from a descriptor whose maxTotalThreadsPerThreadgroup is N.
 //      HAO_EXPECT=adapter|control: SETUP-ERROR unless the bundle shim is (adapter) / is not (control) loaded.
 // Crashes and timeouts are caught and reported (no crash report is written); exit 0 only on PASS / COMPILE-OK.
 #import <Foundation/Foundation.h>
@@ -780,6 +781,10 @@ static int run(char **argv) {
     MTLComputePipelineDescriptor *pd = [MTLComputePipelineDescriptor new];
     MTLLinkedFunctions *lf = [MTLLinkedFunctions new];
     lf.privateFunctions = @[ffn]; pd.computeFunction = fn; pd.linkedFunctions = lf;
+    pso = [dev newComputePipelineStateWithDescriptor:pd options:0 reflection:nil error:&e];
+  } else if (getenv("HAO_TEST_MAX_THREADS")) {  // a descriptor with its own maxTotalThreadsPerThreadgroup
+    MTLComputePipelineDescriptor *pd = [MTLComputePipelineDescriptor new];
+    pd.computeFunction = fn; pd.maxTotalThreadsPerThreadgroup = (NSUInteger)atol(getenv("HAO_TEST_MAX_THREADS"));
     pso = [dev newComputePipelineStateWithDescriptor:pd options:0 reflection:nil error:&e];
   } else pso = want_reflection()
     ? [dev newComputePipelineStateWithFunction:fn options:MTLPipelineOptionArgumentInfo reflection:&cr error:&e]

@@ -241,7 +241,7 @@ def run_shard(args, shard, paths):
 # Failure classes. A function fails in one place: the order below is the order of the checks.
 STANDIN_31001 = re.compile(r'\[standin\].*31001.*status=([1-9]\d*)')
 LLVM_ERROR = re.compile(r'LLVM ERROR: %s" arg0="([^"]*)|LLVM ERROR: (.*)')
-NAMED_INTRINSIC = re.compile(r'(air\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)')
+NAMED_INTRINSIC = re.compile(r'(air\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*|(?<![A-Za-z0-9_])mtl\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)')
 UNDEFINED = re.compile(r'undefined reference to `([A-Za-z0-9_.]+)')
 
 
@@ -282,6 +282,11 @@ STANDIN_REFUSALS = [  # the stand-in's message, and the class it gives
     ('the downgraded module is not readable', 'refused-unreadable-module'),   # 31001 passed a type through (bfloat)
     ('(a multisample array texture)', 'refused-multisample-array'),
     ('element by element (thread_elements)', 'refused-matrix-elements'),
+    ('(ray tracing)', 'refused-ray-tracing'),
+    ('(imageblock data: tile memory)', 'refused-imageblock'),
+    ('a write to a texture read from memory', 'refused-argument-buffer-texture-write'),
+    ('the generic address space', 'refused-generic-pointer'),
+    ('a loop that never exits with a branch inside it', 'refused-endless-loop'),
 ]
 
 
@@ -322,12 +327,13 @@ def classify(record):
         if site == 'host-path':
             return 'host-rosetta', 'a compiler file at a /System path the host replay lacks'
         return f'crash-{site}', (detail + hint)[:300]
-    if stage == 'specialize':
-        return 'specialize', err[:200]
     # the stand-in's own refusals (metal/adapter src/airpass.c): a failed compile with the reason, not sent to 3802
+    # (or, for a specialization, to 31001)
     for key, cls in STANDIN_REFUSALS:
         if key in text:
             return cls, ','.join(named) or err.split('function: ', 1)[-1][:160]
+    if stage == 'specialize':
+        return 'specialize', err[:200]
     if named:
         return 'compile-intrinsic', ','.join(named)
     m = LLVM_ERROR.search(text)

@@ -109,8 +109,20 @@ static BOOL capable(void) { const char *e = getenv("FAKE_CAPABLE"); return e && 
 @implementation FakeIGAccelBuffer @end
 @interface FakeIGAccelHeap : MTLIOAccelHeap @end
 @implementation FakeIGAccelHeap @end
-@interface FakeIGComputePipelineState : _MTLComputePipelineState @end
-@implementation FakeIGComputePipelineState @end
+// the HD 4000 driver's compute pipeline: its own maximum (1024) from storeCompilerOutput:, its descriptor; the variant
+// maps the compiler output (FakeIGFunctionVariant: bytes set by the probe)
+@interface FakeIGPipelineDescriptor : NSObject @property NSUInteger maxTotalThreadsPerThreadgroup; @end
+@implementation FakeIGPipelineDescriptor @end
+@interface FakeIGFunctionVariant : NSObject @property (copy) NSData *output; @end
+@implementation FakeIGFunctionVariant
+- (const void *)getCompilerOutputData { return self.output.bytes; }
+- (unsigned long)getCompilerOutputSize { return self.output.length; }
+@end
+@interface FakeIGComputePipelineState : _MTLComputePipelineState { NSUInteger _max; } @property (strong) id descriptor; @end
+@implementation FakeIGComputePipelineState
+- (void)storeCompilerOutput:(id)variant { rec("storeCompilerOutput:"); _max = 1024; }
+- (NSUInteger)maxTotalThreadsPerThreadgroup { return _max; }
+@end
 @interface FakeIGRenderPipelineState : _MTLRenderPipelineState @end
 @implementation FakeIGRenderPipelineState @end
 @interface FakeIGDepthStencilState : _MTLDepthStencilState @end

@@ -39,7 +39,8 @@ a compute pipeline with it attached). Per function, constants all 0 (all 1 when 
 `[census] RETRY` line names the refusal): kernels get a compute pipeline; vertex functions a
 render pipeline with a fragment stage that reads nothing (rasterization off for a `void` one); fragment functions a
 render pipeline with a position-only vertex stage, then, when Metal's link step names an input it lacks, the
-library's vertex functions that share most identifiers with it. Functions with no stage (MTLB type 3, linked by other
+library's vertex functions that share most identifiers with it (one whose own compile fails is passed over: the
+fragment already compiled with the position-only stage). Functions with no stage (MTLB type 3, linked by other
 libraries) are not asked for: `newFunctionWithName:` asserts on them on every device, the host's M4 Max included.
 
 | Class | Meaning |
@@ -50,7 +51,7 @@ libraries) are not asked for: `newFunctionWithName:` asserts on them on every de
 | `visible-function` | calls a visible function (function pointers): the stand-in refuses them, the device answers `supportsFunctionPointers` NO |
 | `crash-SITE` | the compile ended the process; SITE from the backtrace and the compiler's own message (q2log): `igil-unsupported-function` (IGIL has no definition for a call: detail names it), `igil-max-workgroup-size`, `llvm-fatal`, `intel-plugin`, `31001-read`, `metal-validation`, `other` |
 | `compile-*` | a failed compile with Metal's error (`compile-intrinsic` names the intrinsic: also the stand-in's answer for a call the runtime has no block for) |
-| `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-elements` (a simdgroup_matrix used through `thread_elements()`) |
+| `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-elements` (a simdgroup_matrix used through `thread_elements()`), `ray-tracing`, `imageblock` (imageblock data in a fragment function), `argument-buffer-texture-write` (a kernel writes a texture it reads from an argument buffer), `generic-pointer` (the generic address space from device, constant or threadgroup memory), `endless-loop` (a loop that never exits with a branch inside it) |
 | `specialize`, `timeout`, `killed` | as named |
 | `census-no-partner`, `census-vertex-descriptor`, `host-rosetta` | not decided on the host: no linkable vertex stage before the fragment compiled, a stage-in type without a vertex format, Rosetta stopping the x86_64 compiler |
 
@@ -122,6 +123,33 @@ with the same text, and the other 2 are the MPSNDArray ones below. With every co
 (VideoToolbox, PencilKit: constants that need other values), 2 by 31001 alone (MPSNDArray's
 `NDArrayQuantizedMatmul{,_int8Affine}`: it cannot evaluate their two constructors; both call a visible function, which
 this device refuses anyway), and 2 end in the Intel plugin. No other function of the nine libraries changes class.
+
+Process-ending compiles, 26B131, all 405 libraries, the merged stand-in against the one with the translations and
+refusals of [metal/adapter's AIR pass](../../adapter/README.md) (both with this driver; `compare` lists 3 new
+failures, CoreRE's `fsBreakthroughMeshStoreBreakers`, which reads imageblock data and is refused):
+
+| | before | after |
+|---|---:|---:|
+| pipeline made (`ok`) | 23,647 | 23,680 |
+| failing | 5,247 | 5,214 |
+| compiles that ended the compiler process (`crash-*` but `crash-metal-validation`) | 304 | 42 |
+| `crash-metal-validation` (vertex descriptors the census invents) | 28 | 28 |
+| libraries: passes / passes where checked / fails | 164 / 9 / 66 | 165 / 9 / 65 |
+
+Where the 262 went: CorePhotogrammetry's 36 `radix_reorder_*` make their pipelines (narrow dynamic inserts; the
+library passes); `refused-ray-tracing` 140 (GPUToolsReplay 116, VFX 18, Eryx 3, GESS and CorePhotogrammetry `rtak`,
+CoreUSDEdit 1; 406 more that were refused after the downgrade for a missing `air.intersect*` block are now refused
+before it); `refused-endless-loop` 43 (MTLBVHBuilder 33, MPSRayIntersector 9, MPSNeuralNetwork 1);
+`refused-imageblock` 36 (Vista 16, CoreRE 8, CoreComposite 5, VectorKit 5, CoreRE3DGSFoundation 2);
+`refused-argument-buffer-texture-write` 4 (MXI); `refused-multisample-array` 1 (a specialization); MetalTools' 2 `mtl.force_not_checked.load` calls are
+`compile-intrinsic`. The 42 left: vertex and fragment functions the Intel plugin ends the process on in
+IGILair_ldst_handling or IGILInstructionCleanup (VFX 8, MetalTools' ICB encoders 8, CoreRE 6, VectorKit 6, Vista 1,
+CommunicationsUI 1; most use a buffer, texture or sampler they read from an argument buffer, but the same form
+compiles in other functions, so the module does not tell them apart),
+CoreOCModules 5 (IGILUniformAnalysis on a call), SceneKit 2 ("Broken function found"), MagnifierSupport 2 (a 64-bit
+shift by a variable amount in a fragment function, "Cannot select: shl_parts"), PortraitFilters 2,
+CoreRE3DGSFoundation 1. CoreComposite's 11 `simd_shuffle_rotate_down` kernels fail cleanly ("Compilation failed")
+for the textures they read from an argument buffer, as under OCLP's own MetalOld; the shuffle compiles.
 
 ## Baselines
 

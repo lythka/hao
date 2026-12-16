@@ -123,6 +123,10 @@ class Selectors(unittest.TestCase):
         self.assertEqual(d['tile sizes'], [[0, 0, 0], [0, 0, 0]])
         self.assertNotIn('sparseTileSize', d['tile size'])
 
+    def test_compute_pipeline_maximum_is_the_least_of_driver_kernel_and_descriptor(self):
+        # kernel (compiler output trailer) / descriptor -> answer; the driver's own is 1024
+        self.assertEqual(self.on['limits'], {'256/0': 256, '0/0': 1024, '256/128': 128, '2048/0': 1024, '0/512': 512})
+
     def test_answers_follow_the_capabilities(self):
         g = self.on['device']['gated answers']
         self.assertEqual(g, {'tile': [0, 0, 0], 'as': [0, 0, 0], 'heap as': [0, 0], 'sparse bytes': [0, 0], 'counters': False,
