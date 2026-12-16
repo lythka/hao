@@ -1,7 +1,7 @@
-// selectors_probe SHIM FAKE_DRIVER (tests/test_selectors.py; x86_64 under Rosetta): loads the installed shim (which
-// refuses this process's Metal, the host's own, and does nothing by itself) and the fake driver image, then calls
-// hao_selectors_install with the host's Metal as 27's Metal, makes a device of the fake driver (the attach), and calls
-// every selector of the table on the fake driver's objects. Prints one JSON object.
+// selectors_probe SHIM FAKE_DRIVER (tests/test_selectors.py; x86_64 under Rosetta): loads the installed shim (pinned to
+// this process's Metal, the host's own: its constructor installs the table) and the fake driver image, calls
+// hao_selectors_install again (the answer: whether selectors are added), makes a device of the fake driver (the
+// admission and the attach), and calls every selector of the table on the fake driver's objects. Prints one JSON object.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <dlfcn.h>
@@ -29,7 +29,7 @@ static NSString *where(Class c, const char *sel) {
   if (!dladdr((const void *)method_getImplementation(m), &i)) return @"other";   // a block trampoline
   if (i.dli_fbase == gMetal) return @"metal";
   NSString *p = @(i.dli_fname);
-  if ([p containsString:@"FakeGraphicsMTLDriver"]) return @"driver";
+  if ([p containsString:@"AppleIntelHD4000GraphicsMTLDriver"]) return @"driver";
   if ([p containsString:@"shim"]) return @"shim";
   return @"other";
 }
