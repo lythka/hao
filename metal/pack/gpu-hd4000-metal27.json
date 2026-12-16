@@ -83,8 +83,8 @@
    }
   },
   "argbuf": {
-   "store": "artifacts/metal-argbuf-26B131-20261216-9c8facef",
-   "what": "row metal_argbuf: libargbuf, the iCBE wrapper",
+   "store": "artifacts/metal-argbuf-20261216-e9d74500",
+   "what": "row metal_argbuf: libargbuf, the iCBE wrapper (metal/shims/argbuf argbuf OUT --icbe-stub; its build.json)",
    "built": {
     "record": "build.json",
     "sources": [
@@ -109,8 +109,8 @@
    "reuse": "the IGIL filter as built 2026-12-01 at 7ac677de from a dirty tree, in the src/cache/igil layout this repository replaced; its output matches its record (e6edde5f...); a rebuild from metal/shaders/igil is a separate change"
   },
   "framebuffer": {
-   "store": "artifacts/metal-framebuffer-20261208-53f1c0cf6529",
-   "what": "row metal_framebuffer",
+   "store": "artifacts/metal-framebuffer-20261216-e9d74500",
+   "what": "row metal_framebuffer (metal/shims/metal-framebuffer build OUT; its build.json)",
    "built": {
     "record": "build.json",
     "sources": [
@@ -339,7 +339,7 @@
   {
    "to": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
    "from": "argbuf:libargbuf.dylib",
-   "sha256": "bd5c98c0a341791280b89b67db5944d963b9f79c683a26a08427a80a4a6579e9",
+   "sha256": "45c7ae0abdbf7e8c427385254fb7a32005deaedde9d627316173e92bfae6def3",
    "mode": "0755"
   },
   {
@@ -351,7 +351,7 @@
   {
    "to": "usr/lib/libmetal-framebuffer.dylib",
    "from": "framebuffer:libmetal-framebuffer.dylib",
-   "sha256": "3feb88cfa677c4cee5fc3fd02e14e7a00d272739e521d51934753fcf61eb06de",
+   "sha256": "3fa96407600ea9d0208455043e239586e2b0a2f19ecc6bd9735170efdb921eb4",
    "mode": "0755"
   },
   {

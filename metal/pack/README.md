@@ -71,6 +71,15 @@ Every input is checked before anything is written; on any refusal no output is l
   the compiler stack's digest (`replyseed.py` `stack()`, the identity the stand-in computes) measured on the pack's
   own tree equals the seed's. Otherwise it is left out and the manifest says why.
 
+- every input's provenance (spec `"provenance": "required"`). OCLP's payload is `third_party`, pinned by sha256. The
+  reply seed is `verified_by` its key (above). Every other input is `built`: each file the pack takes is in the input's
+  build record with the same sha256 (`outputs`, `files`, `output_sha256` or a SHA256SUMS). Each declared source
+  (files and folders of this checkout) equals the record's digest, or, when the record names none, is unchanged
+  since the record's clean `commit` (git). A mismatch refuses the pack, unless the input says why it is a deliberate
+  reuse (`reuse`). The manifest's `provenance` gives each input's status, commit, file and source counts, and what a
+  reuse differs in. In `gpu-hd4000-metal27`, two inputs are labelled reuses: `compat` (its record names the dylib but
+  not compat.c) and `igil` (built from a dirty tree in a layout this repository replaced).
+
 Edits are made in the pack's tree: `weak-dylibs` adds `LC_LOAD_WEAK_DYLIB` commands after the existing ones (ordinals
 unchanged) into zero header padding; `bytes` replaces one exact match; both re-sign ad hoc keeping the identifier.
 
@@ -99,20 +108,25 @@ applies only to a pack with OCLP's 3802.
 
 ## Status
 
-Measured 2026-12-16 on the host from clean inputs at `metal/metal27-fix5`: `make.py installed`
-and `native.py build` from each build's own x86_64 cache (Metal and its report as `inputs.json` pins them),
-`metallib` repairs and hello from each build's own System, the Intel runtime (`quad`) from `metallib runtime-build` at
-this checkout in the store's layout (`artifacts/metal-quad-runtime-20261216-589bbbfcfca9`), every other store input
-from the store, argbuf from `argbuf OUT --icbe-stub` at 9c8facef in the store's layout
-(`artifacts/metal-argbuf-26B131-20261216-9c8facef`: the new `iCBE.dylib`, `iCBE-real.dylib` and `libargbuf.dylib`
-the previous artifact's bytes).
+Measured 2026-12-16 on the host from clean inputs at `metal/metal27-admission` e9d74500 (26C62 first):
+
+- `make.py installed` from each build's own x86_64 cache;
+- `metallib` repairs and hello from each build's own System (metal/metal27-fix5 77b59144; metallib is unchanged since,
+  and the provenance check confirms it);
+- the Intel runtime (`quad`) from `artifacts/metal-quad-runtime-20261216-589bbbfcfca9`;
+- argbuf from `argbuf OUT --icbe-stub` at e9d74500 (`artifacts/metal-argbuf-20261216-e9d74500`: `iCBE.dylib`
+  `ac807bdf…`, the same bytes as 9c8facef's, and `libargbuf.dylib` `45c7ae0a…`, rebuilt; the earlier pin `bd5c98c0…`
+  was 48e49b8e's device side);
+- the framebuffer adapter from `metal-framebuffer build OUT` at e9d74500 (`artifacts/metal-framebuffer-20261216-e9d74500`:
+  `3fa96407…`; the earlier pin `3feb88cf…` was built 2026-12-08 from an older `encoder.m`);
+- every other input from the store.
 
 | Build | Pack | Measured (host) |
 |---|---|---|
-| 27.2.1 (26B131) | `gpu-hd4000-metal27`: 227 files (OCLP 186, two of them edited; repaired libraries 28, hello 1, `make.py installed` 4, runtime and repaired iCBE 2, argbuf 2, compat, IGIL filter, framebuffer, planes); Metal `42a1e514…`, shim `7c5423b6…`, stand-ins 32023 `afaffb4d…`, 32024 `ca2db738…` (source stamp `6afa3ecc…`); runtime `589bbbfc…`; argbuf wrapper `ac807bdf…` (input `argbuf`: `artifacts/metal-argbuf-26B131-20261216-9c8facef`); the reply seed is left out (made by another stand-in, source stamp `a1d7040a…`) | `pack.py check` 0 mismatches; runtime 5,608 blocks, 1,251 helpers; manifest `373e8719…`; census through 26B131's own Metal27: 25,059 pipelines, 2,897 failing, 0 process ends ([census27](../shaders/census27/README.md)) |
-| 27.3 (26C62) | `gpu-hd4000-metal27`: 227 files, the same sources, 2 edits; Metal `f046b091…`, the same shim, stand-ins and runtime; no reply seed for 26C62 | `pack.py check` 0 mismatches; runtime 5,608 blocks, 1,251 helpers; manifest `dc39d41f…`; census: 25,083 pipelines, 2,897 failing, 0 process ends |
-| 27.2.1 (26B131) | `gpu-skl-metal27`: 115 files (PSP 108, `make.py installed --psp` 4, `native.py` 3), 0 edits; Metal `42a1e514…`, shim `992abf50…`, `MTLCompilerOS.dylib` 32023 `dc35d7f2…`, 32024 `4dd0d9cd…` | `pack.py check` 0 mismatches; manifest `61188b4a…` |
-| 27.3 (26C62) | `gpu-skl-metal27`: 115 files; Metal `f046b091…`, `MTLCompilerOS.dylib` 32023 `8f7887bf…`, 32024 `7546398a…` | `pack.py check` 0 mismatches; manifest `63b994dc…` |
+| 27.3 (26C62) | `gpu-hd4000-metal27`: 227 files, 2 edits; Metal `f046b091…`, shim `e7ebcf89…`, stand-ins 32023 `afaffb4d…`, 32024 `ca2db738…` (source stamp `6afa3ecc…`); runtime `589bbbfc…`; argbuf `ac807bdf…`/`45c7ae0a…`, framebuffer `3fa96407…`; no reply seed for 26C62. Provenance: 8 inputs verified (metal27 15 sources, quad 19, argbuf 14, framebuffer 10, planes 1, repairs and hello 97 each), compat and igil reused with their reasons | `pack.py check` 0 mismatches; runtime 5,608 blocks, 1,251 helpers; manifest `56d84ece…`. Host replay of the real 11.7.10 driver as the pack edits it (its three weak loads served from the pack's libargbuf, libmetal-framebuffer and libhd4000-planes) with 26C62's Metal27 bundle: `test_helper_binds` 27 of 27; argbuf and planes install on the driver's classes, the shim admits the driver |
+| 27.2.1 (26B131) | `gpu-hd4000-metal27`: 227 files, the same sources, 2 edits; Metal `42a1e514…`, the same shim, stand-ins and runtime; the reply seed is left out (made by another stand-in, source stamp `a1d7040a…`) | `pack.py check` 0 mismatches; manifest `3372fc12…` |
+| 27.2.1 (26B131) | `gpu-skl-metal27` (not rebuilt here): 115 files, 0 edits; Metal `42a1e514…`, shim `992abf50…`, `MTLCompilerOS.dylib` 32023 `dc35d7f2…`, 32024 `4dd0d9cd…` | `pack.py check` 0 mismatches; manifest `61188b4a…` (fix5) |
+| 27.3 (26C62) | `gpu-skl-metal27` (not rebuilt here): 115 files; Metal `f046b091…`, `MTLCompilerOS.dylib` 32023 `8f7887bf…`, 32024 `7546398a…` | `pack.py check` 0 mismatches; manifest `63b994dc…` (fix5) |
 
 Laptop proof needed: a first boot with the pack applied to a clean System (no `gpu-hd4000`), with 27's own
 compiler-service sandbox. `gpu-skl-metal27` needs a Skylake Mac (MacBookPro13,x, MacBook9,1, iMac17,1): nothing of
