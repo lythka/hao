@@ -67,9 +67,11 @@ Every input is checked before anything is written; on any refusal no output is l
   `lib/air_runtime.py`: 1,251): the stand-in's AIR translation links against them, and a module calling a name the
   runtime lacks is a failed compile. The manifest records the counts (`runtime`);
 - the reply seed by its key: made for the build, made by the pack's stand-in (both stand-ins carry the seed's source
-  stamp, the key's `translator`, and its downgrade template, as metal/adapter `stackcheck.py` checks an image), and
-  the compiler stack's digest (`replyseed.py` `stack()`, the identity the stand-in computes) measured on the pack's
-  own tree equals the seed's. Otherwise it is left out and the manifest says why.
+  stamp, the key's `translator`, and its downgrade template, as metal/adapter `stackcheck.py` checks an image), the
+  compiler stack's digest (`replyseed.py` `stack()`, the identity the stand-in computes) measured on the pack's own
+  tree equals the seed's, the key's Metal is the pack's Metal27 (its LC_UUID: what the installed compiler service
+  loads), and the key's parts give its profile (`replyseed.py` `profile_digest`, replycache.c format 3). Otherwise it
+  is left out and the manifest says why.
 
 Edits are made in the pack's tree: `weak-dylibs` adds `LC_LOAD_WEAK_DYLIB` commands after the existing ones (ordinals
 unchanged) into zero header padding; `bytes` replaces one exact match; both re-sign ad hoc keeping the identifier.
@@ -99,7 +101,8 @@ applies only to a pack with OCLP's 3802.
 
 ## Status
 
-Measured 2026-12-16 on the host from clean inputs at `metal/metal27-fix5`: `make.py installed`
+Measured 2026-12-16 on the host; the first two rows at `metal/metal27-seed` (the seeds made by `replyseed.py build`
+from the pack trees, then the packs made again with them), the others from clean inputs at `metal/metal27-fix5`: `make.py installed`
 and `native.py build` from each build's own x86_64 cache (Metal and its report as `inputs.json` pins them),
 `metallib` repairs and hello from each build's own System, the Intel runtime (`quad`) from `metallib runtime-build` at
 this checkout in the store's layout (`artifacts/metal-quad-runtime-20261216-589bbbfcfca9`), every other store input
@@ -109,6 +112,8 @@ the previous artifact's bytes).
 
 | Build | Pack | Measured (host) |
 |---|---|---|
+| 27.3 (26C62) | `gpu-hd4000-metal27`: 1,034 files: the 227 of fix5 below (Metal `f046b091…`) and the reply seed's 807 (`artifacts/metal27-replies-26C62-20261216-7b47f018b69d`: 692 replies, 113 family entries, manifest, stack.txt; profile `34ca3fba…`, Metal `0C728E18…`); stand-ins 32023 `8966c97d…`, 32024 `ed3cf2df…` (source stamp `17f1b97d…`) | `pack.py check` 0 mismatches; manifest `479f4af3…`. The seed's requests are 26B131 recordings: on 26C62 nearly all of them have other bytes (metal/adapter, Compile-reply cache and seed), so it serves none of WindowServer's first-boot requests there |
+| 27.2.1 (26B131) | `gpu-hd4000-metal27`: 1,034 files: the 227 of fix5 below (Metal `42a1e514…`) and the reply seed's 807 (`artifacts/metal27-replies-26B131-20261216-146c41749229`: 692 replies, 113 family entries; profile `b00cd5cf…`, Metal `0A0F6749…`); the same stand-ins | `pack.py check` 0 mismatches; manifest `14436cb4…`; the 70 WindowServer requests of the recordings (75 records, #30 among them) served from the seed on the host |
 | 27.2.1 (26B131) | `gpu-hd4000-metal27`: 227 files (OCLP 186, two of them edited; repaired libraries 28, hello 1, `make.py installed` 4, runtime and repaired iCBE 2, argbuf 2, compat, IGIL filter, framebuffer, planes); Metal `42a1e514…`, shim `7c5423b6…`, stand-ins 32023 `afaffb4d…`, 32024 `ca2db738…` (source stamp `6afa3ecc…`); runtime `589bbbfc…`; argbuf wrapper `ac807bdf…` (input `argbuf`: `artifacts/metal-argbuf-26B131-20261216-9c8facef`); the reply seed is left out (made by another stand-in, source stamp `a1d7040a…`) | `pack.py check` 0 mismatches; runtime 5,608 blocks, 1,251 helpers; manifest `373e8719…`; census through 26B131's own Metal27: 25,059 pipelines, 2,897 failing, 0 process ends ([census27](../shaders/census27/README.md)) |
 | 27.3 (26C62) | `gpu-hd4000-metal27`: 227 files, the same sources, 2 edits; Metal `f046b091…`, the same shim, stand-ins and runtime; no reply seed for 26C62 | `pack.py check` 0 mismatches; runtime 5,608 blocks, 1,251 helpers; manifest `dc39d41f…`; census: 25,083 pipelines, 2,897 failing, 0 process ends |
 | 27.2.1 (26B131) | `gpu-skl-metal27`: 115 files (PSP 108, `make.py installed --psp` 4, `native.py` 3), 0 edits; Metal `42a1e514…`, shim `992abf50…`, `MTLCompilerOS.dylib` 32023 `dc35d7f2…`, 32024 `4dd0d9cd…` | `pack.py check` 0 mismatches; manifest `61188b4a…` |
