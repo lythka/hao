@@ -160,3 +160,68 @@ class Runner(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def can_run_x86_64():
+    return subprocess.run(['arch', '-x86_64', '/usr/bin/true'], capture_output=True).returncode == 0
+
+
+SHADERS_SRC = TOOL.parent / 'shaders' / 'src'
+OPENER = r'''
+#include <dlfcn.h>
+#include <stdio.h>
+#include <sys/stat.h>
+int main(int argc, char **argv) {
+  struct stat st; char b[16] = {0};
+  FILE *f = fopen(argv[1], "r"); if (f) { fread(b, 1, sizeof b - 1, f); fclose(f); }
+  printf("stat=%d read=%s dlopen=%s\n", stat(argv[1], &st), b, dlopen(argv[2], RTLD_NOW) ? "ok" : "failed");
+  return 0;
+}
+'''
+
+
+class HostRuntime(unittest.TestCase):
+    """make.py host-runtime: root/ holds the compilers' frameworks, and the replay interposer (metal/shaders/src/
+    interpose.c) maps any /System path to root/'s copy: the files 3802's frontend and libGPUCompiler open by System
+    path (precompiled headers, libGPUCompilerImplLazy.dylib)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        rt = self.tmp / 'rt'
+        self.pch = 'Versions/3802/Libraries/lib/clang/802.6/include/metal/metal_stdlib.1_2.fast-relaxed-math-64.pch'
+        for d in ('fw/MTLCompiler.framework/Versions/3802', 'dl', 'bundles', 'bin',
+                  'root/System/Library/Extensions/X.bundle/Contents/Resources'):
+            (rt / d).mkdir(parents=True)
+        (rt / 'fw/GPUCompiler.framework' / self.pch).parent.mkdir(parents=True)
+        (rt / 'fw/GPUCompiler.framework' / self.pch).write_text('pch')
+        self.out = MAKE['host_runtime'](self.tmp / 'hostrt', rt)
+
+    def test_root_links_the_compiler_frameworks(self):
+        pf = self.out / 'root/System/Library/PrivateFrameworks'
+        for fw in ('GPUCompiler.framework', 'MTLCompiler.framework'):
+            self.assertTrue((pf / fw).is_symlink())
+            self.assertEqual((pf / fw).resolve(), (self.out / 'fw' / fw).resolve())
+        self.assertEqual((pf / 'GPUCompiler.framework' / self.pch).read_text(), 'pch')
+
+    @unittest.skipUnless(have('clang') and can_run_x86_64(), 'needs Xcode and x86_64 (an Intel Mac or Rosetta)')
+    def test_interposer_serves_system_paths_from_root(self):
+        cc = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-O1']
+        ip, opener, lib = self.tmp / 'ip.dylib', self.tmp / 'opener', self.tmp / 'libLazy.dylib'
+        subprocess.run(cc + ['-dynamiclib', str(SHADERS_SRC / 'interpose.c'), str(SHADERS_SRC / 'IOAccelerator.tbd'),
+                             '-framework', 'IOKit', '-o', str(ip)], check=True, capture_output=True)
+        (self.tmp / 'opener.c').write_text(OPENER)
+        subprocess.run(cc + [str(self.tmp / 'opener.c'), '-o', str(opener)], check=True, capture_output=True)
+        (self.tmp / 'lazy.c').write_text('int lazy(void) { return 1; }\n')
+        subprocess.run(cc + ['-dynamiclib', str(self.tmp / 'lazy.c'), '-o', str(lib)], check=True, capture_output=True)
+        libs = self.out / 'fw/GPUCompiler.framework/Versions/3802/Libraries'
+        shutil.copy(lib, libs / 'libGPUCompilerImplLazy.dylib')
+        for p in (ip, opener, libs / 'libGPUCompilerImplLazy.dylib'):
+            subprocess.run(['codesign', '-f', '-s', '-', str(p)], check=True, capture_output=True)
+        gpu = '/System/Library/PrivateFrameworks/GPUCompiler.framework/'
+        args = [str(opener), gpu + self.pch, gpu + 'Versions/3802/Libraries/libGPUCompilerImplLazy.dylib']
+        bare = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(bare.stdout.strip(), 'stat=-1 read= dlopen=failed')
+        mapped = subprocess.run(['/usr/bin/env', f'DYLD_INSERT_LIBRARIES={ip}', f'RP_ROOT={self.out / "root"}', *args],
+                                capture_output=True, text=True)
+        self.assertEqual(mapped.stdout.strip(), 'stat=0 read=pch dlopen=ok', mapped.stderr)

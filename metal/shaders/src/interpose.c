@@ -85,25 +85,29 @@ INTERPOSE(my_Shmem, IOAccelSharedCreateDeviceShmem)
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <stdarg.h>
-// dlopen of a compiler framework's System path (libGPUCompiler loads libGPUCompilerImplLazy.dylib by absolute path
-// for some vertex compiles, which fails with "no such file" outside the System) -> the runtime's copy in $DYLD_FRAMEWORK_PATH
-static void* my_dlopen(const char* p, int m){
-  static const char* pre[]={"/System/Library/PrivateFrameworks/","/System/Library/Frameworks/"}; char q[1024]; struct stat st;
-  const char* fw=getenv("DYLD_FRAMEWORK_PATH");
-  for(int i=0;p&&fw&&i<2;i++) if(!strncmp(p,pre[i],strlen(pre[i]))){ snprintf(q,sizeof q,"%s/%s",fw,p+strlen(pre[i])); if(stat(q,&st)==0){ p=q; break; } }
-  void* h=dlopen(p,m); if(getenv("RP_LOG")||!h) fprintf(stderr,"[ip] dlopen(%s,%x) -> %p %s\n",p?p:"NULL",m,h,h?"":dlerror()); return h;}
-INTERPOSE(my_dlopen, dlopen)
 // path redirect: /System/Library/Extensions/<x>.bundle/Contents/MacOS/<leaf> -> $DYLD_LIBRARY_PATH/<leaf>;
-// /System/Library/Extensions/... (other) -> $RP_ROOT/System/Library/Extensions/... when that file exists
+// any other /System/... -> $RP_ROOT/System/... when that file exists. RP_ROOT holds the runtime's copies of the
+// System files its compilers and drivers open by absolute path: the Intel bundles' resources, and the legacy
+// compilers' frameworks (3802's frontend reads its precompiled headers, and libGPUCompiler loads
+// libGPUCompilerImplLazy.dylib, under Versions/3802/Libraries).
 static const char* rp_map(const char* p, char* q, size_t n){
   if(!p) return p;
   const char* dl=getenv("DYLD_LIBRARY_PATH"); const char* root=getenv("RP_ROOT"); struct stat st;
   extern int stat_i64(const char*, struct stat*) __asm("_stat$INODE64");
-  if(!strncmp(p,"/System/Library/Extensions/",27)){
-    if(dl && strstr(p,".bundle/Contents/MacOS/")){ snprintf(q,n,"%s/%s",dl,strrchr(p,'/')+1); if(stat_i64(q,&st)==0){ LOG("map %s -> %s",p,q); return q;} }
+  if(!strncmp(p,"/System/",8)){
+    if(dl && !strncmp(p,"/System/Library/Extensions/",27) && strstr(p,".bundle/Contents/MacOS/")){ snprintf(q,n,"%s/%s",dl,strrchr(p,'/')+1); if(stat_i64(q,&st)==0){ LOG("map %s -> %s",p,q); return q;} }
     if(root){ snprintf(q,n,"%s%s",root,p); if(stat_i64(q,&st)==0){ LOG("map %s -> %s",p,q); return q;} }
   }
   return p;}
+// dlopen of a System path: a framework's copy in $DYLD_FRAMEWORK_PATH first (the process's own Metal and compiler
+// stand-ins), else the path mapped as above
+static void* my_dlopen(const char* p, int m){
+  static const char* pre[]={"/System/Library/PrivateFrameworks/","/System/Library/Frameworks/"}; char q[1024], r[1024]; struct stat st;
+  const char* fw=getenv("DYLD_FRAMEWORK_PATH"); const char* o=p; int k=0;
+  for(int i=0;p&&fw&&i<2;i++) if(!strncmp(p,pre[i],strlen(pre[i]))){ snprintf(q,sizeof q,"%s/%s",fw,p+strlen(pre[i])); if(stat(q,&st)==0){ p=q; k=1; break; } }
+  if(!k) p=rp_map(p,r,sizeof r);
+  void* h=dlopen(p,m); if(getenv("RP_LOG")||!h) fprintf(stderr,"[ip] dlopen(%s,%x) -> %p %s\n",o?o:"NULL",m,h,h?"":dlerror()); return h;}
+INTERPOSE(my_dlopen, dlopen)
 extern int stat_i64(const char*, struct stat*) __asm("_stat$INODE64");
 static int my_stat(const char* p, struct stat* s){ char q[1024]; return stat_i64(rp_map(p,q,sizeof q),s);}
 INTERPOSE(my_stat, stat_i64)

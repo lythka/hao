@@ -18,8 +18,9 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
   and `System/Library/CoreServices/SystemVersion.plist`.
 - `HOSTRT`: [metal/adapter](../../adapter/README.md) `make.py host-runtime`, with the image's Intel shader runtime
   (`runtime.igil64.split`, the repaired `iCBE.dylib`: row `metal_quad_runtime_golden_gate`),
-  `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image) and
-  `dl/libGPUCompilerImplLazy.dylib` (a link to its 3802 copy: the Intel plugin loads it by its `/System` path).
+  and `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image). The compilers' own
+  files at `/System` paths (3802's precompiled headers, `libGPUCompilerImplLazy.dylib`) come from the runtime's `root/`
+  through the replay interposer.
 - `--overlay`: a [metallib](../metallib/README.md) output; its copy of a library is used, so the census sees the pack's
   repaired libraries. `--split`: a library with more functions is cut into parts run as separate lines (GESS's
   `mlx.metallib` has 12,812 kernels).

@@ -483,6 +483,14 @@ def host_runtime(out, rt, laptop_paths=False):
         raise SystemExit(f'{out} exists; give a new folder')
     for top in ('fw/GPUCompiler.framework', 'fw/MTLCompiler.framework', 'dl', 'bundles', 'root', 'bin'):
         shutil.copytree(rt / top, out / top, symlinks=True)
+    # the compilers also open their own files by System path (3802's frontend its precompiled headers, libGPUCompiler
+    # libGPUCompilerImplLazy.dylib): root/ holds every System file of the runtime, and the replay interposer maps a
+    # /System path to root/'s copy when there is one
+    pf = out / 'root/System/Library/PrivateFrameworks'
+    pf.mkdir(parents=True, exist_ok=True)
+    for fw in ('GPUCompiler.framework', 'MTLCompiler.framework'):
+        if not (pf / fw).exists():
+            (pf / fw).symlink_to(os.path.relpath(out / 'fw' / fw, pf))
     log = []
     for p in sorted(x for x in out.rglob('*') if macho(x)):
         deps = subprocess.run(['otool', '-L', p], capture_output=True, text=True, check=True).stdout.splitlines()[1:]
