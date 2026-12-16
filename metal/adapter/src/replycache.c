@@ -5,13 +5,16 @@
 // shader caches. So every successful reply is kept under a content key, and a request whose key is known is answered
 // without loading a compiler.
 //
-// Key: SHA-256 over "hao-metal27-reply-key", HAO_RC_FORMAT, the translator, the template's SHA-256, the OS build
-//   (kern.osversion), the identity of Golden Gate's own Metal and GPUCompiler 32023 LLVM (kApple: their LC_UUIDs),
-//   the switches, the compiler
-//   stack's digest, plugin-bound or not, the request type, for a plugin-bound request its plugin path and target
-//   data (length, SHA-256), then the request's length and bytes. The stand-in keys 27's bytes, not the translated
-//   ones: the translations are a function of 27's bytes, the translator, the template, the switches and (type 1: the
-//   AIR downgrade is a 31001 compile) the stack, all in the key, and a hit must not pay for the downgrade.
+// Profile (format 3): SHA-256 over "hao-metal27-profile-3", HAO_RC_FORMAT, the translator, the template's SHA-256, the
+//   OS build (kern.osversion), the identity of Golden Gate's own Metal and GPUCompiler 32023 LLVM and Impl (kApple:
+//   their LC_UUIDs, apple_uuid), the switches, the compiler stack's digest. Every request-independent input of a
+//   reply, once per process; hao_rc_describe prints its parts and the digest ("profile HEX").
+// Key: SHA-256 over "hao-metal27-reply-key-3", the profile, plugin-bound or not, the request type, for a plugin-bound
+//   request its plugin path, the plugin file's identity (kind and identity as a stack component: the plugin a
+//   service names compiles the request, whatever its path) and target data (length, SHA-256), then the request's
+//   length and bytes. The stand-in keys 27's bytes, not the translated ones: the translations are a function of 27's
+//   bytes, the translator, the template, the switches and (type 1: the AIR downgrade is a 31001 compile) the stack,
+//   all in the key, and a hit must not pay for the downgrade.
 // Stack digest: SHA-256 over "hao-metal27-stack-2" and, per kStack row, its label, the kind (0 absent, 1 code,
 //   2 sha256) and the identity: the code identity of a signed x86_64 Mach-O (code_ident: its load commands and its
 //   signature's page hashes, but the signature's own size; a patched file must be re-signed to load), else the
@@ -28,8 +31,11 @@
 //   user share it), at most 256 MB: no new entry once full.
 // Switches (system build): root-owned files in HAO_RC_FLAGS (hao_rc_mode); no environment variable is read. The
 //   test build reads HAO_REPLY_CACHE, HAO_REPLY_SEED, HAO_REPLY_CACHE_DIR, HAO_REPLY_ROOT, HAO_REPLY_CACHE_MB,
-//   HAO_REPLY_FLAGS, and takes the stack digest from HAO_REPLY_STACK (64 hex digits: replyseed.py's digest of the
-//   image's files) or measures kStack under the prefix HAO_REPLY_STACK_ROOT.
+//   HAO_REPLY_FLAGS, and derives the profile of an image other than the running system, as that image's own
+//   compiler service would (replyseed.py): HAO_REPLY_STACK_ROOT, the image's root, under which the stack, the plugin
+//   and Golden Gate's on-disk images are measured; HAO_REPLY_OS, its OS build; HAO_REPLY_APPLE
+//   ("NAME=UUIDHEX,..."), the shared-cache identity of a kApple image the image does not have on disk (its build's
+//   own dyld cache). HAO_REPLY_STACK (64 hex digits) gives the stack digest instead of measuring it.
 #include "replycache.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
@@ -92,11 +98,13 @@ static const char *const kStack[][2] = {
 #define NSTACK (sizeof kStack / sizeof kStack[0])
 
 // Golden Gate's own images a reply depends on: Metal (27's reply handlers read every reply) and GPUCompiler 32023's
-// LLVM (31001's fixIr reads 27's AIR with it). Each counts with its LC_UUID: a loaded image's own (an on-disk root
-// such as Metal27 keeps Apple's UUID), else the one the process's dyld shared cache records for that path
-// (dyld_shared_cache_iterate_text: nothing is loaded), else absent. 26B131's and 26C62's differ (Metal 383.1
-// 48F171CD-..., 384.7 12AD39CE-...), so a reply is never served to a Metal or a 32023 LLVM other than the one it was
-// made with, whatever kern.osversion says.
+// LLVM and Impl (31001's fixIr reads 27's AIR with them). Each counts with its LC_UUID, as the process would load it:
+// (1) the image loaded at exactly that path; else (3) the Mach-O on disk at that path, which dyld loads in place of
+// the shared cache's copy (an image's Metal27: the pack's file, LC_UUID the cut's, 0A0F6749-... for 26B131,
+// 0C728E18-... for 26C62, not Apple's 48F171CD-... / 12AD39CE-...); else (2) the one the process's dyld shared cache
+// records for that path (dyld_shared_cache_iterate_text: nothing is loaded); else absent. A compiler service that has
+// not loaded Metal yet and a client that has derive the same identity. 26B131's and 26C62's Metal and 32023 differ,
+// so a reply is never served to a Metal or a 32023 other than the one it was made with, whatever kern.osversion says.
 static const char *const kApple[][2] = {
   {"metal", "/System/Library/Frameworks/Metal.framework/Versions/A/Metal"},
   {"gpucompiler-32023-llvm", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/libLLVM.dylib"},
@@ -110,18 +118,70 @@ static int header_uuid(const struct mach_header_64 *mh, uint8_t out[16]) {
     if (lc->cmd == LC_UUID) { memcpy(out, ((const struct uuid_command *)lc)->uuid, 16); return 0; }
   return -1;
 }
-struct dsc_text_info { uint64_t version, load_unslid, text_size; uint8_t uuid[16]; const char *path; };
-// 1 loaded, 2 shared cache, 0 absent
-static int apple_uuid(const char *path, uint8_t out[16]) {
-  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
-    const char *nm = _dyld_get_image_name(i);
-    if (nm && !strcmp(nm, path) && !header_uuid((const void *)_dyld_get_image_header(i), out)) return 1;
+static uint32_t be32(const uint8_t *p);
+static int pread_all(int fd, void *b, size_t n, off_t at);
+// The LC_UUID of the x86_64 Mach-O at PATH (thin, or the slice of a fat file), read from its load commands: 0, or -1.
+static int file_uuid(const char *path, uint8_t out[16]) {
+  int fd = open(path, O_RDONLY | O_CLOEXEC); if (fd < 0) return -1;
+  uint8_t h[8]; off_t base = 0; int r = -1;
+  if (pread_all(fd, h, 8, 0)) goto done;
+  if (be32(h) == 0xcafebabeu) {
+    uint32_t nf = be32(h + 4); int found = 0;
+    for (uint32_t k = 0; k < nf && k < 64 && !found; k++) {
+      uint8_t a[20]; if (pread_all(fd, a, 20, 8 + 20 * (off_t)k)) goto done;
+      if (be32(a) == 0x01000007u) { base = be32(a + 8); found = 1; }
+    }
+    if (!found) goto done;
   }
+  struct mach_header_64 mh;
+  if (pread_all(fd, &mh, sizeof mh, base) || mh.magic != MH_MAGIC_64 || mh.sizeofcmds > (1u << 24)) goto done;
+  uint8_t *b = malloc(sizeof mh + mh.sizeofcmds);
+  if (b && !pread_all(fd, b, sizeof mh + mh.sizeofcmds, base)) {
+    const uint8_t *end = b + sizeof mh + mh.sizeofcmds, *at = b + sizeof mh;
+    for (uint32_t i = 0; i < mh.ncmds && at + 8 <= end; i++) {
+      struct load_command lc; memcpy(&lc, at, sizeof lc);
+      if (lc.cmdsize < 8 || at + lc.cmdsize > end) break;
+      if (lc.cmd == LC_UUID && lc.cmdsize >= sizeof(struct uuid_command)) { memcpy(out, at + 8, 16); r = 0; break; }
+      at += lc.cmdsize;
+    }
+  }
+  free(b);
+done:
+  close(fd);
+  return r;
+}
+struct dsc_text_info { uint64_t version, load_unslid, text_size; uint8_t uuid[16]; const char *path; };
+static int cache_uuid(uint8_t cache[16]) {
   int (*get)(uint8_t[16]) = (int (*)(uint8_t[16]))dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_uuid");
+  return get && (get(cache) & 1) ? 0 : -1;
+}
+// 1 loaded, 3 on disk, 2 shared cache, 4 given (test build: HAO_REPLY_APPLE), 0 absent. ROOT (test build): the
+// image's root; the running process's own images are not the image's then, so nothing loaded counts.
+static int apple_uuid(const char *name, const char *path, const char *root, uint8_t out[16]) {
+#ifndef HAO_RC_SYSTEM
+  const char *given = getenv("HAO_REPLY_APPLE");
+  size_t nl = strlen(name);
+  for (const char *g = given; g && *g; ) {
+    const char *e = strchr(g, ','); size_t n = e ? (size_t)(e - g) : strlen(g);
+    if (n == nl + 33 && !strncmp(g, name, nl) && g[nl] == '=') {
+      int ok = 1;
+      for (int k = 0; k < 16 && ok; k++) { unsigned v; if (sscanf(g + nl + 1 + 2 * k, "%2x", &v) != 1) ok = 0; else out[k] = (uint8_t)v; }
+      if (ok) return 4;
+    }
+    g = e ? e + 1 : NULL;
+  }
+#endif
+  if (!*root)
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+      const char *nm = _dyld_get_image_name(i);
+      if (nm && !strcmp(nm, path) && !header_uuid((const void *)_dyld_get_image_header(i), out)) return 1;
+    }
+  char p[PATH_MAX]; snprintf(p, sizeof p, "%s%s", root, path);
+  if (!file_uuid(p, out)) return 3;
   int (*iter)(const uint8_t[16], void (^)(const struct dsc_text_info *)) =
     (int (*)(const uint8_t[16], void (^)(const struct dsc_text_info *)))dlsym(RTLD_DEFAULT, "dyld_shared_cache_iterate_text");
   uint8_t cache[16];
-  if (!get || !iter || !(get(cache) & 1)) return 0;
+  if (!iter || cache_uuid(cache)) return 0;
   __block int found = 0;
   iter(cache, ^(const struct dsc_text_info *t) { if (!found && t->path && !strcmp(t->path, path)) { memcpy(out, t->uuid, 16); found = 2; } });
   return found;
@@ -252,77 +312,117 @@ static int folded_ident(const char *label, uint8_t out[32]) {
   return found;
 }
 
-static struct { int ok; uint8_t stack[32], tmpl[32], apple[32]; char os[64], *translator, *sw, *text; } gK;
+static struct { int ok; uint8_t stack[32], tmpl[32], apple[32], profile[32]; char os[64], root[PATH_MAX], *translator, *sw, *text; } gK;
 
-int hao_rc_init(const char *translator, const uint8_t template_sha[32], const char *switches) {
-  if (gK.ok) return 0;
-  if (!translator || !template_sha || !switches) return -1;
-  gK.translator = strdup(translator); gK.sw = strdup(switches); memcpy(gK.tmpl, template_sha, 32);
-  size_t on = sizeof gK.os; if (sysctlbyname("kern.osversion", gK.os, &on, NULL, 0)) snprintf(gK.os, sizeof gK.os, "?");
-  size_t tn = 4096 + NSTACK * 200 + strlen(translator) + strlen(switches); gK.text = calloc(1, tn); size_t at = 0; char hx[65];
-#define ADD(...) at += (size_t)snprintf(gK.text + at, at < tn ? tn - at : 0, __VA_ARGS__)
-  hao_rc_hex(gK.tmpl, 32, hx);
-  ADD("format %u\ntranslator %s\nos %s\nswitches %s\ntemplate %s\n", HAO_RC_FORMAT, translator, gK.os, switches, hx);
-  {
-    static const char *const how[] = {"absent", "loaded", "cache"};
-    CC_SHA256_CTX a; CC_SHA256_Init(&a); CC_SHA256_Update(&a, "hao-metal27-apple-1", 20);
-    for (size_t k = 0; k < NAPPLE; k++) {
-      uint8_t u[16] = {0}; int w = apple_uuid(kApple[k][1], u);
-      CC_SHA256_Update(&a, kApple[k][0], (CC_LONG)strlen(kApple[k][0]) + 1); CC_SHA256_Update(&a, u, 16);
-      char uh[33]; hao_rc_hex(u, 16, uh); ADD("apple %s %s %s\n", kApple[k][0], w ? uh : "absent", how[w]);
-    }
-    CC_SHA256_Final(gK.apple, &a);
-  }
+static const char *image_root(void) {
 #ifndef HAO_RC_SYSTEM
-  if (set_env("HAO_REPLY_STACK")) {
-    if (unhex(getenv("HAO_REPLY_STACK"), gK.stack, 32)) { LOG("[replycache] HAO_REPLY_STACK is not 64 hex digits; cache off\n"); return -1; }
-    ADD("stack %s (given)\n", getenv("HAO_REPLY_STACK"));
-    gK.ok = 1; return 0;
-  }
-  const char *root = getenv("HAO_REPLY_STACK_ROOT"); if (!root) root = "";
-#else
-  const char *root = "";
+  const char *r = getenv("HAO_REPLY_STACK_ROOT"); if (r) return r;
 #endif
-  struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
-  CC_SHA256_CTX c; CC_SHA256_Init(&c);
-  CC_SHA256_Update(&c, "hao-metal27-stack-2", 20);
-  for (size_t k = 0; k < NSTACK; k++) {
-    char p[PATH_MAX]; snprintf(p, sizeof p, "%s%s", root, kStack[k][1]);
-    uint8_t id[32]; uint8_t kind = (uint8_t)ident_file(p, id); int folded = 0;
-    if (!kind && !*root && _dyld_shared_cache_contains_path(kStack[k][1]) && !folded_ident(kStack[k][0], id)) {
-      kind = 1; folded = 1;
-    }
-    CC_SHA256_Update(&c, kStack[k][0], (CC_LONG)strlen(kStack[k][0]) + 1);
-    CC_SHA256_Update(&c, &kind, 1); CC_SHA256_Update(&c, id, 32);
-    hao_rc_hex(id, 32, hx); ADD("component %s %s %s%s\n", kStack[k][0], kKind[kind], hx, folded ? " folded" : "");
-  }
-  CC_SHA256_Final(gK.stack, &c);
-  hao_rc_hex(gK.stack, 32, hx); ADD("stack %s\n", hx);
-#undef ADD
-  clock_gettime(CLOCK_MONOTONIC, &t1);
-  LOG("[replycache] stack %s measured in %.1f ms\n", hx, (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
-  gK.ok = 1;
-  return 0;
+  return "";
 }
-const char *hao_rc_describe(void) { return gK.ok ? gK.text : NULL; }
-int hao_rc_stack(uint8_t digest[32]) { if (!gK.ok) return -1; memcpy(digest, gK.stack, 32); return 0; }
-
-int hao_rc_key(int bound, unsigned type, const char *plugin_path, const void *td, size_t tds, const void *d, size_t sz,
-               uint8_t key[32]) {
-  if (!gK.ok || (bound && !plugin_path)) return -1;
+static void profile_digest(void) {
   CC_SHA256_CTX c; CC_SHA256_Init(&c);
-  uint32_t fmt = HAO_RC_FORMAT, bt[2] = {bound ? 1u : 0u, type};
-  CC_SHA256_Update(&c, "hao-metal27-reply-key", 22); CC_SHA256_Update(&c, &fmt, 4);
+  uint32_t fmt = HAO_RC_FORMAT;
+  CC_SHA256_Update(&c, "hao-metal27-profile-3", 22); CC_SHA256_Update(&c, &fmt, 4);
   CC_SHA256_Update(&c, gK.translator, (CC_LONG)strlen(gK.translator) + 1);
   CC_SHA256_Update(&c, gK.tmpl, 32);
   CC_SHA256_Update(&c, gK.os, (CC_LONG)strlen(gK.os) + 1);
   CC_SHA256_Update(&c, gK.apple, 32);
   CC_SHA256_Update(&c, gK.sw, (CC_LONG)strlen(gK.sw) + 1);
   CC_SHA256_Update(&c, gK.stack, 32);
+  CC_SHA256_Final(gK.profile, &c);
+}
+
+int hao_rc_init(const char *translator, const uint8_t template_sha[32], const char *switches) {
+  if (gK.ok) return 0;
+  if (!translator || !template_sha || !switches) return -1;
+  gK.translator = strdup(translator); gK.sw = strdup(switches); memcpy(gK.tmpl, template_sha, 32);
+  snprintf(gK.root, sizeof gK.root, "%s", image_root());
+  const char *root = gK.root;
+  size_t on = sizeof gK.os; if (sysctlbyname("kern.osversion", gK.os, &on, NULL, 0)) snprintf(gK.os, sizeof gK.os, "?");
+#ifndef HAO_RC_SYSTEM
+  if (set_env("HAO_REPLY_OS")) snprintf(gK.os, sizeof gK.os, "%s", getenv("HAO_REPLY_OS"));
+#endif
+  size_t tn = 4096 + NSTACK * 200 + strlen(translator) + strlen(switches); gK.text = calloc(1, tn); size_t at = 0; char hx[65];
+#define ADD(...) at += (size_t)snprintf(gK.text + at, at < tn ? tn - at : 0, __VA_ARGS__)
+  hao_rc_hex(gK.tmpl, 32, hx);
+  ADD("format %u\ntranslator %s\nos %s\nswitches %s\ntemplate %s\n", HAO_RC_FORMAT, translator, gK.os, switches, hx);
+  {
+    uint8_t cu[16]; char ch[33] = "none"; if (!cache_uuid(cu)) hao_rc_hex(cu, 16, ch);
+    ADD("process-cache %s\n", ch);   // the running process's dyld shared cache: not a key part
+  }
+  {
+    static const char *const how[] = {"absent", "loaded", "cache", "disk", "given"};
+    CC_SHA256_CTX a; CC_SHA256_Init(&a); CC_SHA256_Update(&a, "hao-metal27-apple-1", 20);
+    for (size_t k = 0; k < NAPPLE; k++) {
+      uint8_t u[16] = {0}; int w = apple_uuid(kApple[k][0], kApple[k][1], root, u);
+      CC_SHA256_Update(&a, kApple[k][0], (CC_LONG)strlen(kApple[k][0]) + 1); CC_SHA256_Update(&a, u, 16);
+      char uh[33]; hao_rc_hex(u, 16, uh); ADD("apple %s %s %s\n", kApple[k][0], w ? uh : "absent", how[w]);
+    }
+    CC_SHA256_Final(gK.apple, &a);
+  }
+  int given = 0;
+#ifndef HAO_RC_SYSTEM
+  if (set_env("HAO_REPLY_STACK")) {
+    if (unhex(getenv("HAO_REPLY_STACK"), gK.stack, 32)) { LOG("[replycache] HAO_REPLY_STACK is not 64 hex digits; cache off\n"); return -1; }
+    ADD("stack %s (given)\n", getenv("HAO_REPLY_STACK"));
+    given = 1;
+  }
+#endif
+  if (!given) {
+    struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+    CC_SHA256_CTX c; CC_SHA256_Init(&c);
+    CC_SHA256_Update(&c, "hao-metal27-stack-2", 20);
+    for (size_t k = 0; k < NSTACK; k++) {
+      char p[PATH_MAX]; snprintf(p, sizeof p, "%s%s", root, kStack[k][1]);
+      uint8_t id[32]; uint8_t kind = (uint8_t)ident_file(p, id); int folded = 0;
+      if (!kind && !*root && _dyld_shared_cache_contains_path(kStack[k][1]) && !folded_ident(kStack[k][0], id)) {
+        kind = 1; folded = 1;
+      }
+      CC_SHA256_Update(&c, kStack[k][0], (CC_LONG)strlen(kStack[k][0]) + 1);
+      CC_SHA256_Update(&c, &kind, 1); CC_SHA256_Update(&c, id, 32);
+      hao_rc_hex(id, 32, hx); ADD("component %s %s %s%s\n", kStack[k][0], kKind[kind], hx, folded ? " folded" : "");
+    }
+    CC_SHA256_Final(gK.stack, &c);
+    hao_rc_hex(gK.stack, 32, hx); ADD("stack %s\n", hx);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    LOG("[replycache] stack %s measured in %.1f ms\n", hx, (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
+  }
+  profile_digest();
+  hao_rc_hex(gK.profile, 32, hx); ADD("profile %s\n", hx);
+#undef ADD
+  gK.ok = 1;
+  return 0;
+}
+const char *hao_rc_describe(void) { return gK.ok ? gK.text : NULL; }
+int hao_rc_stack(uint8_t digest[32]) { if (!gK.ok) return -1; memcpy(digest, gK.stack, 32); return 0; }
+int hao_rc_profile(uint8_t digest[32]) { if (!gK.ok) return -1; memcpy(digest, gK.profile, 32); return 0; }
+
+// The plugin file a service names, as a stack component (kind, identity), measured once per path.
+static struct { char *path; uint8_t kind, id[32]; } gPlug[8];
+static void plugin_ident(const char *path, uint8_t *kind, uint8_t id[32]) {
+  int k;
+  for (k = 0; k < 8 && gPlug[k].path; k++)
+    if (!strcmp(gPlug[k].path, path)) { *kind = gPlug[k].kind; memcpy(id, gPlug[k].id, 32); return; }
+  char p[PATH_MAX]; snprintf(p, sizeof p, "%s%s", gK.root, path);
+  *kind = (uint8_t)ident_file(p, id);
+  if (k == 8) { k = 7; free(gPlug[k].path); }
+  gPlug[k].path = strdup(path); gPlug[k].kind = *kind; memcpy(gPlug[k].id, id, 32);
+}
+
+int hao_rc_key(int bound, unsigned type, const char *plugin_path, const void *td, size_t tds, const void *d, size_t sz,
+               uint8_t key[32]) {
+  if (!gK.ok || (bound && !plugin_path)) return -1;
+  CC_SHA256_CTX c; CC_SHA256_Init(&c);
+  uint32_t bt[2] = {bound ? 1u : 0u, type};
+  CC_SHA256_Update(&c, "hao-metal27-reply-key-3", 24); CC_SHA256_Update(&c, gK.profile, 32);
   CC_SHA256_Update(&c, bt, 8);
   if (bound) {
-    uint64_t tl = td ? tds : 0; uint8_t th[32]; CC_SHA256(td ? td : "", (CC_LONG)tl, th);
-    CC_SHA256_Update(&c, plugin_path, (CC_LONG)strlen(plugin_path) + 1); CC_SHA256_Update(&c, &tl, 8); CC_SHA256_Update(&c, th, 32);
+    uint64_t tl = td ? tds : 0; uint8_t th[32], pk, pid[32]; CC_SHA256(td ? td : "", (CC_LONG)tl, th);
+    plugin_ident(plugin_path, &pk, pid);
+    CC_SHA256_Update(&c, plugin_path, (CC_LONG)strlen(plugin_path) + 1);
+    CC_SHA256_Update(&c, &pk, 1); CC_SHA256_Update(&c, pid, 32);
+    CC_SHA256_Update(&c, &tl, 8); CC_SHA256_Update(&c, th, 32);
   }
   uint64_t n64 = sz; CC_SHA256_Update(&c, &n64, 8);
   for (size_t at = 0; at < sz; at += 1u << 30)
